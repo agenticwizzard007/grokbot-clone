@@ -1,41 +1,43 @@
 # MT-E tenant isolation evidence
 
-This is local application-boundary evidence, not a production isolation certificate or a release-gate receipt. The matrix tests known foreign identifiers and credential substitutions against the shared platform components. It cannot establish that every possible attack is impossible. No cross-tenant leak was found in these cases; MT-E changes tests and documentation only.
+This is local application-boundary evidence, not a production isolation certificate or a release-gate receipt. The matrix tests known foreign identifiers and credential substitutions against the shared platform components. It cannot establish that every possible attack is impossible. No cross-tenant leak was found in these cases. MT-E added tests and documentation only, and it is merged into main.
 
 ## Reproduction and results
 
-Run date: 2026-11-28. Environment: Linux x86_64, Node v24.22.1, PostgreSQL 16.15. The database was disposable, loopback-only, with a fresh random schema per PostgreSQL suite. No production database, tenant, credential or provider account was used.
+MT-E was merged into main with the rest of the multi-tenant platform in #306 (merge commit `30e96b5525f4b741700845ea06dc5f3430aa5832`). The results below were re-run on 2026-11-29 on that merged main and on the MT-F3 branch that follows it. Environment: Linux x86_64, Node v24.22.1, PostgreSQL 16.15. The database was disposable, loopback-only, with a fresh random schema per PostgreSQL suite. No production database, tenant, credential or provider account was used.
 
-- Main baseline: `3dce7eb10f29d8155bb533406e556757616e770b`.
-- Implementation tested: `04d021a084db78b9ae1a20cba55de0ff683d9f3b`. Later evidence-only commits do not change the tested implementation.
-- Runner: [scripts/test-isolation.mjs](../scripts/test-isolation.mjs). It requires `TEST_DATABASE_URL` and runs files serially. The new matrix also fails if that variable is absent.
+- Main: `30e96b5525f4b741700845ea06dc5f3430aa5832` (#306 merged, including this matrix).
+- Branch: MT-F3, which adds `tests/platform-bringup.test.mts` to the isolation runner and makes the tenant meter tests timezone independent. It changes no tenant boundary code; the bring-up scripts are operator tooling.
+- Runner: [scripts/test-isolation.mjs](../scripts/test-isolation.mjs). It requires `TEST_DATABASE_URL` and runs files serially. The matrix also fails if that variable is absent.
 
 Exact commands, from the repository root on each revision:
 
 ```sh
 npm run typecheck
-TEST_DATABASE_URL=postgres://mt_e@127.0.0.1:55432/isolation_test npm run test:isolation
+TZ=UTC TEST_DATABASE_URL=postgres://postgres@127.0.0.1:54329/<disposable database> npm run test:isolation
+TZ=Asia/Dubai TEST_DATABASE_URL=... npm run test:isolation
+TZ=America/Los_Angeles TEST_DATABASE_URL=... npm run test:isolation
 npm run test:readiness-kk
 node tests/ui-custom/unit/client-defaults-ui.mjs
 ```
 
-The local `mt_e` PostgreSQL role and port above are test fixtures, not credentials for a deployed service. The focused new test command was:
+The branch count is main's 939 plus 6 bring-up script tests and 1 new meter subtest. The focused meter and bring-up suites (`tests/tenant-meter.test.mts`, `tests/tenant-meter-runtime.test.mts`, `tests/platform-bringup.test.mts`) also pass alone under all three timezones. The local trust-auth PostgreSQL role and port above are test fixtures, not credentials for a deployed service. The browser suites were run one at a time, never alongside another browser run.
 
-```sh
-TEST_DATABASE_URL=postgres://mt_e@127.0.0.1:55432/isolation_test node --import tsx --test tests/tenant-cross-access.test.mts
-```
-
-| Check | Main baseline | MT-E implementation |
+| Check | Main `30e96b5` | MT-F3 branch |
 | --- | --- | --- |
 | Typecheck | PASS, exit 0 | PASS, exit 0 |
-| Full isolation | 796 tests: 795 pass, 1 fail, 0 skipped | 808 tests: 807 pass, the same 1 fail, 0 skipped |
-| New cross-access suite | Not present | PASS: 12 tests, 0 failures, 0 skipped (11 subtests plus parent) |
-| Readiness | PASS: 413 + 7 Node tests; 4 browser scenarios | PASS: 413 + 7 Node tests; 4 browser scenarios |
-| Client defaults | FAIL at `390-light-bot-tasks` after 6 matching views | Same failure after 6 matching views |
+| Full isolation, `TZ=UTC` | 939 tests: 939 pass, 0 fail, 0 skipped | 946 tests: 946 pass, 0 fail, 0 skipped |
+| Full isolation, `TZ=Asia/Dubai` | 939 tests: 937 pass, 2 fail, 0 skipped | 946 tests: 946 pass, 0 fail, 0 skipped |
+| Full isolation, `TZ=America/Los_Angeles` | 939 tests: 939 pass, 0 fail, 0 skipped | 946 tests: 946 pass, 0 fail, 0 skipped |
+| Cross-access matrix | PASS: 12 tests (11 subtests plus parent) | PASS: 12 tests (11 subtests plus parent) |
+| Readiness (`test:readiness-kk`) | PASS: 413 + 7 Node tests; 4 browser scenarios | PASS: 413 + 7 Node tests; 4 browser scenarios |
+| Client defaults | PASS: 208/208 route views matched, 0 reviewed exceptions | PASS: 208/208 route views matched, 0 reviewed exceptions |
 
-Baseline isolation failure: `tests/connection-cards.test.mts`, `independent work cannot overtake a provider-confirmed connection before its callback continuation`, line 390: expected `completed`, received `uncertain`. The branch has the same failure at the same assertion, with 12 additional passing tests and no new failures. All matrix references below passed on both revisions, or on the branch for the new file. Client defaults first successfully recorded 208 pinned historical views, then failed its current-main comparison; recording the historical baseline is not a passing current-main check. The differing mobile task page heights were 305 actual versus 321 expected. The branch reproduces the same UI failure without changing UI code, the baseline pin or expectations. That mandatory pre-merge gate is not satisfied, so MT-E must remain unmerged until the UI gate is repaired or the owner explicitly changes the merge requirement. Neither failure has been hidden by skips or expectation changes.
+The two main failures under `TZ=Asia/Dubai` were test defects, not tenant boundary failures: `tests/tenant-meter.test.mts` read the PostgreSQL `date` column through the default `pg` parser, which returns host-local midnight, then compared `toISOString()` output. East of UTC that moves the day back by one, so `infrastructure cursor transactions split UTC days, handle size changes and ignore replay` failed and its parent `tenant meter ledger and authority with disposable PostgreSQL` failed with it. West of UTC the shifted instant stays on the same date, which is why `TZ=America/Los_Angeles` passed. The branch formats the day in SQL with `to_char(day,'YYYY-MM-DD')`. Production meter code already returned calendar days through `to_char` and computes month bounds, allowance windows and retention in UTC; a new subtest, `month bounds, exported days and retention stay UTC for any host and database session time zone`, pins that under `Pacific/Kiritimati` and `Pacific/Pago_Pago` database sessions in every host timezone above.
 
-Raw command output and exit codes are retained in the workspace under `.context/mt/main-*.log`, `.context/mt/main-*.exit`, `.context/mt/branch-*.log`, `.context/mt/branch-*.exit` and `.context/mt/cross-access.log`. These are local artifacts, not published qualification evidence. No exact-image release gate is recorded or approved by these runs.
+Earlier blockers are resolved. The first MT-E run (implementation `04d021a`, against main `3dce7eb`) recorded 795/796 on main and 807/808 on the branch, both failing `tests/connection-cards.test.mts` at the same assertion, and a client-defaults failure at `390-light-bot-tasks`. The #306 integration commit `d25875e` repaired the connection-cards fixture (its mock model returned an empty response that is correctly treated as uncertain) and repinned the client-defaults baseline to the approved main UI, with no layout exceptions. On merged main both now pass, as the table shows. No result here relies on skips or relaxed expectations.
+
+Raw command output and exit codes are retained in the workspace under `.context/logs/`. These are local artifacts, not published qualification evidence. No exact-image release gate is recorded or approved by these runs.
 
 ## New two-tenant matrix
 

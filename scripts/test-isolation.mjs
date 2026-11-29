@@ -8,7 +8,7 @@ if (!process.env.TEST_DATABASE_URL) {
 const files = [
   'tenant-cross-access',
   'platform-onboarding', 'platform-onboarding-auth',
-  'cloud-endpoints', 'docker-platform',
+  'cloud-endpoints', 'docker-platform', 'platform-bringup',
   'docker-tenants', 'docker-tenant-policy', 'docker-lifecycle',
   'tenant-meter', 'tenant-meter-runtime', 'isolation-security', 'gateway-isolation', 'platform-directory', 'platform-lifecycle', 'tenant-capacity', 'host-usage', 'platform-tunnel', 'host-preflight', 'containment-qualification', 'runtime-refresh', 'runtime-operations', 'operations-metrics', 'migration-inventory', 'release-gates',
   'platform-messaging', 'platform-messaging-dispatch', 'platform-signup', 'platform-native-auth', 'tenant-sessions', 'tenant-desktop', 'session-notifications',
