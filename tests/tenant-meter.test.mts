@@ -15,12 +15,12 @@ import path from 'node:path';
 import { Directory } from '../server/src/platform/directory.js';
 import { RuntimeIdentity } from '../server/src/platform/runtime-identity.js';
 import { setHostIntent, HostControl } from '../server/src/platform/host-control.js';
-import { TenantMeter, pruneTenantMeter, setMeterAllowance, noteMeterTunnel } from '../server/src/platform/meter.js';
+import { TenantMeter, pruneTenantMeter, setMeterAllowance, noteMeterTunnel, readMeterAllowance, meterRetentionDays } from '../server/src/platform/meter.js';
 import { meterRoutes } from '../server/src/platform/meter-routes.js';
 import { observeMeterResource, InfrastructureMeter, machineMeterResource, volumeMeterResource } from '../server/src/platform/meter-infrastructure.js';
 import { meterCommand, tenantMeterHealth, exportTenantMeter } from '../server/src/platform/meter-cli.js';
 import { tenantRequestLog, tenantWorkerLog, bindTenantLog, tenantHash } from '../server/src/platform/tenant-logs.js';
-import { utcDay } from '../server/src/runtime/meter-contract.js';
+import { utcDay, meterDayMs } from '../server/src/runtime/meter-contract.js';
 import { LifecycleWorker } from '../server/src/platform/lifecycle-worker.js';
 import { FakeFly } from './fixtures/fly-tenants.mjs';
 const deferred = () => { let resolve!: () => void; return { promise: new Promise<void>(r => { resolve=r; }), resolve: () => resolve() }; };
@@ -45,7 +45,9 @@ test('tenant meter ledger and authority with disposable PostgreSQL', {skip: !pro
     const token=await identity.sign({sub:tenant,machine,generation:'1'},'swarm-runtime','5m');
     const input={version:1 as const,tenant,at:Date.now(),days:[{day:utcDay(Date.now()),modelSpendUsd:2.5,computerMinutes:12,voiceMinutes:3}]};
     const post=(body:unknown=input,bearer=token)=>app.request('/',{method:'POST',headers:{authorization:`Bearer ${bearer}`,'content-type':'application/json'},body:JSON.stringify(body)});
-    const rows=async()=>(await directory.pool.query('SELECT * FROM tenant_meter WHERE tenant_id=$1 ORDER BY day,metric',[tenant])).rows;
+    // Format the calendar day in SQL. The pg date parser returns host-local midnight, which shifts the day east of UTC.
+    const rows=async()=>(await directory.pool.query(`SELECT tenant_id,to_char(day,'YYYY-MM-DD') AS day,metric,quantity,unit,cost_usd,source,updated_at
+      FROM tenant_meter WHERE tenant_id=$1 ORDER BY tenant_meter.day,metric`,[tenant])).rows;
     return {tenant,machine,volume,token,input,post,rows};
   }
   const ageReport=(tenant:string)=>directory.pool.query("UPDATE tenant_meter_status SET reported_at=clock_timestamp()-interval '30 seconds' WHERE tenant_id=$1",[tenant]);
@@ -122,7 +124,7 @@ test('tenant meter ledger and authority with disposable PostgreSQL', {skip: !pro
     });
     await observe(at);await Promise.all([observe(at+120000,'stopped',20),observe(at+120000,'stopped',20)]);await observe(at+60000);await observe(at+180000,'started',20);
     const rows=await f.rows(); assert.equal(rows.length,4);
-    for(const day of ['2026-11-27','2026-11-28'])near(Number(rows.find(r=>r.day.toISOString().startsWith(day)&&r.metric==='machine_running_seconds').quantity),60);
+    for(const day of ['2026-11-27','2026-11-28'])near(Number(rows.find(r=>r.day===day&&r.metric==='machine_running_seconds').quantity),60);
     near(Number(rows.filter(r=>r.metric==='storage_gb_days').reduce((n,r)=>n+Number(r.quantity),0)),(10*120+20*60)/86400);
     assert.ok(rows.every(r=>r.cost_usd===null&&r.source==='provisioner'));
     const before=rows.map(r=>r.quantity);await observe(at+3600000);assert.deepEqual((await f.rows()).map(r=>r.quantity),before,'unknown gap must not be charged');
@@ -149,6 +151,29 @@ test('tenant meter ledger and authority with disposable PostgreSQL', {skip: !pro
     assert.deepEqual(await exportTenantMeter(directory,'2001-01',a.tenant),[]);
     for(const args of [['export','--month','2026-13'],['export','--month',month,'--format','xml'],['health','--tenant',a.tenant,'--tenant',b.tenant],['health','--secret','x']])await assert.rejects(meterCommand(args,directory));
     const set=JSON.parse(await meterCommand(['allowance','--tenant',a.tenant,'--usd','10.25'],directory));assert.equal(set.enforced,false);assert.equal(set.allowanceUsd,10.25);
+  });
+  await t.test('month bounds, exported days and retention stay UTC for any host and database session time zone',async()=>{
+    // Far east and far west of UTC: a local-midnight or session-local reading would move each boundary by a day.
+    for(const zone of ['Pacific/Kiritimati','Pacific/Pago_Pago']){
+      const f=await fixture(),zonedUrl=new URL(process.env.TEST_DATABASE_URL!);
+      zonedUrl.searchParams.set('options',`-c search_path=${schema},public -c TimeZone=${zone}`);
+      const zoned=new Directory(zonedUrl.href);
+      try{
+        assert.equal((await zoned.pool.query('SHOW TimeZone')).rows[0].TimeZone,zone);
+        const now=Date.now(),month=utcDay(now).slice(0,7),first=`${month}-01`,next=new Date(first);next.setUTCMonth(next.getUTCMonth()+1);
+        const previousLast=utcDay(Date.parse(first)-meterDayMs),nextFirst=utcDay(next.getTime());
+        const kept=utcDay(now-meterRetentionDays*meterDayMs),expired=utcDay(now-(meterRetentionDays+1)*meterDayMs);
+        for(const [day,usd] of [[previousLast,100],[first,1],[nextFirst,1000],[kept,7],[expired,9]] as const)
+          await directory.pool.query("INSERT INTO tenant_meter(tenant_id,day,metric,quantity,unit,cost_usd,source) VALUES($1,$2,'model_spend_usd',$3,'USD',$3,'tenant')",[f.tenant,day,usd]);
+        const allowance=await zoned.transaction(c=>readMeterAllowance(c,f.tenant));
+        assert.equal(allowance.month,month);assert.equal(allowance.spendUsd,1,'only the current UTC month counts');
+        assert.deepEqual((await exportTenantMeter(zoned,month,f.tenant)).map(r=>r.day),[first]);
+        assert.deepEqual((await exportTenantMeter(zoned,previousLast.slice(0,7),f.tenant)).map(r=>r.day),[previousLast]);
+        await pruneTenantMeter(zoned);
+        const days=(await f.rows()).map(r=>r.day);
+        assert.ok(days.includes(kept),'retention keeps the oldest retained UTC day');assert.equal(days.includes(expired),false,'retention removes older UTC days');
+      }finally{await zoned.pool.end();}
+    }
   });
   await t.test('health includes historical tunnel/report time and failure counts without secrets',async()=>{
     const f=await fixture();await f.post();await noteMeterTunnel(directory,identity,f.token);
