@@ -78,37 +78,6 @@
 .subscription-settings__tabs > button:focus-visible,
 .subscription-settings__advanced > summary:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 4px; }
 
-/* The terminal follows the same semantic theme as every other settings page. */
-.subscription-settings .cli-login-terminal { min-width: 0; border: 1px solid var(--color-border-secondary); border-radius: 16px; overflow: hidden; background: var(--subscription-terminal-bg); }
-.subscription-settings .cli-login-terminal__header { display: flex; align-items: center; gap: 10px; min-height: 60px; padding: 12px 16px; border-bottom: 1px solid var(--color-border-tertiary); background: var(--color-bg-subtle); color: var(--color-text-primary); font-size: 14px; line-height: 20px; }
-.subscription-settings .cli-login-terminal__title { font-weight: 500; }
-.subscription-settings .cli-login-terminal__state { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; padding: 4px 9px; border-radius: 999px; background: var(--subscription-accent-bg); color: var(--subscription-accent); font-size: 11px; line-height: 16px; white-space: nowrap; }
-.subscription-settings .cli-login-terminal__state .cfg-spinner { width: 10px; height: 10px; border-color: var(--color-border-secondary); border-top-color: currentColor; }
-.subscription-settings .cli-login-terminal[data-state='failed'] .cli-login-terminal__state { background: var(--color-danger-bg); color: var(--color-danger-text); }
-.subscription-settings .cli-login-terminal[data-state='connected'] .cli-login-terminal__state { background: var(--color-success-bg); color: var(--color-success-text); }
-.subscription-settings .cli-login-terminal__header > .cfg-icon-btn { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 32px; height: 32px; margin-left: 2px; border-radius: 999px; color: var(--color-text-secondary); }
-.subscription-settings .cli-login-terminal__header > .cfg-icon-btn:hover { background: var(--color-bg-hover); color: var(--color-text-primary); }
-.subscription-settings .cli-login-terminal__screen { min-width: 0; height: 300px; padding: 16px; overflow: hidden; }
-.subscription-settings .cli-login-terminal__screen .xterm { height: 100%; }
-.subscription-settings .cli-login-terminal__screen .xterm-viewport { scrollbar-width: thin; }
-.subscription-settings .cli-login-terminal__code { display: flex; flex-direction: column; gap: 8px; padding: 16px; border-top: 1px solid var(--color-border-tertiary); background: var(--color-bg-pane); }
-.subscription-settings .cli-login-terminal__code > label { color: var(--color-text-primary); font-size: 13px; font-weight: 500; }
-.subscription-settings .cli-login-terminal__code-row { display: flex; align-items: stretch; gap: 10px; margin-top: 4px; }
-.subscription-settings .cli-login-terminal__code-field { display: flex; flex: 1; min-width: 0; border: 1px solid var(--color-border-secondary); border-radius: 10px; overflow: hidden; background: var(--color-bg-subtle); }
-.subscription-settings .cli-login-terminal__code-field:focus-within { border-color: var(--color-border-focus); outline: 2px solid var(--subscription-selection); }
-.subscription-settings .cli-login-terminal__code-field input { width: 100%; min-width: 0; min-height: 44px; padding: 10px 12px; border: 0; outline: none; background: transparent; color: var(--color-text-primary); font: 13px/20px var(--font-mono-stack); }
-.subscription-settings .cli-login-terminal__code-field input::placeholder { color: var(--color-text-tertiary); }
-.subscription-settings .cli-login-terminal__code-visibility { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none; min-width: 72px; padding: 8px 12px; color: var(--color-text-secondary); font-size: 12px; }
-.subscription-settings .cli-login-terminal__code-visibility:hover { background: var(--color-bg-hover); color: var(--color-text-primary); }
-.subscription-settings .cli-login-terminal__code-row > .cfg-btn { min-height: 44px; height: auto; white-space: nowrap; }
-.subscription-settings .cli-login-terminal__success { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 24px; background: var(--color-bg-pane); }
-.subscription-settings .cli-login-terminal__success-icon { color: var(--color-success-text); }
-.subscription-settings .cli-login-terminal__success h3 { margin: 0; color: var(--color-text-primary); font-size: var(--text-panel-title); line-height: 1.4; font-weight: 500; }
-.subscription-settings .cli-login-terminal__success p { max-width: 480px; }
-.subscription-settings .cli-login-terminal__success .subscription-settings__actions { margin-top: 4px; }
-.subscription-settings .cli-login-terminal__footer { padding: 14px 16px; border-top: 1px solid var(--color-border-tertiary); color: var(--color-text-secondary); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
-.subscription-settings .cli-login-terminal__error { color: var(--color-danger-text); }
-.subscription-settings .cli-login-terminal button:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 2px; }
 @media (max-width: 760px) {
   .subscription-settings { gap: 24px; }
   .subscription-settings__tabs { gap: 24px; }
@@ -127,21 +96,6 @@
   .subscription-settings__login-row > .subscription-settings__actions > .cfg-btn--primary { flex: 1; }
   .subscription-settings__actions > .cfg-field__hint { flex-basis: 100%; }
   .subscription-settings__advanced > summary { min-height: 44px; }
-  .subscription-settings .cli-login-terminal__header { gap: 8px; padding: 10px 12px; }
-  .subscription-settings .cli-login-terminal__header > .cfg-icon-btn { width: 44px; height: 44px; margin-left: 0; }
-  .subscription-settings .cli-login-terminal__title { font-size: 13px; }
-  .subscription-settings .cli-login-terminal__state { padding: 3px 7px; }
-  .subscription-settings .cli-login-terminal__screen { height: 300px; padding: 14px 12px; }
-  .subscription-settings .cli-login-terminal__code { padding: 14px 12px; }
-  .subscription-settings .cli-login-terminal__code-row { flex-direction: column; }
-  .subscription-settings .cli-login-terminal__code-field input { font-size: 16px; }
-  .subscription-settings .cli-login-terminal__success { padding: 20px 16px; }
-  .subscription-settings .cli-login-terminal__footer { padding: 12px; }
-}
-@media (max-width: 360px) {
-  .subscription-settings .cli-login-terminal__header { flex-wrap: wrap; }
-  .subscription-settings .cli-login-terminal__header > .cfg-icon-btn { margin-left: auto; }
-  .subscription-settings .cli-login-terminal__state { order: 1; margin-left: 32px; }
 }
 .subscription-reauth__body { display: flex; flex-direction: column; gap: 12px; padding: 16px var(--settings-inset, 20px); }
 .subscription-reauth__head { display: flex; align-items: center; gap: 8px; color: var(--subscription-accent); }
@@ -153,3 +107,44 @@
 .subscription-settings__notice { padding: 8px 10px; border-radius: 8px; background: var(--subscription-accent-bg); color: var(--color-text-primary); }
 .subscription-reauth__providers .phone-auth__hint { display: none; }
 .plan-check-hint { display: block; color: var(--color-text-secondary); font-size: var(--text-xs); }
+
+/* Paper Connect CLI dialog: fixed header, one scroll surface, contained output. */
+.settings-connect-sheet.modal { width: min(600px, 100%); max-height: calc(100dvh - 48px); font-family: var(--font-heading); color: var(--color-text-primary); background: var(--color-bg-pane); }
+.settings-connect-sheet > .modal-page-back { display: none; }
+.settings-connect-sheet__header { display: flex; align-items: center; gap: 16px; flex: none; padding: 24px 28px; border-bottom: 1px solid var(--color-border-tertiary); }
+.settings-connect-sheet__mark { display: flex; align-items: center; justify-content: center; flex: 0 0 44px; height: 44px; border: 1px solid var(--color-border-secondary); border-radius: 12px; }
+.settings-connect-sheet__heading { flex: 1; min-width: 0; }
+.settings-connect-sheet__heading h1 { margin: 0 0 4px; font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: -0.02em; }
+.settings-connect-sheet p { margin: 0; color: var(--color-text-secondary); font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+.settings-connect-sheet__close { display: flex; align-items: center; justify-content: center; flex: 0 0 36px; height: 36px; border-radius: 10px; color: var(--color-text-secondary); }
+.settings-connect-sheet__close:hover { background: var(--color-bg-hover); color: var(--color-text-primary); }
+.settings-connect-sheet__close:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 2px; }
+.settings-connect-sheet__scroll { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.settings-connect-sheet__body { display: flex; flex-direction: column; gap: 24px; padding: 24px 28px; }
+.settings-connect-sheet__intro { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; }
+.settings-connect-sheet__intro h2 { margin: 0; font-size: 18px; line-height: 26px; font-weight: 600; }
+.settings-connect-sheet__intro > .cfg-btn { margin-top: 8px; }
+.settings-connect-sheet .cfg-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; height: auto; padding: 10px 18px; border-radius: 10px; white-space: normal; text-align: center; }
+.settings-connect-sheet__status { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 12px; color: var(--color-text-secondary); }
+.settings-connect-sheet__status .is-connected { color: var(--color-success-text); background: var(--color-success-bg); }
+.settings-connect-sheet__options { padding: 4px 28px; border-top: 1px solid var(--color-border-tertiary); }
+.settings-connect-sheet__options > summary { justify-content: space-between; color: var(--color-text-secondary); font-size: 13px; list-style: none; }
+.settings-connect-sheet__options > summary::-webkit-details-marker { display: none; }
+.settings-connect-sheet__options > summary::before { order: 1; }
+.settings-connect-sheet__options > .settings-stack { padding-bottom: 20px; }
+.settings-connect-sheet__options a { color: var(--color-primary); text-decoration: underline; text-underline-offset: 3px; }
+.settings-connect-sheet__options :is(pre, code, dd) { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.settings-connect-sheet__options dl { display: flex; flex-direction: column; gap: 12px; margin: 0; font-size: 13px; line-height: 20px; }
+.settings-connect-sheet__options dt { color: var(--color-text-secondary); }
+.settings-connect-sheet__options dd { margin: 0; }
+@media (max-width: 760px) {
+  .settings-connect-sheet.modal { max-height: 100dvh; }
+  .settings-connect-sheet__header { gap: 12px; padding: 20px 16px; }
+  .settings-connect-sheet__heading h1 { font-size: 22px; line-height: 28px; }
+  .settings-connect-sheet__close { flex-basis: 44px; height: 44px; }
+  .settings-connect-sheet__body { padding: 24px 16px; }
+  .settings-connect-sheet__options { padding-inline: 16px; }
+}
+@media (max-width: 360px) {
+  .settings-connect-sheet__mark { display: none; }
+}
