@@ -1,0 +1,26 @@
+.integration-fields, .integration-section, .integration-arguments, .integration-live { display: grid; gap: 12px; min-width: 0; }
+.integration-section, .integration-arguments, .integration-columns { margin: 0; border: 1px solid var(--color-border); border-radius: 10px; padding: 12px; }
+.integration-section legend, .integration-arguments legend, .integration-columns legend { padding: 0 5px; font-weight: 600; }
+.integration-section > .btn, .integration-advanced > .btn { justify-self: start; }
+.integration-fields-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr)); gap: 10px; }
+.integration-advanced[open] summary { margin-bottom: 8px; }
+.integration-advanced > .btn { margin-top: 8px; }
+.integration-columns { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.integration-columns label { display: flex; gap: 6px; align-items: center; }
+.integration-muted, .integration-live-footer, .integration-section small { color: var(--color-text-secondary); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+.integration-error { color: var(--color-danger-text); font-size: 13px; }
+.integration-live-footer { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+.integration-preview { border-top: 1px solid var(--color-border); padding-top: 8px; }
+.integration-refresh { display: inline-flex; align-items: center; gap: 6px; }
+.integration-stat { display: grid; gap: 5px; }
+.integration-stat strong { font-size: clamp(19px, 3vw, 33px); line-height: 1.12; overflow-wrap: anywhere; }
+.integration-stat span { color: var(--color-text-secondary); font-size: 12px; }
+.integration-table-scroll { overflow: auto; max-height: 20rem; }
+.integration-table { width: 100%; border-collapse: collapse; text-align: start; }
+.integration-table :is(th, td) { padding: 7px 10px; border-block-end: 1px solid var(--color-border); overflow-wrap: anywhere; vertical-align: top; }
+.integration-chart { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; max-height: 20rem; overflow: auto; }
+.integration-chart li { display: grid; grid-template-columns: minmax(72px, 1fr) 2fr minmax(48px, auto); gap: 8px; align-items: center; font-size: 12px; }
+.integration-chart li > span { overflow-wrap: anywhere; }
+.integration-chart-track { height: 10px; border-radius: 5px; background: var(--color-border); overflow: hidden; }
+.integration-chart-track > div { height: 100%; background: var(--color-primary); }
+.integration-chart-track > .integration-chart-negative { background: var(--color-danger-text); }

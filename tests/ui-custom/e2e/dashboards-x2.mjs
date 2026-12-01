@@ -37,7 +37,7 @@ export async function runDashboards({ demo = false } = {}) {
     await page.goto(`${server.base}/#dashboards`); await page.getByRole('button', { name: 'Create', exact: true }).waitFor();
     assert.equal(await page.getByRole('heading', { name: 'Dashboards', exact: true }).count(), 1);
     assert.equal(await page.getByRole('button', { name: 'Back', exact: true }).count(), 1);
-    await page.getByRole('button', { name: 'Create', exact: true }).click(); await page.getByLabel('Name', { exact: true }).fill('Launch'); await page.getByRole('dialog').getByRole('button', { name: 'Create', exact: true }).click();
+    await page.getByRole('button', { name: 'Create', exact: true }).click(); await page.getByRole('button', { name: 'Start blank', exact: true }).click(); await page.getByLabel('Name', { exact: true }).fill('Launch'); await page.getByRole('dialog').getByRole('button', { name: 'Create dashboard', exact: true }).click();
     await page.getByRole('button', { name: 'Switch dashboard: Launch' }).waitFor(); pass('create UI opens dashboard');
     await page.goto(`${server.base}/#dashboards`); await page.getByRole('button', { name: 'Manage Launch' }).click(); await page.getByRole('menuitem', { name: 'Duplicate', exact: true }).click();
     await page.getByLabel('Name', { exact: true }).fill('Launch copy'); await page.getByRole('dialog').getByRole('button', { name: 'Duplicate', exact: true }).click(); await page.getByRole('button', { name: 'Switch dashboard: Launch copy' }).waitFor(); pass('duplicate UI creates independent dashboard');
@@ -150,13 +150,22 @@ export async function runDashboards({ demo = false } = {}) {
     const names = ['Planning', 'Launch', 'Support', 'Product', 'Research', 'Weekly review', 'Customer success', 'Recruiting', 'Finance', 'Team projects', 'Daily focus'];
     const filled = await server.request(other, 'PATCH', '/ui/config', { patch: names.map((name, index) => ({ op: 'add', path: '/dashboards/-', value: { id: `$new${index + 100}`, name, icon: 'layout-dashboard', widgets: [] } })) }, limited.revision); assert.equal(filled.status, 200);
     await otherPage.goto(`${server.base}/#dashboards`); await otherPage.getByText('You have 12 dashboards, the maximum. Delete one to create another.', { exact: true }).waitFor(); assert.ok(await otherPage.getByRole('button', { name: 'Create', exact: true }).isDisabled()); await assertCopy(otherPage, 'dashboard limit'); pass('dashboard limit shows one line and disables Create'); await otherPage.close();
-    // Ask opens a draft, never a send request.
+    // Creating with an agent starts a guided draft without sending a chat request.
     await page.goto(`${server.base}/#dashboards`); let sends = 0;
     page.on('request', request => { if (request.method() === 'POST' && /\/messages$/.test(new URL(request.url()).pathname)) sends++; });
-    await page.getByRole('button', { name: 'Create with your agent', exact: true }).click(); await page.getByRole('dialog', { name: 'Create with your agent', exact: true }).waitFor(); assert.equal(await page.getByLabel('Request', { exact: true }).inputValue(), ''); assert.equal(sends, 0); pass('ask your agent opens a request sheet without sending');
+    await page.getByRole('button', { name: 'Create', exact: true }).click();
+    const builder = page.getByRole('dialog', { name: 'Create dashboard', exact: true });
+    await builder.getByRole('group', { name: 'Lead agent', exact: true }).waitFor();
+    const leadName = server.db.prepare('SELECT name FROM bots WHERE id=?').get(account.bot.id).name;
+    assert.ok(await builder.getByRole('radio', { name: leadName, exact: true }).isChecked());
+    await builder.getByLabel('Dashboard goal', { exact: true }).fill('Review team progress and outstanding decisions.');
+    assert.ok(await builder.getByRole('button', { name: 'Plan with agent', exact: true }).isEnabled());
+    await quality(page, 'guided creation');
+    assert.equal(sends, 0); pass('create with your agent opens a team and goal draft without sending');
+    await page.keyboard.press('Escape'); await builder.waitFor({ state: 'hidden' });
     await page.goto(`${server.base}/#settings`); await page.locator('nav[aria-label="Settings sections"]').getByRole('button', { name: 'Dashboards', exact: true }).click(); await page.locator('#appearance-dashboards').waitFor(); pass('Settings entry opens Appearance Dashboards');
     await page.goto(`${server.base}/#search`); await page.getByRole('textbox', { name: 'Search', exact: true }).fill('Dashboards'); await page.keyboard.press('Enter'); await page.locator('.dashboards-manager').waitFor(); pass('command palette keyboard path opens manager');
-    await page.goto(`${server.base}/#dash/${sales.id}`); await page.getByRole('button', { name: 'Edit dashboard', exact: true }).click();
+    await page.goto(`${server.base}/#dash/${sales.id}`); await page.getByRole('button', { name: 'Edit layout', exact: true }).click();
     const resize = async size => {
       await page.getByRole('button', { name: 'Settings: Next steps', exact: true }).click();
       await page.getByRole('radio', { name: size, exact: true }).focus(); await page.keyboard.press('Space');
@@ -175,7 +184,7 @@ export async function runDashboards({ demo = false } = {}) {
     await page.getByRole('button', { name: 'Move up: Next steps', exact: true }).click();
     await page.getByRole('button', { name: 'Settings: Next steps', exact: true }).click(); assert.equal(await page.getByLabel('Prompt', { exact: true }).inputValue(), sales.widgets[0].options.prompt); await quality(page, 'agent settings'); await page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click();
     await page.getByRole('button', { name: 'Add widget', exact: true }).click(); await page.getByRole('button', { name: /Ask your agent Answers/ }).click(); await page.getByLabel('Prompt', { exact: true }).fill('Summarize my tasks.'); await page.getByRole('button', { name: 'Number', exact: true }).click(); await page.getByRole('button', { name: 'Hourly', exact: true }).click(); await quality(page, 'add agent'); await page.getByRole('dialog').getByRole('button', { name: 'Add widget', exact: true }).click(); await page.getByRole('dialog').waitFor({ state: 'hidden' }); pass('agent option form saves display and schedule');
-    await page.getByRole('button', { name: 'Done', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm layout', exact: true }).click();
     server.answers.set('Summarize my tasks.', { source: 'tasks_counts' });
     const numberCard = page.getByRole('region', { name: 'Tasks', exact: true });
     await numberCard.getByRole('button', { name: 'Run', exact: true }).click(); await numberCard.locator('output').waitFor(); assert.equal(await numberCard.locator('output').innerText(), '12'); assert.doesNotMatch(await numberCard.innerText(), /Hourly/); pass('Number display renders live counts with schedule confined to settings');
@@ -185,7 +194,7 @@ export async function runDashboards({ demo = false } = {}) {
       await page.goto(`${server.base}/#dashboards`); await page.locator('.dashboards-manager').waitFor(); screenshots.push(await screenshot(page, `manager-${width}-${theme}`));
       for (const dashboard of [sales, operations]) { await page.goto(`${server.base}/#dash/${dashboard.id}`); await page.getByRole('button', { name: `Switch dashboard: ${dashboard.name}` }).waitFor(); screenshots.push(await screenshot(page, `${dashboard.name === 'Sales pipeline' ? 'sales' : 'operations'}-${width}-${theme}`)); }
       await page.getByRole('button', { name: 'Switch dashboard: Operations' }).click(); await page.getByRole(width > 760 ? 'menu' : 'dialog', { name: width > 760 ? 'Dashboards' : 'Switch dashboard', exact: true }).waitFor(); screenshots.push(await screenshot(page, `switcher-${width}-${theme}`)); await page.keyboard.press('Escape');
-      await page.getByRole('button', { name: 'Edit dashboard', exact: true }).click(); screenshots.push(await screenshot(page, `edit-${width}-${theme}`));
+      await page.getByRole('button', { name: 'Edit layout', exact: true }).click(); screenshots.push(await screenshot(page, `edit-${width}-${theme}`));
       await page.getByRole('button', { name: 'Settings: Daily summary', exact: true }).click(); screenshots.push(await screenshot(page, `settings-${width}-${theme}`)); await page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click();
       await page.getByRole('button', { name: 'Add widget', exact: true }).click(); screenshots.push(await screenshot(page, `add-${width}-${theme}`)); await page.getByRole('button', { name: /Ask your agent Answers/ }).click(); screenshots.push(await screenshot(page, `add-agent-${width}-${theme}`)); await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
     }

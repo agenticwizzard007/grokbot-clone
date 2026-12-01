@@ -104,7 +104,7 @@ try {
       const widget = page.locator(`[data-widget-type="${type}"]`); await widget.scrollIntoViewIfNeeded();
       await capture(page, `widget-${type}`, width, theme, '.dashboard-page');
     }
-    await page.getByRole('button', { name: 'Edit dashboard', exact: true }).click();
+    await page.getByRole('button', { name: before ? 'Edit dashboard' : 'Edit layout', exact: true }).click();
     await page.locator('.shell-header').scrollIntoViewIfNeeded();
     await capture(page, 'edit', width, theme, '.dashboard-page');
     await page.getByRole('button', { name: 'Settings: Total tasks', exact: true }).click();

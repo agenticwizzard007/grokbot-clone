@@ -478,16 +478,17 @@ api.patch('/bots/:id', async (c) => {
   return c.json({ bot: getBot(b.id) });
 });
 
-api.delete('/bots/:id', (c) => {
+api.delete('/bots/:id', async (c) => {
   const b = ownBot(c.get('user').id, c.req.param('id'));
   if (!b) return c.json({ error: 'not found' }, 404);
   const routines=listRoutines(b.id);
-  try { db.transaction(()=>{
+  const { uiConfigService } = await import('./ui/index.js');
+  try { uiConfigService.removeBotReferences(c.get('user').id, b.id, ()=>{
     assertPrimaryRemovalAllowed(c.get('user').id,b.id);
     interrupt(b.id);
     db.prepare('DELETE FROM screens WHERE bot_id=?').run(b.id);
     db.prepare('DELETE FROM bots WHERE id=?').run(b.id);
-  })(); } catch(e) { return c.json({error:(e as Error).message},409); }
+  }); } catch(e) { return c.json({error:(e as Error).message},409); }
   for(const r of routines) unscheduleRoutine(r.id);
   void computers.resetScreen(c.get('user').id,b.id).catch(()=>{});
   removeSetupFiles(b.id);

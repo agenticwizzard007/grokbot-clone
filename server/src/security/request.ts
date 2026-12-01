@@ -1,3 +1,4 @@
+import { galleryImageOrigins } from '../ui-config/gallery.js';
 import type { Context, MiddlewareHandler } from 'hono';
 import { env } from '../env.js';
 export function allowedBrowserOrigin(origin: string | undefined): boolean {
@@ -29,7 +30,8 @@ export const requestBoundary: MiddlewareHandler = async (c, next) => {
  *   (wss://<host>/api/bots/:id/screen), and the realtime voice socket, whose host comes from the configured
  *   voice and direct provider base URLs. Nothing else is fetched from the browser; app connections and
  *   sign-in use redirects and popups.
- * - images: same-origin assets and toolkit/model logo proxies, plus data: and blob: previews.
+ * - images: same-origin assets and toolkit/model logo proxies, data: and blob: previews,
+ *   and the exact CDN origins supported by saved output galleries.
  * - media: voice samples play from blob: URLs.
  * Sign-in and app connections use redirects and popups, never frames, so nothing may frame the app.
  */
@@ -66,7 +68,7 @@ export function contentSecurityPolicy(secure = true): string {
     "script-src 'self' blob:",
     "worker-src 'self' blob:",
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob:",
+    `img-src 'self' data: blob: ${galleryImageOrigins.join(' ')}`,
     "font-src 'self' data:",
     "media-src 'self' data: blob:",
     `connect-src ${connectSources().join(' ')}` + http + ws,

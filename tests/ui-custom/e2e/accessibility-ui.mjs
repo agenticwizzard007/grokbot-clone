@@ -97,11 +97,120 @@ async function showDashboardSidebar(page) {
   assert.equal(await group.getByRole('button', { name: 'Operations', exact: true }).count(), 0, 'The remaining dashboards stay in the manager');
   await group.scrollIntoViewIfNeeded();
 }
+// Dashboard data seeding can rename the layout fixture's bot after its seed object was returned.
+function fixtureAgentName(botId) {
+  const agent = server.db.prepare('SELECT name FROM bots WHERE user_id=? AND id=?').get(server.fixture.userId, botId);
+  assert.ok(agent?.name, 'The selected agent belongs to the fixture account');
+  return agent.name;
+}
+const dashboardAskButton = page => page.getByRole('button', {
+  name: `Ask agent ${fixtureAgentName(server.fixture.bot.id)} about this dashboard`, exact: true,
+});
 async function checkDashboardHeader(page) {
   const header = page.locator('.shell-header .dashboard-header-actions');
   assert.equal(await header.getByRole('button', { name: 'Refresh dashboard', exact: true }).count(), 1);
-  assert.equal(await header.getByRole('button', { name: 'Edit dashboard', exact: true }).innerText(), 'Edit');
+  const edit = header.getByRole('button', { name: 'Edit layout', exact: true });
+  assert.equal(await edit.innerText(), 'Edit layout');
+  assert.equal(await edit.locator('svg[aria-hidden=true]').count(), 1, 'The pen is decorative and the edit control has a text label');
+  await dashboardAskButton(page).waitFor();
 }
+async function openDashboardBuilder(page) {
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Create dashboard', exact: true });
+  const lead = dialog.getByRole('group', { name: 'Lead agent', exact: true });
+  const checked = lead.getByRole('radio', { checked: true });
+  await checked.waitFor();
+  const name = fixtureAgentName(await checked.getAttribute('value'));
+  await lead.getByRole('radio', { name, exact: true, checked: true }).waitFor();
+  await dialog.getByRole('textbox', { name: 'Dashboard goal', exact: true }).waitFor();
+  assert.match(await dialog.locator('[aria-current="step"]').innerText(), /Choose your team/);
+  await assertSingleDialog(page, 'Create dashboard at team selection');
+  assert.equal(await dialog.evaluate(node => node.contains(document.activeElement)), true, 'Focus starts inside Create dashboard');
+  return dialog;
+}
+const guideQuestion = 'Which work should this dashboard prioritize?';
+const guideRoute = '**/api/ui/dashboard-guide/turn';
+const builderRoute = '**/api/ui/dashboard-builder';
+const guideClarification = {
+  status: 'clarification', message: 'I can show progress on the launch or a wider view of open work.',
+  questions: [{ id: 'focus', prompt: guideQuestion, options: ['Launch tasks', 'All open tasks'] }],
+  limitations: [],
+};
+const guideProposal = {
+  status: 'proposal', message: 'I prepared a focused launch dashboard.', questions: [], limitations: ['This dashboard shows saved work only.'],
+  proposal: {
+    name: 'Launch review', description: 'Track tasks and decisions for the launch.',
+    widgets: [
+      { type: 'note', title: 'Launch notes', span: 6, rows: 2, options: { text: 'Check open tasks before the next launch review.' } },
+      { type: 'note', title: 'Launch decisions', span: 6, rows: 2, options: { text: 'Record decisions that change the launch plan.' } },
+    ],
+  },
+};
+async function mockDashboardGuide(page, responses) {
+  // Keep the a11y states deterministic. The guide integration suites cover the actual model boundary.
+  let next = 0;
+  await page.route(guideRoute, route =>
+    route.fulfill({ json: { requestId: 'a11y-guide', ...responses[next++] } }), { times: responses.length });
+}
+async function checkGuideQuestion(dialog) {
+  const progress = dialog.getByRole('log', { name: 'Planning messages', exact: true });
+  await progress.getByText(guideClarification.message, { exact: true }).waitFor();
+  assert.equal(await progress.getAttribute('aria-live'), 'polite');
+  const question = dialog.getByRole('group', { name: guideQuestion, exact: true });
+  const answer = question.getByRole('textbox', { name: `Answer: ${guideQuestion}`, exact: true });
+  const chip = question.getByRole('button', { name: 'Launch tasks', exact: true, pressed: false });
+  await chip.focus();
+  await chip.press('Space');
+  await question.getByRole('button', { name: 'Launch tasks', exact: true, pressed: true }).waitFor();
+  assert.equal(await answer.inputValue(), 'Launch tasks', 'Keyboard answers populate the named answer field');
+  assert.equal(await dialog.getByRole('button', { name: 'Send answers', exact: true }).isEnabled(), true);
+}
+async function openDashboardCustomizer(page) {
+  await dashboardAskButton(page).click();
+  const dialog = page.getByRole('dialog', { name: 'Customize dashboard', exact: true });
+  await dialog.getByText('Editing Blank dashboard', { exact: true }).waitFor();
+  assert.equal(await dialog.evaluate(node => node.contains(document.activeElement)), true, 'Focus starts inside Customize dashboard');
+  return dialog;
+}
+const planningMessage = label => Array.from({ length: 25 }, (_, i) => `${label} ${i + 1}: confirm the planned release step.`).join('\n');
+const longResponsibilities = [
+  'Coordinate with editorial, design, and release owners before publishing the launch dashboard, and review outstanding approval requests with the lead agent.',
+  'Review planning notes, delivery tasks, and dependencies across the selected agents before every release and call out the missing decisions.',
+  'Maintain a clear inventory of release checks, assigned owners, expected outputs, and customer announcements for each weekly planning review.',
+  'Collect feedback from the support and research teams, summarize potential blockers, and update the launch checklist before the next status meeting.',
+];
+async function mockLongAgentUnderstanding(page) {
+  await page.route(builderRoute, async route => {
+    const response = await route.fetch(), context = await response.json();
+    for (const agent of context.agents) {
+      agent.responsibilities = longResponsibilities;
+      agent.workflows = longResponsibilities.slice(0, 3).map((output, index) => ({
+        name: `Launch workflow ${index + 1}`, trigger: 'Before the launch review', output,
+      }));
+    }
+    await route.fulfill({ response, json: context });
+  });
+}
+async function checkOverflowKeyboard(page, region, name) {
+  const dimensions = await region.evaluate(node => ({ content: node.scrollHeight, viewport: node.clientHeight, overflow: getComputedStyle(node).overflowY }));
+  assert.ok(dimensions.content > dimensions.viewport + 1 && ['auto', 'scroll'].includes(dimensions.overflow),
+    `${name} fixture makes the target scroll: ${JSON.stringify(dimensions)}`);
+  const first = page.locator(modalSelector).locator('button:enabled').filter({ visible: true }).first();
+  await first.focus();
+  for (let step = 0; step < 30 && !await region.evaluate(node => document.activeElement === node); step++) await page.keyboard.press('Tab');
+  assert.equal(await region.evaluate(node => document.activeElement === node), true, `${name} can receive focus with Tab`);
+  await region.evaluate(node => { node.scrollTop = 0; });
+  await page.keyboard.press('ArrowDown');
+  await page.waitForTimeout(120);
+  assert.ok(await region.evaluate(node => node.scrollTop > 0), `${name} scrolls with ArrowDown while focused`);
+  assert.ok(await region.evaluate(node => {
+    const style = getComputedStyle(node);
+    return style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0;
+  }), `${name} has a visible keyboard focus outline`);
+}
+const planningLog = page => page.getByRole('log', { name: 'Planning messages', exact: true });
+const agentList = (page, name) => page.getByRole('complementary', { name: 'Agent understanding', exact: true })
+  .getByRole('list', { name, exact: true });
 const routes = [...navigationRoutes.map(hash => ({ name: hash || 'home', hash })),
   ...[false, true].map(collapsed => ({ name: `usage-meter-${collapsed ? 'collapsed' : 'expanded'}`, hash: '#bots', action: page => openUsageMeter(page, collapsed) })),
   ...['sidebar', 'menu', 'rail'].flatMap(surface => ['normal', 'warning', 'critical', 'no-limit', 'cli-known', 'cli-unknown'].map(usage => ({
@@ -115,15 +224,66 @@ const routes = [...navigationRoutes.map(hash => ({ name: hash || 'home', hash })
   { name: 'layout-reset', hash: '#settings/appearance', action: async page => { await page.getByRole('button', { name: 'Manage layout', exact: true }).click(); await page.getByRole('menuitem', { name: 'Reset', exact: true }).click(); } },
   { name: 'chat-preview', hash: '#bot/coordinator', action: page => server.previewCard(page) },
   { name: 'dashboards-manager', hash: '#dashboards' },
-  { name: 'dashboard-agent-sheet', hash: '#dashboards', action: async page => {
-    await page.getByRole('button', { name: 'Create with your agent', exact: true }).click();
-    await page.getByRole('radiogroup', { name: 'Bot', exact: true }).waitFor();
-    await assertSingleDialog(page, 'Create with your agent');
-  } },
+  { name: 'dashboard-agent-sheet', hash: '#dashboards', action: openDashboardBuilder },
   { name: 'dashboard-suggestion-sheet', hash: '#dashboards', action: async page => {
-    await page.getByRole('button', { name: 'Suggest a dashboard for me', exact: true }).click();
-    await page.getByLabel('Role', { exact: true }).waitFor();
-    await assertSingleDialog(page, 'Suggest a dashboard');
+    const dialog = await openDashboardBuilder(page);
+    await dialog.getByRole('button', { name: 'Suggest dashboard', exact: true }).click();
+    await dialog.getByRole('heading', { name: 'Choose what to showcase', exact: true }).waitFor();
+  } },
+  { name: 'dashboard-builder-guide', hash: '#dashboards', action: async page => {
+    await mockDashboardGuide(page, [guideClarification]);
+    const dialog = await openDashboardBuilder(page);
+    await dialog.getByRole('button', { name: 'Plan with agent', exact: true }).click();
+    await checkGuideQuestion(dialog);
+    assert.match(await dialog.locator('[aria-current="step"]').innerText(), /Plan with your agent/);
+  } },
+  { name: 'dashboard-builder-transcript', hash: '#dashboards', action: async page => {
+    await mockDashboardGuide(page, [
+      { ...guideClarification, message: planningMessage('Review item') },
+      { ...guideProposal, message: planningMessage('Planning step') },
+    ]);
+    const dialog = await openDashboardBuilder(page);
+    await dialog.getByRole('button', { name: 'Plan with agent', exact: true }).click();
+    await planningLog(page).getByText(/Review item 25:/).waitFor();
+    await dialog.getByRole('button', { name: 'Launch tasks', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Send answers', exact: true }).click();
+    await planningLog(page).getByText(/Planning step 25:/).waitFor();
+  }, overflowKeyboard: page => checkOverflowKeyboard(page, planningLog(page), 'Planning transcript') },
+  { name: 'dashboard-builder-responsibilities', hash: '#dashboards', action: async page => {
+    await mockLongAgentUnderstanding(page);
+    await openDashboardBuilder(page);
+    await agentList(page, 'Agent responsibilities').getByText(longResponsibilities.at(-1), { exact: true }).waitFor();
+    await agentList(page, 'Agent expected outputs').getByText('Launch workflow 3', { exact: true }).waitFor();
+  }, overflowKeyboard: async page => {
+    for (const name of ['Agent responsibilities', 'Agent expected outputs']) await checkOverflowKeyboard(page, agentList(page, name), name);
+  }, narrowScroll: true },
+  { name: 'dashboard-builder-review', hash: '#dashboards', action: async page => {
+    await mockDashboardGuide(page, [guideClarification, guideProposal]);
+    const dialog = await openDashboardBuilder(page);
+    await dialog.getByRole('button', { name: 'Plan with agent', exact: true }).click();
+    await checkGuideQuestion(dialog);
+    await dialog.getByRole('button', { name: 'Send answers', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Review dashboard', exact: true }).click();
+    await dialog.getByRole('textbox', { name: 'Name', exact: true }).waitFor();
+    await page.waitForFunction(() => document.activeElement?.textContent === 'A useful view of your team’s work');
+    assert.match(await dialog.locator('[aria-current="step"]').innerText(), /Review and customize/);
+    assert.equal(await dialog.getByRole('checkbox', { name: 'Show Launch notes', exact: true }).isChecked(), true);
+    await dialog.getByRole('button', { name: 'Configure Launch notes', exact: true }).waitFor();
+    await dialog.getByRole('complementary', { name: 'Dashboard layout preview', exact: true }).waitFor();
+  } },
+  { name: 'dashboard-customize', hash: '#dash/d_a11y0002', action: async page => {
+    await mockDashboardGuide(page, [guideClarification]);
+    await checkGuideQuestion(await openDashboardCustomizer(page));
+  } },
+  { name: 'dashboard-customize-review', hash: '#dash/d_a11y0002', action: async page => {
+    await mockDashboardGuide(page, [guideProposal]);
+    const dialog = await openDashboardCustomizer(page);
+    await dialog.getByRole('button', { name: 'Review dashboard', exact: true }).click();
+    const heading = dialog.getByRole('heading', { name: 'Review changes', exact: true });
+    await heading.waitFor();
+    await page.waitForFunction(() => document.activeElement?.id === 'dashboard-assistant-review');
+    await dialog.getByRole('list', { name: 'Proposed widgets', exact: true }).getByText('Launch notes', { exact: true }).waitFor();
+    assert.equal(await dialog.getByRole('button', { name: 'Apply changes', exact: true }).isEnabled(), true);
   } },
   { name: 'dashboard', hash: '#dash/d_a11y0001', action: checkDashboardHeader },
   { name: 'dashboard-sidebar-capped', hash: '#dashboards', action: showDashboardSidebar, reflow: showDashboardSidebar },
@@ -149,12 +309,21 @@ const routes = [...navigationRoutes.map(hash => ({ name: hash || 'home', hash })
   } },
   { name: 'agent-approve', hash: '#dash/d_a11y0001', action: async page => page.getByRole('button', { name: 'Approve: Task 3', exact: true }).click() },
   { name: 'dashboard-empty', hash: '#dash/d_a11y0002' },
-  { name: 'dashboard-edit', hash: '#dash/d_a11y0001', action: async page => page.getByRole('button', { name: 'Edit dashboard', exact: true }).click() },
-  { name: 'add-widget', hash: '#dash/d_a11y0001', action: async page => { await page.getByRole('button', { name: 'Edit dashboard', exact: true }).click(); await page.getByRole('button', { name: 'Add widget', exact: true }).click(); } },
-  { name: 'ask-agent', hash: '#dash/d_a11y0001', action: async page => { await page.getByRole('button', { name: 'Edit dashboard', exact: true }).click(); await openAgentSheet(page); } },
-  { name: 'widget-settings', hash: '#dash/d_a11y0001', action: async page => { await page.getByRole('button', { name: 'Edit dashboard', exact: true }).click(); await page.getByRole('button', { name: 'Settings: Task table', exact: true }).click(); } },
+  { name: 'dashboard-edit', hash: '#dash/d_a11y0001', action: async page => {
+    await page.getByRole('button', { name: 'Edit layout', exact: true }).click();
+    await page.getByRole('status').filter({ hasText: 'Changes saved automatically. Confirm when ready.' }).waitFor();
+    await page.getByRole('button', { name: 'Confirm layout', exact: true }).waitFor();
+  } },
+  { name: 'add-widget', hash: '#dash/d_a11y0001', action: async page => { await page.getByRole('button', { name: 'Edit layout', exact: true }).click(); await page.getByRole('button', { name: 'Add widget', exact: true }).click(); } },
+  { name: 'ask-agent', hash: '#dash/d_a11y0001', action: async page => { await page.getByRole('button', { name: 'Edit layout', exact: true }).click(); await openAgentSheet(page); } },
+  { name: 'widget-settings', hash: '#dash/d_a11y0001', action: async page => { await page.getByRole('button', { name: 'Edit layout', exact: true }).click(); await page.getByRole('button', { name: 'Settings: Task table', exact: true }).click(); } },
   { name: 'dashboard-switcher', hash: '#dash/d_a11y0001', action: async page => page.getByRole('button', { name: 'Switch dashboard: My week', exact: true }).click() },
-  { name: 'create-dashboard', hash: '#dashboards', action: async page => page.getByRole('button', { name: 'Create', exact: true }).click() },
+  { name: 'create-dashboard', hash: '#dashboards', action: async page => {
+    const dialog = await openDashboardBuilder(page);
+    await dialog.getByRole('button', { name: 'Start blank', exact: true }).click();
+    await dialog.getByRole('heading', { name: 'Start with a blank dashboard', exact: true }).waitFor();
+    assert.ok(await dialog.getByRole('textbox', { name: 'Name', exact: true }).inputValue());
+  } },
   { name: 'confirm-dialog', hash: '#dashboards', action: async page => { await page.getByRole('button', { name: 'Manage My week', exact: true }).click(); await page.getByRole('menuitem', { name: 'Delete', exact: true }).click(); } },
 ];
 const server = await accessibilityFixture();
@@ -214,6 +383,10 @@ try {
             return issues;
           });
           item.reflow.push({ cssWidth, displayWidth: scale > 1 ? 1280 : 320, scale, issues });
+          if (route.narrowScroll && width === 1280 && scale === 4) {
+            try { await route.overflowKeyboard(page); item.overflowKeyboard = 'Passed at 320 CSS px'; }
+            catch (error) { item.error ??= error.stack; }
+          }
           if (scale === 4) await cdp.send('Emulation.clearDeviceMetricsOverride');
           await cdp.detach();
         }
@@ -246,7 +419,12 @@ try {
             await page.locator('.dashboard-surface').evaluate(node => { node.scrollTop = 0; });
           }
         }
-        if (['#tasks', 'dashboard', 'about-you'].includes(route.name)) await page.screenshot({ path: path.join(out, `${file}.png`) });
+        if (route.overflowKeyboard && (!route.narrowScroll || width <= 760)) {
+          try { await route.overflowKeyboard(page); item.overflowKeyboard = `Passed at ${width}px`; }
+          catch (error) { item.error ??= error.stack; }
+        }
+        if (['#tasks', 'dashboard', 'about-you', 'dashboard-builder-guide', 'dashboard-builder-review', 'dashboard-customize-review'].includes(route.name))
+          await page.screenshot({ path: path.join(out, `${file}.png`) });
         if (route.surface === 'menu') {
           const menu = page.getByRole('menu');
           await menu.getByRole('menuitem', { name: 'Usage', exact: true }).focus();
@@ -280,7 +458,9 @@ try {
           if (route.name === 'ask-agent') item.keyboard += '; Cancel returns to Add widget';
         }
         item.maxOpenDialogs = await page.evaluate(() => window.__a11yMaxDialogs);
-      } catch (error) { item.error = error.stack; }
+      } catch (error) { item.error ??= error.stack; }
+      if (route.name.startsWith('dashboard-builder-') || route.name.startsWith('dashboard-customize')) await page.unroute(guideRoute);
+      if (route.name === 'dashboard-builder-responsibilities') await page.unroute(builderRoute);
       if (route.name.startsWith('usage-meter-') || route.usage) {
         await page.unroute('**/api/usage/summary');
         await page.evaluate(() => localStorage.setItem('swarm.sidebarCollapsed', '0'));

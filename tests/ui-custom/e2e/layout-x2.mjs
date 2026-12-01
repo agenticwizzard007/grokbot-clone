@@ -30,7 +30,7 @@ export async function auditDashboardRoutes(evidence, inspectAlignment) {
           await page.goto('about:blank');
           await page.goto(`${server.base}/${route.hash.replace('{dashboard}', id)}`);
           await page.locator('.dashboard-page').waitFor();
-          if (['edit', 'settings', 'add', 'add-agent'].includes(route.state)) await page.getByRole('button', { name: 'Edit dashboard', exact: true }).click();
+          if (['edit', 'settings', 'add', 'add-agent'].includes(route.state)) await page.getByRole('button', { name: 'Edit layout', exact: true }).click();
           if (route.state === 'settings') await page.getByRole('button', { name: 'Settings: Daily summary', exact: true }).click();
           if (route.state === 'add' || route.state === 'add-agent') await page.getByRole('button', { name: 'Add widget', exact: true }).click();
           if (route.state === 'add-agent') await page.getByRole('button', { name: /Ask your agent Answers/ }).click();
@@ -42,7 +42,7 @@ export async function auditDashboardRoutes(evidence, inspectAlignment) {
           issues.push(...await surface.evaluate(root => {
             const issues = [];
             for (const el of root.querySelectorAll('p, label, button, span, strong, h2')) {
-              if (!el.checkVisibility() || !el.textContent.trim() || el.closest('svg')) continue;
+              if (!el.checkVisibility() || !el.textContent.trim() || el.closest('svg, .sr-only, .dashboard-sr-only')) continue;
               const minimum = el.matches('.dashboard-caption, .dashboard-library-item > span') ? 13 : 14;
               if (parseFloat(getComputedStyle(el).fontSize) < minimum) issues.push(`Text below ${minimum}px: ${el.textContent.trim()}`);
             }
@@ -50,11 +50,11 @@ export async function auditDashboardRoutes(evidence, inspectAlignment) {
               const card = toolbar.closest('.dashboard-widget')?.getBoundingClientRect(), box = toolbar.getBoundingClientRect();
               if (!card || box.left < card.left + 15 || box.right > card.right - 15 || box.bottom > card.bottom) issues.push('Edit toolbar must stay inside its card padding');
               const controls = [...toolbar.querySelectorAll('button')].filter(el => el.checkVisibility());
-              if (controls.length !== (innerWidth <= 760 ? 4 : 5)) issues.push('Compact edit controls, plus desktop drag');
+              if (controls.length !== 5) issues.push('Drag, move up, move down, settings and remove stay available at every width');
               if (innerWidth <= 760) {
                 const rows = new Map();
                 for (const control of controls) { const top = Math.round(control.getBoundingClientRect().top); rows.set(top, (rows.get(top) ?? 0) + 1); }
-                if (rows.size > 1 && (rows.size !== 2 || [...rows.values()].some(count => count !== 2))) issues.push('Phone edit icons need one row or a balanced two-by-two grid');
+                if (rows.size > 1 && (rows.size !== 2 || Math.max(...rows.values()) - Math.min(...rows.values()) > 1)) issues.push('Phone edit icons need one row or two balanced rows');
               }
               for (const control of controls) {
                 const target = control.getBoundingClientRect();
