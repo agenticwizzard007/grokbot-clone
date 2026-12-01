@@ -366,14 +366,16 @@ export function beginSetupInterview(botId: string) {
   const priorStatus = (db.prepare('SELECT onboarding_status FROM bot_setups WHERE bot_id=?').get(botId) as { onboarding_status: string } | undefined)?.onboarding_status;
   db.prepare("UPDATE bot_setups SET onboarding_status='interviewing', revision=revision+1, confirmed_at=NULL, updated_at=? WHERE bot_id=?").run(now(), botId);
   const s = getSetup(botId)!;
-  const questions = [
-    !s.brief.workflows.length ? 'Walk me through one typical input and the exact result or action you want from me.' : '',
-    !s.brief.action_boundaries ? 'Which actions should I handle on my own, and which decisions should I bring to you?' : '',
-  ].filter(Boolean).slice(0, 2);
-  const hasBrief = !!b.description.trim() || s.source.messages.length > 0 || !!s.source.interviewMessages?.length;
+  const limitsQuestion = 'Which actions should I handle on my own, and when should I ask you first?';
+  const questions = s.brief.open_questions.length ? s.brief.open_questions.slice(0, 2) : [
+    !s.brief.workflows.length ? 'What’s one real example of what you’d send and the result you’d want back?' : '',
+    !s.brief.action_boundaries ? limitsQuestion : '',
+  ].filter(Boolean);
+  const hasBrief = !!(b.description.trim() || s.source.messages.length || s.source.interviewMessages?.length || s.brief.workflows.length || s.brief.action_boundaries);
+  const nextStep = 'I’ll save a workflow with clear action limits for your review. Open **Continue setup** on the setup card in this chat to see the draft. When it’s ready, the card will show **Review agent**.';
   const text = hasBrief
-    ? `I’ll help you configure ${b.name}. My starting brief is: ${s.brief.purpose}\n\n${questions.length ? questions.map((q, i) => `${i + 1}. ${q}`).join('\n') : 'The job, workflow and action limits are already defined. Is anything missing, or should I prepare this setup for your review?'}\n\nYour saved role is visible in Details > Setup.`
-    : `What job would you like ${b.name} to handle? Give me one example of what you’d provide and the result you’d want back.\n\nI’ll ask about any important gaps and save the role in Details > Setup.`;
+    ? `I’ll help you configure ${b.name}.\n\n${s.brief.purpose}\n\n${questions.join('\n\n') || 'Is there anything you’d like to change before I prepare your saved workflow and action limits for review?'}\n\n${nextStep}`
+    : `What job would you like ${b.name} to handle? Share one real example of what you’d send and the result you’d want back.\n\n${limitsQuestion}\n\n${nextStep}`;
   // greeting marks the opening question so a later rename can find it at any position (R2F-009).
   appendRow(botId, 'message', { type: 'message', role: 'assistant', text, greeting: true });
   appendHistory(botId, [{ role: 'assistant', content: text }]);
@@ -396,14 +398,20 @@ export function saveSetupDraft(botId: string, userId: string, input: unknown) {
   const brief = briefSchema.parse(a);
   const missing = setupMissing(brief);
   if (a.stage === 'review' && missing.length) throw new Error(`Finish the brief before requesting review: ${missing.join('; ')}`);
-  const answers = a.source_message_seqs.map((seq) => {
-    const m = creationContext(botId).find((m) => m.seq === seq);
-    if (!m) throw new Error(`Message ${seq} is not a user answer in this conversation.`);
-    return { ...m, generation: b.generation };
+  const available = new Set(a.source_message_seqs.length ? creationContext(botId).map(m => m.seq) : []);
+  const refs = a.source_message_seqs.map(seq => {
+    if (!available.has(seq)) throw new Error(`Message ${seq} is not a user answer in this conversation.`);
+    return { botId, generation: b.generation, seq };
   });
-  const evidence = new Map((prior.source.interviewMessages ?? []).map((m) => [`${m.generation}:${m.seq}`, m]));
-  for (const m of answers) evidence.set(`${m.generation}:${m.seq}`, m);
-  const source = { ...prior.source, interviewMessages: [...evidence.values()] };
+  const answers = setupAnswers(userId, refs);
+  // Imported interview notes can have the same row coordinates as a new local answer.
+  const interviews = new Map((prior.source.interviewMessages ?? []).map(m => [`${m.generation}:${m.seq}:${m.text}`, m]));
+  const evidence = new Map((prior.source.sourceRefs ?? []).map(m => [`${m.botId}:${m.generation}:${m.seq}`, m]));
+  for (const m of answers) {
+    interviews.set(`${m.generation}:${m.seq}:${m.text}`, { generation: m.generation, seq: m.seq, text: m.text });
+    evidence.set(`${m.botId}:${m.generation}:${m.seq}`, m);
+  }
+  const source = { ...prior.source, interviewMessages: [...interviews.values()], ...(answers.length ? { sourceRefs: [...evidence.values()] } : {}) };
   db.transaction(() => {
     const result = db.prepare('UPDATE bot_setups SET brief=?, source=?, onboarding_status=?, revision=revision+1, confirmed_at=NULL, updated_at=? WHERE bot_id=? AND revision=?').run(JSON.stringify(brief), JSON.stringify(source), a.stage, now(), botId, a.revision);
     if (!result.changes) throw new Error('The configuration changed. Read the latest revision and retry.');
@@ -504,7 +512,7 @@ export function activateSetup(botId: string, revision: number) {
     dismissSetupQuestions(botId, now() + 1);
     const pending = db.prepare('SELECT pending_handoff FROM bot_setups WHERE bot_id=?').get(botId) as { pending_handoff: string | null };
     publishNativeEvent({ userId: b.user_id, botId, kind: 'setup.activated', sourceType: 'setup', sourceId: botId, sourceRevision: revision + 1, audience: 'user', data: { approvedRevision: revision } });
-    const text = 'Your setup is confirmed. I’ll follow the agreed responsibilities, workflows and working style.';
+    const text = `Your setup is confirmed. Send me a sample input here to try “${s.brief.workflows[0].name}”.`;
     appendRow(botId, 'message', { type: 'message', role: 'assistant', text });
     appendHistory(botId, [{ role: 'assistant', content: text }]);
     emitSetupStatus(botId);

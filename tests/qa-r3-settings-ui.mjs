@@ -193,30 +193,40 @@ try {
   }
   await reload();
   await card.waitFor();
-  assert.equal(await card.locator('.coworker-setup__readiness').innerText(), 'Computer: Asleep. Work waits for readiness.');
-  await card.getByRole('button', { name: 'Review Worker Bot configuration' }).click();
-  const resources = await card.locator('dt').filter({ hasText: /^Resources$/ }).evaluate(el => el.nextElementSibling.textContent);
-  assert.equal(resources, "User's private Slack account, Reconnect required");
-  await card.getByText('Original user answers', { exact: true }).click();
-  await card.getByText('No original user answers were saved for this setup.', { exact: true }).waitFor();
+  await card.getByRole('button', { name: 'Continue setup: Worker Bot' }).click();
+  const review = page.getByRole('dialog', { name: 'Set up Worker Bot' });
+  await review.getByRole('tab', { name: 'How it works' }).click();
+  const resources = await review.getByRole('heading', { name: 'Resources', exact: true }).evaluate(el => el.nextElementSibling.textContent);
+  assert.equal(resources, "User's private Slack account needs to be reconnected");
+  await review.getByRole('tab', { name: 'Review & activate' }).click();
+  assert.equal(await review.locator('.coworker-setup__readiness').innerText(), 'Computer: Asleep. Computer tasks need a connection.');
+  await review.getByText('Saved setup context', { exact: true }).click();
+  await review.getByText('No source answers were saved for this setup.', { exact: true }).waitFor();
 
   for (const source of [
     { sourceRefs: [{ botId: bot.id, generation: 1, seq: 1, text: ' ', contentHash: 'fixture' }], messages: [{ seq: 2, text: 'Use only the supplied notes.' }] },
     { sourceRefs: [{ botId: bot.id, generation: 1, seq: 3, text: 'Keep the summary concise.', contentHash: 'fixture' }], messages: [{ seq: 2, text: 'Use only the supplied notes.' }] },
+    { sourceRefs: [], messages: [], interviewMessages: [{ generation: 1, seq: 5, text: 'Keep the interview context.' }] },
     { sourceRefs: [], messages: [] },
   ]) {
     state.source = source; await reload();
-    await card.getByRole('button', { name: 'Review Worker Bot configuration' }).click();
-    await card.getByText('Original user answers', { exact: true }).click();
-    const expected = source.sourceRefs[0]?.text.trim() || source.messages[0]?.text;
-    if (expected) { assert.equal(await card.locator('blockquote').count(), 1); await card.locator('blockquote').getByText(expected, { exact: true }).waitFor(); }
-    else await card.getByText('No original user answers were saved for this setup.', { exact: true }).waitFor();
+    await card.getByRole('button', { name: 'Continue setup: Worker Bot' }).click();
+    await review.getByRole('tab', { name: 'Review & activate' }).click();
+    const verified = !!source.sourceRefs[0]?.text.trim();
+    await review.getByText(verified ? 'Original user answers' : 'Saved setup context', { exact: true }).click();
+    const expected = source.sourceRefs[0]?.text.trim() || source.messages[0]?.text || source.interviewMessages?.[0]?.text;
+    if (expected) {
+      assert.equal(await review.locator('blockquote').count(), 1);
+      await review.locator('blockquote').getByText(expected, { exact: true }).waitFor();
+      if (!verified) await review.getByText('These notes are saved with the setup; they aren’t linked to verified chat messages.').waitFor();
+    } else await review.getByText('No source answers were saved for this setup.', { exact: true }).waitFor();
   }
 
   await liveComputer(computer('running'));
-  await card.locator('.coworker-setup__readiness').filter({ hasText: 'Computer: Awake.' }).waitFor();
+  await review.locator('.coworker-setup__readiness').filter({ hasText: 'Computer: Awake.' }).waitFor();
   await liveComputer(computer('suspended'));
-  await card.locator('.coworker-setup__readiness').filter({ hasText: 'Computer: Asleep.' }).waitFor();
+  await review.locator('.coworker-setup__readiness').filter({ hasText: 'Computer: Asleep.' }).waitFor();
+  await review.getByRole('button', { name: 'Close review' }).click();
   await page.getByRole('button', { name: 'Show details', exact: true }).click();
   assert.equal(await details.getByRole('button', { name: 'Open computer', exact: true }).locator('small').innerText(), 'Asleep');
   assert.equal(await details.getByRole('button', { name: 'Open computer', exact: true }).locator('strong').innerText(), "Bot's computer");

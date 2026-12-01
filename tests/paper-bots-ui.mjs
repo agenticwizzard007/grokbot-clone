@@ -35,7 +35,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH 
 const evidence = 'docs/design/paper/build/pb-d'; fs.mkdirSync(evidence, { recursive: true }); fs.mkdirSync('.context/pb-d', { recursive: true });
 const report = [];
 const captureNames = { bots: 'bots', 'create-bot': 'create-bot', 'bot-activity': 'bot-activity', 'bot-settings-general': 'bs-general', room: 'room' };
-const wordBudgets = { bots: [40, 41], 'create-bot': [67, 49], room: [72, 66], 'bot-activity': [55, 51], 'bot-tasks': [44, 40], 'bot-files': [41, 38], 'bot-setup': [36, 32], 'bot-settings-general': [46, 42], 'bot-settings-skills': [37, 33], 'bot-settings-memories': [45, 41], 'bot-settings-routines': [39, 35], 'bot-settings-analytics': [24, 17], 'bot-settings-learning': [64, 57] };
+const wordBudgets = { bots: [40, 41], 'create-bot': [67, 67], room: [72, 66], 'bot-activity': [55, 51], 'bot-tasks': [44, 40], 'bot-files': [41, 38], 'bot-setup': [36, 32], 'bot-settings-general': [46, 42], 'bot-settings-skills': [37, 33], 'bot-settings-memories': [45, 41], 'bot-settings-routines': [39, 35], 'bot-settings-analytics': [24, 17], 'bot-settings-learning': [64, 57] };
 
 try {
   for (const width of (process.env.BOT_SIZES || '320,390,500,768,1280').split(',').map(Number)) for (const theme of ['light', 'dark']) {
@@ -47,7 +47,9 @@ try {
       const hash = route.hash.replace('{bot}', server.fixture.bot.id).replace('{room}', server.fixture.room);
       await page.goto('about:blank'); await page.goto(server.base + '/' + hash); await page.locator('.shell-header').waitFor(); await page.locator('[data-layout="page"]:visible').first().waitFor(); await page.evaluate(() => document.fonts.ready); await page.waitForTimeout(350);
       const issues = await page.evaluate(labelsAndLogos);
-      const words = await page.locator('.shell-content').evaluate(el => [...el.children].filter(child => !child.matches('.phone-tabs') && child.checkVisibility()).map(child => child.innerText).join(' ').trim().split(/\s+/).filter(Boolean).length);
+      const words = route.name === 'create-bot'
+        ? (await page.getByRole('dialog', { name: 'Create a Bot', exact: true }).innerText()).trim().split(/\s+/).filter(Boolean).length
+        : await page.locator('.shell-content').evaluate(el => [...el.children].filter(child => !child.matches('.phone-tabs') && child.checkVisibility()).map(child => child.innerText).join(' ').trim().split(/\s+/).filter(Boolean).length);
       if ([390, 1280].includes(width) && wordBudgets[route.name] && words > wordBudgets[route.name][width === 390 ? 1 : 0]) issues.push(`Copy budget: ${words} words`);
       if ([390, 1280].includes(width)) issues.push(...await page.evaluate(inspectAlignment, {}));
       if (width <= 760 && route.name !== 'bots') {
@@ -63,7 +65,13 @@ try {
       }
       if (route.name === 'create-bot') {
         assert.ok(await page.getByRole('button', { name: 'Start a room instead', exact: true }).isVisible());
-        assert.ok(await page.getByRole('button', { name: /^Bot model:/ }).isVisible());
+        const advanced = page.locator('summary').filter({ hasText: 'Advanced settings' });
+        const model = page.getByRole('button', { name: /^Bot model:/ });
+        assert.equal(await model.isVisible(), false, 'Model is hidden when Advanced settings is collapsed');
+        await advanced.click();
+        await model.waitFor({ state: 'visible' });
+        assert.ok(await model.isVisible());
+        await advanced.click();
       }
       if (route.name === 'bot-files') assert.ok(await page.getByText('Saved reports', { exact: true }).isVisible());
       if (route.name === 'bot-activity') {

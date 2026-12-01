@@ -62,6 +62,55 @@ async function ready(url, child) {
   throw new Error(`Local server did not start: ${logs.join('')}`);
 }
 
+async function setupGeometry(surface, controlSelector) {
+  return surface.evaluate((element, selector) => {
+    const rect = node => {
+      const { left, right, top, bottom } = node.getBoundingClientRect();
+      return { left, right, top, bottom };
+    };
+    const heading = element.querySelector('h2, h3');
+    const transcript = element.closest('.transcript');
+    const range = document.createRange();
+    range.selectNodeContents(heading);
+    return {
+      surface: rect(element), heading: rect(heading), transcript: transcript && rect(transcript),
+      lines: [...range.getClientRects()].map(({ left, right, top, bottom }) => ({ left, right, top, bottom })),
+      controls: [...element.querySelectorAll(selector)].map(control => {
+        const { left, right, top, bottom } = rect(control);
+        return { left, right, top, bottom, label: control.getAttribute('aria-label') || control.textContent,
+          hit: control.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2)) };
+      }),
+      overflow: element.scrollWidth > element.clientWidth,
+      pageOverflow: document.documentElement.scrollWidth > innerWidth,
+    };
+  }, controlSelector);
+}
+
+function assertSetupLayout(geometry, viewport, surface) {
+  const contains = (outer, inner) => inner.left >= outer.left - 0.5 && inner.right <= outer.right + 0.5
+    && inner.top >= outer.top - 0.5 && inner.bottom <= outer.bottom + 0.5;
+  const overlaps = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+  const bounds = { left: 0, top: 0, right: viewport.width, bottom: viewport.height };
+  if (surface === 'dialog') assert.ok(contains(bounds, geometry.surface), 'Dialog fits inside the viewport');
+  else {
+    const card = geometry.surface;
+    const transcript = geometry.transcript;
+    assert.ok(card.left >= Math.max(0, transcript.left) - 0.5 && card.right <= Math.min(viewport.width, transcript.right) + 0.5,
+      'Card fits horizontally inside the transcript and viewport');
+  }
+  assert.equal(geometry.overflow, false, `${surface} has no horizontal overflow`);
+  assert.equal(geometry.pageOverflow, false, 'Page has no horizontal overflow');
+  for (const line of geometry.lines) {
+    assert.ok(contains(geometry.heading, line), `Every name line stays inside the ${surface} heading`);
+    for (const control of geometry.controls) assert.equal(overlaps(line, control), false, `Name does not paint over ${control.label}`);
+  }
+  for (const [index, control] of geometry.controls.entries()) {
+    assert.ok(contains(geometry.surface, control), `${control.label} stays inside the ${surface}`);
+    assert.ok(control.hit, `${control.label} receives pointer input`);
+    for (const other of geometry.controls.slice(index + 1)) assert.equal(overlaps(control, other), false, `${control.label} and ${other.label} do not overlap`);
+  }
+}
+
 try {
   await ready(`${modelBase}/v1/models`, start(['tests/mock-provider.mjs', String(modelPort)]));
   await ready(`${apiBase}/api/health`, start(['--import', preload, '--import', 'tsx', 'server/src/index.ts']));
@@ -95,66 +144,47 @@ try {
     }, bot.id);
     try {
       await page.goto(`${base}/#bot/${encodeURIComponent(bot.id)}`);
-      const banner = page.getByRole('region', { name: `${name} setup`, exact: true });
-      await banner.waitFor();
+      const card = page.getByRole('article', { name: `${name} setup`, exact: true });
+      const cardTitle = card.getByRole('heading', { name, exact: true });
+      const continueSetup = card.getByRole('button', { name: `Continue setup: ${name}`, exact: true });
+      await cardTitle.waitFor();
       await page.evaluate(() => document.fonts.ready);
-      assert.equal(await banner.locator('.setup-banner__text').textContent(), 'Finish setup');
-      const geometry = await banner.evaluate(element => {
-        const rect = node => {
-          const { left, right, top, bottom } = node.getBoundingClientRect();
-          return { left, right, top, bottom };
-        };
-        const text = element.querySelector('.setup-banner__text');
-        const range = document.createRange();
-        range.selectNodeContents(text);
-        return {
-          banner: rect(element), text: rect(text),
-          lines: [...range.getClientRects()].map(({ left, right, top, bottom }) => ({ left, right, top, bottom })),
-          buttons: [...element.querySelectorAll('button')].map(button => ({
-            ...rect(button), label: button.textContent,
-            hit: button.contains(document.elementFromPoint(
-              (rect(button).left + rect(button).right) / 2,
-              (rect(button).top + rect(button).bottom) / 2)),
-          })),
-          overflow: element.scrollWidth > element.clientWidth,
-          pageOverflow: document.documentElement.scrollWidth > innerWidth,
-        };
+      await cardTitle.scrollIntoViewIfNeeded();
+      const titleVisible = await cardTitle.evaluate(heading => {
+        const { left, right, top, bottom } = heading.getBoundingClientRect();
+        return heading.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2));
       });
-      await page.screenshot({ path: path.join(evidence, `${label}.png`) });
-      await fs.writeFile(path.join(evidence, `${label}.json`), JSON.stringify(geometry, null, 2) + '\n');
-      const contains = (outer, inner) => inner.left >= outer.left - 0.5 && inner.right <= outer.right + 0.5
-        && inner.top >= outer.top - 0.5 && inner.bottom <= outer.bottom + 0.5;
-      const overlaps = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
-      assert.ok(contains({ left: 0, top: 0, right: viewport.width, bottom: viewport.height }, geometry.banner), 'Banner fits inside the viewport');
-      assert.equal(geometry.overflow, false, 'Banner has no horizontal overflow');
-      assert.equal(geometry.pageOverflow, false, 'Page has no horizontal overflow');
-      for (const line of geometry.lines) {
-        assert.ok(contains(geometry.text, line), 'Every rendered text line stays inside the text column');
-        for (const button of geometry.buttons) assert.equal(overlaps(line, button), false, `Text does not paint over ${button.label}`);
-      }
-      for (const button of geometry.buttons) {
-        assert.ok(contains(geometry.banner, button), `${button.label} stays inside the banner`);
-        assert.ok(button.hit, `${button.label} receives pointer input`);
-      }
-      assert.equal(overlaps(...geometry.buttons), false, 'Action buttons do not overlap');
-      await banner.getByRole('button', { name: 'Review setup', exact: true }).click();
-      const details = page.getByRole('complementary', { name: 'Conversation details' });
-      await details.getByRole('navigation', { name: 'Conversation details sections' })
-        .getByRole('button', { name: 'Setup', exact: true }).waitFor();
-      await details.getByRole('region', { name: 'Setup status', exact: true }).waitFor();
-      await details.getByRole('button', { name: 'Close details', exact: true }).click();
-      assert.equal((await api(`/bots/${bot.id}/setup`)).onboarding.status, 'interviewing', 'Review preserves pending setup');
-      await banner.getByRole('button', { name: 'Skip setup', exact: true }).click();
-      await banner.waitFor({ state: 'detached' });
+      await continueSetup.scrollIntoViewIfNeeded();
+      const cardLayout = await setupGeometry(card, 'button');
+      await page.screenshot({ path: path.join(evidence, `${label}-card.png`) });
+      await continueSetup.click();
+
+      const dialog = page.getByRole('dialog', { name: `Set up ${name}`, exact: true });
+      await dialog.getByRole('heading', { name, exact: true }).waitFor();
+      const dialogLayout = await setupGeometry(dialog, '.setup-review__close, [role="tab"], .setup-review__footer button');
+      await fs.writeFile(path.join(evidence, `${label}.json`), JSON.stringify({ card: cardLayout, dialog: dialogLayout }, null, 2) + '\n');
+      const disclosure = dialog.getByText('Start with a basic setup instead', { exact: true });
+      const skip = dialog.getByRole('button', { name: 'Skip setup', exact: true });
+      assert.equal(await skip.isVisible(), false, 'Skip setup is inside the collapsed disclosure');
+      await disclosure.click();
+      await skip.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: path.join(evidence, `${label}-dialog.png`) });
+      assert.equal((await api(`/bots/${bot.id}/setup`)).onboarding.status, 'interviewing', 'Opening setup and the basic setup disclosure preserves pending setup');
+      await skip.click();
+      await dialog.waitFor({ state: 'detached' });
+      await card.waitFor({ state: 'detached' });
       assert.equal((await api(`/bots/${bot.id}/setup`)).onboarding.status, 'active', 'Skip activates only the local fixture');
+      assertSetupLayout(dialogLayout, viewport, 'dialog');
+      assertSetupLayout(cardLayout, viewport, 'card');
+      assert.ok(titleVisible, 'The card heading can be scrolled into view');
       assert.deepEqual(errors, [], 'No browser errors or external requests');
-      console.log(`PASS N07 ${label}: contained text, visible actions, review navigation and skip activation`);
+      console.log(`PASS N07 ${label}: contained names, usable card and dialog controls, and basic skip activation`);
     } catch (error) {
       failures.push(`${label}: ${error.message}`);
       await page.screenshot({ path: path.join(evidence, `${label}-failure.png`) });
     } finally { await context.close(); }
   }
-  assert.deepEqual(failures, [], 'Setup banner contains names and keeps both actions usable');
+  assert.deepEqual(failures, [], 'Shared setup contains names and keeps the controls usable');
 } catch (error) {
   await fs.writeFile(path.join(evidence, 'server.log'), logs.join(''));
   throw error;

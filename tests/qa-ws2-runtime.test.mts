@@ -21,6 +21,7 @@ const { beginSetupInterview, skipSetup, getSetup, normalizeModelText, normalizeS
 const { functionSchemas, policyFor, computerFamily } = await import('../server/src/agent/tools.js');
 const { accountPreferences, saveAccountPreferences } = await import('../server/src/settings.js');
 const { enqueue, interrupt, resolveApproval, settleAgentJobs } = await import('../server/src/agent/loop.js');
+const { systemPrompt } = await import('../server/src/agent/prompt.js');
 const { llmClient } = await import('../server/src/lib/llm.js');
 const { hub } = await import('../server/src/lib/hub.js');
 const { Hono } = await import('hono');
@@ -103,6 +104,46 @@ test('MF-010: a brief change during setup is shown as a "Saved to setup" event r
   assert.match((event!.body as any).text, /mission "Summarise support tickets every morning\."/);
 });
 
+test('direct setup guides the user from a real example to review and a first input', async () => {
+  const response = await call('POST', '/api/bots', { name: 'Note Taker', description: 'Summarize supplied project notes.' });
+  assert.equal(response.status, 200);
+  const { bot } = await response.json();
+  const opening = () => listRows(bot.id).filter(row => row.body.type === 'message' && row.body.greeting).at(-1)?.body;
+  const first = opening();
+  assert.ok(first?.type === 'message');
+  assert.match(first.text, /Summarize supplied project notes/);
+  assert.match(first.text, /one real example of what you’d send and the result you’d want back/);
+  assert.match(first.text, /when should I ask you first/);
+  assert.equal(first.text.match(/\?/g)?.length, 2);
+  assert.match(first.text, /Continue setup.*setup card in this chat.*Review agent/);
+  assert.doesNotMatch(first.text, /Details > Setup|Skip setup/);
+
+  const answer = appendRow(bot.id, 'message', { type: 'message', role: 'user', text: 'I’ll paste meeting notes when I need three factual bullets. Return them here and ask before sharing anywhere else.' });
+  const prompt = await systemPrompt('owner', bot.id);
+  assert.match(prompt, /at most two focused questions/);
+  assert.match(prompt, /label it as a suggestion.*Wait for confirmation/);
+  assert.match(prompt, /call save_agent_setup.*before asking the next question/);
+  assert.match(prompt, /only when actual user answers establish.*explicit user requirements in the inherited brief/i);
+  assert.match(prompt, new RegExp(`Message ${answer.seq}: .*three factual bullets`));
+  assert.doesNotMatch(prompt, /Details > Setup|Skip setup/);
+  const initial = getSetup(bot.id)!;
+  assert.equal((await call('POST', `/api/bots/${bot.id}/setup/activate`, { revision: initial.onboarding.revision })).status, 409);
+  const saved = saveSetupDraft(bot.id, 'owner', {
+    ...initial.brief, revision: initial.onboarding.revision, stage: 'review', instructions: '', source_message_seqs: [answer.seq],
+    action_boundaries: 'Reply in chat. Ask before sharing elsewhere.',
+    workflows: [{ name: 'Meeting notes summary', trigger: 'The user sends meeting notes.', steps: ['Read the notes and extract the main points.'], output: 'Three factual bullets returned in chat.' }],
+  });
+  assert.equal((await call('POST', `/api/bots/${bot.id}/setup/activate`, { revision: saved.onboarding.revision })).status, 200);
+  assert.ok(listRows(bot.id).some(row => row.body.type === 'message' && row.body.text === 'Your setup is confirmed. Send me a sample input here to try “Meeting notes summary”.'));
+  assert.equal(db.prepare('SELECT 1 FROM agent_jobs WHERE bot_id=?').get(bot.id), undefined);
+
+  assert.equal((await call('POST', `/api/bots/${bot.id}/setup/interview`)).status, 200);
+  const refined = opening();
+  assert.ok(refined?.type === 'message');
+  assert.match(refined.text, /anything you’d like to change before I prepare your saved workflow and action limits for review/);
+  assert.doesNotMatch(refined.text, /one real example|when should I ask you first/);
+});
+
 test('Skip setup stops a pending interview, persists activation and serves the next turn as ready', async () => {
   const bot = newBot('Setup Bot');
   const entered = Promise.withResolvers<void>();
@@ -115,7 +156,7 @@ test('Skip setup stops a pending interview, persists activation and serves the n
       entered.resolve();
       return held.promise;
     }
-    return textStream(prompts.at(-1)!.includes('Reply exactly: "I\'m still being set up.') ? "I'm still being set up." : 'Ready to handle this request.');
+    return textStream(prompts.at(-1)!.includes('You are the setup consultant') ? 'Which workflow should I set up?' : 'Ready to handle this request.');
   });
   let response: Response | undefined;
   let pending: Promise<void> | undefined;
