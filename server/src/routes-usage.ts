@@ -1,14 +1,17 @@
 import { llmProvider } from './lib/llm.js';
-import { personalOpenRouterKey, usesPersonalOpenRouter } from './providers/openrouter.js';
+import { openrouterConnection, personalOpenRouterKey, usesPersonalOpenRouter } from './providers/openrouter.js';
 import { selectedCli } from './cli/store.js';
+import { refreshCliUsage } from './cli/catalog.js';
 import { Hono } from 'hono';
 import { env } from './env.js';
 import { requireUser, type AuthVars } from './lib/auth.js';
+import { hub } from './lib/hub.js';
+import { sha256 } from './lib/ids.js';
 import { dailyUsage } from './messaging/signup.js';
 import { canManageServer } from './settings.js';
 import { usageCsv, usageReport, usageTimezone, type UsageRange } from './usage.js';
 import { vmRates } from './usage-vm.js';
-import { planUsageSummary } from './plan-usage.js';
+import { OPENROUTER_USAGE_MAX_AGE_MS, planUsageSummary } from './plan-usage.js';
 
 /**
  * /api/usage: the AI usage monitor. Everyone sees their own usage; the server's owner (who pays
@@ -20,14 +23,26 @@ usageApi.use('*', requireUser);
 const RANGES: UsageRange[] = ['today', '7d', '30d', 'month'];
 const parseRange = (v: string | undefined): UsageRange => (RANGES.includes(v as UsageRange) ? (v as UsageRange) : '30d');
 
-const nextUtcMidnight = () => {
-  const d = new Date();
-  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1);
-};
-
 usageApi.get('/summary', (c) => {
   c.header('Cache-Control', 'no-store');
-  return c.json(planUsageSummary(c.get('user').id, Date.now(), 'account'));
+  const user = c.get('user');
+  const personal = openrouterConnection(user.id);
+  const hash = personal?.encrypted_key ? personal.key_hash : canManageServer(user) && env.openrouterKey ? sha256(env.openrouterKey) : null;
+  const cached = hash ? providerCache.get(hash)?.report : undefined;
+  return c.json(planUsageSummary(user.id, Date.now(), 'account', cached && { checkedAt: cached.checkedAt, ...cached.body.openrouter }));
+});
+
+const usageRefreshes = new Map<string, Promise<void>>();
+usageApi.post('/connections/refresh', (c) => {
+  c.header('Cache-Control', 'no-store');
+  const user = c.get('user');
+  if (!usageRefreshes.has(user.id)) {
+    const publish = () => hub.emit(user.id, { type: 'usage' });
+    const providerRefresh = refreshOpenRouterUsage(user).then(updated => { if (updated) publish(); });
+    const refresh = Promise.allSettled([refreshCliUsage(user.id, publish), providerRefresh]);
+    usageRefreshes.set(user.id, refresh.then(() => { usageRefreshes.delete(user.id); }));
+  }
+  return c.json({ ok: true }, 202);
 });
 
 usageApi.get('/', (c) => {
@@ -35,7 +50,7 @@ usageApi.get('/', (c) => {
   const owner = canManageServer(user);
   const scope = c.req.query('scope') === 'all' && owner ? 'all' : 'me';
   const report = usageReport(scope === 'all' ? null : user.id, parseRange(c.req.query('range')), usageTimezone(user.id));
-  const daily = dailyUsage(user.id);
+  const daily = dailyUsage(user.id, report.range.to);
   return c.json({
     ...report,
     scope,
@@ -45,13 +60,72 @@ usageApi.get('/', (c) => {
     computerProvider: env.computerProvider,
     computerRates: vmRates(),
     // Free plan (accounts that signed up by text): a daily message allowance that resets at midnight UTC.
-    limits: { dailyMessages: daily.limit > 0 ? { used: daily.used, limit: daily.limit, resetsAt: nextUtcMidnight() } : null },
+    limits: { dailyMessages: daily.limit > 0 ? { used: daily.used, limit: daily.limit, resetsAt: daily.resetsAt } : null },
   });
 });
 
 // ---------- personal provider usage, or shared defaults for the owner ----------
 
-let providerCache: { at: number; key: string; body: unknown } | null = null;
+function openRouterKeyReport(data: any) {
+  const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  return {
+    provider: llmProvider(),
+    openrouter: {
+      label: typeof data.label === 'string' ? data.label : null,
+      usage: { today: n(data.usage_daily), week: n(data.usage_weekly), month: n(data.usage_monthly), allTime: n(data.usage) },
+      byokUsage: { today: n(data.byok_usage_daily), month: n(data.byok_usage_monthly) },
+      limit: n(data.limit),
+      limitRemaining: n(data.limit_remaining),
+      limitReset: typeof data.limit_reset === 'string' ? data.limit_reset : null,
+      budgets: Array.isArray(data.budgets)
+        ? data.budgets.map((b: any) => ({ scope: String(b.scope ?? ''), limitUsd: n(b.limit_usd), spendUsd: n(b.spend_usd), remainingUsd: n(b.remaining_usd), resetInterval: b.reset_interval ?? null, resetsAt: b.resets_at ?? null }))
+        : [],
+      freeTier: data.is_free_tier === true,
+    },
+    note: 'From OpenRouter: everything this key spent, including use outside Swarm. Credits are US dollars.',
+  };
+}
+
+type ProviderReport = { checkedAt: number; body: ReturnType<typeof openRouterKeyReport> };
+type ProviderResult = { report: ProviderReport } | { status: number };
+type ProviderCacheEntry = { report?: ProviderReport; pending?: Promise<ProviderResult>; retryAt?: number };
+const providerCache = new Map<string, ProviderCacheEntry>();
+
+function openRouterReportFresh(entry: ProviderCacheEntry | undefined) {
+  return !!entry?.report && Date.now() - entry.report.checkedAt < OPENROUTER_USAGE_MAX_AGE_MS;
+}
+
+function readOpenRouterKey(key: string): Promise<ProviderResult> {
+  const hash = sha256(key);
+  let cached = providerCache.get(hash);
+  if (!cached) {
+    if (providerCache.size >= 200) providerCache.delete(providerCache.keys().next().value!);
+    cached = {};
+    providerCache.set(hash, cached);
+  }
+  const entry = cached;
+  if (openRouterReportFresh(entry)) return Promise.resolve({ report: entry.report! });
+  return entry.pending ??= (async () => {
+    const response = await fetch(`${env.openrouterBaseUrl}/key`, { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(15_000) });
+    if (!response.ok) return { status: response.status };
+    const data = ((await response.json()) as any)?.data ?? {};
+    const report = { checkedAt: Date.now(), body: openRouterKeyReport(data) };
+    entry.report = report;
+    return { report };
+  })().finally(() => {
+    entry.pending = undefined;
+    entry.retryAt = Date.now() + 30_000;
+  });
+}
+
+async function refreshOpenRouterUsage(user: { id: string; email: string }): Promise<boolean> {
+  const personal = openrouterConnection(user.id);
+  const key = personal?.encrypted_key ? personalOpenRouterKey(user.id) : canManageServer(user) ? env.openrouterKey : '';
+  if (!key) return false;
+  const cached = providerCache.get(sha256(key));
+  if (openRouterReportFresh(cached) || Date.now() < (cached?.retryAt ?? 0)) return false;
+  return 'report' in await readOpenRouterKey(key);
+}
 
 usageApi.get('/provider', async (c) => {
   const cli = selectedCli(c.get('user').id);
@@ -70,30 +144,10 @@ usageApi.get('/provider', async (c) => {
         : 'No model key is set yet.',
     });
   }
-  if (providerCache && providerCache.key === key && Date.now() - providerCache.at < 60_000) return c.json(providerCache.body);
   try {
-    const r = await fetch(`${env.openrouterBaseUrl}/key`, { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(15_000) });
-    if (!r.ok) return c.json({ provider: llmProvider(), openrouter: null, note: `OpenRouter answered ${r.status}.` });
-    const d = ((await r.json()) as any)?.data ?? {};
-    const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-    const body = {
-      provider: llmProvider(),
-      openrouter: {
-        label: typeof d.label === 'string' ? d.label : null,
-        usage: { today: n(d.usage_daily), week: n(d.usage_weekly), month: n(d.usage_monthly), allTime: n(d.usage) },
-        byokUsage: { today: n(d.byok_usage_daily), month: n(d.byok_usage_monthly) },
-        limit: n(d.limit),
-        limitRemaining: n(d.limit_remaining),
-        limitReset: typeof d.limit_reset === 'string' ? d.limit_reset : null,
-        budgets: Array.isArray(d.budgets)
-          ? d.budgets.map((b: any) => ({ scope: String(b.scope ?? ''), limitUsd: n(b.limit_usd), spendUsd: n(b.spend_usd), remainingUsd: n(b.remaining_usd), resetInterval: b.reset_interval ?? null, resetsAt: b.resets_at ?? null }))
-          : [],
-        freeTier: d.is_free_tier === true,
-      },
-      note: 'From OpenRouter: everything this key spent, including use outside Swarm. Credits are US dollars.',
-    };
-    providerCache = { at: Date.now(), key, body };
-    return c.json(body);
+    const result = await readOpenRouterKey(key);
+    if ('status' in result) return c.json({ provider: llmProvider(), openrouter: null, note: `OpenRouter answered ${result.status}.` });
+    return c.json({ ...result.report.body, provider: llmProvider() });
   } catch (e) {
     return c.json({ provider: llmProvider(), openrouter: null, note: "Could not reach OpenRouter. Try again shortly." });
   }

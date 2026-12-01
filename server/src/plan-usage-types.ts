@@ -6,6 +6,23 @@ export interface UsageAmounts {
   unpricedRequests: number;
   label: string;
 }
+export interface PlanUsageWindow {
+  label: string;
+  percentUsed: number | null;
+  resetsAt: number | null;
+}
+export interface PlanUsageConnection {
+  id: 'api-allowance' | 'free-allowance' | 'openrouter' | 'direct' | 'claude-cli' | 'codex-cli';
+  provider: 'swarm' | 'openrouter' | 'direct' | 'claude-cli' | 'codex-cli';
+  name: string;
+  billing: 'api' | 'plan' | 'free';
+  state: 'available' | 'unavailable' | 'stale';
+  /** Epoch milliseconds of the provider's observation, when one exists. */
+  checkedAt?: number | null;
+  windows: PlanUsageWindow[];
+  usedCents?: number;
+  limitCents?: number | null;
+}
 export interface PlanUsageSummary {
   plan: {
     name: string;
@@ -22,6 +39,7 @@ export interface PlanUsageSummary {
     unpricedRequests: number;
   };
   ownKeys: UsageAmounts;
+  connections?: PlanUsageConnection[];
   uncategorized: UsageAmounts;
   week: {
     start: number;

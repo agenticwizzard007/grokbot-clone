@@ -29,7 +29,7 @@ let config;
 if (${JSON.stringify(provider)} === 'claude') config=JSON.parse(args[args.indexOf('--mcp-config')+1]).mcpServers.swarm;
 else { const raw=args.find(a=>a.startsWith('mcp_servers=')); config={url:JSON.parse(/url=("(?:[^"\\\\]|\\\\.)*")/.exec(raw)[1]),headers:{Authorization:JSON.parse(/Authorization=("(?:[^"\\\\]|\\\\.)*")/.exec(raw)[1])}}; }
 audit({kind:'start',cwd,args,input,config,env:process.env});
-let answer='done', finalUsage={input_tokens:3,output_tokens:2};
+let answer='done', finalUsage={input_tokens:3,output_tokens:2}, modelUsage;
 const client = new Client({name:'native-runner-fixture',version:'1'});
 const rpc = async (id,name,input) => {const response=await fetch(config.url,{method:'POST',headers:{...config.headers,'Content-Type':'application/json',Accept:'application/json, text/event-stream'},body:JSON.stringify({jsonrpc:'2.0',id,method:'tools/call',params:{name,arguments:input}})});return response.json();};
 ${bootstrap ? `await client.connect(new StreamableHTTPClientTransport(new URL(config.url),{requestInit:{headers:config.headers}})); const listing=await client.listTools(); audit({kind:'tools',tools:listing.tools});` : ''}
@@ -37,7 +37,7 @@ ${script}
 await client.close();
 const output={text:answer,tool_calls:[]};
 if (${JSON.stringify(provider)} === 'codex') {fs.writeFileSync(args[args.indexOf('--output-last-message')+1],JSON.stringify(output));console.log(JSON.stringify({type:'turn.completed',usage:finalUsage}));}
-else console.log(JSON.stringify({type:'result',subtype:'success',structured_output:output,usage:finalUsage}));
+else console.log(JSON.stringify({type:'result',subtype:'success',structured_output:output,usage:finalUsage,modelUsage}));
 `, { mode: 0o700 });
   const events = async () => { try { return (await readFile(auditFile, 'utf8')).trim().split('\n').map(x => JSON.parse(x)); } catch (error: any) { if (error.code === 'ENOENT') return []; throw error; } };
   const options = { [`${provider}Path`]: executable, env: { PATH: process.env.PATH, HOME: root, CODEX_HOME: join(root, 'codex'), CLAUDE_CONFIG_DIR: join(root, 'claude'), OPENAI_API_KEY: 'private-sentinel', ANTHROPIC_BASE_URL: 'https://untrusted.test', NODE_OPTIONS: '--untrusted' } };
@@ -121,6 +121,20 @@ for (const provider of ['codex', 'claude']) test(`${provider}: final usage remai
     const f = await fixture(t, provider, `finalUsage=${raw === undefined ? 'undefined' : JSON.stringify(raw)};`);
     const result = await runGeneration(request(provider), { ...f.options, onToolCall: async () => ({ output: 'unused' }) });
     const { text, ...accounting } = result;
+    assert.deepEqual(accounting, expected);
+  }
+});
+
+test('Claude native results use complete aggregate counters or retain complementary partial counters', async t => {
+  for (const [models, overall, expected] of [
+    [{ test: {} }, { input_tokens: 8, output_tokens: 3 }, { usage_status: 'complete', usage: { input_tokens: 8, output_tokens: 3 } }],
+    [{ test: { inputTokens: 7 } }, { output_tokens: 2 }, { usage_status: 'partial', usage: { input_tokens: 7, output_tokens: 2 } }],
+    [{ test: { inputTokens: 7, outputTokens: 2 } }, { input_tokens: 9, output_tokens: 4 }, { usage_status: 'complete', usage: { input_tokens: 7, output_tokens: 2 } }],
+  ] as const) {
+    const f = await fixture(t, 'claude', `modelUsage=${JSON.stringify(models)};finalUsage=${JSON.stringify(overall)};`);
+    const { text, model, ...accounting } = await runGeneration(request('claude'), { ...f.options, onToolCall: async () => ({ output: 'unused' }) });
+    assert.deepEqual(JSON.parse(text), { text: 'done', tool_calls: [] });
+    assert.equal(model, 'test');
     assert.deepEqual(accounting, expected);
   }
 });

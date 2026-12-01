@@ -19,6 +19,8 @@ export async function refreshPlanUsage() {
   const timeout = setTimeout(() => controller.abort(), 15_000);
   usage.setState({ account, loading: true });
   const current = () => request === controller && useStore.getState().user?.id === account;
+  // Provider probes run in the background; their usage event invalidates this summary.
+  void api.refreshUsageConnections(AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)])).catch(() => {});
   try {
     const summary = await api.usageSummary(controller.signal);
     if (!summary.plan || !summary.ownKeys) throw new Error('Usage unavailable');
@@ -72,5 +74,16 @@ export function usePlanUsage() {
     if (++consumers === 1) unsubscribe = subscribe();
     return () => { if (--consumers === 0) { unsubscribe?.(); unsubscribe = undefined; } };
   }, []);
+  useEffect(() => {
+    if (state.account !== account || !state.summary?.connections) return;
+    const now = Date.now();
+    const boundaries = state.summary.connections.flatMap(connection => [
+      ...(connection.checkedAt ? [connection.checkedAt + (connection.provider === 'openrouter' ? 60_000 : 30_000)] : []),
+      ...connection.windows.map(window => window.resetsAt ?? 0),
+    ]).filter(time => time > now && time - now < 2_147_483_647);
+    if (!boundaries.length) return;
+    const timer = window.setTimeout(() => void refreshPlanUsage(), Math.min(...boundaries) - now + 1);
+    return () => window.clearTimeout(timer);
+  }, [account, state.account, state.summary]);
   return { summary: state.account === account ? state.summary : null, error: state.account === account && state.error, loading: state.loading, refresh: refreshPlanUsage };
 }

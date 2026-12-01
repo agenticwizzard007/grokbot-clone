@@ -247,6 +247,25 @@ test('legacy subscription availability is inferred while valid zero counters rem
   assert.equal(report.totals.knownOutputRequests, 1);
 });
 
+test('units-only events contribute to requests and units without adding token coverage', async () => {
+  clear();
+  usage.recordUnits({ userId: member, model: 'voice', kind: 'voice', units: 2, unit: 'minutes', requestId: 'legacy-voice' });
+  db.prepare('UPDATE usage_events SET token_fields=NULL WHERE request_id=?').run('legacy-voice');
+  usage.recordUnits({ userId: member, model: 'voice', kind: 'voice', units: 1, unit: 'minutes' });
+  await usage.recordModelUsage({ userId: member, model: 'codex/default', kind: 'chat', response: {
+    billing: 'subscription', provider: 'codex-cli', usage: { input_tokens: 0, output_tokens: 0 },
+  } });
+  const { body: report } = await get(member, '/api/usage?range=today');
+  const totals = report.totals;
+  assert.deepEqual([totals.requests, totals.voiceMinutes, totals.inputTokens, totals.outputTokens], [3, 3, 0, 0]);
+  assert.deepEqual([totals.knownTokenRequests, totals.knownInputRequests, totals.knownOutputRequests], [1, 1, 1]);
+  assert.equal(totals.unavailableUsageRequests, 0, 'non-token work does not have missing model usage');
+  assert.equal(report.byKind.find((row: any) => row.key === 'voice').knownTokenRequests, 0);
+  const [columns, ...records] = usage.usageCsv(member, 'today').trim().split('\n').map(line => line.split(','));
+  const input = columns.indexOf('input_tokens');
+  assert.deepEqual(records.map(record => record[input]), ['', '', '0']);
+});
+
 for (const scenario of ['mixed', 'CLI only', 'API only', 'empty'] as const) {
   test(`billing sources: ${scenario} period uses recorded billing and providers`, async () => {
     clear();

@@ -1,10 +1,15 @@
-import type { PlanUsageSummary } from './plan-usage-types.js';
+import type { PlanUsageConnection, PlanUsageSummary, PlanUsageWindow } from './plan-usage-types.js';
 import { db } from './db.js';
 import { env } from './env.js';
 import { rangeBounds, usageTimezone, type UsageRange } from './usage.js';
 import { reportDay, reportDayStart, shiftDay } from './report-days.js';
-import { selectedCli } from './cli/store.js';
-import { cachedCliCatalog } from './cli/catalog.js';
+import { selectedCli, type CliProvider } from './cli/store.js';
+import { cachedCliCatalog, CLI_USAGE_MAX_AGE_MS, connectedCliProviders } from './cli/catalog.js';
+import { getAccount } from './accounts.js';
+import { isTenant } from './deployment.js';
+import { dailyUsage } from './messaging/signup.js';
+import { openrouterConnection } from './providers/openrouter.js';
+import { privateKeyStatus } from './providers/private-keys.js';
 export { displayUsagePercent } from './plan-usage-percent.js';
 
 export const OWN_KEYS_LABEL = 'On your own keys (does not count toward the plan)';
@@ -65,8 +70,74 @@ function subscriptionName(provider: 'claude' | 'codex', plan?: string | null) {
   return Object.hasOwn(tiers, code) ? `Claude ${tiers[code]} plan` : 'Claude plan';
 }
 
+export const OPENROUTER_USAGE_MAX_AGE_MS = 60_000;
+
+/** A cached key report from the usage routes, after checking the account's access to the key. */
+export interface OpenRouterUsageObservation {
+  checkedAt: number;
+  limit: number | null;
+  limitRemaining: number | null;
+  limitReset: string | null;
+}
+
+const openRouterResetLabels = new Map([['daily', 'Daily key limit'], ['weekly', 'Weekly key limit'], ['monthly', 'Monthly key limit']]);
+
+function openRouterUsage(observation: OpenRouterUsageObservation | undefined, at: number): PlanUsageConnection {
+  const connection: PlanUsageConnection = { id: 'openrouter', provider: 'openrouter', name: 'OpenRouter', billing: 'api',
+    state: 'unavailable', windows: [] };
+  if (!observation || observation.checkedAt > at) return connection;
+  const { limit, limitRemaining, limitReset, checkedAt } = observation;
+  connection.checkedAt = checkedAt;
+  if (limit === null || limit <= 0 || limitRemaining === null || limitRemaining > limit) return connection;
+  const used = limit - limitRemaining;
+  const percentUsed = used / limit * 100;
+  if (!Number.isFinite(percentUsed)) return connection;
+  // OpenRouter names the reset interval. The key report does not give an exact reset timestamp.
+  const label = openRouterResetLabels.get(limitReset ?? '') ?? 'Key limit';
+  const fresh = at - checkedAt < OPENROUTER_USAGE_MAX_AGE_MS;
+  connection.state = fresh ? 'available' : 'stale';
+  connection.windows = [{ label, percentUsed: fresh ? percentUsed : null, resetsAt: null }];
+  if (fresh) {
+    const usedCents = Math.round(used * 100), limitCents = Math.round(limit * 100);
+    if (Number.isSafeInteger(usedCents) && Number.isSafeInteger(limitCents) && limitCents > 0) {
+      connection.usedCents = usedCents;
+      connection.limitCents = limitCents;
+    }
+  }
+  return connection;
+}
+
+function apiAndFreeConnections(userId: string, at: number, accountPlan: PlanUsageConnection, openRouter: OpenRouterUsageObservation | undefined) {
+  const connections = [accountPlan];
+  if (getAccount(userId)?.signupSource === 'text') {
+    const daily = dailyUsage(userId, at);
+    if (Number.isFinite(daily.limit) && daily.limit > 0) {
+      connections.push({ id: 'free-allowance', provider: 'swarm', name: 'Free allowance', billing: 'free', state: 'available',
+        windows: [{ label: 'Daily messages', percentUsed: daily.used / daily.limit * 100, resetsAt: daily.resetsAt }] });
+    }
+  }
+  if (openrouterConnection(userId)?.encrypted_key || (!isTenant && env.openrouterKey)) connections.push(openRouterUsage(openRouter, at));
+  const directConnected = isTenant ? (privateKeyStatus(userId) as { provider: string; connected: number }[])
+    .some(row => row.provider === 'direct' && row.connected === 1) : !!env.directKey;
+  if (directConnected) connections.push({ id: 'direct', provider: 'direct', name: 'Direct API', billing: 'api', state: 'unavailable', windows: [] });
+  return connections;
+}
+
+function subscriptionConnection(userId: string, cli: CliProvider, at: number): PlanUsageConnection {
+  const id = `${cli}-cli` as const;
+  const catalog = cachedCliCatalog(userId, cli);
+  const usage = catalog?.usage;
+  const checkedAt = usage?.available && usage.windows.length && usage.checkedAt > 0 && usage.checkedAt <= at ? usage.checkedAt : null;
+  const fresh = checkedAt !== null && at - checkedAt < CLI_USAGE_MAX_AGE_MS;
+  const windows = usage?.available && checkedAt !== null ? usage.windows.map(window => ({ label: window.label, resetsAt: window.resetsAt,
+    percentUsed: fresh && (window.resetsAt === null || window.resetsAt > at) ? window.usedPercent : null })) : [];
+  const state = windows.some(window => window.percentUsed !== null) ? 'available' : windows.length ? 'stale' : 'unavailable';
+  return { id, provider: id, name: cli === 'codex' ? 'Codex ChatGPT plan' : subscriptionName(cli, catalog?.plan),
+    billing: 'plan', state, checkedAt, windows };
+}
+
 /** Read-only account summary. No provider discovery or key-wide billing requests. */
-export function planUsageSummary(userId: string, at = Date.now(), basis: 'connection' | 'account' = 'connection'): PlanUsageSummary {
+export function planUsageSummary(userId: string, at = Date.now(), basis: 'connection' | 'account' = 'connection', openRouter?: OpenRouterUsageObservation): PlanUsageSummary {
   const timezone = usageTimezone(userId);
   const month = `${reportDay(at, timezone).slice(0, 7)}-01`;
   const nextMonth = new Date(`${month}T00:00:00Z`);
@@ -77,27 +148,34 @@ export function planUsageSummary(userId: string, at = Date.now(), basis: 'connec
   const week = planUsageRange(userId, '7d', at);
   // The account allowance does not change when the user selects a model connection.
   const cli = basis === 'account' ? null : selectedCli(userId);
-  const catalog = cli ? cachedCliCatalog(userId, cli) : null;
+  const subscriptions = connectedCliProviders(userId).map(provider => subscriptionConnection(userId, provider, at));
+  const selected = subscriptions.find(connection => connection.id === `${cli}-cli`);
   // A subscription never inherits the configured API dollar allowance.
-  const limitCents = cli ? null : configuredLimit();
-  const observed = catalog?.usage;
-  const windows = observed?.available && observed.checkedAt <= at && at - observed.checkedAt < 30_000
-    ? observed.windows.filter(window => Number.isFinite(window.usedPercent) && (window.resetsAt === null || window.resetsAt > at)) : [];
-  const window = windows.reduce<(typeof windows)[number] | null>((best, item) => !best || item.usedPercent > best.usedPercent ? item : best, null);
-  const rawPercent = limitCents === null ? null : period.plan.usedCents / limitCents * 100;
+  const accountLimitCents = configuredLimit();
+  const limitCents = cli ? null : accountLimitCents;
+  const window = selected?.windows.reduce<PlanUsageWindow | null>((best, item) =>
+    item.percentUsed !== null && (best?.percentUsed == null || item.percentUsed > best.percentUsed) ? item : best, null);
+  const rawPercent = accountLimitCents === null ? null : period.plan.usedCents / accountLimitCents * 100;
+  const accountPercent = rawPercent !== null && Number.isFinite(rawPercent) ? rawPercent : null;
+  const accountName = env.planName.trim() || 'API credits';
   return {
     plan: {
-      name: env.planName.trim() || (cli ? subscriptionName(cli, catalog?.plan) : 'API credits'),
+      name: cli ? env.planName.trim() || (cli === 'claude' ? selected?.name : null) || subscriptionName(cli) : accountName,
       billing: cli ? 'plan' as const : 'api' as const,
       provider: cli ? `${cli}-cli` : null,
       periodStart, periodEnd,
       usedCents: period.plan.usedCents, limitCents,
-      percentUsed: cli ? window?.usedPercent ?? null : rawPercent !== null && Number.isFinite(rawPercent) ? rawPercent : null,
+      percentUsed: cli ? window?.percentUsed ?? null : accountPercent,
       unit: cli ? 'percent' as const : 'usd' as const,
       resetsAt: cli ? window?.resetsAt ?? null : periodEnd,
       estimatedCents: period.plan.estimatedCents, unpricedRequests: period.plan.unpricedRequests,
     },
     ownKeys: { ...period.ownKeys, label: OWN_KEYS_LABEL },
+    connections: [...apiAndFreeConnections(userId, at, {
+      id: 'api-allowance', provider: 'swarm', name: accountName, billing: 'api',
+      state: accountPercent === null ? 'unavailable' : 'available', usedCents: period.plan.usedCents, limitCents: accountLimitCents,
+      windows: [{ label: 'Monthly allowance', percentUsed: accountPercent, resetsAt: periodEnd }],
+    }, openRouter), ...subscriptions],
     uncategorized: { ...period.uncategorized, label: 'Historical usage with unknown key source' },
     week: { start: week.start, end: week.end, planUsedCents: week.planUsedCents, ownKeysUsedCents: week.ownKeysUsedCents,
       uncategorizedCents: week.uncategorized.usedCents, days: week.days },
