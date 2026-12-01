@@ -25,7 +25,6 @@
 .settings-disclosure > summary::before, .paper-settings .learning-disclosure > summary::before { content: '+'; }
 .settings-disclosure[open] > summary::before, .paper-settings .learning-disclosure[open] > summary::before { content: '-'; }
 .settings-disclosure > .settings-stack { padding-top: var(--space-3); }
-.settings-connect-sheet .layout-page { max-height: 85vh; overflow-y: auto; }
 .settings-connect-sheet .settings-command { display: flex; flex-wrap: wrap; gap: 0 0.5ch; white-space: normal; }
 .settings-command > span { white-space: nowrap; }
 .paper-settings .learning-fields { gap: var(--space-3); }

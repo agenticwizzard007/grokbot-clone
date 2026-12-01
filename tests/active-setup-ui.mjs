@@ -48,25 +48,27 @@ try {
       if (url.pathname === '/src/main.tsx') return route.fulfill({ contentType: 'application/javascript', body: `
 import React from '/node_modules/.vite/deps/react.js';
 import ReactDOM from '/node_modules/.vite/deps/react-dom_client.js';
-import { SetupBanner } from '/src/components/SetupBanner.tsx';
+import { AgentSetupCard } from '/src/components/AgentSetupCard.tsx';
 import { SuggestedIntegrations } from '/src/components/SuggestedIntegrations.tsx';
 import { AgentConfiguration } from '/src/components/config/AgentConfiguration.tsx';
 import { useStore } from '/src/store.ts';
 import '/src/styles/tokens.css'; import '/src/styles/base.css'; import '/src/styles/config.css';
+import '/src/styles/modals.css';
 const { bots } = await (await fetch('/api/bots')).json();
 const stale = { ...bots[0], onboarding: { status: 'interviewing', revision: 31 } };
-useStore.setState({ user: { id: 'owner', name: 'Test account' }, bots: [stale] });
+useStore.setState({ user: { id: 'owner', name: 'Test account' }, bots: [stale], selectedBotId: stale.id });
 window.refreshConnections = () => useStore.getState().handleEvent({ type: 'connections' });
 window.replayStaleRoster = () => useStore.getState().handleEvent({ type: 'bot', bot: stale });
 window.currentBot = () => useStore.getState().bots[0];
 window.showFixture = async name => {
   const { bots } = await (await fetch('/api/bots')).json();
-  useStore.setState({ bots: [bots.find(bot => bot.name === name)] });
+  const bot = bots.find(bot => bot.name === name);
+  useStore.setState({ bots: [bot], selectedBotId: bot.id });
 };
 function Harness() {
   const bot = useStore(state => state.bots[0]);
   return React.createElement('main', { style: { maxWidth: 700, margin: 'auto', padding: 20 } },
-    React.createElement(SetupBanner, { bot }),
+    React.createElement(AgentSetupCard, { bot }),
     React.createElement(SuggestedIntegrations, { botId: bot.id, description: bot.description, instructions: bot.instructions }),
     React.createElement(AgentConfiguration, { bot }));
 }
@@ -75,12 +77,13 @@ ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(
       return route.continue();
     });
     await page.goto(origin);
-    await page.getByText('Active configuration', { exact: true }).waitFor();
+    await page.locator('.pb-setup-status').getByText('Active', { exact: true }).waitFor();
     await page.waitForFunction(() => window.currentBot().onboarding.status === 'active');
     assert.equal(await page.evaluate(() => window.currentBot().onboarding.revision), 32);
-    assert.equal(await page.getByRole('button', { name: 'Skip setup', exact: true }).count(), 0);
+    const activeSetup = page.getByRole('article', { name: 'Active Bot setup', exact: true });
+    assert.equal(await activeSetup.count(), 0);
     await page.evaluate(() => window.replayStaleRoster());
-    assert.equal(await page.getByRole('region', { name: 'Active Bot setup' }).count(), 0);
+    assert.equal(await activeSetup.count(), 0);
     await until(() => held.length > 0);
     await page.clock.install();
     // Repeated refresh events must not reset the total loading deadline.
@@ -89,14 +92,15 @@ ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(
       await page.evaluate(() => window.refreshConnections());
     }
     await page.clock.runFor(1000);
-    await page.getByRole('button', { name: 'Retry', exact: true }).waitFor();
     const suggestions = page.getByRole('region', { name: 'Suggested integrations' });
+    const retry = suggestions.getByRole('button', { name: 'Retry', exact: true });
+    await retry.waitFor();
     assert.equal(await suggestions.getAttribute('aria-busy'), 'false');
     assert.equal(await page.getByText('Finding relevant apps…', { exact: true }).count(), 0);
     await page.screenshot({ path: path.join(evidence, `timeout-${width}.png`) });
     recover = true;
+    await retry.click();
     for (const route of held) await route.fulfill({ json: { filterVersion: 'purpose-2', suggestions: [] } }).catch(() => {});
-    await page.getByRole('button', { name: 'Retry', exact: true }).click();
     await page.clock.runFor(500);
     await page.getByText('No matching additional apps for this Bot right now.', { exact: true }).waitFor();
     await page.screenshot({ path: path.join(evidence, `repaired-${width}.png`) });
@@ -119,16 +123,21 @@ ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(
     }
     await taskReply(bot.id);
     for (const stage of ['interviewing', 'review']) {
-      await page.evaluate(name => window.showFixture(name), `${stage} Bot ${width}`);
-      await page.getByRole('button', { name: 'Skip setup', exact: true }).waitFor();
+      const name = `${stage} Bot ${width}`;
+      await page.evaluate(name => window.showFixture(name), name);
+      const card = page.getByRole('article', { name: `${name} setup`, exact: true });
+      await card.getByRole('button', { name: `Continue setup: ${name}`, exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: `Set up ${name}`, exact: true });
+      await dialog.getByText('Start with a basic setup instead', { exact: true }).click();
       const configuring = await page.evaluate(() => window.currentBot());
       const setup = await (await context.request.get(origin + '/api/bots/' + configuring.id + '/setup')).json();
       assert.equal(setup.onboarding.status, stage);
       assert.equal(configuring.onboarding.status, stage);
       await page.screenshot({ path: path.join(evidence, `${stage}-${width}.png`) });
-      await page.getByRole('button', { name: 'Skip setup', exact: true }).click();
+      await dialog.getByRole('button', { name: 'Skip setup', exact: true }).click();
       await page.waitForFunction(() => window.currentBot().onboarding.status === 'active');
-      assert.equal(await page.getByRole('button', { name: 'Skip setup', exact: true }).count(), 0);
+      await dialog.waitFor({ state: 'detached' });
+      await card.waitFor({ state: 'detached' });
       await taskReply(configuring.id);
       const roster = await (await context.request.get(origin + '/api/bots')).json();
       assert.equal(roster.bots.find(bot => bot.id === configuring.id).onboarding.status, 'active');

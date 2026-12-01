@@ -1,5 +1,6 @@
+import { ChevronDown, MessageSquare, SlidersHorizontal } from 'lucide-react';
 import { create } from 'zustand';
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import type { AvatarColor, AvatarShape, Bot } from '@shared/types';
 import { DEFAULT_AVATAR_SHAPE } from '@shared/avatar-shapes';
 import { BirdPicker } from '../../avatar/BirdPicker';
@@ -14,6 +15,7 @@ import { BotsView } from '../BotsView';
 import { Modal } from './Modal';
 import { holdComposerFocus } from '../../lib/typingGuard';
 import '../../styles/setup-paper.css';
+import './create-bot.css';
 
 const choiceLabel = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
 const maxFileSize = 2 * 1024 * 1024;
@@ -29,7 +31,15 @@ const BOT_TYPES = [
   { value: 'personal', label: 'Personal assistant' },
   { value: 'teammate', label: 'Teammate' },
 ] as const;
-/** R2F-005: Create waits until the name field has been quiet this long, so late keystrokes are included. */
+const ROLES = ['Chief of Staff', 'Researcher', 'Writer', 'Designer', 'Finance', 'Custom'] as const;
+const GOAL_EXAMPLES = [
+  'Turn the meeting notes I share into a recap with decisions, owners, and due dates.',
+  'Compare the vendors I shortlist in a table with pricing, trade-offs, and sources.',
+  'Draft a weekly update from my project notes that highlights progress and blockers.',
+];
+// Matches the create API's description limit. The server uses it as the starting brief's purpose.
+const GOAL_MAX_LENGTH = 300;
+/** R2F-005: Wait for text fields to settle so late keystrokes are included. */
 const INPUT_SETTLE_MS = 150;
 // Same wording as the server's 413 responses, also used when a proxy answers 413 without a JSON body.
 const TOO_LARGE_SETUP = 'This setup file is too large (max 2 MB).';
@@ -42,12 +52,18 @@ export function CreateBotModal({ inline = false }: { inline?: boolean } = {}) {
 
 function CreateBotForm({ inline, userId }: { inline: boolean; userId: string | undefined }) {
   const setModal = useStore(s => s.setModal);
+  const mobile = useStore(s => s.mobile);
   const progress = useImportProgress(state => state.userId === userId ? state : null);
   const [flow, setFlow] = useState<'create' | 'import'>(() => progress ? 'import' : 'create');
   // Only the import flow needs the roster (duplicate names); typing a new name must not re-render on Bot updates.
   const bots = useStore(s => flow === 'import' ? s.bots : NO_BOTS);
   const [name, setName] = useState('');
-  const [role, setRole] = useState('Custom');
+  const [goal, setGoal] = useState('');
+  const [role, setRole] = useState<typeof ROLES[number] | null>(null);
+  const [customRole, setCustomRole] = useState('');
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const goalId = useId();
+  const colorId = useId();
   const [model, setModel] = useState<string | null>(null);
   const [shape, setShape] = useState<AvatarShape>(DEFAULT_AVATAR_SHAPE);
   const [color, setColor] = useState<AvatarColor>('blue');
@@ -61,11 +77,13 @@ function CreateBotForm({ inline, userId }: { inline: boolean; userId: string | u
   const [error, setError] = useState('');
   const completedImport = progress?.result;
   const active = useRef(false);
-  // MF-059: submit reads the live input value, and Create waits while an IME composition is open.
+  // MF-059: submit reads the live text and waits while an IME composition is open.
   const nameInput = useRef<HTMLInputElement>(null);
+  const goalInput = useRef<HTMLTextAreaElement>(null);
+  const customRoleInput = useRef<HTMLInputElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const lastInputAt = useRef(0);
-  // Resolves once the field has been quiet for INPUT_SETTLE_MS, counting from the click at the earliest.
+  // Resolves once typing has stopped for INPUT_SETTLE_MS, counting from the click at the earliest.
   const inputSettled = () => new Promise<void>(resolve => {
     const clickedAt = performance.now();
     const check = () => {
@@ -75,6 +93,7 @@ function CreateBotForm({ inline, userId }: { inline: boolean; userId: string | u
     check();
   });
   const [composing, setComposing] = useState(false);
+  const composition = useRef(false);
   const submission = useRef<'idle' | 'pending' | 'imported'>('idle');
   useEffect(() => { if (progress) submission.current = progress.pending ? 'pending' : progress.result ? 'imported' : 'idle'; }, [progress]);
   const fileVersion = useRef(0);
@@ -82,11 +101,15 @@ function CreateBotForm({ inline, userId }: { inline: boolean; userId: string | u
     active.current = true;
     return () => { active.current = false; fileVersion.current += 1; };
   }, []);
-  const close = useCallback(() => { if (submission.current !== 'pending') { useImportProgress.setState(emptyImport); setModal(null); } }, [setModal]);
+  const close = useCallback(() => {
+    if (submission.current === 'pending' || composition.current) return;
+    useImportProgress.setState(emptyImport);
+    setModal(null);
+  }, [setModal]);
   useEffect(() => {
     if (!inline) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || useConfigUI.getState().appSettings || document.querySelector('.modal-root')) return;
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || composition.current || useConfigUI.getState().appSettings || document.querySelector('.modal-root')) return;
       event.preventDefault(); close();
     };
     window.addEventListener('keydown', onKey);
@@ -94,7 +117,15 @@ function CreateBotForm({ inline, userId }: { inline: boolean; userId: string | u
   }, [close, inline]);
   const duplicate = flow === 'import' && !!selection && bots.some(bot =>
     bot.kind !== 'room' && bot.name.trim().toLowerCase() === importName.trim().toLowerCase());
-  const switchFlow = (next: typeof flow) => { fileVersion.current += 1; setReading(false); setFlow(next); setError(''); if (!progress?.pending) useImportProgress.setState(emptyImport); };
+  const switchFlow = (next: typeof flow) => {
+    if (submission.current === 'pending') return;
+    fileVersion.current += 1;
+    setReading(false);
+    setAdvancedOpen(false);
+    setFlow(next);
+    setError('');
+    if (!progress?.pending) useImportProgress.setState(emptyImport);
+  };
 
   const chooseFile = async (file?: File) => {
     const request = ++fileVersion.current;
@@ -124,19 +155,32 @@ function CreateBotForm({ inline, userId }: { inline: boolean; userId: string | u
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const readName = () => (nameInput.current?.value ?? name).trim();
-    if (composing || !userId || !isCurrent() || useConfigUI.getState().appSettings || submission.current !== 'idle' || (flow === 'import' ? !selection || !importName.trim() || duplicate : !readName())) return;
+    if (composition.current || !userId || !isCurrent() || useConfigUI.getState().appSettings || submission.current !== 'idle' || (flow === 'import' ? !selection || !importName.trim() || duplicate : !readName())) return;
     submission.current = 'pending';
-    // Keystrokes still being delivered when Create is clicked land in the name field (focus stays there), then we read it.
+    // Keep focus in the current field until keystrokes still being delivered after the click have landed.
     if (flow === 'create') await inputSettled();
     const typedName = readName();
-    if (!isCurrent() || (flow === 'create' && !typedName)) { submission.current = 'idle'; return; }
+    if (!isCurrent() || useConfigUI.getState().appSettings || composition.current || (flow === 'create' && !typedName)) {
+      submission.current = 'idle';
+      return;
+    }
     setBusy(true); setError('');
     const importToken = flow === 'import' ? {} : null;
     if (importToken) useImportProgress.setState({ userId, pending: true, result: null, error: '', token: importToken });
     try {
+      const input = {
+        expectedUserId: userId,
+        name: typedName,
+        description: (goalInput.current?.value ?? goal).trim(),
+        label: role === 'Custom' ? (customRoleInput.current?.value ?? customRole).trim() : role ?? '',
+        avatarShape: shape,
+        avatarColor: color,
+        mode,
+        model,
+      };
       const { bot } = flow === 'import' && selection
         ? await setupApi.importManifest(selection.manifest, importName.trim(), userId)
-        : await api.createBot(Object.assign({ name: typedName, avatarShape: shape, avatarColor: color, mode }, { label: role === 'Custom' ? '' : role, model }));
+        : await api.createBot(input);
       if (useStore.getState().user?.id !== userId || importToken && useImportProgress.getState().token !== importToken) return;
       if (!bot) throw new Error('No imported Bot was returned. Check your Bot list before retrying.');
       if (flow !== 'import' && !isCurrent()) return;
@@ -164,53 +208,128 @@ function CreateBotForm({ inline, userId }: { inline: boolean; userId: string | u
   };
 
   const title = flow === 'create' ? 'Create a Bot' : 'Import a saved setup';
-  const content = <>
-    <Page type="form" title={title}>
+  const content = (
+    <Page type="form" title={title} className="create-bot__page">
       {completedImport ? <div className="setup-create__form">
         <div className="setup-create__description" role="status"><strong>Setup imported</strong><p>{completedImport.name} is in your Bots.</p></div>
         <div className="setup-paper__actions"><button type="button" className="cfg-btn cfg-btn--primary" onClick={() => openImportedSetup(completedImport.botId)}>Open imported setup</button></div>
       </div> : <form onSubmit={submit} className="setup-create__form">
-        <fieldset disabled={busy}>
-          {flow === 'create' ? <>
-            <label>Bot name<input className="text-input" placeholder="Give your Bot a name" ref={nameInput} value={name} maxLength={60} onChange={event => { lastInputAt.current = performance.now(); setName(event.target.value); }}
-              onCompositionStart={() => setComposing(true)} onCompositionEnd={event => { setComposing(false); setName(event.currentTarget.value); }} autoFocus /></label>
-            <fieldset className="pb-role-picker"><legend>Role</legend><div>{['Chief of Staff', 'Researcher', 'Writer', 'Designer', 'Finance', 'Custom'].map(value => <button type="button" key={value} aria-pressed={role === value} onClick={() => setRole(value)}>{value}</button>)}</div></fieldset>
-            <div className="cfg-field"><span>Model</span><BotModelField value={model} onChange={setModel} /></div>
-            <details className="pb-disclosure"><summary>More</summary>
-              <div><p>Choose a bird</p><BirdPicker shape={shape} color={color} onShape={setShape} /></div>
-              <label>Color<select value={color} onChange={event => setColor(event.target.value as AvatarColor)}>{COLOR_ORDER.map(value => <option key={value} value={value}>{choiceLabel(value)}</option>)}</select></label>
-              <div className="setup-paper__tabs" role="radiogroup" aria-label="Bot type">
-                {BOT_TYPES.map((option, index) => <button key={option.value} ref={element => { typeButtons.current[index] = element; }} type="button" role="radio" aria-checked={mode === option.value} tabIndex={mode === option.value ? 0 : -1} onClick={() => setMode(option.value)} onKeyDown={event => {
-                  const direction = ['ArrowRight', 'ArrowDown'].includes(event.key) ? 1 : ['ArrowLeft', 'ArrowUp'].includes(event.key) ? -1 : 0;
-                  if (!direction) return; event.preventDefault(); const next = (index + direction + BOT_TYPES.length) % BOT_TYPES.length; typeButtons.current[next]?.focus(); setMode(BOT_TYPES[next].value);
-                }}>{option.label}</button>)}
+        <div className="create-bot__body">
+          <fieldset disabled={busy}
+            onCompositionStart={() => { composition.current = true; setComposing(true); }}
+            onCompositionEnd={() => {
+              lastInputAt.current = performance.now();
+              composition.current = false;
+              setComposing(false);
+            }}>
+            {flow === 'create' ? <>
+              <div className="create-bot__goal">
+                <div className="create-bot__label">
+                  <label htmlFor={goalId}>Goal</label>
+                  <span>Optional</span>
+                </div>
+                <p className="create-bot__goal-hint" id={`${goalId}-hint`}>Include what you’ll share and what you want back.</p>
+                <textarea id={goalId} ref={goalInput} className="text-input create-bot__goal-input"
+                  aria-describedby={`${goalId}-hint`} rows={3} value={goal} maxLength={GOAL_MAX_LENGTH}
+                  placeholder={`E.g. ${GOAL_EXAMPLES[0]}`}
+                  onChange={event => { lastInputAt.current = performance.now(); setGoal(event.target.value); }}
+                  onCompositionEnd={event => setGoal(event.currentTarget.value)} />
+                <details className="create-bot__examples">
+                  <summary>See examples <ChevronDown size={14} aria-hidden="true" /></summary>
+                  <ul>{GOAL_EXAMPLES.map(example => <li key={example}>{example}</li>)}</ul>
+                </details>
               </div>
-              <button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => switchFlow('import')}>Import saved setup</button>
-            </details>
-          </> : <>
-            <div className="setup-create__file"><span>Setup file</span>
-              <input ref={fileInput} type="file" hidden aria-label="Setup file" accept=".json,application/json" onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; void chooseFile(file); }} />
-              <div className="setup-create__chosen">{selection && <p className="setup-paper__subtitle">Selected: {selection.file}</p>}<button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => fileInput.current?.click()}>{selection ? 'Choose another file' : 'Choose setup file'}</button></div>
-            </div>
-            {reading && <p role="status">Reading setup file...</p>}
-            {selection && <label>Bot name<input className="text-input" value={importName} maxLength={60} onChange={event => { setImportName(event.target.value); setError(''); useImportProgress.setState({ error: '' }); }} /></label>}
-            {/* The imported Bot can reach the roster before the import response arrives. */}
-            {duplicate && !busy && <p className="cfg-error" role="alert">A Bot with this name already exists. Choose a different name.</p>}
-            <div className="setup-create__description"><strong>Setup only</strong><p>Review the imported setup before activation.</p></div>
-          </>}
-        </fieldset>
+              <label className="create-bot__field">Bot name
+                <input className="text-input" placeholder="Give your Bot a name" aria-required="true" ref={nameInput}
+                  value={name} maxLength={60} autoFocus={!mobile}
+                  onChange={event => { lastInputAt.current = performance.now(); setName(event.target.value); }}
+                  onCompositionEnd={event => setName(event.currentTarget.value)} />
+              </label>
+              <fieldset className="pb-role-picker create-bot__roles">
+                <legend><span className="create-bot__label">Role <span>Optional</span></span></legend>
+                <div>
+                  {ROLES.map(value => <button type="button" key={value} aria-pressed={role === value}
+                    onClick={() => setRole(current => current === value ? null : value)}>{value}</button>)}
+                </div>
+                {role === 'Custom' && <label className="create-bot__field">Custom role
+                  <input className="text-input" placeholder="e.g. Project coordinator" ref={customRoleInput}
+                    value={customRole} maxLength={40}
+                    onChange={event => { lastInputAt.current = performance.now(); setCustomRole(event.target.value); }}
+                    onCompositionEnd={event => setCustomRole(event.currentTarget.value)} />
+                </label>}
+              </fieldset>
+              <details className="pb-disclosure create-bot__advanced" onToggle={event => setAdvancedOpen(event.currentTarget.open)}>
+                <summary>
+                  <SlidersHorizontal size={16} aria-hidden="true" />
+                  <span className="create-bot__advanced-label"><strong>Advanced settings</strong><small>Model, appearance, and Bot type</small></span>
+                  <ChevronDown className="create-bot__chevron" size={16} aria-hidden="true" />
+                </summary>
+                <div className="create-bot__advanced-fields" onKeyDown={event => {
+                  if (event.key === 'Enter' && !composition.current && event.target instanceof HTMLInputElement && event.target.closest('.model-picker__pop')) event.preventDefault();
+                }}>
+                  <div className="create-bot__appearance">
+                    <p>Appearance</p>
+                    <BirdPicker shape={shape} color={color} onShape={setShape} />
+                  </div>
+                  <div className="create-bot__field">
+                    <label htmlFor={colorId}>Color</label>
+                    <select id={colorId} value={color} onChange={event => setColor(event.target.value as AvatarColor)}>
+                      {COLOR_ORDER.map(value => <option key={value} value={value}>{choiceLabel(value)}</option>)}
+                    </select>
+                  </div>
+                  {advancedOpen && <div className="create-bot__field">
+                    <span>Model</span><BotModelField value={model} onChange={setModel} />
+                  </div>}
+                  <fieldset className="create-bot__type">
+                    <legend>Bot type</legend>
+                    <div className="setup-paper__tabs" role="radiogroup" aria-label="Bot type">
+                      {BOT_TYPES.map((option, index) => <button key={option.value} ref={element => { typeButtons.current[index] = element; }}
+                        type="button" role="radio" aria-checked={mode === option.value} tabIndex={mode === option.value ? 0 : -1}
+                        onClick={() => setMode(option.value)} onKeyDown={event => {
+                          const direction = ['ArrowRight', 'ArrowDown'].includes(event.key) ? 1 : ['ArrowLeft', 'ArrowUp'].includes(event.key) ? -1 : 0;
+                          if (!direction) return;
+                          event.preventDefault();
+                          const next = (index + direction + BOT_TYPES.length) % BOT_TYPES.length;
+                          typeButtons.current[next]?.focus();
+                          setMode(BOT_TYPES[next].value);
+                        }}>{option.label}</button>)}
+                    </div>
+                  </fieldset>
+                  <button type="button" className="cfg-btn cfg-btn--secondary create-bot__import" onClick={() => switchFlow('import')}>Import saved setup</button>
+                </div>
+              </details>
+              <div className="create-bot__next">
+                <MessageSquare size={18} aria-hidden="true" />
+                <div>
+                  <strong>What happens next</strong>
+                  <p>In chat, define the workflow and what your Bot can do on its own. Then review the setup and activate.</p>
+                </div>
+              </div>
+            </> : <>
+              <div className="setup-create__file"><span>Setup file</span>
+                <input ref={fileInput} type="file" hidden aria-label="Setup file" accept=".json,application/json" onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; void chooseFile(file); }} />
+                <div className="setup-create__chosen">{selection && <p className="setup-paper__subtitle">Selected: {selection.file}</p>}<button type="button" className="cfg-btn cfg-btn--secondary" autoFocus onClick={() => fileInput.current?.click()}>{selection ? 'Choose another file' : 'Choose setup file'}</button></div>
+              </div>
+              {reading && <p role="status">Reading setup file...</p>}
+              {selection && <label>Bot name<input className="text-input" value={importName} maxLength={60} onChange={event => { setImportName(event.target.value); setError(''); useImportProgress.setState({ error: '' }); }} /></label>}
+              {/* The imported Bot can reach the roster before the import response arrives. */}
+              {duplicate && !busy && <p className="cfg-error" role="alert">A Bot with this name already exists. Choose a different name.</p>}
+              <div className="setup-create__description"><strong>Setup only</strong><p>Review the imported setup before activation.</p></div>
+            </>}
+          </fieldset>
+        </div>
         {(error || progress?.error) && <p className="cfg-error" role="alert">{error || progress?.error}</p>}
         <div className="pb-create-footer">
-          {flow === 'create' && <button type="button" className="cfg-btn pb-create-room" onClick={() => setModal('group')} disabled={busy}>Start a room instead</button>}
-          <ButtonGroup stack>
+          {flow === 'create' && <button type="button" className="cfg-btn pb-create-room" onClick={() => { if (submission.current !== 'pending') setModal('group'); }} disabled={busy}>Start a room instead</button>}
+          <ButtonGroup>
             <button type="button" className="cfg-btn cfg-btn--secondary" onClick={close} disabled={busy}>Cancel</button>
-            <button type="submit" className="cfg-btn cfg-btn--primary" onMouseDown={event => { if (flow === 'create') event.preventDefault(); }} disabled={busy || reading || (flow === 'create' && composing) || (flow === 'import' ? !selection || !importName.trim() || duplicate : !name.trim())}>{busy ? flow === 'create' ? 'Creating...' : 'Importing...' : flow === 'create' ? 'Create Bot' : 'Import setup'}</button>
+            <button type="submit" className="cfg-btn cfg-btn--primary" onMouseDown={event => { if (flow === 'create') event.preventDefault(); }} disabled={busy || reading || composing || (flow === 'import' ? !selection || !importName.trim() || duplicate : !name.trim())}>{busy ? flow === 'create' ? 'Creating...' : 'Importing...' : flow === 'create' ? 'Create Bot' : 'Import setup'}</button>
           </ButtonGroup>
           {flow === 'import' && <button type="button" className="cfg-btn" onClick={() => switchFlow('create')} disabled={busy}>Create a Bot instead</button>}
         </div>
       </form>}
     </Page>
-  </>;
+  );
   return inline ? <main className="setup-paper setup-create pb-create" aria-label={title}><div className="pb-create-backdrop" aria-hidden="true" ref={el => { if (el) el.inert = true; }}><BotsView /></div><div className="pb-create-panel" role="dialog" aria-label={title}>{content}</div></main>
     : <Modal onClose={close} className="setup-paper setup-paper--dialog setup-create create-modal" label={title}>{content}</Modal>;
 }

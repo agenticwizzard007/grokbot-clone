@@ -58,6 +58,7 @@ export const botCreateSchema = z.object({
   effort: z.enum(EFFORTS as unknown as [Effort, ...Effort[]]).optional(),
   model: z.string().max(BOT_LIMITS.model).nullable().optional(),
   brief: z.unknown().optional(),
+  expectedUserId: z.string().min(1, 'Confirm the account for this creation.').optional(),
 });
 
 /** Brief relevant fields: changing one of these is a new setup revision (MF-013). */

@@ -1,0 +1,63 @@
+/* Self-contained: the login is rendered through a portal outside settings. */
+.cli-login-terminal {
+  --subscription-accent: var(--color-primary);
+  --subscription-accent-bg: var(--color-bg-active);
+  --subscription-selection: color-mix(in srgb, var(--color-primary) 20%, transparent);
+  --subscription-terminal-bg: var(--color-bg-pane);
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  min-width: 0;
+  color: var(--color-text-primary);
+}
+.cli-login-terminal p { margin: 0; color: var(--color-text-secondary); font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+.cli-login-terminal__step { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
+.cli-login-terminal__step > div { flex: 1; min-width: 0; }
+.cli-login-terminal__step h2 { margin: 0 0 4px; font-size: 16px; line-height: 24px; font-weight: 600; }
+.cli-login-terminal__number { display: flex; align-items: center; justify-content: center; flex: 0 0 24px; height: 24px; border-radius: 50%; background: var(--subscription-accent-bg); color: var(--subscription-accent); font-size: 12px; line-height: 16px; font-weight: 600; }
+.cli-login-terminal__console { min-width: 0; overflow: hidden; border: 1px solid var(--color-border-secondary); border-radius: 12px; background: var(--subscription-terminal-bg); }
+.cli-login-terminal__console[hidden] { display: none; }
+.cli-login-terminal__header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 48px; padding: 10px 16px; border-bottom: 1px solid var(--color-border-tertiary); background: var(--color-bg-subtle); }
+.cli-login-terminal__title { display: inline-flex; align-items: center; gap: 8px; color: var(--color-text-secondary); font-size: 13px; line-height: 20px; font-weight: 500; }
+.cli-login-terminal__title svg { flex: none; }
+.cli-login-terminal__state { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; padding: 3px 8px; border-radius: 999px; background: var(--subscription-accent-bg); color: var(--subscription-accent); font-size: 12px; line-height: 18px; white-space: nowrap; }
+.cli-login-terminal__state .cfg-spinner { width: 10px; height: 10px; border-color: var(--color-border-secondary); border-top-color: currentColor; }
+.cli-login-terminal[data-state='failed'] .cli-login-terminal__state { background: var(--color-danger-bg); color: var(--color-danger-text); }
+.cli-login-terminal[data-state='connected'] .cli-login-terminal__state { background: var(--color-success-bg); color: var(--color-success-text); }
+.cli-login-terminal__screen { min-width: 0; height: 180px; overflow: hidden; }
+/* FitAddon measures its parent, then subtracts padding on .xterm itself. */
+.cli-login-terminal__screen .xterm { height: 100%; padding: 12px 16px; background: var(--subscription-terminal-bg); }
+.cli-login-terminal__screen .xterm-viewport { scrollbar-width: thin; background: var(--subscription-terminal-bg); }
+.cli-login-terminal__code { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+.cli-login-terminal__code-entry { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.cli-login-terminal__code-entry > label { color: var(--color-text-primary); font-size: 13px; line-height: 20px; font-weight: 500; }
+.cli-login-terminal__code-field { display: flex; min-width: 0; border: 1px solid var(--color-border-secondary); border-radius: 10px; overflow: hidden; background: var(--color-bg-pane); }
+.cli-login-terminal__code-field:focus-within { border-color: var(--color-border-focus); outline: 2px solid var(--subscription-selection); outline-offset: 1px; }
+.cli-login-terminal__code-field input { flex: 1; width: 100%; min-width: 0; min-height: 44px; padding: 10px 12px; border: 0; outline: none; background: transparent; color: var(--color-text-primary); font: 14px/20px var(--font-mono-stack); }
+.cli-login-terminal__code-field input::placeholder { color: var(--color-text-tertiary); font-family: var(--font-heading); }
+.cli-login-terminal__code-visibility { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none; min-width: 44px; padding: 8px 12px; color: var(--color-text-secondary); font-size: 12px; }
+.cli-login-terminal__code-visibility:hover:not(:disabled) { background: var(--color-bg-hover); color: var(--color-text-primary); }
+.cli-login-terminal__actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+.cli-login-terminal .cfg-btn { min-height: 44px; height: auto; border-radius: 10px; padding: 10px 18px; white-space: normal; text-align: center; }
+.cli-login-terminal__cancel { min-height: 44px; padding: 8px 0; color: var(--color-text-secondary); font-size: 13px; line-height: 20px; }
+.cli-login-terminal__cancel:hover { color: var(--color-text-primary); text-decoration: underline; text-underline-offset: 3px; }
+.cli-login-terminal__success { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; padding-block: 8px; }
+.cli-login-terminal__success-icon { color: var(--color-success-text); }
+.cli-login-terminal__success h3 { margin: 0; color: var(--color-text-primary); font-size: 20px; line-height: 28px; font-weight: 600; }
+.cli-login-terminal__success .subscription-settings__actions { margin-top: 8px; }
+.cli-login-terminal__footer { padding: 12px 16px; border-radius: 10px; background: var(--color-bg-subtle); color: var(--color-text-secondary); font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
+.cli-login-terminal[data-state='failed'] .cli-login-terminal__footer { background: var(--color-danger-bg); }
+.cli-login-terminal .cli-login-terminal__error { color: var(--color-danger-text); }
+.cli-login-terminal button:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 2px; }
+@media (max-width: 760px) {
+  .cli-login-terminal { gap: 20px; }
+  .cli-login-terminal__header { padding: 10px 12px; }
+  .cli-login-terminal__screen .xterm { padding: 12px; }
+  .cli-login-terminal__code { gap: 20px; }
+  .cli-login-terminal__code-field input { font-size: 16px; }
+  .cli-login-terminal__code-visibility > span { display: none; }
+}
+@media (max-width: 360px) {
+  .cli-login-terminal__state { margin-left: 22px; }
+  .cli-login-terminal__actions { flex-direction: column-reverse; align-items: stretch; }
+}

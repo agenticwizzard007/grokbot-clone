@@ -50,11 +50,11 @@ export const api = {
   deleteAccount: (expectedUserId: string) => req<{ ok: true }>('DELETE', '/account', { confirmation: 'DELETE', expectedUserId }),
 
   bots: () => readDeadline(signal => req<{ bots: Bot[]; live: LiveState[] }>('GET', '/bots', undefined, signal)),
-  createBot: (b: Pick<Bot, 'name' | 'avatarShape' | 'avatarColor' | 'mode'>) => req<{ bot: Bot }>('POST', '/bots', b),
+  createBot: (b: Pick<Bot, 'name' | 'avatarShape' | 'avatarColor' | 'mode'> & { expectedUserId?: string }) => req<{ bot: Bot }>('POST', '/bots', b),
   markRead: (id: string) => req<{ ok: true }>('POST', `/bots/${id}/read`),
   rows: (id: string, beforeSeq?: number) => req<RowPage>('GET', `/bots/${id}/rows?${beforeSeq === undefined ? `limit=${INITIAL_ROW_PAGE_SIZE}` : `beforeSeq=${beforeSeq}&limit=${ROW_PAGE_SIZE}`}`),
   rowChanges: (id: string, afterRev: number, throughRev: number, minSeq: number) => req<{ generation: number; rows: Row[]; nextRev: number | null }>('GET', `/bots/${id}/row-changes?afterRev=${afterRev}&throughRev=${throughRev}&minSeq=${minSeq}`),
-  send: (id: string, text: string, submissionId: string) => req<{ row: Row; jobIds: string[]; submissionId: string }>('POST', `/bots/${id}/messages`, { text, submissionId }),
+  send: (id: string, text: string, submissionId: string, expectedGeneration?: number) => req<{ row: Row; jobIds: string[]; submissionId: string }>('POST', `/bots/${id}/messages`, { text, submissionId, ...(expectedGeneration === undefined ? {} : { expectedGeneration }) }),
   interrupt: (id: string) => req<{ ok: true }>('POST', `/bots/${id}/interrupt`),
   fresh: (id: string) => req<{ ok: true }>('POST', `/bots/${id}/fresh`),
 

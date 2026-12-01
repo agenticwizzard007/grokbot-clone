@@ -21,6 +21,7 @@ import './sidebar-labels.css';
 import { useDashboardDisclosure } from '../lib/sidebarDisclosure';
 import { useSidebarRows } from '../lib/useSidebarRows';
 import { routeDashboard } from '../lib/navigation';
+import { isInSetup } from '../lib/botSetupState';
 
 /** MF-027: a Bot is highlighted only while its chat is the visible page. */
 export function sidebarHighlightsBot(ui: { view: string; appSettings: unknown; botSettings: unknown }, modal: string | null): boolean {
@@ -46,6 +47,7 @@ export function TrafficLights() {
 function previewFor(bot: Bot, running: boolean, awaiting: string | null) {
   if (awaiting) return 'Needs you';
   if (running) return 'Working';
+  if (isInSetup(bot)) return 'Setup';
   return bot.kind === 'room' ? 'Room' : 'Ready';
 }
 
