@@ -10,7 +10,7 @@ export function SidebarUsage({ collapsed, onNavigate }: { collapsed: boolean; on
   const connections = usageConnections(summary);
   const details = connections.map(connection => {
     const remaining = remainingUsage(limitingWindow(connection)?.percentUsed ?? null);
-    return `${connectionName(connection)}: ${error ? 'update unavailable' : remaining === null ? connectionStatus(connection) : remainingUsageDescription(remaining)}`;
+    return `${connectionName(connection)}: ${error ? 'update unavailable' : remaining === null ? connectionStatus(connection) : remainingUsageDescription(remaining, connection.softLimit)}`;
   }).join('. ');
   const label = `Usage. ${summary ? details : error ? 'Usage unavailable' : 'Loading usage'}. View all usage`;
   return <button type="button" className="sidebar-usage usage-card" aria-label={label} title={collapsed ? label : undefined}

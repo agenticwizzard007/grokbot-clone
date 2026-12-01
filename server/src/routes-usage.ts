@@ -1,3 +1,5 @@
+import { isTenant } from './deployment.js';
+import { tenantMeteringEnabled } from './runtime/meter-contract.js';
 import { llmProvider } from './lib/llm.js';
 import { openrouterConnection, personalOpenRouterKey, usesPersonalOpenRouter } from './providers/openrouter.js';
 import { selectedCli } from './cli/store.js';
@@ -23,13 +25,18 @@ usageApi.use('*', requireUser);
 const RANGES: UsageRange[] = ['today', '7d', '30d', 'month'];
 const parseRange = (v: string | undefined): UsageRange => (RANGES.includes(v as UsageRange) ? (v as UsageRange) : '30d');
 
-usageApi.get('/summary', (c) => {
+usageApi.get('/summary', async (c) => {
   c.header('Cache-Control', 'no-store');
   const user = c.get('user');
   const personal = openrouterConnection(user.id);
   const hash = personal?.encrypted_key ? personal.key_hash : canManageServer(user) && env.openrouterKey ? sha256(env.openrouterKey) : null;
   const cached = hash ? providerCache.get(hash)?.report : undefined;
-  return c.json(planUsageSummary(user.id, Date.now(), 'account', cached && { checkedAt: cached.checkedAt, ...cached.body.openrouter }));
+  const summary = planUsageSummary(user.id, Date.now(), 'account', cached && { checkedAt: cached.checkedAt, ...cached.body.openrouter });
+  if (isTenant && tenantMeteringEnabled()) {
+    try { return c.json(await (await import('./runtime/tenant-meter.js')).tenantAllowanceSummary(summary)); }
+    catch { return c.json({ error: 'Monthly allowance is temporarily unavailable.' }, 503); }
+  }
+  return c.json(summary);
 });
 
 const usageRefreshes = new Map<string, Promise<void>>();

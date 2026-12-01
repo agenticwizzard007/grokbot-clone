@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { tsImport } from 'tsx/esm/api';
 import type { PlanUsageConnection, PlanUsageSummary } from '../server/src/plan-usage-types.js';
 
-const { connectionName, connectionSpend, connectionStatus, connectionWindows, limitingWindow, remainingUsage, usageConnections, usageResetLabel } =
+const { connectionName, connectionSpend, connectionStatus, connectionWindows, limitingWindow, remainingUsage, remainingUsageDescription, usageConnections, usageResetLabel } =
   await tsImport('../web/src/lib/usageConnections.ts', { parentURL: import.meta.url, tsconfig: 'web/tsconfig.json' });
 
 const now = Date.parse('2026-11-30T20:00:00Z');
@@ -23,6 +23,17 @@ test('remaining usage preserves unknown values and clamps over-limit usage', () 
   assert.equal(remainingUsage(99.96), 0.04);
   assert.equal(remainingUsage(100), 0);
   assert.equal(remainingUsage(125), 0);
+});
+
+test('tenant allowances distinguish a soft threshold and a known unlimited plan', () => {
+  const allowance: PlanUsageConnection = {
+    id: 'api-allowance', provider: 'swarm', name: 'Monthly allowance', billing: 'api', state: 'available', softLimit: true,
+    usedCents: 1200, limitCents: 1000, windows: [{ label: 'Monthly allowance', percentUsed: 120, resetsAt: null }],
+  };
+  assert.equal(remainingUsageDescription(remainingUsage(120)!, allowance.softLimit), '0% remaining, allowance used');
+  assert.equal(remainingUsageDescription(0), '0% remaining, limit reached');
+  assert.equal(connectionStatus({ ...allowance, state: 'unavailable', limitCents: null }), 'No limit');
+  assert.equal(connectionStatus({ ...allowance, softLimit: false, state: 'unavailable', limitCents: null }), 'No quota reported');
 });
 
 test('the compact window uses the least known remaining quota and skips windows after reset', () => {

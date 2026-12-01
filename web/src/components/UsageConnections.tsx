@@ -22,16 +22,16 @@ function CompactConnection({ connection, outdated }: { connection: PlanUsageConn
   const remaining = outdated ? null : remainingUsage(window?.percentUsed ?? null);
   const status = outdated ? 'Update unavailable' : connectionStatus(connection);
   const level = quotaLevel(remaining);
-  const description = remaining === null ? status : `${window?.label}: ${remainingUsageDescription(remaining)}`;
+  const description = remaining === null ? status : `${window?.label}: ${remainingUsageDescription(remaining, connection.softLimit)}`;
   return <span className="usage-connection" data-connection={connection.id} title={`${name}. ${description}`}>
     <span className="usage-connection__heading">
       <ConnectionName connection={connection} />
       {remaining !== null ? <strong className="usage-connection__remaining" data-level={level}>{remaining}%</strong>
-        : <span className="usage-connection__unavailable">{outdated ? 'Update needed' : connection.state === 'stale' ? 'Updating' : 'Unavailable'}</span>}
+        : <span className="usage-connection__unavailable">{outdated ? 'Update needed' : connection.state === 'stale' ? 'Updating' : connection.softLimit && connection.limitCents == null ? 'No limit' : 'Unavailable'}</span>}
     </span>
     <span className="usage-connection__window" data-level={level}>
       {remaining !== null
-        ? <progress max={100} value={remaining} aria-label={`${name} ${window?.label} remaining`} aria-valuetext={remainingUsageDescription(remaining)} />
+        ? <progress max={100} value={remaining} aria-label={`${name} ${window?.label} remaining`} aria-valuetext={remainingUsageDescription(remaining, connection.softLimit)} />
         : <span className="usage-connection__unknown-bar" aria-hidden />}
     </span>
   </span>;
@@ -58,14 +58,15 @@ export function UsageConnections({ connections, compact = false, outdated = fals
           return <span className="usage-connection__window" data-level={quotaLevel(remaining)} key={`${window.label}-${index}`}>
             <span className="usage-connection__window-heading"><span>{window.label}</span><strong>{remaining === null ? status : `${remaining}% left`}</strong></span>
             {remaining !== null
-              ? <progress max={100} value={remaining} aria-label={`${name} ${window.label} remaining`} aria-valuetext={remainingUsageDescription(remaining)} />
+              ? <progress max={100} value={remaining} aria-label={`${name} ${window.label} remaining`} aria-valuetext={remainingUsageDescription(remaining, connection.softLimit)} />
               : <span className="usage-connection__unknown-bar" aria-hidden />}
             {(detail || remaining !== null && remaining <= 20) && <span className="usage-connection__detail">
-              {remaining !== null && remaining <= 20 && <span className="usage-connection__warning">{remaining <= 0 ? 'Limit reached' : 'Running low'}{detail ? ' · ' : ''}</span>}{detail}
+              {remaining !== null && remaining <= 20 && <span className="usage-connection__warning">{remaining <= 0 ? connection.softLimit ? 'Allowance used' : 'Limit reached' : 'Running low'}{detail ? ' · ' : ''}</span>}{detail}
             </span>}
           </span>;
         }) : <span className="usage-connection__window"><span className="usage-connection__unknown-bar" aria-hidden /><span className="usage-connection__detail">{status}</span></span>}
         {spend && !windows.length && <span className="usage-connection__detail">{spend}</span>}
+        {connection.softLimit && connection.limitCents != null && <span className="usage-connection__detail">Requests can continue after this allowance is used.</span>}
         {!outdated && !windows.length && connection.provider === 'codex-cli' && <span className="usage-connection__detail">Codex hasn’t shared its plan limits with Swarm.</span>}
       </span>;
     })}

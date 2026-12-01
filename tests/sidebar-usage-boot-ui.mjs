@@ -426,6 +426,29 @@ async function exercise(browser, server, original, width, theme) {
       }, server.fixture.bot.id);
       await meter.getByRole('progressbar').first().waitFor();
       await checkCompact(meter);
+
+      // Tenant allowances remain soft thresholds after integrating the platform meter.
+      snapshot = structuredClone(stable);
+      Object.assign(snapshot.connections[0], { softLimit: true, usedCents: 6000 });
+      snapshot.connections[0].windows[0].percentUsed = 120;
+      await refresh();
+      await connection(meter, api).locator('[aria-valuetext="0% remaining, allowance used"]').waitFor();
+      assert.match(await meter.getAttribute('aria-label'), /API allowance: 0% remaining, allowance used/);
+      await meter.click();
+      const tenantDetails = page.locator('.usage-page .usage-connections');
+      await connection(tenantDetails, api).getByText('Requests can continue after this allowance is used.', { exact: true }).waitFor();
+      await connection(tenantDetails, api).getByText(/Allowance used/).waitFor();
+      assert.doesNotMatch(await connection(tenantDetails, api).innerText(), /Limit reached/);
+      Object.assign(snapshot.connections[0], { limitCents: null, state: 'unavailable' });
+      snapshot.connections[0].windows[0].percentUsed = null;
+      await refresh();
+      await connection(tenantDetails, api).getByText('No limit', { exact: true }).waitFor();
+      assert.equal(await connection(tenantDetails, api).getByRole('progressbar').count(), 0);
+      await connection(meter, api).getByText('No limit', { exact: true }).waitFor();
+      snapshot = stable;
+      await refresh();
+      await page.goto(`${server.base}/#bots`);
+      await checkCompact(meter);
     }
 
     if (!mobile) {

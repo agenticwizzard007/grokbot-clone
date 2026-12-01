@@ -12,6 +12,7 @@ export function usageConnections(summary: PlanUsageSummary | null): PlanUsageCon
     id: plan.provider === 'claude-cli' || plan.provider === 'codex-cli' ? plan.provider : 'api-allowance',
     provider: plan.provider === 'claude-cli' || plan.provider === 'codex-cli' ? plan.provider : 'swarm',
     name: plan.name, billing: plan.billing,
+    ...(plan.softLimit ? { softLimit: true } : {}),
     state: plan.percentUsed === null ? 'unavailable' : 'available',
     windows: [{ label: plan.unit === 'usd' ? 'Monthly allowance' : 'Plan limit', percentUsed: plan.percentUsed, resetsAt: plan.resetsAt }],
     ...(plan.unit === 'usd' ? { usedCents: plan.usedCents, limitCents: plan.limitCents } : {}),
@@ -33,7 +34,7 @@ export function remainingUsage(percentUsed: number | null) {
   return remaining > 0 && remaining < 0.1 ? Number(remaining.toPrecision(1)) : Number(remaining.toFixed(1));
 }
 
-export const remainingUsageDescription = (remaining: number) => `${remaining}% remaining${remaining <= 0 ? ', limit reached' : remaining <= 20 ? ', running low' : ''}`;
+export const remainingUsageDescription = (remaining: number, softLimit = false) => `${remaining}% remaining${remaining <= 0 ? softLimit ? ', allowance used' : ', limit reached' : remaining <= 20 ? ', running low' : ''}`;
 
 function observationExpired(connection: PlanUsageConnection, now: number) {
   return connection.checkedAt != null && now - connection.checkedAt >= (connection.provider === 'openrouter' ? 60_000 : 30_000);
@@ -55,6 +56,7 @@ export function limitingWindow(connection: PlanUsageConnection, now = Date.now()
 
 export function connectionStatus(connection: PlanUsageConnection) {
   if (connection.state === 'stale') return 'Awaiting update';
+  if (connection.softLimit && connection.limitCents == null) return 'No limit';
   if (connection.billing === 'api' && connection.limitCents == null) return 'No quota reported';
   return 'Usage unavailable';
 }

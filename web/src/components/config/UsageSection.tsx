@@ -485,7 +485,7 @@ function AccountUsageReport() {
         <div className="usage-overview__intro"><p>What’s left across your connected plans and APIs.</p><button type="button" disabled={usage.loading} onClick={refreshUsage}>{usage.loading ? 'Refreshing…' : 'Refresh'}</button></div>
         {usage.summary ? connections.length ? <UsageConnections connections={connections} outdated={usage.error} /> : <p className="usage-card__note">Connect a plan or API to track usage.</p> : <p role="status" className="usage-card__note">{usage.error ? 'Usage unavailable. Try refreshing.' : 'Loading usage…'}</p>}
         {showAllowanceNote && <p className="usage-card__note usage-allowance-note">
-          Swarm tracks recorded API spend {allowance.limitCents === null ? 'for the month.' : 'against the configured monthly allowance.'}
+          Swarm tracks recorded {allowance.source === 'tenant' ? 'model' : 'API'} spend {allowance.limitCents === null ? 'for the month.' : 'against the configured monthly allowance.'}
           {allowance.estimatedCents > 0 && ' Recorded spend includes estimated costs.'}
           {allowance.unpricedRequests > 0 && (allowance.limitCents === null ? ' Some requests have no recorded price.' : ' Unpriced requests may affect the amount remaining.')}
         </p>}
