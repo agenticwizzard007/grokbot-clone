@@ -60,8 +60,8 @@ export function Modal({ onClose, children, className, label, top, passThrough, e
       if (e.key === 'Escape' && [...modal.querySelectorAll('[role="menu"]')].some(menu => menu.checkVisibility())) return;
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close.current(); return; }
       if (e.key !== 'Tab' || embedded) return;
-      const elements = [...(ref.current?.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]') ?? [])]
-        .filter(el => el.offsetParent !== null);
+      const elements = [...(ref.current?.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [tabindex="0"]') ?? [])]
+        .filter(el => el.offsetParent !== null && el.checkVisibility());
       const first = elements[0], last = elements[elements.length - 1];
       if (!first) { e.preventDefault(); ref.current?.focus(); return; }
       if (e.shiftKey && (document.activeElement === first || !ref.current?.contains(document.activeElement))) { e.preventDefault(); last.focus(); }
@@ -78,7 +78,10 @@ export function Modal({ onClose, children, className, label, top, passThrough, e
       if (!embedded) { stack.splice(stack.indexOf(modal), 1); syncModalBackground(); }
       window.removeEventListener('keydown', k, true);
       clearTimeout(t);
-      if (wasTop && prev?.isConnected && !prev.closest('[inert]') && !modal.contains(prev)) prev.focus({ preventScroll: true });
+      // Finish the commit first: closing a login can re-enable its trigger.
+      queueMicrotask(() => {
+        if (wasTop && prev?.isConnected && !prev.closest('[inert]') && !modal.contains(prev)) prev.focus({ preventScroll: true });
+      });
     };
   }, []);
   const content = (
