@@ -1,24 +1,24 @@
-import { Gauge } from 'lucide-react';
-import { ProviderMark } from './ProviderMark';
-import { providerBrand } from '../lib/providerBrand';
-import { useStore } from '../store';
+import { ArrowUpRight, Gauge } from 'lucide-react';
 import { useConfigUI } from '../configStore';
 import { usePlanUsage } from '../lib/planUsage';
-import { planUsageDisplay } from '../lib/planUsageDisplay';
-import { PlanUsageContent } from './PlanUsageContent';
+import { connectionName, connectionStatus, limitingWindow, remainingUsage, remainingUsageDescription, usageConnections } from '../lib/usageConnections';
+import { UsageConnections } from './UsageConnections';
 
-/** Account-scoped plan figures come only from GET /api/usage/summary. */
+/** Every connected allowance stays visible, independently of the active model. */
 export function SidebarUsage({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: () => void }) {
   const { summary, error, refresh } = usePlanUsage();
-  const timezone = useStore(s => (s.user as { timezone?: string | null } | null)?.timezone);
-  const view = summary && planUsageDisplay(summary.plan, timezone);
-  const unavailable = error || !!summary && summary.plan.unit === 'percent' && view?.percent === null;
-  const label = unavailable ? 'Usage unavailable' : summary ? `Usage: ${summary.plan.name}. ${view!.amount}. ${summary.plan.unit === 'usd' ? view!.status : ''} ${view!.warning}. ${view!.reset}` : 'Loading usage...';
-  return <button type="button" className={`sidebar-usage${unavailable ? ' is-unavailable' : ''}`} aria-label={collapsed ? label : undefined}
-    title={collapsed ? label : undefined}
+  const connections = usageConnections(summary);
+  const details = connections.map(connection => {
+    const remaining = remainingUsage(limitingWindow(connection)?.percentUsed ?? null);
+    return `${connectionName(connection)}: ${error ? 'update unavailable' : remaining === null ? connectionStatus(connection) : remainingUsageDescription(remaining, connection.softLimit)}`;
+  }).join('. ');
+  const label = `Usage. ${summary ? details : error ? 'Usage unavailable' : 'Loading usage'}. View all usage`;
+  return <button type="button" className="sidebar-usage usage-card" aria-label={label} title={collapsed ? label : undefined}
     onClick={() => { if (error) void refresh(); useConfigUI.getState().openAppSettings('usage'); onNavigate?.(); }}>
-    {collapsed ? providerBrand(summary?.plan.provider) ? <ProviderMark provider={summary?.plan.provider} /> : <Gauge size={20} aria-hidden /> : <>
-      {unavailable ? <span className="sidebar-usage__unavailable">Usage unavailable</span> : <><span className="sr-only">Usage</span><PlanUsageContent summary={summary} error={error} sidebar /></>}
+    {collapsed ? <Gauge size={20} aria-hidden /> : <>
+      <span className="usage-card__heading"><strong>Usage</strong><span>Remaining <ArrowUpRight size={13} aria-hidden /></span></span>
+      {summary ? connections.length ? <UsageConnections connections={connections} compact outdated={error} /> : <span className="usage-card__empty">Connect a plan or API to track usage.</span>
+        : <span className="usage-card__empty" role="status">{error ? 'Usage unavailable. Click to retry.' : 'Loading usage…'}</span>}
     </>}
   </button>;
 }

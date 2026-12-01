@@ -54,6 +54,33 @@ test('allowance summary uses money, UTC months and a soft flag while none preser
   assert.deepEqual(summary.plan,{});assert.throws(()=>applyMeterAllowance(summary,{...allowance,spendUsd:NaN}));
 });
 
+test('tenant allowance replaces the local allowance row and keeps provider reports intact', () => {
+  const summary = {
+    plan: {},
+    connections: [
+      { id: 'api-allowance', provider: 'swarm', name: 'Local allowance', billing: 'api', state: 'available', usedCents: 99, limitCents: 100,
+        windows: [{ label: 'Monthly allowance', percentUsed: 99, resetsAt: Date.parse('2026-12-01T08:00:00Z') }] },
+      { id: 'claude-cli', provider: 'claude-cli', name: 'Claude', billing: 'plan', state: 'available', checkedAt: 1500,
+        windows: [{ label: 'Weekly', percentUsed: 42, resetsAt: 3000 }] },
+      { id: 'codex-cli', provider: 'codex-cli', name: 'Codex', billing: 'plan', state: 'unavailable', windows: [] },
+    ],
+  } as PlanUsageSummary;
+  const synced = applyMeterAllowance(summary, allowance);
+  const row = synced.connections![0];
+  const resetsAt = Date.parse('2026-12-01T00:00:00Z');
+  assert.deepEqual(row, { id: 'api-allowance', provider: 'swarm', name: 'Monthly allowance', billing: 'api', state: 'available', softLimit: true,
+    usedCents: 200, limitCents: 1000, windows: [{ label: 'Monthly allowance', percentUsed: 20, resetsAt }] });
+  assert.equal(synced.plan.reportedAt, allowance.reportedAt);
+  assert.equal(synced.connections![1], summary.connections![1]);
+  assert.equal(synced.connections![2], summary.connections![2]);
+  assert.equal(summary.connections![0].usedCents, 99);
+
+  const noLimit = applyMeterAllowance(summary, { ...allowance, allowanceUsd: null, percentUsed: null, reportedAt: null });
+  assert.deepEqual(noLimit.connections![0], { ...row, state: 'unavailable', limitCents: null,
+    windows: [{ label: 'Monthly allowance', percentUsed: null, resetsAt }] });
+  assert.equal(noLimit.plan.reportedAt, null);
+});
+
 
 test('tenant usage summary reads its authenticated allowance, preserves no limit and reports outages without revoking sessions',()=>{
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'tenant-meter-summary-')),tenant='usr_meter_summary',manifest=path.join(root,'manifest.json'),tokenFile=path.join(root,'runtime-token');
@@ -74,18 +101,23 @@ test('tenant usage summary reads its authenticated allowance, preserves no limit
     db.prepare('INSERT INTO auth_sessions(token,user_id,created_at,expires_at) VALUES(session_hash(?),?,?,?)').run('session-fixture','${tenant}',Date.now(),Date.now()+3600000);
     const app=new Hono();app.route('/api/usage',usageApi);
     const read=()=>app.request('/api/usage/summary',{headers:{cookie:'swarm_session=session-fixture'}});
-    const off=await read();assert.equal(off.status,200);assert.equal(calls,0);assert.equal((await off.json()).plan.softLimit,undefined);
+    const off=await read();assert.equal(off.status,200);assert.equal(calls,0);const local=await off.json();
+    assert.equal(local.plan.softLimit,undefined);assert.equal(local.connections[0].limitCents,2500);
     process.env.TENANT_METERING='1';
     const enabled=await read();assert.equal(enabled.status,200);const summary=await enabled.json();
     assert.equal(summary.plan.percentUsed,120);assert.equal(summary.plan.softLimitExceeded,true);assert.equal(summary.plan.usedCents,1200);
-    mode='none';assert.equal((await (await read()).json()).plan.limitCents,null);
+    const api=summary.connections.find(row=>row.id==='api-allowance');
+    assert.equal(api.softLimit,true);assert.equal(api.usedCents,1200);assert.equal(api.limitCents,1000);
+    assert.deepEqual(api.windows,[{label:'Monthly allowance',percentUsed:120,resetsAt:Date.UTC(2026,11,1)}]);
+    mode='none';const noLimit=await (await read()).json();assert.equal(noLimit.plan.limitCents,null);
+    assert.equal(noLimit.connections[0].limitCents,null);assert.equal(noLimit.connections[0].windows[0].percentUsed,null);
     mode='outage';const outage=await read();assert.equal(outage.status,503);assert.doesNotMatch(await outage.text(),/secret-sentinel|runtime-fixture/);
     assert.equal(db.prepare('SELECT count(*) n FROM auth_sessions').get().n,1);
     assert.equal((await app.request('/api/usage/summary',{headers:{cookie:'swarm_session=foreign'}})).status,401);
     db.close();console.log('tenant allowance path verified');
   `;
   const childEnv:NodeJS.ProcessEnv={...process.env,NODE_ENV:'test',SWARM_ROLE:'tenant',SWARM_TENANT_ID:tenant,SWARM_VOLUME_ID:'volume-fixture',TENANT_MANIFEST_FILE:manifest,TENANT_DATA_KEY_FILE:path.join(root,'unused-key'),
-    DB_PATH:path.join(root,'tenant.db'),FILES_DIR:path.join(root,'files'),PLATFORM_URL:'https://platform.test',RUNTIME_TOKEN_FILE:tokenFile,COMPUTER_PROVIDER:'local',SESSION_SECRET:'fixture',INKBOX_TUNNEL:'0',TENANT_METERING:'0'};
+    DB_PATH:path.join(root,'tenant.db'),FILES_DIR:path.join(root,'files'),PLATFORM_URL:'https://platform.test',RUNTIME_TOKEN_FILE:tokenFile,COMPUTER_PROVIDER:'local',SESSION_SECRET:'fixture',INKBOX_TUNNEL:'0',TENANT_METERING:'0',SWARM_PLAN_LIMIT_USD:'25'};
   for(const name of ['COMPOSIO_API_KEY','COMPOSIO_WEBHOOK_SECRET','FLY_API_TOKEN','DATABASE_URL','MIGRATION_DATABASE_URL','AWS_ACCESS_KEY_ID','AWS_SECRET_ACCESS_KEY','AWS_SESSION_TOKEN','INKBOX_ADMIN_API_KEY','INKBOX_API_KEY','DIRECT_API_KEY','OPENROUTER_API_KEY','XAI_API_KEY','GOOGLE_CLIENT_SECRET','APPLE_PRIVATE_KEY'])delete childEnv[name];
   try{assert.match(execFileSync(process.execPath,['--import','tsx','--input-type=module','-e',script],{env:childEnv,encoding:'utf8',timeout:15000}),/tenant allowance path verified/);}
   finally{fs.rmSync(root,{recursive:true,force:true});}

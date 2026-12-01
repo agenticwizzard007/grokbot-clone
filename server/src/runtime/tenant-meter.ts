@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import type { MeterReport, MeterAllowance } from './meter-contract.js';
-import type { PlanUsageSummary } from '../plan-usage-types.js';
+import type { PlanUsageConnection, PlanUsageSummary } from '../plan-usage-types.js';
 
 /** Only the runtime JWT is used. Response and request work are both bounded. */
 export function tenantMeterTransport(origin: string, tokenFile: string, request: typeof fetch = fetch,
@@ -61,11 +61,17 @@ export function applyMeterAllowance(summary: PlanUsageSummary, allowance: MeterA
     || allowance.allowanceUsd !== null && (!Number.isFinite(allowance.allowanceUsd) || allowance.allowanceUsd <= 0)) throw new Error('Invalid allowance.');
   const periodStart = Date.parse(`${allowance.month}-01`), next = new Date(periodStart); next.setUTCMonth(next.getUTCMonth()+1);
   const periodEnd = next.getTime();
-  return { ...summary, plan: { ...summary.plan, name: 'Monthly allowance', billing: 'api', provider: null, unit: 'usd',
+  const plan: PlanUsageSummary['plan'] = { ...summary.plan, name: 'Monthly allowance', billing: 'api', provider: null, unit: 'usd',
     periodStart, periodEnd, resetsAt: periodEnd, usedCents: Math.round(allowance.spendUsd*100),
     limitCents: allowance.allowanceUsd === null ? null : Math.round(allowance.allowanceUsd*100),
     percentUsed: allowance.allowanceUsd === null ? null : allowance.spendUsd/allowance.allowanceUsd*100,
-    softLimit: true, softLimitExceeded: allowance.softLimitExceeded, source: 'tenant', reportedAt: allowance.reportedAt } };
+    softLimit: true, softLimitExceeded: allowance.softLimitExceeded, source: 'tenant', reportedAt: allowance.reportedAt };
+  if (!summary.connections) return { ...summary, plan };
+  const connection: PlanUsageConnection = { id: 'api-allowance', provider: 'swarm', name: plan.name, billing: plan.billing,
+    state: plan.percentUsed === null ? 'unavailable' : 'available', softLimit: true,
+    usedCents: plan.usedCents, limitCents: plan.limitCents,
+    windows: [{ label: 'Monthly allowance', percentUsed: plan.percentUsed, resetsAt: periodEnd }] };
+  return { ...summary, plan, connections: summary.connections.map(row => row.id === connection.id ? connection : row) };
 }
 export async function tenantAllowanceSummary(summary: PlanUsageSummary) {
   const transport = tenantMeterTransport(process.env.PLATFORM_URL!,process.env.RUNTIME_TOKEN_FILE!);

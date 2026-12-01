@@ -1,18 +1,20 @@
-import { useModels } from '../../lib/models';
-import { useReportedPlanUsage } from '../../lib/accessPlanUsage';
-import { cliApi, type CliStatus } from '../../lib/cliApi';
-import { modelAccessStatus } from '../../lib/modelAccessStatus';
+import { usePlanUsage } from '../../lib/planUsage';
+import { usageConnections } from '../../lib/usageConnections';
+import { UsageConnections } from '../UsageConnections';
+import { useConfigUI } from '../../configStore';
 import { Section, Card, Row } from '../layout';
+import { modelSelection, useModels } from '../../lib/models';
 import { modelDisplayName } from '../../lib/modelDisplay';
 import { ProviderLabel, ProviderMark } from '../ProviderMark';
-import { SettingIcon } from './SettingRow';
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { Clock3, CircleUserRound, Download, Gauge } from 'lucide-react';
-import { useStore } from '../../store';
+import { useEffect, useId, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { CircleUserRound, Download, Gauge } from 'lucide-react';
+import { useSelectedBot, useStore } from '../../store';
+import type { Bot } from '@shared/types';
 import { AccessRow } from './AccessRow';
 import { configApi, type ProviderUsage, type UsageCoverage, type UsageRange, type UsageReport, type UsageRow } from '../../lib/configApi';
 import { billingProviderName, computerTimeNote, requestHeadline, reportRangeLabel, tokenCoverageNote } from '../../lib/usageCopy';
 import '../../styles/usage.css';
+import '../../styles/usage-settings.css';
 
 /**
  * Settings → Usage: what the Bots' AI use costs, from what the providers report per request.
@@ -69,13 +71,11 @@ export function niceTicks(max: number): number[] {
 
 /** Requests and costs grouped by the billing source recorded in this period. */
 function Hero({ data, hasComputer }: { data: UsageReport; hasComputer: boolean }) {
-  const note = tokenCoverageNote(data.totals);
   return (
     <div className="usage-hero">
       <div className="usage-report__summary">
         <span>Requests this period</span>
         <strong>{requestHeadline(data.totals.requests)}</strong>
-        {note && <p className="usage-card__note" role="status">{note}</p>}
       </div>
       <div className="usage-billing">
         {data.billing.sources.map(source => {
@@ -148,6 +148,20 @@ function Tile({ label, value, sub }: { label: string; value: string; sub?: strin
       <div className="usage-tile__label">{label}</div>
       <div className="usage-tile__value">{value}</div>
       {sub && <div className="usage-tile__sub">{sub}</div>}
+    </div>
+  );
+}
+
+function TokenSummary({ totals }: { totals: UsageReport['totals'] }) {
+  const count = (tokens: number, knownRequests?: number) => totals.requests > 0 && knownRequests === 0 ? 'Unavailable' : compact(tokens);
+  const input = count(totals.inputTokens, totals.knownInputRequests);
+  const output = count(totals.outputTokens, totals.knownOutputRequests);
+  const cached = totals.cachedTokens > 0 ? ` · ${compact(totals.cachedTokens)} cached input` : '';
+  const note = tokenCoverageNote(totals);
+  return (
+    <div className="usage-token-summary">
+      <Tile label="Tokens used in Swarm" value={tokenFigure(totals.inputTokens + totals.outputTokens, totals)} sub={`${input} in · ${output} out${cached}`} />
+      {note && <p className="usage-card__note" role="status">{note}</p>}
     </div>
   );
 }
@@ -386,29 +400,34 @@ export function UsageSection() {
   return <AccountUsageReport key={accountId} />;
 }
 
+function UsageActiveModel({ bot }: { bot: Bot }) {
+  const catalog = useModels();
+  useEffect(() => { void catalog.load(); }, [catalog.load]);
+  const { current } = modelSelection(bot, catalog);
+  const name = current
+    ? modelDisplayName(current.resolvedModel ?? current.id, current.resolvedModel ? undefined : current.short)
+    : catalog.status === 'ready' || catalog.stale ? 'Model unavailable' : 'Loading model…';
+  return (
+    <Section title="Active model" className="usage-active-model">
+      <Card variant="list"><Row leading={<ProviderMark provider={current?.author ?? bot.model} fallbackProvider={catalog.provider} />} title={name} subtitle={bot.name} /></Card>
+    </Section>
+  );
+}
+
 function AccountUsageReport() {
-  const models = useModels();
-  const quota = useReportedPlanUsage(models.usage);
+  const usage = usePlanUsage();
+  const summaryComputedAt = usage.summary?.computedAt;
+  const connections = usageConnections(usage.summary);
+  const allowance = usage.summary?.plan;
+  const showAllowanceNote = allowance?.billing === 'api' && connections.some(connection => connection.id === 'api-allowance')
+    && (allowance.estimatedCents > 0 || allowance.unpricedRequests > 0);
   const bots = useStore(s => s.bots);
-  const [plans, setPlans] = useState<CliStatus | null>(null);
-  const [planError, setPlanError] = useState(false);
-  useEffect(() => {
-    let alive = true;
-    let timer: ReturnType<typeof setTimeout>;
-    const refresh = async () => {
-      try {
-        const value = await cliApi.status();
-        if (!alive) return;
-        setPlans(value); setPlanError(false);
-        if (value.statusChecking) timer = setTimeout(refresh, 2000);
-      } catch { if (alive) { setPlanError(true); timer = setTimeout(refresh, 5000); } }
-    };
-    void refresh();
-    return () => { alive = false; clearTimeout(timer); };
-  }, []);
+  const selectedBot = useSelectedBot();
+  const scopeId = useId();
   const [range, setRange] = useState<UsageRange>('7d');
   const [scope, setScope] = useState<'me' | 'all'>('me');
   const [report, setReport] = useState<{ range: UsageRange; scope: 'me' | 'all'; data: UsageReport } | null>(null);
+  const [capabilities, setCapabilities] = useState<{ canSeeAll: boolean; canSeeProvider: boolean } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [providerAttempt, setProviderAttempt] = useState(0);
   const [reportView, setReportView] = useState<'chart' | 'table'>('chart');
@@ -421,26 +440,28 @@ function AccountUsageReport() {
     let alive = true;
     setError(null);
     configApi.usage(range, scope)
-      .then((d) => { if (alive) { if (d.scope !== scope) setScope(d.scope); setReport({ range, scope: d.scope, data: d }); } })
+      .then((d) => {
+        if (!alive) return;
+        if (d.scope !== scope) setScope(d.scope);
+        setCapabilities({ canSeeAll: d.canSeeAll, canSeeProvider: d.canSeeProvider ?? d.canSeeAll });
+        setReport({ range, scope: d.scope, data: d });
+      })
       .catch((e) => { if (alive) { setReport(null); setError((e as Error).message); } });
     return () => { alive = false; };
-  }, [range, scope, attempt]);
+  }, [range, scope, attempt, summaryComputedAt]);
 
   const data = report?.range === range && report.scope === scope ? report.data : null;
-  const canSeeAll = !!report?.data.canSeeAll;
-  const canSeeProvider = data?.canSeeProvider ?? canSeeAll;
+  const canSeeAll = capabilities?.canSeeAll ?? false;
+  const scopeRestricted = capabilities?.canSeeAll === false;
+  const canSeeProvider = capabilities?.canSeeProvider ?? false;
   useEffect(() => {
     if (!canSeeProvider) { setProvider(null); setProviderError(null); return; }
     let alive = true;
     setProvider(null); setProviderError(null);
     configApi.usageProvider().then(value => { if (alive) setProvider(value); }).catch(e => { if (alive) setProviderError((e as Error).message); });
     return () => { alive = false; };
-  }, [canSeeProvider, providerAttempt]);
+  }, [canSeeProvider, providerAttempt, summaryComputedAt]);
 
-  const openrouterCosts = data?.billing.sources.filter(source => source.provider === 'openrouter') ?? [];
-  const recordedCost = openrouterCosts.reduce((sum, source) => sum + source.costUsd, 0);
-  const unpriced = openrouterCosts.some(source => source.unpricedRequests > 0);
-  const estimated = openrouterCosts.some(source => source.estimatedUsd > 0);
   const t = data?.totals;
   const vm = data?.computer;
   const hasComputer = !!vm && (vm.costUsd > 0 || vm.runningHours > 0 || vm.asleepHours > 0 || vm.archivedHours > 0 || !!vm.now);
@@ -448,40 +469,71 @@ function AccountUsageReport() {
   const limit = data?.limits.dailyMessages;
   const days = data?.days ?? [];
   const span = reportRangeLabel(days, data?.timezone);
+  const peakRequests = Math.max(0, ...days.map(day => day.requests));
+  const labelEvery = Math.ceil(days.length / 7);
   const csv = `/api/usage/export.csv?range=${range}&scope=${scope}`;
   const voiceCalls = data?.byModel.filter((r) => r.minutes > 0).reduce((n, r) => n + r.requests, 0) ?? 0;
+  const refreshUsage = () => {
+    setAttempt(value => value + 1);
+    setProviderAttempt(value => value + 1);
+    void usage.refresh();
+  };
 
   return (
     <div className="usage-page">
-      {error && <div role="alert" className="cfg-error">{error} <button className="cfg-btn cfg-btn--secondary" type="button" onClick={() => setAttempt(value => value + 1)}>Retry report</button></div>}
-      <Section title={range === '7d' ? 'This week' : RANGES.find(item => item.value === range)?.label}><Card>
-        <Row title="AI requests" trailing={<strong>{t ? compact(t.requests) : 'Loading'}</strong>} />
-        <div className="settings-usage-chart" role="img" aria-label={days.length ? days.map(day => `${dayLabel(day.day)}: ${day.requests} requests`).join(', ') : 'No requests recorded'}>
-          {days.map(day => <div key={day.day}><span style={{height: `${Math.max(2, 100 * day.requests / Math.max(1, ...days.map(d => d.requests)))}%`}} /><small>{new Date(`${day.day}T00:00:00Z`).toLocaleDateString('en', {weekday: 'short', timeZone: 'UTC'})}</small></div>)}
-        </div>
+      <Section title="Connected usage"><Card>
+        <div className="usage-overview__intro"><p>What’s left across your connected plans and APIs.</p><button type="button" disabled={usage.loading} onClick={refreshUsage}>{usage.loading ? 'Refreshing…' : 'Refresh'}</button></div>
+        {usage.summary ? connections.length ? <UsageConnections connections={connections} outdated={usage.error} /> : <p className="usage-card__note">Connect a plan or API to track usage.</p> : <p role="status" className="usage-card__note">{usage.error ? 'Usage unavailable. Try refreshing.' : 'Loading usage…'}</p>}
+        {showAllowanceNote && <p className="usage-card__note usage-allowance-note">
+          Swarm tracks recorded {allowance.source === 'tenant' ? 'model' : 'API'} spend {allowance.limitCents === null ? 'for the month.' : 'against the configured monthly allowance.'}
+          {allowance.estimatedCents > 0 && ' Recorded spend includes estimated costs.'}
+          {allowance.unpricedRequests > 0 && (allowance.limitCents === null ? ' Some requests have no recorded price.' : ' Unpriced requests may affect the amount remaining.')}
+        </p>}
+        <div className="usage-overview__footer"><button type="button" onClick={() => useConfigUI.getState().openAppSettings('subscriptions')}>Manage connections</button></div>
       </Card></Section>
-      <Section title="Plans"><Card variant="list">{(['claude', 'codex'] as const).map(id => {
-        const connection = modelAccessStatus(plans, id, planError);
-        const windows = models.provider === `${id}-cli` && models.billing === 'plan' ? quota.windows : [];
-        return <Row key={id} leading={<ProviderMark provider={id} />} title={id === 'claude' ? 'Claude' : 'ChatGPT'} trailing={<span className="cfg-chip">{connection.connection}</span>}>
-          {windows.map(window => <div key={window.label} className="settings-quota"><span>{window.label}: {window.usedPercent}%</span><meter min="0" max="100" value={window.usedPercent} aria-label={window.label} /></div>)}
-        </Row>;
-      })}<Row leading={<ProviderMark provider="openrouter" />} title="OpenRouter" subtitle="Recorded cost" trailing={<span>{!data ? 'Loading' : !openrouterCosts.length ? 'No usage' : unpriced ? 'Price incomplete' : `${fmtUsd(recordedCost)}${estimated ? ' estimated' : ''}`}</span>} /></Card></Section>
-      <Section title="By Bot"><Card variant="list">{data?.byBot.length ? data.byBot.map(row => <Row key={row.key} leading={<ProviderMark provider={bots.find(bot => bot.id === row.key)?.model} />} title={row.label} trailing={<span>{compact(row.requests)}</span>} />) : <Row title="No usage yet" />}</Card></Section>
+      <Section title="Usage report">
+        <Card className="usage-report-card">
+          <div className="usage-report-filters">
+            <label className="cfg-field">
+              <span className="cfg-field__label">Report period</span>
+              <select className="text-input" value={range} onChange={event => setRange(event.target.value as UsageRange)}>
+                {RANGES.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+              </select>
+            </label>
+            <div className="cfg-field">
+              <label className="cfg-field__label" htmlFor={scopeId}>Scope</label>
+              <select className="text-input" id={scopeId} value={scope} onChange={event => setScope(event.target.value === 'all' ? 'all' : 'me')} disabled={!canSeeAll} aria-describedby={scopeRestricted ? `${scopeId}-hint` : undefined}>
+                <option value="me">Me</option>
+                {canSeeAll && <option value="all">Everyone</option>}
+              </select>
+              {scopeRestricted && <span id={`${scopeId}-hint`} className="cfg-field__hint">Only admins can view usage for everyone.</span>}
+            </div>
+          </div>
+          {span && <p className="usage-report-period">{span}</p>}
+          {error && <div role="alert" className="cfg-error">{error} <button className="cfg-btn cfg-btn--secondary" type="button" onClick={() => setAttempt(value => value + 1)}>Retry report</button></div>}
+          {!t && !error && <div className="cfg-empty cfg-empty--flat" role="status">Loading usage report</div>}
+          {t && <>
+            <TokenSummary totals={t} />
+            {t.requests > 0 ? <Row title="AI requests" trailing={<strong>{compact(t.requests)}</strong>} />
+              : <p className="usage-report-empty">No requests recorded for this period.</p>}
+            {peakRequests > 0 && <div className="settings-usage-chart" role="img" aria-label={days.map(day => `${dayLabel(day.day)}: ${requestHeadline(day.requests)}`).join(', ')}>
+              {days.map((day, index) => <div key={day.day}>
+                {day.requests > 0 && <span style={{ height: `${Math.max(2, 100 * day.requests / peakRequests)}%` }} />}
+                {(index === days.length - 1 || (index % labelEvery === 0 && index + labelEvery <= days.length - 1)) && (
+                  <small>{days.length > 7 ? dayLabel(day.day) : dayLong(day.day).split(',')[0]}</small>
+                )}
+              </div>)}
+            </div>}
+          </>}
+        </Card>
+      </Section>
+      {selectedBot && selectedBot.kind !== 'room' && <UsageActiveModel bot={selectedBot} />}
+      {data && <Section title="By Bot"><Card variant="list">{data.byBot.length ? data.byBot.map(row => <Row key={row.key} leading={<ProviderMark provider={bots.find(bot => bot.id === row.key)?.model} />} title={row.label} trailing={<span>{compact(row.requests)}</span>} />) : <Row title="No usage yet" />}</Card></Section>}
       <details className="settings-disclosure"><summary>Learn more</summary><div className="settings-stack">
-      {span && <p>{span}</p>}
-      <div className="usage-filters">
-        <label className="cfg-field"><SettingIcon icon={Clock3} /><span className="cfg-field__label">Report period</span><select className="text-input" value={range} onChange={event => setRange(event.target.value as UsageRange)}>{RANGES.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
-        <label className="cfg-field"><SettingIcon icon={CircleUserRound} /><span className="cfg-field__label">Scope</span><select className="text-input" value={scope} onChange={event => setScope(event.target.value === 'all' ? 'all' : 'me')} disabled={!canSeeAll}><option value="me">Me</option>{canSeeAll && <option value="all">Everyone</option>}</select>{!canSeeAll && <span className="cfg-field__hint">Only admins can view usage for everyone.</span>}</label>
-      </div>
-
-      {!data && !error && <div className="cfg-empty cfg-empty--flat" role="status">Loading usage report</div>}
-
       {data && t && (
         <div className="usage-root">
           <Hero data={data} hasComputer={hasComputer} />
           <div className="usage-tiles">
-            <Tile label={incomplete(t) ? 'Known tokens' : 'Tokens'} value={tokenFigure(t.inputTokens + t.outputTokens, t)} sub={`${t.knownInputRequests === 0 && t.requests > 0 ? 'Unavailable' : compact(t.inputTokens)} in · ${t.knownOutputRequests === 0 && t.requests > 0 ? 'Unavailable' : compact(t.outputTokens)} out${t.cachedTokens ? ` · ${compact(t.cachedTokens)} cached` : ''}`} />
             <Tile label="AI requests" value={compact(t.requests)} sub={t.toolCalls ? plural(t.toolCalls, 'web search', 'web searches') : undefined} />
             {t.voiceMinutes > 0 && <Tile label="Voice" value={`${compact(Math.round(t.voiceMinutes))} min`} sub={voiceCalls ? plural(voiceCalls, 'call') : undefined} />}
             {hasComputer && <Tile label="Computer on" value={hours(vm!.runningHours)} sub={`${hours(vm!.asleepHours + vm!.archivedHours)} asleep`} />}
