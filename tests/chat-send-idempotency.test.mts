@@ -46,8 +46,8 @@ function bot(owner = 0) {
   db.prepare("UPDATE bot_setups SET onboarding_status='active', confirmed_at=? WHERE bot_id=?").run(Date.now(), value.id);
   return value.id;
 }
-const send = (botId: string, submissionId: unknown, text = 'Summarize the supplied notes.', owner = 0) => app.request(`/api/bots/${botId}/messages`, {
-  method: 'POST', headers: { cookie: accounts[owner].cookie, 'content-type': 'application/json' }, body: JSON.stringify({ text, submissionId }),
+const send = (botId: string, submissionId: unknown, text = 'Summarize the supplied notes.', owner = 0, expectedGeneration?: unknown) => app.request(`/api/bots/${botId}/messages`, {
+  method: 'POST', headers: { cookie: accounts[owner].cookie, 'content-type': 'application/json' }, body: JSON.stringify({ text, submissionId, expectedGeneration }),
 });
 const jobs = (botId: string) => db.prepare('SELECT * FROM agent_jobs WHERE bot_id=?').all(botId) as any[];
 const userRows = (botId: string) => listRows(botId).filter(row => row.body.type === 'message' && row.body.role === 'user');
@@ -100,6 +100,45 @@ test('P-02: IDs are scoped to an owned Bot and new IDs permit intentional repeat
   await settleAgentJobs();
   assert.equal(userRows(first).length, 2);
   assert.equal(jobs(first).length, 2);
+});
+
+test('expected generation guards new sends while existing receipts replay after a fresh conversation', async () => {
+  const id = bot(), text = 'Use three bullets.', generation = 1;
+  const receiptCount = () => (db.prepare('SELECT count(*) AS n FROM message_receipts WHERE bot_id=?').get(id) as { n: number }).n;
+  const first = await send(id, 'accepted', text, 0, generation);
+  assert.equal(first.status, 200);
+  const original = await first.json();
+  assert.equal(original.row.generation, generation);
+  await settleAgentJobs();
+
+  const fresh = await app.request(`/api/bots/${id}/fresh`, { method: 'POST', headers: { cookie: accounts[0].cookie } });
+  assert.equal(fresh.status, 200);
+  const replay = await send(id, 'accepted', text, 0, generation);
+  assert.equal(replay.status, 200);
+  assert.deepEqual(await replay.json(), original);
+  const changedText = await send(id, 'accepted', 'Use five bullets.', 0, generation);
+  assert.equal(changedText.status, 409);
+  assert.match((await changedText.json()).error, /submission ID .*different text/);
+
+  for (const invalid of [null, '2', 0, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.equal((await send(id, 'new', text, 0, invalid)).status, 400);
+  }
+  for (const submissionId of ['new', undefined]) {
+    const stale = await send(id, submissionId, text, 0, generation);
+    assert.equal(stale.status, 409);
+    assert.equal((await stale.json()).code, 'conversation_changed');
+  }
+  assert.equal(userRows(id).length, 0);
+  assert.equal(jobs(id).length, 1);
+  assert.equal(receiptCount(), 1);
+
+  const current = await send(id, 'new', text, 0, generation + 1);
+  assert.equal(current.status, 200);
+  assert.equal((await current.json()).row.generation, generation + 1);
+  await settleAgentJobs();
+  assert.equal(userRows(id).length, 1);
+  assert.equal(jobs(id).length, 2);
+  assert.equal(receiptCount(), 2);
 });
 
 test('P-02: group retries dispatch each original member once even after membership changes', async () => {

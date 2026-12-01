@@ -44,7 +44,7 @@ export interface AgentBrief {
 }
 
 export interface AgentSetupView {
-  manifest: { format: string; version: number; brief: AgentBrief; bot: { name: string; label: string; instructions: string }; source?: { creatorBotId?: string; generation?: number; messages: { seq: number; text: string }[]; sourceRefs?: { botId: string; generation: number; seq: number; contentHash: string; text: string }[] } };
+  manifest: { format: string; version: number; brief: AgentBrief; bot: { name: string; label: string; instructions: string }; source?: { creatorBotId?: string; generation?: number; messages: { seq: number; text: string }[]; interviewMessages?: { generation: number; seq: number; text: string }[]; sourceRefs?: { botId: string; generation: number; seq: number; contentHash: string; text: string }[] } };
   computer: { status: 'pending' | 'ready'; error: string | null };
   onboarding: { status: 'interviewing' | 'review' | 'active'; revision: number; confirmedAt: number | null; missing: string[] };
   files: Record<string, string>;

@@ -19,7 +19,6 @@ import { VoiceCallBar } from './VoiceCallBar';
 import { useFreshConversation } from '../lib/useFreshConversation';
 import { shortcutLabel } from '../lib/shortcuts';
 import { RosterFeedback } from './LoadFeedback';
-import { SetupBanner } from './SetupBanner';
 import { handoffApi, type RunOutput } from '../handoffs/api';
 import { useHandoffResource } from '../handoffs/useHandoffs';
 import { useJobOutput } from '../handoffs/useJobOutput';
@@ -123,7 +122,6 @@ function BotChat({ bot }: { accountId: string; bot: Bot }) {
       onSent={() => { void useStore.getState().loadRows(bot.id, { resync: true }); }} onLoopStarted={id => { setSend(null); navigation.navigate({ kind: 'loop', id }); }} /></Suspense>}
     <Page type="chat" className="chat-dock">
       <VoiceCallBar />
-      <SetupBanner bot={bot} />
       <ComposerVisibility><Composer bot={bot} running={!!live?.isRunning} /></ComposerVisibility>
     </Page>
   </main>;
