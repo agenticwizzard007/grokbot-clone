@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { botIdSchema, type SourceId } from './registry-sources.js';
-export const WIDGET_TYPES = ['stat', 'list', 'table', 'chart', 'meter', 'botStatus', 'taskBoard', 'routineSchedule', 'note', 'shortcuts', 'agent'] as const;
+import { galleryOptionsSchema } from './gallery.js';
+import { integrationWidgetOptionsSchema } from './integration-widget.js';
+export const WIDGET_TYPES = ['stat', 'list', 'table', 'chart', 'meter', 'botStatus', 'taskBoard', 'routineSchedule', 'note', 'shortcuts', 'agent', 'gallery', 'integration'] as const;
 export type WidgetType = typeof WIDGET_TYPES[number];
 export const plainText = (max: number, min = 0) => z.string().min(min).max(max).regex(/^[^<>\x00-\x1F\x7F-\x9F\u2013\u2014]*$/, 'Use plain text without control characters.');
 export const noteText = z.string().max(2000).regex(/^[^<>\x00-\x08\x0B-\x1F\x7F-\x9F\u2013\u2014]*$/, 'Use plain Markdown without HTML.').refine(s => !/!\[|\]\(\s*(?!(?:https:\/\/|(?:bots|tasks|settings|dashboard:|bot:)))/i.test(s), 'Links must use HTTPS or an in-app route.');
@@ -10,6 +12,8 @@ export const containsWidgetSecret = (text: string) => /\b(?:sk|pk|ghp|gho|xoxb|x
 export const agentWidgetOptionsSchema = z.object({ prompt: plainText(400, 1).refine(s => !!s.trim() && !containsWidgetSecret(s), 'Leave out secrets.'), botId: botIdSchema.optional(), display: z.enum(['text', 'list', 'stat']).default('text'), schedule: z.enum(['manual', 'hourly', 'daily']).default('manual') }).strict();
 export type AgentWidgetOptions = z.infer<typeof agentWidgetOptionsSchema>;
 export const WIDGET_OPTIONS = {
+  gallery: galleryOptionsSchema,
+  integration: integrationWidgetOptionsSchema,
   agent: agentWidgetOptionsSchema,
   stat: z.object({ field, format: z.enum(['number', 'usd', 'percent']).optional() }).strict(),
   list: z.object({ limit, fields: z.array(field).min(1).max(10).optional(), onClick: z.enum(['open', 'none']).optional() }).strict(),
@@ -23,7 +27,7 @@ export const WIDGET_OPTIONS = {
   shortcuts: z.object({ items: z.array(z.object({ label: plainText(40, 1), target: shortcutTarget }).strict()).min(1).max(6) }).strict(),
 };
 const listSources: SourceId[] = ['tasks.list', 'needsYou.list', 'routines.list', 'routines.upcoming', 'runs.recent', 'bots.list', 'handoffs.list', 'loops.list', 'outputs.recent', 'connectors.status', 'email.recent', 'calendar.upcoming', 'crm.deals'];
-const allowed: Record<WidgetType, SourceId[]> = { stat: ['tasks.counts', 'usage.summary', 'needsYou.list', 'runs.counts', 'bots.status'], list: listSources, table: listSources, chart: ['usage.series', 'runs.series', 'tasks.series'], meter: ['usage.windows'], botStatus: ['bots.status'], taskBoard: ['tasks.list'], routineSchedule: ['routines.upcoming'], note: [], shortcuts: [], agent: [] };
-const labels = ['Statistic', 'List', 'Table', 'Chart', 'Meter', 'Bot status', 'Task board', 'Routine schedule', 'Note', 'Shortcuts', 'Agent'];
+const allowed: Record<WidgetType, SourceId[]> = { stat: ['tasks.counts', 'usage.summary', 'needsYou.list', 'runs.counts', 'bots.status'], list: listSources, table: listSources, chart: ['usage.series', 'runs.series', 'tasks.series'], meter: ['usage.windows'], botStatus: ['bots.status'], taskBoard: ['tasks.list'], routineSchedule: ['routines.upcoming'], note: [], shortcuts: [], agent: [], gallery: [], integration: [] };
+const labels = ['Statistic', 'List', 'Table', 'Chart', 'Meter', 'Bot status', 'Task board', 'Routine schedule', 'Note', 'Shortcuts', 'Agent', 'Image gallery', 'Connected app'];
 export const WIDGETS = WIDGET_TYPES.map((id, i) => ({ id, label: labels[i], sources: allowed[id], optionsSchema: WIDGET_OPTIONS[id] }));
 export const DASHBOARD_ICONS = ['layout-dashboard', 'chart-bar', 'list', 'check-square', 'calendar', 'bot', 'activity', 'star', 'home', 'briefcase'] as const;

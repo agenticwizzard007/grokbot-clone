@@ -112,6 +112,8 @@ function widgetDefaults(type: Widget['type']): Omit<Widget, 'id'> {
     case 'taskBoard': return { ...base, source: { id: 'tasks.list', params: {} } };
     case 'routineSchedule': return { ...base, source: { id: 'routines.upcoming', params: {} }, options: { days: 7 } };
     case 'agent': return { ...base, options: { prompt: 'Summarize my open tasks', display: 'text', schedule: 'manual' } };
+    case 'gallery': return { ...base, rows: 4, options: { columns: 3, fit: 'contain' } };
+    case 'integration': return { ...base, options: { display: 'stat', aggregation: 'count', arguments: {} }, refreshSec: 300 };
     case 'note': return { ...base, options: { text: '' } };
     case 'shortcuts': return { ...base, rows: 1, options: { items: [{ label: 'Tasks', target: 'tasks' }] } };
   }

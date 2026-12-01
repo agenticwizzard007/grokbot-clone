@@ -1,7 +1,7 @@
 import type Database from 'better-sqlite3';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { DEFAULT_CONFIG, COMPONENTS, PRESETS, checkAccessibility, migrate, previewPatch, uiConfigSchema, summarize,
+import { DEFAULT_CONFIG, COMPONENTS, PRESETS, checkAccessibility, equal, migrate, previewPatch, uiConfigSchema, summarize,
   type ApplyResult, type ErrorCode, type PatchOp, type PatchResult, type PreviewResult, type ResetScope,
   type StoredPreview, type UiConfig, type UiConfigService, type Violation } from '../ui-config/index.js';
 import { initUiDatabase, initUiPreferences } from './db.js';
@@ -73,17 +73,30 @@ export class SqliteUiConfigService implements UiConfigService {
     return /^(user|import|migration|reset)$/.test(actor) || (actor.startsWith('agent:') && this.store.bots(userId).some(bot => bot.id === actor.slice(6)))
       ? null : fail('not_found', 'Item not found.');
   }
+  private dashboardAgents(userId: string): { id: string; name: string }[] {
+    // Databases from before rooms were introduced contain only agents.
+    if (!this.store.db.prepare("SELECT 1 FROM pragma_table_info('bots') WHERE name='kind'").get()) return this.store.bots(userId);
+    return this.store.db.prepare("SELECT id,name FROM bots WHERE user_id=? AND COALESCE(kind,'agent')='agent'").all(userId) as { id: string; name: string }[];
+  }
   private references(userId: string, doc: UiConfig): Violation[] {
     const bots = new Set(this.store.bots(userId).map(bot => bot.id));
     const valid = (id: unknown) => typeof id === 'string' && bots.has(id);
+    let agents: Set<string> | undefined;
+    const validAgent = (id: unknown) => typeof id === 'string'
+      && (agents ??= new Set(this.dashboardAgents(userId).map(bot => bot.id))).has(id);
     const missing = (): Violation[] => [{ path: '', code: 'not_found', message: 'Item not found.' }];
     if (doc.preset.startsWith('p_') && !this.store.presets(userId).some(preset => preset.id === doc.preset)) return missing();
     for (const pin of doc.layout.pinned) if (pin.type === 'bot' && !valid(pin.id)) return missing();
-    for (const dashboard of doc.dashboards) for (const widget of dashboard.widgets) {
-      for (const params of [widget.source?.params, widget.options]) if (params?.botId !== undefined && !valid(params.botId)) return missing();
-      if (widget.type === 'shortcuts' && Array.isArray(widget.options.items)) for (const item of widget.options.items) {
-        const target = (item as { target?: unknown }).target;
-        if (typeof target === 'string' && /^(bot|ask):/.test(target) && !valid(target.split(':')[1])) return missing();
+    for (const dashboard of doc.dashboards) {
+      if (dashboard.context?.botIds.some(id => !validAgent(id))) return missing();
+      for (const widget of dashboard.widgets) {
+        for (const params of [widget.source?.params, widget.options]) if (params?.botId !== undefined && !valid(params.botId)) return missing();
+        for (const team of [widget.source?.params.botIds, widget.type === 'gallery' ? widget.options.botIds : undefined])
+          if (Array.isArray(team) && team.some(id => !validAgent(id))) return missing();
+        if (widget.type === 'shortcuts' && Array.isArray(widget.options.items)) for (const item of widget.options.items) {
+          const target = (item as { target?: unknown }).target;
+          if (typeof target === 'string' && /^(bot|ask):/.test(target) && !valid(target.split(':')[1])) return missing();
+        }
       }
     }
     return [];
@@ -194,6 +207,56 @@ export class SqliteUiConfigService implements UiConfigService {
       const actorError = this.actorError(userId, actor); if (actorError) return actorError;
       const result = this.validated(userId, current.doc, ops);
       return result.ok ? this.commit(userId, result.result, result.summary, actor) : result;
+    });
+  }
+  /** Remove active appearance references in the same transaction as agent deletion. */
+  removeBotReferences(userId: string, botId: string, remove?: () => void): void {
+    this.atomic(() => {
+      remove?.();
+      const row = this.store.config(userId);
+      const before = row && this.parse(row.doc);
+      if (!before) return;
+
+      const doc = structuredClone(before);
+      doc.layout.pinned = doc.layout.pinned.filter(pin => pin.type !== 'bot' || pin.id !== botId);
+      for (const dashboard of doc.dashboards) {
+        const context = dashboard.context;
+        if (context?.botIds.includes(botId)) {
+          const botIds = context.botIds.filter(id => id !== botId);
+          if (botIds.length) dashboard.context = { ...context, botIds, leadBotId: context.leadBotId === botId ? botIds[0] : context.leadBotId };
+          else delete dashboard.context;
+        }
+        dashboard.widgets = dashboard.widgets.filter(widget => {
+          const params = widget.source?.params;
+          if (params?.botId === botId) return false;
+          if (params && Array.isArray(params.botIds) && params.botIds.includes(botId)) {
+            const botIds = params.botIds.filter(id => id !== botId);
+            if (!botIds.length) return false;
+            params.botIds = botIds;
+          }
+          if (widget.type === 'gallery' && Array.isArray(widget.options.botIds) && widget.options.botIds.includes(botId)) {
+            const botIds = widget.options.botIds.filter(id => id !== botId);
+            if (!botIds.length) return false;
+            widget.options.botIds = botIds;
+          }
+          if (widget.options.botId === botId) {
+            // A task board's explicit source scope takes precedence over its legacy option.
+            if (widget.type !== 'taskBoard' || (!params?.botId && !params?.botIds)) return false;
+            delete widget.options.botId;
+          }
+          if (widget.type === 'shortcuts' && Array.isArray(widget.options.items)) {
+            const items = widget.options.items.filter(({ target }) => {
+              const [kind, id] = (target as string).split(':');
+              return id !== botId || (kind !== 'bot' && kind !== 'ask');
+            });
+            if (!items.length) return false;
+            widget.options.items = items;
+          }
+          return true;
+        });
+      }
+      // Keep saved documents usable if customization is enabled again later.
+      if (!equal(before, doc)) this.commit(userId, doc, ['Removed references to a deleted agent'], 'migration');
     });
   }
   private replacement(after: UiConfig): PatchOp[] {
@@ -313,11 +376,33 @@ export class SqliteUiConfigService implements UiConfigService {
   /** Translate only registered bot reference fields, never arbitrary note text. */
   private translateBots(userId: string, raw: object, direction: 'import' | 'export', warnings: Violation[], dropMissing = true) {
     const bots = this.store.bots(userId), doc = raw as Record<string, any>;
-    const resolve = (value: unknown): string | null => {
-      if (typeof value !== 'string') return null;
-      if (direction === 'export') return bots.find(bot => bot.id === value)?.name ?? null;
-      const direct = bots.find(bot => bot.id === value); if (direct) return direct.id;
-      const named = bots.filter(bot => bot.name === value); return named.length === 1 ? named[0].id : dropMissing ? null : 'ui_missing_bot';
+    let agents: typeof bots | undefined;
+    let nextPlaceholder = 0;
+    const unresolved = new Map<string, string>();
+    const placeholder = (value: string) => {
+      const previous = unresolved.get(value);
+      if (previous) return previous;
+      let id: string;
+      do { id = `ui_missing_bot_${nextPlaceholder++}`; }
+      while (bots.some(bot => bot.id === id || bot.name === id));
+      unresolved.set(value, id);
+      return id;
+    };
+    const resolve = (value: string, agentOnly = false): string | null => {
+      const available = agentOnly ? (agents ??= this.dashboardAgents(userId)) : bots;
+      const direct = available.find(bot => bot.id === value);
+      if (direction === 'export') {
+        if (!direct || (agentOnly && available.some(bot => bot.id !== value && (bot.name === direct.name || bot.id === direct.name)))) return null;
+        return direct.name;
+      }
+      if (direct) return direct.id;
+      const named = available.filter(bot => bot.name === value);
+      return named.length === 1 ? named[0].id : dropMissing ? null : placeholder(value);
+    };
+    const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every(id => typeof id === 'string');
+    const remapTeam = (ids: string[]) => {
+      const mapped = ids.map(id => resolve(id, true));
+      return mapped.every(id => id !== null) ? mapped : null;
     };
     const missing = () => warnings.push({ path: '', code: 'not_found', message: 'Removed a reference to an unavailable Bot.' });
     if (Array.isArray(doc.layout?.pinned)) doc.layout.pinned = doc.layout.pinned.filter((pin: any) => {
@@ -325,21 +410,42 @@ export class SqliteUiConfigService implements UiConfigService {
       const id = resolve(pin.id); if (!id) { missing(); return false; } pin.id = id; return true;
     });
     if (!Array.isArray(doc.dashboards)) return;
-    for (const dashboard of doc.dashboards) if (Array.isArray(dashboard?.widgets)) dashboard.widgets = dashboard.widgets.filter((widget: any) => {
-      if (!widget || typeof widget !== 'object') return true;
-      for (const params of [widget.source?.params, widget.options]) if (params && typeof params === 'object' && typeof params.botId === 'string') {
-        const id = resolve(params.botId); if (!id) { missing(); return false; } params.botId = id;
+    for (const dashboard of doc.dashboards) {
+      const context = dashboard?.context;
+      if (typeof context?.leadBotId === 'string' && strings(context.botIds)) {
+        const leadBotId = resolve(context.leadBotId, true), botIds = remapTeam(context.botIds);
+        if (leadBotId && botIds) {
+          context.leadBotId = leadBotId;
+          context.botIds = botIds;
+        } else {
+          missing();
+          delete dashboard.context;
+        }
       }
-      if (widget.type === 'shortcuts' && Array.isArray(widget.options?.items)) widget.options.items = widget.options.items.filter((item: any) => {
-        if (typeof item?.target !== 'string') return true;
-        const match = /^(bot|ask):([^:]+)(.*)$/.exec(item.target); if (!match) return true;
-        let value = match[2]; if (direction === 'import') { try { value = decodeURIComponent(value); } catch { return true; } }
-        const id = resolve(value); if (!id) { missing(); return false; }
-        item.target = `${match[1]}:${direction === 'export' ? encodeURIComponent(id) : id}${match[3]}`; return true;
+      if (!Array.isArray(dashboard?.widgets)) continue;
+      dashboard.widgets = dashboard.widgets.filter((widget: any) => {
+        if (!widget || typeof widget !== 'object') return true;
+        for (const params of [widget.source?.params, widget.options]) if (params && typeof params === 'object' && typeof params.botId === 'string') {
+          const id = resolve(params.botId); if (!id) { missing(); return false; } params.botId = id;
+        }
+        for (const params of [widget.source?.params, widget.type === 'gallery' ? widget.options : undefined]) {
+          if (strings(params?.botIds)) {
+            const botIds = remapTeam(params.botIds);
+            if (!botIds) { missing(); return false; }
+            params.botIds = botIds;
+          }
+        }
+        if (widget.type === 'shortcuts' && Array.isArray(widget.options?.items)) widget.options.items = widget.options.items.filter((item: any) => {
+          if (typeof item?.target !== 'string') return true;
+          const match = /^(bot|ask):([^:]+)(.*)$/.exec(item.target); if (!match) return true;
+          let value = match[2]; if (direction === 'import') { try { value = decodeURIComponent(value); } catch { return true; } }
+          const id = resolve(value); if (!id) { missing(); return false; }
+          item.target = `${match[1]}:${direction === 'export' ? encodeURIComponent(id) : id}${match[3]}`; return true;
+        });
+        if (dropMissing && widget.type === 'shortcuts' && Array.isArray(widget.options?.items) && !widget.options.items.length) return false;
+        return true;
       });
-      if (dropMissing && widget.type === 'shortcuts' && Array.isArray(widget.options?.items) && !widget.options.items.length) return false;
-      return true;
-    });
+    }
   }
   export(userId: string) {
     const doc = structuredClone(this.get(userId).doc);

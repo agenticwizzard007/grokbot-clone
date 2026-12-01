@@ -1,6 +1,7 @@
 import type { Dashboard, Widget } from '@shared/ui-config/schema';
 import type { PatchOp } from '@shared/ui-config/service';
 import { type WidgetType } from '@shared/ui-config/registry-widgets';
+import { DEFAULT_INTEGRATION_WIDGET_OPTIONS } from '@shared/ui-config/integration-widget';
 import { routeDashboard } from '../lib/navigation';
 export { dashboardSlug } from '../lib/navigation';
 export type { Dashboard, Widget };
@@ -14,7 +15,7 @@ export function findDashboard(dashboards: Dashboard[], reference?: string) {
 }
 export function widgetSource(widget: Widget) {
   const source = widget.source;
-  if (source && widget.type === 'taskBoard' && typeof widget.options.botId === 'string' && !source.params.botId) return { ...source, params: { ...source.params, botId: widget.options.botId } };
+  if (source && widget.type === 'taskBoard' && typeof widget.options.botId === 'string' && !source.params.botId && !source.params.botIds) return { ...source, params: { ...source.params, botId: widget.options.botId } };
   return source;
 }
 export const sourceKey = (widget: Widget) => { const source = widgetSource(widget); return source ? JSON.stringify([source.id, Object.fromEntries(Object.entries(source.params).sort(([a], [b]) => a.localeCompare(b)))]) : ''; };
@@ -25,6 +26,8 @@ export function defaultWidget(type: WidgetType): Widget {
 function widgetDefaults(type: WidgetType): Widget {
   const base = { id: '$new1', type, span: 6, rows: 3, refreshSec: 60 as const };
   switch (type) {
+    case 'gallery': return { ...base, span: 12, rows: 4, options: { columns: 3, fit: 'contain' } };
+    case 'integration': return { ...base, options: { ...DEFAULT_INTEGRATION_WIDGET_OPTIONS }, refreshSec: 300 };
     case 'agent': return { ...base, title: 'Daily summary', rows: 3, options: { prompt: 'Summarize my open tasks and what needs my input.', display: 'text', schedule: 'manual' }, refreshSec: 0 };
     case 'stat': return { ...base, span: 4, rows: 1, source: { id: 'tasks.counts', params: {} }, options: { field: 'total', format: 'number' } };
     case 'list': return { ...base, source: { id: 'tasks.list', params: { limit: 10 } }, options: { limit: 5, onClick: 'open' } };
