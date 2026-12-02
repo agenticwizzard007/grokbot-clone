@@ -12,6 +12,10 @@ on:
         description: Deploy main even if the live revision is not an ancestor (only after a reviewed manual release left production off main)
         type: boolean
         default: false
+      recover_unreachable_live:
+        description: Recovery only. Deploy main when the live app does not answer /api/version at all (machine stopped or hung), so there is no live revision to compare
+        type: boolean
+        default: false
 permissions:
   contents: read
   # A superseded checkout queues the tip if its push did not create a deploy.
@@ -40,6 +44,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           ALLOW_LIVE_REPLACEMENT: ${{ inputs.allow_live_replacement == true && 'true' || 'false' }}
+          RECOVER_UNREACHABLE_LIVE: ${{ inputs.recover_unreachable_live == true && 'true' || 'false' }}
         run: |
           mkdir -p .context/staging-release
           node scripts/staging-preflight.mjs | tee .context/staging-release/preflight.json
@@ -47,6 +52,15 @@ jobs:
         if: steps.preflight.outputs.deploy == 'true'
         with:
           version: 0.5.6
+      - name: Show staging machine state (read only)
+        if: steps.preflight.outputs.deploy == 'true' && inputs.recover_unreachable_live == true
+        continue-on-error: true
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_STAGING_DEPLOY_TOKEN }}
+        run: |
+          flyctl status -a swarm-team || true
+          flyctl machine list -a swarm-team || true
+          flyctl logs -a swarm-team --no-tail 2>&1 | tail -60 || true
       - name: Build and inspect the exact release image
         if: steps.preflight.outputs.deploy == 'true'
         env:
@@ -64,6 +78,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           ALLOW_LIVE_REPLACEMENT: ${{ inputs.allow_live_replacement == true && 'true' || 'false' }}
+          RECOVER_UNREACHABLE_LIVE: ${{ inputs.recover_unreachable_live == true && 'true' || 'false' }}
         run: node scripts/staging-preflight.mjs | tee .context/staging-release/prepublish.json
       - name: Publish image and back up staging
         if: steps.publish.outputs.deploy == 'true'
@@ -86,6 +101,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           ALLOW_LIVE_REPLACEMENT: ${{ inputs.allow_live_replacement == true && 'true' || 'false' }}
+          RECOVER_UNREACHABLE_LIVE: ${{ inputs.recover_unreachable_live == true && 'true' || 'false' }}
         run: node scripts/staging-preflight.mjs | tee .context/staging-release/predeploy.json
       - name: Deploy immutable image and verify published files
         if: steps.deploy.outputs.deploy == 'true'

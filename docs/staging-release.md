@@ -29,6 +29,8 @@ The workflow builds one complete frontend/backend image, verifies its manifest a
 
 Account learning/supervision choices are persisted in the volume and are not reset by deployments. All current staging accounts were explicitly enabled by the owner; new accounts inherit enabled defaults.
 
+If the app stops answering entirely (machine stopped or hung), every deploy fails at preflight because `/api/version` is unreachable. An administrator can dispatch `staging.yml` with `recover_unreachable_live` to deploy main without a live revision to compare. The run first prints the machine state and recent logs, and never runs on the schedule. Do not use it when the app answers.
+
 ## Manual release and recovery
 
 Before release:

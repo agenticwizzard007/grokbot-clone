@@ -84,6 +84,14 @@ test('missing release identity and failed live reads stop deployment', async () 
   const { input } = fixture();input.liveVersion = async () => { throw Error('Live endpoint offline'); };
   await assert.rejects(checkRelease(input), /offline/);
 });
+test('an unreachable live app deploys main only with the explicit recovery override, never on the schedule', async () => {
+  const down = () => { const f = fixture(); f.input.liveVersion = async () => { throw Error('Live endpoint offline'); }; return f.input; };
+  await assert.rejects(checkRelease(down()), /offline/);
+  await assert.rejects(checkRelease({ ...down(), skipIfCurrent: true, recoverUnreachableLive: true }), /offline/);
+  assert.deepEqual(await checkRelease({ ...down(), recoverUnreachableLive: true }), { deploy: true, revision: candidate, main: candidate, previousRevision: 'unreachable' });
+  const stale = fixture({ head: main }).input; stale.liveVersion = down().liveVersion;
+  assert.equal((await checkRelease({ ...stale, recoverUnreachableLive: true })).deploy, false);
+});
 test('manual dispatch from unrelated branches or a symbolic revision is rejected', async () => {
   const { input } = fixture();
   await assert.rejects(checkRelease({ ...input, branch: 'experimental' }), /Only main may deploy/);

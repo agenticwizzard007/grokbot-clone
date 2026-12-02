@@ -8,7 +8,7 @@ export const repository = 'agenticwizzard007/grokbot-clone';
 export const stagingOrigin = 'https://swarm-team.fly.dev';
 
 /** A newer timestamp is insufficient: releases must retain main and the live revision. */
-export async function checkRelease({ revision, branch, github, liveVersion, allowLiveReplacement = false, skipIfCurrent = false, queueLatest }) {
+export async function checkRelease({ revision, branch, github, liveVersion, allowLiveReplacement = false, recoverUnreachableLive = false, skipIfCurrent = false, queueLatest }) {
   assert.match(revision ?? '', /^[a-f0-9]{40}$/, 'An exact source revision is required');
   assert.ok(releaseBranches.includes(branch), 'Only main may deploy staging');
   const head = await github(`git/ref/heads/${branch}`);
@@ -27,9 +27,16 @@ export async function checkRelease({ revision, branch, github, liveVersion, allo
     return { deploy: false, revision, tip, reason: 'Dispatched current main before skipping superseded checkout' };
   }
   const main = await github('git/ref/heads/main');
-  const live = await liveVersion();
-  assert.match(live.revision ?? '', /^[a-f0-9]{40}$/, 'Live release identity is unavailable; refusing an unverified replacement');
-  for (const [label, base] of [['main', main.object.sha], ['live', live.revision]]) {
+  // Recovery only: when the app does not answer at all there is no live revision
+  // to protect, so an operator may deploy main to bring the machine back.
+  let live, liveDown = false;
+  try { live = await liveVersion(); } catch (error) {
+    if (!recoverUnreachableLive || skipIfCurrent) throw error;
+    liveDown = true;
+    console.error(`Live app is unreachable (${error.message}); deploying main to recover (recover_unreachable_live)`);
+  }
+  if (!liveDown) assert.match(live.revision ?? '', /^[a-f0-9]{40}$/, 'Live release identity is unavailable; refusing an unverified replacement');
+  for (const [label, base] of [['main', main.object.sha], ...(liveDown ? [] : [['live', live.revision]])]) {
     assert.match(base, /^[a-f0-9]{40}$/);
     if (base === revision) continue;
     const comparison = await github(`compare/${base}...${revision}`);
@@ -41,7 +48,7 @@ export async function checkRelease({ revision, branch, github, liveVersion, allo
     assert.ok(['ahead', 'identical'].includes(comparison.status), `Candidate omits ${label} changes (${base}); merge them before deployment${label === 'live' ? ', or dispatch with allow_live_replacement after review' : ''}`);
   }
   if (skipIfCurrent && live.revision === revision) return { deploy: false, revision, reason: 'Scheduled check: main is already live' };
-  return { deploy: true, revision, main: main.object.sha, previousRevision: live.revision };
+  return { deploy: true, revision, main: main.object.sha, previousRevision: liveDown ? 'unreachable' : live.revision };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -51,6 +58,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   assert.equal(execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), revision, 'Checkout is not the requested revision');
   execFileSync('git', ['diff', '--exit-code', 'HEAD'], { stdio: 'inherit' });
   const result = await checkRelease({ revision, branch, allowLiveReplacement: process.env.ALLOW_LIVE_REPLACEMENT === 'true',
+    recoverUnreachableLive: process.env.RECOVER_UNREACHABLE_LIVE === 'true',
     skipIfCurrent: process.env.GITHUB_EVENT_NAME === 'schedule',
     queueLatest: async () => {
       execFileSync('gh', ['api', '--method', 'POST', `repos/${repository}/actions/workflows/staging.yml/dispatches`, '-f', 'ref=main'], { encoding: 'utf8', timeout: 30000 });
