@@ -23,6 +23,7 @@ export function PhoneAuth({ mode, onAttached, reauth = false, onCodeStep, invite
   const [start, setStart] = useState<PhoneStart | null>(null);
   useEffect(() => { onCodeStep?.(!!start); }, [start, onCodeStep]);
   const [code, setCode] = useState('');
+  const [activeDigit, setActiveDigit] = useState(0);
   const [resendIn, setResendIn] = useState(0);
   useEffect(() => { if (!resendIn) return; const timer = setTimeout(() => setResendIn(n => n - 1), 1000); return () => clearTimeout(timer); }, [resendIn]);
   const [invite, setInvite] = useState('');
@@ -93,8 +94,42 @@ export function PhoneAuth({ mode, onAttached, reauth = false, onCodeStep, invite
       <div className="phone-auth__title">Check your phone</div>
       {!onCodeStep && <button type="button" className="phone-auth__back" onClick={() => { setStart(null); setError(null); setNeedInvite(false); }}>Change number</button>}
       <div className={`phone-auth__otp${error ? ' is-error' : ''}`}>
-        {Array.from({ length: 6 }, (_, index) => <span key={index} aria-hidden="true">{code[index] || ''}</span>)}
-        <input className="text-input phone-auth__input phone-auth__code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onPaste={e => { const digits = e.clipboardData.getData('text').replace(/[^\d]/g, '').slice(0, 6); if (digits) { e.preventDefault(); setCode(digits); setError(null); } }} onChange={e => { setCode(e.target.value.replace(/[^\d]/g, '')); setError(null); }} aria-label="6-digit code" aria-invalid={!!error} autoFocus />
+        {Array.from({ length: 6 }, (_, index) => <span key={index} className={index === activeDigit ? 'is-active' : undefined} aria-hidden="true">{code[index] || ''}</span>)}
+        {/* One native input preserves SMS autofill, paste and a single keyboard tab stop.
+            Only the visible digit at its selection gets a focus indicator. */}
+        <input className="phone-auth__code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code}
+          onFocus={e => setActiveDigit(Math.min(e.currentTarget.selectionStart ?? code.length, 5))}
+          onSelect={e => setActiveDigit(Math.min(e.currentTarget.selectionStart ?? code.length, 5))}
+          onClick={e => {
+            // The transparent input's text metrics do not match the visual boxes.
+            // Map a click/tap to a box, selecting a filled digit for replacement.
+            if (e.detail !== 1) return;
+            const input = e.currentTarget;
+            const boxes = Array.from(input.parentElement!.querySelectorAll('span'));
+            const index = boxes.findIndex(box => e.clientX < box.getBoundingClientRect().right);
+            const position = Math.min(index < 0 ? 5 : index, code.length);
+            input.setSelectionRange(position, Math.min(position + 1, code.length));
+            setActiveDigit(position);
+          }}
+          onPaste={e => {
+            const digits = e.clipboardData.getData('text').replace(/[^\d]/g, '').slice(0, 6);
+            if (digits) {
+              e.preventDefault();
+              e.currentTarget.setRangeText(digits, 0, e.currentTarget.value.length, 'end');
+              setCode(digits); setActiveDigit(Math.min(digits.length, 5)); setError(null);
+            }
+          }}
+          onChange={e => {
+            const input = e.currentTarget;
+            const digits = input.value.replace(/[^\d]/g, '');
+            const position = input.value.slice(0, input.selectionStart ?? input.value.length).replace(/[^\d]/g, '').length;
+            if (digits !== input.value) {
+              input.value = digits;
+              input.setSelectionRange(position, position);
+            }
+            setCode(digits); setActiveDigit(Math.min(position, 5)); setError(null);
+          }}
+          aria-label="6-digit code" aria-invalid={!!error} autoFocus />
       </div>
       {needInvite && (
         <input className="text-input phone-auth__input" placeholder="Invite code" value={invite} onChange={(e) => { setInvite(e.target.value.toUpperCase()); setError(null); }} aria-label="Invite code" />
