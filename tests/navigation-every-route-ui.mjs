@@ -391,11 +391,16 @@ try {
   fixture.respond = originalRespond;
   results.push({ route: 'Tasks waiting notice, task chat and approval chat', width, theme, back: 'pass' });
   await cold('#settings/subscriptions');
-  await page.locator('.subscription-settings [data-layout="row"][data-provider="claude"]').getByRole('button',{name:'Connect',exact:true}).click();
+  const connect = page.locator('.subscription-settings [data-layout="row"][data-provider="claude"]').getByRole('button',{name:'Connect',exact:true});
+  await connect.click();
   const sheet = page.getByRole('dialog',{name:'Connect Claude',exact:true}); await sheet.waitFor();
-  if(width<=760) { assert.equal(await page.locator('button[aria-label="Back"]:not([inert] *)').count(),1); await sheet.getByRole('button',{name:'Back',exact:true}).click(); }
-  else await sheet.getByRole('button',{name:'Close',exact:true}).click();
+  await sheet.locator('summary').filter({hasText:/^Connection options$/}).waitFor();
+  if(width<=760) assert.equal(await page.locator('button[aria-label="Back"]:not([inert] *):visible').count(),0,'Connection Close replaces phone Back while the sheet is open');
+  await sheet.getByRole('button',{name:'Close connection',exact:true}).click();
   await sheet.waitFor({state:'detached'});
+  await hashIs('#settings/subscriptions');
+  await assertSettingsLayout('Closing the connection sheet', false);
+  await connect.and(page.locator(':focus')).waitFor();
   await page.getByRole('button',{name:'Paste key',exact:true}).click();
   assert.equal(await page.getByLabel('OpenRouter API key',{exact:true}).getAttribute('type'),'password');
   if(width<=760) assert.equal(await page.locator('button[aria-label="Back"]:not([inert] *)').count(),1);
@@ -406,8 +411,8 @@ try {
   results.push({route:'Settings connection sheet, masked key and app catalog',width,theme,back:'pass'});
 
   assert.deepEqual(errors, [], `${width} ${theme}: no browser errors`);
-  // Suggestions use POST to query draft context, without saving Bot changes.
-  assert.deepEqual(writes.filter(({ method, path }) => method !== 'POST' || !/^\/api\/bots\/[^/]+\/suggested-apps$/.test(path)), [], 'Navigation does not mutate account data');
+  // Suggestions and usage refresh use POST for reads without saving account changes.
+  assert.deepEqual(writes.filter(({ method, path }) => method !== 'POST' || !(path === '/api/usage/connections/refresh' || /^\/api\/bots\/[^/]+\/suggested-apps$/.test(path))), [], 'Navigation does not mutate account data');
   // Opening a route must retain the unsaved Bot settings guard.
   await page.goto(`${process.env.UI_ORIGIN}/#bot/coordinator/settings/general`);
   const name = page.getByRole('textbox', { name: 'Name', exact: true });

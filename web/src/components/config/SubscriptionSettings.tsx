@@ -1,5 +1,6 @@
 import { ApprovalLevelSettings } from './ApprovalLevelSettings';
-import { Page, Section, Card, Row, ButtonGroup } from '../layout';
+import { Section, Card, Row, ButtonGroup } from '../layout';
+import { ArrowUpRight, X } from 'lucide-react';
 import { Modal } from '../modals/Modal';
 import { InfoTip, SettingsMenu } from './SettingsControls';
 import { ProviderMark } from '../ProviderMark';
@@ -296,6 +297,8 @@ function AccountSubscriptionSettings({ accountId, accountEmail }: { accountId: s
   const closeLogin = () => {
     loginActive.current = false; setLoginRunning(false); setLoginProvider(null);
   };
+  const closeSheet = () => { setSheet(false); closeLogin(); dismiss(); };
+  const providerName = providerTab === 'claude' ? 'Claude' : 'ChatGPT';
 
   useEffect(() => {
     if (!resumeLogin || disabled || loginActive.current) return;
@@ -351,19 +354,30 @@ function AccountSubscriptionSettings({ accountId, accountEmail }: { accountId: s
       <Section title="API diagnostics"><Card><dl><RunDetails title="Last model run" run={status?.apiRuns?.latest ?? null} /><RunDetails title="Last tool run" run={status?.apiRuns?.lastToolRun ?? null} /></dl></Card></Section>
       <button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => useConfigUI.getState().openAppSettings('computer')}>Computer settings</button>
     </div></details>
-    {sheet && <Modal label={`Connect ${providerTab === 'claude' ? 'Claude' : 'ChatGPT'}`} className="settings-connect-sheet" onClose={() => { setSheet(false); closeLogin(); dismiss(); }}>
-      <Page type="form" title={`Connect ${providerTab === 'claude' ? 'Claude' : 'ChatGPT'}`}>
-        <button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => { setSheet(false); closeLogin(); dismiss(); }}>Close</button>
-        <Card variant="list"><Row leading={<ProviderMark provider={providerTab} />} title={providerTab === 'claude' ? 'Claude' : 'ChatGPT'} subtitle={tabStatus.connection} trailing={<button className="cfg-btn cfg-btn--primary" disabled={disabled} onClick={startLogin}>{loginRunning ? 'Connecting' : 'Sign in'}</button>} /></Card>
-        {error && <p role="alert" className="cfg-error">{error}</p>}
-        {notice && <p role="status">{notice}</p>}
-        {loginProvider && <CliLoginTerminal key={loginAttempt} provider={loginProvider} onClose={closeLogin} onSessionRequired={() => { closeLogin(); requestSession('login', 'Sign in to Swarm to continue.'); }} onStateChange={next => {
-          const running = next === 'running' || next === 'verifying'; loginActive.current = running; setLoginRunning(running);
-          if ((next === 'failed' || next === 'cancelled') && !working.current) void readStatus().catch(() => {});
-        }} onConnected={() => { refreshModels(); void refresh(); }} />}
-        {selected === providerTab && <button type="button" className="cfg-btn cfg-btn--secondary" disabled={disabled} onClick={() => void select(null)}>Disconnect</button>}
-        {planReady && selected !== providerTab && <button type="button" className="cfg-btn cfg-btn--primary" disabled={disabled} onClick={() => void select(providerTab)}>Use {providerTab === 'claude' ? 'Claude' : 'ChatGPT'}</button>}
-        <details className="settings-disclosure"><summary>Learn more</summary><div className="settings-stack">
+    {sheet && <Modal label={`Connect ${providerName}`} className="settings-connect-sheet" onClose={closeSheet}>
+      <header className="settings-connect-sheet__header">
+        <span className="settings-connect-sheet__mark"><ProviderMark provider={providerTab} /></span>
+        <div className="settings-connect-sheet__heading"><h1>Connect {providerName}</h1><p>Use your {providerName} plan in Swarm.</p></div>
+        <button type="button" className="settings-connect-sheet__close" aria-label="Close connection" onClick={closeSheet}><X size={20} aria-hidden /></button>
+      </header>
+      <div className="settings-connect-sheet__scroll">
+        <div className="settings-connect-sheet__body">
+          {!loginProvider && <div className="settings-connect-sheet__intro">
+            <div className="settings-connect-sheet__status"><span className={`cfg-chip ${planReady ? 'is-connected' : ''}`}>{tabStatus.connection}</span><span>via {providerTab === 'claude' ? 'Claude Code' : 'Codex'}</span></div>
+            <h2>{planReady ? 'Your plan is connected' : `Sign in with your ${providerName} account`}</h2>
+            <p>{planReady ? 'Manage your connection or sign in with a different account.' : `Follow the official sign-in instructions, then return here to finish connecting your ${providerName} plan.`}</p>
+            <button type="button" className="cfg-btn cfg-btn--primary" disabled={disabled} onClick={startLogin}>{planReady ? 'Sign in again' : `Continue with ${providerName}`}<ArrowUpRight size={16} aria-hidden /></button>
+          </div>}
+          {error && <p role="alert" className="cfg-error">{error}</p>}
+          {notice && <p role="status">{notice}</p>}
+          {loginProvider && <CliLoginTerminal key={loginAttempt} provider={loginProvider} onClose={closeLogin} onDone={closeSheet} onSessionRequired={() => { closeSheet(); requestSession('login', 'Sign in to Swarm to continue.'); }} onStateChange={next => {
+            const running = next === 'running' || next === 'verifying'; loginActive.current = running; setLoginRunning(running);
+            if ((next === 'failed' || next === 'cancelled') && !working.current) void readStatus().catch(() => {});
+          }} onConnected={() => { refreshModels(); void refresh(); }} />}
+          {!loginProvider && selected === providerTab && <button type="button" className="cfg-btn cfg-btn--secondary" disabled={disabled} onClick={() => void select(null)}>Disconnect</button>}
+          {!loginProvider && planReady && selected !== providerTab && <button type="button" className="cfg-btn cfg-btn--primary" disabled={disabled} onClick={() => void select(providerTab)}>Use {providerName}</button>}
+        </div>
+        <details className="settings-disclosure settings-connect-sheet__options"><summary>Connection options</summary><div className="settings-stack">
           <p>{tabStatus.details}</p><p>{tabStatus.currentRoute}</p>
           {!tabStatus.connected && tabStatus.hasSavedState && <SettingsMenu ariaLabel="Manage saved connection" disabled={disabled} items={[
             { label: 'Refresh status', onSelect: () => void refresh() },
@@ -385,7 +399,7 @@ function AccountSubscriptionSettings({ accountId, accountEmail }: { accountId: s
           {blocked && <p>Reconnect the selected plan or choose API key.</p>}
           {health?.error && <p role="note">{health.error}</p>}
         </div></details>
-      </Page>
+      </div>
     </Modal>}
   </div>;
 }

@@ -160,12 +160,12 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'save_agent_setup',
-    description: 'Save your own agent specification during the setup interview. Incorporate the user’s answers into the brief, working style, workflows and boundaries. Save after each substantive answer. Use stage review only when the specification is complete and open_questions is empty. The user activates it in Configuration; you cannot activate yourself.',
+    description: 'Save your own agent specification during the setup interview. Incorporate the user’s answers into the brief, working style, workflows and boundaries. Save after each substantive answer. Use stage review only when the specification is complete and open_questions is empty. The user opens Review agent on the setup card in this conversation to review and activate; you cannot activate yourself.',
     parameters: (() => { const { $schema, ...schema } = z.toJSONSchema(setupDraftSchema, { io: 'input' }); return schema; })(),
     activity: 'working', label: 'Updating agent configuration',
     impl: async (a, ctx) => {
       const result = saveSetupDraft(ctx.botId, ctx.userId, a);
-      return { output: JSON.stringify({ ok: true, onboarding: result.onboarding, note: a.stage === 'review' ? 'The specification is ready for the user to review and activate in Configuration.' : 'Draft saved. Ask the next focused question about unresolved details.' }), summary: a.stage === 'review' ? 'Configuration ready for review' : 'Configuration updated' };
+      return { output: JSON.stringify({ ok: true, onboarding: result.onboarding, note: a.stage === 'review' ? 'The setup is ready. Direct the user to Review agent on the setup card in this conversation to review and activate.' : 'Draft saved. Ask the next focused question about unresolved details.' }), summary: a.stage === 'review' ? 'Setup ready for review' : 'Setup updated' };
     },
   },
   {
@@ -252,7 +252,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'save_file',
-    description: 'Save a report, notes, CSV, code or markdown as an immutable saved file. Confirms the filename and links to Files. Use list_deliverables to find its ID before deliver_artifact.',
+    description: 'Save a report, notes, CSV, code or markdown as an immutable saved file. Confirms the filename and links to Artifacts. Use list_deliverables to find its ID before deliver_artifact.',
     parameters: obj({ filename: { type: 'string', description: 'e.g. briefing-2026-11-09.md' }, content: { type: 'string' } }, ['filename', 'content']),
     activity: 'drafting_file',
     label: 'Saving notes',
@@ -261,7 +261,7 @@ export const TOOLS: ToolDef[] = [
       if (!name || /^\.+$/.test(name)) name = 'file.txt';
       recordArtifact({ userId: ctx.userId, botId: ctx.botId, jobId: ctx.jobId, filename: name, content: String(a.content) });
       const library = workHash({ tab: 'Reports', botSlug: botSlug(getBotRow(ctx.botId)!) });
-      return { output: `Saved ${name} to Files. [View Files](${library})`, summary: `Saved ${name}`, savedFile: { filename: name, href: library } };
+      return { output: `Saved ${name} to Artifacts. [View Artifacts](${library})`, summary: `Saved ${name}`, savedFile: { filename: name, href: library } };
     },
   },
   {

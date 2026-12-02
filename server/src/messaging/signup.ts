@@ -33,16 +33,17 @@ export function signupConfig() {
   };
 }
 
-const startOfDayUtc = () => { const d = new Date(); d.setUTCHours(0, 0, 0, 0); return d.getTime(); };
+const startOfDayUtc = (at = Date.now()) => new Date(at).setUTCHours(0, 0, 0, 0);
 
-/** Messages a text-first account sent to its Bots today, from any channel or the web. Only text-first accounts are capped. */
-export function dailyUsage(userId: string): { used: number; limit: number; over: boolean } {
+/** Messages sent to the account's Bots on the UTC day containing `at`. Only text-first accounts are capped. */
+export function dailyUsage(userId: string, at = Date.now()): { used: number; limit: number; over: boolean; resetsAt: number } {
   const acct = getAccount(userId);
-  const used = (db.prepare(`SELECT COUNT(*) n FROM rows r JOIN bots b ON b.id=r.bot_id WHERE b.user_id=? AND r.kind='message' AND r.created_at>=?
+  const start = startOfDayUtc(at);
+  const used = (db.prepare(`SELECT COUNT(*) n FROM rows r JOIN bots b ON b.id=r.bot_id WHERE b.user_id=? AND r.kind='message' AND r.created_at>=? AND r.created_at<=?
     AND json_extract(r.body,'$.role')='user' AND (json_extract(r.body,'$.from.kind') IS NULL OR json_extract(r.body,'$.from.kind') IN ('imessage','sms','whatsapp','voice'))`)
-    .get(userId, startOfDayUtc()) as any).n as number;
+    .get(userId, start, at) as any).n as number;
   const limit = acct?.signupSource === 'text' ? signupConfig().dailyTurns : 0;
-  return { used, limit, over: limit > 0 && used >= limit };
+  return { used, limit, over: limit > 0 && used >= limit, resetsAt: start + 86_400_000 };
 }
 
 export const signupsToday = () => (db.prepare("SELECT COUNT(*) n FROM users WHERE signup_source='text' AND created_at>=?").get(startOfDayUtc()) as any).n as number;

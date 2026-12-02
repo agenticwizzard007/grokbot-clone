@@ -1,0 +1,48 @@
+.layout-card > .usage-allowance-note {
+  margin-top: 12px;
+}
+
+.usage-report-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  max-width: 372px;
+  gap: 12px;
+}
+
+.usage-report-filters .text-input {
+  width: 100%;
+  min-height: 44px;
+}
+
+.usage-report-card :is(.usage-report-period, .usage-report-empty) {
+  margin: 12px 0 0;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+}
+
+.usage-token-summary {
+  padding-block: 4px 12px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.usage-token-summary .usage-tile__value {
+  font-size: clamp(24px, 5cqi, 32px);
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-token-summary .usage-card__note {
+  margin: 0;
+}
+
+.usage-report-card .settings-usage-chart {
+  gap: clamp(2px, 1cqi, 6px);
+}
+
+.usage-report-card .settings-usage-chart small {
+  white-space: nowrap;
+}
+
+.usage-active-model :is(.layout-row__title, .layout-row__subtitle) {
+  overflow-wrap: anywhere;
+}

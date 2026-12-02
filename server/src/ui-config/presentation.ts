@@ -16,6 +16,8 @@ const sourceTitles: Record<SourceId, string> = {
 export function widgetTitle(widget: Widget): string {
   const title = widget.title?.trim();
   if (title && !genericTitles.has(title.toLowerCase())) return title;
+  if (widget.type === 'gallery') return 'Banners and images';
+  if (widget.type === 'integration') return 'Connected app data';
   if (widget.type === 'agent') {
     const prompt = String(widget.options.prompt ?? '').trim().replace(/^(?:show|list|summarize)\s+(?:me\s+)?(?:my\s+)?/i, '').replace(/[.!?]+$/, '');
     const boundary = prompt.lastIndexOf(' ', 60);

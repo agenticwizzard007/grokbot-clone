@@ -1,7 +1,8 @@
 import { normalizeModelEfforts } from '../lib/model-efforts.js';
 import { z } from 'zod';
-import { cliRequest } from './bridge.js';
-import { cliRuntime, selectedCli, type CliProvider } from './store.js';
+import { cliRequest, cliStatus, type CliProviders } from './bridge.js';
+import { cliRuntime, selectedCli, type CliProvider, type CliRuntime } from './store.js';
+import { storedPlanStatus } from './status-history.js';
 
 const effort = z.enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
 const schema = z.object({
@@ -11,6 +12,18 @@ const schema = z.object({
 });
 const revisions = new Map<string, number>();
 const cache = new Map<string, { at: number; value: ReturnType<typeof normalize> }>();
+const usageRetries = new Map<string, number>();
+export const CLI_USAGE_MAX_AGE_MS = 30_000;
+
+/** A hosted sign-in can outlive the process. Prefer live status once it has been observed. */
+export function connectedCliProviders(userId: string): CliProvider[] {
+  const status = cliStatus(userId);
+  const providers = status.connected ? status.providers : status.runtime === 'server' && status.serverLoginAvailable ? storedPlanStatus(userId) : undefined;
+  return (['claude', 'codex'] as const).filter(provider => {
+    const auth = providers?.[provider];
+    return auth?.installed && auth.authenticated && auth.subscription;
+  });
+}
 /** Local observation only. Reading usage must never start a provider probe. */
 export function cachedCliCatalog(userId: string, provider: CliProvider) {
   return cache.get(`${userId}:${cliRuntime(userId)}:${provider}`)?.value ?? null;
@@ -37,7 +50,7 @@ function normalize(raw: unknown, provider: CliProvider) {
 
 /** Never share an account's capabilities or quota with another account/runtime. */
 export async function cliCatalog(userId: string, provider: CliProvider, force = false, signal?: AbortSignal) {
-  return loadCatalog(userId, provider, force, signal, 30_000);
+  return selectedCatalog(userId, provider, force, signal, CLI_USAGE_MAX_AGE_MS);
 }
 
 /** Passive UI reads share the existing account/runtime cache and never wait on a full CLI probe. */
@@ -49,7 +62,7 @@ export async function cliDisplayCatalog(userId: string, provider: CliProvider) {
   const refresh = cliCatalog(userId, provider);
   if (hit) {
     void refresh.catch(() => {});
-    return { ...hit.value, stale: Date.now() - hit.at >= 30_000 || pending.has(key) };
+    return { ...hit.value, stale: Date.now() - hit.at >= CLI_USAGE_MAX_AGE_MS || pending.has(key) };
   }
   let timer: ReturnType<typeof setTimeout>;
   try {
@@ -65,7 +78,40 @@ export async function cliDisplayCatalog(userId: string, provider: CliProvider) {
 
 /** Generation needs capabilities, not fresh quota. Auth is still checked by every generation. */
 export async function cliModelCatalog(userId: string, provider: CliProvider, signal?: AbortSignal) {
-  return loadCatalog(userId, provider, false, signal, 5 * 60_000);
+  return selectedCatalog(userId, provider, false, signal, 5 * 60_000);
+}
+
+async function selectedCatalog(userId: string, provider: CliProvider, force: boolean, signal: AbortSignal | undefined, maxAgeMs: number) {
+  const changed = () => new Error('The model connection changed. Refresh the model picker.');
+  if (selectedCli(userId) !== provider) throw changed();
+  const value = await loadCatalog(userId, provider, force, signal, maxAgeMs);
+  if (selectedCli(userId) !== provider) throw changed();
+  return value;
+}
+
+/** Sidebars share the account/runtime/provider catalog and its pending request with the model picker. */
+export async function refreshCliUsage(userId: string, reportUpdated: () => void): Promise<void> {
+  await Promise.all(connectedCliProviders(userId).map(async provider => {
+    // The exec-only Codex catalog checks login status and has no quota probe.
+    if (provider === 'codex') return;
+    const key = `${userId}:${cliRuntime(userId)}:${provider}`;
+    const revision = revisions.get(key);
+    const at = Date.now();
+    const hit = cache.get(key);
+    if (at < (usageRetries.get(key) ?? 0)) return;
+    const expired = hit?.value.usage.available && [hit.value.usage.checkedAt + CLI_USAGE_MAX_AGE_MS,
+      ...hit.value.usage.windows.map(window => window.resetsAt ?? 0)].some(boundary => hit.at < boundary && boundary <= at);
+    if (hit && at - hit.at < CLI_USAGE_MAX_AGE_MS && !expired) return;
+    try {
+      const report = await loadCatalog(userId, provider, !!expired, undefined, CLI_USAGE_MAX_AGE_MS);
+      if (report.usage.available || hit?.value.usage.available) reportUpdated();
+    } catch {
+      if (revisions.get(key) === revision) {
+        if (usageRetries.size >= 200) usageRetries.delete(usageRetries.keys().next().value!);
+        usageRetries.set(key, Date.now() + CLI_USAGE_MAX_AGE_MS);
+      }
+    }
+  }));
 }
 
 async function loadCatalog(userId: string, provider: CliProvider, force: boolean, signal: AbortSignal | undefined, maxAgeMs: number) {
@@ -76,7 +122,7 @@ async function loadCatalog(userId: string, provider: CliProvider, force: boolean
   if (!force && hit && Date.now() - hit.at < maxAgeMs) return hit.value;
   let entry = pending.get(key);
   if (!entry || entry.controller.signal.aborted) {
-    const revision = revisions.get(userId);
+    const revision = revisions.get(key);
     const next: PendingCatalog = { controller: new AbortController(), promise: null!, waiters: 0, settled: false };
     next.promise = (async () => {
       const deadline = setTimeout(() => next.controller.abort(), 30_000);
@@ -84,9 +130,11 @@ async function loadCatalog(userId: string, provider: CliProvider, force: boolean
       try { raw = await cliRequest(userId, 'catalog', { provider }, 30_000, next.controller.signal); }
       finally { clearTimeout(deadline); }
       const value = normalize(raw, provider);
-      if (selectedCli(userId) !== provider || cliRuntime(userId) !== runtime || revisions.get(userId) !== revision) throw new Error('The model connection changed. Refresh the model picker.');
+      if (cliRuntime(userId) !== runtime || revisions.get(key) !== revision
+        || (selectedCli(userId) !== provider && !connectedCliProviders(userId).includes(provider))) throw new Error('The model connection changed. Refresh the model picker.');
       if (cache.size >= 200) cache.delete(cache.keys().next().value!);
       cache.set(key, { at: Date.now(), value });
+      usageRetries.delete(key);
       return value;
     })().finally(() => {
       next.settled = true;
@@ -117,8 +165,28 @@ function waitForCatalog(entry: PendingCatalog, signal?: AbortSignal) {
   });
 }
 
+function clearCatalogEntry(key: string) {
+  const request = pending.get(key);
+  if (request || cache.has(key) || usageRetries.has(key)) revisions.set(key, (revisions.get(key) ?? 0) + 1);
+  cache.delete(key);
+  usageRetries.delete(key);
+  pending.delete(key);
+  return request;
+}
+
 export function clearCliCatalog(userId: string) {
-  revisions.set(userId, (revisions.get(userId) ?? 0) + 1);
-  for (const key of cache.keys()) if (key.startsWith(`${userId}:`)) cache.delete(key);
-  for (const key of pending.keys()) if (key.startsWith(`${userId}:`)) pending.delete(key);
+  for (const runtime of ['server', 'bridge'] as const) {
+    for (const provider of ['claude', 'codex'] as const) clearCatalogEntry(`${userId}:${runtime}:${provider}`);
+  }
+}
+
+/** A verified sign-out or switch to API credentials invalidates the corresponding profile's catalog. */
+export function invalidateSignedOutCliCatalogs(userId: string, runtime: CliRuntime, providers: CliProviders) {
+  for (const provider of ['claude', 'codex'] as const) {
+    const auth = providers[provider];
+    // An unauthenticated result with an error may only mean the status check failed.
+    if (!auth.subscription && (auth.authenticated || !auth.error)) {
+      clearCatalogEntry(`${userId}:${runtime}:${provider}`)?.controller.abort();
+    }
+  }
 }

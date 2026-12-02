@@ -147,7 +147,7 @@ export function recordUnits(opts: RecordOpts & { units: number; unit: string; co
       userId: who.userId, botId: who.botId, kind: who.kind, jobId: who.jobId, reviewId: who.reviewId, provider, keyKind: opts.keyKind ?? requestKeyKind(who.userId, provider), model: opts.model,
       input: 0, cached: 0, output: 0, reasoning: 0, tools: 0, units: opts.units, unit: opts.unit,
       cost: opts.costUsd ?? null, source: opts.costUsd != null ? 'provider' : null, byok: null, requestId: opts.requestId ?? null,
-      usageStatus: 'complete', tokenFields: null,
+      usageStatus: 'complete', tokenFields: [],
     });
   } catch (e) {
     console.warn('[usage] could not record', (e as Error)?.message);
@@ -201,7 +201,7 @@ interface Totals extends UsageCoverage { costUsd: number; estimatedUsd: number; 
 
 export interface UsageRow extends UsageCoverage { key: string; label: string; costUsd: number; tokens: number; requests: number; unpriced: number; minutes: number; recordings: number; characters: number; computerUsd?: number; computerHours?: number }
 
-const known = (field: string) => `(token_fields IS NULL OR EXISTS (SELECT 1 FROM json_each(token_fields) WHERE value='${field}'))`;
+const known = (field: string) => `((token_fields IS NULL AND unit IS NULL) OR EXISTS (SELECT 1 FROM json_each(token_fields) WHERE value='${field}'))`;
 const measured = (field: string) => `CASE WHEN ${known(field)} THEN ${field} ELSE 0 END`;
 const measuredTokens = `(${measured('input_tokens')} + ${measured('output_tokens')})`;
 const coverageSql = `COALESCE(SUM(CASE WHEN usage_status='partial' THEN 1 ELSE 0 END),0) partial,
@@ -310,7 +310,7 @@ export function usageCsv(userId: string | null, range: UsageRange, timezone = us
   };
   const lines = rows.map((r) => {
     const fields: string[] | null = r.token_fields === null ? null : JSON.parse(r.token_fields);
-    const token = (key: string) => fields === null || fields.includes(key) ? r[key] : null;
+    const token = (key: string) => (fields === null ? r.unit === null : fields.includes(key)) ? r[key] : null;
     return [new Date(r.created_at).toISOString(), r.user_id, r.bot_id, r.kind, r.provider, r.model, token('input_tokens'), token('cached_tokens'), token('output_tokens'), token('reasoning_tokens'), r.tool_calls, r.units, r.unit, r.cost_usd, r.cost_source, r.usage_status, reportDay(r.created_at, timezone), timezone].map(esc).join(',');
   });
   const fromDay = reportDay(from, timezone);
@@ -321,4 +321,21 @@ export function usageCsv(userId: string | null, range: UsageRange, timezone = us
     lines.push([new Date(reportDayStart(v.day, timezone)).toISOString(), v.user_id, '', `computer_${v.state}`, v.provider, size, 0, 0, 0, 0, 0, Math.round((v.seconds / 3600) * 1000) / 1000, 'hours', v.cost_usd, 'estimate', 'complete', v.day, timezone].map(esc).join(','));
   }
   return [cols.join(','), ...lines].join('\n') + '\n';
+}
+
+/** Meter export is explicitly UTC and scoped to one account. No tokens, prompts or provider identities leave the tenant.
+ * Re-send the last 32 days, including empty days, so late prices and month rollover converge by replacement.
+ * Cost has the same recorded/estimated semantics as usageReport.totals.costUsd, not a provider invoice.
+ */
+export function dailyMeterClaims(userId: string, at = Date.now()): import('./runtime/meter-contract.js').MeterDay[] {
+  const dayMs = 86_400_000, last = new Date(at).toISOString().slice(0,10), start = Date.parse(last)-31*dayMs;
+  const events = db.prepare(`SELECT strftime('%Y-%m-%d',created_at/1000,'unixepoch') day,
+    COALESCE(sum(cost_usd),0) modelSpendUsd, COALESCE(sum(CASE WHEN unit='minutes' THEN units ELSE 0 END),0) voiceMinutes
+    FROM usage_events WHERE user_id=? AND created_at>=? AND created_at<=? GROUP BY day`).all(userId,start,at) as {day:string;modelSpendUsd:number;voiceMinutes:number}[];
+  const computers = db.prepare(`SELECT day,COALESCE(sum(seconds),0)/60 AS minutes FROM vm_usage
+    WHERE user_id=? AND state='running' AND day>=? AND day<=? GROUP BY day`).all(userId,new Date(start).toISOString().slice(0,10),last) as {day:string;minutes:number}[];
+  return Array.from({length:32},(_,i)=>{
+    const day=new Date(start+i*dayMs).toISOString().slice(0,10),event=events.find(e=>e.day===day);
+    return {day,modelSpendUsd:event?.modelSpendUsd??0,voiceMinutes:event?.voiceMinutes??0,computerMinutes:computers.find(c=>c.day===day)?.minutes??0};
+  });
 }

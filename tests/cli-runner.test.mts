@@ -121,7 +121,7 @@ for (const provider of ['codex', 'claude']) test(`${provider}: provider policy r
 
 test('Codex preserves credential locations, strips overrides, isolates tools and normalizes usage', async (t) => {
   const f = await fixture(t);
-  assert.deepEqual(await runGeneration(request(), f.options), { text: '{"answer":"done"}', usage: { input_tokens: 20, output_tokens: 4, input_tokens_details: { cached_tokens: 12 } } });
+  assert.deepEqual(await runGeneration(request(), f.options), { text: '{"answer":"done"}', usage_status: 'complete', usage: { input_tokens: 20, output_tokens: 4, input_tokens_details: { cached_tokens: 12 } } });
   const events = await f.audit(), call = events[1];
   assert.deepEqual(events.map((event) => event.kind), ['auth', 'generate']);
   assert.equal(call.input, request().prompt);
@@ -140,6 +140,23 @@ test('Codex preserves credential locations, strips overrides, isolates tools and
   await assert.rejects(stat(call.cwd), { code: 'ENOENT' });
   await runGeneration(request(), f.options);
   assert.deepEqual((await f.audit()).map((event) => event.kind), ['auth', 'generate', 'auth', 'generate'], 'auth is checked before every generation');
+});
+
+for (const provider of ['codex', 'claude']) test(`${provider}: structured generation preserves only reported token counters`, async t => {
+  for (const [raw, expected] of [
+    [undefined, { usage_status: 'unavailable' }],
+    [{ input_tokens: 7, output_tokens: 'bad' }, { usage_status: 'partial', usage: { input_tokens: 7 } }],
+    [{ input_tokens: 0, output_tokens: 0 }, { usage_status: 'complete', usage: { input_tokens: 0, output_tokens: 0 } }],
+  ] as const) {
+    const payload = raw === undefined ? '' : `, usage: ${JSON.stringify(raw)}`;
+    const generate = provider === 'codex'
+      ? `fs.writeFileSync(args[args.indexOf('--output-last-message') + 1], '{"answer":"done"}'); console.log(JSON.stringify({type:'turn.completed'${payload}}));`
+      : `console.log(JSON.stringify({type:'result',structured_output:{answer:'done'}${payload}}));`;
+    const f = await fixture(t, provider, { generate });
+    const { text, ...accounting } = await runGeneration(request(provider), f.options);
+    assert.deepEqual(JSON.parse(text), { answer: 'done' });
+    assert.deepEqual(accounting, expected);
+  }
 });
 
 test('images are local Codex attachments and Claude stream messages; structured output wins', async (t) => {
@@ -169,6 +186,21 @@ test('images are local Codex attachments and Claude stream messages; structured 
   assert.match(call.args[call.args.indexOf('--system-prompt') + 1], /not native CLI tools/);
 });
 
+test('Claude structured results retain complementary counters without adding overlapping totals', async t => {
+  for (const [modelUsage, usage, expected] of [
+    [{ test: {} }, { input_tokens: 8, output_tokens: 3 }, { usage_status: 'complete', usage: { input_tokens: 8, output_tokens: 3 } }],
+    [{ test: { inputTokens: 7 } }, { output_tokens: 2 }, { usage_status: 'partial', usage: { input_tokens: 7, output_tokens: 2 } }],
+    [{ test: { inputTokens: 7 } }, { cache_read_input_tokens: 10, output_tokens: 2 }, { usage_status: 'partial', usage: { input_tokens: 7, output_tokens: 2 } }],
+    [{ test: { inputTokens: 7, outputTokens: 2 } }, { input_tokens: 9, output_tokens: 4 }, { usage_status: 'complete', usage: { input_tokens: 7, output_tokens: 2 } }],
+  ] as const) {
+    const f = await fixture(t, 'claude', { generate: `console.log(JSON.stringify({type:'result',structured_output:{answer:'done'},modelUsage:${JSON.stringify(modelUsage)},usage:${JSON.stringify(usage)}}));` });
+    const { text, model, ...accounting } = await runGeneration(request('claude'), f.options);
+    assert.deepEqual(JSON.parse(text), { answer: 'done' });
+    assert.equal(model, 'test');
+    assert.deepEqual(accounting, expected);
+  }
+});
+
 const actionNames = ['SWARM_APPS_SEARCH', 'SWARM_APPS_EXECUTE'];
 const actionSchema = { type: 'object', additionalProperties: false, required: ['text', 'tool_calls'], properties: {
   text: { type: 'string' }, tool_calls: { type: 'array', maxItems: 32, items: { type: 'object', additionalProperties: false,
@@ -188,6 +220,7 @@ test('Claude hands native app actions back before the CLI can loop on missing to
   const result = await runGeneration(request('claude', { schema: actionSchema, actionNames, timeoutMs: 3000 }), f.options);
   assert.deepEqual(JSON.parse(result.text), { text: '', tool_calls: [{ name: searchAction.name, arguments: JSON.stringify(searchAction.input) }] });
   assert.equal(result.model, 'claude-test');
+  assert.equal(result.usage_status, 'partial');
   assert.deepEqual(result.usage, { input_tokens: 18, output_tokens: 7, input_tokens_details: { cached_tokens: 10 } });
   const calls = await f.audit();
   assert.deepEqual(calls.map(call => call.kind), ['auth', 'generate']);

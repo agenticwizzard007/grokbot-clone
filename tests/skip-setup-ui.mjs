@@ -109,12 +109,17 @@ try {
     await details.getByText(/Setup consultant instructions/).waitFor();
     await details.getByRole('button', { name: 'Chat', exact: true }).click();
 
+    const card = page.getByRole('article', { name: `${bot.name} setup`, exact: true });
+    await card.getByRole('button', { name: `Continue setup: ${bot.name}`, exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: `Set up ${bot.name}`, exact: true });
+    await dialog.getByText('Start with a basic setup instead', { exact: true }).click();
     const skipped = page.waitForResponse(response => response.url().endsWith(`/bots/${bot.id}/setup/skip`) && response.request().method() === 'POST');
-    await page.getByRole('button', { name: 'Skip setup', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Skip setup', exact: true }).click();
     const response = await skipped;
     assert.equal(response.status(), 200);
     assert.equal((await response.json()).bot.onboarding.status, 'active');
-    await page.getByRole('button', { name: 'Skip setup', exact: true }).waitFor({ state: 'detached' });
+    await dialog.waitFor({ state: 'detached' });
+    await card.waitFor({ state: 'detached' });
     await openSetup(); await openPreview();
     await details.locator('.pb-setup-status').getByText('Active', { exact: true }).waitFor();
     await details.getByText(/Active Bot instructions/).waitFor();
@@ -153,8 +158,9 @@ try {
     await page.evaluate(id => { location.hash = `#bot/${id}`; }, bot.id);
     await openSetup();
     await details.locator('.pb-setup-status').getByText('Active', { exact: true }).waitFor();
-    assert.equal(await page.getByRole('button', { name: 'Skip setup', exact: true }).count(), 0);
     assert.equal(await details.getByText('Preparation pending. Work waits for readiness.', { exact: true }).count(), 0);
+    await details.getByRole('button', { name: 'Chat', exact: true }).click();
+    assert.equal(await card.count(), 0, 'reload keeps the setup card out of the active chat');
     assert.deepEqual(errors, []);
     await context.close();
     console.log(`PASS QA SO L-01 ${label}: activation, current Setup/Harness, operational work, reload`);

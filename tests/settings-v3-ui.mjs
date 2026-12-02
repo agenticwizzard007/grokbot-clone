@@ -18,20 +18,28 @@ async function checkPortal(page, dialog, width) {
   const geometry = await dialog.evaluate(el => {
     const box = el.getBoundingClientRect();
     const title = el.querySelector('h1');
+    const close = el.querySelector('.settings-connect-sheet__close')?.getBoundingClientRect();
     const buttons = [...el.querySelectorAll('.cfg-btn')].filter(button => button.checkVisibility());
     return {
       portaled: el.closest('.modal-root')?.parentElement === document.body,
       left: box.left, right: box.right, width: box.width,
       title: title ? getComputedStyle(title).fontSize : null,
+      close: close ? { width: close.width, height: close.height } : null,
       controls: buttons.map(button => ({ height: button.getBoundingClientRect().height, border: getComputedStyle(button).borderTopWidth })),
     };
   });
   assert.ok(geometry.portaled, 'Settings dialog is a body portal');
   assert.ok(geometry.left >= -1 && geometry.right <= width + 1, 'Settings dialog fits the viewport');
   if (width > 760) assert.ok(Math.abs(geometry.width - 640) <= 1, `Desktop Settings dialog is 640px, got ${geometry.width}px`);
-  assert.equal(geometry.title, '28px', 'Settings portal matches the page title typography');
+  assert.equal(geometry.title, geometry.close ? (width <= 760 ? '22px' : '24px') : '28px', 'Settings portal uses its expected title typography');
   assert.ok(geometry.controls.length && geometry.controls.every(control => control.height >= 44 && control.border === '1px'), 'Settings portal actions keep 44px targets and 1px borders');
-  const action = dialog.locator('.cfg-btn:visible:enabled').first();
+  const action = geometry.close
+    ? dialog.getByRole('button', { name: 'Close connection', exact: true })
+    : dialog.locator('.cfg-btn:visible:enabled').first();
+  if (geometry.close) {
+    const target = width <= 760 ? 44 : 36;
+    assert.ok(geometry.close.width >= target && geometry.close.height >= target, `Connection Close has a ${target}px target`);
+  }
   await page.keyboard.press('Tab');
   await action.focus();
   assert.ok(await action.evaluate(el => el.matches(':focus-visible') && getComputedStyle(el).outlineWidth === '2px'), 'Portal action shows a keyboard focus ring');
@@ -82,10 +90,14 @@ for(const width of (process.env.SETTINGS_WIDTHS || '320,390,500,768,1280').split
    await page.locator('.app-settings__main').evaluate(el=>el.scrollTop=0);
    if([320,390,1280].includes(width)) await page.screenshot({path:`${out}/after-${slug}-${width}-${theme}.png`});
    const checkState = async (name, scope=surface) => {
-    issues.push(...(await page.evaluate(inspectAlignment,{selector:'.app-settings, .settings-connect-sheet, .appearance-dialog'})).map(issue=>`${name}: ${issue}`));
+    // The connection header's compact desktop Close is measured by checkPortal.
+    issues.push(...(await page.evaluate(inspectAlignment,{selector:'.app-settings, .settings-connect-sheet__heading, .settings-connect-sheet__scroll, .appearance-dialog'})).map(issue=>`${name}: ${issue}`));
     try {await readableWords(scope);}catch(e){issues.push(`${name}: ${e.message}`);}
     for(const logo of await scope.locator('.provider-icon').all()) if(await logo.isVisible()) {try{await boxFullyVisible(logo,{width:16,height:16});}catch(e){issues.push(`${name}: ${e.message}`);}}
-    if(width<=760)assert.equal(await page.locator('button[aria-label="Back"]:not([inert] *)').count(),1,`${name}: one Back`);
+    if(width<=760) {
+     const connectionClose = await scope.getByRole('button',{name:'Close connection',exact:true}).isVisible();
+     assert.equal(await page.locator('button[aria-label="Back"]:not([inert] *):visible').count(),connectionClose?0:1,`${name}: visible phone Back controls`);
+    }
     await page.screenshot({path:`${out}/${slug}-${name.toLowerCase().replaceAll(' ','-')}-${width}-${theme}.png`});
    };
    for(const info of await surface.locator('.settings-info__button').all()) {
@@ -98,11 +110,17 @@ for(const width of (process.env.SETTINGS_WIDTHS || '320,390,500,768,1280').split
     await surface.getByRole('button',{name:'Paste key',exact:true}).click();await checkState('Paste key');
     assert.equal(await surface.getByLabel('OpenRouter API key',{exact:true}).getAttribute('type'),'password');
     await surface.getByRole('button',{name:'Cancel',exact:true}).click();
-    await surface.locator('[data-layout="row"][data-provider="claude"]').getByRole('button',{name:'Connect',exact:true}).click();
+    const connect=surface.locator('[data-layout="row"][data-provider="claude"]').getByRole('button',{name:'Connect',exact:true});
+    await connect.click();
     const sheet=page.getByRole('dialog',{name:'Connect Claude',exact:true});await checkState('Connect sheet',sheet);
     await checkPortal(page,sheet,width);
-    await sheet.locator('summary').filter({hasText:'Learn more'}).click();await checkState('Plan details',sheet);
-    await sheet.getByRole('button',{name:'Close',exact:true}).click();
+    await sheet.locator('summary').filter({hasText:/^Connection options$/}).press('Enter');
+    await sheet.getByRole('link',{name:'Sign-in instructions',exact:true}).waitFor();
+    await checkState('Plan details',sheet);
+    await sheet.getByRole('button',{name:'Close connection',exact:true}).click();
+    await sheet.waitFor({state:'detached'});
+    await page.waitForURL('**/#settings/subscriptions');
+    await connect.and(page.locator(':focus')).waitFor();
    }
    if (section === 'appearance/dashboards') {
     await surface.getByRole('button', { name: 'Create new dashboard', exact: true }).click();

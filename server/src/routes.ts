@@ -335,10 +335,14 @@ api.get('/bots', (c) => {
 api.post('/bots', async (c) => {
   const parsed = await readJson(c, botCreateSchema);
   if (!parsed.ok) return parsed.response;
-  const body = parsed.data;
+  const { expectedUserId, ...body } = parsed.data;
+  const userId = c.get('user').id;
+  if (expectedUserId !== undefined && expectedUserId !== userId) {
+    return c.json({ error: 'Your account changed. Reload before creating this Bot.', code: 'account_changed' }, 409);
+  }
   const brief = body.brief === undefined ? undefined : briefSchema.safeParse(body.brief);
   if (brief && !brief.success) return c.json({ error: brief.error.message }, 400);
-  const bot = createBot(c.get('user').id, { ...body, name: body.name ?? '', isPrimary: false, brief: brief?.data, source: { messages: [] } });
+  const bot = createBot(userId, { ...body, name: body.name ?? '', isPrimary: false, brief: brief?.data, source: { messages: [] } });
   beginSetupInterview(bot.id);
   return c.json({ bot: getBot(bot.id) });
 });
@@ -474,16 +478,17 @@ api.patch('/bots/:id', async (c) => {
   return c.json({ bot: getBot(b.id) });
 });
 
-api.delete('/bots/:id', (c) => {
+api.delete('/bots/:id', async (c) => {
   const b = ownBot(c.get('user').id, c.req.param('id'));
   if (!b) return c.json({ error: 'not found' }, 404);
   const routines=listRoutines(b.id);
-  try { db.transaction(()=>{
+  const { uiConfigService } = await import('./ui/index.js');
+  try { uiConfigService.removeBotReferences(c.get('user').id, b.id, ()=>{
     assertPrimaryRemovalAllowed(c.get('user').id,b.id);
     interrupt(b.id);
     db.prepare('DELETE FROM screens WHERE bot_id=?').run(b.id);
     db.prepare('DELETE FROM bots WHERE id=?').run(b.id);
-  })(); } catch(e) { return c.json({error:(e as Error).message},409); }
+  }); } catch(e) { return c.json({error:(e as Error).message},409); }
   for(const r of routines) unscheduleRoutine(r.id);
   void computers.resetScreen(c.get('user').id,b.id).catch(()=>{});
   removeSetupFiles(b.id);
@@ -547,17 +552,25 @@ api.get('/bots/:id/row-changes', (c) => {
   return c.json({ generation: b.generation, rows, nextRev: rows.length === 200 ? rows[rows.length - 1].updatedSeq : null });
 });
 
+class ConversationChanged extends Error {}
+
 api.post('/bots/:id/messages', async (c) => {
   const b = ownBot(c.get('user').id, c.req.param('id'));
   if (!b) return c.json({ error: 'not found' }, 404);
   const body = await readJson(c); if (!body.ok) return body.response;
-  const { text, submissionId } = body.data;
+  const { text, submissionId, expectedGeneration } = body.data;
   if (typeof text !== 'string' || !text.trim()) return c.json({ error: 'empty' }, 400);
   if (text.length > MAX_MESSAGE_CHARS) return c.json({ error: MESSAGE_TOO_LONG }, 413);
   if (submissionId !== undefined && (typeof submissionId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(submissionId)))
     return c.json({ error: 'Invalid submission ID.' }, 400);
+  if (expectedGeneration !== undefined && (!Number.isSafeInteger(expectedGeneration) || expectedGeneration < 1))
+    return c.json({ error: 'Invalid conversation generation.' }, 400);
   try {
     const receipt = acceptMessage(c.get('user').id, b.id, submissionId, text, () => {
+      // Admission runs after receipt lookup and inside the transaction that writes the row and jobs.
+      if (expectedGeneration !== undefined && expectedGeneration !== getBotRow(b.id)?.generation) {
+        throw new ConversationChanged('This conversation has changed. Open the current conversation to send your message.');
+      }
       const row = appendRow(b.id, 'message', { type: 'message', role: 'user', text: text.trim() });
       const jobIds: string[] = [];
       // Reserve every responder inside the receipt transaction. Events, live state and
@@ -570,6 +583,7 @@ api.post('/bots/:id/messages', async (c) => {
     return c.json(receipt);
   } catch (error) {
     if (error instanceof SubmissionConflict) return c.json({ error: error.message }, 409);
+    if (error instanceof ConversationChanged) return c.json({ error: error.message, code: 'conversation_changed' }, 409);
     if (error instanceof JobCapacityError) {
       c.header('Retry-After', '5');
       return c.json({ error: error.message, code: 'chat_capacity', retryable: true }, 429);

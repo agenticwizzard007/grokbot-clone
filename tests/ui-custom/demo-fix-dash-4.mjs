@@ -84,8 +84,8 @@ export async function runFixDash4({ before = false, output = path.resolve(`.cont
       check(`specific failure ${tag}`,(await page.locator('.dashboard-widget--agent [role=alert]').innerText())==='The answer took too long. Try again.');
       await capture('prompt-failure');
       await request('PUT','/cli',{provider:null}); await replay.close(); replay=null;
-      await page.getByRole('button',{name:'Edit dashboard',exact:true}).click();
-      const tops = () => page.evaluate(()=>({done:[...document.querySelectorAll('button')].find(button=>button.textContent==='Done').getBoundingClientRect().top,grid:document.querySelector('.dashboard-grid').getBoundingClientRect().top}));
+      await page.getByRole('button',{name:'Edit layout',exact:true}).click();
+      const tops = async () => ({done:(await page.getByRole('button',{name:'Confirm layout',exact:true}).boundingBox()).y,grid:await page.locator('.dashboard-grid').evaluate(node=>node.getBoundingClientRect().top)});
       const pre = await tops();
       await page.evaluate(async()=>{const {patchUiConfig,useCustomization}=await import('/src/customization/store.ts'); const w=useCustomization.getState().saved.dashboards[0].widgets[0]; await patchUiConfig([{op:'replace',path:'/dashboards/0/widgets/0/title',value:w.title==='Daily greeting'?'Ask your agent':'Daily greeting'}]);});
       await page.getByRole('status',{name:'Dashboard updated',exact:true}).waitFor();
