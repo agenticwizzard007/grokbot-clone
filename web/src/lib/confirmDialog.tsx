@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { Modal } from '../components/modals/Modal';
+import { ButtonGroup, Page } from '../components/layout';
 
 /** One app-wide confirm dialog. Call confirmDialog(); App mounts <ConfirmPortal /> once. */
 export interface ConfirmRequest { title: string; body?: string; confirmLabel?: string; cancelLabel?: string; danger?: boolean }
@@ -34,13 +35,11 @@ export function ConfirmPortal() {
   const request = useSyncExternalStore(subscribe, snapshot, snapshot);
   if (!request) return null;
   return <Modal key={request.id} onClose={() => settle(false)} className="confirm-dialog" label={request.title}>
-    <div style={{ width: 400, maxWidth: 'calc(100vw - 48px)' }}>
-      <div className="modal__header"><h2 className="modal__title">{request.title}</h2></div>
-      {request.body && <p style={{ margin: 0, padding: 16, fontSize: 13, lineHeight: '20px', color: 'var(--color-text-secondary)' }}>{request.body}</p>}
-      <div className="modal__footer">
-        <button type="button" className="btn btn--sm btn--secondary" onClick={() => settle(false)}>{request.cancelLabel ?? 'Cancel'}</button>
-        <button type="button" className="btn btn--sm btn--primary" onClick={() => settle(true)}>{request.confirmLabel ?? 'Confirm'}</button>
-      </div>
-    </div>
+    <Page title={request.title} helper={request.body}>
+      <ButtonGroup stack>
+        <button type="button" className="btn btn--secondary" onClick={() => settle(false)}>{request.cancelLabel ?? 'Cancel'}</button>
+        <button type="button" className={`btn ${request.danger ? 'cfg-btn--danger' : 'btn--primary'}`} onClick={() => settle(true)}>{request.confirmLabel ?? 'Confirm'}</button>
+      </ButtonGroup>
+    </Page>
   </Modal>;
 }

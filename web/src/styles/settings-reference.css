@@ -1,0 +1,240 @@
+/* Settings follows the owner's November 28 reference. These local tokens keep
+   the neutral settings surface independent of chat and Bot customization. */
+body:has(.settings-reference), .paper-shell .settings-reference {
+  --settings-nav-width: 288px;
+  --settings-column: 736px;
+  --settings-section-gap: 40px;
+  --radius-card: 16px;
+  --color-text-primary: #202123;
+  --color-text-secondary: #6c6d70;
+  --color-text-tertiary: #77787b;
+  --color-text-quaternary: #77787b;
+  --color-text-2: var(--color-text-secondary);
+  --color-ink: var(--color-text-primary);
+  --color-icon-secondary: var(--color-text-secondary);
+  --color-bg-pane: #fff;
+  --color-bg-chrome: #fff;
+  --color-bg-elevated: #fff;
+  --color-elevated: #fff;
+  --color-bg-sidebar: #fafafa;
+  --color-bg-tertiary: #f4f4f4;
+  --color-bg-active: #ededee;
+  --color-bg-hover: #f0f0f0;
+  --color-bg-secondary-hover: #e8e8e9;
+  --color-bg-secondary-active: #e8e8e9;
+  --color-border: #e7e7e8;
+  --color-border-secondary: #e7e7e8;
+  --color-border-tertiary: #eeeeef;
+  --color-primary: #202123;
+  --color-on-primary: #fff;
+  --color-bg-primary-hover: #38393b;
+  --settings-hover: #ededee;
+  color: var(--color-text-primary);
+  background: var(--color-bg-pane);
+  font-size: 14px;
+  line-height: 20px;
+}
+:root[data-theme='dark'] body:has(.settings-reference),
+:root[data-theme='dark'] .paper-shell .settings-reference {
+  --color-text-primary: #ececed;
+  --color-text-secondary: #b0b0b4;
+  --color-text-tertiary: #a0a0a5;
+  --color-text-quaternary: #a0a0a5;
+  --color-bg-pane: #202022;
+  --color-bg-chrome: #202022;
+  --color-bg-elevated: #202022;
+  --color-elevated: #202022;
+  --color-bg-sidebar: #19191b;
+  --color-bg-tertiary: #2d2d30;
+  --color-bg-active: #323235;
+  --color-bg-hover: #303033;
+  --color-bg-secondary-hover: #3b3b3f;
+  --color-bg-secondary-active: #3b3b3f;
+  --color-border: #3a3a3e;
+  --color-border-secondary: #3a3a3e;
+  --color-border-tertiary: #333336;
+  --color-primary: #ededee;
+  --color-on-primary: #202123;
+  --color-bg-primary-hover: #d6d6d8;
+  --settings-hover: #303033;
+}
+
+.paper-shell .shell-header[hidden] { display: none; }
+.paper-shell.is-app-settings .shell-back { color: var(--color-text-primary); }
+.paper-shell.is-app-settings .phone-tabs button[aria-current='page'] { color: var(--color-text-primary); }
+.paper-shell .settings-reference .app-settings__nav {
+  flex: 0 0 var(--settings-nav-width);
+  width: var(--settings-nav-width);
+  overflow: hidden;
+  background: var(--color-bg-sidebar);
+  border-right: 1px solid var(--color-border);
+}
+.settings-reference__heading { padding: 20px 16px 12px; flex-shrink: 0; }
+.settings-reference__heading h2 { margin: 0; font: 600 18px/24px var(--font-stack); letter-spacing: -.3px; }
+.paper-shell .settings-reference .settings-nav {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding: 0 8px 24px;
+  gap: 24px;
+}
+.paper-shell .settings-reference .settings-nav .settings-search {
+  height: 44px;
+  margin: 0;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--color-bg-active);
+  gap: 10px;
+}
+.paper-shell .settings-reference .settings-search input { font-size: 15px; }
+.paper-shell .settings-reference .settings-nav__group { gap: 8px; }
+.paper-shell .settings-reference .settings-nav .layout-section__header { padding-inline: 8px; }
+.paper-shell .settings-reference .settings-nav .layout-section__header h2 {
+  font: 500 14px/20px var(--font-stack);
+  color: var(--color-text-tertiary);
+}
+.paper-shell .settings-reference .settings-nav .settings-nav__items {
+  padding: 0;
+  gap: 0;
+  background: none;
+  border: 0;
+}
+.paper-shell .settings-reference .settings-nav .settings-nav__item {
+  min-height: 44px;
+  height: auto;
+  padding: 10px 8px;
+  gap: 10px;
+  border: 0;
+  border-radius: 10px;
+  color: var(--color-text-primary);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 400;
+}
+.paper-shell .settings-reference .settings-nav__item.is-active { background: var(--color-bg-active); font-weight: 500; }
+.paper-shell .settings-reference .settings-nav__icon { color: inherit; }
+.settings-reference__footer { padding: 8px; border-top: 1px solid var(--color-border); flex-shrink: 0; }
+.settings-reference__back { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 8px; border-radius: 10px; color: var(--color-text-secondary); font-size: 14px; text-align: left; }
+.settings-reference__back:hover { background: var(--color-bg-active); color: var(--color-text-primary); }
+.settings-reference__back:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: -2px; }
+
+/* One column and hierarchy for every section, including usage and extensions. */
+.paper-shell .settings-reference .app-settings__main { background: var(--color-bg-pane); }
+.paper-shell .settings-reference .app-settings__main > .layout-page {
+  --layout-width: var(--settings-column);
+  padding-block: 40px 64px;
+}
+.paper-shell .settings-reference .app-settings__page > .layout-page__content { gap: 40px; }
+.paper-shell .settings-reference .layout-page__header h1 {
+  font: 600 28px/36px var(--font-stack);
+  letter-spacing: -.6px;
+}
+.paper-shell .settings-reference :is(.settings-general, .subscription-settings, .access-account, .access-messaging, .appearance-settings, .appearance-fields, .agents-settings, .native-panel, .usage-page, .msg-admin) { gap: var(--settings-section-gap); }
+.paper-shell .settings-reference .layout-section { gap: 16px; }
+.paper-shell .settings-reference .layout-section__header { min-height: 24px; }
+/* Info actions retain their hit area without making their headings taller. */
+.paper-shell .settings-reference .layout-section__header > .settings-info { height: 24px; align-items: center; }
+.paper-shell .settings-reference .app-settings__main .layout-section__header > h2 {
+  font: 500 14px/20px var(--font-stack);
+  color: var(--color-text-primary);
+}
+.paper-shell .settings-reference :is(.layout-card, .cfg-card, .usage-card, .usage-tile) {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-elevated);
+  box-shadow: none;
+}
+.paper-shell .settings-reference .layout-card { padding: 16px; }
+.paper-shell .settings-reference .layout-card--list { padding: 0 16px; }
+.paper-shell .settings-reference .layout-row {
+  min-height: 64px;
+  padding-block: 10px;
+  gap: 16px;
+  border-bottom-color: var(--color-border);
+}
+.paper-shell .settings-reference .layout-row__text { flex: 1 1 180px; }
+.paper-shell .settings-reference .layout-row__title { font-size: 14px; line-height: 20px; font-weight: 500; }
+.paper-shell .settings-reference .layout-row__subtitle { margin-top: 4px; font-size: 13px; line-height: 18px; color: var(--color-text-secondary); }
+.paper-shell .settings-reference .layout-row__trailing { gap: 8px; }
+.paper-shell .settings-reference .mcp-editor .layout-row__trailing:has(> .toggle) { flex: 0 0 auto; }
+.paper-shell .settings-reference .layout-row__leading:has(.settings-row__icon),
+.paper-shell .settings-reference .app-settings__main .settings-row__icon { display: none; }
+.paper-shell .settings-reference .cfg-field:has(> .settings-row__icon) { grid-template-columns: minmax(0, 1fr); }
+.paper-shell .settings-reference .cfg-field:has(> .settings-row__icon) > :is(input, select, .cfg-field__hint) { grid-column: 1; }
+.paper-shell .settings-reference .learning-grid { column-gap: 16px; }
+.paper-shell .settings-reference .learning-grid > label { grid-template-columns: minmax(0, 1fr); }
+.paper-shell .settings-reference .learning-grid > label > :is(input, small) { grid-column: 1; }
+.paper-shell .settings-reference .settings-timezone-suggestion { padding-left: 0; }
+
+/* Quiet controls use the same neutral surfaces as the reference. */
+.paper-shell .settings-reference :is(.cfg-btn, .btn, .auth-button, .phone-auth__submit) {
+  min-height: 44px;
+  height: auto;
+  padding: 8px 14px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  font-size: 14px;
+  line-height: 20px;
+  box-shadow: none;
+}
+.paper-shell .settings-reference :is(.cfg-btn--secondary, .btn--secondary) { border: 1px solid transparent; background: var(--color-bg-tertiary); color: var(--color-text-primary); }
+.paper-shell .settings-reference :is(.cfg-btn--primary, .btn--primary, .phone-auth__submit) { border: 1px solid transparent; background: var(--color-primary); color: var(--color-on-primary); }
+.paper-shell .settings-reference :is(.cfg-btn--primary, .btn--primary, .phone-auth__submit):hover:not(:disabled) { background: var(--color-bg-primary-hover); }
+.paper-shell .settings-reference :is(.cfg-btn--secondary, .btn--secondary):hover:not(:disabled) { background: var(--color-bg-secondary-hover); }
+.paper-shell .settings-reference :is(.text-input, .cfg-input, .cfg-select, select, textarea) { border: 1px solid var(--color-border); border-radius: 10px; background-color: var(--color-bg-pane); color: var(--color-text-primary); }
+.paper-shell .settings-reference :is(.text-input, .cfg-input, .cfg-select, select) { min-height: 44px; padding: 8px 12px; }
+.paper-shell .settings-reference select.text-input { padding-right: 34px; }
+.paper-shell .settings-reference .cfg-seg { padding: 4px; gap: 4px; border-radius: 10px; background: var(--color-bg-tertiary); }
+.paper-shell .settings-reference .settings-billing { min-width: 176px; }
+.paper-shell .settings-reference .cfg-seg > button { border-radius: 7px; color: var(--color-text-secondary); }
+.paper-shell .settings-reference .cfg-seg > button.is-active { background: var(--color-elevated); color: var(--color-text-primary); box-shadow: 0 1px 3px #00000014; }
+.paper-shell .settings-reference .toggle { background: transparent; box-shadow: none; }
+.paper-shell .settings-reference .layout-page .toggle::before { width: 32px; height: 20px; left: 6px; top: 12px; background: #a6a6a8; }
+.paper-shell .settings-reference .toggle.is-on::before { background: var(--color-primary); }
+.paper-shell .settings-reference .layout-page.layout-page .toggle .toggle__knob { width: 16px; height: 16px; top: 14px; left: 8px; transform: none; background: #fff; }
+.paper-shell .settings-reference .layout-page.layout-page .toggle.is-on .toggle__knob { left: 20px; background: var(--color-on-primary); }
+.paper-shell .settings-reference input:is([type='checkbox'], [type='radio']) { accent-color: var(--color-primary); }
+.paper-shell .settings-reference .settings-provider .cfg-chip { background: var(--color-bg-tertiary); color: var(--color-text-secondary); }
+.paper-shell .settings-reference .settings-provider .is-connected { color: var(--color-success); background: var(--color-success-bg); }
+.paper-shell .settings-reference :is(.cfg-btn, .btn, .auth-button, .phone-auth__submit, .toggle, .cfg-seg > button):focus-visible {
+  outline: 2px solid var(--color-border-focus);
+  outline-offset: 2px;
+}
+
+/* Settings dialogs are portaled beside the app, so share their control style
+   while the Settings frame is mounted. */
+body:has(.settings-reference) :is(.settings-connect-sheet, .appearance-dialog) {
+  width: min(640px, 100%);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+}
+body:has(.settings-reference) :is(.settings-connect-sheet, .appearance-dialog) .layout-page__header h1 { font: 600 28px/36px var(--font-stack); letter-spacing: -.6px; }
+body:has(.settings-reference) :is(.settings-connect-sheet, .appearance-dialog) .layout-card { padding: 16px; box-shadow: none; }
+body:has(.settings-reference) :is(.settings-connect-sheet, .appearance-dialog) .layout-card--list { padding: 0 16px; }
+body:has(.settings-reference) :is(.settings-connect-sheet, .appearance-dialog) .layout-row { min-height: 64px; padding-block: 10px; gap: 16px; margin-bottom: 0; }
+body:has(.settings-reference) :is(.settings-connect-sheet, .appearance-dialog) .layout-row__subtitle { margin-top: 4px; font-size: 13px; line-height: 18px; }
+body:has(.settings-reference) :is(.settings-connect-sheet, .appearance-dialog) .cfg-btn { min-height: 44px; height: auto; padding: 8px 14px; border: 1px solid transparent; border-radius: 10px; font-size: 14px; line-height: 20px; box-shadow: none; }
+body:has(.settings-reference) :is(.settings-connect-sheet, .appearance-dialog) .cfg-btn--secondary { border: 1px solid transparent; background: var(--color-bg-tertiary); color: var(--color-text-primary); }
+body:has(.settings-reference) :is(.settings-connect-sheet, .appearance-dialog) .cfg-btn--primary { border: 1px solid transparent; background: var(--color-primary); color: var(--color-on-primary); }
+body:has(.settings-reference) :is(.settings-connect-sheet, .appearance-dialog) .cfg-btn--secondary:hover:not(:disabled) { background: var(--color-bg-secondary-hover); }
+body:has(.settings-reference) :is(.settings-connect-sheet, .appearance-dialog) .cfg-btn--primary:hover:not(:disabled) { background: var(--color-bg-primary-hover); }
+body:has(.settings-reference) :is(.settings-connect-sheet, .appearance-dialog) .text-input { min-height: 44px; padding: 8px 12px; border: 1px solid var(--color-border); border-radius: 10px; background-color: var(--color-bg-pane); color: var(--color-text-primary); }
+body:has(.settings-reference) :is(.settings-connect-sheet, .appearance-dialog) .cfg-btn:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 2px; }
+
+@media (max-width: 760px) {
+  .paper-shell .settings-reference { --settings-section-gap: 32px; }
+  .paper-shell .settings-reference .app-settings__main > .layout-page { padding-block: 24px 40px; }
+  .paper-shell .settings-reference .app-settings__page > .layout-page__content { gap: 32px; }
+  .paper-shell .settings-reference .settings-nav { padding: 0; overflow: visible; }
+  .paper-shell .settings-reference .settings-search input { font-size: 16px; }
+  .paper-shell .settings-reference .settings-nav .settings-nav__items { border: 1px solid var(--color-border); border-radius: var(--radius-card); background: var(--color-elevated); padding-inline: 16px; }
+  .paper-shell .settings-reference .settings-nav .settings-nav__item { min-height: 52px; border-radius: 0; padding-inline: 0; font-size: 15px; }
+  .paper-shell .settings-reference .settings-nav__item + .settings-nav__item { border-top: 1px solid var(--color-border); }
+  .paper-shell .settings-reference .settings-nav .layout-section__header { padding-inline: 0; }
+  .paper-shell .settings-reference .settings-account { border-radius: var(--radius-card); }
+  .paper-shell .settings-reference .layout-row { gap: 12px; }
+  .paper-shell .settings-reference .layout-row__trailing:has(> .toggle) { width: auto; margin-left: auto; }
+  .paper-shell .settings-reference .layout-row:has(> .layout-row__trailing > .toggle) { flex-wrap: nowrap; }
+}

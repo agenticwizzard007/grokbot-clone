@@ -2,7 +2,7 @@ import { SETTINGS_LABELS } from '../../lib/navigation';
 import { useUiConfig } from '../../customization';
 import { Page, Section, Card } from '../layout';
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { ChevronRight, Search } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
 import { NAV, matches, SettingsNavButton } from './settingsNavigation';
 import { navigation, useConfigUI, type AppSection } from '../../configStore';
 import { useStore } from '../../store';
@@ -11,6 +11,7 @@ import '../../styles/config.css';
 import '../../styles/settings.css';
 import '../../styles/access-settings.css';
 import '../../styles/settings-v3.css';
+import '../../styles/settings-reference.css';
 
 // Only page contents wait for code or data. Navigation stays mounted and usable.
 const AppearanceSettings = lazy(() => import('./AppearanceSettings').then(m => ({ default: m.AppearanceSettings })));
@@ -38,13 +39,14 @@ function restoreSettingsFocus(caller: HTMLElement | null) {
   }
 }
 
-/** Settings keeps the app navigation alongside its section list. */
-export function AppSettings() {
+/** Settings fills the shell with its own section navigation. */
+export function AppSettings({ onBackToChat }: { onBackToChat: () => void }) {
   const { status: appearanceStatus } = useUiConfig();
   const availableNav = appearanceStatus === 'disabled' ? NAV.map(group => ({ ...group, items: group.items.filter(item => item.id !== 'appearance') })) : NAV;
   const section = useConfigUI((s) => s.appSettings);
   const currentScreen = navigation.screen;
   const aboutUse = currentScreen?.kind === 'settings' && currentScreen.use;
+  const dashboards = currentScreen?.kind === 'settings' && currentScreen.dashboards;
   const home = useConfigUI((s) => s.appSettingsHome);
   const close = useConfigUI((s) => s.closeAppSettings);
   const open = useConfigUI((s) => s.openAppSettings);
@@ -71,8 +73,8 @@ export function AppSettings() {
     return () => window.removeEventListener('keydown', k);
   }, [close]);
   useEffect(() => { setQuery(''); }, [home, section]);
-  useEffect(() => { main.current?.scrollTo({ top: 0 }); }, [section, listView, aboutUse]);
-  useLayoutEffect(() => { heading.current?.focus({ preventScroll: true }); }, [compact, listView, section, aboutUse]);
+  useEffect(() => { main.current?.scrollTo({ top: 0 }); }, [section, listView, aboutUse, dashboards]);
+  useLayoutEffect(() => { heading.current?.focus({ preventScroll: true }); }, [compact, listView, section, aboutUse, dashboards]);
   useLayoutEffect(() => {
     const caller = settingsCaller;
     return () => {
@@ -80,7 +82,7 @@ export function AppSettings() {
     };
   }, []);
 
-  const sectionLabel = aboutUse ? 'About you' : NAV.flatMap(group => group.items).find(item => item.id === section)?.label ?? (section ? SETTINGS_LABELS[section] : 'Settings');
+  const sectionLabel = aboutUse ? 'About you' : dashboards ? 'Dashboards' : NAV.flatMap(group => group.items).find(item => item.id === section)?.label ?? (section ? SETTINGS_LABELS[section] : 'Settings');
   if (!section) return null;
   const pick = (id: AppSection | 'dashboards') => { if (id === 'dashboards') { navigation.navigate({ kind: 'settings', section: 'appearance', dashboards: true }); return; } open(id); setQuery(''); };
   const q = query.trim();
@@ -105,7 +107,7 @@ export function AppSettings() {
       <label className="settings-search">
         <Search size={18} strokeWidth={1.75} aria-hidden />
         <input
-          id="app-settings-search" type="search" value={query} placeholder="Search settings" aria-label="Search settings" autoComplete="off" spellCheck={false} enterKeyHint="go"
+          id="app-settings-search" type="search" value={query} placeholder="Search" aria-label="Search settings" autoComplete="off" spellCheck={false} enterKeyHint="go"
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && groups[0]) { e.preventDefault(); pick(groups[0].items[0].id); } }}
         />
@@ -122,11 +124,15 @@ export function AppSettings() {
   );
 
   const showList = compact && listView;
-  return <div className={`app-settings paper-settings access-settings${showList ? ' is-list' : ''}`} role="region" aria-label="Settings">
-    {!compact && <aside className="app-settings__nav">{nav}</aside>}
+  return <div className={`app-settings paper-settings access-settings settings-reference${showList ? ' is-list' : ''}`} role="region" aria-label="Settings">
+    {!compact && <aside className="app-settings__nav">
+      <header className="settings-reference__heading"><h2>Settings</h2></header>
+      {nav}
+      <footer className="settings-reference__footer"><button type="button" className="settings-reference__back" onClick={onBackToChat}><ChevronLeft size={18} aria-hidden />Back to chat</button></footer>
+    </aside>}
     <div className="app-settings__main" ref={main}>
       <span ref={heading} tabIndex={-1} className="sr-only">{showList ? 'Settings' : sectionLabel}</span>
-      {showList ? <Page type="form">{nav}</Page> : <Page type="form" title={compact ? undefined : section === 'subscriptions' ? 'Models & access' : sectionLabel} className="app-settings__page" key={aboutUse ? 'appearance/use' : section}>
+      {showList ? <Page type="form">{nav}</Page> : <Page type={section === 'usage' ? 'list' : 'form'} title={compact ? undefined : section === 'subscriptions' ? 'Models & access' : sectionLabel} className="app-settings__page" key={aboutUse ? 'appearance/use' : section}>
         <Suspense fallback={<div className="settings-page-loading" role="status">Loading settings</div>}>
           {aboutUse ? <Requirements /> : section === 'appearance' ? <AppearanceSettings /> : section === 'agents' ? <AgentsSettings key={user?.id} /> : <ConfigLayer />}
         </Suspense>

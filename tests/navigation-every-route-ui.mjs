@@ -59,29 +59,64 @@ try {
   await network.send('Network.setCacheDisabled', { cacheDisabled: false });
   const canonical = hash => screenHash(resolveScreen(parseScreen(hash), fixture.bots, true));
   const hashIs = async hash => { try { await page.waitForFunction(hash => location.hash === hash, hash); } catch (e) { console.error('Expected', hash, 'at', page.url(), await page.evaluate(() => history.state)); throw e; } };
+  const settings = page.getByRole('region', { name: 'Settings', exact: true });
   const cold = async hash => {
    await page.goto('about:blank');
    await page.goto(`${process.env.UI_ORIGIN}/${hash}`);
-   await page.locator('.shell-header').waitFor();
+   await (width > 760 && parseScreen(hash)?.kind === 'settings' ? settings : page.locator('.shell-header')).waitFor();
    if (parseScreen(hash)) await hashIs(canonical(hash));
    else await page.waitForFunction(() => location.hash.startsWith('#') && location.hash !== '#unknown');
    if (parseScreen(hash)?.flow) await page.locator('.flow-tab').waitFor();
+   await page.waitForFunction(() => history.state?.swarmNavigation?.hash === location.hash);
    assert.deepEqual(await page.evaluate(() => history.state?.swarmNavigation?.trail), [], `${hash}: cold entry has no app history`);
   };
   const snapshot = name => page.screenshot({ path: `.context/pb-b/navigation-${name}-${width}-${theme}.png` });
+  const settingsNav = page.getByRole('navigation', { name: 'Settings sections', exact: true });
+  const backToChat = settings.locator('.app-settings__nav').getByRole('button', { name: 'Back to chat', exact: true });
+  const sidebar = page.locator('.sidebar');
+  const phoneMenu = page.getByRole('button', { name: 'Open navigation', exact: true });
+  const phoneTabs = page.getByRole('navigation', { name: 'App navigation', exact: true });
   const phoneTabsWithoutBack = async label => {
-   const tabs = page.getByRole('navigation', { name: 'App navigation', exact: true });
-   assert.ok(await tabs.isVisible(), `${label}: phone tab bar is visible`);
+   assert.ok(await phoneTabs.isVisible(), `${label}: phone tab bar is visible`);
    assert.equal(await page.locator('.shell-back').isVisible(), false, `${label}: no shell Back on a phone tab root`);
    assert.equal(await page.getByRole('button', { name: /^Back(?: |$)/ }).count(), 0, `${label}: no visible Back control`);
-   return tabs;
+   return phoneTabs;
+  };
+  const assertSettingsLayout = async (label, isRoot) => {
+   await settings.waitFor();
+   assert.equal(await sidebar.count(), 0, `${label}: no app sidebar in Settings`);
+   assert.equal(await page.locator('.shell-menu, .phone-drawer').count(), 0, `${label}: no app drawer or menu button in Settings`);
+   if (width > 760) {
+    assert.equal(await page.locator('.shell-header').isVisible(), false, `${label}: the desktop Settings frame owns its navigation`);
+    assert.ok(await settings.evaluate(el => {
+     const { left, right } = el.getBoundingClientRect();
+     return Math.abs(left) <= 1 && Math.abs(right - innerWidth) <= 1;
+    }), `${label}: Settings fills the desktop viewport width`);
+    assert.ok(await backToChat.isVisible(), `${label}: Back to chat is visible`);
+    assert.ok(await settingsNav.isVisible(), `${label}: Settings sections are visible`);
+   } else {
+    assert.equal(await phoneTabs.isVisible(), isRoot, `${label}: phone tabs are visible only on the Settings root`);
+    if (isRoot) assert.equal(await phoneTabs.getByRole('button', { name: 'Settings', exact: true }).getAttribute('aria-current'), 'page');
+   }
   };
   const home = async () => {
    let taps = 0;
+   let screen = parseScreen(new URL(page.url()).hash);
+   while (screen.kind === 'settings' && (width > 760 || screen.section)) {
+    if (width > 760) {
+     await backToChat.click();
+     await hashIs(canonical('#bot/coordinator'));
+    } else {
+     await page.locator('.shell-back').click();
+     await hashIs(screenHash(parentScreen(screen)));
+    }
+    taps++;
+    screen = parseScreen(new URL(page.url()).hash);
+   }
    if (width <= 760) {
-    const tab = page.locator('.phone-tabs').getByRole('button', { name: 'Bots', exact: true });
-    if (await tab.isVisible()) { await tab.click(); taps++; }
-    else { await page.getByRole('button', { name: 'Open navigation', exact: true }).click(); taps++; await page.locator('.phone-drawer').getByRole('button', { name: 'All Bots', exact: true }).click(); taps++; }
+    const tab = phoneTabs.getByRole('button', { name: 'Bots', exact: true });
+    if (screen.kind === 'settings' || await tab.isVisible()) { await tab.click(); taps++; }
+    else { await phoneMenu.click(); taps++; await page.locator('.phone-drawer').getByRole('button', { name: 'All Bots', exact: true }).click(); taps++; }
    } else { await page.locator('.sidebar__brand').click(); taps++; }
    await hashIs('#bots'); await page.locator('.bots-view').waitFor(); assert.ok(taps <= 3); return taps;
   };
@@ -95,6 +130,53 @@ try {
     await click(page.getByRole('menuitem', { name: new RegExp(`^${target}`) }));
    } else await click(sidebar.getByRole('button', { name: target === 'Search' ? /^Search(?: |$)/ : target === 'Tasks' ? /^Tasks(?: \d|$)/ : target, exact: true }));
    assert.ok(clicks <= 3, `${target}: reachable in at most three clicks`);
+  };
+  const settingsNavigation = async () => {
+   const chat = canonical('#bot/research-bot');
+   const entry = width <= 760 ? '#settings' : '#settings/general';
+   const section = '#settings/messaging';
+   const collapsedSidebar = page.getByRole('button', { name: 'Expand sidebar', exact: true });
+   const assertChat = async () => {
+    await hashIs(chat);
+    await settings.waitFor({ state: 'detached' });
+    await page.locator('.composer__input').waitFor();
+    assert.equal(await page.locator('#shell-chat-header .chat__pill-name').innerText(), 'Research Bot');
+    if (width > 760) {
+     await collapsedSidebar.waitFor();
+     assert.equal(await sidebar.evaluate(el => el.getBoundingClientRect().width), 76, 'Chat restores the collapsed sidebar');
+    } else {
+     await phoneMenu.waitFor();
+     assert.equal(await phoneMenu.getAttribute('aria-expanded'), 'false', 'Chat restores the drawer trigger in its closed state');
+    }
+   };
+   await cold(chat);
+   await page.locator('.composer__input').waitFor();
+   if (width > 760) await page.getByRole('button', { name: 'Collapse sidebar', exact: true }).click();
+   await openArea('Settings');
+   await hashIs(entry);
+   await assertSettingsLayout('Settings from chat', width <= 760);
+   await settingsNav.getByRole('button', { name: 'Messaging', exact: true }).click();
+   await hashIs(section);
+   await assertSettingsLayout('Messaging from Settings', false);
+
+   await page.goBack(); await hashIs(entry);
+   await assertSettingsLayout('Browser Back to Settings entry', width <= 760);
+   await page.goBack(); await assertChat();
+   await page.goForward(); await hashIs(entry);
+   await assertSettingsLayout('Browser Forward to Settings entry', width <= 760);
+   await page.goForward(); await hashIs(section);
+   await assertSettingsLayout('Browser Forward to Messaging', false);
+
+   if (width > 760) {
+    await backToChat.click();
+    await assertChat();
+   } else {
+    assert.equal(await home(), 2, 'Back to Settings then Bots leaves a phone Settings section');
+    await phoneMenu.waitFor();
+    assert.equal(await phoneMenu.getAttribute('aria-expanded'), 'false');
+   }
+   results.push({ route: 'Settings layout, Back and browser history', width, theme, back: 'pass' });
+   console.log(`PASS ${width} ${theme}: full-screen Settings, Back and browser history`);
   };
   const historyFlows = async () => {
    for (const hash of ['#bots','#tasks','#team','#goals','#reports','#dashboards','#loops','#search','#settings']) {
@@ -218,6 +300,7 @@ try {
    await cold(hash);
    const current = parseScreen(new URL(page.url()).hash);
    const target = parentScreen(current) ?? { kind: 'bots' };
+   const desktopSettings = width > 760 && current.kind === 'settings';
    const phoneRoot = width <= 760 && (['bots', 'search'].includes(current.kind)
     || current.kind === 'settings' && !current.section || current.kind === 'work' && !current.route.botSlug);
    if (current.kind === 'details' || current.kind === 'bot-settings') {
@@ -226,20 +309,24 @@ try {
     assert.equal(await avatar.evaluate(el => el.getBoundingClientRect().width), 32);
     assert.equal(await page.locator('.shell-header__subtitle:visible').innerText() !== '', true);
    }
-   assert.equal(await page.locator('.shell-header').evaluate(el => el.scrollWidth <= el.clientWidth), true, `${hash}: header fits`);
    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1 && document.body.scrollWidth <= innerWidth + 1), true, `${hash}: no horizontal page overflow`);
-   assert.deepEqual(await page.locator('.shell-header').evaluate(header => [...header.querySelectorAll('*')].filter(el => el.checkVisibility() && [...el.childNodes].some(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim()) && parseFloat(getComputedStyle(el).fontSize) < 11).map(el => el.textContent)), [], `${hash}: header text at least 11px`);
-   const back = page.locator('.shell-back:visible');
-   assert.ok(await back.isVisible() || await page.locator('.sidebar').isVisible() || await page.locator('.phone-tabs').isVisible(), `${hash}: visible navigation`);
-   if (width > 760) {
-    assert.equal(await page.locator('.sidebar').isVisible(), true, `${hash}: desktop app navigation stays visible`);
-    assert.equal(await page.locator('.sidebar').evaluate(el => !!el.closest('[inert]')), false);
+   if (!desktopSettings) {
+    assert.equal(await page.locator('.shell-header').evaluate(el => el.scrollWidth <= el.clientWidth), true, `${hash}: header fits`);
+    assert.deepEqual(await page.locator('.shell-header').evaluate(header => [...header.querySelectorAll('*')].filter(el => el.checkVisibility() && [...el.childNodes].some(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim()) && parseFloat(getComputedStyle(el).fontSize) < 11).map(el => el.textContent)), [], `${hash}: header text at least 11px`);
+   }
+   const back = desktopSettings ? backToChat : page.locator('.shell-back:visible');
+   assert.ok(await back.isVisible() || await sidebar.isVisible() || await phoneTabs.isVisible(), `${hash}: visible navigation`);
+   if (current.kind === 'settings') await assertSettingsLayout(`${hash}: deep link`, phoneRoot);
+   else if (width > 760) {
+    assert.equal(await sidebar.isVisible(), true, `${hash}: desktop app navigation stays visible`);
+    assert.equal(await sidebar.evaluate(el => !!el.closest('[inert]')), false);
     await page.getByRole('button', { name: 'Collapse sidebar', exact: true }).click();
-    assert.equal(await page.locator('.sidebar').evaluate(el => el.getBoundingClientRect().width), 76);
+    assert.equal(await sidebar.evaluate(el => el.getBoundingClientRect().width), 76);
     await page.getByRole('button', { name: 'Expand sidebar', exact: true }).click();
    }
    if (width <= 760 && ['#bots','#tasks','#team','#goals','#reports','#search','#settings'].includes(hash)) assert.equal(await page.locator('.phone-tabs').isVisible(), true, `${hash}: top-level tabs`);
    if (phoneRoot) await phoneTabsWithoutBack(hash);
+   let backTaps = 0;
    if (current.kind !== 'bots') {
     if (!phoneRoot) await back.waitFor();
     if (width <= 760 && !phoneRoot) {
@@ -255,11 +342,14 @@ try {
      }), `${hash}: whole Back label and 44px target`);
     }
     if (hash === '#tasks' && [320,390,500].includes(width)) { await page.locator('.work-tabs').waitFor(); await snapshot('tasks'); }
-    if (phoneRoot) await page.locator('.phone-tabs').getByRole('button', { name: 'Bots', exact: true }).click();
-    else await back.click();
-    await hashIs(width > 760 && current.kind === 'settings' ? canonical('#bot/coordinator') : canonical(screenHash(target)));
+    if (current.kind !== 'settings') {
+     if (phoneRoot) await phoneTabs.getByRole('button', { name: 'Bots', exact: true }).click();
+     else await back.click();
+     await hashIs(canonical(screenHash(target)));
+     backTaps++;
+    }
    }
-   const taps = await home() + Number(current.kind !== 'bots');
+   const taps = await home() + backTaps;
    assert.ok(taps <= 3, 'Home remains within three taps including Back');
    // Browser history follows the previous entry. In-app chat Back follows its
    // parent, as separately asserted above and in livewalk-b-ui (#294).
@@ -278,6 +368,7 @@ try {
    results.push({ route: hash || '/', width, theme, back: 'pass', homeTaps: taps });
    console.log(`PASS ${width} ${theme} ${hash || '/'}: previous or parent Back, home in ${taps} taps`);
   }
+  await settingsNavigation();
   await historyFlows();
   await dismissals();
   const originalRespond = fixture.respond;
@@ -300,11 +391,16 @@ try {
   fixture.respond = originalRespond;
   results.push({ route: 'Tasks waiting notice, task chat and approval chat', width, theme, back: 'pass' });
   await cold('#settings/subscriptions');
-  await page.locator('.subscription-settings [data-layout="row"][data-provider="claude"]').getByRole('button',{name:'Connect',exact:true}).click();
+  const connect = page.locator('.subscription-settings [data-layout="row"][data-provider="claude"]').getByRole('button',{name:'Connect',exact:true});
+  await connect.click();
   const sheet = page.getByRole('dialog',{name:'Connect Claude',exact:true}); await sheet.waitFor();
-  if(width<=760) { assert.equal(await page.locator('button[aria-label="Back"]:not([inert] *)').count(),1); await sheet.getByRole('button',{name:'Back',exact:true}).click(); }
-  else await sheet.getByRole('button',{name:'Close',exact:true}).click();
+  await sheet.locator('summary').filter({hasText:/^Connection options$/}).waitFor();
+  if(width<=760) assert.equal(await page.locator('button[aria-label="Back"]:not([inert] *):visible').count(),0,'Connection Close replaces phone Back while the sheet is open');
+  await sheet.getByRole('button',{name:'Close connection',exact:true}).click();
   await sheet.waitFor({state:'detached'});
+  await hashIs('#settings/subscriptions');
+  await assertSettingsLayout('Closing the connection sheet', false);
+  await connect.and(page.locator(':focus')).waitFor();
   await page.getByRole('button',{name:'Paste key',exact:true}).click();
   assert.equal(await page.getByLabel('OpenRouter API key',{exact:true}).getAttribute('type'),'password');
   if(width<=760) assert.equal(await page.locator('button[aria-label="Back"]:not([inert] *)').count(),1);
@@ -315,8 +411,8 @@ try {
   results.push({route:'Settings connection sheet, masked key and app catalog',width,theme,back:'pass'});
 
   assert.deepEqual(errors, [], `${width} ${theme}: no browser errors`);
-  // Suggestions use POST to query draft context, without saving Bot changes.
-  assert.deepEqual(writes.filter(({ method, path }) => method !== 'POST' || !/^\/api\/bots\/[^/]+\/suggested-apps$/.test(path)), [], 'Navigation does not mutate account data');
+  // Suggestions and usage refresh use POST for reads without saving account changes.
+  assert.deepEqual(writes.filter(({ method, path }) => method !== 'POST' || !(path === '/api/usage/connections/refresh' || /^\/api\/bots\/[^/]+\/suggested-apps$/.test(path))), [], 'Navigation does not mutate account data');
   // Opening a route must retain the unsaved Bot settings guard.
   await page.goto(`${process.env.UI_ORIGIN}/#bot/coordinator/settings/general`);
   const name = page.getByRole('textbox', { name: 'Name', exact: true });

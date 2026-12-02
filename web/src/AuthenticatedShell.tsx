@@ -111,7 +111,7 @@ function Shell() {
   const headerBot = 'bot' in screen ? routeBot(screen.bot, bots) : undefined;
   const titledInHeader = mobile && (screen.kind === 'dash' || (screen.kind === 'settings' && screen.use));
   const botSubtitle = headerBot ? headerTitle.replace(`${headerBot.name} · `, '') : '';
-  useEffect(() => { setDrawerOpen(false); }, [headerTitle, mobile]);
+  useEffect(() => { setDrawerOpen(false); }, [headerTitle, mobile, settingsOpen]);
   // Settings pages load lazily; navigation stays mounted.
   const botSettings = useConfigUI(s => s.botSettings);
 
@@ -148,14 +148,14 @@ function Shell() {
 
   return (
     <div className={`app paper-shell${settingsOpen ? ' is-app-settings' : ''}${collapsed && !mobile ? ' is-sidebar-collapsed' : ''}${mobile ? ' is-mobile' : ''}${topLevel ? ' has-phone-tabs' : ''}${chatHeader ? ' is-chat-route' : ''}`}>
-      {!mobile && <Sidebar />}
+      {!mobile && !settingsOpen && <Sidebar />}
       <div className="shell-content">
-        <header className="shell-header" tabIndex={-1}>
+        <header className="shell-header" tabIndex={-1} hidden={settingsOpen && !mobile}>
           {hasBack && <button type="button" className="shell-back" aria-label={screen.kind === 'chat' ? backLabel(backTarget, bots) : mobile ? 'Back' : backText} onClick={back}><ChevronLeft size={mobile ? 20 : 16} aria-hidden /><span>{backText}</span></button>}
           <div id="shell-chat-header" hidden={!chatHeader} />
           {screen.kind === 'dash' ? <Suspense fallback={<strong className="shell-header__title">{headerTitle}</strong>}><DashboardSwitcher dashboardId={dashboard?.id ?? screen.dashboard} /></Suspense> : screen.kind === 'dashboards' ? <h1 className="shell-header__title">Dashboards</h1> : !chatHeader && (headerBot ? <><BotAvatarFor bot={headerBot} size={32} /><div className="shell-header__bot"><strong className="shell-header__title">{headerBot.name}</strong><span className="shell-header__subtitle">{botSubtitle}</span></div></> : <strong className="shell-header__title" role={titledInHeader ? 'heading' : undefined} aria-level={titledInHeader ? 1 : undefined}>{headerTitle}</strong>)}
           {screen.kind === 'dash' && <div id="dashboard-header-actions" />}
-          {mobile && <button type="button" className="shell-menu" aria-label="Open navigation" aria-expanded={drawerOpen} onClick={() => setDrawerOpen(true)}><Menu size={22} aria-hidden /></button>}
+          {mobile && !settingsOpen && <button type="button" className="shell-menu" aria-label="Open navigation" aria-expanded={drawerOpen} onClick={() => setDrawerOpen(true)}><Menu size={22} aria-hidden /></button>}
         </header>
       <div className={`main-pane${detailsOpen && hasBot && view === 'chat' && !botSettings && modal !== 'create' && modal !== 'group' ? ' has-bot-details' : ''}`} hidden={settingsOpen || routeModal}>
       <div className="chat-pane" data-ui-id="tasks.filters" data-ui-visibility={taskFilters}>
@@ -179,12 +179,12 @@ function Shell() {
       {modal === 'apps' && <ConnectAppsModal inline />}
       {viewerOpen && <ComputerViewer />}
       </Suspense>
-      {settingsOpen && <AppSettings />}
+      {settingsOpen && <AppSettings onBackToChat={back} />}
       {mobile && topLevel && <nav className="phone-tabs" aria-label="App navigation" data-ui-id="phone.tabLabels" data-ui-visibility={tabLabels}>
         {phoneTabs.map(tab => <button type="button" key={tab.id} aria-label={tab.label} aria-current={isPhoneTab(screen, [tab]) ? 'page' : undefined} onClick={() => navigation.navigate(tab.target)}><tab.Icon size={22} aria-hidden /><span hidden={tabLabels === 'hide'}>{tab.label}</span></button>)}
       </nav>}
       </div>
-      {mobile && drawerOpen && <Modal label="App navigation" className="phone-drawer paper-shell" onClose={() => setDrawerOpen(false)}><Sidebar onClose={() => setDrawerOpen(false)} /></Modal>}
+      {mobile && !settingsOpen && drawerOpen && <Modal label="App navigation" className="phone-drawer paper-shell" onClose={() => setDrawerOpen(false)}><Sidebar onClose={() => setDrawerOpen(false)} /></Modal>}
     </div>
   );
 }

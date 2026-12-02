@@ -39,16 +39,20 @@
   .pb-bot-tabs .pb-bot-tabs__settings { display: none; }
   .pb-activity-stats { flex-direction: column; }
 }
-.pb-bot-settings.setup-paper { display: flex; flex-direction: column; width: 100%; padding: 0; overflow: hidden; }
+.pb-bot-settings.setup-paper { --bot-settings-nav-width: 180px; --bot-settings-nav-offset: var(--space-5); display: flex; flex-direction: column; width: 100%; padding: 0; overflow: hidden; }
 .pb-bot-settings__body { display: flex; flex: 1; min-height: 0; overflow-y: auto; }
-.pb-settings-tabs { display: flex; flex-direction: column; width: 180px; flex-shrink: 0; gap: var(--space-2); margin: var(--space-5) 0 var(--space-5) var(--space-5); }
+.pb-settings-tabs { display: flex; flex-direction: column; width: var(--bot-settings-nav-width); flex-shrink: 0; gap: var(--space-2); margin: var(--space-5) 0 var(--space-5) var(--bot-settings-nav-offset); }
 .pb-settings-tabs button { min-height: var(--control-h); padding: 8px 16px; text-align: left; border-radius: var(--radius-sm); }
 .pb-settings-tabs button[aria-current] { color: var(--color-primary); background: var(--color-bg-active); }
 .pb-bot-settings__form { flex: 1; min-width: 0; }
 .pb-bot-settings .cfg-page { padding: 0; gap: var(--space-3); }
 .pb-bot-settings .cfg-field { margin: 0; }
 .pb-general { display: flex; flex-direction: column; }
-.pb-settings-footer { display: flex; justify-content: flex-end; flex-shrink: 0; padding: var(--space-3) var(--space-5); border-top: 1px solid var(--color-border); background: var(--color-bg-pane); }
+.pb-settings-footer { display: flex; flex-shrink: 0; border-top: 1px solid var(--color-border); background: var(--color-bg-pane); }
+.pb-settings-footer::before { content: ''; flex: 0 0 calc(var(--bot-settings-nav-width) + var(--bot-settings-nav-offset)); }
+.pb-settings-footer__form { flex: 1; min-width: 0; }
+.pb-settings-footer__form > .layout-page { padding-block: var(--space-3); }
+.pb-settings-footer__actions { display: flex; justify-content: flex-end; }
 .pb-settings-footer .layout-button-group { width: 296px; }
 .pb-settings-footer button { min-height: var(--control-h); }
 .pb-phone-save { display: none; }
@@ -56,14 +60,14 @@
 .pb-bot-settings :is(.cfg-item, .knowledge-item) { min-width: 0; }
 .pb-bot-settings .cfg-textarea { resize: vertical; }
 @media (max-width: 1024px) {
-  .pb-settings-tabs { width: 128px; margin-left: var(--space-2); }
+  .pb-bot-settings.setup-paper { --bot-settings-nav-width: 128px; --bot-settings-nav-offset: var(--space-2); }
 }
 @media (max-width: 760px) {
   .pb-bot-settings__body { display: block; }
   .pb-settings-tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 104px), 1fr)); width: auto; margin: var(--space-3) var(--space-3) 0; }
   .pb-settings-tabs button { border-radius: var(--radius-full); background: var(--color-bg-subtle); }
   .pb-settings-tabs button[aria-current] { color: var(--color-bg-pane); background: var(--color-text-primary); }
-  .pb-settings-footer { padding-inline: var(--space-3); }
+  .pb-settings-footer::before { display: none; }
   .pb-settings-footer .layout-button-group { width: 100%; }
   .pb-desktop-save { display: none; }
   .pb-phone-save { display: inline; }
@@ -97,8 +101,9 @@
 .pb-group .group-create__members { border: 0; padding: 0; margin: 0; }
 .pb-group .group-create__member { min-height: var(--control-h); }
 .pb-room-members { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-block: var(--space-2); width: 100%; }
-.pb-room-members__list { display: flex; flex-wrap: wrap; gap: var(--space-3); flex: 1; }
-.pb-room-member { display: inline-flex; align-items: center; gap: var(--space-2); font-size: 13px; }
+.pb-room-members__list { display: flex; flex-wrap: wrap; gap: var(--space-3); flex: 1; min-width: 0; }
+.pb-room-member { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; font-size: 13px; }
+.pb-room-member > span:not(.bot-avatar) { overflow-wrap: anywhere; }
 .pb-room-member .bot-avatar { flex-shrink: 0; }
 .pb-room-typing { width: 100%; font-size: 12px; color: var(--color-text-2); margin: 0; }
 .pb-room-members > button { min-height: var(--control-h); }

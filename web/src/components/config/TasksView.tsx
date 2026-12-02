@@ -2,7 +2,7 @@ import { prefillComposer } from '../Composer';
 import { openConversation } from '../../configStore';
 import { TaskCount } from './TaskCount';
 import { taskCountState } from '../../lib/taskCount';
-import { Page, Section, Card } from '../layout';
+import { Page, Section, Card, ButtonGroup } from '../layout';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, CircleAlert, Plus, Search, X } from 'lucide-react';
 import { useConfigUI } from '../../configStore';
@@ -86,9 +86,22 @@ function WorkWorkspace() {
   return (
     <main className={`chat tasks-view${tab === 'Reports' ? ' tasks-view--artifacts' : ''}`} aria-labelledby="tasks-heading">
       <div className="tasks-view__scroll" ref={scroll} tabIndex={0} role="region" aria-labelledby="tasks-heading">
-        <Page type="wide" className="tasks-view__inner work-ui">
-          <div className="work-heading"><div className="work-heading__copy"><h1 id="tasks-heading" ref={pageHeading} tabIndex={-1}>{title === workTabLabel(tab) ? `${scope}${title}` : title}</h1>{tab === 'Tasks' && <p>Keep your team’s work moving.</p>}</div>
-            {tab === 'Tasks' && <div className="tasks-heading-actions"><TaskLoopsLink /><button type="button" className="btn btn--primary" onClick={() => { const bot = selectedBot ?? bots.find(b => b.isPrimary) ?? bots[0]; if (bot) { prefillComposer(bot.id, 'Create a task: '); openConversation(bot.id); } }} disabled={!bots.length}><Plus size={16} aria-hidden />Add task</button></div>}
+        <Page type="list" className="tasks-view__inner work-ui">
+          <div className="work-heading">
+            <div className="work-heading__copy">
+              <h1 id="tasks-heading" ref={pageHeading} tabIndex={-1}>{title === workTabLabel(tab) ? `${scope}${title}` : title}</h1>
+              {tab === 'Tasks' && <p>Keep your team’s work moving.</p>}
+            </div>
+            {tab === 'Tasks' && <ButtonGroup className="tasks-heading-actions">
+              <TaskLoopsLink />
+              <button type="button" className="btn btn--primary" onClick={() => {
+                const bot = selectedBot ?? bots.find(b => b.isPrimary) ?? bots[0];
+                if (bot) {
+                  prefillComposer(bot.id, 'Create a task: ');
+                  openConversation(bot.id);
+                }
+              }} disabled={!bots.length}><Plus size={16} aria-hidden />Add task</button>
+            </ButtonGroup>}
           </div>
           {!heading?.detail && <nav className="work-tabs" aria-label="Work sections">{TABS.map(item => <button key={item} type="button" aria-current={item === tab ? 'page' : undefined} onClick={() => updateContext({ tab: item })}>{workTabLabel(item)}</button>)}</nav>}
           <RosterFeedback />

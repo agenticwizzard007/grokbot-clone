@@ -155,15 +155,32 @@ export async function runDashboardLaunch({ output = path.resolve('.context/ui-cu
       assert.equal(saved.length, 3);
       assert.deepEqual(saved[2].context.botIds, [other.id, primary.id]);
       page.off('request', observe); check(`planning uses the selected lead and team, asks a question, and waits for explicit creation ${tag}`);
+      const settings = page.getByRole('region', { name: 'Settings', exact: true });
+      const shellHeader = page.locator('.shell-header');
+      const settingsBack = width <= 760
+        ? shellHeader.getByRole('button', { name: 'Back', exact: true })
+        : settings.locator('.app-settings__nav').getByRole('button', { name: 'Back to chat', exact: true });
       for (const route of ['/settings?section=dashboards', '/#settings/dashboards', '/#settings/appearance/dashboards']) {
-        await page.goto(`${server.base}${route}`); await page.locator('#appearance-dashboards').waitFor();
+        await page.goto(`${server.base}${route}`); await settings.locator('#appearance-dashboards').waitFor();
         await page.waitForFunction(async () => { const { navigation } = await import('/src/configStore.ts'); return navigation.screen?.kind === 'settings' && navigation.screen.section === 'appearance' && navigation.screen.dashboards; });
-        if (width <= 760) await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
-        assert.equal(await page.locator('.sidebar__dashboards .is-active, .sidebar__dashboards [aria-current]').count(), 0);
-        if (route === '/#settings/dashboards') await capture('settings-dashboards-unhighlighted', '.sidebar', false);
-        if (width <= 760) await page.getByRole('dialog', { name: 'App navigation' }).press('Escape');
+        assert.equal(await page.locator('.sidebar, .shell-menu, .phone-drawer').count(), 0, `${route}: Settings hides app navigation`);
+        assert.ok(await settings.evaluate(el => {
+          const { left, right } = el.getBoundingClientRect();
+          return Math.abs(left) <= 1 && Math.abs(right - innerWidth) <= 1;
+        }), `${route}: Settings spans the viewport`);
+        assert.equal(await shellHeader.isVisible(), width <= 760, `${route}: only phone Settings uses the shared header`);
+        await settingsBack.waitFor();
+        if (route === '/#settings/dashboards') await capture('settings-dashboards', '.app-settings', false);
       }
-      check(`every dashboard Settings alias opens Appearance with no dashboard selection ${tag}`);
+      await settingsBack.click();
+      if (width <= 760) {
+        await page.waitForURL('**/#settings');
+        await page.getByRole('navigation', { name: 'App navigation', exact: true }).getByRole('button', { name: 'Settings', exact: true }).waitFor();
+      } else {
+        await page.locator('.composer__input').waitFor();
+        await page.locator('.sidebar').waitFor();
+      }
+      check(`every dashboard Settings alias opens full-screen Settings with the expected Back path ${tag}`);
       await manager();
       let loaded; const loading = new Promise(resolve => { loaded = resolve; });
       const delayConfig = async route => { await loading; await route.continue(); };

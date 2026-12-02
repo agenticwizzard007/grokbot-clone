@@ -7,7 +7,7 @@ import { modelSelection, useModels } from '../../lib/models';
 import { modelDisplayName } from '../../lib/modelDisplay';
 import { ProviderLabel, ProviderMark } from '../ProviderMark';
 import { useEffect, useId, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { CircleUserRound, Download, Gauge } from 'lucide-react';
+import { Download, Gauge } from 'lucide-react';
 import { useSelectedBot, useStore } from '../../store';
 import type { Bot } from '@shared/types';
 import { AccessRow } from './AccessRow';
@@ -373,7 +373,7 @@ function RankedList({ title, rows, byCost, models = false }: { title: string; ro
 function ProviderCard({ data }: { data: ProviderUsage }) {
   const o = data.openrouter;
   return (
-    <Section  ><AccessRow icon={CircleUserRound} title="Provider account" description={data.note} />{o && <div className="usage-card">
+    <Section title="Provider account"><Card variant="list"><Row title="Account status" subtitle={data.note} /></Card>{o && <div className="usage-card">
         <div className="usage-card__title"><ProviderMark provider="openrouter" /> OpenRouter{o.label ? ` · ${o.label}` : ''}</div>
         <div className="usage-tiles usage-tiles--compact">
           <Tile label="Today" value={fmtUsd(o.usage.today)} />

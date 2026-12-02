@@ -2,7 +2,7 @@ import { ButtonGroup } from '../layout';
 import { SettingsMenu } from './SettingsControls';
 import { Section, Card, Row } from '../layout';
 import { createSettingsCache, settingsRead } from '../../lib/settingsReads';
-import { SettingIcon } from './SettingRow';
+import { SettingIcon, SettingRow } from './SettingRow';
 import { CircleUserRound, MessageCircle, ExternalLink } from 'lucide-react';
 import { ConnectedAccounts, type DisplayAccount } from '../ConnectedAccountDetails';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -28,7 +28,6 @@ import { useStore } from '../../store';
 import { ConfirmButton, Segmented, Switch, shortDate } from './ui';
 import '../../styles/messaging.css';
 import { PlatformSignupSettings } from './PlatformSignupSettings';
-import { AccessRow } from './AccessRow';
 import { verifyAccessAccount } from '../../lib/accessApi';
 import { useAccessPanel } from './useAccessPanel';
 
@@ -89,28 +88,26 @@ function AccountMessagingSettings({ accountId }: { accountId: string }) {
   const connectedLinks = status?.links.filter(link => link.status === 'connected').map(link => `${link.channel}:${link.phone}`).join(',') ?? '';
   useEffect(() => { if (connectedLinks) setCode(null); }, [connectedLinks]);
 
-  const head = null;
   const retry = error && <div className="cfg-error" role="alert">{error} <button type="button" className="cfg-btn cfg-btn--secondary" onClick={load}>Retry messaging status</button></div>;
-  if (error && !status) return <>{head}{retry}</>;
-  if (!status) return <>{head}<div className="cfg-empty cfg-empty--flat">Loading</div></>;
+  if (error && !status) return retry;
+  if (!status) return <div className="cfg-empty cfg-empty--flat">Loading</div>;
 
   return (
     <div className="access-messaging">
-      {head}
       {retry}
       <PhoneSection status={status} setStatus={setStatus} code={code} setCode={setCode} />
       <details className="settings-disclosure"><summary>Learn more</summary><div className="settings-stack">
       <AccountSection />
       {status.links.length > 0 && <>
-        <AccessRow icon={MessageCircle} title="Message preferences" description="Choose which Bots reply and what reaches your phone.">
+        <Section title="Preferences"><Card variant="list"><SettingRow icon={MessageCircle} title="Message preferences" sub="Choose which Bots reply and what reaches your phone.">
           <button type="button" className="cfg-btn cfg-btn--secondary" aria-expanded={prefsOpen} onClick={() => setPrefsOpen(value => !value)}>{prefsOpen ? 'Hide preferences' : 'Manage preferences'}</button>
-        </AccessRow>
+        </SettingRow></Card></Section>
         {prefsOpen && <PrefsSection status={status} setStatus={setStatus} />}
       </>}
       {status.line && <InviteFriendsSection allowance={status.invites.allowance} />}
       {status.line && <CommandsSection />}
       {status.owner && <OwnerSections owner={status.owner} status={status} setStatus={setStatus} version={version} />}
-      {!status.owner && <PlatformSignupSettings version={version} />}
+      {!status.owner && <div className="msg-admin msg-platform-signup"><PlatformSignupSettings version={version} /></div>}
       </div></details>
     </div>
   );
@@ -193,14 +190,27 @@ function PhoneSection({ status, setStatus, code, setCode }: SectionProps & { cod
     } catch (e) { if (current()) setNote({ tone: 'error', text: (e as Error).message }); }
   };
 
-  return <Section><Card variant="list">
+  return <Section title="Phone connection"><Card variant="list">
     {status.links.length ? status.links.map(link => <Row key={link.channel} leading={<SettingIcon icon={MessageCircle} />} title={link.channelName} subtitle={<span className="settings-provider">{link.phone && fmtPhone(link.phone)}<span className="cfg-chip">{link.status === 'connected' ? 'Connected' : statusText[link.status]}</span></span>} trailing={<SettingsMenu disabled={!!busy} items={[
       { label: 'Send a test', onSelect: () => void test() },
       { label: 'Disconnect', danger: true, onSelect: () => setDisconnect(link) },
     ]} />} />) : <Row leading={<SettingIcon icon={MessageCircle} />} title="Phone" subtitle={<span className="cfg-chip">Not connected</span>} trailing={status.line && <button type="button" className="cfg-btn cfg-btn--primary" onClick={() => setEditing(v => !v)}>Connect</button>} />}
-    {disconnect && <div className="settings-stack"><p>Disconnect {disconnect.channelName}?</p><ButtonGroup><button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => setDisconnect(null)}>Cancel</button><button type="button" className="cfg-btn cfg-btn--danger" onClick={() => { void unlink(disconnect); setDisconnect(null); }}>Disconnect</button></ButtonGroup></div>}
+    {disconnect && <div className="settings-stack msg-phone-form">
+      <p>Disconnect {disconnect.channelName}?</p>
+      <ButtonGroup stack>
+        <button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => setDisconnect(null)}>Cancel</button>
+        <button type="button" className="cfg-btn cfg-btn--danger" onClick={() => { void unlink(disconnect); setDisconnect(null); }}>Disconnect</button>
+      </ButtonGroup>
+    </div>}
     {status.links.length > 0 && canConnectWhatsApp && !hasWhatsApp && <Row title="WhatsApp" trailing={<button type="button" className="cfg-btn cfg-btn--primary" disabled={!!busy} onClick={() => void connect()}>Connect</button>} />}
-    {editing && <div className="settings-stack"><PhoneAuth mode="attach" onAttached={s => { setStatus(s); setCode(null); setEditing(false); }} /><ButtonGroup stack>{canConnectWhatsApp && <button type="button" className="cfg-btn cfg-btn--secondary" disabled={!!busy} onClick={() => void connect()}>Use WhatsApp</button>}<button type="button" className="cfg-btn cfg-btn--secondary" disabled={!!busy} onClick={() => void connect()}>Use a link code</button><button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => setEditing(false)}>Cancel</button></ButtonGroup></div>}
+    {editing && <div className="settings-stack msg-phone-form">
+      <PhoneAuth mode="attach" onAttached={s => { setStatus(s); setCode(null); setEditing(false); }} />
+      <ButtonGroup stack>
+        {canConnectWhatsApp && <button type="button" className="cfg-btn cfg-btn--secondary" disabled={!!busy} onClick={() => void connect()}>Use WhatsApp</button>}
+        <button type="button" className="cfg-btn cfg-btn--secondary" disabled={!!busy} onClick={() => void connect()}>Use a link code</button>
+        <button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => setEditing(false)}>Cancel</button>
+      </ButtonGroup>
+    </div>}
     {code && <LinkCodePanel code={code} />}
     {status.links.some(link => link.error) && <p role="alert" className="cfg-error">{status.links.find(link => link.error)?.error}</p>}
     <Note note={note} />
@@ -275,7 +285,7 @@ function AccountSection() {
     }
   };
   return (
-    <Section className="access-messaging__account" ><AccessRow icon={CircleUserRound} title="Google sign-in on desktop" description={googleLinked
+    <Section title="Sign-in and apps" className="access-messaging__account"><Card variant="list"><SettingRow icon={CircleUserRound} title="Google sign-in on desktop" sub={googleLinked
         ? 'Google sign-in is connected. Use the linked Google account to access these same Bots on web or desktop.'
         : googleLogin
           ? 'Connect Google while signed in to this account to keep the same account and Bots on desktop.'
@@ -283,11 +293,11 @@ function AccountSection() {
         {googleLinked ? <span className="cfg-chip" role="status">Google connected</span> : googleLogin && <a className="cfg-btn cfg-btn--primary" href="/api/auth/google/start?intent=link" aria-disabled={!!busy} onClick={connectGoogle}>
           {busy === 'google' ? 'Opening' : 'Connect Google'}
         </a>}
-      </AccessRow><AccessRow icon={MessageCircle} title="Gmail for your Bots" description={<><ConnectedAccounts accounts={gmailAccounts} />{gmailConnected ? 'Connected for Bots to read and send mail with your approval.' : 'Connect Gmail separately from your phone identity.'}</>}>
+      </SettingRow><SettingRow icon={MessageCircle} title="Gmail for your Bots" sub={<><ConnectedAccounts accounts={gmailAccounts} />{gmailConnected ? 'Connected for Bots to read and send mail with your approval.' : 'Connect Gmail separately from your phone identity.'}</>}>
           {gmailError ? <button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => setAttempt(value => value + 1)}>Retry Gmail status</button> : <button type="button" className="cfg-btn cfg-btn--secondary" disabled={!!busy || !appsConfigured || gmailConnected === null} onClick={() => void connectGmail()}>
             {busy === 'gmail' ? 'Opening' : gmailConnected === null ? 'Checking' : gmailConnected ? 'Manage Gmail' : 'Connect Gmail'}
           </button>}
-      </AccessRow>{gmailError && <div className="cfg-error" role="alert">Unavailable. Gmail connection status could not be loaded.</div>}{!appsConfigured && gmailConnected !== null && !gmailError && <p className="cfg-field__hint">Connected apps need a Composio project key from the server owner.</p>}<Note note={note} /></Section>
+      </SettingRow></Card>{gmailError && <div className="cfg-error" role="alert">Unavailable. Gmail connection status could not be loaded.</div>}{!appsConfigured && gmailConnected !== null && !gmailError && <p className="cfg-field__hint">Connected apps need a Composio project key from the server owner.</p>}<Note note={note} /></Section>
   );
 }
 
@@ -420,7 +430,7 @@ function CommandsSection() {
 
 function OwnerSections({ owner, status, setStatus, version }: SectionProps & { owner: MessagingOwner; version: number }) {
   return (
-    <>
+    <div className="msg-admin">
       <div className="msg-owner-divider"><span>Server owner</span></div>
       <InkboxSection owner={owner} status={status} setStatus={setStatus} />
       {owner.inkbox.configured && <WhatsAppSection owner={owner} />}
@@ -428,7 +438,7 @@ function OwnerSections({ owner, status, setStatus, version }: SectionProps & { o
       <SignupSection owner={owner} setStatus={setStatus} />
       <InvitesSection version={version} />
       <WaitlistSection version={version} />
-    </>
+    </div>
   );
 }
 
@@ -468,7 +478,7 @@ function InkboxSection({ owner, status, setStatus }: SectionProps & { owner: Mes
   const inbox = ink.inbox.filter((r) => r.n > 0);
 
   return (
-    <Section  title={<>Inkbox line</>}><Card variant="list" className="cfg-key"><Row  leading={<SettingIcon icon={MessageCircle} />} title={<>Texting line · {ink.configured ? 'Set up' : ink.adminKeySet ? 'Key saved, line not set up' : 'Not set up'}</>} subtitle={<><div className="cfg-row__sub">One line for everyone on this server. People text it to reach their own Bots.</div></>} trailing={<>{(ink.configured || ink.adminKeySet) && <ConfirmButton className="cfg-btn cfg-btn--secondary" confirmLabel="Forget line" onConfirm={forget}>Forget line</ConfirmButton>}</>} />{ink.configured && (
+    <Section title="Inkbox line"><Card variant="list"><Row leading={<SettingIcon icon={MessageCircle} />} title={<>Texting line · {ink.configured ? 'Set up' : ink.adminKeySet ? 'Key saved, line not set up' : 'Not set up'}</>} subtitle={<div className="cfg-row__sub">One line for everyone on this server. People text it to reach their own Bots.</div>} trailing={(ink.configured || ink.adminKeySet) && <ConfirmButton className="cfg-btn cfg-btn--secondary" confirmLabel="Forget line" onConfirm={forget}>Forget line</ConfirmButton>} />{ink.configured && (
           <div className="msg-facts">
             <Fact k="Handle">{ink.handle}</Fact>
             {status.line && <Fact k="Number">{status.line.number}</Fact>}
@@ -477,7 +487,7 @@ function InkboxSection({ owner, status, setStatus }: SectionProps & { owner: Mes
             <Fact k="WhatsApp">{ink.whatsapp ? `${ink.whatsapp.enabled ? 'On' : 'Off'}${ink.whatsapp.status ? ` · ${ink.whatsapp.status}` : ''}` : 'Unavailable'}</Fact>
             <Fact k="Inbox">{inbox.length ? inbox.map((r) => `${r.n} ${r.status}`).join(' · ') : 'Empty'}</Fact>
           </div>
-        )}<form className="cfg-key__form" onSubmit={saveKey}>
+        )}<form className="msg-key-form" onSubmit={saveKey}>
           <input className="text-input cfg-key__input" type="password" autoComplete="off" spellCheck={false} placeholder={ink.adminKeySet ? 'Paste a new admin key to replace it' : 'Inkbox admin key'} value={key} onChange={(e) => setKey(e.target.value)} aria-label="Inkbox admin key" />
           <button type="submit" className="cfg-btn cfg-btn--primary" disabled={!!busy}>{busy === 'key' ? 'Verifying' : 'Verify and save'}</button>
         </form>{ink.adminKeySet && !ink.configured && (
@@ -487,7 +497,7 @@ function InkboxSection({ owner, status, setStatus }: SectionProps & { owner: Mes
               <input id="inkbox-handle" className="text-input msg-input" value={handle} onChange={(e) => setHandle(e.target.value)} spellCheck={false} />
               <div className="cfg-field__hint">The name of this server's Inkbox identity.</div>
             </div>
-            <Row className="msg-switch-row" leading={<SettingIcon icon={MessageCircle} />} title={<>Also get a phone number for SMS</>} subtitle={<><div className="cfg-row__sub">Without one, the line works over iMessage only.</div></>} trailing={<><Switch on={withPhone} onChange={setWithPhone} label="Also get a phone number for SMS" /></>} />
+            <Row leading={<SettingIcon icon={MessageCircle} />} title="Also get a phone number for SMS" subtitle={<div className="cfg-row__sub">Without one, the line works over iMessage only.</div>} trailing={<Switch on={withPhone} onChange={setWithPhone} label="Also get a phone number for SMS" />} />
             <div><button type="button" className="cfg-btn cfg-btn--primary" disabled={!!busy} onClick={() => void setup()}>{busy === 'setup' ? 'Setting up' : 'Set up line'}</button></div>
             {setupError && (
               <div className="cfg-error">
@@ -541,7 +551,7 @@ function WhatsAppSection({ owner }: { owner: MessagingOwner }) {
             </div>
           </div>
         ) : (
-          <div className="msg-warn">Enable Dedicated WhatsApp for this Inkbox identity, then rerun Set up line so the webhook has the WhatsApp event subscriptions.</div>
+          <p className="msg-warn">Enable Dedicated WhatsApp for this Inkbox identity, then rerun Set up line so the webhook has the WhatsApp event subscriptions.</p>
         )}{note && <div className="cfg-key__foot"><Note note={note} /></div>}</Card></Section>
   );
 }
@@ -574,7 +584,7 @@ function ContactCardSection() {
     try { apply(await configApi.inkboxDeleteAvatar()); } catch (err) { setNote({ tone: 'error', text: (err as Error).message }); }
   };
   return (
-    <Section  title={<>Contact card</>}><Card variant="list" ><div className="msg-card">
+    <Section title="Contact card"><Card className="msg-contact-card"><div className="msg-card">
           <div className="msg-card__photo">
             {profile?.hasAvatar ? <img src={`/api/messaging/inkbox/avatar?v=${v}`} alt="Line photo" width={88} height={88} /> : <div className="msg-card__ph" aria-hidden>{(name || 'G').charAt(0).toUpperCase()}</div>}
             <label className="cfg-btn cfg-btn--secondary msg-card__upload">
@@ -584,10 +594,14 @@ function ContactCardSection() {
             {profile?.hasAvatar && <button type="button" className="phone-auth__link" onClick={() => void removePhoto()}>Remove</button>}
           </div>
           <form className="msg-card__fields" onSubmit={save}>
-            <label className="cfg-row__title" htmlFor="line-name">Name</label>
-            <input id="line-name" className="text-input" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} placeholder="Swarm" />
-            <label className="cfg-row__title" htmlFor="line-about">Notes on the card</label>
-            <input id="line-about" className="text-input" maxLength={300} value={about} onChange={(e) => setAbout(e.target.value)} placeholder="Your team of AI Bots. Text to get things done." />
+            <div className="cfg-field">
+              <label className="cfg-field__label" htmlFor="line-name">Name</label>
+              <input id="line-name" className="text-input" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} placeholder="Swarm" />
+            </div>
+            <div className="cfg-field">
+              <label className="cfg-field__label" htmlFor="line-about">Notes on the card</label>
+              <input id="line-about" className="text-input" maxLength={300} value={about} onChange={(e) => setAbout(e.target.value)} placeholder="Your team of AI Bots. Text to get things done." />
+            </div>
             <div><button type="submit" className="cfg-btn cfg-btn--primary" disabled={!!busy || !profile}>{busy === 'save' ? 'Saving' : 'Save'}</button></div>
             <div className="cfg-field__hint">People get this card when they connect, and can save it as a contact. Inkbox crops photos to a square. Changes apply to new connections; people who saved the old card keep it.</div>
           </form>
@@ -626,7 +640,7 @@ function SignupSection({ owner, setStatus }: { owner: MessagingOwner; setStatus:
     </label>
   );
   return (
-    <Section  title={<>Sign-up by text</>}><Card variant="list" className="cfg-key"><Row className="cfg-key__form msg-pad-top" leading={<SettingIcon icon={MessageCircle} />} title={<>Who can sign up</>} subtitle={<><div className="cfg-row__sub">{su.mode === 'invite' ? 'New numbers need an invite link, or join the waitlist for you to approve.' : su.mode === 'open' ? 'Anyone who texts the line gets an account, up to the daily limit.' : 'Nobody new can sign up by text.'}</div></>} trailing={<><Segmented<SignupMode> label="Who can sign up" value={su.mode} onChange={(mode) => void put({ mode })}
+    <Section title="Sign-up by text"><Card variant="list"><Row leading={<SettingIcon icon={MessageCircle} />} title="Who can sign up" subtitle={<div className="cfg-row__sub">{su.mode === 'invite' ? 'New numbers need an invite link, or join the waitlist for you to approve.' : su.mode === 'open' ? 'Anyone who texts the line gets an account, up to the daily limit.' : 'Nobody new can sign up by text.'}</div>} trailing={<><Segmented<SignupMode> label="Who can sign up" value={su.mode} onChange={(mode) => void put({ mode })}
             options={[{ value: 'invite', label: 'Invites + waitlist' }, { value: 'open', label: 'Open' }, { value: 'closed', label: 'Closed' }]} /></>} /><form className="msg-nums" onSubmit={save}>
           {num('signupsPerDay', 'Sign-ups per day', 'New text accounts a day, all together.')}
           {num('dailyTurns', 'Messages per day', 'Per text account. 0 = no limit.')}
@@ -668,10 +682,10 @@ function InvitesSection({ version }: { version: number }) {
   const list = (invites ?? []).filter((i) => !i.revoked);
 
   return (
-    <Section  title={<>Invite links</>}><Card variant="list" className="cfg-key"><form className="msg-invite-form" onSubmit={create}>
+    <Section title="Invite links"><Card variant="list"><form className="msg-invite-form" onSubmit={create}>
           <label className="cfg-field"><SettingIcon icon={MessageCircle} /><span className="cfg-field__label">Uses</span><input className="text-input" type="number" min={1} value={form.maxUses} onChange={(e) => setForm({ ...form, maxUses: e.target.value })} /></label>
           <label className="cfg-field"><SettingIcon icon={MessageCircle} /><span className="cfg-field__label">Expires in days</span><input className="text-input" type="number" min={1} placeholder="Never" value={form.days} onChange={(e) => setForm({ ...form, days: e.target.value })} /></label>
-          <label className="cfg-field msg-invite-form__note"><SettingIcon icon={MessageCircle} /><span className="cfg-field__label">Note</span><input className="text-input" placeholder="Who it's for (optional)" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} /></label>
+          <label className="cfg-field"><SettingIcon icon={MessageCircle} /><span className="cfg-field__label">Note</span><input className="text-input" placeholder="Who it's for (optional)" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} /></label>
           <button type="submit" className="cfg-btn cfg-btn--primary" disabled={busy}>{busy ? 'Creating' : 'Create link'}</button>
         </form>{err && <div className="cfg-error cfg-error--inset">{err}</div>}{!invites ? <div className="cfg-empty cfg-empty--flat">Loading</div> : list.length === 0 ? (
           <div className="cfg-empty cfg-empty--flat">No invite links yet.</div>
@@ -711,29 +725,18 @@ function WaitlistSection({ version }: { version: number }) {
     <Section  title={<>Waitlist</>}><Card variant="list" >{err && <div className="cfg-error cfg-error--inset">{err}</div>}{!rows ? <div className="cfg-empty cfg-empty--flat">Loading</div> : visible.length === 0 ? (
           <div className="cfg-empty cfg-empty--flat">Nobody is waiting. People who text the line without an invite show up here.</div>
         ) : (
-          <div className="msg-table-wrap">
-            <table className="msg-table">
-              <thead><tr><th>Who</th><th>First message</th><th>When</th><th>Status</th><th aria-label="Actions" /></tr></thead>
-              <tbody>
-                {visible.map((r) => (
-                  <tr key={r.phone}>
-                    <td><div className="msg-table__name">{r.name || 'Unknown'}</div><div className="msg-table__sub">{fmtPhone(r.phone)} · {r.channel === 'imessage' ? 'iMessage' : r.channel === 'sms' ? 'SMS' : r.channel}</div></td>
-                    <td className="msg-table__msg" title={r.firstMessage ?? ''}>{r.firstMessage || '-'}</td>
-                    <td className="msg-table__when">{ago(r.createdAt)}</td>
-                    <td><span className={`cfg-chip${r.status === 'pending' ? ' cfg-chip--warn' : ' cfg-chip--muted'}`}>{r.status[0].toUpperCase() + r.status.slice(1)}</span></td>
-                    <td className="msg-table__actions">
-                      {r.status === 'pending' && (
-                        <>
-                          <button type="button" className="cfg-btn cfg-btn--primary" disabled={busy === r.phone} onClick={() => void decide(r.phone, true)}>Approve</button>
-                          <button type="button" className="cfg-btn cfg-btn--secondary" disabled={busy === r.phone} onClick={() => void decide(r.phone, false)}>Decline</button>
-                        </>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          visible.map(r => <Row key={r.phone} className="msg-waitlist-row"
+            title={<span className="settings-inline">{r.name || 'Unknown'}<span className={`cfg-chip${r.status === 'pending' ? ' cfg-chip--warn' : ' cfg-chip--muted'}`}>{r.status[0].toUpperCase() + r.status.slice(1)}</span></span>}
+            subtitle={<span className="msg-waitlist-details">
+              <span>{fmtPhone(r.phone)} · {r.channel === 'imessage' ? 'iMessage' : r.channel === 'sms' ? 'SMS' : r.channel}</span>
+              <span>{r.firstMessage || 'No first message'}</span>
+              <span>{ago(r.createdAt)}</span>
+            </span>}
+            trailing={r.status === 'pending' && <ButtonGroup stack>
+              <button type="button" className="cfg-btn cfg-btn--primary" disabled={busy === r.phone} onClick={() => void decide(r.phone, true)}>Approve</button>
+              <button type="button" className="cfg-btn cfg-btn--secondary" disabled={busy === r.phone} onClick={() => void decide(r.phone, false)}>Decline</button>
+            </ButtonGroup>}
+          />)
         )}</Card></Section>
   );
 }

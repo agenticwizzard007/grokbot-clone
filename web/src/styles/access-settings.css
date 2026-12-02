@@ -99,9 +99,15 @@
 .access-account .auth-button__icon, .access-account .auth-button::after { display: none; }
 .access-settings .access-account > .cfg-btn, .access-settings .access-mcp > .cfg-btn { align-self: flex-start; margin-top: 8px; }
 .access-device-pair { align-self: start; margin-top: 12px; }
-.account-session__dates { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0; font-size: 13px; line-height: 1.5; color: var(--color-text-secondary); }
+.account-sessions .layout-section__content > p { margin: 0; }
+.account-session__details { display: grid; gap: var(--space-2); }
+.account-session .layout-row__title, .account-session__details { overflow-wrap: anywhere; }
+.account-session__dates { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); margin: 0; font-size: 13px; line-height: 18px; color: var(--color-text-secondary); }
 .account-session__dates dd { margin: 0; }
 .account-session__dates dt { color: var(--color-text-primary); }
+@media (max-width: 760px) {
+  .account-session .layout-row__trailing { width: 100%; }
+}
 .access-row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .access-callout, .account-delete__warning { padding: 16px; border-radius: 12px; font-size: 14px; line-height: var(--line-body); }
 .access-callout { background: var(--color-bg-active); }

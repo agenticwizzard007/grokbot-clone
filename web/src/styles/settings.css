@@ -246,12 +246,12 @@
 /* Paper Settings keeps its own navigation inside the app content area. */
 .paper-shell .app-settings.paper-settings { position: static; inset: auto; z-index: auto; flex: 1; min-height: 0; min-width: 0; width: 100%; animation: none; }
 .paper-shell .paper-settings .app-settings__nav { display: flex; flex-direction: column; flex: 0 0 220px; width: 220px; background: var(--color-bg-pane); border-right: 1px solid var(--color-border-tertiary); }
-.paper-shell .paper-settings .settings-nav { padding: 20px 12px; gap: 2px; }
-.paper-shell .paper-settings .settings-search { height: 36px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--color-border-secondary); background: var(--color-bg-pane); }
-.paper-shell .paper-settings .settings-search input { font-size: 13px; }
+.paper-shell .paper-settings .settings-nav { padding: var(--space-3); gap: var(--space-4); }
+.paper-shell .paper-settings .settings-search { height: var(--control-h); padding: 0 var(--space-2); border-radius: var(--radius-card); border: 1px solid var(--color-border-secondary); background: var(--color-bg-pane); }
+.paper-shell .paper-settings .settings-search input { font-size: 14px; }
 .paper-shell .paper-settings .settings-nav__label { padding: 12px 10px 4px; font-size: 12px; line-height: 16px; font-weight: 600; }
-.paper-shell .paper-settings .settings-nav__items { gap: 2px; }
-.paper-shell .paper-settings .settings-nav__item { height: auto; min-height: 34px; padding: 7px 10px; gap: 10px; border-radius: 9px; font-size: 14px; line-height: 20px; font-weight: 500; white-space: normal; }
+.paper-shell .paper-settings .settings-nav__items { gap: 0; }
+.paper-shell .paper-settings .settings-nav__item { height: auto; min-height: var(--control-h); padding: var(--space-2); gap: var(--space-2); border-radius: var(--radius-card); font-size: 14px; line-height: 20px; font-weight: 500; white-space: normal; }
 .paper-shell .paper-settings .settings-nav__item.is-active { font-weight: 600; }
 .paper-shell .paper-settings .settings-nav__text { overflow: visible; text-overflow: clip; overflow-wrap: normal; word-break: normal; white-space: normal; }
 .paper-shell .paper-settings .app-settings__main { flex: 1; min-width: 0; }
@@ -267,7 +267,7 @@
 .paper-shell .settings-general .cfg-seg button { padding: 0 10px; border-radius: 8px; }
 .paper-shell .settings-general .cfg-btn { flex: 0 0 auto; padding: 0 16px; border: 1px solid var(--color-border-secondary); border-radius: 10px; background: var(--color-bg-elevated); }
 .paper-shell .settings-general .settings-diagnostics { font-size: 12px; color: var(--color-text-tertiary); }
-.settings-account { display: flex; align-items: center; gap: 12px; padding: 14px; border: 1px solid var(--color-border-secondary); border-radius: 16px; text-align: left; }
+.settings-account { display: flex; align-items: center; gap: var(--space-2); padding: var(--card-pad); border: 1px solid var(--color-border-secondary); border-radius: var(--radius-card); text-align: left; }
 .settings-account > span:nth-child(2) { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 2px; }
 .settings-account strong { font-size: 15px; line-height: 22px; font-weight: 600; }
 .settings-account small { font-size: 13px; line-height: 18px; color: var(--color-text-tertiary); }
@@ -280,9 +280,10 @@
 }
 @media (max-width: 760px) {
   .paper-shell .paper-settings .settings-nav { padding: 0; gap: var(--space-4); }
+  .paper-shell .paper-settings .settings-search input { font-size: 16px; }
   .paper-shell .paper-settings .settings-nav__label { padding: 6px 0 8px; }
-  .paper-shell .paper-settings .settings-nav__items { padding: 0 12px; gap: 0; border: 1px solid var(--color-border-secondary); border-radius: var(--radius-card); }
-  .paper-shell .paper-settings .settings-nav__item { min-height: 48px; padding: 12px 0; border-radius: 0; font-size: 15px; }
+  .paper-shell .paper-settings .settings-nav__items { padding: 0 var(--card-pad); gap: 0; border: 1px solid var(--color-border-secondary); border-radius: var(--radius-card); }
+  .paper-shell .paper-settings .settings-nav__item { min-height: 48px; padding: var(--space-2) 0; border-radius: 0; font-size: 15px; }
   .paper-shell .paper-settings .settings-nav__item + .settings-nav__item { border-top: 1px solid var(--color-border-tertiary); }
   .paper-shell .paper-settings .settings-nav__chev { display: block; }
   .paper-shell .paper-settings .app-settings__page:not(.layout-page) { padding: 16px; max-width: 672px; margin: 0 auto; }
@@ -295,7 +296,7 @@
 @media (max-width: 760px) {
   .paper-shell .paper-settings .access-nav--phone .settings-nav__group { margin: 0; }
   .paper-shell .paper-settings .access-nav--phone .settings-nav__label { margin: 0; }
-  .paper-shell .paper-settings .access-nav--phone .settings-nav__item { padding: 12px 0; min-height: 48px; border-radius: 0; font-size: 15px; }
+  .paper-shell .paper-settings .access-nav--phone .settings-nav__item { padding: var(--space-2) 0; min-height: 48px; border-radius: 0; font-size: 15px; }
   .paper-shell .settings-general .cfg-row:has(.toggle) { flex-wrap: nowrap; align-items: center; }
   .paper-shell .settings-general .cfg-row:has(.toggle) .cfg-row__text { flex: 1; }
   .paper-shell .settings-general .cfg-row > .toggle { margin-left: 0; width: 40px; height: 24px; }

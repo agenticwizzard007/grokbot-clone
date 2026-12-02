@@ -1,6 +1,6 @@
 import { createPortal } from 'react-dom';
 import { InfoTip } from './SettingsControls';
-import { Card, Row, ButtonGroup } from '../layout';
+import { Card, Row, Section, ButtonGroup } from '../layout';
 import { modelDisplayName } from '../../lib/modelDisplay';
 import { ProviderLabel } from '../ProviderMark';
 import { Blocks, Clock3, Gauge, ShieldCheck } from 'lucide-react';
@@ -54,10 +54,11 @@ function LearningSettingsForm({ botId, compactBot, footer }: { botId?: string; c
     {!draft && !error && <p role="status">Loading learning settings</p>}
     {draft && view && <form id={compactBot ? "pb-learning-form" : undefined} className="learning-fields" onSubmit={e => { e.preventDefault(); void save(); }}>
       {botId && <div className="learning-inheritance"><strong>{overridden.length ? 'This bot has overrides' : 'Using account defaults'}</strong>{!compactBot && <p>{overridden.length ? 'Values without an override inherit the account defaults.' : 'All values are inherited from account settings.'}</p>}</div>}
-      <Card variant="list" className="learning-flags">{flags.map(field => <SettingRow key={field.key}
+      <Section title={botId ? undefined : 'Preferences'}><Card variant="list" className="learning-flags">{flags.map(field => <SettingRow key={field.key}
         icon={field.key === 'skillApproval' ? ShieldCheck : Blocks} title={<span className="settings-label-info"><label htmlFor={`learning-${field.key}`}>{field.label}</label><InfoTip label={`About ${field.label.toLowerCase()}`}>{botId ? overridden.includes(field.key) ? 'Bot override. ' : 'Inherited from the account. ' : ''}{field.hint}</InfoTip></span>}>
         <input id={`learning-${field.key}`} type="checkbox" checked={draft[field.key] as boolean} onChange={event => set(field.key, event.currentTarget.checked)} />
-      </SettingRow>)}</Card>
+      </SettingRow>)}</Card></Section>
+      <Section title={botId ? undefined : 'Review options'}><Card variant="list">
       <details className="learning-disclosure"><summary>Review limits</summary>
         <div className="learning-grid">
           {numberField('memoryTurnInterval', 'Memory review interval (turns)', 1)}
@@ -77,12 +78,13 @@ function LearningSettingsForm({ botId, compactBot, footer }: { botId?: string; c
         <p className="native-meta">Pinned, locked and routine-referenced packages are protected. Archived packages retain recoverable history.</p>
         {botId && <SkillMaintenance botId={botId} settings={view.settings} />}
       </div></details>
+      {!compactBot && <Row className="learning-disclosure learning-disclosure--row" leading={<SettingIcon icon={Clock3} />} title="History" trailing={<button className="cfg-btn cfg-btn--secondary" type="button" onClick={() => setShowReviews(true)}>View</button>} />}
+      </Card></Section>
       {compactBot ? <>
         <button className="cfg-btn cfg-btn--secondary" type="button" onClick={() => setShowReviews(true)}>Review history</button>
         <details className="pb-disclosure"><summary>More</summary><button className="cfg-btn cfg-btn--secondary" disabled={busy || !overridden.length} type="button" onClick={() => void save(true)}>Use account defaults</button></details>
         {footer && createPortal(<ButtonGroup><button className="cfg-btn cfg-btn--secondary" type="button" onClick={() => useConfigUI.getState().closeBotSettings()}>Cancel</button><button className="cfg-btn cfg-btn--primary" disabled={busy || JSON.stringify(draft) === JSON.stringify(view.settings)} type="submit" form="pb-learning-form">{busy ? 'Saving...' : <><span className="pb-desktop-save">Save changes</span><span className="pb-phone-save">Save</span></>}</button></ButtonGroup>, footer)}
       </> : <>
-      <Row className="learning-disclosure learning-disclosure--row" leading={<SettingIcon icon={Clock3} />} title="History" trailing={<><button className="cfg-btn cfg-btn--secondary" type="button" onClick={() => setShowReviews(true)}>View</button></>} />
       <ButtonGroup stack ><button className="cfg-btn cfg-btn--primary" disabled={busy || JSON.stringify(draft) === JSON.stringify(view.settings)} type="submit">{busy ? 'Saving' : botId ? 'Save Bot overrides' : 'Save'}</button>{botId && <button className="cfg-btn cfg-btn--secondary" disabled={busy || !Object.keys(view.overrides ?? {}).length} type="button" onClick={() => void save(true)}>Use account defaults</button>}</ButtonGroup>
       </>}
       {notice && <p role="status">{notice}</p>}

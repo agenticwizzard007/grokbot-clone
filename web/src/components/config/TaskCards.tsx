@@ -54,7 +54,7 @@ export function TaskHandoffProvider({ children }: { children: ReactNode }) {
 
 export function TaskLoopsLink() {
   const { enabled } = useContext(HandoffEnabled);
-  return enabled ? <a className="cfg-btn cfg-btn--secondary" href="#loops">Loops</a> : null;
+  return enabled ? <a className="btn btn--secondary" href="#loops">Loops</a> : null;
 }
 
 /** Public launch contract for the shared HO-D sheet. The feature stays hidden until that module ships. */
