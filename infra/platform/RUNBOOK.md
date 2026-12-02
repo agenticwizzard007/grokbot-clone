@@ -15,7 +15,7 @@ Copy the KMS key id, bucket name, region and the platform IAM user's access keys
 
 ## Fly account
 
-Use the existing Fly account `kvantsplatform@gmail.com`. Do not create a new Fly organization for this bring-up. After you can sign in to that account, set `FLY_ORG_SLUG` and `FLY_API_TOKEN` in the protected env file, raise app/machine/volume limits as needed, and continue from the steps below.
+Use the existing Fly account `wizzardagentic@gmail.com` (org name 'Agentic Wizzard', CLI org slug 'personal'), Pay As You Go with a card on file. Do not create a new Fly organization for this bring-up. Create the org token with `flyctl tokens create org -o personal --name swarms-platform -x 8760h`, and set `FLY_ORG_SLUG=personal` and `FLY_API_TOKEN` in the protected env file.
 
 
 ## 0. Owner prerequisites (nothing runs without these)
