@@ -70,7 +70,7 @@ try {
       const hash = route.hash.replace('{bot}', server.fixture.bot.id).replace('{room}', server.fixture.room);
       const setups = route.name === 'chat' ? page.waitForResponse(response => new URL(response.url()).pathname === `/api/bots/${server.fixture.bot.id}/coworker-setups`) : null;
       await page.goto('about:blank'); await page.goto(`${server.base}/${hash.replace(/^\//, '')}`);
-      await page.locator(route.signedOut ? '.signin, .access-signin, .join' : '.shell-header').first().waitFor();
+      await page.locator(route.signedOut ? '.signin, .access-signin, .join' : '.shell-header:visible, .app-settings:visible').first().waitFor();
       if (route.code) { await page.locator('input[type=tel]').fill('+15555550123'); await page.getByRole('button', { name: 'Continue with phone', exact: true }).click(); await page.getByRole('textbox', { name: '6-digit code' }).waitFor(); }
 
       await page.locator('[data-layout="page"]:visible').first().waitFor();

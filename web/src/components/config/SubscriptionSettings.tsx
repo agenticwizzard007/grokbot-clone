@@ -304,14 +304,14 @@ function AccountSubscriptionSettings({ accountId, accountEmail }: { accountId: s
   }, [resumeLogin, disabled]);
 
   return <div className="subscription-settings settings-stack">
-    <Row className="settings-billing-row" title={<span className="settings-inline">Bots use <InfoTip label="About billing">Plan uses your subscription. API key pays per use.</InfoTip></span>}
+    <Section title="Billing"><Card variant="list"><Row title={<span className="settings-inline">Bots use <InfoTip label="About billing">Plan uses your subscription. API key pays per use.</InfoTip></span>}
       trailing={<ButtonGroup className="settings-billing cfg-seg" role="group" aria-label="Bots use">
         <button type="button" className={selected ? 'is-active' : ''} aria-pressed={!!selected} disabled={disabled} onClick={() => {
           const available = (['claude', 'codex'] as const).find(id => modelAccessStatus(status, id, stale).connected);
           if (available) void select(available); else setSheet(true);
         }}>Plan</button>
         <button type="button" className={!selected ? 'is-active' : ''} aria-pressed={!!status && !selected} disabled={disabled} onClick={() => void select(null)}>API key</button>
-      </ButtonGroup>} />
+      </ButtonGroup>} /></Card></Section>
     <Section title="Plan usage"><Card><PlanUsageContent summary={planUsage.summary} error={planUsage.error} /></Card></Section>
     <Section title="Plans"><Card variant="list">
       {(['claude', 'codex'] as const).map(id => {
@@ -354,7 +354,7 @@ function AccountSubscriptionSettings({ accountId, accountEmail }: { accountId: s
     {sheet && <Modal label={`Connect ${providerTab === 'claude' ? 'Claude' : 'ChatGPT'}`} className="settings-connect-sheet" onClose={() => { setSheet(false); closeLogin(); dismiss(); }}>
       <Page type="form" title={`Connect ${providerTab === 'claude' ? 'Claude' : 'ChatGPT'}`}>
         <button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => { setSheet(false); closeLogin(); dismiss(); }}>Close</button>
-        <Card><Row leading={<ProviderMark provider={providerTab} />} title={providerTab === 'claude' ? 'Claude' : 'ChatGPT'} subtitle={tabStatus.connection} trailing={<button className="cfg-btn cfg-btn--primary" disabled={disabled} onClick={startLogin}>{loginRunning ? 'Connecting' : 'Sign in'}</button>} /></Card>
+        <Card variant="list"><Row leading={<ProviderMark provider={providerTab} />} title={providerTab === 'claude' ? 'Claude' : 'ChatGPT'} subtitle={tabStatus.connection} trailing={<button className="cfg-btn cfg-btn--primary" disabled={disabled} onClick={startLogin}>{loginRunning ? 'Connecting' : 'Sign in'}</button>} /></Card>
         {error && <p role="alert" className="cfg-error">{error}</p>}
         {notice && <p role="status">{notice}</p>}
         {loginProvider && <CliLoginTerminal key={loginAttempt} provider={loginProvider} onClose={closeLogin} onSessionRequired={() => { closeLogin(); requestSession('login', 'Sign in to Swarm to continue.'); }} onStateChange={next => {

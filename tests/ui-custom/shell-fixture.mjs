@@ -33,7 +33,7 @@ export async function shellFixture() {
     async function open(page, hash = '') {
       await page.goto('about:blank');
       await page.goto(`${base}/${hash}`);
-      await page.locator('.shell-header').waitFor();
+      await page.locator('.shell-header:visible, .app-settings:visible').first().waitFor();
       await page.waitForFunction(async () => (await import('/src/customization/store.ts')).useCustomization.getState().status === 'ready');
       await page.evaluate(() => document.fonts.ready);
       await page.locator('[data-layout="page"]:visible').first().waitFor();

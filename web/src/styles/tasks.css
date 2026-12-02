@@ -86,7 +86,6 @@
 .app.paper-shell .task-card__body { display: flex; flex-direction: column; gap: var(--space-2); width: 100%; }
 .app.paper-shell .task-card__title { min-width: 0; font-size: 14px; line-height: 20px; font-weight: 500; overflow: visible; white-space: normal; -webkit-line-clamp: unset; overflow-wrap: normal; word-break: normal; }
 .app.paper-shell .task-card__note { display: flex; align-items: center; gap: var(--space-2); font-size: 12px; line-height: 16px; overflow-wrap: normal; word-break: normal; }
-.app.paper-shell .tasks-view .work-row { width: 100%; min-width: 0; border-radius: var(--radius-card); padding: var(--space-3); }
 @media (max-width: 760px) {
   .app.paper-shell .task-board, .app.paper-shell .task-board.is-filtered { display: flex; flex-direction: column; gap: var(--space-4); }
   .app.paper-shell .task-column:has(.layout-section__content:empty) { display: none; }
@@ -113,8 +112,15 @@
   .app.paper-shell .task-board.is-filtered .task-column:has(.layout-section__content:empty) { display: flex; }
 }
 .app.paper-shell .tasks-view .work-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.tasks-view .tasks-heading-actions { width: auto; flex: 0 0 192px; }
+.app .tasks-view .tasks-heading-actions .btn { min-height: var(--control-h); height: auto; padding-inline: var(--space-2); white-space: nowrap; }
+.tasks-view .tasks-heading-actions:not(:has(> :nth-child(2))) { flex-basis: 96px; }
+.tasks-view .work-heading h1 { min-width: 0; overflow-wrap: anywhere; }
 .app.paper-shell .task-card__note { flex-wrap: wrap; }
 @media (max-width: 760px) {
+  .tasks-view .work-heading:has(.tasks-heading-actions) { flex-wrap: wrap; }
+  .tasks-view .work-heading:has(.tasks-heading-actions) h1 { flex: 1 1 136px; }
+  .tasks-view .tasks-heading-actions { flex-basis: 176px; margin-inline-start: auto; }
   .app.paper-shell .task-column:has(.task-filter__count[data-state='loading']),
   .app.paper-shell .task-column:has(.task-filter__count[data-state='unavailable']) { display: flex; }
 }

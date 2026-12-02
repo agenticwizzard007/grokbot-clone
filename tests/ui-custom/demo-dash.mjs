@@ -103,7 +103,10 @@ async function runPolishView({ before, output, view }) {
         assert.ok(fit, 'Whole list rows fit inside the card');
         assert.equal(await list.getByRole('link', { name: 'View all 8', exact: true }).getAttribute('href'), '#tasks');
         const bot = page.locator('[data-widget-type="botStatus"]'); assert.equal(await bot.locator('.bot-avatar svg').count(), 1);
-        assert.equal(await bot.locator('.dashboard-bot-name').evaluate(el => getComputedStyle(el).whiteSpace), 'nowrap');
+        assert.ok(await bot.locator('.dashboard-bot-name').evaluate(el => {
+          const style = getComputedStyle(el);
+          return style.whiteSpace === 'normal' && style.textOverflow !== 'ellipsis' && el.scrollWidth <= el.clientWidth + 1;
+        }), 'Bot names can wrap without clipping');
         assert.equal(await bot.getByRole('link', { name: /Project assistant/ }).evaluate(el => getComputedStyle(el).textDecorationLine), 'none');
         await page.locator('[data-widget-type="meter"] .plan-usage').waitFor();
         assert.equal(await page.getByRole('button', { name: 'Refresh dashboard', exact: true }).count(), 1);

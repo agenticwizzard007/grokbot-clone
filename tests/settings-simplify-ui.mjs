@@ -72,7 +72,7 @@ try {
       const nav = page.locator('.settings-nav__item:visible, .settings-strip__item:visible');
       for (const item of await nav.all()) assert.equal(await item.locator('svg.settings-nav__icon[aria-hidden="true"][stroke-width="1.75"]').count(), 1, await item.innerText());
       const rows = page.locator('.app-settings :is(.cfg-row, .settings-field, .cfg-key__form:has(> .cfg-row__text), .learning-grid > label, .learning-fields .native-check, .learning-disclosure > summary, .learning-disclosure--row, .usage-filters > label):visible');
-      for (const row of await rows.all()) assert.equal(await row.locator(':scope > svg.settings-row__icon[aria-hidden="true"][stroke-width="1.75"], :scope > .cfg-key__icon-space[aria-hidden="true"]').count(), 1, `${width}/${section}: ${await row.innerText()}`);
+      assert.equal(await page.locator('.settings-reference .app-settings__main .settings-row__icon:visible').count(), 0, `${width}/${section}: generic row icons are omitted`);
       report.push({ width, section, nav: await nav.count(), rows: await rows.count() });
     };
     await page.goto(origin);

@@ -2,7 +2,7 @@ import { botSlug, routeBot, linkedWork, workHash, workTabLabel, type WorkRoute }
 
 export const APP_SECTIONS = ['general', 'appearance', 'agents', 'keys', 'usage', 'computer', 'messaging', 'permissions', 'apps', 'mcp', 'account', 'subscriptions', 'learning'] as const;
 export const SETTINGS_LABELS: Record<AppSection, string> = {
-  general: 'General', appearance: 'Appearance', keys: 'API keys', usage: 'Usage', computer: 'Computer', messaging: 'Messaging',
+  general: 'General', appearance: 'Layout', keys: 'API keys', usage: 'Usage', computer: 'Computer', messaging: 'Messaging',
   permissions: 'Permissions', apps: 'Connected apps', mcp: 'MCP servers', account: 'Account',
   subscriptions: 'Models & access', learning: 'Learning', agents: 'Agents',
 };
@@ -190,7 +190,7 @@ export function screenTitle(screen: Screen, bots: NavigationBot[] = [], loaded =
     case 'handoff': title = 'Handoff'; break;
     case 'output': title = 'Output'; break;
     case 'chat': title = name; break;
-    case 'settings': title = screen.use ? 'Settings · About you' : screen.section ? `Settings · ${SETTINGS_LABELS[screen.section]}` : 'Settings'; break;
+    case 'settings': title = screen.use ? 'Settings · About you' : screen.dashboards ? 'Settings · Dashboards' : screen.section ? `Settings · ${SETTINGS_LABELS[screen.section]}` : 'Settings'; break;
     case 'work': {
       const scoped = screen.route.botSlug && routeBot(screen.route.botSlug, bots);
       const scope = scoped ? `${scoped.name} · ` : screen.route.botSlug && loaded ? 'Bot unavailable · ' : '';

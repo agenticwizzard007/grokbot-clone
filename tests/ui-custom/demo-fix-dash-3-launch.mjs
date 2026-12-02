@@ -110,15 +110,18 @@ export async function runDashboardLaunch({ output = path.resolve('.context/ui-cu
       await page.getByRole('region', { name: 'Create dashboard: Team summary', exact: true }).getByRole('button', { name: 'Apply', exact: true }).click({ timeout: 30000 });
       await page.getByRole('button', { name: 'Add widget', exact: true }).waitFor(); assert.match(page.url(), /#dash\/team-summary-/);
       page.off('request', observe); check(`agent picker sends only explicit nonempty text to the selected Bot, Apply opens dashboard ${tag}`);
+      const settings = page.getByRole('region', { name: 'Settings', exact: true });
       for (const route of ['/settings?section=dashboards', '/#settings/dashboards', '/#settings/appearance/dashboards']) {
-        await page.goto(`${server.base}${route}`); await page.locator('#appearance-dashboards').waitFor();
+        await page.goto(`${server.base}${route}`); await settings.locator('#appearance-dashboards').waitFor();
         await page.waitForFunction(async () => { const { navigation } = await import('/src/configStore.ts'); return navigation.screen?.kind === 'settings' && navigation.screen.section === 'appearance' && navigation.screen.dashboards; });
-        if (width <= 760) await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
-        assert.equal(await page.locator('.sidebar__dashboards .is-active, .sidebar__dashboards [aria-current]').count(), 0);
-        if (route === '/#settings/dashboards') await capture('settings-dashboards-unhighlighted', '.sidebar', false);
-        if (width <= 760) await page.getByRole('dialog', { name: 'App navigation' }).press('Escape');
+        assert.equal(await page.locator('.sidebar, .shell-menu, .phone-drawer').count(), 0, `${route}: Settings hides app navigation`);
+        assert.ok(await settings.evaluate(el => {
+          const { left, right } = el.getBoundingClientRect();
+          return Math.abs(left) <= 1 && Math.abs(right - innerWidth) <= 1;
+        }), `${route}: Settings spans the viewport`);
+        if (route === '/#settings/dashboards') await capture('settings-dashboards', '.app-settings', false);
       }
-      check(`every dashboard Settings alias opens Appearance with no dashboard selection ${tag}`);
+      check(`every dashboard Settings alias opens Appearance in full-screen Settings ${tag}`);
       await manager();
       let loaded; const loading = new Promise(resolve => { loaded = resolve; });
       const delayConfig = async route => { await loading; await route.continue(); };

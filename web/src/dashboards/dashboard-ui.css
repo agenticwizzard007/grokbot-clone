@@ -105,8 +105,7 @@
 .dashboard-bot-list a { display: block; color: var(--color-text-primary); text-decoration: none; }
 .dashboard-bot-list .layout-row { flex-wrap: nowrap; gap: 16px; padding-block: 8px; }
 .dashboard-bot-list .layout-row__text { min-width: 0; }
-/* Bot names are data. The full name remains in the link's accessible name. */
-.dashboard-page.dashboard-page .dashboard-bot-name { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px; line-height: 20px; }
+.dashboard-page.dashboard-page .dashboard-bot-name { display: block; white-space: normal; overflow-wrap: anywhere; font-size: 14px; line-height: 20px; }
 .dashboard-bot-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; line-height: 20px; }
 .dashboard-page.dashboard-page .dashboard-agent-list .btn { width: 100%; min-width: 120px; height: 44px; white-space: nowrap; }
 @media (max-width: 760px) {

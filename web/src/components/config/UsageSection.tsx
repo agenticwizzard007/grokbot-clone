@@ -359,7 +359,7 @@ function RankedList({ title, rows, byCost, models = false }: { title: string; ro
 function ProviderCard({ data }: { data: ProviderUsage }) {
   const o = data.openrouter;
   return (
-    <Section  ><AccessRow icon={CircleUserRound} title="Provider account" description={data.note} />{o && <div className="usage-card">
+    <Section title="Provider account"><Card variant="list"><Row title="Account status" subtitle={data.note} /></Card>{o && <div className="usage-card">
         <div className="usage-card__title"><ProviderMark provider="openrouter" /> OpenRouter{o.label ? ` · ${o.label}` : ''}</div>
         <div className="usage-tiles usage-tiles--compact">
           <Tile label="Today" value={fmtUsd(o.usage.today)} />
@@ -454,7 +454,7 @@ function AccountUsageReport() {
   return (
     <div className="usage-page">
       {error && <div role="alert" className="cfg-error">{error} <button className="cfg-btn cfg-btn--secondary" type="button" onClick={() => setAttempt(value => value + 1)}>Retry report</button></div>}
-      <Section title={range === '7d' ? 'This week' : RANGES.find(item => item.value === range)?.label}><Card>
+      <Section title={range === '7d' ? 'This week' : RANGES.find(item => item.value === range)?.label}><Card variant="list">
         <Row title="AI requests" trailing={<strong>{t ? compact(t.requests) : 'Loading'}</strong>} />
         <div className="settings-usage-chart" role="img" aria-label={days.length ? days.map(day => `${dayLabel(day.day)}: ${day.requests} requests`).join(', ') : 'No requests recorded'}>
           {days.map(day => <div key={day.day}><span style={{height: `${Math.max(2, 100 * day.requests / Math.max(1, ...days.map(d => d.requests)))}%`}} /><small>{new Date(`${day.day}T00:00:00Z`).toLocaleDateString('en', {weekday: 'short', timeZone: 'UTC'})}</small></div>)}

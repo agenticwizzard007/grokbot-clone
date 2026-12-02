@@ -52,6 +52,7 @@
 .viewer__stage { padding: 0; border: 1px solid var(--color-border-secondary); border-radius: 12px; background: var(--color-bg-sidebar); }
 .viewer.is-disconnected .viewer__stage { flex: 0 0 min(66svh, 590px); }
 .viewer__overlay { padding: 20px; text-align: center; color: var(--color-text-primary); }
+.viewer__overlay .btn { min-height: var(--control-h); height: auto; }
 .viewer__connection-lost { margin: 0; color: var(--color-warn-text); }
 .viewer__recovery { position: relative; display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 24px 0; }
 .viewer__recovery strong { font-weight: 500; }

@@ -143,10 +143,14 @@ function BotSettingsPage({ bot, tab, inline, userId }: { bot: Bot; tab: BotSetti
         </Section>
         </Page></div>
       </div>
-      <footer className="pb-settings-footer" ref={setFooter}>{tab !== 'learning' && <ButtonGroup>
-        <button type="button" className="cfg-btn cfg-btn--secondary" onClick={onClose}>Cancel</button>
-        <button type="submit" form="pb-general-form" className="cfg-btn cfg-btn--primary" disabled={tab !== 'general' || !generalDirty}><span className="pb-desktop-save">Save changes</span><span className="pb-phone-save">Save</span></button>
-      </ButtonGroup>}</footer>
+      <footer className="pb-settings-footer"><div className="pb-settings-footer__form"><Page>
+        <div className="pb-settings-footer__actions" ref={setFooter}>
+          {tab !== 'learning' && <ButtonGroup>
+            <button type="button" className="cfg-btn cfg-btn--secondary" onClick={onClose}>Cancel</button>
+            <button type="submit" form="pb-general-form" className="cfg-btn cfg-btn--primary" disabled={tab !== 'general' || !generalDirty}><span className="pb-desktop-save">Save changes</span><span className="pb-phone-save">Save</span></button>
+          </ButtonGroup>}
+        </div>
+      </Page></div></footer>
     </>;
   return inline ? <main className="setup-paper bot-settings-page pb-bot-settings" aria-label={`${bot.name} settings`}>{content}</main>
     : <Modal onClose={onClose} className="setup-paper setup-paper--dialog bot-settings-page bot-settings" label={`${bot.name} settings`}>{content}</Modal>;

@@ -4,12 +4,15 @@
 .paper-settings .settings-nav__text { overflow: visible; text-overflow: clip; white-space: normal; }
 .paper-settings .settings-nav .settings-nav__item { height: auto; min-height: var(--control-h); }
 .paper-settings .settings-nav__group { margin: 0; }
+.paper-shell .paper-settings .settings-nav .settings-search { height: var(--control-h); margin: 0; }
 .paper-settings .settings-nav .layout-section__header { padding-inline: var(--space-2); }
 .paper-settings .settings-nav__items .settings-nav__item { padding-inline: var(--space-2); }
 .paper-settings .app-settings__page > .layout-page__content > :is(.settings-general, .native-panel, .usage-page, .settings-stack) { margin: 0; padding: 0; width: 100%; max-width: none; }
 .settings-stack, .settings-general, .settings-inline-form { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
-.settings-stack > p, .layout-card > p { margin: 0; }
+.settings-stack > p, .settings-inline-form > p, .layout-card > p { margin: 0; }
 .settings-provider, .settings-inline, .settings-label-info { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
+.settings-label-info:has(> label) { flex-wrap: nowrap; }
+.settings-label-info > label { min-width: 0; }
 .settings-provider .cfg-chip { font-size: 12px; font-weight: 500; white-space: normal; }
 .settings-provider .is-connected { color: var(--color-success); background: var(--color-success-bg); }
 .settings-menu, .settings-info { position: relative; display: inline-flex; flex-shrink: 0; }
@@ -24,12 +27,15 @@
 .settings-disclosure > summary, .paper-settings .learning-disclosure > summary { cursor: pointer; min-height: var(--control-h); display: flex; align-items: center; gap: var(--space-2); font-size: 14px; }
 .settings-disclosure > summary::before, .paper-settings .learning-disclosure > summary::before { content: '+'; }
 .settings-disclosure[open] > summary::before, .paper-settings .learning-disclosure[open] > summary::before { content: '-'; }
-.settings-disclosure > .settings-stack { padding-top: var(--space-3); }
+.settings-disclosure[open] > :not(summary) { margin-top: var(--space-3); }
 .settings-connect-sheet .layout-page { max-height: 85vh; overflow-y: auto; }
 .settings-connect-sheet .settings-command { display: flex; flex-wrap: wrap; gap: 0 0.5ch; white-space: normal; }
 .settings-command > span { white-space: nowrap; }
 .paper-settings .learning-fields { gap: var(--space-3); }
 .paper-settings .learning-disclosure { border: 0; padding: 0; background: none; }
+.paper-settings .learning-disclosure > summary { justify-content: flex-start; padding: var(--space-2) 0; margin: 0; line-height: var(--line-body); }
+.paper-settings .learning-disclosure[open] > :not(summary) { margin-top: var(--space-3); }
+.paper-settings .learning-disclosure--row > .layout-row__trailing { flex: 0 0 auto; }
 .paper-settings .learning-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }
 .paper-settings .usage-page { display: flex; flex-direction: column; gap: var(--space-4); }
 .settings-usage-chart { height: 160px; display: flex; align-items: end; gap: var(--space-2); padding-block: var(--space-3) var(--space-4); }
@@ -60,3 +66,10 @@
 .paper-settings .mcp-folder-path, .paper-settings .mcp-folder-choice { overflow-wrap: anywhere; }
 
 .paper-settings .mcp-server__actions { width: auto; padding: 0; margin: 0; max-width: 100%; }
+
+/* Inline fields and disclosures keep the same insets as the surrounding rows. */
+.paper-settings .text-input:not(textarea) { min-height: var(--control-h); padding-block: var(--space-2); }
+.paper-settings .settings-timezone-suggestion { padding: var(--space-2) 0 var(--space-3) 28px; }
+.paper-settings .settings-timezone-suggestion > button { width: 100%; }
+.paper-settings .mcp-advanced > summary { padding-block: var(--space-2); gap: var(--space-2); }
+.paper-settings .mcp-advanced[open] > summary { border-bottom: 1px solid var(--color-border); }

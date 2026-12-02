@@ -97,8 +97,9 @@
 .access-signin:has(.phone-auth__code) .access-signin__alternatives { display: none; }
 .access-signin .auth-button, .access-signin .signin__dev :is(input, button) { min-height: var(--control-h); padding-block: 8px; }
 .access-signin .phone-auth { gap: var(--space-2); }
-.access-signin .phone-auth__code { text-align: center; font-size: 24px; letter-spacing: .55em; padding-inline: 8px; max-width: 100%; }
-.access-invite .join__bar a { display: inline-flex; align-items: center; gap: 4px; min-height: var(--control-h); color: var(--color-primary); }
+.access-signin .phone-auth__otp .phone-auth__code { height: 100%; padding: 0; border: 0; outline: 0; box-shadow: none; }
+.join.access-invite .join__bar { padding-inline: var(--space-5); }
+.join.access-invite .join__bar a { display: inline-flex; align-items: center; gap: var(--space-1); min-width: var(--control-h); min-height: var(--control-h); width: auto; color: var(--color-primary); text-decoration: none; }
 .access-invite .join__card.layout-card { width: 100%; max-width: none; margin: 0; padding: var(--space-3); border-radius: var(--radius-card); }
 .first-run { flex: 1; min-height: 0; overflow: auto; }
 .first-run__progress { display: flex; gap: var(--space-2); }
@@ -110,6 +111,7 @@
 .first-run__selected { border-color: var(--color-primary); background: var(--color-bg-active); }
 @media (max-width: 760px) {
   .access-signin.signin { display: flex; padding: 0; }
+  .join.access-invite .join__bar { padding-inline: var(--space-3); }
   .signin__story { display: none; }
   .signin__form-column { flex: 1; width: 100%; }
   .access-signin .signin__phone-brand { display: block; }
@@ -130,3 +132,4 @@
 .access-signin .signin__recovery { display: flex; flex-direction: column; gap: 8px; width: 100%; }
 .access-signin .signin__recovery .signin__error { padding: 16px; font-size: 14px; line-height: 24px; }
 .access-signin .signin__recovery .auth-button { min-height: 48px; padding: 8px 16px; gap: 8px; }
+.boot--error .btn { min-height: var(--control-h); height: auto; }

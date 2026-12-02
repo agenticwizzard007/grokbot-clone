@@ -129,8 +129,8 @@ function McpEditor({ server, recovered, locked, stdioAvailable = true, onSave, o
         </>}</FormRow>
         <Row  leading={<SettingIcon icon={ShieldCheck} />} title={<>Ask before using tools</>} subtitle={<><div className="cfg-row__sub">You can allow single tools for good from their approval cards.</div></>} trailing={<><Switch label="Ask before using tools" on={draft.requireApproval} onChange={v => set('requireApproval', v)} /></>} />
         <details className="mcp-advanced">
-          <summary className="cfg-row"><SettingIcon icon={KeyRound} />
-            <span className="cfg-row__text"><span className="cfg-row__title">{stdio ? 'Environment variables' : 'Authentication & headers'}</span><span className="cfg-row__sub">{stdio ? 'Optional. Secrets the command needs.' : 'Optional. A bearer token or custom headers.'}</span></span>
+          <summary className="layout-row" data-layout="row"><span className="layout-row__leading"><SettingIcon icon={KeyRound} /></span>
+            <div className="layout-row__text"><div className="layout-row__title">{stdio ? 'Environment variables' : 'Authentication & headers'}</div><div className="layout-row__subtitle">{stdio ? 'Optional. Secrets the command needs.' : 'Optional. A bearer token or custom headers.'}</div></div>
             <ChevronRight className="mcp-advanced__chev" size={18} strokeWidth={1.75} aria-hidden />
           </summary>
           <div className="mcp-advanced__body">

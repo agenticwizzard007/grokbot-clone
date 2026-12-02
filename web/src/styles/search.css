@@ -1,7 +1,8 @@
 .paper-shell .route-surface .search-modal { max-width: 600px; flex-basis: 600px; height: 560px; max-height: calc(100% - 64px); margin: var(--space-5) auto; border-radius: var(--radius-card); }
 .search-page { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .search-page > .layout-page__content { flex: 1; min-height: 0; gap: var(--space-2); }
-.search-page .search-modal__field { padding: 0; gap: var(--space-2); min-height: var(--control-h); flex-shrink: 0; }
+.search-page .search-modal__field,
+.paper-shell .route-surface .search-page .search-modal__field { padding: 0 var(--space-2); gap: var(--space-2); min-height: var(--control-h); flex-shrink: 0; }
 .search-page .search-modal__field input { min-width: 0; width: 100%; font-size: 16px; }
 .search-page .search-modal__results { padding: 0; overflow: auto; }
 .search-page .search-modal__section { padding: 8px 0; font: 600 13px/18px var(--font-stack); color: var(--color-text-2); }

@@ -89,9 +89,11 @@
 .mini-select { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 2px 4px 2px 6px; border-radius: 8px; border: 1px solid var(--color-border-tertiary); font-size: 13px; line-height: 18px; letter-spacing: -0.08px; color: var(--color-ink); }
 
 /* group chat members */
-.members__row { gap: 8px; height: 40px; }
+.members__row { gap: var(--space-2); min-height: var(--control-h); height: auto; }
 .members__text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.members__name { font-size: 13px; line-height: 18px; color: var(--color-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.members__row .members__text > .members__name,
+.members .members__add .panel-row__title { min-width: 0; white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+.members__name { font-size: 13px; line-height: 18px; color: var(--color-ink); }
 .members__label { font-size: 12px; line-height: 16px; color: var(--color-text-tertiary); }
 .members__remove { width: 22px; height: 22px; border-radius: 6px; }
 .members__remove:disabled { opacity: 0.3; cursor: default; }

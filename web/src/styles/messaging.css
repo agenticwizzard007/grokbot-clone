@@ -7,10 +7,11 @@
 .msg-mono { font-family: var(--font-mono-stack); font-weight: 400; font-size: 12px; }
 .msg-input { flex: 1; min-width: 0; }
 .msg-select { flex: 0 1 240px; width: auto; min-width: 160px; height: 32px; padding: 4px 8px; }
-.msg-pad-top { padding-top: 12px; }
 
 /* connect your phone */
-.msg-connect { display: flex; gap: 20px; align-items: flex-start; padding: 14px; border-top: 0.5px solid var(--color-border-tertiary); }
+.msg-phone-form { padding-block: var(--card-pad); }
+.msg-connect { display: flex; gap: var(--space-3); align-items: flex-start; padding-block: var(--card-pad); }
+.msg-phone-form + .msg-connect { border-top: 1px solid var(--color-border); }
 .msg-qr { display: block; flex-shrink: 0; border-radius: 10px; background: #FFFFFF; padding: 6px; box-shadow: var(--color-border-secondary) 0 0 0 0.5px; }
 .msg-steps { margin: 0; padding: 0 0 0 20px; display: flex; flex-direction: column; gap: 16px; font-size: 13px; line-height: 20px; color: var(--color-text-primary); }
 .msg-steps li { padding-left: 2px; }
@@ -33,43 +34,45 @@
 .msg-commands code + code { margin-left: 4px; }
 
 /* owner */
-.msg-owner-divider { display: flex; align-items: center; gap: 10px; font-size: 12px; font-weight: 500; letter-spacing: 0.3px; text-transform: uppercase; color: var(--color-text-quaternary); }
-.msg-owner-divider::before, .msg-owner-divider::after { content: ''; flex: 1; height: 0.5px; background: var(--color-border-secondary); }
-.msg-facts { display: flex; flex-direction: column; gap: 6px; padding: 4px 14px 14px; }
-.msg-facts__row { display: flex; gap: 12px; font-size: 13px; line-height: 20px; }
-.msg-facts__k { flex: 0 0 130px; color: var(--color-text-tertiary); }
+.msg-admin { display: flex; flex-direction: column; gap: var(--space-4); }
+.msg-admin:empty { display: none; }
+.msg-owner-divider { display: flex; align-items: center; gap: var(--space-2); font-size: 12px; font-weight: 500; letter-spacing: 0.3px; text-transform: uppercase; color: var(--color-text-quaternary); }
+.msg-owner-divider::before, .msg-owner-divider::after { content: ''; flex: 1; height: 1px; background: var(--color-border); }
+.msg-facts, .msg-setup { display: flex; flex-direction: column; gap: var(--space-2); }
+.msg-facts__row { display: flex; gap: var(--space-2); font-size: 13px; line-height: 20px; }
+.msg-facts__k { flex: 0 0 min(128px, 40%); color: var(--color-text-tertiary); }
 .msg-facts__v { flex: 1; min-width: 0; color: var(--color-text-primary); overflow-wrap: anywhere; }
-.msg-setup { display: flex; flex-direction: column; gap: 14px; padding: 12px 14px 14px; border-top: 0.5px solid var(--color-border-tertiary); }
-.msg-switch-row { display: flex; align-items: center; gap: 12px; }
+.msg-admin .msg-inline-code { white-space: normal; }
+.msg-facts, .msg-setup, .msg-key-form, .msg-nums, .msg-invite-form { padding-block: var(--card-pad); }
+.msg-setup, .msg-facts + .msg-key-form { border-top: 1px solid var(--color-border); }
+.msg-key-form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.msg-key-form > input { flex: 1 1 200px; }
 .msg-error-action { margin-top: 8px; }
-.msg-warn { padding: 8px 10px; border-radius: 8px; background: var(--color-warn-bg); color: var(--color-warn-text); font-size: 12px; line-height: 17px; }
-.msg-whatsapp-test { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; }
-.msg-whatsapp-test__links { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 220px; flex: 1; }
+.msg-warn { padding: var(--space-2); border-radius: 8px; background: var(--color-warn-bg); color: var(--color-warn-text); font-size: 12px; line-height: 17px; }
+.access-messaging .msg-admin .layout-card--list > .msg-warn { margin-bottom: var(--card-pad); }
+.msg-whatsapp-test { display: flex; gap: var(--space-2); align-items: flex-start; flex-wrap: wrap; }
+.msg-whatsapp-test__links { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); min-width: min(100%, 224px); flex: 1; }
 
-.msg-nums { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding: 0 14px 14px; align-items: start; }
+.msg-nums, .msg-invite-form { display: grid; gap: var(--space-2); }
+.msg-nums { grid-template-columns: repeat(auto-fit, minmax(min(100%, 176px), 1fr)); align-items: start; }
 .msg-nums__save { grid-column: 1 / -1; display: flex; justify-content: flex-end; }
 
-.msg-invite-form { display: grid; grid-template-columns: 90px 130px minmax(0, 1fr) auto; gap: 10px; align-items: end; padding: 12px 14px 14px; }
-.msg-invite { box-shadow: var(--color-border-tertiary) 0 -0.5px 0; }
-.msg-invite__qr { padding: 0 14px 14px; }
+.msg-invite-form { grid-template-columns: repeat(auto-fit, minmax(min(100%, 128px), 1fr)); align-items: end; }
+.msg-invite { border-top: 1px solid var(--color-border); }
+.access-messaging .layout-card--list > .msg-invite > .layout-row { border-bottom: 0; }
+.msg-invite__qr { padding-bottom: var(--card-pad); }
+.msg-invite .layout-row__text { overflow-wrap: anywhere; }
 
-.msg-table-wrap { overflow-x: auto; }
-.msg-table { width: 100%; border-collapse: collapse; font-size: 13px; line-height: 18px; }
-.msg-table th { padding: 8px 8px; text-align: left; font-size: 11px; font-weight: 500; letter-spacing: 0.3px; text-transform: uppercase; color: var(--color-text-tertiary); }
-.msg-table td { padding: 8px 8px; vertical-align: middle; border-top: 0.5px solid var(--color-border-tertiary); color: var(--color-text-primary); }
-.msg-table__name { font-weight: 500; }
-.msg-table__sub { font-size: 12px; color: var(--color-text-tertiary); white-space: nowrap; }
-.msg-table__msg { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-secondary); }
-.msg-table__when { white-space: nowrap; color: var(--color-text-tertiary); }
-.msg-table__actions { white-space: nowrap; text-align: right; }
-.msg-table__actions .cfg-btn { height: 26px; padding: 0 10px; font-size: 12px; }
-.msg-table__actions .cfg-btn + .cfg-btn { margin-left: 4px; }
+.msg-waitlist-details { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+.access-messaging .msg-waitlist-details > span,
+.access-messaging .msg-waitlist-row .settings-inline { min-width: 0; overflow-wrap: anywhere; }
+.msg-signup-policy :is(input, select) { width: 224px; max-width: 100%; }
+.msg-signup-policy__actions { display: flex; justify-content: flex-end; padding-block: var(--card-pad); }
 
 @media (max-width: 640px) {
   .msg-connect { flex-direction: column; align-items: center; }
   .msg-whatsapp-cta { flex-direction: column; align-items: stretch; text-align: center; }
   .msg-whatsapp-cta .msg-wa-tile { align-self: center; }
-  .msg-nums, .msg-invite-form { grid-template-columns: minmax(0, 1fr); }
   .msg-commands__row { grid-template-columns: minmax(0, 1fr); gap: 2px; }
 }
 
@@ -134,12 +137,12 @@
 .access-settings .cfg-row__text > .msg-facts__row > .msg-facts__k { flex-basis: auto; }
 
 /* Contact card */
-.msg-card { display: flex; gap: 20px; padding: 14px; flex-wrap: wrap; }
+.msg-card { display: flex; gap: var(--space-3); flex-wrap: wrap; }
 .msg-card__photo { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 120px; }
 .msg-card__photo img, .msg-card__ph { width: 88px; height: 88px; border-radius: 50%; object-fit: cover; }
 .msg-card__ph { display: grid; place-items: center; background: var(--color-bg-tertiary); color: var(--color-text-secondary); font-size: 34px; font-weight: 600; }
 .msg-card__upload { cursor: pointer; }
-.msg-card__fields { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 240px; }
+.msg-card__fields { display: flex; flex-direction: column; gap: var(--space-2); flex: 1; min-width: min(100%, 240px); }
 .join.access-invite { display: block; height: 100%; padding: 0; background: var(--color-bg-pane); }
 .access-invite .join__bar { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: env(safe-area-inset-top) 28px 0; border-bottom: 1px solid var(--color-border-secondary); }
 .access-invite .join__bar a { display: grid; place-items: center; min-height: 44px; width: 30px; color: var(--color-text-secondary); }
@@ -169,15 +172,24 @@
   .access-invite .join__card { padding-top: 24px; }
   .access-invite h1 { font-size: 27px; }
 }
-.access-messaging { display: flex; flex-direction: column; gap: 22px; }
-.access-messaging > .cfg-section { gap: 0; }
+.access-messaging { display: flex; flex-direction: column; gap: var(--space-4); }
 .access-messaging .access-messaging__account { gap: 14px; }
 .access-messaging__account .cfg-field .text-input { min-height: 48px; }
 .access-messaging__account .cfg-field > .cfg-btn { align-self: start; margin-top: 10px; }
-.access-messaging .cfg-key__foot, .access-messaging .msg-invite-form { padding-inline: 0; }
+.access-messaging .cfg-key__foot { padding-inline: 0; }
+.access-messaging .msg-contact-card .cfg-key__foot { padding-bottom: 0; margin-top: var(--space-2); }
+.access-messaging .msg-admin .cfg-pair { padding: var(--card-pad) 0; border-top-color: var(--color-border); }
+.access-messaging .msg-admin .cfg-field { gap: var(--space-2); }
+.access-messaging .msg-admin .cfg-empty--flat { padding: var(--card-pad) 0; margin: 0; }
+.access-messaging .msg-admin .cfg-error--inset { margin: var(--space-2) 0; padding-inline: var(--space-2); }
 .access-messaging .msg-whatsapp-row :is(.msg-wa-tile, .computer-status-dot) { display: none; }
 .access-messaging .msg-wa-tile + .cfg-row__text, .access-messaging .computer-status-dot + .cfg-row__text { min-width: 0; }
 @media (max-width: 760px) {
+  .msg-nums, .msg-invite-form { grid-template-columns: minmax(0, 1fr); }
+  .msg-key-form > *, .msg-nums__save > button, .msg-card__fields .cfg-btn, .msg-signup-policy__actions > button { width: 100%; }
+  .access-messaging :is(.msg-waitlist-row, .msg-signup-policy .layout-row) > .layout-row__trailing { width: 100%; }
+  .msg-signup-policy :is(input, select) { width: 100%; }
+  .msg-key-form > input { flex-basis: 100%; }
   .access-messaging .cfg-card > .cfg-row:has(> button + button) { display: flex; flex-wrap: wrap; }
   .access-messaging .cfg-card > .cfg-row:has(> button + button) > .cfg-row__text { flex: 1 0 calc(100% - 24px); }
 }

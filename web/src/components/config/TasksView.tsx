@@ -2,7 +2,7 @@ import { prefillComposer } from '../Composer';
 import { openConversation } from '../../configStore';
 import { TaskCount } from './TaskCount';
 import { taskCountState } from '../../lib/taskCount';
-import { Page, Section, Card } from '../layout';
+import { Page, Section, Card, ButtonGroup } from '../layout';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useConfigUI } from '../../configStore';
 import { botSlug, routeBot, workTabLabel, type WorkTab } from '../../lib/userRoutes';
@@ -77,7 +77,7 @@ function WorkWorkspace() {
       <div className="tasks-view__scroll" ref={scroll} tabIndex={0} role="region" aria-labelledby="tasks-heading">
         <Page type="list" className="tasks-view__inner work-ui">
           <div className="work-heading"><h1 id="tasks-heading" ref={pageHeading} tabIndex={-1}>{title === workTabLabel(tab) ? `${scope}${title}` : title}</h1>
-            {tab === 'Tasks' && <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', justifyContent: 'flex-end' }}><TaskLoopsLink /><button type="button" className="btn btn--primary" onClick={() => { const bot = selectedBot ?? bots.find(b => b.isPrimary) ?? bots[0]; if (bot) { prefillComposer(bot.id, 'Create a task: '); openConversation(bot.id); } }} disabled={!bots.length}>Add task</button></div>}
+            {tab === 'Tasks' && <ButtonGroup className="tasks-heading-actions"><TaskLoopsLink /><button type="button" className="btn btn--primary" onClick={() => { const bot = selectedBot ?? bots.find(b => b.isPrimary) ?? bots[0]; if (bot) { prefillComposer(bot.id, 'Create a task: '); openConversation(bot.id); } }} disabled={!bots.length}>Add task</button></ButtonGroup>}
           </div>
           {tab === 'Tasks' && counts.needs_input > 0 && <Card tone="warning" className="tasks-needs-input" role="status" data-testid="tasks-needs-input">
             <span>{counts.needs_input} {counts.needs_input === 1 ? 'task needs' : 'tasks need'} your input</span>

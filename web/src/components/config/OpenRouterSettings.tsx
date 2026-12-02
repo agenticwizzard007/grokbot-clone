@@ -94,7 +94,7 @@ function AccountOpenRouterSettings({ accountId, onReauth, onChanged, refreshToke
       <SettingsMenu label="Key options" disabled={disabled || busy} items={keyOptions} />
       {status?.connected && <button type="button" className="link-btn" disabled={disabled || busy} onClick={() => setRemoving(true)}>Remove key</button>}
     </form>}
-    {removing && <div className="settings-stack"><p>Remove this key? Active API turns will stop.</p><ButtonGroup>
+    {removing && <div className="settings-inline-form"><p>Remove this key? Active API turns will stop.</p><ButtonGroup>
       <button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => setRemoving(false)}>Cancel</button>
       <button type="button" className="cfg-btn cfg-btn--danger" disabled={disabled || busy} onClick={() => void run(openrouterApi.disconnect, () => { setRemoving(false); return 'Key removed.'; })}>Remove key</button>
     </ButtonGroup></div>}
