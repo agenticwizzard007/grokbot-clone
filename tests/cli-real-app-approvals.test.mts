@@ -290,7 +290,7 @@ test('real Codex reproduces the old auto/never rejection before Swarm admission'
   assert.equal(a.rows().filter(r => r.body.type === 'tool-call').length, 0);
   assert.equal(a.rows().filter(r => r.body.card === 'approval').length, 0);
   assert.equal(state.executions.length, 0);
-  assert.ok(a.rows().some(r => /CLI approval policy blocked/.test(r.body.text ?? '') && /Settings > Subscriptions/.test(r.body.text)));
+  assert.ok(a.rows().some(r => /CLI approval policy blocked/.test(r.body.text ?? '') && /Settings > Models & access/.test(r.body.text)));
   assert.ok(!a.rows().some(r => /try again once access is restored|Pending approval/.test(r.body.text ?? '')));
   assert.ok(a.logs.some(e => e.tool === 'SWARM_APPS_SEARCH' && e.admission === 'cli_rejected' && e.errorClass === 'cli_approval_rejected'));
 });

@@ -167,6 +167,14 @@ body:has(.settings-reference), .paper-shell .settings-reference {
 .paper-shell .settings-reference .learning-grid > label { grid-template-columns: minmax(0, 1fr); }
 .paper-shell .settings-reference .learning-grid > label > :is(input, small) { grid-column: 1; }
 .paper-shell .settings-reference .settings-timezone-suggestion { padding-left: 0; }
+/* A disclosure inside a list card (Agents > Loops) reads as one of its rows on desktop:
+   row height, a divider before the next row, and no extra gap above each disclosed row. */
+@media (min-width: 761px) {
+  .paper-shell .settings-reference .layout-card--list > .settings-disclosure > summary { min-height: 64px; padding-block: 10px; }
+  .paper-shell .settings-reference .layout-card--list > .settings-disclosure:not(:last-child),
+  .paper-shell .settings-reference .layout-card--list > .settings-disclosure[open] > summary { border-bottom: 1px solid var(--color-border); }
+  .paper-shell .settings-reference .layout-card--list > .settings-disclosure[open] > .layout-row { margin-top: 0; }
+}
 
 /* Quiet controls use the same neutral surfaces as the reference. */
 .paper-shell .settings-reference :is(.cfg-btn, .btn, .auth-button, .phone-auth__submit) {

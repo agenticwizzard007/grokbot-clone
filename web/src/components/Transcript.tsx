@@ -21,6 +21,7 @@ import { ActivityLine } from './ActivityLine';
 import { CardRow } from './cards/Cards';
 import { Icon } from './Icon';
 import { Markdown } from './Markdown';
+import { linkSettingsReferences } from '../lib/navigation';
 import { appToolLabel } from '@shared/tool-activity';
 import { ElapsedTimer, fmtElapsed } from './BrailleSpinner';
 import { AgentExchangeGroup } from './AgentExchangeGroup';
@@ -239,7 +240,7 @@ const SystemRow = memo(function SystemRow({ row }: { row: Row }) {
   if (receipt) return <div className="ho-receipt-wrap" data-row-seq={row.seq}><HandoffRow body={receipt} otherBotName={otherBotName} /></div>;
   if (b.type === 'event') return <div className="system-event" data-row-seq={row.seq}><Markdown text={clean(b.text)} />{b.ref?.startsWith('#loop/') && <a href={b.ref.split('?')[0]}>View loop</a>}</div>;
   if (b.type === 'notice') return <Card className={`notice is-${b.tone ?? 'info'}`} data-row-seq={row.seq} data-recovery-job={b.recovery?.jobId}>
-    <Markdown text={b.text === 'Stopped.' ? 'Request interrupted. Send again to retry.' : clean(b.text)} />
+    <Markdown text={b.text === 'Stopped.' ? 'Request interrupted. Send again to retry.' : linkSettingsReferences(clean(b.text))} />
     {b.credits && <div className="credit-notice">
       <p><ProviderLabel provider={b.credits.provider}>{b.credits.provider}</ProviderLabel> could not fund this request. Check your API balance or wait for other requests to finish, then retry.</p>
       {b.credits.billingUrl && <a href={b.credits.billingUrl} target="_blank" rel="noopener noreferrer">Manage {b.credits.provider} credits</a>}
