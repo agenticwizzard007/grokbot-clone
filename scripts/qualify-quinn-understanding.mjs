@@ -12,7 +12,7 @@ export function validateUnderstandingConfig(config) {
   need(config?.version === 1 && config.target?.kind === 'dedicated-staging', 'dedicated-staging-required');
   let origin; try { origin = new URL(config.target.origin); } catch { throw new Unavailable('staging-origin-required'); }
   need(origin.protocol === 'https:' && !origin.username && !origin.password && !origin.search && !origin.hash && origin.pathname === '/' && origin.origin === config.target.origin && origin.origin === config.target.approvedOrigin, 'exact-approved-https-staging-origin-required');
-  need(!['swarm-team.fly.dev', 'grokbot-team.fly.dev', 'localhost'].includes(origin.hostname) && !/^127\./.test(origin.hostname), 'production-or-loopback-forbidden');
+  need(!['swarm-team.fly.dev', 'swarm-team-app.fly.dev', 'grokbot-team.fly.dev', 'localhost'].includes(origin.hostname) && !/^127\./.test(origin.hostname), 'production-or-loopback-forbidden');
   need(typeof config.target.appId === 'string' && config.target.appId.length > 0 && /^sha256:[a-f0-9]{64}$/.test(config.target.imageDigest), 'staging-inventory-required');
   need(path.isAbsolute(config.target.dbPath ?? ''), 'explicit-staging-database-required');
   need(config.approval?.disposableAccount === true && typeof config.approval.reference === 'string' && config.approval.reference.length > 0, 'reviewed-staging-account-required');
