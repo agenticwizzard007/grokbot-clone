@@ -67,7 +67,7 @@ export async function withCliDiagnostics<T>(params: any, runtime: string, work: 
         log({ event: 'tool', tool: failure.tool, admission: 'cli_rejected', errorClass: failure.errorClass === 'cli_approval_rejected' ? 'cli_approval_rejected' : 'mcp_transport' });
       }
       if (!(result as any)?.stopped && Array.isArray(failures) && failures.some(f => names.includes(f?.tool) && f.errorClass === 'cli_approval_rejected')) {
-        throw new Error('The CLI approval policy blocked the Swarm tool handoff. Update the Swarm server or reconnect your computer bridge in Settings > Subscriptions. The rejected tool call did not reach the app.');
+        throw new Error('The CLI approval policy blocked the Swarm tool handoff. Update the Swarm server or reconnect your computer bridge in Settings > Models & access. The rejected tool call did not reach the app.');
       }
       log({ event: 'finish', stopped: (result as any)?.stopped === true });
       return result;

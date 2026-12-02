@@ -40,7 +40,7 @@ import { readDetailsDefault, writeDetailsDefault } from '../../lib/detailsDefaul
 import { toast } from '../../lib/toast';
 import { SHORTCUTS, shortcutKeys } from '../../lib/shortcuts';
 import { TimeZonePicker } from './TimeZonePicker';
-import { browserTimeZone, canonicalTimeZone, buildTimeZoneOptions, loadErrorText, toolkitDisplayName } from './settingsLogic';
+import { accountTimeZoneLabel, browserTimeZone, canonicalTimeZone, buildTimeZoneOptions, loadErrorText, toolkitDisplayName } from './settingsLogic';
 import { AccountSessions } from './AccountSessions';
 import { ReauthPrompt } from './ReauthPrompt';
 import { useAccessReauth } from './useAccessReauth';
@@ -188,7 +188,7 @@ function GeneralSection() {
           <Segmented label="Theme" value={theme} onChange={setTheme} options={(['light', 'dark', 'system'] as const).map(t => ({ value: t, label: THEME_LABEL[t] }))} />
         </SettingRow><SettingRow icon={PanelLeftOpen} title="Show details panel" sub="Open the details panel by default in chats.">
           <Switch label="Show details panel" on={detailsDefault} onChange={v => { writeDetailsDefault(accountId, v); setDetailsDefault(v); }} />
-        </SettingRow><SettingRow icon={Clock3} title="Time zone" sub={(user as (User & { timezone?: string }) | null)?.timezone || browserTimeZone()}>
+        </SettingRow><SettingRow icon={Clock3} title="Time zone" sub={accountTimeZoneLabel((user as (User & { timezone?: string | null }) | null)?.timezone)}>
           <button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => useConfigUI.getState().openAppSettings('account')}>Change</button>
         </SettingRow></Card>
     </Section>

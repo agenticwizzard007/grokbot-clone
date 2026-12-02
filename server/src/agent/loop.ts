@@ -1077,7 +1077,7 @@ async function callModel(ctx: ToolCtx, toolsPromise: Promise<any[]>, signal: Abo
     signal.throwIfAborted();
     if (e?.status === 404 && /image input/i.test(e?.message ?? '')) {
       const prepared = textOnlyInput(body.input);
-      if (!prepared.omitted) throw new Error('The selected API model has no endpoint available for image input. Choose another image-capable model or connect your plan in Settings → Subscriptions. No fallback was used.');
+      if (!prepared.omitted) throw new Error('The selected API model has no endpoint available for image input. Choose another image-capable model or connect your plan in Settings → Models & access. No fallback was used.');
       body.input = prepared.input;
       discloseImages(prepared.omitted);
       // Same selected model/provider. Never reroute a plan request to an API.

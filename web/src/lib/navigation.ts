@@ -116,6 +116,35 @@ export function screenHash(screen: Screen): string {
   }
 }
 
+// Server notices name Settings tabs in plain text so messaging channels stay readable.
+// Earlier releases called Models & access "Subscriptions"; stored rows and older bridges still say so.
+const SETTINGS_REFERENCE_SECTIONS = [
+  ...APP_SECTIONS.map((section): [string, AppSection] => [SETTINGS_LABELS[section], section]),
+  ['Subscriptions', 'subscriptions'] as [string, AppSection],
+].sort((a, b) => b[0].length - a[0].length);
+const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const SETTINGS_REFERENCE = new RegExp(`Settings (?:→|>) (${SETTINGS_REFERENCE_SECTIONS.map(([label]) => escapeRegExp(label)).join('|')})(?![\\w&])`, 'g');
+
+export type SettingsReferencePart = string | { text: string; hash: string };
+/**
+ * Splits notice text around "Settings → Models & access" style references so the row can render
+ * each one as a real in-app link to its existing #settings/<section> route. Returns null when the
+ * text names no Settings tab.
+ */
+export function settingsReferenceParts(text: string): SettingsReferencePart[] | null {
+  const parts: SettingsReferencePart[] = [];
+  let last = 0;
+  for (const match of text.matchAll(SETTINGS_REFERENCE)) {
+    const section = SETTINGS_REFERENCE_SECTIONS.find(([name]) => name === match[1])![1];
+    if (match.index > last) parts.push(text.slice(last, match.index));
+    parts.push({ text: match[0], hash: screenHash({ kind: 'settings', section }) });
+    last = match.index + match[0].length;
+  }
+  if (!parts.length) return null;
+  if (last < text.length) parts.push(text.slice(last));
+  return parts;
+}
+
 /** Structural parents never depend on how a screen was opened. */
 export function parentScreen(screen: Screen): Screen | null {
   switch (screen.kind) {

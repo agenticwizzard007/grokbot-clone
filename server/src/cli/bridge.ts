@@ -22,7 +22,7 @@ const missing = (): CliProviders => ({
   codex: { installed: false, authenticated: false, subscription: false },
   claude: { installed: false, authenticated: false, subscription: false },
 });
-export const CLI_OFFLINE = 'Your subscription CLI bridge is offline. Connect it in Settings → Subscriptions. No API fallback was used.';
+export const CLI_OFFLINE = 'Your subscription CLI bridge is offline. Connect it in Settings → Models & access. No API fallback was used.';
 
 export function cliStatus(userId: string) {
   const runtime = cliRuntime(userId);
@@ -67,7 +67,7 @@ function admittedRequest(userId: string, method: 'status' | 'generate' | 'catalo
     timeoutMs = LEGACY_GENERATION_TIMEOUT_MS + 1000;
   }
   if (method === 'generate' && hasNativeTools(params)) {
-    if (!c.nativeMcp) return Promise.reject(new Error('Your subscription CLI bridge needs an update for native tools. Reconnect it in Settings → Subscriptions using a freshly downloaded bridge script.'));
+    if (!c.nativeMcp) return Promise.reject(new Error('Your subscription CLI bridge needs an update for native tools. Reconnect it in Settings → Models & access using a freshly downloaded bridge script.'));
     if (!onToolCall) return Promise.reject(new Error('Native CLI tool callback is unavailable.'));
   }
   if (signal?.aborted) return Promise.reject(new Error('CLI request cancelled.'));
