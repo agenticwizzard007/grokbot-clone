@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 
 export const releaseBranches = ['main'];
 export const repository = 'agenticwizzard007/grokbot-clone';
-export const stagingOrigin = 'https://swarm-team.fly.dev';
+export const stagingOrigin = 'https://swarm-team-app.fly.dev';
 
 /** A newer timestamp is insufficient: releases must retain main and the live revision. */
 export async function checkRelease({ revision, branch, github, liveVersion, allowLiveReplacement = false, skipIfCurrent = false, queueLatest }) {

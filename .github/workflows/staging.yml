@@ -50,7 +50,7 @@ jobs:
       - name: Build and inspect the exact release image
         if: steps.preflight.outputs.deploy == 'true'
         env:
-          IMAGE: registry.fly.io/swarm-team:git-${{ github.sha }}
+          IMAGE: registry.fly.io/swarm-team-app:git-${{ github.sha }}
         run: |
           git diff --exit-code HEAD
           docker build --platform linux/amd64 --build-arg SWARM_BUILD_REVISION="$GITHUB_SHA" -t "$IMAGE" .
@@ -69,10 +69,10 @@ jobs:
         if: steps.publish.outputs.deploy == 'true'
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_STAGING_DEPLOY_TOKEN }}
-          IMAGE: registry.fly.io/swarm-team:git-${{ github.sha }}
+          IMAGE: registry.fly.io/swarm-team-app:git-${{ github.sha }}
         run: |
           test -n "$FLY_API_TOKEN" || { echo 'Missing FLY_STAGING_DEPLOY_TOKEN repository secret'; exit 1; }
-          flyctl status -a swarm-team --json > .context/staging-release/before.json
+          flyctl status -a swarm-team-app --json > .context/staging-release/before.json
           flyctl auth docker
           node scripts/retry-staging-command.mjs docker push "$IMAGE"
           published_image=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE")
@@ -93,9 +93,9 @@ jobs:
           FLY_API_TOKEN: ${{ secrets.FLY_STAGING_DEPLOY_TOKEN }}
         run: |
           image=$(cat .context/staging-release/image.txt)
-          [[ "$image" =~ ^registry\.fly\.io/swarm-team@sha256:[a-f0-9]{64}$ ]]
-          flyctl deploy --config fly.toml --app swarm-team --image "$image" --ha=false
-          flyctl status -a swarm-team --json > .context/staging-release/after.json
+          [[ "$image" =~ ^registry\.fly\.io/swarm-team-app@sha256:[a-f0-9]{64}$ ]]
+          flyctl deploy --config fly.toml --app swarm-team-app --image "$image" --ha=false
+          flyctl status -a swarm-team-app --json > .context/staging-release/after.json
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
           import fs from 'node:fs';
@@ -105,8 +105,8 @@ jobs:
           assert.equal(status.Machines[0].state, 'started');
           assert.equal(status.Machines[0].image_ref.digest, digest);
           NODE
-          node scripts/verify-deployment.mjs https://swarm-team.fly.dev .context/staging-release/manifest.json | tee .context/staging-release/verification.json
-          echo "Verified https://swarm-team.fly.dev at $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          node scripts/verify-deployment.mjs https://swarm-team-app.fly.dev .context/staging-release/manifest.json | tee .context/staging-release/verification.json
+          echo "Verified https://swarm-team-app.fly.dev at $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
       - name: Save release and rollback evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

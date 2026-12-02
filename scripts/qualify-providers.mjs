@@ -29,7 +29,7 @@ export function validateConfig(c) {
   need(c?.version === 1 && c.target?.kind === 'dedicated-staging', 'dedicated-staging-required');
   let url; try { url = new URL(c.target.origin); } catch { throw new GateError('invalid-staging-origin'); }
   need(url.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash && url.pathname === '/', 'https-origin-only');
-  need(!['swarm-team.fly.dev', 'grokbot-team.fly.dev', 'localhost'].includes(url.hostname) && !/^127\./.test(url.hostname), 'production-or-loopback-forbidden');
+  need(!['swarm-team.fly.dev', 'swarm-team-app.fly.dev', 'grokbot-team.fly.dev', 'localhost'].includes(url.hostname) && !/^127\./.test(url.hostname), 'production-or-loopback-forbidden');
   need(c.target.origin === url.origin && c.target.approvedOrigin === url.origin, 'exact-approved-origin-required');
   need(typeof c.target.appId === 'string' && c.target.appId.length > 0 && /^sha256:[a-f0-9]{64}$/.test(c.target.imageDigest), 'staging-inventory-required');
   need(typeof c.approval?.reference === 'string' && c.approval.reference.length > 0 && c.approval.disposableAccounts === true && c.approval.modelLoopRiskAcknowledged === true, 'reviewed-test-accounts-required');
