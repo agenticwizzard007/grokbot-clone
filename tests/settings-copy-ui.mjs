@@ -20,6 +20,13 @@ try {
     const context = await browser.newContext({ viewport: { width, height: 900 }, timezoneId: 'Europe/Malta', reducedMotion: 'reduce' });
     await context.addCookies([{ name: 'swarm_session', value: 'layout-test-token', url: server.base }]);
     await context.addInitScript(id => localStorage.setItem('swarm.selectedBot', id), server.fixture.bot.id);
+    // Record any notice paint that shows Markdown link syntax, from the very first frame.
+    await context.addInitScript(() => {
+      window.rawNoticeText = [];
+      new MutationObserver(() => {
+        for (const notice of document.querySelectorAll('.notice')) if (/\]\(#|\[Settings/.test(notice.textContent)) window.rawNoticeText.push(notice.textContent);
+      }).observe(document, { subtree: true, childList: true, characterData: true });
+    });
     const page = await context.newPage();
     page.setDefaultTimeout(15000);
     const errors = [], writes = [];
@@ -31,10 +38,16 @@ try {
     // 1. The no-model error opens Models & access through the existing settings route.
     await page.goto(`${server.base}/#bot/${server.fixture.bot.id}`);
     const card = page.locator('.notice.is-error').filter({ hasText: 'Connect a subscription' });
-    await card.waitFor();
-    assert.equal((await card.innerText()).trim(), notice);
-    assert.equal(await card.getByRole('link', { name: 'Settings → API keys', exact: true }).getAttribute('href'), '#settings/keys');
     const link = card.getByRole('link', { name: 'Settings → Models & access', exact: true });
+    const keys = card.getByRole('link', { name: 'Settings → API keys', exact: true });
+    await link.waitFor();
+    await keys.waitFor();
+    assert.equal(await link.getAttribute('href'), '#settings/subscriptions');
+    assert.equal(await keys.getAttribute('href'), '#settings/keys');
+    const visible = (await card.innerText()).trim();
+    assert.equal(visible, notice, 'The rendered notice is the plain sentence');
+    assert.doesNotMatch(visible, /[[\]]|#settings/, 'No Markdown brackets or hashes are visible');
+    assert.deepEqual(await page.evaluate(() => window.rawNoticeText), [], 'Raw Markdown syntax is never painted');
     assert.equal(await link.getAttribute('target'), null, 'The settings link stays in this tab');
     await link.click();
     await page.waitForURL(/#settings\/subscriptions$/);
