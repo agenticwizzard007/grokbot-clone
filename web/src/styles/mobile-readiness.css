@@ -31,7 +31,7 @@
   :root :is(
     input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='hidden'], [type='color'], [type='button'], [type='submit']),
     select, textarea, .text-input, .cfg-input, .cfg-select, .cfg-textarea, .pill-input,
-    .auth-button, .tasks-search, .create-bot__roles button, .model-picker__trigger
+    a.auth-button, .tasks-search, .create-bot__roles button, .model-picker__trigger
   ):not(.composer__input, .search-modal__field input, .tasks-search input, .pill-input input, .settings-search input, .phone-auth__code, .sr-only) {
     border-color: var(--color-border-control) !important;
   }
@@ -103,6 +103,14 @@
   :root .phone-drawer .sidebar__search kbd { display: none; }
   :root .phone-drawer :is(.sidebar-island, .sidebar__create, .sidebar__section-label) { min-height: 44px; display: flex; align-items: center; }
   :root .phone-drawer .sidebar__section-label { padding-block: 8px; }
+
+  /* Chat notices: the credits link is a standalone action. */
+  :root .credit-notice > a[href] { display: inline-flex; align-items: center; min-height: 44px; }
+  /* The model menu sheet: close, search and Edit favourites are full targets. */
+  :root .model-menu .mm-close { width: 44px; min-height: 44px; }
+  :root .model-menu .mm-search { min-height: 44px; }
+  :root .model-menu .mm-search input { min-height: 44px; }
+  :root .model-menu .mm-foot__edit { min-width: 44px; min-height: 44px; justify-content: center; }
 
   /* Chat card disclosures */
   :root :is(.tool-preview__details, .recovery-activity) > summary { min-height: 44px; padding-block: 12px; line-height: 20px; box-sizing: border-box; }
