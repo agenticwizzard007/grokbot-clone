@@ -73,7 +73,7 @@ try {
     const geometry = await open.evaluate(button => {
       const card = button.closest('[data-layout="card"]'), summary = card.querySelector('.settings-disclosure > summary');
       const row = button.closest('.layout-row'), cardBox = card.getBoundingClientRect(), summaryBox = summary.getBoundingClientRect(), rowBox = row.getBoundingClientRect();
-      return { summary: summaryBox.height, row: rowBox.height, divider: parseFloat(getComputedStyle(summary.parentElement).borderBottomWidth),
+      return { summary: summaryBox.height, row: rowBox.height, divider: parseFloat(getComputedStyle(summary.parentElement).borderBottomWidth), summaryDivider: parseFloat(getComputedStyle(summary).borderBottomWidth),
         top: summaryBox.top - cardBox.top, bottom: cardBox.bottom - rowBox.bottom, left: summaryBox.left - cardBox.left, rowLeft: rowBox.left - cardBox.left };
     });
     assert.equal(geometry.row, 64, 'Loop activity keeps the settings row height');
@@ -82,8 +82,9 @@ try {
       assert.equal(geometry.summary, 64, 'Desktop disclosure is as tall as a settings row');
       assert.equal(geometry.divider, 1, 'Desktop disclosure is divided from Loop activity');
     } else {
-      assert.equal(geometry.summary, 44, 'Phone disclosure keeps its existing height');
-      assert.equal(geometry.divider, 0, 'Phone disclosure keeps its existing border');
+      // Phones show the disclosure as a list row: 56px with a divider before Loop activity.
+      assert.equal(geometry.summary, 56, 'Phone disclosure is a 56px row');
+      assert.equal(geometry.summaryDivider, 1, 'Phone disclosure is divided from Loop activity');
     }
     await page.locator('.agents-settings summary').click();
     const limits = await page.locator('.agents-settings .settings-disclosure .layout-row').evaluateAll(rows => rows.map(row => parseFloat(getComputedStyle(row).marginTop)));

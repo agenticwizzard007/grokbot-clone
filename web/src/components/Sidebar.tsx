@@ -245,9 +245,9 @@ export function Sidebar({ onClose }: { onClose?: () => void }) {
           </button>}
         </div>
       </div>
-      {layout.search && searchVisibility !== 'hide' && <button type="button" data-ui-id="sidebar.search" className="sidebar__search" onClick={() => setModal('search')} aria-label={collapsed ? 'Search' : `Search ${shortcutLabel('search')}`} title={`Search (${shortcutLabel('search')})`}>
+      {layout.search && searchVisibility !== 'hide' && <button type="button" data-ui-id="sidebar.search" className="sidebar__search" onClick={() => setModal('search')} aria-label={collapsed || mobile ? 'Search' : `Search ${shortcutLabel('search')}`} title={mobile ? undefined : `Search (${shortcutLabel('search')})`}>
         <Icon name="search" size={18} opacity={0.66} />
-        {!collapsed && <><span>Search</span>{' '}<kbd aria-hidden="true">{shortcutLabel('search')}</kbd></>}
+        {!collapsed && <><span>Search</span>{!mobile && <>{' '}<kbd aria-hidden="true">{shortcutLabel('search')}</kbd></>}</>}
       </button>}
 
       {layout.standardOrder ? <>

@@ -15,12 +15,14 @@ import { Manage } from './appearance/Manage';
 import { appearanceRequest, AppearanceError, readPreview, readSaved } from './appearance/api';
 import { refreshAppearance, showAppearancePreview } from './appearance/runtime';
 import { Requirements } from './appearance/Requirements';
+import { useCompactLayout } from '../../lib/useCompactLayout';
 import '../../styles/appearance.css';
 
 export function AppearanceSettings() {
   const doc = useEffectiveConfig();
   const screen = navigation.screen;
   const dashboardSection = screen?.kind === 'settings' && screen.dashboards;
+  const compact = useCompactLayout();
   const { saved, revision, status } = useUiConfig();
   const write = useUiPatch();
   const bots = useStore(s => s.bots);
@@ -63,7 +65,8 @@ export function AppearanceSettings() {
     {!dashboardSection && previewCard && <UiPreviewCard key={previewCard.previewId} body={previewCard} />}
     {errors.length > 0 && <Card role="alert" className="appearance-errors">{errors.map((error, i) => <p key={i}>{error.message}{error.hint ? ` ${error.hint}` : ''}{error.suggested ? ` Try ${error.suggested}.` : ''}</p>)}</Card>}
     <fieldset disabled={status === 'loading'} className="appearance-fields" aria-label={dashboardSection ? 'Dashboard controls' : 'Layout controls'} aria-busy={busy}>
-      <Dashboards error={errors.map(e => e.message).join(' ')} doc={saved} patch={patch} readSaved={async () => (await readSaved()).doc} />
+      {/* On phones Layout leaves dashboards to their own Settings tab, whose title already says Dashboards. */}
+      {(dashboardSection || !compact) && <Dashboards untitled={compact} error={errors.map(e => e.message).join(' ')} doc={saved} patch={patch} readSaved={async () => (await readSaved()).doc} />}
       {!dashboardSection && <>
         <LayoutControls doc={doc} patch={patch} />
         <Shortcuts doc={doc} patch={patch} />

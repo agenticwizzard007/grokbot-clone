@@ -105,7 +105,8 @@ for(const width of (process.env.SETTINGS_WIDTHS || '320,390,500,768,1280').split
     await info.focus(); await surface.getByRole('tooltip').waitFor(); await checkState('Info');
     await info.press('Escape'); assert.equal(await surface.getByRole('tooltip').count(),0);
    }
-   if(section==='general') {await surface.getByRole('button',{name:'View',exact:true}).click();await checkState('Shortcuts');}
+   // Phones have no Keyboard section, so only wider screens open the shortcuts list.
+   if(section==='general') {if(width>760){await surface.getByRole('button',{name:'View',exact:true}).click();await checkState('Shortcuts');} else assert.equal(await surface.getByRole('heading',{name:'Keyboard',exact:true}).count(),0,'Phones omit the Keyboard section');}
    if(section==='subscriptions') {
     await surface.getByRole('button',{name:'Connect OpenRouter',exact:true}).click();await page.getByRole('menuitem',{name:'Paste an API key',exact:true}).click();await checkState('Paste key');
     assert.equal(await surface.getByLabel('OpenRouter API key',{exact:true}).getAttribute('type'),'password');
@@ -141,7 +142,9 @@ for(const width of (process.env.SETTINGS_WIDTHS || '320,390,500,768,1280').split
    if(section==='learning') {
     for(const name of ['Review limits','Skill maintenance']) {
      const summary=surface.locator('summary').filter({hasText:name});
-     assert.equal(await summary.evaluate(el=>getComputedStyle(el).justifyContent),'flex-start',`${name}: label follows its disclosure icon`);
+     // Desktop: the label follows its disclosure glyph. Phones: a row with the label first and a trailing chevron.
+     assert.equal(await summary.evaluate(el=>getComputedStyle(el).justifyContent),width>760?'flex-start':'space-between',`${name}: disclosure label placement`);
+     if(width<=760) assert.ok((await summary.boundingBox()).height>=44,`${name}: phone disclosure row is at least 44px`);
      await summary.click();await checkState(name);
     }
     const history=surface.locator('.learning-disclosure--row');

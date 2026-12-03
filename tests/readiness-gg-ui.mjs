@@ -264,7 +264,8 @@ try {
         await back.evaluate(element => { window.ggBack = element; });
         const box = await back.boundingBox();
         release();
-        await page.getByRole('heading', { name: 'Keyboard shortcuts', exact: true }).waitFor();
+        // Phones omit the Keyboard section; Diagnostics closes the General page there.
+        await (width === 390 ? page.getByRole('button', { name: 'Diagnostics', exact: true }) : page.getByRole('heading', { name: 'Keyboard shortcuts', exact: true })).waitFor();
         assert.ok(await back.evaluate(element => element === window.ggBack), 'page code preserves the original back button');
         assert.deepEqual(await back.boundingBox(), box);
         await back.tap(); await hashIs(page, '#settings');

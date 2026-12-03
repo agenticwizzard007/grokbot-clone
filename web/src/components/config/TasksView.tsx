@@ -8,6 +8,7 @@ import { ArrowRight, CircleAlert, ListChecks, Plus, Search, X } from 'lucide-rea
 import { useConfigUI } from '../../configStore';
 import { botSlug, routeBot, workTabLabel, type WorkTab } from '../../lib/userRoutes';
 import { useStore } from '../../store';
+import { useCompactLayout } from '../../lib/useCompactLayout';
 import { RosterFeedback } from '../LoadFeedback';
 import { TeamBoard } from './TeamBoard';
 import { WorkflowsPanel } from './WorkflowsPanel';
@@ -55,6 +56,10 @@ function WorkWorkspace() {
   // Titles are fixed. A Bot is named only when the user filtered to it.
   const scope = selectedBot ? `${selectedBot.name} · ` : unavailable && botsLoaded ? 'Bot unavailable · ' : '';
   const title = heading?.title ?? workTabLabel(tab);
+  const compact = useCompactLayout();
+  // On phones the shell header already shows this title; keep it for screen readers and focus only.
+  const shellTitled = compact && title === workTabLabel(tab) && !scope;
+  const workTabs = !heading?.detail && <nav className="work-tabs" aria-label="Work sections">{TABS.map(item => <button key={item} type="button" aria-current={item === tab ? 'page' : undefined} onClick={() => updateContext({ tab: item })}>{workTabLabel(item)}</button>)}</nav>;
 
 
   const { tasks, error, retry } = useTasks(botFilter, !rosterUnavailable && !unavailable && tab === 'Tasks');
@@ -96,8 +101,10 @@ function WorkWorkspace() {
     <main className={`chat tasks-view${tab === 'Reports' ? ' tasks-view--artifacts' : ''}`} aria-labelledby="tasks-heading">
       <div className="tasks-view__scroll" ref={scroll} tabIndex={0} role="region" aria-labelledby="tasks-heading">
         <Page type="list" className="tasks-view__inner work-ui">
-          <div className="work-heading">
-            <div className="work-heading__copy">
+          {/* Phones: the tabs sit directly under the shell header, which already names the page. */}
+          {compact && workTabs}
+          <div className={`work-heading${shellTitled ? ' work-heading--shell-titled' : ''}`}>
+            <div className={`work-heading__copy${shellTitled ? ' sr-only' : ''}`}>
               <h1 id="tasks-heading" ref={pageHeading} tabIndex={-1}>{title === workTabLabel(tab) ? `${scope}${title}` : title}</h1>
               {tab === 'Tasks' && <p>Keep your team’s work moving.</p>}
             </div>
@@ -106,7 +113,7 @@ function WorkWorkspace() {
               <button type="button" className="btn btn--primary" onClick={addTask} disabled={!bots.length}><Plus size={16} aria-hidden />Add task</button>
             </ButtonGroup>}
           </div>
-          {!heading?.detail && <nav className="work-tabs" aria-label="Work sections">{TABS.map(item => <button key={item} type="button" aria-current={item === tab ? 'page' : undefined} onClick={() => updateContext({ tab: item })}>{workTabLabel(item)}</button>)}</nav>}
+          {!compact && workTabs}
           <RosterFeedback />
           {!rosterUnavailable && <>
           {tab !== 'Tasks' && unavailable && <p role="status">This Bot is no longer available. Return to Tasks to choose another scope.</p>}
