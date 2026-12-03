@@ -13,7 +13,7 @@ const output = path.resolve('.context/mobile-geometry'); fs.mkdirSync(output, { 
 const report = process.env.MOBILE_GEOMETRY_REPORT === '1';
 const only = process.env.MOBILE_GEOMETRY_SCREENS?.split(',');
 
-export const SETTINGS_TABS = ['general', 'dashboards', 'appearance', 'agents', 'account', 'messaging', 'usage', 'learning', 'computer', 'permissions', 'subscriptions', 'keys', 'apps', 'mcp'];
+export const SETTINGS_TABS = ['general', 'dashboards', 'appearance', 'agents', 'account', 'messaging', 'usage', 'learning', 'computer', 'permissions', 'vault', 'subscriptions', 'keys', 'apps', 'mcp'];
 const json = (route, change) => route.fetch().then(response => response.json().then(body => route.fulfill({ response, json: change(body) })));
 const text = value => page => page.getByText(value, { exact: false }).first().isVisible().then(ok => ok ? [] : [`missing "${value}"`]);
 const count = (selector, expected, why) => async page => (await page.locator(selector).count()) === expected ? [] : [why];
