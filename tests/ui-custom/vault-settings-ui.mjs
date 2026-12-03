@@ -30,6 +30,7 @@ for (let i = 0; ; i++) {
 }
 
 const XSS = '<img src=x onerror="window.__vaultXss=1">Bank';
+const LONG = 'Mobile QA Login with a very long label that keeps going well past the edge of the card';
 const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
 const results = [];
 try {
@@ -44,6 +45,7 @@ try {
     await post('/vault/items', { type: 'login', label: XSS, site: 'bank.example', approval: 'always', secrets: { username: 'ui-person@example.test', password: 'Ui-Bank-Pa55word' } });
     await post('/vault/items', { type: 'card', label: 'Travel card', secrets: { name: 'UI Person', number: '4242424242424242', expiry: '09/31', cvc: '321' } });
     await post('/vault/items', { type: 'note', label: 'Door code', secrets: { note: 'Front door 4455' } });
+    await post('/vault/items', { type: 'login', label: LONG, site: 'qa.example', approval: 'always', secrets: { username: 'qa-person@example.test', password: 'Qa-Long-Pa55word' } });
     // Failed, blocked and declined fills appear in the activity log with readable labels.
     const { user: auditUser } = await (await page.request.get(`${base}/api/auth/me`)).json();
     const auditSeed = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', `
@@ -78,6 +80,54 @@ try {
     assert.match(await page.locator('.vault-audit [data-layout="row"]', { hasText: 'Seeded blocked fill' }).textContent(), /on lookalike\.example/);
     // The XSS label is shown as text.
     assert.equal(await page.locator('.vault-row__label').filter({ hasText: XSS }).textContent(), XSS);
+
+    // Long labels end in an ellipsis in the saved list and in Activity, inside the card, with the full label kept.
+    const labels = await page.evaluate(long => [...document.querySelectorAll('.vault-row__label, .vault-audit__label')].filter(el => el.textContent === long).map(el => {
+      const style = getComputedStyle(el), box = el.getBoundingClientRect(), card = el.closest('[data-layout="card"]').getBoundingClientRect();
+      const row = el.closest('.vault-row__summary, [data-layout="row"]');
+      const chip = row.querySelector('.vault-audit__action, .vault-row__type'), sub = row.querySelector('.vault-row__sub, .layout-row__subtitle');
+      const shown = node => !node || (node.checkVisibility() && node.getBoundingClientRect().right <= card.right + 0.5 && node.getBoundingClientRect().width > 0);
+      return { list: el.classList.contains('vault-row__label'), ellipsis: style.textOverflow, nowrap: style.whiteSpace, cut: el.scrollWidth > el.clientWidth + 1,
+        title: el.title, inside: box.right <= card.right + 0.5, chip: chip ? shown(chip) || getComputedStyle(chip).display === 'none' : true, sub: shown(sub) };
+    }), LONG);
+    assert.deepEqual(labels.map(label => label.list).sort(), [false, true], `${width}: long label in the saved list and in Activity`);
+    for (const label of labels) {
+      const where = label.list ? 'saved list' : 'Activity';
+      assert.equal(label.ellipsis, 'ellipsis', `${width} ${where}: long label ends in an ellipsis`);
+      assert.equal(label.nowrap, 'nowrap', `${width} ${where}: long label stays on one line`);
+      if (width <= 760) assert.ok(label.cut, `${width} ${where}: long label is truncated`);
+      assert.equal(label.title, LONG, `${width} ${where}: full label is kept in the title`);
+      assert.ok(label.inside && label.chip && label.sub, `${width} ${where}: label, action chip and date line stay inside the card`);
+    }
+
+    // Expanded row: Reveal, Edit and Delete are 44x44 targets; Delete is a destructive button that still asks first.
+    const longRow = page.locator('.vault-row').filter({ has: page.locator('.vault-row__label', { hasText: LONG }) });
+    await longRow.locator('.vault-row__summary').click();
+    for (const name of ['Reveal', 'Edit', 'Delete']) {
+      const control = longRow.getByRole('button', { name, exact: true });
+      const target = await control.evaluate(el => { const r = el.getBoundingClientRect(); const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { width: r.width, height: r.height, hit: el === at || el.contains(at) }; });
+      assert.ok(target.width >= 44 && target.height >= 44 && target.hit, `${width}: ${name} is a 44x44 target (${Math.round(target.width)}x${Math.round(target.height)})`);
+    }
+    const remove = longRow.getByRole('button', { name: 'Delete', exact: true });
+    const face = await remove.evaluate(el => { const s = getComputedStyle(el); return { background: s.backgroundColor, border: s.borderTopWidth, cls: el.className }; });
+    assert.ok(face.cls.includes('vault-delete') && face.background !== 'rgba(0, 0, 0, 0)' && face.border !== '0px', `${width}: Delete looks like a destructive button`);
+    await check('expanded');
+    await page.screenshot({ path: path.join(shots, `vault-settings-expanded-${width}.png`), fullPage: true });
+    await remove.click();
+    await longRow.getByRole('button', { name: 'Delete item' }).waitFor();
+    await page.locator('.vault-help').first().click();
+    await longRow.getByRole('button', { name: 'Delete', exact: true }).waitFor();
+
+    // Reveal adds its Activity entry at once, without a reload.
+    await page.evaluate(() => { window.__vaultSamePage = true; });
+    const revealedRow = page.locator('.vault-audit [data-layout="row"]').filter({ hasText: 'Revealed' }).filter({ hasText: LONG });
+    assert.equal(await revealedRow.count(), 0);
+    await longRow.getByRole('button', { name: 'Reveal', exact: true }).click();
+    await longRow.getByText('Qa-Long-Pa55word', { exact: true }).waitFor();
+    await revealedRow.first().waitFor({ timeout: 5000 });
+    assert.equal(await page.evaluate(() => window.__vaultSamePage), true, `${width}: Activity updated without a reload`);
+    await longRow.getByRole('button', { name: 'Hide', exact: true }).click();
+    await longRow.locator('.vault-row__summary').click();
 
     // Search filters client side.
     await page.getByRole('searchbox', { name: 'Search the vault' }).fill('travel');

@@ -21,6 +21,10 @@
 
 .vault-actions { flex-wrap: wrap; }
 .vault-actions .cfg-btn, .vault-form .cfg-btn, .vault-card .cfg-btn { min-height: 44px; }
+/* Delete is a full destructive button, not a text link. The confirmation step keeps the filled danger style. */
+.vault-settings .vault-actions .cfg-btn.vault-delete { min-width: 44px; min-height: 44px; border: 1px solid var(--color-danger-text); background: var(--color-danger-bg); color: var(--color-danger-text); font-weight: 500; box-shadow: none; }
+.vault-settings .vault-actions .cfg-btn.vault-delete:hover:not(:disabled) { background: var(--color-danger-bg); filter: brightness(0.97); }
+.vault-settings .vault-actions .cfg-btn.cfg-btn--danger { min-width: 44px; min-height: 44px; }
 
 .vault-form { display: flex; flex-direction: column; gap: 12px; min-width: 0; margin-bottom: var(--space-3); }
 .vault-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: 13px; color: var(--color-text-secondary); }
@@ -45,8 +49,12 @@
 .vault-revealed__note { flex: 1 1 auto; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; }
 .vault-copy { flex: 0 0 auto; }
 
-.vault-audit__title { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
-.vault-audit__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.vault-audit__title { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
+.vault-audit__label { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+/* Long labels end in an ellipsis in both lists. The shared [data-layout] rule resets text-overflow to clip,
+   so these selectors carry the extra specificity; the full label stays in the title attribute. */
+.vault-settings .vault-list :is(.vault-row__label, .vault-row__sub), .vault-settings .vault-audit .vault-audit__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vault-settings .vault-audit .layout-row__text, .vault-settings .vault-audit .layout-row__title { min-width: 0; max-width: 100%; }
 .vault-audit__action { flex: 0 0 auto; }
 .vault-audit__action:is(.is-denied, .is-fill_blocked, .is-fill_failed) { color: var(--color-danger-text); background: var(--color-danger-bg); }
 

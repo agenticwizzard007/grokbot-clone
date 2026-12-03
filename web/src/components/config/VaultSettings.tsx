@@ -55,6 +55,10 @@ function VaultPanel({ accountId, accountEmail }: { accountId: string; accountEma
   const [open, setOpen] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
   const refresh = useCallback(() => setRevision(value => value + 1), []);
+  /** Re-reads only the Activity list, quietly: a failed read keeps the entries already shown. */
+  const refreshAudit = useCallback(async () => {
+    try { const log = await vaultApi.audit(); if (current()) setAudit(log.entries); } catch { /* the next full refresh retries */ }
+  }, [current]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -104,7 +108,7 @@ function VaultPanel({ accountId, accountEmail }: { accountId: string; accountEma
         {items === null && <Row title={<span role="status">Loading</span>} />}
         {items && visible.length === 0 && <Row title={items.length ? 'No items match your search' : 'Nothing saved yet'} />}
         {visible.map(item => <VaultRow key={item.id} item={item} expanded={open === item.id} onToggle={() => setOpen(value => value === item.id ? null : item.id)} onChanged={refresh}
-          onReauth={(reason) => reauth.request('reveal', reason)} />)}
+          onAudited={refreshAudit} onReauth={(reason) => reauth.request('reveal', reason)} />)}
       </Card>
     </Section>
 
@@ -112,14 +116,14 @@ function VaultPanel({ accountId, accountEmail }: { accountId: string; accountEma
       <Card variant="list" className="vault-audit" aria-label="Vault activity">
         {audit === null && <Row title={<span role="status">Loading</span>} />}
         {audit && audit.length === 0 && <Row title="No vault activity yet" />}
-        {audit?.slice(0, 50).map(entry => <Row key={entry.id} title={<span className="vault-audit__title"><span className={`cfg-chip vault-audit__action is-${entry.action}`}>{actionLabel(entry.action)}</span><span className="vault-audit__label">{entry.label ?? 'Item'}</span></span>}
+        {audit?.slice(0, 50).map(entry => <Row key={entry.id} title={<span className="vault-audit__title"><span className={`cfg-chip vault-audit__action is-${entry.action}`}>{actionLabel(entry.action)}</span><span className="vault-audit__label" title={entry.label ?? undefined}>{entry.label ?? 'Item'}</span></span>}
           subtitle={[when(entry.createdAt), entry.botName ? `by ${entry.botName}` : entry.botId ? 'by an agent' : 'by you', entry.origin && entry.origin !== 'computer' ? `on ${host(entry.origin)}` : entry.origin === 'computer' ? 'on its computer' : ''].filter(Boolean).join(' · ')} />)}
       </Card>
     </Section>
   </div>;
 }
 
-function VaultRow({ item, expanded, onToggle, onChanged, onReauth }: { item: VaultItem; expanded: boolean; onToggle: () => void; onChanged: () => void; onReauth: (reason: string) => void }) {
+function VaultRow({ item, expanded, onToggle, onChanged, onAudited, onReauth }: { item: VaultItem; expanded: boolean; onToggle: () => void; onChanged: () => void; onAudited: () => void; onReauth: (reason: string) => void }) {
   const [editing, setEditing] = useState(false);
   const [secrets, setSecrets] = useState<VaultSecrets | null>(null);
   const [busy, setBusy] = useState(false);
@@ -142,9 +146,13 @@ function VaultRow({ item, expanded, onToggle, onChanged, onReauth }: { item: Vau
       setSecrets(values);
       clearTimeout(timer.current);
       timer.current = setTimeout(() => setSecrets(null), REVEAL_MS);
+      // A reveal is audited, so refresh like Add, Edit and Delete do; the new entry shows without a reload.
+      onChanged();
     } catch (reason) {
       if (needsReauth(reason)) onReauth('Confirm it’s you to reveal saved values.');
       else setError((reason as Error).message);
+      // Refused or failed reveals may be audited too; refresh Activity without replacing this row's message.
+      onAudited();
     } finally { setBusy(false); }
   };
   const changeApproval = async (approval: VaultApproval) => {
@@ -156,7 +164,7 @@ function VaultRow({ item, expanded, onToggle, onChanged, onReauth }: { item: Vau
     <button type="button" className="vault-row__summary" aria-expanded={expanded} onClick={onToggle}>
       <TypeIcon type={item.type} />
       <span className="vault-row__text">
-        <span className="vault-row__label">{item.label}</span>
+        <span className="vault-row__label" title={item.label}>{item.label}</span>
         <span className="vault-row__sub">{subtitle(item)}</span>
       </span>
       <span className="cfg-chip vault-row__type">{TYPE_LABEL[item.type]}</span>
@@ -175,7 +183,7 @@ function VaultRow({ item, expanded, onToggle, onChanged, onReauth }: { item: Vau
         {secrets ? <button type="button" className="cfg-btn cfg-btn--secondary" onClick={hide}>Hide</button>
           : <button type="button" className="cfg-btn cfg-btn--secondary" disabled={busy} onClick={() => void reveal()}>{busy ? 'Working…' : 'Reveal'}</button>}
         <button type="button" className="cfg-btn cfg-btn--secondary" disabled={busy} onClick={() => { hide(); setEditing(true); }}>Edit</button>
-        <ConfirmButton confirmLabel="Delete item" disabled={busy} onConfirm={async () => { await vaultApi.remove(item.id); onChanged(); }}>Delete</ConfirmButton>
+        <ConfirmButton className="cfg-btn vault-delete" confirmLabel="Delete item" disabled={busy} onConfirm={async () => { await vaultApi.remove(item.id); onChanged(); }}>Delete</ConfirmButton>
       </ButtonGroup>
       {error && <p className="cfg-error" role="alert">{error}</p>}
     </div>}
