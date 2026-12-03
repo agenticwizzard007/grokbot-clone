@@ -194,7 +194,9 @@ function PhoneSection({ status, setStatus, code, setCode }: SectionProps & { cod
     {status.links.length ? status.links.map(link => <Row key={link.channel} leading={<SettingIcon icon={MessageCircle} />} title={link.channelName} subtitle={<span className="settings-provider">{link.phone && fmtPhone(link.phone)}<span className="cfg-chip">{link.status === 'connected' ? 'Connected' : statusText[link.status]}</span></span>} trailing={<SettingsMenu disabled={!!busy} items={[
       { label: 'Send a test', onSelect: () => void test() },
       { label: 'Disconnect', danger: true, onSelect: () => setDisconnect(link) },
-    ]} />} />) : <Row leading={<SettingIcon icon={MessageCircle} />} title="Phone" subtitle={<span className="cfg-chip">Not connected</span>} trailing={status.line && <button type="button" className="cfg-btn cfg-btn--primary" onClick={() => setEditing(v => !v)}>Connect</button>} />}
+    ]} />} />) : status.line ? <Row leading={<SettingIcon icon={MessageCircle} />} title="Phone" subtitle={<span className="cfg-chip">Not connected</span>} trailing={<button type="button" className="cfg-btn cfg-btn--primary" onClick={() => setEditing(v => !v)}>Connect</button>} />
+      // No texting line on this server: say why there is nothing to connect.
+      : <Row leading={<SettingIcon icon={MessageCircle} />} title="Phone" subtitle={<><span className="cfg-chip">Not set up</span><div className="cfg-row__sub msg-not-configured">Texting is not set up on this server yet. An administrator needs to enable it.</div></>} />}
     {disconnect && <div className="settings-stack msg-phone-form">
       <p>Disconnect {disconnect.channelName}?</p>
       <ButtonGroup stack>
