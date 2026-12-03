@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS vault_audit (
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   item_id TEXT,
   item_label TEXT,
-  action TEXT NOT NULL CHECK(action IN ('create','update','delete','reveal','fill','denied')),
+  action TEXT NOT NULL CHECK(action IN ('create','update','delete','reveal','fill','denied','fill_failed','fill_blocked')),
   origin TEXT,
   bot_id TEXT,
   created_at INTEGER NOT NULL
@@ -52,9 +52,34 @@ CREATE TABLE IF NOT EXISTS vault_session_grants (
 );
 `);
 
+// Databases created by the first vault release have a narrower action CHECK. SQLite cannot alter a CHECK, so the
+// audit table is rebuilt once with its rows (ids and order kept) to allow fill_failed and fill_blocked.
+export function migrateVaultAudit() {
+  const sql = (db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='vault_audit'").get() as { sql: string } | undefined)?.sql ?? '';
+  if (sql && !sql.includes('fill_blocked')) db.transaction(() => {
+    db.exec(`CREATE TABLE vault_audit_next (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      item_id TEXT,
+      item_label TEXT,
+      action TEXT NOT NULL CHECK(action IN ('create','update','delete','reveal','fill','denied','fill_failed','fill_blocked')),
+      origin TEXT,
+      bot_id TEXT,
+      created_at INTEGER NOT NULL
+    );
+    INSERT INTO vault_audit_next(id,user_id,item_id,item_label,action,origin,bot_id,created_at)
+      SELECT id,user_id,item_id,item_label,action,origin,bot_id,created_at FROM vault_audit;
+    DROP TABLE vault_audit;
+    ALTER TABLE vault_audit_next RENAME TO vault_audit;
+    CREATE INDEX IF NOT EXISTS vault_audit_user ON vault_audit(user_id, created_at);`);
+  })();
+}
+migrateVaultAudit();
+
 export type VaultItemType = 'login' | 'card' | 'note';
 export type VaultApproval = 'always' | 'session' | 'never';
-export type AuditAction = 'create' | 'update' | 'delete' | 'reveal' | 'fill' | 'denied';
+/** denied: the user declined the approval card. fill_blocked: the server refused (origin or missing approval). fill_failed: approved or allowed, but the fill did not complete. */
+export type AuditAction = 'create' | 'update' | 'delete' | 'reveal' | 'fill' | 'denied' | 'fill_failed' | 'fill_blocked';
 
 /** Secret fields per type. Each one is sealed separately with its name in the AAD. */
 export const SECRET_FIELDS: Record<VaultItemType, readonly string[]> = {

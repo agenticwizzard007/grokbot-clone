@@ -39,6 +39,7 @@ const { resetVaultRateLimits, VAULT_LIMITS } = await import('../server/src/vault
 const { clearVaultSecrets, scrubVault, registerVaultSecret } = await import('../server/src/vault/redact.js');
 const { resetVaultFillState, performVaultFill, scrubToolResult } = await import('../server/src/vault/fill.js');
 const { originMatches, registrableDomain, normalizeSite } = await import('../server/src/vault/origin.js');
+const { ComputerError } = await import('../server/src/computers/types.js');
 
 const app = new Hono().route('/api', api);
 const ORIGIN = 'http://localhost:5173';
@@ -85,7 +86,8 @@ const fakeScreen = {
     return text('ok');
   },
 };
-mock.method(localProvider, 'screen', async () => fakeScreen);
+let screenError: Error | null = null;
+mock.method(localProvider, 'screen', async () => { if (screenError) { const error = screenError; screenError = null; throw error; } return fakeScreen; });
 mock.getter(localProvider, 'capabilities', () => ({ shell: false, browser: true }));
 
 // Model requests are captured so the test can prove no secret reaches a provider payload.
@@ -110,7 +112,7 @@ function approve(botId: string, callId: string, key: string) {
   db.prepare("INSERT INTO approvals(id,bot_id,row_seq,call_id,tool,status,created_at) VALUES(?,?,0,?,?,'allowed',?)").run(`apr_${crypto.randomBytes(6).toString('hex')}`, botId, callId, key, Date.now());
 }
 
-beforeEach(() => { resetVaultRateLimits(); resetVaultFillState(); pageOrigin = 'https://accounts.example.com'; failNextType = false; });
+beforeEach(() => { resetVaultRateLimits(); resetVaultFillState(); pageOrigin = 'https://accounts.example.com'; failNextType = false; screenError = null; });
 after(async () => { await settleAgentJobs(); mock.restoreAll(); db.close(); fs.rmSync(temp, { recursive: true, force: true }); });
 
 // ---------- crypto ----------
@@ -302,7 +304,7 @@ test('reveal requires a recent sign-in and is audited', async () => {
     const stale = await call(alice, 'POST', `/vault/items/${item.id}/reveal`, {});
     assert.equal(stale.status, 401);
     assert.equal((await stale.json() as any).code, 'reauth_required');
-    assert.equal((await call(alice, 'GET', `/vault/items/${item.id}/reveal`)).status, 404, 'reveal is POST only');
+    assert.equal((await call(alice, 'GET', `/vault/items/${item.id}/reveal`)).status, 405, 'reveal is POST only');
   } finally { db.prepare('UPDATE auth_sessions SET authenticated_at=? WHERE token=?').run(Date.now(), hash); }
   const fresh = await call(alice, 'POST', `/vault/items/${item.id}/reveal`, {});
   assert.equal(fresh.status, 200);
@@ -524,4 +526,127 @@ test('secure chat form: the agent shows a form card, the browser posts to the va
   assert.match(modelRequests.join('\n'), new RegExp(`vault_${item.id}_password`));
   // The request can be used only once.
   assert.equal((await call(alice, 'POST', '/vault/requests/dismiss', { botId: id, seq: card.seq, requestId: body.requestId })).status, 409);
+});
+
+// ---------- follow-ups: route fallback and audit completeness ----------
+
+test('route fallback: unmatched vault paths are JSON 404 and wrong methods are JSON 405 with Allow, never HTML', async () => {
+  // Mirror the production app: /api routes first, then the web app's catch-all HTML fallback.
+  const withSpa = new Hono().route('/api', api).get('*', c => c.html('<!doctype html><title>Swarm</title>'));
+  const item = await create(alice, { type: 'note', label: 'Routes', secrets: { note: 'route note' } });
+  const request = (method: string, url: string, body?: unknown) => withSpa.request(`/api${url}`, { method, headers: { cookie: alice.cookie, ...(body === undefined ? {} : { 'content-type': 'application/json' }) }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const expectJson = async (res: Response, status: number, error: string, where: string) => {
+    assert.equal(res.status, status, where);
+    assert.match(res.headers.get('content-type') ?? '', /^application\/json/, where);
+    assert.match(res.headers.get('cache-control') ?? '', /no-store/, where);
+    assert.equal(res.headers.get('x-content-type-options'), 'nosniff', where);
+    assert.deepEqual(await res.json(), { error }, where);
+  };
+  for (const url of ['/vault', '/vault/', '/vault/does-not-exist', '/vault/items/', `/vault/items/${item.id}/reveal/extra`, '/vault/audit/1', '/vault/requests', '/vault/status/x']) {
+    await expectJson(await request('GET', url), 404, 'Not found.', `GET ${url}`);
+  }
+  await expectJson(await request('POST', '/vault/nope', {}), 404, 'Not found.', 'POST unknown');
+  const wrong: [string, string, string][] = [
+    ['GET', `/vault/items/${item.id}/reveal`, 'POST'],
+    ['PUT', '/vault/status', 'GET'],
+    ['DELETE', '/vault/items', 'GET, POST'],
+    ['POST', `/vault/items/${item.id}`, 'GET, PATCH, DELETE'],
+    ['PATCH', '/vault/audit', 'GET'],
+    ['GET', '/vault/requests/dismiss', 'POST'],
+  ];
+  for (const [method, url, allow] of wrong) {
+    const res = await request(method, url, method === 'GET' ? undefined : {});
+    assert.equal(res.headers.get('allow'), allow, `${method} ${url}`);
+    await expectJson(res, 405, 'Method not allowed.', `${method} ${url}`);
+  }
+  // Known routes still work, and other /api paths keep the existing fallback.
+  assert.equal((await request('GET', '/vault/items')).status, 200);
+  assert.equal((await request('POST', `/vault/items/${item.id}/reveal`, {})).status, 200);
+  const other = await request('GET', '/not-a-vault-route');
+  assert.equal(other.status, 200); assert.match(other.headers.get('content-type') ?? '', /text\/html/);
+  // A signed-out caller still gets the session error, not HTML.
+  assert.equal((await withSpa.request('/api/vault/does-not-exist')).status, 401);
+});
+
+test('audit: failed, blocked and denied fills are recorded with item, Bot and origin and never the value', async () => {
+  const id = bot(alice.id);
+  const SECRET = 'Audit-Pa55word-zq';
+  const since = Date.now() - 1;
+  const login = await create(alice, { type: 'login', label: 'Audit login', site: 'audit.example', approval: 'never', secrets: { username: 'audit-person@example.test', password: SECRET } });
+  const card = await create(alice, { type: 'card', label: 'Audit card', secrets: { number: '4000056655665556', expiry: '04/32', cvc: '246' } });
+  const rows = () => db.prepare('SELECT * FROM vault_audit WHERE user_id=? AND created_at>=? AND item_id IN (?,?) ORDER BY id').all(alice.id, since, login.id, card.id) as any[];
+
+  // Approved card fill, then the computer is unreachable.
+  pageOrigin = 'https://checkout.example';
+  const failedCall = ctx(alice.id, id);
+  approve(id, failedCall.toolCallId, `vault:${card.id}@https://checkout.example`);
+  screenError = new ComputerError("Your PC isn't connected. Open the companion and try again.", 409);
+  const unreachable = await performVaultFill('vault_fill', { reference: `vault_${card.id}_number`, target: 'e5' }, failedCall);
+  assert.equal(unreachable.isError, true); assert.match(String(unreachable.output), /isn't connected/);
+
+  // Approved card fill whose browser action fails on the page.
+  const typeFailCall = ctx(alice.id, id);
+  approve(id, typeFailCall.toolCallId, `vault:${card.id}@https://checkout.example`);
+  failNextType = true;
+  const broken = await performVaultFill('vault_fill', { reference: `vault_${card.id}_number`, target: 'e5' }, typeFailCall);
+  assert.equal(broken.isError, true); assert.doesNotMatch(String(broken.output), /4000056655665556/);
+
+  // Origin check: a lookalike page with no approval, and a page that changed after approval.
+  pageOrigin = 'https://audit.example.evil.test';
+  const blocked = await performVaultFill('vault_fill', { reference: `vault_${login.id}_password`, target: 'e2' }, ctx(alice.id, id));
+  assert.match(String(blocked.output), /not the saved site/);
+  const movedCall = ctx(alice.id, id);
+  approve(id, movedCall.toolCallId, `vault:${login.id}@https://audit.example.evil.test`);
+  pageOrigin = 'https://elsewhere.evil.test';
+  assert.match(String((await performVaultFill('vault_fill', { reference: `vault_${login.id}_password`, target: 'e2' }, movedCall)).output), /page changed/);
+
+  // The user declines the approval card.
+  const policy = await executionPolicyFor(alice.id, 'vault_fill', { reference: `vault_${login.id}_password`, target: 'e2' }, id);
+  assert.equal(policy.decision, 'ask');
+  const apId = `apr_${crypto.randomBytes(6).toString('hex')}`;
+  db.prepare("INSERT INTO approvals(id,bot_id,row_seq,call_id,tool,status,created_at) VALUES(?,?,0,'call_audit',?,'pending',?)").run(apId, id, policy.key, Date.now());
+  assert.equal(resolveApproval(alice.id, apId, 'deny'), 'denied');
+  await settleAgentJobs();
+
+  // A successful fill on the saved site, for contrast.
+  pageOrigin = 'https://login.audit.example';
+  assert.equal((await performVaultFill('vault_fill', { reference: `vault_${login.id}_password`, target: 'e2' }, ctx(alice.id, id))).isError, undefined);
+
+  const got = rows().map(row => ({ action: row.action, item: row.item_id, bot: row.bot_id, origin: row.origin }));
+  assert.deepEqual(got, [
+    { action: 'create', item: login.id, bot: null, origin: null },
+    { action: 'create', item: card.id, bot: null, origin: null },
+    { action: 'fill_failed', item: card.id, bot: id, origin: null },
+    { action: 'fill_failed', item: card.id, bot: id, origin: 'https://checkout.example' },
+    { action: 'fill_blocked', item: login.id, bot: id, origin: 'https://audit.example.evil.test' },
+    { action: 'fill_blocked', item: login.id, bot: id, origin: 'https://elsewhere.evil.test' },
+    { action: 'denied', item: login.id, bot: id, origin: 'https://elsewhere.evil.test' },
+    { action: 'fill', item: login.id, bot: id, origin: 'https://login.audit.example' },
+  ]);
+  const everything = JSON.stringify(db.prepare('SELECT * FROM vault_audit').all());
+  for (const secret of [SECRET, 'audit-person', '4000056655665556', '5556"', '"246"', '04/32']) assert.ok(!everything.includes(secret), `audit holds ${secret}`);
+  const api = await (await call(alice, 'GET', '/vault/audit')).json() as any;
+  for (const action of ['fill_failed', 'fill_blocked', 'denied']) {
+    const entry = api.entries.find((e: any) => e.action === action && (e.itemId === login.id || e.itemId === card.id));
+    assert.ok(entry, action); assert.equal(entry.botId, id); assert.equal(entry.botName, 'Vault Bot');
+  }
+});
+
+test('audit migration: a table from the first release is rebuilt to accept the new actions and keeps its rows', () => {
+  const kept = db.prepare('SELECT COUNT(*) n, MAX(id) m FROM vault_audit').get() as any;
+  db.transaction(() => {
+    db.exec(`CREATE TABLE vault_audit_old (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, item_id TEXT, item_label TEXT,
+      action TEXT NOT NULL CHECK(action IN ('create','update','delete','reveal','fill','denied')), origin TEXT, bot_id TEXT, created_at INTEGER NOT NULL);
+      INSERT INTO vault_audit_old SELECT * FROM vault_audit WHERE action IN ('create','update','delete','reveal','fill','denied');
+      DROP TABLE vault_audit; ALTER TABLE vault_audit_old RENAME TO vault_audit;`);
+  })();
+  const before = db.prepare('SELECT COUNT(*) n FROM vault_audit').get() as any;
+  assert.throws(() => vaultStore.audit(alice.id, null, 'x', 'fill_failed'), /CHECK constraint/);
+  vaultStore.migrateVaultAudit();
+  vaultStore.migrateVaultAudit(); // idempotent
+  assert.equal((db.prepare('SELECT COUNT(*) n FROM vault_audit').get() as any).n, before.n);
+  vaultStore.audit(alice.id, null, 'Migrated', 'fill_blocked', 'https://x.example', null);
+  assert.ok((db.prepare("SELECT MAX(id) m FROM vault_audit").get() as any).m > 0);
+  assert.ok(db.prepare("SELECT 1 FROM sqlite_master WHERE type='index' AND name='vault_audit_user'").get());
+  assert.ok(kept.n >= before.n);
 });

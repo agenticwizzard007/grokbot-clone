@@ -44,6 +44,15 @@ try {
     await post('/vault/items', { type: 'login', label: XSS, site: 'bank.example', approval: 'always', secrets: { username: 'ui-person@example.test', password: 'Ui-Bank-Pa55word' } });
     await post('/vault/items', { type: 'card', label: 'Travel card', secrets: { name: 'UI Person', number: '4242424242424242', expiry: '09/31', cvc: '321' } });
     await post('/vault/items', { type: 'note', label: 'Door code', secrets: { note: 'Front door 4455' } });
+    // Failed, blocked and declined fills appear in the activity log with readable labels.
+    const { user: auditUser } = await (await page.request.get(`${base}/api/auth/me`)).json();
+    const auditSeed = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', `
+      const { audit } = await import('./server/src/vault/store.js');
+      const u = ${JSON.stringify(auditUser.id)};
+      audit(u, null, 'Seeded failed fill', 'fill_failed', null, null);
+      audit(u, null, 'Seeded blocked fill', 'fill_blocked', 'https://lookalike.example', null);
+      audit(u, null, 'Seeded declined fill', 'denied', 'https://lookalike.example', null);`], { cwd: root, env, encoding: 'utf8' });
+    assert.equal(auditSeed.status, 0, auditSeed.stderr);
 
     await page.goto(`${base}/#settings/vault`);
     await page.getByRole('heading', { name: 'Saved items' }).waitFor();
@@ -62,6 +71,11 @@ try {
       assert.equal(layout.xss, null, 'label script ran'); assert.equal(layout.injected, 0, 'label markup rendered');
     };
     await check('list');
+    for (const [label, chip] of [['Seeded failed fill', 'Fill failed'], ['Seeded blocked fill', 'Fill blocked'], ['Seeded declined fill', 'Declined by you']]) {
+      const row = page.locator('.vault-audit [data-layout="row"]', { hasText: label });
+      assert.equal(await row.locator('.vault-audit__action').textContent(), chip);
+    }
+    assert.match(await page.locator('.vault-audit [data-layout="row"]', { hasText: 'Seeded blocked fill' }).textContent(), /on lookalike\.example/);
     // The XSS label is shown as text.
     assert.equal(await page.locator('.vault-row__label').filter({ hasText: XSS }).textContent(), XSS);
 
