@@ -65,6 +65,9 @@ async function greetConnectionOpen(phone: string): Promise<string> {
   if (admitted && signupsToday() < cfg.signupsPerDay) {
     // Say hello first: if Inkbox won't let the line text first, create nothing and let their next text do it.
     if (!(await textNewlyConnected(p, welcomeText())).sent) { markGreeted(p, 'deferred'); return 'deferred'; }
+    // The provider call can overlap a LINK message or a browser phone challenge.
+    if (accountByPhone(p)) { markGreeted(p, 'member'); return 'member'; }
+    if (pendingPhoneLogin(p)) return 'phone-login';
     markGreeted(p, 'joined');
     if (invite) {
       db.prepare('UPDATE messaging_invites SET uses=uses+1 WHERE code=?').run(invite.code);

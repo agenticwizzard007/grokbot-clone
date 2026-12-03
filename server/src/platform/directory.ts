@@ -301,7 +301,7 @@ export class Directory {
     return this.transaction(client => this.identityInTransaction(client, provider, subject, profile, linkSession, inviteCode));
   }
   /** For verified identity workflows that must consume their authorization in the same transaction. */
-  async identityInTransaction(client: PoolClient, provider: string, subject: string, profile: { name: string; email?: string }, linkSession?: string, inviteCode?: string) {
+  async identityInTransaction(client: PoolClient, provider: string, subject: string, profile: { name: string; email?: string }, linkSession?: string, inviteCode?: string, beforeCommitNewTenant?: () => void) {
       await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`${provider}:${subject}`]);
       const existing = (await client.query('SELECT tenant_id FROM identities WHERE provider=$1 AND subject=$2', [provider, subject])).rows[0];
       const link = linkSession ? (await client.query(`SELECT tenant_id FROM sessions WHERE hash=$1 AND expires_at>now()
@@ -320,13 +320,15 @@ export class Directory {
       const tenant = link?.tenant_id ?? legacy?.tenant_id ?? `usr_${randomBytes(16).toString('base64url')}`;
       if (link && !(await client.query("SELECT 1 FROM tenants WHERE id=$1 AND state NOT IN ('deleting','deleted') FOR UPDATE", [tenant])).rowCount) throw new Error('account_revoked');
       if(legacy&&!(await client.query("SELECT 1 FROM tenants WHERE id=$1 AND state NOT IN ('deleting','deleted','failed') FOR UPDATE",[tenant])).rowCount)throw new Error('account_revoked');
-      if (!link&&!legacy) {
+      const isNewTenant = !link && !legacy;
+      if (isNewTenant) {
         await admitNewTenant(client, provider, subject, inviteCode);
         // Equal emails are deliberately not an identity join. Linking is explicit and session-bound.
         await client.query('INSERT INTO tenants(id,display_name,verified_email,composio_user_id,created_at) VALUES($1,$2,$3,$4,clock_timestamp())', [tenant, profile.name, profile.email ?? null, tenant]);
         await client.query("INSERT INTO lifecycle_jobs(id,tenant_id,operation) VALUES($1,$2,'create')", [opaqueToken(), tenant]);
       }
       await client.query('INSERT INTO identities(provider,subject,tenant_id) VALUES($1,$2,$3)', [provider, subject, tenant]);
+      if (isNewTenant) beforeCommitNewTenant?.();
       if(legacy)await client.query('DELETE FROM legacy_identity_claims WHERE provider=$1 AND subject=$2',[provider,subject]);
       return tenant as string;
   }

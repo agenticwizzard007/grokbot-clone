@@ -1,6 +1,7 @@
 /** Browser-safe contract shared by standalone, platform and the phone form. */
 export interface PhoneStartLine {
   number: string;
+  direct?: boolean;
   connectCommand: string;
   smsLink: string;
   whatsapp?: { messageLink: string } | null;
@@ -24,7 +25,7 @@ export function parsePhoneStart(value: unknown): PhoneStart | null {
   if (number(value.textNumber)) return { id, delivery: 'text-first', textNumber: value.textNumber, line: null };
   const line = value.line;
   if (!record(line) || !number(line.number) || typeof line.connectCommand !== 'string'
-    || !/^connect @\S+$/.test(line.connectCommand) || typeof line.smsLink !== 'string') return null;
+    || !(line.direct === true ? line.connectCommand === 'hi' : /^connect @\S+$/.test(line.connectCommand)) || typeof line.smsLink !== 'string') return null;
   try {
     const link = new URL(line.smsLink);
     if (link.protocol !== 'sms:' || link.pathname !== line.number || link.searchParams.get('body') !== line.connectCommand) return null;
@@ -38,7 +39,7 @@ export function parsePhoneStart(value: unknown): PhoneStart | null {
         && link.searchParams.get('text')?.trim()) whatsapp = { messageLink: link.href };
     } catch { /* The iMessage instructions remain usable. */ }
   }
-  return { id, delivery: 'text-first', textNumber: null, line: { number: line.number, connectCommand: line.connectCommand, smsLink: line.smsLink, whatsapp } };
+  return { id, delivery: 'text-first', textNumber: null, line: { number: line.number, connectCommand: line.connectCommand, smsLink: line.smsLink, ...(line.direct === true ? { direct: true } : {}), whatsapp } };
 }
 
 export async function phoneStartResponse(id: string, delivery: 'sent' | 'text-first', textNumber: string | null, line: () => Promise<unknown>): Promise<PhoneStart | null> {

@@ -29,7 +29,9 @@ import { activateSetup, beginSetupInterview, briefSchema, emitSetup, getSetup, r
 import { importTeammate, provisionTeammate } from './agent/teammates.js';
 import type { ComputerState, ServerEvent, Toolkit } from './types.js';
 import { compareAppPriority, matchesAppCategory } from './app-catalog.js';
-import { signUser, verifyUserSig } from './messaging/store.js';
+import { textCallbackScope } from './messaging/actions.js';
+import { deliver } from './messaging/bridge.js';
+import { isChannel, lastUserChannel, signUser, verifyUserSig } from './messaging/store.js';
 import { createAccount, deleteAccount, updateProfile, AccountAuthorizationChanged } from './accounts.js';
 import { adoptAccountTimezone } from './proactive.js';
 import { finishNativeLogin, nativeAuth } from './native-auth.js';
@@ -871,8 +873,11 @@ api.get('/apps/callback', async (c) => {
   const native = c.req.query('native') === '1';
   const expires = c.req.query('expires') ?? '';
   const nativeScope = `native-apps:${c.req.query('slug') ?? ''}:${c.req.query('bot') ?? ''}:${c.req.query('seq') ?? ''}:${expires}`;
-  const signed = c.req.query('u') && (!native || (Number(expires) > now() && Number(expires) <= now() + 15 * 60_000)) && verifyUserSig(c.req.query('u')!, native ? nativeScope : 'apps-callback', c.req.query('sig') ?? '') ? c.req.query('u')! : '';
-  const userId = native ? signed : userFromCookieHeader(c.req.header('cookie'))?.id ?? signed;
+  const textChannel = c.req.query('textChannel');
+  const textScope = isChannel(textChannel) ? textCallbackScope({ slug: c.req.query('slug') ?? '', bot: c.req.query('bot'), seq: c.req.query('seq'), channel: textChannel, expires }) : null;
+  const scope = native ? nativeScope : textScope;
+  const signed = scope && c.req.query('u') && Number(expires) > now() && Number(expires) <= now() + 15 * 60_000 && verifyUserSig(c.req.query('u')!, scope, c.req.query('sig') ?? '') ? c.req.query('u')! : '';
+  const userId = (native || textChannel ? signed : userFromCookieHeader(c.req.header('cookie'))?.id) || '';
   const slug = c.req.query('slug') ?? '';
   const botId = c.req.query('bot');
   const seq = Number(c.req.query('seq') ?? 0);
@@ -901,6 +906,10 @@ api.get('/apps/callback', async (c) => {
             if (verified && current && JSON.stringify(current.body) === JSON.stringify(row.body)) {
               ok = true;
               if (!row.body.answerJobId) {
+                if (isChannel(textChannel)) {
+                  const last = lastUserChannel(botId);
+                  void deliver(userId, { text: `Connected ${row.body.toolkitName}. Your Bot will continue the task.` }, { kind: 'system', channel: isChannel(last) ? last : textChannel });
+                }
                 updateRow(botId, seq, { ...row.body, status: 'connected', accountDetails: verified.accountLabel ? { accountLabel: verified.accountLabel, connectedAt: verified.connectedAt ?? null, displayStatus: verified.displayStatus! } : undefined });
                 const answerJobId = enqueue(botId, { type: 'system', connectionCardSeq: seq, text: `The user connected ${row.body.toolkitName}. Continue with what you were doing.` });
                 const resolved = getRow(botId, seq);
@@ -911,6 +920,11 @@ api.get('/apps/callback', async (c) => {
         }
       }
     }
+  }
+  if (textChannel) {
+    c.header('Cache-Control', 'no-store');
+    c.header('Referrer-Policy', 'no-referrer');
+    return c.html(`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>${ok ? 'Connected' : 'Connection not confirmed'}</title><h1>${ok ? 'App connected' : 'Connection not confirmed'}</h1><p>Return to your Swarm text thread.</p>`);
   }
   const message = JSON.stringify({ type: 'swarm-connected', slug, ok }).replace(/</g, '\\u003c');
   if (native) {

@@ -1,3 +1,5 @@
+import { bindPlatformGoogleToPhone, clearPlatformGooglePhone, googlePhoneChoiceId, takePlatformGooglePhone } from './google-phone.js';
+import { rememberPlatformTextIdentity } from './text-hint.js';
 import { Hono, type Context } from 'hono';
 import type { PoolClient } from 'pg';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
@@ -44,9 +46,11 @@ export const inkboxMessenger:PlatformMessenger={
   verify:(raw,h)=>ib.verifySignature(raw,{requestId:h['x-inkbox-request-id'],timestamp:h['x-inkbox-timestamp'],signature:h['x-inkbox-signature']},env.inkboxSigningKey),
   async line(){
     if(!this.ready())return null;
-    const r=await ib.routerInfo(env.inkboxAdminKey),command=`connect @${env.inkboxHandle.replace(/^@/,'')}`;
+    const direct = /^\+\d{8,15}$/.test(process.env.INKBOX_LINE_NUMBER ?? '') ? process.env.INKBOX_LINE_NUMBER : undefined;
+    const number = direct ?? (await ib.routerInfo(env.inkboxAdminKey)).number;
+    const command = direct ? 'hi' : `connect @${env.inkboxHandle.replace(/^@/,'')}`;
     const whatsapp=await ib.getWhatsAppOnboarding(env.inkboxIdentityKey,env.inkboxIdentityId).catch(()=>null);
-    return {number:r.number,connectCommand:command,smsLink:`sms:${r.number}?&body=${encodeURIComponent(command)}`,whatsapp:whatsapp?.ready?{number:whatsapp.number,messageText:whatsapp.messageText,messageLink:whatsapp.messageLink,qr:whatsapp.messageQrPngDataUrl}:null};
+    return {number,direct:!!direct,connectCommand:command,smsLink:`sms:${number}?&body=${encodeURIComponent(command)}`,whatsapp:whatsapp?.ready?{number:whatsapp.number,messageText:whatsapp.messageText,messageLink:whatsapp.messageLink,qr:whatsapp.messageQrPngDataUrl}:null};
   },
   async typing(conversation){
     const response=await fetch(`${env.inkboxBaseUrl}/api/v1/imessage/typing`,{method:'POST',redirect:'error',signal:AbortSignal.timeout(10000),headers:{'X-API-Key':env.inkboxIdentityKey,'Content-Type':'application/json'},body:JSON.stringify({conversation_id:conversation})});
@@ -87,8 +91,8 @@ export function platformMessaging(directory:Directory,envelopes:TenantEnvelopes,
     await directory.pool.query('DELETE FROM platform_rate_windows WHERE window_id<$1',[window-2]);
     return row.hits<=limit;
   }
-  async function linkRoute(tenant:string,e:{phone:string;channel:Channel;conversationId?:string},requiredSession?:string){
-    await ownership.link(tenant,e.phone,e.channel,e.conversationId,requiredSession);
+  async function linkRoute(tenant:string,e:{phone:string;channel:Channel;conversationId?:string},requiredSession?:string,reconnect=true){
+    await ownership.link(tenant,e.phone,e.channel,e.conversationId,requiredSession,reconnect);
   }
   app.get('/api/join/:code',async c=>{
     const invite=await ownership.invite(c.req.param('code')),line=invite?await messenger.line() as any:null;
@@ -118,7 +122,10 @@ export function platformMessaging(directory:Directory,envelopes:TenantEnvelopes,
       await client.query("DELETE FROM messaging_tokens WHERE tenant_id=$1 AND purpose='link'",[s.tenant_id]);
       await client.query("INSERT INTO messaging_tokens(hash,tenant_id,purpose,session_hash,expires_at) VALUES($1,$2,'link',$3,$4)",[hashToken(code),s.tenant_id,s.hash,new Date(expiresAt)]);
     });
-    return c.json({code,expiresAt,...line,qr:line.smsLink?await QRCode.toDataURL(line.smsLink,{margin:1,width:200}):null});
+    const text = `LINK ${code}`;
+    const smsLink = line.direct ? `sms:${line.number}?&body=${encodeURIComponent(text)}` : line.smsLink;
+    const whatsapp = line.whatsapp?.number ? { ...line.whatsapp, messageLink: `https://wa.me/${digits(line.whatsapp.number)}?text=${encodeURIComponent(text)}` } : null;
+    return c.json({code,expiresAt,...line,smsLink,whatsapp,qr:smsLink?await QRCode.toDataURL(smsLink,{margin:1,width:200}):null});
   });
   async function sendLogin(tenant:string,channel:Channel,id=opaqueToken(),authorize?:(client?:PoolClient)=>Promise<unknown>){
     const route=await ownership.begin(tenant,channel,id,undefined,authorize);if(!route)return;
@@ -144,6 +151,7 @@ export function platformMessaging(directory:Directory,envelopes:TenantEnvelopes,
     if(!result)return c.redirect(`${process.env.PLATFORM_URL}/?login=expired`,303);
     if(old)revoke(old.tenant_id,old.hash);
     setCookie(c,'swarm_session',result.raw,{secure:true,httpOnly:true,sameSite:'Lax',path:'/',maxAge:604800});
+    await rememberPlatformTextIdentity(c, directory, result.tenant);
     return c.redirect(process.env.PLATFORM_URL!,303);
   });
   for(const linking of [false,true]){
@@ -154,12 +162,15 @@ export function platformMessaging(directory:Directory,envelopes:TenantEnvelopes,
       const b=await c.req.json(),phone=digits(b.phone);
       if(phone.length<8||phone.length>15)return c.json({error:'Enter your full number with country code.'},400);
       if(!await rate(`phone:${phone}`,5)||!await rate(`phone-ip:${ip(c)}`,30))return c.json({error:'Too many tries. Wait a few minutes.'},429);
+      const google = !linking && b.google === true ? googlePhoneChoiceId(c) : undefined;
+      if (b.google && !google) return c.json({ error: 'Google authorization expired. Start again.' }, 410);
       const invitation=inviteInput(b.inviteCode);
       const id=opaqueToken(),code=String(randomInt(1000000)).padStart(6,'0');
-      await directory.pool.query('DELETE FROM phone_attempts WHERE phone=$1 OR expires_at<=now()',[phone]);
-      await directory.pool.query('INSERT INTO phone_attempts(hash,phone,ciphertext,code_hash,link_session,invite_code) VALUES($1,$2,$3,$4,$5,$6)',[hashToken(id),phone,secrets.seal(`phone:${hashToken(id)}`,{code,id}),codeHash(id,code),linking?s.hash:null,invitation??null]);
-      // Sending never proves ownership. Only the session-bound code verification does.
       const known=(await directory.pool.query("SELECT * FROM messaging_routes WHERE phone=$1 AND state='active' AND channel IN ('imessage','whatsapp') ORDER BY channel LIMIT 1",[phone])).rows[0];
+      const metadata = { code, id, google, channel: known?.channel, conversationId: known?.conversation_id };
+      await directory.pool.query('DELETE FROM phone_attempts WHERE phone=$1 OR expires_at<=now()',[phone]);
+      await directory.pool.query('INSERT INTO phone_attempts(hash,phone,ciphertext,code_hash,link_session,invite_code) VALUES($1,$2,$3,$4,$5,$6)',[hashToken(id),phone,secrets.seal(`phone:${hashToken(id)}`,metadata),codeHash(id,code),linking?s.hash:null,invitation??null]);
+      // Sending never proves ownership. Only the session-bound code verification does.
       let response:PhoneStart|null=null;
       if(known){
         try{
@@ -183,6 +194,8 @@ export function platformMessaging(directory:Directory,envelopes:TenantEnvelopes,
       const b=await c.req.json(),s=await session(c);
       if(typeof b.id!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(b.id)||getCookie(c,'swarm_phone_attempt')!==b.id)return c.json({error:'This code expired. Start again.'},401);
       if(linking&&!recent(s))return c.json({error:'Sign in again to link this phone.',code:'reauth_required'},401);
+      const google = !linking && b.google === true ? googlePhoneChoiceId(c) : undefined;
+      if (b.google && !google) return c.json({ error: 'Google authorization expired. Start again.' }, 410);
       let waiting:string|undefined,verified;
       try{verified=await directory.transaction(async client=>{
         const row=(await client.query('SELECT * FROM phone_attempts WHERE hash=$1 AND expires_at>now() FOR UPDATE',[hashToken(b.id)])).rows[0];
@@ -190,11 +203,20 @@ export function platformMessaging(directory:Directory,envelopes:TenantEnvelopes,
         await client.query('UPDATE phone_attempts SET attempts=attempts+1 WHERE hash=$1',[row.hash]);
         const expected=Buffer.from(row.code_hash),actual=Buffer.from(codeHash(b.id,String(b.code??'')));
         if(expected.length!==actual.length||!timingSafeEqual(expected,actual))return null;
+        const metadata = secrets.open<{ google?: string }>(`phone:${row.hash}`, row.ciphertext);
+        if (metadata.google !== google) return null;
         if(!linking)waiting=row.phone;
         const before=(await client.query("SELECT tenant_id FROM identities WHERE provider='phone' AND subject=$1",[row.phone])).rows[0];
+        if (google) {
+          if (!before) return null;
+          const choice = await takePlatformGooglePhone(client, google);
+          if (!choice || !await bindPlatformGoogleToPhone(client, before.tenant_id, choice.identity)) throw new MessagingNotFound();
+          await client.query('DELETE FROM phone_attempts WHERE hash=$1', [row.hash]);
+          return { ...row, tenant: before.tenant_id, created: false };
+        }
         const tenant=await directory.identityInTransaction(client,'phone',row.phone,{name:'Swarm member'},linking?s.hash:undefined,typeof b.inviteCode==='string'?b.inviteCode:row.invite_code??undefined);
         await client.query('DELETE FROM phone_attempts WHERE hash=$1',[row.hash]);return {...row,tenant,created:!before&&!linking};
-      });}catch(error){if(error instanceof MessagingAdmissionError&&waiting)await noteVerifiedWaiter(directory,waiting,'imessage');throw error;}
+      });}catch(error){if (error instanceof MessagingNotFound && google) return c.json({ error: 'Could not connect Google to this phone account.' }, 409); if(error instanceof MessagingAdmissionError&&waiting)await noteVerifiedWaiter(directory,waiting,'imessage');throw error;}
       if(!verified)return c.json({error:'The code is invalid or expired.'},401);
       try{
         const tenant=verified.tenant;
@@ -203,6 +225,8 @@ export function platformMessaging(directory:Directory,envelopes:TenantEnvelopes,
         await linkRoute(tenant,{phone:verified.phone,channel:metadata.channel??'imessage',conversationId:metadata.conversationId},verified.link_session??undefined);
         deleteCookie(c,'swarm_phone_attempt',{path:'/api'});
         if(!linking)await issuePlatformSession(c,directory,tenant,revoke);
+        await rememberPlatformTextIdentity(c, directory, tenant);
+        if (google) clearPlatformGooglePhone(c);
         return c.json({ok:true,created:verified.created,phone:verified.phone});
       }catch{return c.json({error:'This phone is linked to another account or authorization changed.'},409);}
     });
@@ -215,16 +239,6 @@ export function platformMessaging(directory:Directory,envelopes:TenantEnvelopes,
     if(!e)return c.body(null,204);
     // The signed provider payload alone determines the sender. Browser/model fields never route an event.
     let identity=(await directory.pool.query("SELECT i.tenant_id FROM identities i JOIN tenants t ON t.id=i.tenant_id WHERE i.provider='phone' AND i.subject=$1 AND t.state NOT IN ('deleting','deleted')",[e.phone])).rows[0];
-    if(e.channel!=='sms'){
-      const pending=(await directory.pool.query('SELECT * FROM phone_attempts WHERE phone=$1 AND expires_at>now() ORDER BY created_at DESC LIMIT 1',[e.phone])).rows[0];
-      if(pending){
-        const challenge=secrets.open<any>(`phone:${pending.hash}`,pending.ciphertext);
-        const updated={...challenge,channel:e.channel,conversationId:e.conversationId};
-        await directory.pool.query('UPDATE phone_attempts SET ciphertext=$2 WHERE hash=$1',[pending.hash,secrets.seal(`phone:${pending.hash}`,updated)]);
-        await messenger.send(e.channel,{phone:e.phone,conversation:e.conversationId},{text:`Your Swarm sign-in code is ${challenge.code}. It expires in 10 minutes. If you did not request it, ignore it.`},`phone-reply-${hashToken(e.messageId)}`);
-        return c.body(null,204);
-      }
-    }
     const link=e.text.trim().match(/^LINK\s+([A-Z0-9]{16})$/i);
     if(link&&!e.reaction){
       if(!await rate(`link-phone:${e.phone}`,5))return c.body(null,204);
@@ -238,6 +252,17 @@ export function platformMessaging(directory:Directory,envelopes:TenantEnvelopes,
       if(tenant){await envelopes.create(tenant.owner);await linkRoute(tenant.owner,e,tenant.session);}
       return c.body(null,204);
     }
+    if(!e.reaction){
+      const pending=(await directory.pool.query('SELECT * FROM phone_attempts WHERE phone=$1 AND expires_at>now() ORDER BY created_at DESC LIMIT 1',[e.phone])).rows[0];
+      if(pending && e.channel === 'sms' && !identity) return c.body(null,204);
+      if(pending && e.channel !== 'sms'){
+        const challenge=secrets.open<any>(`phone:${pending.hash}`,pending.ciphertext);
+        const updated={...challenge,channel:e.channel,conversationId:e.conversationId};
+        await directory.pool.query('UPDATE phone_attempts SET ciphertext=$2 WHERE hash=$1',[pending.hash,secrets.seal(`phone:${pending.hash}`,updated)]);
+        await messenger.send(e.channel,{phone:e.phone,conversation:e.conversationId},{text:`Your Swarm sign-in code is ${challenge.code}. It expires in 10 minutes. If you did not request it, ignore it.`},`phone-reply-${hashToken(e.messageId)}`);
+        return c.body(null,204);
+      }
+    }
     if(!identity&&!e.reaction){
       const invite=e.text.trim().match(/^(?:JOIN\s+)?([A-Z0-9]{8,16})$/i)?.[1];
       try{
@@ -249,7 +274,9 @@ export function platformMessaging(directory:Directory,envelopes:TenantEnvelopes,
       }catch(error){if(error instanceof MessagingAdmissionError){await noteVerifiedWaiter(directory,e.phone,e.channel);return c.body(null,204);}throw error;}
     }
     if(!identity)return c.body(null,204);
-    const route=await ownership.route(identity.tenant_id,e.channel);
+    const linked = await ownership.route(identity.tenant_id,e.channel);
+    if (!linked && !e.reaction) await linkRoute(identity.tenant_id,e,undefined,false);
+    const route = linked ?? await ownership.route(identity.tenant_id,e.channel);
     if(!route)return c.body(null,204);
     if(/^\/(web|login)\s*$/i.test(e.text)){
       await sendLogin(identity.tenant_id,e.channel,`login-${hashToken(e.messageId)}`);return c.body(null,204);

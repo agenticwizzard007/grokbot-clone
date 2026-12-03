@@ -77,19 +77,30 @@ export function registerLegacyFenceFunctions(db: Database.Database) {
   });
 }
 
+function unownedTable(table: Table) {
+  // Google choice rows hold short-lived browser proofs before a local identity is bound.
+  return table.name === 'server_settings' || (table.name === 'google_phone_choices' &&
+    table.foreign.length === 0 && table.columns.join(',') === 'id,proof,expires_at');
+}
+
 /** Compile ownership to SQL, so late writers on another connection/process are
  * also fenced. Unknown schemas are refused, including empty extension tables.
  * server_settings is shared platform configuration and never tenant-exported. */
 function ownerQueries(table: Table, alias: string, schema: Map<string, Table>, trail: string[] = []): string[] {
   const col = (name: string) => `${alias}.${quote(name)}`;
   if (table.name === 'users') return [`SELECT ${col('id')} AS owner`];
-  if (table.name === 'server_settings') return [];
+  if (unownedTable(table)) return [];
   if (table.name === 'knowledge_migrations') return [`SELECT tenant_id AS owner FROM ${TABLE} WHERE state='held'`];
   const queries: string[] = [], refs = [...table.foreign];
   const reference = (from: string, target: string, to: string) => {
     if (table.columns.includes(from) && schema.has(target) && !refs.some(r => r.from === from && r.table === target && (r.to || 'id') === to)) refs.push({ from, table: target, to });
   };
   for (const name of ['user_id', 'provisional_user_id', 'link_user_id', 'attach_user_id', 'created_by']) reference(name, 'users', 'id');
+  if (table.name === 'messaging_account_merges') {
+    reference('source_id', 'users', 'id');
+    reference('target_id', 'users', 'id');
+  }
+  if (table.name === 'phone_logins') reference('merged_user_id', 'users', 'id');
   for (const name of ['bot_id', 'parent_bot_id', 'active_bot_id', 'from_bot_id', 'to_bot_id', 'assigned_bot_id', 'child_bot_id']) reference(name, 'bots', 'id');
   for (const name of ['job_id', 'parent_job_id', 'active_job_id']) reference(name, 'agent_jobs', 'id');
   reference('link_session', 'auth_sessions', 'token');
@@ -131,7 +142,7 @@ function triggers(schema: Table[], derived: Set<string>) {
     if (/CREATE VIRTUAL TABLE/i.test(table.sql)) throw new Error('Legacy virtual tables require an explicit ownership migration.');
     if (table.foreign.some(ref => (ref.seq ?? 0) > 0)) throw new Error('Legacy composite foreign keys require explicit ownership migration.');
     const queries = (alias: string) => ownerQueries(table, alias, byName);
-    if (table.name === 'server_settings') continue;
+    if (unownedTable(table)) continue;
     if (!queries('NEW').length) throw new Error(`Legacy ownership mapping is missing: ${table.name}`);
     for (const operation of ['INSERT', 'UPDATE', 'DELETE']) {
       const owners = (operation === 'UPDATE' ? ['OLD', 'NEW'] : [operation === 'DELETE' ? 'OLD' : 'NEW']).flatMap(queries);
@@ -147,7 +158,7 @@ function triggers(schema: Table[], derived: Set<string>) {
 function replacementTriggers(db: Database.Database, schema: Table[], derived: Set<string>) {
   const byName = new Map(schema.map(table => [table.name, table])), output: { name: string; sql: string }[] = [];
   for (const table of schema) {
-    if (table.name === 'server_settings' || derived.has(table.name)) continue;
+    if (unownedTable(table) || derived.has(table.name)) continue;
     // REPLACE's implicit deletes can skip delete triggers on another connection.
     // Guard every unique conflict, including rowid and index-specific collation.
     const indexes = db.prepare(`PRAGMA index_list(${quote(table.name)})`).all() as { name: string; unique: number; partial: number }[];

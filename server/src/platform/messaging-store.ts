@@ -24,14 +24,15 @@ export class MessagingOwnership {
     return (await client.query(`SELECT r.* FROM messaging_routes r JOIN tenants t ON t.id=r.tenant_id
       WHERE r.tenant_id=$1 AND r.channel=$2 AND r.state='active' AND t.state NOT IN ('deleting','deleted','failed')`, [tenant,channel])).rows[0];
   }
-  async link(tenant: string, phone: string, channel: PhoneChannel, conversation?: string, requiredSession?:string) {
+  async link(tenant: string, phone: string, channel: PhoneChannel, conversation?: string, requiredSession?:string, reconnect = true) {
     await this.directory.transaction(async client => {
       await this.lock(client,tenant);
       if(requiredSession&&!(await client.query(`SELECT 1 FROM sessions WHERE hash=$1 AND tenant_id=$2 AND expires_at>now()
         AND last_seen_at>now()-interval '24 hours' AND authenticated_at>now()-interval '10 minutes' FOR UPDATE`,[requiredSession,tenant])).rowCount)throw new MessagingNotFound();
       if (!(await client.query("SELECT 1 FROM identities WHERE provider='phone' AND subject=$1 AND tenant_id=$2",[phone,tenant])).rowCount) throw new MessagingNotFound();
       const route=(await client.query(`INSERT INTO messaging_routes(tenant_id,channel,phone,conversation_id) VALUES($1,$2,$3,$4)
-        ON CONFLICT(tenant_id,channel) DO UPDATE SET state='active',phone=excluded.phone,conversation_id=excluded.conversation_id,revision=messaging_routes.revision+1 RETURNING *`,[tenant,channel,phone,conversation??null])).rows[0];
+        ON CONFLICT(tenant_id,channel) DO UPDATE SET state='active',phone=excluded.phone,conversation_id=excluded.conversation_id,revision=messaging_routes.revision+1 WHERE $5 RETURNING *`,[tenant,channel,phone,conversation??null,reconnect])).rows[0];
+      if (!route) return;
       const id=`phone-link-${opaqueToken()}`;
       const ciphertext=await this.envelopes.encrypt(tenant,`event:${id}`,{type:'messaging-link',phone,channel,conversationId:conversation,revision:String(route.revision)});
       await client.query('INSERT INTO wake_events(tenant_id,id,ciphertext) VALUES($1,$2,$3)',[tenant,id,Buffer.from(ciphertext)]);

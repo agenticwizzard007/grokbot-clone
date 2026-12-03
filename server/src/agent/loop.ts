@@ -1,3 +1,4 @@
+import { textApprovalExpired } from '../messaging/store.js';
 import { isReviewApproval } from './review-approvals.js';
 import { apiRunDiagnostic, withApiRunDiagnostics } from './run-diagnostics.js';
 import { resumeVoiceApproval } from '../voice-action-approvals.js';
@@ -1244,20 +1245,22 @@ export function resolveApproval(userId: string, approvalId: string, decision: 'a
   if (!ap || ap.user_id !== userId) throw new Error('not found');
   if (ap.status !== 'pending') return ap.status as ApprovalStatus;
   if (ap.tool === 'update_profile:timezone' && decision === 'always') decision = 'allow';
+  const expired = textApprovalExpired(userId, approvalId, ap.created_at);
   // Vault fills are approved per use: "Always allow" never becomes a standing grant.
   if (isVaultApprovalKey(ap.tool)) {
     if (decision === 'always') decision = 'allow';
-    if (decision === 'deny') {
+    if (!expired && decision === 'deny') {
       const itemId = String(ap.tool).slice(6, String(ap.tool).indexOf('@'));
       const item = db.prepare('SELECT label FROM vault_items WHERE id=? AND user_id=?').get(itemId, userId) as { label: string } | undefined;
       const origin = String(ap.tool).slice(String(ap.tool).indexOf('@') + 1);
       if (item) vaultAudit(userId, itemId, item.label, 'denied', origin === 'unknown' ? null : origin, ap.bot_id);
     }
   }
-  const status = decision === 'deny' ? 'denied' : decision === 'always' ? 'always' : 'allowed';
+  const status = expired ? 'expired'
+    : decision === 'deny' ? 'denied' : decision === 'always' ? 'always' : 'allowed';
   db.prepare('UPDATE approvals SET status=?, resolved_at=? WHERE id=?').run(status, now(), approvalId);
   const card = getRow(ap.bot_id, ap.row_seq);
-  if (decision === 'always') {
+  if (status === 'always') {
     // Scope a grant to the mode the user is choosing now, including cards opened before a mode switch.
     const step = db.prepare("SELECT body FROM rows WHERE bot_id=? AND kind='tool-call' AND json_extract(body,'$.callId')=? ORDER BY seq DESC LIMIT 1").get(ap.bot_id, ap.call_id) as { body: string } | undefined;
     const reviewAction = isReviewApproval(approvalId) && card?.body.type === 'card' && card.body.card === 'approval'
