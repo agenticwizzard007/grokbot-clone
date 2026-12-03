@@ -156,8 +156,9 @@
 /* ---------- A4: phone pruning and alignment ---------- */
 @media (max-width: 760px) {
   /* Tasks: the page title repeats the shell header, so TasksView keeps it for screen readers only. */
-  :root .paper-shell .tasks-view .work-heading--shell-titled:not(:has(.tasks-heading-actions)) { display: none; }
   :root .paper-shell .tasks-view .work-heading--shell-titled { min-height: 0; justify-content: flex-end; }
+  /* With only the hidden title left, the row takes no space below the tabs. */
+  :root .paper-shell .tasks-view .work-heading--shell-titled:not(:has(.tasks-heading-actions)) { position: absolute; }
   :root .paper-shell .tasks-view .work-heading--shell-titled .tasks-heading-actions { flex: 1 1 auto; justify-content: flex-end; }
   /* Loops is a secondary button, not bare text. */
   :root .paper-shell .tasks-view .tasks-heading-actions > a.btn--secondary {
