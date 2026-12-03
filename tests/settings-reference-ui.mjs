@@ -194,11 +194,16 @@ async function checkLayoutGroups(page, dashboards) {
   const controls = dashboards ? 'Dashboard controls' : 'Layout controls';
   await settings.getByRole('group', { name: controls, exact: true }).waitFor();
   const groups = await settings.locator('.appearance-settings .appearance-section > .layout-section__header > h2').allTextContents();
-  if (dashboards) assert.deepEqual(groups, ['Customize', 'Dashboards'], 'Dashboards shows only its own groups');
-  else {
-    for (const group of ['Customize', 'Dashboards', 'Sidebar', 'Home', 'Shortcuts', 'Agent', 'Manage']) {
+  // Phones: the shell header already says Dashboards, and Layout leaves dashboards to their own tab.
+  const phone = page.viewportSize().width <= 760;
+  if (dashboards) {
+    assert.deepEqual(groups, phone ? ['Customize'] : ['Customize', 'Dashboards'], 'Dashboards shows only its own groups');
+    assert.equal(await settings.locator('#appearance-dashboards[aria-label="Dashboards"]').count(), 1, 'The Dashboards list keeps its name');
+  } else {
+    for (const group of ['Customize', ...(phone ? [] : ['Dashboards']), 'Sidebar', 'Home', 'Shortcuts', 'Agent', 'Manage']) {
       assert.ok(groups.includes(group), `Layout includes the ${group} group`);
     }
+    if (phone) assert.equal(await settings.locator('#appearance-dashboards').count(), 0, 'Phone Layout does not repeat Dashboards');
   }
 }
 
@@ -299,8 +304,16 @@ try {
         await checkFrame(page, width, theme, section);
         if (section === 'general') {
           await checkGroupedCard(page, width <= 760);
-          await checkSwitch(page, settings.getByRole('switch', { name: 'Show details panel', exact: true }));
-          await checkKeyboardFocus(page, settings.getByRole('button', { name: 'View', exact: true }), 'General action');
+          if (width > 760) {
+            await checkSwitch(page, settings.getByRole('switch', { name: 'Show details panel', exact: true }));
+            await checkKeyboardFocus(page, settings.getByRole('button', { name: 'View', exact: true }), 'General action');
+          } else {
+            // Phones have no side details panel and no shortcut keyboard; Diagnostics stays.
+            assert.equal(await settings.getByRole('switch', { name: 'Show details panel', exact: true }).count(), 0, 'Phones omit the details panel default');
+            assert.equal(await settings.getByRole('heading', { name: 'Keyboard', exact: true }).count(), 0, 'Phones omit the Keyboard section');
+            await checkKeyboardFocus(page, settings.getByRole('button', { name: 'Change', exact: true }), 'General action');
+            assert.ok((await settings.getByRole('button', { name: 'Diagnostics', exact: true }).boundingBox()).height >= 44, 'Diagnostics keeps a 44px target');
+          }
         }
         if (!section) {
           await checkKeyboardFocus(page, settings.getByRole('searchbox', { name: 'Search settings', exact: true }), 'Settings search', '.settings-search');

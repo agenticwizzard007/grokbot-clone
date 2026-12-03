@@ -54,11 +54,13 @@ try {
     };
     const fullSection = async section => {
       const content = page.locator('.app-settings__page');
-      const lateText = { general: 'Keyboard shortcuts', account: 'Current session', messaging: 'Share Swarm', usage: 'Plan limits', learning: 'Save learning settings', computer: 'Linux and Mac computers', permissions: 'Computer settings', apps: 'Your connected accounts', mcp: 'Team tools', subscriptions: 'Manage device access', keys: 'Composio · Connected apps · Connected' };
+      // Phones omit the Keyboard section; Diagnostics is the last General control there.
+      const lateText = { general: width <= 760 ? 'Diagnostics' : 'Keyboard shortcuts', account: 'Current session', messaging: 'Share Swarm', usage: 'Plan limits', learning: 'Save learning settings', computer: 'Linux and Mac computers', permissions: 'Computer settings', apps: 'Your connected accounts', mcp: 'Team tools', subscriptions: 'Manage device access', keys: 'Composio · Connected apps · Connected' };
       const last = content.getByText(lateText[section], { exact: true });
       await last.waitFor({ timeout: 3000 });
       await last.scrollIntoViewIfNeeded();
-      if (section === 'general') {
+      if (section === 'general' && width <= 760) assert.equal(await content.getByRole('switch', { name: 'Show details panel', exact: true }).count(), 0);
+      if (section === 'general' && width > 760) {
         await content.getByRole('switch', { name: 'Show details panel', exact: true }).waitFor();
         await content.getByRole('button', { name: 'View', exact: true }).click();
         assert.ok(await content.locator('.settings-shortcuts .cfg-row').count() >= 5);
