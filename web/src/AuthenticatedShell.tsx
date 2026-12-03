@@ -32,6 +32,7 @@ import './styles/modals.css';
 import './styles/viewer.css';
 import './styles/voice.css';
 import './styles/composer-models.css';
+import './styles/status-states.css';
 import './styles/mobile.css';
 import './styles/paper-core.css'; // accepted shared shell and core responsive geometry
 import './components/sidebar-labels.css';

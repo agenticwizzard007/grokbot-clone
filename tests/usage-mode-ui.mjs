@@ -166,7 +166,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(e('div',{className:'
     await closeDetails('Connection details');
     failed = false; unknown = true;
     await page.evaluate(() => window.refreshUsage());
-    await pill.and(page.getByRole('button', { name: /Provider default/ })).waitFor();
+    await pill.and(page.getByRole('button', { name: /Choose a model/ })).waitFor();
     await openDetails('Connection details');
     await details.getByRole('status').filter({ hasText: /^Not connected$/ }).waitFor();
     assert.equal(await pill.locator('.model-billing, .model-pill__effort').count(), 0);

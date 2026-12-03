@@ -28,11 +28,13 @@ export function BotsView() {
       <div className="pb-bots__grid">{roster.map(bot => {
         const state = userFacingLive(live[bot.id]);
         const setup = isInSetup(bot);
+        // One status per card: the chip, or plain text when chips are hidden by customization.
         const status = state?.awaiting ? 'Needs you' : state?.isRunning ? 'Working' : setup ? 'Setup' : 'Ready';
+        const role = bot.label || (bot.mode === 'personal' ? 'Personal assistant' : 'Teammate');
         return <Card key={bot.id} className="pb-bot-card">
           <button type="button" className="pb-bot-card__open" onClick={() => openConversation(bot.id)} aria-description="Open conversation">
-            <span className="pb-bot-card__identity"><BotAvatarFor bot={bot} size={44} /><span className="pb-bot-card__name"><strong>{displayName(bot)}</strong>{bot.isPrimary && <span className="pb-pill">Primary</span>}<small>{bot.label || (bot.mode === 'personal' ? 'Personal assistant' : 'Teammate')}</small></span><span className={`pb-pill pb-pill--${state?.awaiting ? 'warn' : state?.isRunning ? 'success' : 'neutral'}`}>{status}</span></span>
-            <span className="pb-bot-card__status">{state?.awaiting ? 'Needs approval' : state?.isRunning ? 'Working' : setup ? 'Continue setup' : 'Idle'}</span>
+            <span className="pb-bot-card__identity"><BotAvatarFor bot={bot} size={44} /><span className="pb-bot-card__name"><strong>{displayName(bot)}</strong>{bot.isPrimary && <span className="pb-pill">Primary</span>}</span><span className={`pb-pill pb-pill--${state?.awaiting ? 'warn' : state?.isRunning ? 'success' : 'neutral'}`}>{status}</span></span>
+            <span className="pb-bot-card__role">{role}{statusChips === 'hide' && ` · ${status}`}</span>
           </button>
         </Card>;
       })}</div>
@@ -40,7 +42,7 @@ export function BotsView() {
     </Section>
     {roomsSection !== 'hide' && <Section data-ui-id="bots.roomsSection" title="Rooms" action={<button type="button" className="link-btn pb-bots__phone-room" onClick={() => useStore.getState().setModal('group')}>New room</button>}>
       {rooms.map(room => <Card key={room.id}><button type="button" className="pb-room-card" onClick={() => openConversation(room.id)}><Users size={24} aria-hidden /><strong>{room.name}</strong>{!!room.unread && <span className="pb-pill">{room.unread} new</span>}</button></Card>)}
-      {ready && !rooms.length && <p>No rooms yet.</p>}
+      {ready && !rooms.length && <p className="pb-bots__rooms-empty">No rooms yet. A room is a group chat where you and several Bots work together.</p>}
     </Section>}
     <button type="button" className="btn btn--primary pb-bots__phone-create" onClick={create}>Create a Bot</button>
   </Page></main>;

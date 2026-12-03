@@ -256,9 +256,17 @@ export function backFromWork() { backToParent(); }
 
 export let detailsCaller: HTMLElement | null = null;
 
+/** Signed out, every route shows the sign-in page, so the tab names that page instead of a hidden route. */
+export const SIGN_IN_TITLE = 'Sign in · Swarm';
+const signedOut = () => { const state = useStore.getState(); return state.authChecked && !state.user && !/^\/join\//.test(window.location.pathname); };
+export function documentTitle(screen: Screen): string {
+  const state = useStore.getState();
+  return signedOut() ? SIGN_IN_TITLE : screenTitle(screen, state.bots, state.botsLoaded);
+}
+
 function applyScreen(requested: Screen, normalize = true, trail = navigation.trail) {
   const roster = useStore.getState();
-  if (normalize) document.title = screenTitle(requested, roster.bots, roster.botsLoaded);
+  if (normalize) document.title = documentTitle(requested);
   const screen = resolveScreen(requested, roster.bots, roster.botsLoaded);
   if (!screen) return; // the hash is the pending intent; a newer action replaces it
   if ('bot' in requested && screen.kind === 'bots') useConfigUI.setState({ botSettingsDrafts: {}, botSettingsDirty: false, botSettingsLeave: null });
@@ -333,7 +341,11 @@ navigationActions.modal = modal => {
     backFromSurface();
   }
 };
-document.title = screenTitle(navigation.screen ?? defaultScreen(), useStore.getState().bots, useStore.getState().botsLoaded);
+document.title = documentTitle(navigation.screen ?? defaultScreen());
+useStore.subscribe((state, previous) => {
+  if (state.authChecked === previous.authChecked && state.user === previous.user) return;
+  if (signedOut()) document.title = SIGN_IN_TITLE;
+});
 window.addEventListener('popstate', navigation.restore);
 window.addEventListener('hashchange', navigation.restore);
 let navigationAccount: string | undefined;

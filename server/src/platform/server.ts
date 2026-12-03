@@ -7,6 +7,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { getCookie } from 'hono/cookie';
 import { serve } from '@hono/node-server';
 import { serveStatic } from '@hono/node-server/serve-static';
+import { spaFallback } from '../lib/spa-fallback.js';
 import type { Server } from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -120,7 +121,7 @@ export async function startPlatform() {
   app.route('/', platformAccountRoutes(directory, tenant => broker.revoke(tenant)));
   app.all('/api/*', platformTenantRequest(directory, broker));
   const webDist=path.resolve(new URL('.',import.meta.url).pathname,'../../../web/dist');
-  if(fs.existsSync(webDist)){app.use('/*',serveStatic({root:path.relative(process.cwd(),webDist)}));app.get('*',c=>c.html(fs.readFileSync(path.join(webDist,'index.html'),'utf8')));}
+  if(fs.existsSync(webDist)){app.use('/*',serveStatic({root:path.relative(process.cwd(),webDist)}));app.get('*',spaFallback(()=>fs.readFileSync(path.join(webDist,'index.html'),'utf8')));}
   const metrics=await startOperationsMetrics(directory,'platform',{state:()=>({ready:broker.ready})})
     .catch(async error=>{notifications.stop();await directory.pool.end();throw error;});
   const server=serve({fetch:app.fetch,port:Number(process.env.PORT??8787)});

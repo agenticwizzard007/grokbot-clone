@@ -47,6 +47,7 @@ import { useAccessReauth } from './useAccessReauth';
 import { useAccessPanel } from './useAccessPanel';
 import '../../styles/settings.css';
 import '../../styles/access-settings.css';
+import '../../styles/status-states.css';
 
 const THEME_LABEL: Record<Theme, string> = { system: 'System', light: 'Light', dark: 'Dark' };
 
@@ -214,7 +215,10 @@ function KeyCard({ name, title, status, canEdit, onChange }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   return <div className="settings-key-row">
-    <Row leading={<ProviderMark provider={name === 'voice' ? 'xai' : name} />} title={<span className="settings-provider">{title}<span className="cfg-chip">{status.set ? 'Key saved' : 'Not connected'}</span></span>} trailing={<button type="button" className="cfg-btn cfg-btn--secondary" disabled={!canEdit || busy} aria-expanded={editing} onClick={() => setEditing(v => !v)}>{status.set ? 'Replace' : 'Add key'}</button>} />
+    {/* Accounts that cannot change server keys get the reason instead of a disabled Add key button. */}
+    <Row leading={<ProviderMark provider={name === 'voice' ? 'xai' : name} />} title={<span className="settings-provider">{title}<span className="cfg-chip">{status.set ? 'Key saved' : 'Not connected'}</span></span>}
+      subtitle={canEdit ? undefined : <span className="cfg-row__sub key-row__reason">Not available on this server. Only the server owner can {status.set ? 'change' : 'add'} this key.</span>}
+      trailing={canEdit && <button type="button" className="cfg-btn cfg-btn--secondary" disabled={busy} aria-expanded={editing} onClick={() => setEditing(v => !v)}>{status.set ? 'Replace' : 'Add key'}</button>} />
     {editing && <form className="settings-inline-form" onSubmit={async e => {
       e.preventDefault(); if (!value.trim() || busy) return;
       setBusy(true); setError('');
@@ -424,6 +428,8 @@ function LocalComputerSection({ details, detailsError, reload }: { details: Comp
   const nativeMac = !!details?.localComputer?.enabled;
   const paired = !!details?.pairing?.paired;
   const here = details?.thisComputer;
+  // The server reports no pairing for this account: PC connections are not offered here.
+  const pairingOff = !!details && !nativeMac && !details.pairing && !here;
   const refresh = () => {
     if (useStore.getState().user?.id !== accountId) return;
     useConfigUI.getState().bump('access-computer');
@@ -481,7 +487,11 @@ function LocalComputerSection({ details, detailsError, reload }: { details: Comp
   };
 
   return <>
-    <Section title="Connection"><Card variant="list"><Row leading={<SettingIcon icon={Monitor} />} title={nativeMac ? 'Your Mac' : 'Your PC'} subtitle={<span className="cfg-chip">{connected ? 'Connected' : 'Not connected'}</span>} trailing={!nativeMac && details && <>
+    <Section title="Connection"><Card variant="list"><Row leading={<SettingIcon icon={Monitor} />} title={nativeMac ? 'Your Mac' : 'Your PC'} subtitle={<>
+      <span className="cfg-chip">{connected ? 'Connected' : pairingOff ? 'Turned off' : 'Not connected'}</span>
+      {pairingOff ? <span className="cfg-row__sub computer-connect-note">Connecting a computer is turned off on this server.</span>
+        : !connected && !nativeMac && <span className="cfg-row__sub computer-connect-note">To connect, open Swarm on the computer Bots should use and choose Connect there.</span>}
+    </>} trailing={!nativeMac && details && !pairingOff && <>
       {!connected && <button type="button" className="cfg-btn cfg-btn--primary" disabled={busy} onClick={here?.available && !here.active ? useHere : pair}>Connect</button>}
       {(here?.active || paired) && <SettingsMenu disabled={busy} items={[
         ...(here?.active ? [{ label: 'Stop', onSelect: () => setConfirm('stop') }] : []),
@@ -543,10 +553,11 @@ function PermissionsSection() {
               <Row key={p.tool}  leading={<SettingIcon icon={ShieldCheck} />} title={<>{h.app}{h.action ? ` · ${h.action}` : ''}</>} subtitle={<><div className="cfg-row__sub">{p.tool.startsWith('api_max:') ? 'Ask before every action only · ' : 'Standard and CLI plans · '}{p.mode === 'always_allow' ? 'Always allowed' : p.mode === 'blocked' ? 'Never allowed' : 'Asks first'}{!displayTool.startsWith('mcp_') && <> · <code className="cfg-code">{displayTool}</code></>}</div></>} trailing={<><button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => askAgain(p.tool)}>Ask again</button>{rowError?.tool === p.tool && <div className="cfg-error cfg-error--inset" role="alert">{rowError.text}</div>}</>} />
             );
           })}</Card></Section>
-      <div className="device-access-link" data-swarm-device-access-link="">
-
-        <button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => useConfigUI.getState().openAppSettings('computer')}>Computer <ChevronRight size={14} aria-hidden /></button>
-      </div>
+      {/* Computer approvals live on the Computer page; a labelled row says what opens there. */}
+      <Section><Card variant="list" data-swarm-device-access-link="">
+        <Row leading={<SettingIcon icon={Monitor} />} title="Computer permissions" subtitle={<span className="cfg-row__sub">Ask before Bots use their computer, and device access.</span>}
+          trailing={<button type="button" className="cfg-btn cfg-btn--secondary" aria-label="Open computer permissions" onClick={() => useConfigUI.getState().openAppSettings('computer')}>Open <ChevronRight size={14} aria-hidden /></button>} />
+      </Card></Section>
     </>
   );
 }
