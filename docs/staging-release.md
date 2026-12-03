@@ -56,3 +56,21 @@ npm run verify:deployment -- https://swarm-team.fly.dev path/to/release-manifest
 The verifier rejects mismatched revisions/hashes, missing bundles, missing workflow/learning/report controls, and API paths that fall back to HTML. `/api/version` and `/build.json` must report the same release; HTML and build metadata revalidate while fingerprinted assets remain immutable. Complete authenticated browser checks of the workflow, learning, team board and synopsis pages before recording the release as verified.
 
 For rollback, first establish that the recorded previous image supports the current database semantics. A pre-Hermes image (for example `1fd91e1`) must not open a volume upgraded by v39/v40: it exposes deleted/corrected knowledge and cannot delete skills with immutable revision history. Run the [offline knowledge compatibility check and recovery procedure](hermes-knowledge-recovery.md); prefer a compatible forward repair. Keep the database backup and migration journals; do not delete tables or replay jobs with uncertain external outcomes. A code rollback alone does not restore earlier database state, and an older backup requires reconciliation of subsequent deletions, corrections and external actions before serving users.
+
+## Data backup and restore
+
+Staging data is one SQLite database (`/data/swarm.db`) on the Fly volume `swarm_data`. Two layers protect it:
+
+1. Fly volume snapshots, taken daily and kept for the retention window set with `flyctl volumes update <volume-id> --snapshot-retention <days> -a swarm-team-app`. The release workflow also takes one before every deploy. This is the recovery path if the whole volume is lost: create a new volume from the snapshot with `flyctl volumes create swarm_data --snapshot-id <id>`.
+2. Consistent SQLite backups kept in `/data/backups` on the same volume, driven from any computer with flyctl access:
+
+```
+node scripts/staging-data.mjs backup [--keep 7]
+node scripts/staging-data.mjs list
+node scripts/staging-data.mjs verify --name swarm-YYYYMMDDTHHMMSSZ.db
+node scripts/staging-data.mjs pull --name swarm-YYYYMMDDTHHMMSSZ.db --out ./backups
+node scripts/staging-data.mjs restore --name swarm-YYYYMMDDTHHMMSSZ.db --dry-run
+node scripts/staging-data.mjs restore --name swarm-YYYYMMDDTHHMMSSZ.db --yes
+```
+
+`backup` uses the SQLite online backup API, checks the copy with `PRAGMA integrity_check`, and prunes to the newest `--keep` files. `restore` checks the chosen backup first, takes a safety backup of the current database, stops the server process, swaps the file in, and waits for `/api/health` (restarting the machine if needed). Backups contain real account data: `pull` copies them off the volume, so keep pulled files private and delete them when done. Run `restore --dry-run` first, and prefer a forward repair over restoring older data (see the rollback notes above).
