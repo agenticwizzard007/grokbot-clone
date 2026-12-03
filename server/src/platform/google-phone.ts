@@ -14,18 +14,10 @@ export function googlePhoneChoiceId(c: Context) {
 }
 
 export async function offerPlatformGooglePhone(c: Context, directory: Directory, choice: Choice) {
-  const subject = choice.identity.subject;
-  const eligible = await directory.pool.query(`SELECT 1 WHERE
-    EXISTS (SELECT 1 FROM identities WHERE provider='phone') AND NOT EXISTS (
-      SELECT 1 FROM identities WHERE provider='google' AND subject=$1
-      UNION ALL SELECT 1 FROM legacy_identity_claims WHERE provider='google' AND subject=$1
-    )`, [subject]);
-  if (!eligible.rowCount) return false;
   const raw = opaqueToken(), id = hashToken(raw);
   await directory.pool.query(`INSERT INTO auth_attempts(hash,provider,browser_hash,payload,expires_at)
     VALUES ($1,'google-phone',$1,$2,now()+interval '10 minutes')`, [id, { encrypted: platformSecrets().seal(`google-phone:${id}`, choice) }]);
   setCookie(c, COOKIE, raw, { secure: true, httpOnly: true, sameSite: 'Lax', path: '/api/auth', maxAge: 600 });
-  return true;
 }
 
 export async function takePlatformGooglePhone(client: PoolClient, id: string) {

@@ -26,12 +26,12 @@ test('platform Google plus phone proof reuses the tenant and can add a second te
   const { platformMessaging } = await import('../server/src/platform/messaging.js');
   const { privateKey, publicKey } = await generateKeyPair('RS256');
   const jwk = { ...await exportJWK(publicKey), kid: 'fixture-key', alg: 'RS256' };
-  let nonce = '';
+  let nonce = '', subject = '';
   t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
     const host = new URL(input instanceof Request ? input.url : String(input)).hostname;
     if (host === 'www.googleapis.com') return Response.json({ keys: [jwk] });
     if (host === 'oauth2.googleapis.com') {
-      return Response.json({ id_token: await new SignJWT({ sub: 'fixture-google-subject', email: 'p@example.test', email_verified: true, nonce })
+      return Response.json({ id_token: await new SignJWT({ sub: subject, email: 'p@example.test', email_verified: true, nonce })
         .setProtectedHeader({ alg: 'RS256', kid: 'fixture-key' }).setIssuer('https://accounts.google.com')
         .setAudience('fixture-platform-client').setIssuedAt().setExpirationTime('5m').sign(privateKey) });
     }
@@ -54,11 +54,27 @@ test('platform Google plus phone proof reuses the tenant and can add a second te
   const cookie = (r: Response, name: string) => r.headers.getSetCookie().find(v => v.startsWith(`${name}=`))?.split(';')[0] ?? '';
   const post = (url: string, body: unknown, cookies = '') => app.request(url, { method: 'POST',
     headers: { 'content-type': 'application/json', cookie: cookies }, body: JSON.stringify(body) });
-  const start = await app.request('/api/auth/google/start');
-  const provider = new URL(start.headers.get('location')!);
-  nonce = provider.searchParams.get('nonce')!;
-  const choice = await app.request(`/api/auth/google/callback?state=${provider.searchParams.get('state')}&code=fixture`,
-    { headers: { cookie: cookie(start, 'swarm_google_attempt') } });
+  const google = async (id: string, hint = '') => {
+    subject = id;
+    const start = await app.request('/api/auth/google/start', { headers: { cookie: hint } });
+    const provider = new URL(start.headers.get('location')!);
+    nonce = provider.searchParams.get('nonce')!;
+    return app.request(`/api/auth/google/callback?state=${provider.searchParams.get('state')}&code=fixture`,
+      { headers: { cookie: [cookie(start, 'swarm_google_attempt'), hint].filter(Boolean).join('; ') } });
+  };
+  const ordinary = await google('fixture-ordinary-google-subject');
+  assert.equal(ordinary.headers.get('location'), origin);
+  assert.ok(cookie(ordinary, 'swarm_session'));
+
+  const phoneStart = await post('/api/auth/phone/start', { phone });
+  const { id: phoneId } = await phoneStart.json() as any;
+  assert.match(code, /^\d{6}$/);
+  const phoneSignIn = await post('/api/auth/phone/verify', { id: phoneId, code }, cookie(phoneStart, 'swarm_phone_attempt'));
+  assert.equal(phoneSignIn.status, 200);
+  const hint = cookie(phoneSignIn, 'swarm_text_hint');
+  assert.ok(hint);
+  assert.equal(hint.includes(phone), false);
+  const choice = await google('fixture-google-subject', hint);
   assert.match(choice.headers.get('location')!, /google_phone_choice/);
   const proofCookie = cookie(choice, 'swarm_platform_google_phone');
   const beginPhone = await post('/api/auth/phone/start', { phone, google: true }, proofCookie);
@@ -72,7 +88,7 @@ test('platform Google plus phone proof reuses the tenant and can add a second te
   const { user, googleLinked } = await (await app.request('/api/auth/me', { headers: { cookie: cookie(verified, 'swarm_session') } })).json() as any;
   assert.equal(user.id, tenant);
   assert.equal(googleLinked, true);
-  assert.equal((await directory.pool.query('SELECT count(*) AS n FROM tenants')).rows[0].n, '1');
+  assert.equal((await directory.pool.query('SELECT count(*) AS n FROM tenants')).rows[0].n, '2');
   const inbound = { id: 'fixture-wa-event', event_type: 'whatsapp.received',
     data: { message: { id: 'fixture-wa-message', remote_number: `+${phone}`, conversation_id: 'wa-thread', text: 'Hi' } } };
   assert.ok((await post('/api/messaging/inkbox/webhook', inbound)).ok);

@@ -10,6 +10,7 @@ import { legacyWorkHeld } from '../security/legacy-work.js';
 import { legacyWritableRows } from '../platform/legacy-database-fence.js';
 import { TEXT_APPROVAL_TTL, isChannel, signUser, verifyUserSig, type Channel } from './store.js';
 import type { Verdict } from './approvals.js';
+import { rememberTextIdentity } from './text-hint.js';
 
 db.exec(`CREATE TABLE IF NOT EXISTS messaging_actions (
   id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -63,9 +64,10 @@ messagingActions.use('*', async (c, next) => {
   c.header('Content-Security-Policy', "default-src 'none'; form-action 'self'; frame-ancestors 'none'");
   await next();
 });
-messagingActions.get('/:ticket', c => {
+messagingActions.get('/:ticket', async c => {
   const row = findAction(c.req.param('ticket'));
   if (!row) return c.text('This link has expired or already been used.', 410);
+  await rememberTextIdentity(c, row.user_id);
   // Link previews can load this page without starting OAuth or making a decision.
   const tool = row.kind === 'approve' ? pendingApproval(row.user_id, row.bot_id ?? '', row.ref)?.tool : row.ref;
   const label = tool && /^[a-z0-9_:-]{1,120}$/i.test(tool) ? `<p>${tool}</p>` : '';

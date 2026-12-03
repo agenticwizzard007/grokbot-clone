@@ -274,7 +274,7 @@ export const isAdminPhone = (phone: string) => adminPhones().includes(digits(pho
 /** The first text a new member gets (sent before the account exists when they've only just connected). */
 export const welcomeText = (botName = 'Quinn', name?: string | null) => {
   const first = name?.split(/\s+/)[0];
-  return `Hi${first ? ` ${first}` : ''}! 👋 I'm ${botName}, your Swarm. I can get things done on the web, handle email and calendar once you connect them, and bring in teammate Bots for bigger jobs. Use Settings > Messaging to connect your web sign-in and use the same account and Bots everywhere. If you start on the web with Google, choose to connect with this phone number. Connect Gmail there if you want me to help with mail. Let's get you set up; it takes a minute.`;
+  return `Hi${first ? ` ${first}` : ''}! 👋 I'm ${botName}, your Swarm. I can get things done on the web, handle email and calendar once you connect them, and bring in teammate Bots for bigger jobs. Sign in on the web with this number. Use Settings > Messaging to connect your web sign-in and use the same account and Bots everywhere. Connect Gmail there if you want me to help with mail. Let's get you set up; it takes a minute.`;
 };
 
 function connectSender(userId: string, s: Sender) {
@@ -296,7 +296,7 @@ export async function startAccount(s: Sender, invitedBy: string | null, opts: { 
     text: `[onboarding] A new user just joined by ${CHANNEL_NAMES[s.channel]}${inviter ? `, invited by ${inviter}` : ''}. ` +
       `Their ${CHANNEL_NAMES[s.channel]} name: ${s.name ?? 'unknown'}. Their number starts with +${s.phone.slice(0, Math.max(1, s.phone.length - 7))}. ` +
       `${s.text ? `Their first message was: ${JSON.stringify(s.text.slice(0, 300))}. ` : ''}` +
-      'The welcome text was already sent. Start onboarding now, following the Onboarding section of your instructions: ask the first question in one short text. Before onboarding feels complete, remind them to use Settings > Messaging to connect their web sign-in to the same account and Bots. If they start on the web with Google, they can verify this phone number to connect it. They can connect Gmail there if they want help with email.',
+      'The welcome text was already sent. Start onboarding now, following the Onboarding section of your instructions: ask the first question in one short text. Before onboarding feels complete, remind them to use Settings > Messaging to connect their web sign-in to the same account and Bots. They can sign in on the web with this phone number and connect Gmail there if they want help with email.',
   });
   return userId;
 }

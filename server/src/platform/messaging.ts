@@ -1,4 +1,5 @@
 import { bindPlatformGoogleToPhone, clearPlatformGooglePhone, googlePhoneChoiceId, takePlatformGooglePhone } from './google-phone.js';
+import { rememberPlatformTextIdentity } from './text-hint.js';
 import { Hono, type Context } from 'hono';
 import type { PoolClient } from 'pg';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
@@ -150,6 +151,7 @@ export function platformMessaging(directory:Directory,envelopes:TenantEnvelopes,
     if(!result)return c.redirect(`${process.env.PLATFORM_URL}/?login=expired`,303);
     if(old)revoke(old.tenant_id,old.hash);
     setCookie(c,'swarm_session',result.raw,{secure:true,httpOnly:true,sameSite:'Lax',path:'/',maxAge:604800});
+    await rememberPlatformTextIdentity(c, directory, result.tenant);
     return c.redirect(process.env.PLATFORM_URL!,303);
   });
   for(const linking of [false,true]){
@@ -223,6 +225,7 @@ export function platformMessaging(directory:Directory,envelopes:TenantEnvelopes,
         await linkRoute(tenant,{phone:verified.phone,channel:metadata.channel??'imessage',conversationId:metadata.conversationId},verified.link_session??undefined);
         deleteCookie(c,'swarm_phone_attempt',{path:'/api'});
         if(!linking)await issuePlatformSession(c,directory,tenant,revoke);
+        await rememberPlatformTextIdentity(c, directory, tenant);
         if (google) clearPlatformGooglePhone(c);
         return c.json({ok:true,created:verified.created,phone:verified.phone});
       }catch{return c.json({error:'This phone is linked to another account or authorization changed.'},409);}

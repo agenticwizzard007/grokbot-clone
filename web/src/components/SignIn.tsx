@@ -1,7 +1,7 @@
 import { ChevronLeft } from 'lucide-react';
 import { Page, Row } from './layout';
 import { ProviderLabel } from './ProviderMark';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import '@fontsource-variable/instrument-sans';
 import '../styles/signin-brand.css';
 import { configApi } from '../lib/configApi';
@@ -17,6 +17,7 @@ import { planResume, useConfigUI } from '../configStore';
 import { PlatformOnboarding } from './PlatformOnboarding';
 
 export function SignIn() {
+  const phoneInputId = useId();
   const platform = useStore(s => s.platform);
   const [invitation] = useState(() => new URLSearchParams(location.search).get('invite') ?? undefined);
   const [onboarding, setOnboarding] = useState(() => new URLSearchParams(location.search).get('onboarding') ?? undefined);
@@ -81,7 +82,7 @@ export function SignIn() {
           <div className="card__error signin__error" role="alert">{error}</div>
           {googleLogin && <AuthLink href={`/api/auth/google/start${invite ? `?invite=${encodeURIComponent(invite)}` : ''}`}>Try again</AuthLink>}
         </div> : <div className="card__error signin__error" role="alert">{error}</div>)}
-        <PhoneAuth key={phoneAttempt} mode="signin" google={googleChoice} onCodeStep={setCodeStep} inviteCode={invite} onOnboarding={platform ? setOnboarding : undefined} />
+        <PhoneAuth key={phoneAttempt} mode="signin" google={googleChoice} onCodeStep={setCodeStep} inviteCode={invite} onOnboarding={platform ? setOnboarding : undefined} phoneInputId={phoneInputId} />
         {googleChoice ? <div className="signin__providers">
           <button type="button" className="btn btn--secondary" disabled={busy} onClick={() => void createSeparate()}>Create a separate account</button>
           <a href="/">Back to sign-in</a>
@@ -89,6 +90,7 @@ export function SignIn() {
           <div className="signin__divider" role="separator" aria-label="or"><span aria-hidden="true">or</span></div>
           <div className="signin__providers">
             {googleLogin && <AuthLink className="signin__google" href={`/api/auth/google/start${invite ? `?invite=${encodeURIComponent(invite)}` : ''}`} icon={<GoogleG />}>Continue with Google</AuthLink>}
+            {googleLogin && !codeStep && <button type="button" className="phone-auth__link" onClick={() => document.getElementById(phoneInputId)?.focus()}>Started by text? Continue with your phone</button>}
             {appleLogin && <AppleSignIn invite={invite} />}
             <OpenRouterSignIn invite={invite} label="Continue with OpenRouter" />
           </div>

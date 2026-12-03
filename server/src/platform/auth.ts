@@ -1,4 +1,5 @@
 import { clearPlatformGooglePhone, googlePhoneChoiceId, offerPlatformGooglePhone, takePlatformGooglePhone } from './google-phone.js';
+import { hasPlatformTextHint } from './text-hint.js';
 import { AdmissionError, inviteInput } from './onboarding.js';
 import { onboardingRoutes } from './onboarding-routes.js';
 import { authBoundary, authFailure, authStage } from '../auth/events.js';
@@ -12,6 +13,7 @@ import { appleAvailability, appleConfiguration, exchangeAppleCode, type AppleCli
 import { exchangeOpenRouterCode } from '../auth/openrouter-provider.js';
 
 const proof = (s: unknown): s is string => typeof s==='string'&&/^[A-Za-z0-9_-]{43}$/.test(s);
+class PlatformGooglePhoneChoiceRequired extends Error {}
 export function platformAuth(directory: Directory, envelopes: TenantEnvelopes, revoked: (tenant:string,session?:string)=>void) {
   const app=new Hono(), origin=process.env.PLATFORM_URL!;
   if(!origin?.startsWith('https://'))throw new Error('Platform login requires HTTPS.');
@@ -89,11 +91,19 @@ export function platformAuth(directory: Directory, envelopes: TenantEnvelopes, r
         const callback=new URL(`/api/auth/${provider}/callback`,origin).href;
         const identity=provider==='google'?await exchangeGoogleCode(data.code,a.data.verifier,a.data.nonce,callback,stage=>authStage(c,stage)):provider==='apple'?await exchangeAppleCode(data.code,appleConfiguration().clients.web,a.data.nonce,true,stage=>authStage(c,stage)):await exchangeOpenRouterCode(data.code,a.data.verifier,stage=>authStage(c,stage));
         authStage(c,'account');
-        if (provider === 'google' && !a.link_session && !a.data.native &&
-            await offerPlatformGooglePhone(c, directory, { identity: identity as GoogleIdentity, invite: a.data.invite })) {
+        const profile = { name: 'name' in identity ? identity.name ?? 'Swarm member' : 'Swarm member', email: 'email' in identity ? identity.email ?? undefined : undefined };
+        const hinted = provider === 'google' && !a.link_session && !a.data.native && await hasPlatformTextHint(c, directory);
+        const tenant = await directory.transaction(client => directory.identityInTransaction(
+          client, provider, identity.subject, profile, a.link_session ?? undefined, a.data.invite,
+          hinted ? () => { throw new PlatformGooglePhoneChoiceRequired(); } : undefined,
+        )).catch(error => {
+          if (error instanceof PlatformGooglePhoneChoiceRequired) return null;
+          throw error;
+        });
+        if (!tenant) {
+          await offerPlatformGooglePhone(c, directory, { identity: identity as GoogleIdentity, invite: a.data.invite });
           return c.redirect(`${origin}/?login=google_phone_choice`, 303);
         }
-        const tenant=await directory.identity(provider,identity.subject,{name:'name' in identity?identity.name??'Swarm member':'Swarm member',email:'email' in identity?identity.email??undefined:undefined},a.link_session??undefined,a.data.invite);
         authStage(c,'delivery');
         await envelopes.create(tenant);
         if('key' in identity)await envelopes.event(tenant,`openrouter-${opaqueToken()}`,{type:'provider-key',provider:'openrouter',key:identity.key},a.link_session??undefined);

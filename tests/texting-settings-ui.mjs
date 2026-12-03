@@ -45,10 +45,17 @@ try {
     await page.getByRole('button', { name: 'Cancel' }).click();
     await page.getByRole('button', { name: 'Merge accounts' }).click();
     await page.getByText('This account keeps its primary Bot.', { exact: false }).waitFor();
+    await context.clearCookies();
+    await page.route('**/api/auth/me', route => route.fulfill({ json: { user: null, googleLogin: true } }));
+    await page.goto('about:blank');
+    await page.goto(server.base);
+    await page.getByRole('link', { name: 'Continue with Google' }).waitFor();
+    await page.getByRole('button', { name: 'Started by text? Continue with your phone' }).click();
+    assert.equal(await page.getByRole('textbox', { name: 'Phone number' }).evaluate(el => el === document.activeElement), true);
     assert.deepEqual(errors, []);
     await context.close();
   }
-  console.log('Settings > Messaging card passed at 390px and 1280px.');
+  console.log('Settings > Messaging and the text-first sign-in option passed at 390px and 1280px.');
 } finally {
   await browser?.close();
   await server.close();

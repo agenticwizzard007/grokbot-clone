@@ -10,6 +10,7 @@ import { finishNativeLogin } from '../native-auth.js';
 import { sealSecret, unsealSecret } from '../settings.js';
 import { exchangeGoogleCode, googleAuthorization, googleAvailable, googleCallbackError, randomProof, type GoogleIdentity } from './google-provider.js';
 import { AccountMergeError, mergeProofOwner, mergeReconnectList, mergeVerifiedAccount, requireMergeSession } from '../messaging/account-merge.js';
+import { hasTextHint } from '../messaging/text-hint.js';
 import { publicAuthBodyLimit } from '../security/body-limits.js';
 import { deploymentRole, isTenant } from '../deployment.js';
 import { newId } from '../lib/ids.js';
@@ -123,15 +124,23 @@ export async function sweepGoogleLoginAuthorizations(options: { keep?: readonly 
 const composioGoogle = () => !googleAvailable() && env.composioEnabled && !isTenant;
 export const googleSignInAvailable = () => googleAvailable() || composioGoogle();
 export const googleLinked = (userId: string) => !!db.prepare('SELECT 1 FROM google_identities WHERE user_id=?').get(userId);
-export function resolveGoogleAccount(identity: GoogleIdentity, linking?: { userId: string; sessionHash: string }, preferId?: string) {
+class GoogleChoiceRequired extends Error {}
+
+export function resolveGoogleAccount(identity: GoogleIdentity, linking?: { userId: string; sessionHash: string }, preferId?: string, textHint = false) {
   return db.transaction(() => {
     if (linking && userFromSessionHash(linking.sessionHash)?.id !== linking.userId) throw new Error('google_link_required');
     const existing = db.prepare('SELECT user_id FROM google_identities WHERE subject=?').get(identity.subject) as { user_id: string } | undefined;
     if (existing && linking && existing.user_id !== linking.userId) throw new Error('google_already_linked');
     if (existing) return existing.user_id;
-    const userId = linking?.userId ?? createAccount({ email: identity.email, name: identity.name, preferId }).id;
+    const bind = (userId: string) => db.prepare('INSERT INTO google_identities VALUES (?,?)').run(identity.subject, userId);
+    // Validate the new user and provider binding first. Offering the choice rolls
+    // back both inserts before creating Bot files or scheduling provisioning.
+    const userId = linking?.userId ?? createAccount({ email: identity.email, name: identity.name, preferId }, textHint ? id => {
+      bind(id);
+      throw new GoogleChoiceRequired();
+    } : undefined).id;
     if (db.prepare('SELECT 1 FROM google_identities WHERE user_id=?').get(userId)) throw new Error('google_already_linked');
-    db.prepare('INSERT INTO google_identities VALUES (?,?)').run(identity.subject, userId);
+    bind(userId);
     if (linking) {
       const row = db.prepare('SELECT email FROM users WHERE id=?').get(userId) as { email: string };
       if (isPlaceholderEmail(row.email) && !db.prepare('SELECT 1 FROM users WHERE lower(email)=lower(?)').get(identity.email)) {
@@ -143,7 +152,6 @@ export function resolveGoogleAccount(identity: GoogleIdentity, linking?: { userI
 }
 const CHOICE_COOKIE = 'swarm_google_phone_choice';
 type Choice = { id: string; identity: GoogleIdentity; provisional?: string; attemptId?: string };
-class GoogleChoiceRequired extends Error {}
 
 function offerGoogleChoice(c: Context, identity: GoogleIdentity, attemptId?: string, provisional?: string) {
   const id = randomProof();
@@ -208,7 +216,7 @@ async function mergeGoogleAccount(identity: GoogleIdentity, attempt: Attempt) {
  * earlier Google sign-in (before bindings existed) is adopted only when that same account still holds its own ACTIVE
  * Gmail authorization for this same Google subject; any other existing email fails closed (link required).
  */
-async function resolveVerifiedGoogle(identity: GoogleIdentity, linking?: { userId: string; sessionHash: string }, provisionalId?: string, finish: (resolve: () => string) => string = resolve => db.transaction(resolve).immediate()) {
+async function resolveVerifiedGoogle(c: Context, identity: GoogleIdentity, linking?: { userId: string; sessionHash: string }, provisionalId?: string, finish: (resolve: () => string) => string = resolve => db.transaction(resolve).immediate()) {
   const bound = db.prepare('SELECT 1 FROM google_identities WHERE subject=?').get(identity.subject);
   if (!bound && !linking) {
     const legacy = db.prepare('SELECT id FROM users WHERE lower(email)=? AND id<>? AND NOT EXISTS (SELECT 1 FROM google_identities g WHERE g.user_id=users.id)').get(identity.email, provisionalId ?? '') as { id: string } | undefined;
@@ -220,12 +228,8 @@ async function resolveVerifiedGoogle(identity: GoogleIdentity, linking?: { userI
       });
     }
   }
-  return finish(() => {
-    if (!linking && deploymentRole === 'standalone' &&
-        !db.prepare('SELECT 1 FROM google_identities WHERE subject=?').get(identity.subject) &&
-        db.prepare('SELECT 1 FROM users WHERE phone IS NOT NULL LIMIT 1').get()) throw new GoogleChoiceRequired();
-    return resolveGoogleAccount(identity, linking, provisionalId);
-  });
+  const textHint = !bound && !linking && await hasTextHint(c);
+  return finish(() => resolveGoogleAccount(identity, linking, provisionalId, textHint));
 }
 // Outstanding fallback authorizations still need cleanup after OIDC is enabled, including on restart.
 // Install regardless of current credentials so later Settings changes can also enable cleanup.
@@ -314,7 +318,7 @@ googleAuth.get('/callback', authBoundary('google', 'legacy', async c => {
       authStage(c, 'provider');
       const identity = verified = await googleIdentityFor(sealed.account, sealed.provisional);
       authStage(c, 'account');
-      userId = merging ? await mergeGoogleAccount(identity, a) : await resolveVerifiedGoogle(identity, a.link_user_id ? { userId: a.link_user_id, sessionHash: a.link_session! } : undefined, sealed.provisional, resolve => finishComposioResolution(a.id, sealed.provisional, resolve));
+      userId = merging ? await mergeGoogleAccount(identity, a) : await resolveVerifiedGoogle(c, identity, a.link_user_id ? { userId: a.link_user_id, sessionHash: a.link_session! } : undefined, sealed.provisional, resolve => finishComposioResolution(a.id, sealed.provisional, resolve));
       authStage(c, 'session');
       createSession(c, userId);
     } catch (error) {
@@ -341,7 +345,7 @@ googleAuth.get('/callback', authBoundary('google', 'legacy', async c => {
     if (!verifier) throw new Error('google_invalid');
     const identity = verified = await exchangeGoogleCode(c.req.query('code') ?? '', verifier, a.nonce, callback(), stage => authStage(c, stage));
     authStage(c, 'account');
-    const userId = merging ? await mergeGoogleAccount(identity, a) : await resolveVerifiedGoogle(identity, a.link_user_id ? { userId: a.link_user_id, sessionHash: a.link_session! } : undefined);
+    const userId = merging ? await mergeGoogleAccount(identity, a) : await resolveVerifiedGoogle(c, identity, a.link_user_id ? { userId: a.link_user_id, sessionHash: a.link_session! } : undefined);
     authStage(c, 'session');
     createSession(c, userId);
     return c.redirect(finishNativeLogin(c, userId) ?? (merging ? `${env.appUrl}/?login=accounts_merged#settings/messaging` : signedIn()));

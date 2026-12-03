@@ -66,6 +66,7 @@ const { getLink, getPrefs, setPrefs } = await import('../server/src/messaging/st
 const { appendRow, listBots } = await import('../server/src/store.js');
 const { sessionHash } = await import('../server/src/lib/auth.js');
 const { AccountMergeError, mergeVerifiedAccount } = await import('../server/src/messaging/account-merge.js');
+const { messagingActionLink } = await import('../server/src/messaging/actions.js');
 const { personalOpenRouterKey, saveOpenRouterKey } = await import('../server/src/providers/openrouter.js');
 const { privateKey: readPrivateKey, savePrivateKey } = await import('../server/src/providers/private-keys.js');
 const { accountPreferences, saveAccountPreferences, sealSecret } = await import('../server/src/settings.js');
@@ -161,7 +162,15 @@ test('Google-first account links by signed SMS webhook and keeps one Bot thread 
   assert.equal(getLink(googleUser.id, 'whatsapp')?.status, 'logged_out');
 });
 
-test('phone-first sign-in consumes browser-bound Google proof, with a separate-account fallback', async () => {
+test('new Google users on a server with phone accounts sign in directly without a browser hint', async () => {
+  assert.ok(accountByPhone('15550100101'));
+  const r = await google('new-google-browser', 'new-google-browser@example.test');
+  assert.match(r.headers.get('location')!, /signed_in=1/);
+  assert.equal(cookie(r, 'swarm_google_phone_choice'), '');
+  assert.equal((await me(cookie(r, 'swarm_session'))).email, 'new-google-browser@example.test');
+});
+
+test('a signed text sign-in link remembers the browser and Google then offers phone proof or separate signup', async () => {
   const phone = '15550100102';
   const starting = users();
   const event = inbound(phone, 'First message from this phone');
@@ -172,14 +181,31 @@ test('phone-first sign-in consumes browser-bound Google proof, with a separate-a
   nonPhone.data.message.remote_number = `person${phone}@fixture.test`;
   assert.equal((await hook(nonPhone)).status, 204);
   assert.equal(users(), starting);
-  assert.equal((await hook(event)).status, 200);
-  assert.ok((await hook({ ...event, id: randomUUID() })).ok);
+  assert.equal((await hook(event)).status, 204);
+  assert.equal((await hook({ ...event, id: randomUUID() })).status, 204);
   const existing = accountByPhone(phone)!;
   await turn(existing.id);
   assert.equal(users(), starting + 1);
   assert.equal((db.prepare('SELECT COUNT(*) AS n FROM messaging_inbox WHERE id LIKE ?').get(`%${event.data.message.id}`) as any).n, 1);
-  const r = await google('phone-google', 'phone-google@example.test');
-  assert.match(r.headers.get('location')!, /google_phone_choice/);
+  await send(phone, '/web');
+  await drain(existing.id);
+  const link = sent.findLast(m => m.conversation_id === `thread-${phone}` && m.text.includes('/api/auth/text?'))?.text.match(/https:\/\/\S+/)?.[0];
+  assert.ok(link);
+  const login = await app.request(link);
+  const hint = cookie(login, 'swarm_text_hint');
+  const hintHeader = login.headers.getSetCookie().find(v => v.startsWith('swarm_text_hint=')) ?? '';
+  assert.ok(hint);
+  assert.match(hintHeader, /HttpOnly/i);
+  assert.match(hintHeader, /SameSite=Lax/i);
+  assert.match(hintHeader, /Secure/i);
+  assert.match(hintHeader, /Max-Age=7776000/i);
+  assert.equal(hintHeader.includes(phone), false);
+  assert.equal(hintHeader.includes(existing.id), false);
+  assert.match(decodeURIComponent(hint.slice(hint.indexOf('=') + 1)), /^[\w-]{43}\.[A-Za-z0-9+/=]+$/);
+
+  const r = await google('phone-google', 'phone-google@example.test', hint);
+  assert.equal(r.headers.get('location'), `${origin}/?login=google_phone_choice`);
+  assert.equal(cookie(r, 'swarm_session'), '');
   assert.equal(users(), starting + 1);
   const choice = cookie(r, 'swarm_google_phone_choice');
   const attempt = await post('/api/auth/phone/start', { phone, google: true }, choice);
@@ -191,16 +217,50 @@ test('phone-first sign-in consumes browser-bound Google proof, with a separate-a
   assert.equal((await post('/api/auth/phone/verify', { id, code }, choice)).status, 400);
   const result = await post('/api/auth/phone/verify', { id, code, google: true }, choice);
   assert.equal(result.status, 200);
+  assert.ok(cookie(result, 'swarm_text_hint'), 'phone code verification also remembers the browser');
   assert.equal((await me(cookie(result, 'swarm_session'))).id, existing.id);
-  assert.equal((await me(cookie(await google('phone-google', 'phone-google@example.test'), 'swarm_session'))).id, existing.id);
+  assert.equal((await me(cookie(await google('phone-google', 'phone-google@example.test', hint), 'swarm_session'))).id, existing.id);
   assert.equal(users(), starting + 1);
   assert.equal((await post('/api/auth/google/phone-choice', { action: 'create' }, choice)).status, 410);
 
-  const next = await google('separate-google', 'separate@example.test');
+  const next = await google('separate-google', 'separate@example.test', hint);
   const separate = await post('/api/auth/google/phone-choice', { action: 'create' }, cookie(next, 'swarm_google_phone_choice'));
   assert.equal(separate.status, 200);
   assert.equal((await me(cookie(separate, 'swarm_session'))).email, 'separate@example.test');
   assert.equal(users(), starting + 2);
+});
+
+test('Google errors take precedence over a valid hint, and tampered or expired hints are ignored', async () => {
+  const phone = '15550100111';
+  const { id: owner } = createAccount({ phone });
+  const link = messagingActionLink(owner, 'connect', 'github', 'imessage');
+  const signed = await app.request(link);
+  const hint = cookie(signed, 'swarm_text_hint');
+  assert.ok(hint, 'opening a signed app link remembers the browser');
+  assert.equal((await me(hint)) ?? null, null, 'the browser hint cannot authenticate');
+  assert.equal(cookie(await app.request(link + 'x'), 'swarm_text_hint'), '');
+
+  createAccount({ email: 'planted-google-email@example.test' });
+  const count = users();
+  const collision = await google('google-collision', 'planted-google-email@example.test', hint);
+  assert.equal(collision.headers.get('location'), `${origin}/?login=google_link_required`);
+  assert.equal(cookie(collision, 'swarm_google_phone_choice'), '');
+
+  db.exec(`CREATE TRIGGER fixture_google_promotion_failed BEFORE INSERT ON google_identities
+    WHEN NEW.subject='google-promotion-failure' BEGIN SELECT RAISE(ABORT,'fixture binding failure'); END`);
+  try {
+    const failure = await google('google-promotion-failure', 'google-promotion-failure@example.test', hint);
+    assert.equal(failure.headers.get('location'), `${origin}/?login=google_invalid`);
+    assert.equal(cookie(failure, 'swarm_google_phone_choice'), '');
+    assert.equal(users(), count);
+  } finally { db.exec('DROP TRIGGER fixture_google_promotion_failed'); }
+
+  const changed = hint.replace(/=(.)/, (_, start) => `=${start === 'a' ? 'b' : 'a'}`);
+  const tampered = await google('tampered-google-hint', 'tampered-google-hint@example.test', changed);
+  assert.match(tampered.headers.get('location')!, /signed_in=1/);
+  db.prepare('UPDATE messaging_text_hints SET expires_at=0 WHERE user_id=?').run(owner);
+  const expired = await google('expired-google-hint', 'expired-google-hint@example.test', hint);
+  assert.match(expired.headers.get('location')!, /signed_in=1/);
 });
 
 test('a pending web connection intercepts an inbound without trusting an unverified form claim', async t => {
@@ -216,6 +276,7 @@ test('a pending web connection intercepts an inbound without trusting an unverif
   assert.equal(accountByPhone(phone), null);
   const verified = await post('/api/messaging/phone/verify', { id, code: codeFor(phone) }, session);
   assert.equal(verified.status, 200);
+  assert.ok(cookie(verified, 'swarm_text_hint'));
   assert.equal(accountByPhone(phone)?.id, owner.id);
   // Settle the scheduled connect poll while the fixture database is still open.
   t.mock.timers.tick(3000);
@@ -449,8 +510,7 @@ test('Google OAuth can prove the source account and merge it into the current ph
   const target = createAccount({ phone: '15550100105', source: 'text' }).id;
   const targetSession = await webAccount((db.prepare('SELECT email FROM users WHERE id=?').get(target) as any).email);
   const newGoogle = await google('merge-google', 'merge-google@example.test');
-  const separate = await post('/api/auth/google/phone-choice', { action: 'create' }, cookie(newGoogle, 'swarm_google_phone_choice'));
-  const source = await me(cookie(separate, 'swarm_session'));
+  const source = await me(cookie(newGoogle, 'swarm_session'));
   const merge = await google('merge-google', source.email, targetSession, 'merge');
   assert.match(merge.headers.get('location')!, /accounts_merged/);
   assert.equal((await me(cookie(merge, 'swarm_session'))).id, target);
@@ -521,7 +581,9 @@ test('signed approval is one use, expires, and sends no credential values', asyn
     return new URL(card.text.match(/https:\/\/\S+/)![0]).pathname;
   };
   const live = await make('fixture-action-live');
-  assert.equal((await app.request(live)).status, 200);
+  const opened = await app.request(live);
+  assert.equal(opened.status, 200);
+  assert.ok(cookie(opened, 'swarm_text_hint'));
   assert.equal((await decision(live, 'deny')).status, 200);
   assert.equal((await decision(live, 'allow')).status, 410);
   const expired = await make('fixture-action-expired');

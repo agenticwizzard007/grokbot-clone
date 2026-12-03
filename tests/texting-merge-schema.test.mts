@@ -52,7 +52,7 @@ test('a fresh standalone schema supports account merges and the legacy database 
         const fenced = new Database(':memory:');
         try {
           const schema = db.prepare("SELECT sql FROM sqlite_schema WHERE type='table' AND name=?").pluck();
-          for (const table of ['users', 'auth_sessions', 'bots', 'messaging_account_merges', 'messaging_actions',
+          for (const table of ['users', 'auth_sessions', 'bots', 'messaging_account_merges', 'messaging_actions', 'messaging_text_hints',
             'google_oidc_attempts', 'google_merge_intents', 'google_phone_choices', 'phone_logins']) {
             const sql = schema.get(table);
             assert.equal(typeof sql, 'string', table);
@@ -67,6 +67,7 @@ test('a fresh standalone schema supports account merges and the legacy database 
           merge.run(held, other);
           merge.run('usr_deleted_texting_fixture', held);
           fenced.prepare("INSERT INTO messaging_actions(id,user_id,kind,ref,channel,expires_at) VALUES('action',?,'connect','fixture','sms',0)").run(held);
+          fenced.prepare("INSERT INTO messaging_text_hints VALUES('hint',?,0)").run(held);
           fenced.prepare("INSERT INTO google_oidc_attempts(id,nonce,verifier,link_user_id,expires_at) VALUES('attempt','nonce','fixture',?,0)").run(held);
           fenced.exec("INSERT INTO google_merge_intents VALUES ('attempt')");
           fenced.exec("INSERT INTO google_phone_choices VALUES ('choice','sealed-fixture',0)");
@@ -77,6 +78,7 @@ test('a fresh standalone schema supports account merges and the legacy database 
             ['messaging_account_merges', 'source_id', held],
             ['messaging_account_merges', 'target_id', held],
             ['messaging_actions', 'id', 'action'],
+            ['messaging_text_hints', 'token_hash', 'hint'],
             ['google_merge_intents', 'attempt_id', 'attempt'],
             ['phone_logins', 'id', 'phone'],
           ]) {

@@ -119,6 +119,7 @@ const ownershipRules: Readonly<Record<string, Rule>> = Object.freeze({
   messaging_links: keepTarget('channel'),
   messaging_messages: move,
   messaging_prefs: keepTarget(),
+  messaging_text_hints: discard,
   messaging_waitlist: move,
   native_consumer_cursors: move,
   native_context_receipts: move,

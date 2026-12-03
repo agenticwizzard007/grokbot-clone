@@ -18,7 +18,7 @@ const smsLink = (n: string, body: string) => `sms:${n}?&body=${encodeURIComponen
  * the one Swarm's contact card arrived in (Inkbox names that number when it refuses), never the router number.
  * mode 'signin': verifying signs in, or creates the account. mode 'attach': connects the number to this account.
  */
-export function PhoneAuth({ mode, onAttached, reauth = false, onCodeStep, inviteCode, onOnboarding, google = false, merge = false }: { google?: boolean; merge?: boolean; inviteCode?: string; onOnboarding?: (state: string) => void; onCodeStep?: (active: boolean) => void; mode: 'signin' | 'attach'; onAttached?: (s: MessagingStatus) => void; reauth?: boolean }) {
+export function PhoneAuth({ mode, onAttached, reauth = false, onCodeStep, inviteCode, onOnboarding, google = false, merge = false, phoneInputId }: { google?: boolean; merge?: boolean; inviteCode?: string; onOnboarding?: (state: string) => void; onCodeStep?: (active: boolean) => void; mode: 'signin' | 'attach'; onAttached?: (s: MessagingStatus) => void; reauth?: boolean; phoneInputId?: string }) {
   const phoneHint = useId();
   const [phone, setPhone] = useState('');
   const [start, setStart] = useState<PhoneStart | null>(null);
@@ -79,7 +79,7 @@ export function PhoneAuth({ mode, onAttached, reauth = false, onCodeStep, invite
       <form className="phone-auth" onSubmit={begin}>
         <label className="phone-auth__field">
           <span className="phone-auth__label">Phone number</span>
-          <input className="text-input phone-auth__input" type="tel" inputMode="tel" autoComplete="tel" placeholder="+356 9999 9999" value={phone} onChange={(e) => { setPhone(e.target.value); setError(null); }} aria-invalid={!!error} aria-describedby={phoneHint} />
+          <input id={phoneInputId} className="text-input phone-auth__input" type="tel" inputMode="tel" autoComplete="tel" placeholder="+356 9999 9999" value={phone} onChange={(e) => { setPhone(e.target.value); setError(null); }} aria-invalid={!!error} aria-describedby={phoneHint} />
         </label>
         <div className="phone-auth__input-hint" id={phoneHint}>Include your country code.</div>
         <AuthButton type="submit" disabled={busy} aria-busy={busy} icon={<Smartphone size={20} strokeWidth={1.75} />}>{busy ? 'Sending...' : mode === 'signin' && !google ? 'Continue with phone' : 'Send me a code'}</AuthButton>

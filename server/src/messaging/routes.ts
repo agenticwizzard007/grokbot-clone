@@ -1,6 +1,7 @@
 import { messagingActions } from './actions.js';
 import { consumeGoogleChoice, finishGoogleChoice, googlePhoneChoice } from '../auth/google.js';
 import { recentMergeResult } from './account-merge.js';
+import { rememberTextIdentity } from './text-hint.js';
 import { configuredLine, directLine } from './inkbox/lines.js';
 import { Hono } from 'hono';
 import QRCode from 'qrcode';
@@ -136,13 +137,15 @@ messagingPublic.post('/auth/phone/verify', publicAuthBodyLimit, async (c) => {
   });
   if (!r.ok) return c.json({ error: r.error, needInvite: r.needInvite ?? false }, r.status as 400);
   createSession(c, r.userId);
+  await rememberTextIdentity(c, r.userId);
   return c.json({ ok: true, created: r.created, ...(choice ? { redirect: finishGoogleChoice(c, choice, r.userId) ?? '/' } : {}) });
 });
 
-messagingPublic.get('/auth/text', (c) => {
+messagingPublic.get('/auth/text', async (c) => {
   const userId = consumeLoginToken(c.req.query('t') ?? '');
   if (!userId) return c.redirect(`${env.appUrl}/?login=expired`);
   createSession(c, userId);
+  await rememberTextIdentity(c, userId);
   return c.redirect(`${env.appUrl}/`);
 });
 
@@ -233,6 +236,7 @@ messagingApi.post('/phone/verify', async (c) => {
   const mergeSession = b.merge ? sessionHash(sessionFromCookie(c.req.header('cookie'))!) : undefined;
   const r = await verifyPhoneLogin(String(b.id ?? ''), String(b.code ?? ''), { attachTo: c.get('user').id, mergeSession });
   if (!r.ok) return c.json({ error: r.error }, r.status as 400);
+  await rememberTextIdentity(c, r.userId);
   return c.json(await status(c.get('user').id, canManageServer(c.get('user'))));
 });
 

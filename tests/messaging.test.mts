@@ -187,17 +187,17 @@ function imessage(phone: string, text: string, extra: Record<string, unknown> = 
   const id = `im_in_${++evN}`;
   return { id: `evt_${id}`, event_type: 'imessage.received', timestamp: new Date().toISOString(), data: { message: { id, conversation_id: conv(phone), remote_number: `+${phone}`, content: text, is_group: false, ...extra } } };
 }
-const text = async (phone: string, t: string, extra: Record<string, unknown> = {}) => { const ev = imessage(phone, t, extra); const r = await hook(ev); assert.equal(r.status, 200); await inbox.settle(); return ev; };
+const text = async (phone: string, t: string, extra: Record<string, unknown> = {}) => { const ev = imessage(phone, t, extra); const r = await hook(ev); assert.equal(r.status, 204); await inbox.settle(); return ev; };
 function smsMessage(phone: string, text: string, extra: Record<string, unknown> = {}) {
   const id = `sms_in_${++evN}`;
   return { id: `evt_${id}`, event_type: 'text.received', timestamp: new Date().toISOString(), data: { text_message: { id, conversation_id: conv(phone), sender_phone_number: `+${phone}`, text, ...extra } } };
 }
-const carrierText = async (phone: string, t: string, extra: Record<string, unknown> = {}) => { const ev = smsMessage(phone, t, extra); const r = await hook(ev); assert.equal(r.status, 200); await inbox.settle(); return ev; };
+const carrierText = async (phone: string, t: string, extra: Record<string, unknown> = {}) => { const ev = smsMessage(phone, t, extra); const r = await hook(ev); assert.equal(r.status, 204); await inbox.settle(); return ev; };
 function whatsapp(phone: string, text: string, extra: Record<string, unknown> = {}) {
   const id = crypto.randomUUID();
   return { id: `evt_wa_${++evN}`, event_type: 'whatsapp.received', timestamp: new Date().toISOString(), data: { message: { id, conversation_id: conv(phone), remote_number: `+${phone}`, content: text, is_group: false, media: [], ...extra } } };
 }
-const whatsappText = async (phone: string, t: string, extra: Record<string, unknown> = {}) => { const ev = whatsapp(phone, t, extra); const r = await hook(ev); assert.equal(r.status, 200); await inbox.settle(); return ev; };
+const whatsappText = async (phone: string, t: string, extra: Record<string, unknown> = {}) => { const ev = whatsapp(phone, t, extra); const r = await hook(ev); assert.equal(r.status, 204); await inbox.settle(); return ev; };
 async function waitFor<T>(fn: () => T | undefined | null | false, ms = 8000): Promise<T> {
   const end = Date.now() + ms;
   for (;;) { const v = fn(); if (v) return v; if (Date.now() > end) throw new Error('timed out'); await new Promise((r) => setTimeout(r, 40)); }
@@ -240,11 +240,11 @@ test('unknown numbers join the waitlist once (invite mode)', async () => {
   assert.equal(w.firstMessage, 'hey is this swarm?');
 });
 
-test('P-03 welcome points to Settings and the Google phone choice', () => {
+test('P-03 welcome points to phone sign-in and Settings', () => {
   const welcome = signup.welcomeText('Setup Bot');
   assert.match(welcome, /Use Settings > Messaging to connect your web sign-in/);
   assert.match(welcome, /same account and Bots everywhere/);
-  assert.match(welcome, /If you start on the web with Google, choose to connect with this phone number/);
+  assert.match(welcome, /Sign in on the web with this number/);
   assert.match(welcome, /Connect Gmail there if you want me to help with mail/);
   assert.doesNotMatch(welcome, /save.*address|save.*email/i);
 });
@@ -853,13 +853,13 @@ test('shared xAI transcribes real iMessage CAF and WhatsApp OGG once while text 
       const beforeStt = platformStt.length;
       const beforeApi = (await mockReqs()).length;
       ib.sent.length = 0;
-      assert.equal((await hook(event)).status, 200);
-      assert.equal((await hook(event)).status, 200);
+      assert.equal((await hook(event)).status, 204);
+      assert.equal((await hook(event)).status, 204);
       await inbox.settle();
       const reply = await sentTo(phone, /Shared platform voice note accepted/);
       await bridge.drain(alice);
       // A redelivery after completion also must not transcribe or enqueue a second turn.
-      assert.equal((await hook(event)).status, 200);
+      assert.equal((await hook(event)).status, 204);
       await inbox.settle();
       await bridge.drain(alice);
       assert.equal(platformStt.length, beforeStt + 1);

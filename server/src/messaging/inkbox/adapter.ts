@@ -189,7 +189,7 @@ inkboxWebhook.post('/', bodyLimit({ maxSize: 1024 * 1024 }), async (c) => {
   const event = parseEvent(body);
   if (!event) return c.body(null, 204);
   accept('inkbox', `${event.channel}:${event.reaction ? 'reaction' : 'message'}:${event.messageId}`, body);
-  return c.json({ received: true });
+  return c.body(null, 204);
 });
 
 // ---------- owner setup ----------
