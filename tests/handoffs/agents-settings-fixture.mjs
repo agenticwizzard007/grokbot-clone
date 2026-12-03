@@ -38,7 +38,7 @@ export async function agentsSettingsState(page, fixture, name) {
       if (state === 'error') { await page.locator('.agents-settings [role="alert"]').waitFor(); return; }
       await page.getByRole('combobox', { name: 'Agent handoffs', exact: true }).waitFor();
       if (state === 'disabled') return;
-      if (state === 'empty' || state === 'no-agents') await page.getByText('No links', { exact: true }).waitFor();
+      if (state === 'empty' || state === 'no-agents') await page.locator('.agents-links-empty').getByText(/^(No links|No standing links yet)$/).waitFor();
       else if (state === 'links-loading') await page.getByText('Loading', { exact: true }).waitFor();
       else if (state === 'links-error') await page.locator('.agents-settings [role="alert"]').waitFor();
       else await page.getByRole('combobox', { name: `Handoff mode for ${target}`, exact: true }).waitFor();

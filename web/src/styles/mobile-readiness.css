@@ -203,3 +203,22 @@
     position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
   }
 }
+
+/* ---------- A6: last round Settings layout ---------- */
+@media (max-width: 760px) {
+  /* Agents, Standing links: "From" and its select share one row; a long Bot name truncates in the select. */
+  :root .paper-shell .agents-settings .agents-links-from { flex-wrap: nowrap; }
+  :root .paper-shell .agents-settings .agents-links-from > .layout-row__text { flex: 0 0 auto; }
+  :root .paper-shell .agents-settings .agents-links-from > .layout-row__trailing { flex: 1 1 0; min-width: 0; justify-content: flex-end; }
+  :root .paper-shell .agents-settings .agents-links-from select { min-width: 0; max-width: 100%; min-height: 44px; text-overflow: ellipsis; }
+  /* The empty state is a plain sentence, not a chip. */
+  :root .paper-shell .agents-settings .agents-links-empty .layout-row__title { font-weight: 400; color: var(--color-text-secondary); }
+
+  /* Usage report: the token total is a stat block of the report card, not a card inside it. */
+  :root .paper-shell .settings-reference .usage-report-card .usage-token-summary .usage-tile { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+  :root .paper-shell .usage-report-card .usage-token-summary { padding-block: 12px; }
+
+  /* Account: Sign out is a full-width 44px button in its own section. */
+  :root .paper-shell .account-signout .account-signout__note { margin: 0 0 12px; color: var(--color-text-secondary); font-size: 14px; line-height: 20px; }
+  :root .paper-shell .account-signout .cfg-btn { min-height: 44px; width: 100%; }
+}

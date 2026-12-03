@@ -6,12 +6,15 @@ import { layoutServer } from './layout-fixture.mjs';
 
 const server = await layoutServer({ customization: true });
 const notice = 'Something went wrong: Connect a subscription in Settings → Models & access, or add a model key in Settings → API keys.';
+// A row stored before the tab was renamed keeps its old wording in the database.
+const legacy = 'Reconnect your computer bridge in Settings → Subscriptions.';
 const db = new Database(server.dbPath);
 try {
   const { generation, next_seq: seq, rev } = db.prepare('SELECT generation,next_seq,rev FROM bots WHERE id=?').get(server.fixture.bot.id);
-  db.prepare('INSERT INTO rows(bot_id,generation,seq,updated_seq,kind,body,created_at) VALUES(?,?,?,?,?,?,?)')
-    .run(server.fixture.bot.id, generation, seq, rev + 1, 'notice', JSON.stringify({ type: 'notice', text: notice, tone: 'error', terminal: true }), Date.now());
-  db.prepare('UPDATE bots SET next_seq=?, rev=? WHERE id=?').run(seq + 1, rev + 1, server.fixture.bot.id);
+  const insert = db.prepare('INSERT INTO rows(bot_id,generation,seq,updated_seq,kind,body,created_at) VALUES(?,?,?,?,?,?,?)');
+  insert.run(server.fixture.bot.id, generation, seq, rev + 1, 'notice', JSON.stringify({ type: 'notice', text: legacy, tone: 'error', terminal: true }), Date.now() - 1000);
+  insert.run(server.fixture.bot.id, generation, seq + 1, rev + 2, 'notice', JSON.stringify({ type: 'notice', text: notice, tone: 'error', terminal: true }), Date.now());
+  db.prepare('UPDATE bots SET next_seq=?, rev=? WHERE id=?').run(seq + 2, rev + 2, server.fixture.bot.id);
 } finally { db.close(); }
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
 
@@ -49,6 +52,10 @@ try {
     assert.doesNotMatch(visible, /[[\]]|#settings/, 'No Markdown brackets or hashes are visible');
     assert.deepEqual(await page.evaluate(() => window.rawNoticeText), [], 'Raw Markdown syntax is never painted');
     assert.equal(await link.getAttribute('target'), null, 'The settings link stays in this tab');
+    // The stored older wording shows the current tab name and opens the same tab.
+    const old = page.locator('.notice.is-error').filter({ hasText: 'Reconnect your computer bridge' });
+    assert.equal((await old.innerText()).trim(), 'Reconnect your computer bridge in Settings → Models & access.');
+    assert.equal(await old.getByRole('link', { name: 'Settings → Models & access', exact: true }).getAttribute('href'), '#settings/subscriptions');
     await link.click();
     await page.waitForURL(/#settings\/subscriptions$/);
     await page.locator('.app-settings__page').waitFor();
@@ -63,6 +70,8 @@ try {
     await page.waitForURL(/#settings\/account$/);
     const account = page.getByRole('button', { name: /^Time zone:/ });
     assert.equal(await account.innerText(), 'Not set (using UTC)');
+    // Sign out has its own section on phones only; desktop keeps it in the profile row menu.
+    assert.equal(await page.locator('.account-signout').count(), width > 760 ? 0 : 1);
     await page.getByRole('button', { name: 'Use (UTC+01:00) Malta', exact: true }).or(page.getByRole('button', { name: 'Use (UTC+02:00) Malta', exact: true })).waitFor();
     assert.deepEqual(writes, [], 'Opening General and Account does not save the detected zone');
 
@@ -77,6 +86,9 @@ try {
         top: summaryBox.top - cardBox.top, bottom: cardBox.bottom - rowBox.bottom, left: summaryBox.left - cardBox.left, rowLeft: rowBox.left - cardBox.left };
     });
     assert.equal(geometry.row, 64, 'Loop activity keeps the settings row height');
+    // Phones keep one black primary per screen: Open Loops is secondary there and the empty state is a sentence. Desktop is unchanged.
+    assert.match(await open.getAttribute('class'), width > 760 ? /cfg-btn--primary/ : /cfg-btn--secondary/);
+    await page.locator('.agents-links-empty').getByText(width > 760 ? 'No links' : 'No standing links yet', { exact: true }).waitFor();
     assert.equal(geometry.left, geometry.rowLeft, 'Disclosure and Loop activity share the card inset');
     if (width > 760) {
       assert.equal(geometry.summary, 64, 'Desktop disclosure is as tall as a settings row');

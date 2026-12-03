@@ -11,12 +11,11 @@ import { TasksIsland } from './config/TasksIsland';
 import type { Bot } from '@shared/types';
 import { BotAvatarFor } from '../avatar/BotAvatar';
 import { displayName, useStore } from '../store';
-import { api } from '../lib/api';
 import { Icon } from './Icon';
 import { Menu } from './Menu';
 import { SidebarUsage } from './SidebarUsage';
 import { shortcutLabel } from '../lib/shortcuts';
-import { toast } from '../lib/toast';
+import { signOut } from '../lib/signOut';
 import './sidebar-labels.css';
 import { useDashboardDisclosure } from '../lib/sidebarDisclosure';
 import { useSidebarRows } from '../lib/useSidebarRows';
@@ -143,12 +142,7 @@ export function Sidebar({ onClose }: { onClose?: () => void }) {
   // R2F-004: leaving Bot settings with unsaved edits asks first.
   const createBot = () => setModal('create');
   const showBots = () => { useConfigUI.getState().setView('bots'); onClose?.(); };
-  const logout = async () => {
-    try { await api.logout(); }
-    catch { toast('Couldn\'t sign out. Check your connection and try again.', { tone: 'error' }); return; }
-    useStore.getState().set({ user: null, bots: [], transcripts: {}, live: {}, routines: {} });
-    location.reload();
-  };
+  const logout = () => { void signOut(); };
 
   const primary = bots.find((b) => b.isPrimary);
   const primaryLive = primary ? userFacingLive(live[primary.id]) : undefined;

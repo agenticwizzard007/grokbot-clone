@@ -128,8 +128,8 @@ const SETTINGS_REFERENCE = new RegExp(`Settings (?:→|>) (${SETTINGS_REFERENCE_
 export type SettingsReferencePart = string | { text: string; hash: string };
 /**
  * Splits notice text around "Settings → Models & access" style references so the row can render
- * each one as a real in-app link to its existing #settings/<section> route. Returns null when the
- * text names no Settings tab.
+ * each one as a real in-app link to its existing #settings/<section> route, named with the tab's
+ * current label (older rows may say "Subscriptions"). Returns null when the text names no Settings tab.
  */
 export function settingsReferenceParts(text: string): SettingsReferencePart[] | null {
   const parts: SettingsReferencePart[] = [];
@@ -137,7 +137,9 @@ export function settingsReferenceParts(text: string): SettingsReferencePart[] | 
   for (const match of text.matchAll(SETTINGS_REFERENCE)) {
     const section = SETTINGS_REFERENCE_SECTIONS.find(([name]) => name === match[1])![1];
     if (match.index > last) parts.push(text.slice(last, match.index));
-    parts.push({ text: match[0], hash: screenHash({ kind: 'settings', section }) });
+    // Stored rows keep the label from when they were written; the link always shows today's tab name.
+    const label = match[0].slice(0, match[0].length - match[1].length) + SETTINGS_LABELS[section];
+    parts.push({ text: label, hash: screenHash({ kind: 'settings', section }) });
     last = match.index + match[0].length;
   }
   if (!parts.length) return null;
