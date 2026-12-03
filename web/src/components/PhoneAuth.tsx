@@ -18,7 +18,7 @@ const smsLink = (n: string, body: string) => `sms:${n}?&body=${encodeURIComponen
  * the one Swarm's contact card arrived in (Inkbox names that number when it refuses), never the router number.
  * mode 'signin': verifying signs in, or creates the account. mode 'attach': connects the number to this account.
  */
-export function PhoneAuth({ mode, onAttached, reauth = false, onCodeStep, inviteCode, onOnboarding }: { inviteCode?: string; onOnboarding?: (state: string) => void; onCodeStep?: (active: boolean) => void; mode: 'signin' | 'attach'; onAttached?: (s: MessagingStatus) => void; reauth?: boolean }) {
+export function PhoneAuth({ mode, onAttached, reauth = false, onCodeStep, inviteCode, onOnboarding, google = false, merge = false }: { google?: boolean; merge?: boolean; inviteCode?: string; onOnboarding?: (state: string) => void; onCodeStep?: (active: boolean) => void; mode: 'signin' | 'attach'; onAttached?: (s: MessagingStatus) => void; reauth?: boolean }) {
   const phoneHint = useId();
   const [phone, setPhone] = useState('');
   const [start, setStart] = useState<PhoneStart | null>(null);
@@ -38,11 +38,11 @@ export function PhoneAuth({ mode, onAttached, reauth = false, onCodeStep, invite
     e.preventDefault();
     if (phone.replace(/\D/g, '').length < 8) { setError(PHONE_FORMAT_ERROR); return; }
     setBusy(true); setError(null); setExisting(false);
-    try { setStart(await (mode === 'signin' ? configApi.phoneStart(phone.trim(), inviteCode) : configApi.phoneAttachStart(phone.trim()))); setCode(''); setResendIn(30); }
+    try { setStart(await (mode === 'signin' ? configApi.phoneStart(phone.trim(), inviteCode, google) : configApi.phoneAttachStart(phone.trim(), merge))); setCode(''); setResendIn(30); }
     catch (err) {
       setStart(null);
       setError((err as Error).message);
-      if (mode === 'attach' && err instanceof ApiError && err.status === 409) setExisting(true);
+      if (mode === 'attach' && !merge && err instanceof ApiError && err.status === 409) setExisting(true);
     }
     finally { setBusy(false); }
   };
@@ -60,11 +60,11 @@ export function PhoneAuth({ mode, onAttached, reauth = false, onCodeStep, invite
     setBusy(true); setError(null);
     try {
       if (mode === 'signin') {
-        const result = await configApi.phoneVerify(start.id, code, needInvite ? invite.trim() : inviteCode);
-        window.location.href = !reauth && result.created ? '/#first-run' : '/';
+        const result = await configApi.phoneVerify(start.id, code, needInvite ? invite.trim() : inviteCode, google);
+        window.location.href = result.redirect ?? (!reauth && result.created ? '/#first-run' : '/');
         return;
       }
-      onAttached?.(await configApi.phoneAttachVerify(start.id, code));
+      onAttached?.(await configApi.phoneAttachVerify(start.id, code, merge));
       setStart(null); setPhone(''); setCode('');
     } catch (err) {
       const msg = (err as Error).message;
@@ -82,7 +82,7 @@ export function PhoneAuth({ mode, onAttached, reauth = false, onCodeStep, invite
           <input className="text-input phone-auth__input" type="tel" inputMode="tel" autoComplete="tel" placeholder="+356 9999 9999" value={phone} onChange={(e) => { setPhone(e.target.value); setError(null); }} aria-invalid={!!error} aria-describedby={phoneHint} />
         </label>
         <div className="phone-auth__input-hint" id={phoneHint}>Include your country code.</div>
-        <AuthButton type="submit" disabled={busy} aria-busy={busy} icon={<Smartphone size={20} strokeWidth={1.75} />}>{busy ? 'Sending...' : mode === 'signin' ? 'Continue with phone' : 'Send me a code'}</AuthButton>
+        <AuthButton type="submit" disabled={busy} aria-busy={busy} icon={<Smartphone size={20} strokeWidth={1.75} />}>{busy ? 'Sending...' : mode === 'signin' && !google ? 'Continue with phone' : 'Send me a code'}</AuthButton>
         {/* Sign-in reserves the error row so a validation message does not shift the centred form. */}
         {mode === 'signin' ? <div className="phone-auth__error-slot">
           <div className="card__error phone-auth__error phone-auth__error-space" aria-hidden="true"><AlertCircle size={16} />{PHONE_FORMAT_ERROR}</div>
@@ -140,7 +140,7 @@ export function PhoneAuth({ mode, onAttached, reauth = false, onCodeStep, invite
       {needInvite && (
         <input className="text-input phone-auth__input" placeholder="Invite code" value={invite} onChange={(e) => { setInvite(e.target.value.toUpperCase()); setError(null); }} aria-label="Invite code" />
       )}
-      <AuthButton type="submit" disabled={busy} aria-busy={busy} icon={<Smartphone size={20} strokeWidth={1.75} />}>{busy ? 'Checking...' : mode === 'signin' ? 'Verify' : 'Connect this number'}</AuthButton>
+      <AuthButton type="submit" disabled={busy} aria-busy={busy} icon={<Smartphone size={20} strokeWidth={1.75} />}>{busy ? 'Checking...' : merge ? 'Verify and merge accounts' : google ? 'Verify and connect Google' : mode === 'signin' ? 'Verify' : 'Connect this number'}</AuthButton>
       {error && <div className="card__error phone-auth__error" role="alert"><AlertCircle size={16} aria-hidden />{error}</div>}
       {start.delivery === 'sent' && (
         <div className="phone-auth__help">
@@ -157,13 +157,14 @@ export function PhoneAuth({ mode, onAttached, reauth = false, onCodeStep, invite
       )}
       {start.delivery === 'text-first' && !start.textNumber && start.line && (
         <div className="phone-auth__help">
-          <div>Send the connection text to get your code.</div>
+          <div>{start.line.direct ? 'Text Swarm to get your code.' : 'Send the connection text to get your code.'}</div>
           {start.line.whatsapp?.messageLink && <>
             <a className="btn btn--secondary phone-auth__btn phone-auth__btn--whatsapp" href={start.line.whatsapp.messageLink}><WhatsAppIcon /> Open WhatsApp</a>
             <div className="phone-auth__small">Send the filled-in WhatsApp message to get your code.</div>
           </>}
           <a className="btn btn--secondary phone-auth__btn" href={start.line.smsLink}>Open Messages</a>
-          <div className="phone-auth__small">In Messages, send <code>{start.line.connectCommand}</code> to <code>{prettyNumber(start.line.number)}</code>. Swarm's contact card then arrives in a new thread: reply “hi” there to get your code.</div>
+          {start.line.direct ? <div className="phone-auth__small">Send “hi” to {prettyNumber(start.line.number)}.</div> :
+          <div className="phone-auth__small">In Messages, send <code>{start.line.connectCommand}</code> to <code>{prettyNumber(start.line.number)}</code>. Swarm's contact card then arrives in a new thread: reply “hi” there to get your code.</div>}
         </div>
       )}
 

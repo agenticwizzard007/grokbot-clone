@@ -4,6 +4,7 @@ import { enqueue } from '../agent/loop.js';
 import { accountByPhone, createAccount, getAccount, mayCreateAccount } from '../accounts.js';
 import { adminPhones } from '../settings.js';
 import { deliver } from './bridge.js';
+import { assertLegacyWorkOpen } from '../security/legacy-work.js';
 import { replyWithCode } from './phone-auth.js';
 import {
   CHANNEL_NAMES, digits, getLink, hostLinkByPhone, randomCode, redeemLinkCode, upsertLink,
@@ -175,6 +176,7 @@ export interface Sender {
   /** Their name, if the channel reports one. */
   name?: string | null;
   text?: string;
+  line?: string;
 }
 
 /** Reply to someone who has no account yet (adapters implement it; the link doesn't exist). */
@@ -195,27 +197,39 @@ export async function frontDesk(s: Sender, reply: RawReply): Promise<{ userId: s
   const phone = digits(s.phone);
   const text = (s.text ?? '').trim();
   s = { ...s, phone };
-
-  // Signing in from a browser with this number: reply with the code (this text proves they hold the phone).
-  if (await replyWithCode(s, reply)) return null;
-
-  // A known phone on a new channel (e.g. SMS after iMessage): the channel verified it, so link it.
-  const known = accountByPhone(phone);
-  if (known) {
-    upsertLink(known.id, s.channel, s.transport, { status: 'connected', phone, chatRef: s.chatRef ?? null, name: s.name ?? null, error: null, lastInboundAt: now() });
-    return { userId: known.id, continueWith: true };
+  if (/^\/merge(?:\s|$)/i.test(text)) {
+    await reply('Open Swarm > Settings > Messaging to merge accounts. You will need to verify both sign-ins.');
+    return null;
   }
 
-  // LINK <code>: attach this phone to an existing account (made in the web app).
+  // A LINK message proves both possession of the phone and access to the web session's code.
   const link = text.match(/^link\s+([A-Za-z0-9]{6,12})$/i)?.[1];
   if (link) {
-    const userId = redeemLinkCode(link);
-    if (!userId) { await reply('That link code is invalid or expired. Get a new one in Swarm → Settings → Messaging.'); return null; }
-    const owner = getAccount(userId);
-    if (owner && !owner.phone) db.prepare('UPDATE users SET phone=? WHERE id=?').run(phone, userId);
-    upsertLink(userId, s.channel, s.transport, { status: 'connected', phone, chatRef: s.chatRef ?? null, name: s.name ?? null, error: null, lastInboundAt: now() });
-    await deliver(userId, { text: `✅ **Connected.** This ${CHANNEL_NAMES[s.channel]} thread now reaches your Bots. Type a message to talk to your primary Bot, or send /help.` }, { kind: 'system', channel: s.channel });
-    return { userId, continueWith: false };
+    const result = db.transaction(() => {
+      const userId = redeemLinkCode(link);
+      if (!userId) return { error: 'That link code is invalid or expired. Get a new one in Swarm → Settings → Messaging.' };
+      assertLegacyWorkOpen(userId);
+      const owner = getAccount(userId);
+      const holder = accountByPhone(phone);
+      if (!owner || (owner.phone && owner.phone !== phone) || (holder && holder.id !== userId)) {
+        return { error: 'This number belongs to another account or this account already has a phone. Open Settings > Messaging to merge accounts.' };
+      }
+      if (!owner.phone) db.prepare('UPDATE users SET phone=? WHERE id=?').run(phone, userId);
+      connectSender(userId, s);
+      return { userId };
+    }).immediate();
+    if (!result.userId) { await reply(result.error!); return null; }
+    await reply(`✅ Connected. This ${CHANNEL_NAMES[s.channel]} thread now reaches your Bots. Send /help to see what you can do.`);
+    return { userId: result.userId, continueWith: false };
+  }
+
+  // A pending web challenge reserves this inbound for verification instead of starting a second account.
+  if (await replyWithCode(s, reply)) return null;
+
+  const known = accountByPhone(phone);
+  if (known) {
+    connectSender(known.id, s);
+    return { userId: known.id, continueWith: true };
   }
 
   if (!mayCreateAccount(phone)) { if (onceADay(phone)) await reply("This Swarm server isn't set up yet."); return null; }
@@ -260,12 +274,20 @@ export const isAdminPhone = (phone: string) => adminPhones().includes(digits(pho
 /** The first text a new member gets (sent before the account exists when they've only just connected). */
 export const welcomeText = (botName = 'Quinn', name?: string | null) => {
   const first = name?.split(/\s+/)[0];
-  return `Hi${first ? ` ${first}` : ''}! 👋 I'm ${botName}, your Swarm. I can get things done on the web, handle email and calendar once you connect them, and bring in teammate Bots for bigger jobs. Sign in to the app with your phone first, then choose Connect Google in Settings > Messaging to use the same account and Bots on desktop. Connect Gmail there if you want me to help with mail. Let's get you set up; it takes a minute.`;
+  return `Hi${first ? ` ${first}` : ''}! 👋 I'm ${botName}, your Swarm. I can get things done on the web, handle email and calendar once you connect them, and bring in teammate Bots for bigger jobs. Use Settings > Messaging to connect your web sign-in and use the same account and Bots everywhere. If you start on the web with Google, choose to connect with this phone number. Connect Gmail there if you want me to help with mail. Let's get you set up; it takes a minute.`;
 };
 
+function connectSender(userId: string, s: Sender) {
+  upsertLink(userId, s.channel, s.transport, { status: 'connected', phone: s.phone, chatRef: s.chatRef ?? null, name: s.name ?? null, error: null, lastInboundAt: now(), line: s.line });
+}
+
 export async function startAccount(s: Sender, invitedBy: string | null, opts: { welcomeSent?: boolean } = {}): Promise<string> {
-  const { id: userId } = createAccount({ phone: s.phone, name: s.name ?? undefined, source: 'text', invitedBy });
-  upsertLink(userId, s.channel, s.transport, { status: 'connected', phone: s.phone, chatRef: s.chatRef ?? null, name: s.name ?? null, error: null, lastInboundAt: now() });
+  const { id: userId, isNew } = db.transaction(() => {
+    const account = createAccount({ phone: s.phone, name: s.name ?? undefined, source: 'text', invitedBy });
+    connectSender(account.id, s);
+    return account;
+  }).immediate();
+  if (!isNew) return userId;
   const primary = db.prepare('SELECT id, name FROM bots WHERE user_id=? AND is_primary=1').get(userId) as { id: string; name: string };
   if (!opts.welcomeSent) await deliver(userId, { text: welcomeText(primary.name, s.name) }, { kind: 'system', channel: s.channel });
   const inviter = invitedBy ? getAccount(invitedBy)?.name : null;
@@ -274,7 +296,7 @@ export async function startAccount(s: Sender, invitedBy: string | null, opts: { 
     text: `[onboarding] A new user just joined by ${CHANNEL_NAMES[s.channel]}${inviter ? `, invited by ${inviter}` : ''}. ` +
       `Their ${CHANNEL_NAMES[s.channel]} name: ${s.name ?? 'unknown'}. Their number starts with +${s.phone.slice(0, Math.max(1, s.phone.length - 7))}. ` +
       `${s.text ? `Their first message was: ${JSON.stringify(s.text.slice(0, 300))}. ` : ''}` +
-      'The welcome text was already sent. Start onboarding now, following the Onboarding section of your instructions: ask the first question in one short text. Before onboarding feels complete, remind them to sign in with their phone first and choose Connect Google in Settings > Messaging before using Google on desktop, so they keep the same account and Bots. They can connect Gmail there if they want help with email.',
+      'The welcome text was already sent. Start onboarding now, following the Onboarding section of your instructions: ask the first question in one short text. Before onboarding feels complete, remind them to use Settings > Messaging to connect their web sign-in to the same account and Bots. If they start on the web with Google, they can verify this phone number to connect it. They can connect Gmail there if they want help with email.',
   });
   return userId;
 }

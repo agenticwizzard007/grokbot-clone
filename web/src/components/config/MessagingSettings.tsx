@@ -38,7 +38,7 @@ const ago = (ts: number) => {
   const r = relativeShort(ts);
   return r === 'now' ? 'just now' : /^\d/.test(r) ? `${r} ago` : r.toLowerCase();
 };
-const statusText: Record<MessagingLink['status'], string> = { connected: 'Connected', pairing: 'Connecting', disconnected: 'Disconnected', logged_out: 'Signed out', error: 'Error' };
+const statusText: Record<MessagingLink['status'], string> = { connected: 'Connected', pairing: 'Connecting', disconnected: 'Disconnected', logged_out: 'Disconnected', error: 'Error' };
 
 
 function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
@@ -116,30 +116,19 @@ function AccountMessagingSettings({ accountId }: { accountId: string }) {
 type SectionProps = { status: MessagingStatus; setStatus: (s: MessagingStatus) => void };
 
 function LinkCodePanel({ code }: { code: MessagingCode }) {
-  const qr = code.whatsapp?.qr ?? code.qr;
-  const qrAlt = code.whatsapp?.qr ? 'QR code to message Swarm on WhatsApp' : 'QR code to message your Bots';
-  const whatsappLink = code.whatsapp?.number
-    ? `https://wa.me/${code.whatsapp.number.replace(/\D/g, '')}?text=${encodeURIComponent(code.connectCommand)}`
-    : code.whatsapp?.messageLink;
+  const text = `LINK ${code.code}`;
   return (
     <div className="msg-connect">
-      <img className="msg-qr" src={qr} alt={qrAlt} width={148} height={148} />
-      <ol className="msg-steps">
-        <li>
-          <div>Send <code className="msg-inline-code">{code.connectCommand}</code> to your Bot number.</div>
-          <Fact k="Bot number">{fmtPhone(code.number)}</Fact>
-          <div className="msg-steps__actions">
-            {whatsappLink && <a className="cfg-btn cfg-btn--whatsapp" href={whatsappLink}><WhatsAppIcon /> Connect WhatsApp</a>}
-            <a className="cfg-btn cfg-btn--secondary" href={code.smsLink}>Open Messages</a>
-            <CopyButton text={code.number} label="Copy number" />
-          </div>
-          <div className="cfg-field__hint">On a computer? Scan the code with your phone's camera, then send the link code below.</div>
-        </li>
-        <li>
-          <div>Then send <code className="msg-inline-code">LINK {code.code}</code></div>
-          <div className="cfg-field__hint">The code works for 15 minutes. This page updates once your phone is connected.</div>
-        </li>
-      </ol>
+      <img className="msg-qr msg-connect__qr" src={code.qr} alt={code.direct ? 'QR code to text your link code' : 'QR code to open Messages'} width={148} height={148} />
+      <div className="settings-stack">
+        {!code.direct && <p>Open Messages and send <code>{code.connectCommand}</code>. Send the link code in the new thread.</p>}
+        <p><code className="msg-inline-code">{text}</code> · Expires in 15 minutes</p>
+        <ButtonGroup stack>
+          <a className="cfg-btn cfg-btn--primary" href={code.smsLink}>{code.direct ? 'Text this code to connect' : 'Open Messages'}</a>
+          {code.whatsapp?.messageLink && <a className="cfg-btn cfg-btn--whatsapp" href={code.whatsapp.messageLink}><WhatsAppIcon /> Text code on WhatsApp</a>}
+          <CopyButton text={text} label="Copy link code" />
+        </ButtonGroup>
+      </div>
     </div>
   );
 }
@@ -149,12 +138,14 @@ function LinkCodePanel({ code }: { code: MessagingCode }) {
 
 function PhoneSection({ status, setStatus, code, setCode }: SectionProps & { code: MessagingCode | null; setCode: (c: MessagingCode | null) => void }) {
   const [editing, setEditing] = useState(false);
+  const [merging, setMerging] = useState(false);
+  const [merged, setMerged] = useState(false);
+  const googleLogin = useStore(s => s.googleLogin);
   const [disconnect, setDisconnect] = useState<MessagingLink | null>(null);
   const accountId = useStore(s => s.user?.id);
   const current = useAccessPanel(accountId);
   const [busy, setBusy] = useState<'code' | 'test' | null>(null);
   const [note, setNote] = useState<NoteState>(null);
-  const hasWhatsApp = status.links.some((l) => l.channel === 'whatsapp');
   const canConnectWhatsApp = !!status.line?.whatsapp?.messageLink;
 
   const connect = async () => {
@@ -190,13 +181,17 @@ function PhoneSection({ status, setStatus, code, setCode }: SectionProps & { cod
     } catch (e) { if (current()) setNote({ tone: 'error', text: (e as Error).message }); }
   };
 
-  return <Section title="Phone connection"><Card variant="list">
-    {status.links.length ? status.links.map(link => <Row key={link.channel} leading={<SettingIcon icon={MessageCircle} />} title={link.channelName} subtitle={<span className="settings-provider">{link.phone && fmtPhone(link.phone)}<span className="cfg-chip">{link.status === 'connected' ? 'Connected' : statusText[link.status]}</span></span>} trailing={<SettingsMenu disabled={!!busy} items={[
+  return <Section title={status.line ? 'Text your agent' : 'Phone connection'}><Card variant="list">
+    {status.line ? <Row leading={<SettingIcon icon={MessageCircle} />} title={fmtPhone(status.line.number)}
+      subtitle={status.line.direct ? 'iMessage and SMS' : 'iMessage connection line'}
+      trailing={<button type="button" className="cfg-btn cfg-btn--primary" disabled={!!busy} onClick={() => void connect()}>{code ? 'Get a new link code' : 'Get a link code'}</button>} />
+      : <Row leading={<SettingIcon icon={MessageCircle} />} title="Phone" subtitle={<><span className="cfg-chip">Not set up</span><div className="cfg-row__sub msg-not-configured">Texting is not set up on this server yet. An administrator needs to enable it.</div></>} />}
+    <Row title="WhatsApp" subtitle={canConnectWhatsApp ? 'Text us first. Replies are available for 24 hours after your last message.' : 'Unavailable on this server'} />
+    {status.account.phone && <Row title="Verified phone" subtitle={fmtPhone(status.account.phone)} />}
+    {status.links.length ? status.links.map(link => <Row key={link.channel} leading={<SettingIcon icon={MessageCircle} />} title={link.channelName} subtitle={<span className="settings-provider">{link.phone && fmtPhone(link.phone)}<span className="cfg-chip">{link.status === 'connected' ? 'Connected' : statusText[link.status]}</span></span>} trailing={link.status !== 'logged_out' && <SettingsMenu disabled={!!busy} items={[
       { label: 'Send a test', onSelect: () => void test() },
       { label: 'Disconnect', danger: true, onSelect: () => setDisconnect(link) },
-    ]} />} />) : status.line ? <Row leading={<SettingIcon icon={MessageCircle} />} title="Phone" subtitle={<span className="cfg-chip">Not connected</span>} trailing={<button type="button" className="cfg-btn cfg-btn--primary" onClick={() => setEditing(v => !v)}>Connect</button>} />
-      // No texting line on this server: say why there is nothing to connect.
-      : <Row leading={<SettingIcon icon={MessageCircle} />} title="Phone" subtitle={<><span className="cfg-chip">Not set up</span><div className="cfg-row__sub msg-not-configured">Texting is not set up on this server yet. An administrator needs to enable it.</div></>} />}
+    ]} />} />) : status.line && <Row leading={<SettingIcon icon={MessageCircle} />} title="Phone" subtitle={<span className="cfg-chip">Not connected</span>} trailing={status.line && <button type="button" className="cfg-btn cfg-btn--primary" onClick={() => setEditing(v => !v)}>Verify by code</button>} />}
     {disconnect && <div className="settings-stack msg-phone-form">
       <p>Disconnect {disconnect.channelName}?</p>
       <ButtonGroup stack>
@@ -204,7 +199,7 @@ function PhoneSection({ status, setStatus, code, setCode }: SectionProps & { cod
         <button type="button" className="cfg-btn cfg-btn--danger" onClick={() => { void unlink(disconnect); setDisconnect(null); }}>Disconnect</button>
       </ButtonGroup>
     </div>}
-    {status.links.length > 0 && canConnectWhatsApp && !hasWhatsApp && <Row title="WhatsApp" trailing={<button type="button" className="cfg-btn cfg-btn--primary" disabled={!!busy} onClick={() => void connect()}>Connect</button>} />}
+
     {editing && <div className="settings-stack msg-phone-form">
       <PhoneAuth mode="attach" onAttached={s => { setStatus(s); setCode(null); setEditing(false); }} />
       <ButtonGroup stack>
@@ -214,6 +209,14 @@ function PhoneSection({ status, setStatus, code, setCode }: SectionProps & { cod
       </ButtonGroup>
     </div>}
     {code && <LinkCodePanel code={code} />}
+    {status.mergeAvailable && <Row title="Have another Swarm account?" trailing={<button type="button" className="cfg-btn cfg-btn--secondary" aria-expanded={merging} onClick={() => setMerging(v => !v)}>Merge accounts</button>} />}
+    {merging && <div className="settings-stack msg-phone-form">
+      <p>Verify the other account to move its Bots and conversations here. This account keeps its primary Bot. Apps from the other account may need to be reconnected.</p>
+      <PhoneAuth mode="attach" merge onAttached={s => { setStatus(s); setMerging(false); setMerged(true); }} />
+      {googleLogin && <a className="cfg-btn cfg-btn--secondary" href="/api/auth/google/start?intent=merge">Verify the other account with Google</a>}
+    </div>}
+    {merged && <p role="status">Accounts merged.</p>}
+    {!!status.reconnectAfterMerge?.length && <Row title="Apps to reconnect after merge" subtitle={status.reconnectAfterMerge.join(', ')} trailing={<a className="cfg-btn cfg-btn--secondary" href="#settings/apps">Open Apps</a>} />}
     {status.links.some(link => link.error) && <p role="alert" className="cfg-error">{status.links.find(link => link.error)?.error}</p>}
     <Note note={note} />
   </Card></Section>;

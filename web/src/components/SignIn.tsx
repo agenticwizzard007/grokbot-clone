@@ -4,6 +4,7 @@ import { ProviderLabel } from './ProviderMark';
 import { useEffect, useState } from 'react';
 import '@fontsource-variable/instrument-sans';
 import '../styles/signin-brand.css';
+import { configApi } from '../lib/configApi';
 import { api } from '../lib/api';
 import { PhoneAuth } from './PhoneAuth';
 import '../styles/messaging.css';
@@ -31,8 +32,9 @@ export function SignIn() {
   const [phoneAttempt, setPhoneAttempt] = useState(0);
   const { code: loginCode, error: callbackError } = useAuthCallback();
   const [error, setError] = useState<string | null>(callbackError);
+  const googleChoice = loginCode === 'google_phone_choice';
   const expired = loginCode === 'expired';
-  const googleRecovery = !!error && loginCode.startsWith('google_');
+  const googleRecovery = !googleChoice && !!error && loginCode.startsWith('google_');
 
   useEffect(() => {
     // A genuinely expired session may need a provider redirect before connecting.
@@ -46,6 +48,13 @@ export function SignIn() {
     if (!email.includes('@')) { setError('Enter an email address'); return; }
     setBusy(true); setError(null);
     try { await api.devLogin(email.trim(), name.trim() || undefined); await checkAuth(); } catch (err) { setError((err as Error).message); setBusy(false); }
+  };
+
+  const createSeparate = async () => {
+    setBusy(true);
+    setError(null);
+    try { location.href = (await configApi.googleSeparateAccount()).redirect; }
+    catch (err) { setError((err as Error).message); setBusy(false); }
   };
 
   return (
@@ -62,7 +71,7 @@ export function SignIn() {
             <img className="signin__brand-dark" src="/assets/swarms/wordmark-night.svg" width="200" height="32.62" alt="swarms.so" />
           </div>
           <div className="signin__intro">
-            <h1 className="signin__title">Welcome</h1>
+            <h1 className="signin__title">{googleChoice ? 'Continue with your phone to connect this Google account' : 'Welcome'}</h1>
 
           </div>
         </header>
@@ -72,8 +81,11 @@ export function SignIn() {
           <div className="card__error signin__error" role="alert">{error}</div>
           {googleLogin && <AuthLink href={`/api/auth/google/start${invite ? `?invite=${encodeURIComponent(invite)}` : ''}`}>Try again</AuthLink>}
         </div> : <div className="card__error signin__error" role="alert">{error}</div>)}
-        <PhoneAuth key={phoneAttempt} mode="signin" onCodeStep={setCodeStep} inviteCode={invite} onOnboarding={platform ? setOnboarding : undefined} />
-        <section className="access-signin__alternatives" aria-label="Other sign-in methods">
+        <PhoneAuth key={phoneAttempt} mode="signin" google={googleChoice} onCodeStep={setCodeStep} inviteCode={invite} onOnboarding={platform ? setOnboarding : undefined} />
+        {googleChoice ? <div className="signin__providers">
+          <button type="button" className="btn btn--secondary" disabled={busy} onClick={() => void createSeparate()}>Create a separate account</button>
+          <a href="/">Back to sign-in</a>
+        </div> : <section className="access-signin__alternatives" aria-label="Other sign-in methods">
           <div className="signin__divider" role="separator" aria-label="or"><span aria-hidden="true">or</span></div>
           <div className="signin__providers">
             {googleLogin && <AuthLink className="signin__google" href={`/api/auth/google/start${invite ? `?invite=${encodeURIComponent(invite)}` : ''}`} icon={<GoogleG />}>Continue with Google</AuthLink>}
@@ -81,8 +93,8 @@ export function SignIn() {
             <OpenRouterSignIn invite={invite} label="Continue with OpenRouter" />
           </div>
           <details className="signin__info"><summary>Learn more</summary><p>OpenRouter uses your model credits. Google may request Gmail access through Composio to verify your email.</p></details>
-        </section>
-        {devLogin && (
+        </section>}
+        {devLogin && !googleChoice && (
           <form className="signin__dev" onSubmit={dev}>
             <div className="signin__divider"><span>Dev sign-in</span></div>
             <input className="text-input" type="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} aria-label="Email" />

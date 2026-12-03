@@ -1,14 +1,18 @@
+import { messagingActions } from './actions.js';
+import { consumeGoogleChoice, finishGoogleChoice, googlePhoneChoice } from '../auth/google.js';
+import { recentMergeApps } from './account-merge.js';
+import { configuredLine, directLine } from './inkbox/lines.js';
 import { Hono } from 'hono';
 import QRCode from 'qrcode';
 import { z } from 'zod';
-import { createSession, requireUser, type AuthVars } from '../lib/auth.js';
+import { createSession, requireUser, recentlyAuthenticated, sessionHash, sessionFromCookie, type AuthVars } from '../lib/auth.js';
 import { readJson } from '../lib/json.js';
 import { publicAuthBodyLimit } from '../security/body-limits.js';
 import { clientIp } from '../security/client-ip.js';
 import { TextSigninLimiter } from './text-signin-limiter.js';
 import { canManageServer, clearSetting, saveSetting, SETTINGS, type SettingName } from '../settings.js';
 import { env } from '../env.js';
-import { isTenant } from '../deployment.js';
+import { deploymentRole, isTenant } from '../deployment.js';
 import { messagingRequest } from '../runtime/messaging.js';
 import { getBotRow, getBot } from '../store.js';
 import { accountByPhone, consumeLoginToken, createLoginLink, getAccount, isPlaceholderEmail } from '../accounts.js';
@@ -17,21 +21,23 @@ import { inboxStats } from './inbox.js';
 import { startPhoneLogin, verifyPhoneLogin } from './phone-auth.js';
 import * as ib from './inkbox/client.js';
 import { speechStatus, TTS_VOICES } from '../lib/speech.js';
-import { forgetLineInfo, inkboxConfigured, lineInfo, setupLine, tunnelStatus, verifyAdminKey, webhookUrl } from './inkbox/adapter.js';
+import { dedicatedLineInfo, forgetLineInfo, inkboxConfigured, lineInfo, setupLine, tunnelStatus, verifyAdminKey, webhookUrl } from './inkbox/adapter.js';
 import {
   approveWaitlist, claimInvite, createInvite, declineWaitlist, inviteInfo, listInvites, listWaitlist, memberInvite, revokeInvite, signupConfig,
 } from './signup.js';
-import { CHANNEL_NAMES, deleteLink, digits, getPrefs, isChannel, listUserLinks, newLinkCode, setPrefs, VOICE_REPLIES, type VoiceReplies } from './store.js';
+import { CHANNEL_NAMES, deleteLink, digits, getPrefs, isChannel, listUserLinks, newLinkCode, setPrefs, updateLink, VOICE_REPLIES, type VoiceReplies } from './store.js';
 
 // ---------- public: join page and sign-in by text ----------
 
 export const messagingPublic = new Hono();
+messagingPublic.route('/messaging/action', messagingActions);
 
-const publicPhoneBody = z.object({ phone: z.string().min(1).max(64) });
+const publicPhoneBody = z.object({ phone: z.string().min(1).max(64), google: z.boolean().optional() });
 const publicVerifyBody = z.object({
   id: z.string().min(1).max(128),
   code: z.string().min(1).max(32),
   inviteCode: z.string().max(128).optional(),
+  google: z.boolean().optional(),
 });
 
 async function publicWhatsApp() {
@@ -46,8 +52,21 @@ async function publicWhatsApp() {
   };
 }
 
+async function memberLine(userId: string) {
+  if (isTenant) return publicLine();
+  const number = inkboxConfigured()
+    ? directLine(userId)?.number ?? configuredLine() ?? await dedicatedLineInfo()
+    : undefined;
+  if (!number) return publicLine();
+  return { number, direct: true, connectCommand: 'hi', smsLink: smsLink(number, 'hi'), whatsapp: await publicWhatsApp() };
+}
+
+const smsLink = (number: string, text: string) => `sms:${number}?&body=${encodeURIComponent(text)}`;
+
 async function publicLine() {
   if (isTenant) return messagingRequest('status').then(r=>r.line).catch(()=>null);
+  const number = configuredLine() ?? await dedicatedLineInfo();
+  if (number && inkboxConfigured()) return { number, direct: true, connectCommand: 'hi', smsLink: smsLink(number, 'hi'), whatsapp: await publicWhatsApp() };
   const line = await lineInfo().catch(() => null);
   if (!line) return null;
   return { number: line.number, connectCommand: line.connectCommand, smsLink: line.smsLink, whatsapp: await publicWhatsApp() };
@@ -94,7 +113,9 @@ messagingPublic.post('/auth/text/request', publicAuthBodyLimit, async (c) => {
 messagingPublic.post('/auth/phone/start', publicAuthBodyLimit, async (c) => {
   const body = await readJson(c, publicPhoneBody);
   if (!body.ok) return body.response;
-  const r = await startPhoneLogin(body.data.phone, { ip: clientIp(c), line: publicLine });
+  const choice = body.data.google ? googlePhoneChoice(c) : undefined;
+  if (body.data.google && !choice) return c.json({ error: 'Google authorization expired. Start again.' }, 410);
+  const r = await startPhoneLogin(body.data.phone, { ip: clientIp(c), purpose: choice?.id, line: publicLine });
   if (!r.ok) return c.json({ error: r.error }, r.status as 400);
   const { ok, ...response } = r;
   return c.json(response);
@@ -104,10 +125,18 @@ messagingPublic.post('/auth/phone/verify', publicAuthBodyLimit, async (c) => {
   const body = await readJson(c, publicVerifyBody);
   if (!body.ok) return body.response;
   const { id, code, inviteCode } = body.data;
-  const r = await verifyPhoneLogin(id, code, { inviteCode });
+  const choice = body.data.google ? googlePhoneChoice(c) : undefined;
+  if (body.data.google && !choice) return c.json({ error: 'Google authorization expired. Start again.' }, 410);
+  const r = await verifyPhoneLogin(id, code, {
+    inviteCode, purpose: choice?.id,
+    bindExisting: choice ? userId => { consumeGoogleChoice(choice, userId); } : undefined,
+  }).catch(error => {
+    if (!(error instanceof Error) || !['google_expired', 'google_already_linked', 'google_session', 'google_link_required'].includes(error.message)) throw error;
+    return { ok: false as const, status: 409, needInvite: false, error: 'Could not connect Google to this account. Begin again or connect Google from Settings.' };
+  });
   if (!r.ok) return c.json({ error: r.error, needInvite: r.needInvite ?? false }, r.status as 400);
   createSession(c, r.userId);
-  return c.json({ ok: true, created: r.created });
+  return c.json({ ok: true, created: r.created, ...(choice ? { redirect: finishGoogleChoice(c, choice, r.userId) ?? '/' } : {}) });
 });
 
 messagingPublic.get('/auth/text', (c) => {
@@ -127,7 +156,7 @@ async function status(userId: string, owner: boolean) {
   const active = prefs.activeBotId ? getBot(prefs.activeBotId) : null;
   const acct = getAccount(userId);
   const platform = isTenant ? await messagingRequest('status').catch(()=>null) : null;
-  const line = isTenant ? platform?.line ?? null : await publicLine();
+  const line = isTenant ? platform?.line ?? null : await memberLine(userId);
   const cfg = signupConfig();
   const whatsapp = owner && env.inkboxAdminKey && env.inkboxHandle ? await ib.getWhatsAppStatus(env.inkboxAdminKey, env.inkboxHandle).catch(() => null) : null;
   return {
@@ -136,6 +165,8 @@ async function status(userId: string, owner: boolean) {
     prefs: { forward: prefs.forward, activeBot: active ? { id: active.id, name: active.name } : null, voiceReplies: prefs.voiceReplies, ttsVoice: prefs.ttsVoice },
     speech: { ...speechStatus(), voices: TTS_VOICES },
     line,
+    mergeAvailable: deploymentRole === 'standalone',
+    reconnectAfterMerge: recentMergeApps(userId),
     invites: { allowance: isTenant ? platform?.memberInvites ?? 0 : cfg.memberInvites },
     ...(owner ? {
       owner: {
@@ -172,24 +203,33 @@ messagingApi.patch('/prefs', async (c) => {
 
 /** A one-time code to connect this account from a phone: text the connect command, then "LINK <code>". */
 messagingApi.post('/code', async (c) => {
-  const line = await publicLine();
+  const line = await memberLine(c.get('user').id);
   if (!line) return c.json({ error: "Texting isn't set up on this server yet." }, 400);
   const { code, expiresAt } = newLinkCode(c.get('user').id);
-  return c.json({ code, expiresAt, ...line, qr: await QRCode.toDataURL(line.smsLink, { margin: 1, width: 200 }) });
+  const text = `LINK ${code}`;
+  const direct = 'direct' in line && line.direct;
+  const link = direct ? smsLink(line.number, text) : line.smsLink;
+  const whatsapp = line.whatsapp?.number ? { ...line.whatsapp, messageLink: `https://wa.me/${digits(line.whatsapp.number)}?text=${encodeURIComponent(text)}` } : null;
+  return c.json({ code, expiresAt, ...line, smsLink: link, whatsapp, qr: await QRCode.toDataURL(link, { margin: 1, width: 200 }) });
 });
 
 /** Connect your phone (signed in): the same code flow, attaching the number to this account. */
 messagingApi.post('/phone/start', async (c) => {
-  const { phone } = await c.req.json<{ phone?: string }>().catch(() => ({} as { phone?: string }));
-  const r = await startPhoneLogin(String(phone ?? ''), { ip: clientIp(c), attachTo: c.get('user').id, line: publicLine });
+  const b = await c.req.json<{ phone?: string; merge?: boolean }>().catch(() => ({} as { phone?: string; merge?: boolean }));
+  if (b.merge && (deploymentRole !== 'standalone' || !recentlyAuthenticated(c))) return c.json({ error: 'Sign in again before merging accounts.' }, 401);
+  const userId = c.get('user').id;
+  const mergeSession = b.merge ? sessionHash(sessionFromCookie(c.req.header('cookie'))!) : undefined;
+  const r = await startPhoneLogin(String(b.phone ?? ''), { ip: clientIp(c), attachTo: userId, mergeSession, line: () => memberLine(userId) });
   if (!r.ok) return c.json({ error: r.error }, r.status as 400);
   const { ok, ...response } = r;
   return c.json(response);
 });
 
 messagingApi.post('/phone/verify', async (c) => {
-  const b = await c.req.json<{ id?: string; code?: string }>().catch(() => ({} as any));
-  const r = await verifyPhoneLogin(String(b.id ?? ''), String(b.code ?? ''), { attachTo: c.get('user').id });
+  const b = await c.req.json<{ id?: string; code?: string; merge?: boolean }>().catch((): { id?: string; code?: string; merge?: boolean } => ({}));
+  if (b.merge && (deploymentRole !== 'standalone' || !recentlyAuthenticated(c))) return c.json({ error: 'Sign in again before merging accounts.' }, 401);
+  const mergeSession = b.merge ? sessionHash(sessionFromCookie(c.req.header('cookie'))!) : undefined;
+  const r = await verifyPhoneLogin(String(b.id ?? ''), String(b.code ?? ''), { attachTo: c.get('user').id, mergeSession });
   if (!r.ok) return c.json({ error: r.error }, r.status as 400);
   return c.json(await status(c.get('user').id, canManageServer(c.get('user'))));
 });
@@ -197,8 +237,10 @@ messagingApi.post('/phone/verify', async (c) => {
 messagingApi.delete('/links/:channel', async (c) => {
   const ch = c.req.param('channel');
   if (!isChannel(ch)) return c.json({ error: 'unknown channel' }, 404);
-  if (isTenant) await messagingRequest('disconnect', { channel: ch });
-  deleteLink(c.get('user').id, ch);
+  if (isTenant) {
+    await messagingRequest('disconnect', { channel: ch });
+    deleteLink(c.get('user').id, ch);
+  } else updateLink(c.get('user').id, ch, { status: 'logged_out', chatRef: null, lastPrompted: null });
   return c.json(await status(c.get('user').id, canManageServer(c.get('user'))));
 });
 

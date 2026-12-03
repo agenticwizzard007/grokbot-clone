@@ -8,7 +8,7 @@ import { env } from '../../env.js';
  */
 
 export class InkboxError extends Error {
-  constructor(readonly status: number, readonly code: string | undefined, message: string, readonly body?: unknown) {
+  constructor(readonly status: number, readonly code: string | undefined, message: string, readonly body?: unknown, readonly retryAfterMs?: number) {
     super(message);
   }
 }
@@ -42,21 +42,54 @@ async function request<T = any>(key: string, method: string, path: string, body?
     const detail = json?.detail ?? json?.error ?? json;
     const code = typeof detail === 'object' ? detail?.error ?? detail?.code : typeof json?.error === 'string' ? json.error : undefined;
     const msg = typeof detail === 'string' ? detail : detail?.message ?? json?.message ?? `Inkbox answered ${r.status}`;
-    throw new InkboxError(r.status, code, String(msg).slice(0, 300), json);
+    const retryAfter = r.headers.get('Retry-After');
+    const retryMs = retryAfter == null ? undefined : /^\d+$/.test(retryAfter) ? Number(retryAfter) * 1000 : Date.parse(retryAfter) - Date.now();
+    throw new InkboxError(r.status, code, String(msg).slice(0, 300), json, retryMs);
   }
   return json as T;
 }
 
-/** Send with retries on 429/5xx, reusing one Idempotency-Key so a retry never sends twice. */
-async function send<T = any>(key: string, path: string, body: unknown, params = ''): Promise<T> {
-  const idem = crypto.randomUUID();
+type SendControl = { account?: string; dispatch?: string; beforeSend?: () => void };
+let nextSend = 0;
+let providerBlockedUntil = 0;
+let sendTail: Promise<unknown> = Promise.resolve();
+const nextAccountSend = new Map<string, number>();
+const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+const interval = (name: string, fallback: number) => Math.max(0, Number(process.env[name] || fallback));
+
+function queueSend<T>(account: string | undefined, job: () => Promise<T>) {
+  const dispatch = sendTail.then(async () => {
+    const time = Date.now();
+    for (const [key, until] of nextAccountSend) if (until <= time) nextAccountSend.delete(key);
+    const delay = Math.max(nextSend, providerBlockedUntil, account ? nextAccountSend.get(account) ?? 0 : 0) - time;
+    if (delay > 0) await wait(delay);
+    nextSend = Date.now() + interval('INKBOX_SEND_INTERVAL_MS', 100);
+    if (account) nextAccountSend.set(account, Date.now() + interval('INKBOX_ACCOUNT_SEND_INTERVAL_MS', 250));
+    try { return await job(); }
+    catch (error) {
+      if (error instanceof InkboxError && error.status === 429) {
+        providerBlockedUntil = Date.now() + Math.max(500, Number.isFinite(error.retryAfterMs) ? error.retryAfterMs! : 0);
+      }
+      throw error;
+    }
+  });
+  sendTail = dispatch.catch(() => {});
+  return dispatch;
+}
+
+/** Reuse one Idempotency-Key on every attempt, including provider throttling. */
+async function send<T = any>(key: string, path: string, body: unknown, control: SendControl = {}): Promise<T> {
+  const idem = control.dispatch ? crypto.createHash('sha256').update(control.dispatch).digest('hex') : crypto.randomUUID();
   for (let attempt = 0; ; attempt++) {
     try {
-      return await request<T>(key, 'POST', `${path}${params}`, body, { 'Idempotency-Key': idem, Prefer: 'idempotency-replay' });
+      return await queueSend(control.account, () => {
+        control.beforeSend?.();
+        return request<T>(key, 'POST', path, body, { 'Idempotency-Key': idem, Prefer: 'idempotency-replay' });
+      });
     } catch (e) {
-      const retry = e instanceof InkboxError ? [429, 502, 503, 504].includes(e.status) || e.code === 'idempotency_in_progress' : true;
-      if (!retry || attempt >= 2) throw e;
-      await new Promise((r) => setTimeout(r, 500 * 2 ** attempt));
+      const retry = e instanceof InkboxError ? [429, 502, 503, 504].includes(e.status) || e.code === 'idempotency_in_progress' : e instanceof TypeError || (e instanceof Error && e.name === 'TimeoutError');
+      if (!retry || attempt >= (e instanceof InkboxError && e.status === 429 ? 7 : 2)) throw e;
+      await wait(Math.min(30_000, 500 * 2 ** attempt));
     }
   }
 }
@@ -206,39 +239,39 @@ export async function subscribeWebhook(adminKey: string, identityId: string, url
 // ---------- sending (identity key) ----------
 
 /** Send an iMessage into a conversation (or to a number). Inkbox may report if it downgraded to SMS. */
-export async function sendIMessage(key: string, p: { conversationId?: string; to?: string; text?: string; replyToMessageId?: string; mediaUrls?: string[] }): Promise<{ id: string | null; service: string | null; wasDowngraded: boolean | null }> {
+export async function sendIMessage(key: string, p: SendControl & { conversationId?: string; to?: string; text?: string; replyToMessageId?: string; mediaUrls?: string[] }): Promise<{ id: string | null; service: string | null; wasDowngraded: boolean | null }> {
   const body: Record<string, unknown> = {};
   if (p.text) body.text = p.text;
   if (p.mediaUrls?.length) body.media_urls = p.mediaUrls.slice(0, 1);
   if (p.conversationId) body.conversation_id = p.conversationId;
   else if (p.to) body.to = p.to;
   if (p.replyToMessageId && p.conversationId) { body.reply_to_message_id = p.replyToMessageId; body.plain_reply_fallback = true; }
-  const r = await send(key, '/imessage/messages', body);
+  const r = await send(key, '/imessage/messages', body, p);
   const m = r?.message ?? r;
   return { id: m?.id ?? null, service: m?.service ?? null, wasDowngraded: m?.was_downgraded ?? null };
 }
 
-export async function sendSms(key: string, phoneNumberId: string, p: { conversationId?: string; to?: string; text: string }): Promise<{ id: string | null }> {
+export async function sendSms(key: string, phoneNumberId: string, p: SendControl & { conversationId?: string; to?: string; text: string }): Promise<{ id: string | null }> {
   const body: Record<string, unknown> = { text: p.text };
   if (p.conversationId) body.conversation_id = p.conversationId;
   else if (p.to) body.to = p.to;
-  const r = await send(key, `/phone/numbers/${encodeURIComponent(phoneNumberId)}/texts`, body);
+  const r = await send(key, `/phone/numbers/${encodeURIComponent(phoneNumberId)}/texts`, body, p);
   return { id: r?.id ?? r?.text_message?.id ?? null };
 }
 
-export async function sendWhatsApp(key: string, p: { conversationId?: string; to?: string; text?: string; replyToMessageId?: string }): Promise<{ id: string | null }> {
+export async function sendWhatsApp(key: string, p: SendControl & { conversationId?: string; to?: string; text?: string; replyToMessageId?: string }): Promise<{ id: string | null }> {
   const body: Record<string, unknown> = {};
   if (p.text) body.text = p.text;
   if (p.conversationId) body.conversation_id = p.conversationId;
   else if (p.to) body.to = p.to;
   if (p.replyToMessageId && p.conversationId) body.reply_to_message_id = p.replyToMessageId;
-  const r = await send(key, '/whatsapp/messages', body);
+  const r = await send(key, '/whatsapp/messages', body, p);
   const m = r?.message ?? r;
   return { id: m?.id ?? null };
 }
 
 export async function sendIMessageReaction(key: string, messageId: string, reaction: 'love' | 'like' | 'dislike' | 'laugh' | 'emphasize' | 'question' | 'eyes' = 'eyes'): Promise<{ id: string | null }> {
-  const r = await request(key, 'POST', '/imessage/reactions', { message_id: messageId, reaction, part_index: 0 });
+  const r = await send(key, '/imessage/reactions', { message_id: messageId, reaction, part_index: 0 });
   return { id: r?.id ?? r?.reaction?.id ?? null };
 }
 
@@ -283,7 +316,7 @@ export async function download(url: string, maxBytes = 10 * 1024 * 1024): Promis
 
 /** HMAC-SHA256 over `{request_id}.{timestamp}.{raw body}`; key with or without `whsec_`; 5-minute window. */
 export function verifySignature(raw: string, headers: { requestId?: string; timestamp?: string; signature?: string }, signingKey: string, nowMs = Date.now()): boolean {
-  if (!signingKey || !headers.signature?.startsWith('sha256=')) return false;
+  if (!signingKey || !headers.requestId || !headers.signature?.startsWith('sha256=')) return false;
   const ts = headers.timestamp ?? '';
   const n = /^\d+(\.\d+)?$/.test(ts) ? Number(ts) : Date.parse(ts) / 1000;
   if (!Number.isFinite(n)) return false;

@@ -5,8 +5,8 @@ import type { McpServerInput, McpServerView } from '@shared/types';
 import { parsePhoneStart, PHONE_START_UNAVAILABLE, type PhoneStart } from '../../../server/src/messaging/phone-start';
 export type { PhoneStart } from '../../../server/src/messaging/phone-start';
 
-async function phoneStart(path: string, phone: string, inviteCode?: string): Promise<PhoneStart> {
-  const response = parsePhoneStart(await req<unknown>('POST', path, { phone, ...(inviteCode ? { inviteCode } : {}) }));
+async function phoneStart(path: string, phone: string, inviteCode?: string, options?: { google?: boolean; merge?: boolean }): Promise<PhoneStart> {
+  const response = parsePhoneStart(await req<unknown>('POST', path, { phone, ...(inviteCode ? { inviteCode } : {}), ...options }));
   if (!response) throw new ApiError(503, PHONE_START_UNAVAILABLE);
   return response;
 }
@@ -92,7 +92,7 @@ export interface MessagingLink {
   error: string | null;
 }
 export interface MessagingWhatsAppStart { number: string | null; messageText: string; messageLink: string; qr: string }
-export interface MessagingLine { number: string; connectCommand: string; smsLink: string; whatsapp?: MessagingWhatsAppStart | null }
+export interface MessagingLine { number: string; direct?: boolean; connectCommand: string; smsLink: string; whatsapp?: MessagingWhatsAppStart | null }
 export type SignupMode = 'invite' | 'open' | 'closed';
 export interface PlatformSignupPolicy { mode: SignupMode; signupsPerDay: number; memberInvites: number; revision: string }
 
@@ -125,11 +125,13 @@ export interface MessagingStatus {
   speech: { transcription: 'xai' | 'openrouter' | 'direct' | null; speech: 'xai' | 'openrouter' | 'direct' | null; voices: string[] };
   /** null = texting isn't set up on this server. */
   line: MessagingLine | null;
+  mergeAvailable?: boolean;
+  reconnectAfterMerge?: string[];
   invites: { allowance: number };
   /** Present only for the server owner. */
   owner?: MessagingOwner;
 }
-export interface MessagingCode { code: string; expiresAt: number; number: string; connectCommand: string; smsLink: string; qr: string; whatsapp?: MessagingWhatsAppStart | null }
+export interface MessagingCode { code: string; direct?: boolean; expiresAt: number; number: string; connectCommand: string; smsLink: string; qr: string; whatsapp?: MessagingWhatsAppStart | null }
 export interface InkboxSetupResult { step: 'identity' | 'key' | 'signing' | 'webhook' | 'done'; handle: string; identityId: string | null; error?: string }
 export interface MessagingInvite { code: string; createdBy: string | null; createdByName: string | null; maxUses: number; uses: number; expiresAt: number | null; note: string | null; revoked: boolean; createdAt: number; url: string; qr?: string }
 export interface WaitlistEntry { phone: string; channel: MessagingChannel | string; name: string | null; firstMessage: string | null; status: 'pending' | 'approved' | 'declined' | 'deleted'; createdAt: number; decidedAt: number | null }
@@ -306,12 +308,13 @@ export const configApi = {
     return j as InkboxProfile;
   },
   inkboxDeleteAvatar: () => req<InkboxProfile>('DELETE', '/messaging/inkbox/avatar'),
-  phoneStart: (phone: string, inviteCode?: string) => phoneStart('/auth/phone/start', phone, inviteCode),
-  phoneVerify: (id: string, code: string, inviteCode?: string) => req<{ ok: true; created: boolean }>('POST', '/auth/phone/verify', { id, code, inviteCode }),
+  phoneStart: (phone: string, inviteCode?: string, google = false) => phoneStart('/auth/phone/start', phone, inviteCode, google ? { google } : undefined),
+  googleSeparateAccount: () => req<{ redirect: string }>('POST', '/auth/google/phone-choice', { action: 'create' }),
+  phoneVerify: (id: string, code: string, inviteCode?: string, google = false) => req<{ ok: true; created: boolean; redirect?: string }>('POST', '/auth/phone/verify', { id, code, inviteCode, ...(google ? { google } : {}) }),
   /** Connect your phone (signed in): the same code flow, attaching the number to this account. */
-  phoneAttachStart: (phone: string) => phoneStart('/messaging/phone/start', phone),
-  phoneAttachVerify: async (id: string, code: string) => {
-    const result = await req<MessagingStatus | {ok:true;phone:string}>('POST', '/messaging/phone/verify', { id, code });
+  phoneAttachStart: (phone: string, merge = false) => phoneStart('/messaging/phone/start', phone, undefined, merge ? { merge } : undefined),
+  phoneAttachVerify: async (id: string, code: string, merge = false) => {
+    const result = await req<MessagingStatus | {ok:true;phone:string}>('POST', '/messaging/phone/verify', { id, code, ...(merge ? { merge } : {}) });
     if ('account' in result) return result;
     let status = await req<MessagingStatus>('GET','/messaging');
     for (let attempt=0; attempt<6 && status.account.phone!==result.phone; attempt++) {

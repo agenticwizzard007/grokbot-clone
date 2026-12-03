@@ -197,3 +197,5 @@
   .access-messaging .cfg-card > .cfg-row:has(> button + button) { display: flex; flex-wrap: wrap; }
   .access-messaging .cfg-card > .cfg-row:has(> button + button) > .cfg-row__text { flex: 1 0 calc(100% - 24px); }
 }
+
+@media (max-width: 600px) { .msg-connect__qr { display: none; } }

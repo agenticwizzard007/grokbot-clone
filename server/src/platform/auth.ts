@@ -1,3 +1,4 @@
+import { clearPlatformGooglePhone, googlePhoneChoiceId, offerPlatformGooglePhone, takePlatformGooglePhone } from './google-phone.js';
 import { AdmissionError, inviteInput } from './onboarding.js';
 import { onboardingRoutes } from './onboarding-routes.js';
 import { authBoundary, authFailure, authStage } from '../auth/events.js';
@@ -6,7 +7,7 @@ import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { Directory, hashToken, opaqueToken } from './directory.js';
 import type { TenantEnvelopes } from './envelopes.js';
-import { googleAvailable, googleAuthorization, exchangeGoogleCode, challengeFor } from '../auth/google-provider.js';
+import { googleAvailable, googleAuthorization, exchangeGoogleCode, challengeFor, type GoogleIdentity } from '../auth/google-provider.js';
 import { appleAvailability, appleConfiguration, exchangeAppleCode, type AppleClient } from '../auth/apple-verifier.js';
 import { exchangeOpenRouterCode } from '../auth/openrouter-provider.js';
 
@@ -86,6 +87,10 @@ export function platformAuth(directory: Directory, envelopes: TenantEnvelopes, r
         const callback=new URL(`/api/auth/${provider}/callback`,origin).href;
         const identity=provider==='google'?await exchangeGoogleCode(data.code,a.data.verifier,a.data.nonce,callback,stage=>authStage(c,stage)):provider==='apple'?await exchangeAppleCode(data.code,appleConfiguration().clients.web,a.data.nonce,true,stage=>authStage(c,stage)):await exchangeOpenRouterCode(data.code,a.data.verifier,stage=>authStage(c,stage));
         authStage(c,'account');
+        if (provider === 'google' && !a.link_session && !a.data.native &&
+            await offerPlatformGooglePhone(c, directory, { identity: identity as GoogleIdentity, invite: a.data.invite })) {
+          return c.redirect(`${origin}/?login=google_phone_choice`, 303);
+        }
         const tenant=await directory.identity(provider,identity.subject,{name:'name' in identity?identity.name??'Swarm member':'Swarm member',email:'email' in identity?identity.email??undefined:undefined},a.link_session??undefined,a.data.invite);
         authStage(c,'delivery');
         await envelopes.create(tenant);
@@ -103,6 +108,28 @@ export function platformAuth(directory: Directory, envelopes: TenantEnvelopes, r
       }catch(error){if(error instanceof AdmissionError)return admissionRedirect(c,error);authFailure(c,error);return c.redirect(`${origin}/?login=${provider}_invalid`,303);}
     },c=>c.redirect(`${origin}/?login=${provider}_invalid`,303)));
   }
+  app.post('/google/phone-choice', async c => {
+    const id = googlePhoneChoiceId(c);
+    const b = await c.req.json().catch(() => null);
+    if (b?.action !== 'create') return c.json({ error: 'Choose how to continue.' }, 400);
+    if (!id) return c.json({ error: 'Google authorization expired. Start again.' }, 410);
+    try {
+      const tenant = await directory.transaction(async client => {
+        const choice = await takePlatformGooglePhone(client, id);
+        if (!choice) return null;
+        const { subject, email, name } = choice.identity;
+        return directory.identityInTransaction(client, 'google', subject, { email, name: name ?? 'Swarm member' }, undefined, choice.invite);
+      });
+      if (!tenant) return c.json({ error: 'Google authorization expired. Start again.' }, 410);
+      await envelopes.create(tenant);
+      await login(c, tenant);
+      clearPlatformGooglePhone(c);
+      return c.json({ redirect: '/' });
+    } catch (error) {
+      if (error instanceof AdmissionError) return c.json({ redirect: `/?onboarding=${error.code}` });
+      throw error;
+    }
+  });
   app.get('/native/start',async c=>{
     const ticket=c.req.query('ticket');
     if(ticket){
