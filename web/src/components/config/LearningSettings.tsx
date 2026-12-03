@@ -11,6 +11,7 @@ import { useNativeRefresh } from '../../lib/useNativeRefresh';
 import { useBotSettingsDraft, useConfigUI } from '../../configStore';
 import { useStore } from '../../store';
 import './native-learning.css';
+import '../../styles/status-states.css';
 
 const flags: { key: keyof Settings; label: string; hint: string }[] = [
   { key: 'enabled', label: 'Learning enabled', hint: 'On: allow new learning reviews and skill maintenance using the options below. Off: stop new reviews and skill maintenance. Saved memories and skills remain available.' },
@@ -47,6 +48,7 @@ function LearningSettingsForm({ botId, compactBot, footer }: { botId?: string; c
   const set = <K extends keyof Settings>(key: K, value: Settings[K]) => setDraft(s => s ? { ...s, [key]: value } : s);
   const numberField = (key: keyof Settings, label: string, min: number, max?: number) => <label key={key}><SettingIcon icon={Clock3} /><span>{label}</span><input type="number" min={min} max={max} required value={draft?.[key] as number ?? ''} onChange={e => set(key, e.currentTarget.valueAsNumber)} /></label>;
   const overridden = Object.keys(view?.overrides ?? {});
+  const dirty = !!draft && !!view && JSON.stringify(draft) !== JSON.stringify(view.settings);
   return <div className="cfg-page learning-settings native-panel">
     {botId && !compactBot && <h2>Learning</h2>}
     {!showReviews && <>
@@ -85,7 +87,11 @@ function LearningSettingsForm({ botId, compactBot, footer }: { botId?: string; c
         <details className="pb-disclosure"><summary>More</summary><button className="cfg-btn cfg-btn--secondary" disabled={busy || !overridden.length} type="button" onClick={() => void save(true)}>Use account defaults</button></details>
         {footer && createPortal(<ButtonGroup><button className="cfg-btn cfg-btn--secondary" type="button" onClick={() => useConfigUI.getState().closeBotSettings()}>Cancel</button><button className="cfg-btn cfg-btn--primary" disabled={busy || JSON.stringify(draft) === JSON.stringify(view.settings)} type="submit" form="pb-learning-form">{busy ? 'Saving...' : <><span className="pb-desktop-save">Save changes</span><span className="pb-phone-save">Save</span></>}</button></ButtonGroup>, footer)}
       </> : <>
-      <ButtonGroup stack ><button className="cfg-btn cfg-btn--primary" disabled={busy || JSON.stringify(draft) === JSON.stringify(view.settings)} type="submit">{busy ? 'Saving' : botId ? 'Save Bot overrides' : 'Save'}</button>{botId && <button className="cfg-btn cfg-btn--secondary" disabled={busy || !Object.keys(view.overrides ?? {}).length} type="button" onClick={() => void save(true)}>Use account defaults</button>}</ButtonGroup>
+      {/* Unsaved changes pin Save to the bottom of the screen; otherwise the disabled button says why. */}
+      <div className={`learning-save${dirty ? ' is-dirty' : ''}`}>
+        {!dirty && !busy && <p className="learning-save__note" id="learning-save-note">No changes to save</p>}
+        <ButtonGroup stack ><button className="cfg-btn cfg-btn--primary" disabled={busy || !dirty} aria-describedby={!dirty && !busy ? 'learning-save-note' : undefined} type="submit">{busy ? 'Saving' : botId ? 'Save Bot overrides' : 'Save'}</button>{botId && <button className="cfg-btn cfg-btn--secondary" disabled={busy || !Object.keys(view.overrides ?? {}).length} type="button" onClick={() => void save(true)}>Use account defaults</button>}</ButtonGroup>
+      </div>
       </>}
       {notice && <p role="status">{notice}</p>}
     </form>}
