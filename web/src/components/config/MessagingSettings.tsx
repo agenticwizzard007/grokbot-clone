@@ -147,6 +147,8 @@ function PhoneSection({ status, setStatus, code, setCode }: SectionProps & { cod
   const [busy, setBusy] = useState<'code' | 'test' | null>(null);
   const [note, setNote] = useState<NoteState>(null);
   const canConnectWhatsApp = !!status.line?.whatsapp?.messageLink;
+  const whatsappWindow = 'Text us first. Replies are available for 24 hours after your last message.';
+  const channels = [['imessage', 'iMessage'], ['sms', 'SMS'], ['whatsapp', 'WhatsApp']] as const;
 
   const connect = async () => {
     if (!accountId || !current()) return;
@@ -186,12 +188,24 @@ function PhoneSection({ status, setStatus, code, setCode }: SectionProps & { cod
       subtitle={status.line.direct ? 'iMessage and SMS' : 'iMessage connection line'}
       trailing={<button type="button" className="cfg-btn cfg-btn--primary" disabled={!!busy} onClick={() => void connect()}>{code ? 'Get a new link code' : 'Get a link code'}</button>} />
       : <Row leading={<SettingIcon icon={MessageCircle} />} title="Phone" subtitle={<><span className="cfg-chip">Not set up</span><div className="cfg-row__sub msg-not-configured">Texting is not set up on this server yet. An administrator needs to enable it.</div></>} />}
-    <Row title="WhatsApp" subtitle={canConnectWhatsApp ? 'Text us first. Replies are available for 24 hours after your last message.' : 'Unavailable on this server'} />
     {status.account.phone && <Row title="Verified phone" subtitle={fmtPhone(status.account.phone)} />}
-    {status.links.length ? status.links.map(link => <Row key={link.channel} leading={<SettingIcon icon={MessageCircle} />} title={link.channelName} subtitle={<span className="settings-provider">{link.phone && fmtPhone(link.phone)}<span className="cfg-chip">{link.status === 'connected' ? 'Connected' : statusText[link.status]}</span></span>} trailing={link.status !== 'logged_out' && <SettingsMenu disabled={!!busy} items={[
-      { label: 'Send a test', onSelect: () => void test() },
-      { label: 'Disconnect', danger: true, onSelect: () => setDisconnect(link) },
-    ]} />} />) : status.line && <Row leading={<SettingIcon icon={MessageCircle} />} title="Phone" subtitle={<span className="cfg-chip">Not connected</span>} trailing={status.line && <button type="button" className="cfg-btn cfg-btn--primary" onClick={() => setEditing(v => !v)}>Verify by code</button>} />}
+    {channels.map(([channel, label]) => {
+      const link = status.links.find(l => l.channel === channel);
+      if (!link && (!status.line || (!status.account.phone && channel !== 'whatsapp'))) return null;
+      return <Row key={channel} leading={<SettingIcon icon={MessageCircle} />} title={label}
+        subtitle={<div className="settings-stack">
+          {(link || status.account.phone) && <span className="settings-provider">
+            {!status.account.phone && link?.phone && fmtPhone(link.phone)}
+            <span className="cfg-chip">{link ? statusText[link.status] : 'Not connected'}</span>
+          </span>}
+          {channel === 'whatsapp' && <span>{canConnectWhatsApp ? whatsappWindow : 'Unavailable on this server'}</span>}
+        </div>}
+        trailing={link && link.status !== 'logged_out' && <SettingsMenu disabled={!!busy} items={[
+          { label: 'Send a test', onSelect: () => void test() },
+          { label: 'Disconnect', danger: true, onSelect: () => setDisconnect(link) },
+        ]} />} />;
+    })}
+    {status.line && <Row title="Phone verification" trailing={<button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => setEditing(v => !v)}>Verify by code</button>} />}
     {disconnect && <div className="settings-stack msg-phone-form">
       <p>Disconnect {disconnect.channelName}?</p>
       <ButtonGroup stack>
@@ -203,7 +217,6 @@ function PhoneSection({ status, setStatus, code, setCode }: SectionProps & { cod
     {editing && <div className="settings-stack msg-phone-form">
       <PhoneAuth mode="attach" onAttached={s => { setStatus(s); setCode(null); setEditing(false); }} />
       <ButtonGroup stack>
-        {canConnectWhatsApp && <button type="button" className="cfg-btn cfg-btn--secondary" disabled={!!busy} onClick={() => void connect()}>Use WhatsApp</button>}
         <button type="button" className="cfg-btn cfg-btn--secondary" disabled={!!busy} onClick={() => void connect()}>Use a link code</button>
         <button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => setEditing(false)}>Cancel</button>
       </ButtonGroup>

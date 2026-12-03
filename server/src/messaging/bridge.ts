@@ -26,7 +26,7 @@ import { matchApprovalReply, newToken, parseVerdict, type Verdict } from './appr
 import { dailyUsage, memberInvite } from './signup.js';
 import {
   CHANNEL_NAMES, claimRow, closeCard, engagedByText, getLink, getPrefs, isChannel, isLive, isOwnMessage, lastUserChannel, latestCard,
-  listUserLinks, logMessage, markMessage, messageByWaId, openApprovals, queuedMessages, seenInbound, setPrefs, updateLink,
+  listUserLinks, logMessage, markMessage, messageByWaId, openApprovals, queuedMessages, seenInbound, setPrefs, TEXT_APPROVAL_TTL, updateLink,
   type Channel, type Link, type LoggedMsg, type MsgKind, type Transport,
 } from './store.js';
 
@@ -264,7 +264,8 @@ export function flushQueue(userId: string) {
       const link = pickLink(userId, m.channel);
       const a = link && adapterFor(link);
       if (!link || !a || !a.ready(link)) continue;
-      if (m.kind === 'approval' && !openApprovals(userId).some(card => card.id === m.id)) {
+      if ((m.kind === 'approval' && !openApprovals(userId).some(card => card.id === m.id)) ||
+          (m.kind === 'connect' && now() - m.createdAt >= TEXT_APPROVAL_TTL)) {
         markMessage(m.id, { status: 'closed' });
         continue;
       }

@@ -41,7 +41,9 @@ export function platformAuth(directory: Directory, envelopes: TenantEnvelopes, r
   const admissionRedirect = (c: Context, error: AdmissionError) => c.redirect(`${origin}/?onboarding=${error.code}`, 303);
   app.get('/me',async c=>{
     const s=await session(c),apple=appleAvailability();
-    return c.json({platform:true,user:s?{id:s.tenant_id,name:s.display_name,email:s.verified_email??'',avatarUrl:null}:null,devLogin:false,googleLogin:googleAvailable(),appleLogin:apple.web,appleLinked:s?!!(await directory.pool.query("SELECT 1 FROM identities WHERE tenant_id=$1 AND provider='apple'",[s.tenant_id])).rowCount:false});
+    const linked = s ? (await directory.pool.query("SELECT provider FROM identities WHERE tenant_id=$1 AND provider IN ('google','apple')", [s.tenant_id])).rows.map(row => row.provider) : [];
+    return c.json({platform:true,user:s?{id:s.tenant_id,name:s.display_name,email:s.verified_email??'',avatarUrl:null}:null,devLogin:false,
+      googleLogin:googleAvailable(),googleLinked:linked.includes('google'),appleLogin:apple.web,appleLinked:linked.includes('apple')});
   });
   app.post('/logout',async c=>{const s=await session(c);if(s){await directory.pool.query('DELETE FROM sessions WHERE hash=$1',[s.hash]);revoked(s.tenant_id,s.hash);}deleteCookie(c,'swarm_session',{path:'/'});return c.json({ok:true});});
   app.get('/sessions',async c=>{const s=await session(c);if(!s)return c.json({error:'Unauthenticated.'},401);return c.json({sessions:(await directory.pool.query('SELECT hash AS id,device,created_at,last_seen_at,expires_at FROM sessions WHERE tenant_id=$1 AND expires_at>now()',[s.tenant_id])).rows.map(r=>({...r,current:r.id===s.hash}))});});
