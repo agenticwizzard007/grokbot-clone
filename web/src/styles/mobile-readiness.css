@@ -1,0 +1,194 @@
+/*
+ * Phone readiness: tap targets, control contrast, disclosure rows and phone-only pruning.
+ * Every rule is scoped to phones (max-width: 760px) or coarse pointers, so desktop is unchanged.
+ * Loaded from main.tsx before lazy page styles, so selectors start with :root to win over them.
+ */
+
+/* ---------- control contrast tokens ----------
+   Defined on body rather than :root so the pinned root token map stays the same.
+   Each value reaches at least 3:1 against its field surface (borders) or 4.5:1 (placeholders). */
+@media (max-width: 760px) {
+  body {
+    --color-border-control: #80878D;      /* 3.6:1 on white, 3.3:1 on #F4F4F4 */
+    --color-text-placeholder: #646B70;    /* 5.4:1 on white, 4.7:1 on #EDEFFA */
+  }
+  :root[data-theme='dark'] body {
+    --color-border-control: #75859A;      /* 3.9:1 on #1D2A3B, 3.4:1 on #253348 */
+    --color-text-placeholder: #AFB9C6;    /* 7.3:1 on #1D2A3B, 6.4:1 on #253348 */
+  }
+  body:has(.settings-reference), :root .paper-shell .settings-reference {
+    --color-border-control: #808085;      /* 3.9:1 on white, 3.6:1 on #F4F4F4 */
+    --color-text-placeholder: #6C6D70;    /* 5.2:1 on white */
+  }
+  :root[data-theme='dark'] body:has(.settings-reference), :root[data-theme='dark'] .paper-shell .settings-reference {
+    --color-border-control: #7C7C82;      /* 3.9:1 on #202022, 3.3:1 on #2D2D30 */
+    --color-text-placeholder: #A0A0A5;    /* 6.3:1 on #202022 */
+  }
+}
+
+/* ---------- A2: fields and outlined controls ---------- */
+@media (max-width: 760px) {
+  :root :is(
+    input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='hidden'], [type='color'], [type='button'], [type='submit']),
+    select, textarea, .text-input, .cfg-input, .cfg-select, .cfg-textarea, .pill-input,
+    .auth-button, .tasks-search, .create-bot__roles button, .model-picker__trigger
+  ):not(.composer__input, .search-modal__field input, .tasks-search input, .pill-input input, .settings-search input, .phone-auth__code, .sr-only) {
+    border-color: var(--color-border-control) !important;
+  }
+  /* Search fields: one 1px outlined field, with the focus ring on the field rather than the bare text box. */
+  :root :is(.search-page .search-modal__field, .pill-input) { border: 1px solid var(--color-border-control); border-radius: 10px; }
+  :root .pill-input { min-height: 44px; height: auto; }
+  :root :is(.search-page .search-modal__field, .pill-input):focus-within { outline: 2px solid var(--color-border-focus); outline-offset: 1px; }
+  :root :is(.search-page .search-modal__field, .pill-input) input:focus-visible { outline: 0; }
+  :root ::placeholder { color: var(--color-text-placeholder) !important; opacity: 1; }
+
+  /* Settings search reads as a field, like every other input. */
+  :root .paper-shell .settings-reference .settings-nav .settings-search {
+    height: auto; min-height: 44px; padding: 0 12px; border: 1px solid var(--color-border-control);
+    border-radius: 10px; background: var(--color-bg-pane);
+  }
+  :root .paper-shell .settings-reference .settings-nav .settings-search:focus-within { outline: 2px solid var(--color-border-focus); outline-offset: 1px; }
+  :root .paper-shell .settings-reference .settings-search input { min-height: 42px; background: transparent; }
+}
+
+/* ---------- A1: 44px hit areas ----------
+   Controls that would look bloated at 44px keep their face and grow an invisible
+   hit area: a ::after that is centred on the control and at least 44x44. */
+@media (pointer: coarse), (max-width: 760px) {
+  :root :is(
+    .app .composer .composer__btn, .app .composer .composer__cta, .app .composer .model-pill,
+    .toggle:not(.layout-page .toggle), .link-btn, .artifact-icon-button, .work-tabs > button,
+    .usage-overview__intro > button, .usage-overview__footer > button, .chat__pill,
+    .cfg-picker .shape-cell, .suggested-integrations__note button, .agent-exchange__error button,
+    .composer__error .link-btn
+  ) { position: relative; }
+  :root :is(
+    .app .composer .composer__btn, .app .composer .composer__cta, .app .composer .model-pill,
+    .toggle:not(.layout-page .toggle), .link-btn, .artifact-icon-button, .work-tabs > button,
+    .usage-overview__intro > button, .usage-overview__footer > button, .chat__pill,
+    .cfg-picker .shape-cell, .suggested-integrations__note button, .agent-exchange__error button,
+    .composer__error .link-btn
+  )::after {
+    content: ''; position: absolute;
+    top: min(0px, calc(50% - 22px)); bottom: min(0px, calc(50% - 22px));
+    left: min(0px, calc(50% - 22px)); right: min(0px, calc(50% - 22px));
+  }
+
+  /* Icon buttons and closers: a real 44px square. */
+  :root .icon-btn, :root .cfg-icon-btn, :root .cfg-icon-btn.cfg-btn--danger { min-width: 44px; min-height: 44px; }
+  :root .cfg-icon-btn { width: 44px; height: 44px; }
+  :root .modal__close, :root .viewer__close, :root .chat__back { width: 44px; height: 44px; }
+  :root .cfg-seg[aria-label='Thinking effort'] button { height: 44px; }
+  :root .cfg-seg > button { min-height: 44px; }
+
+  /* Native checkboxes and radios: the whole row is the hit area through its label. */
+  :root :is(.layout-row, .cfg-row):has(> :is(.layout-row__trailing, .layout-row__leading) > input:is([type='checkbox'], [type='radio'])) { position: relative; }
+  :root :is(.layout-row, .cfg-row):has(> :is(.layout-row__trailing, .layout-row__leading) > input:is([type='checkbox'], [type='radio'])) .layout-row__title label::after {
+    content: ''; position: absolute; inset: 0;
+  }
+  :root .layout-row :is(.layout-row__leading, .layout-row__trailing) > input:is([type='checkbox'], [type='radio']) { width: 20px; height: 20px; margin: 0; }
+  :root .mcp-check, :root .learning-grid > label:has(> input[type='checkbox']) { min-height: 44px; display: flex; align-items: center; gap: 8px; }
+}
+
+@media (max-width: 760px) {
+  /* Chat header: Bot pill and details reach 44px. */
+  :root .app .chat__pill { min-height: 44px; }
+  :root .paper-shell #shell-chat-header .chat__details { width: 44px; min-width: 44px; }
+
+  /* Phone navigation drawer */
+  :root .phone-drawer .sidebar__titlebar { height: 44px; min-height: 44px; }
+  :root .phone-drawer .sidebar__brand { min-height: 44px; }
+  :root .phone-drawer .sidebar__controls .icon-btn { width: 44px; min-width: 44px; height: 44px; min-height: 44px; }
+  :root .phone-drawer .sidebar__search { height: 44px; min-height: 44px; }
+  :root .phone-drawer .sidebar__search kbd { display: none; }
+  :root .phone-drawer :is(.sidebar-island, .sidebar__create, .sidebar__section-label) { min-height: 44px; display: flex; align-items: center; }
+  :root .phone-drawer .sidebar__section-label { padding-block: 8px; }
+
+  /* Search, Artifacts and Tasks controls */
+  :root .paper-shell .route-surface .search-modal__field input { min-height: 44px; }
+  :root .pill-input input { min-height: 42px; }
+  :root .cat-pill { min-width: 44px; justify-content: center; }
+  :root .bot-settings .text-input, :root .cfg-page .text-input:not(textarea) { min-height: 44px; }
+  :root .artifact-view-toggle button, :root .artifacts-view-toggle button { min-width: 44px; min-height: 44px; }
+  :root .tasks-view select, :root .artifact-library .artifact-results-bar select { min-height: 44px; }
+  /* A standalone link inside a Settings disclosure is a row-height target. */
+  :root .paper-settings .settings-stack > a[href] { display: inline-flex; align-items: center; align-self: flex-start; min-height: 44px; }
+}
+
+/* Touch screens: keyboard hints are noise without a keyboard. */
+@media (hover: none) and (pointer: coarse) {
+  .sidebar__search kbd { display: none; }
+}
+
+/* ---------- A3: Settings disclosure rows ---------- */
+@media (max-width: 760px) {
+  :root .paper-shell .settings-reference :is(.settings-disclosure, .learning-disclosure:not(.learning-disclosure--row)) > summary {
+    list-style: none; position: relative; justify-content: space-between; gap: 12px;
+    min-height: 52px; margin: 0; padding: 12px 16px; border: 1px solid var(--color-border); border-radius: var(--radius-card);
+    background: var(--color-elevated); color: var(--color-text-primary); font-size: 15px; line-height: 20px; font-weight: 500;
+  }
+  :root .paper-shell .settings-reference :is(.settings-disclosure, .learning-disclosure) > summary::-webkit-details-marker { display: none; }
+  :root .paper-shell .settings-reference :is(.settings-disclosure, .learning-disclosure:not(.learning-disclosure--row)) > summary::before { content: none; }
+  :root .paper-shell .settings-reference :is(.settings-disclosure, .learning-disclosure:not(.learning-disclosure--row)) > summary::after {
+    content: ''; flex: none; width: 8px; height: 8px; margin-right: 4px;
+    border-right: 2px solid var(--color-text-secondary); border-bottom: 2px solid var(--color-text-secondary);
+    transform: rotate(-45deg); transition: transform 160ms var(--ease-out);
+  }
+  :root .paper-shell .settings-reference :is(.settings-disclosure, .learning-disclosure)[open] > summary::after { transform: rotate(45deg); }
+  :root .paper-shell .settings-reference :is(.settings-disclosure, .learning-disclosure) > summary:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 2px; }
+  /* Inside a list card the disclosure is one of the card's rows, divided like its neighbours. */
+  :root .paper-shell .settings-reference .layout-card--list > :is(.settings-disclosure, .learning-disclosure) > summary {
+    min-height: 56px; padding-inline: 0; border: 0; border-radius: 0; background: none;
+  }
+  :root .paper-shell .settings-reference .layout-card--list > :is(.settings-disclosure, .learning-disclosure):not(:last-child) > summary,
+  :root .paper-shell .settings-reference .layout-card--list > :is(.settings-disclosure, .learning-disclosure)[open] > summary { border-bottom: 1px solid var(--color-border); }
+  :root .paper-shell .settings-reference .layout-card--list > .settings-disclosure[open] > .layout-row { margin-top: 0; }
+  :root .paper-shell .settings-reference .layout-card--list > .learning-disclosure[open] > :not(summary) { margin-top: 16px; margin-bottom: 16px; }
+  :root .paper-shell .settings-reference .mcp-advanced > summary { min-height: 56px; }
+}
+@media (max-width: 760px) and (prefers-reduced-motion: reduce) {
+  :root .paper-shell .settings-reference :is(.settings-disclosure, .learning-disclosure) > summary::after { transition: none; }
+}
+
+/* ---------- A4: phone pruning and alignment ---------- */
+@media (max-width: 760px) {
+  /* A page title that repeats the shell header stays for assistive technology only. */
+  :root .paper-shell .phone-title-in-shell {
+    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
+  }
+  :root .paper-shell .tasks-view .work-heading:has(.work-heading__copy.phone-title-in-shell):not(:has(.tasks-heading-actions)) { display: none; }
+  :root .paper-shell .tasks-view .work-heading:has(.work-heading__copy.phone-title-in-shell) { min-height: 0; justify-content: flex-end; }
+  :root .paper-shell .tasks-view .tasks-heading-actions { flex: 1 1 auto; justify-content: flex-end; }
+  /* Loops is a secondary button, not bare text. */
+  :root .paper-shell .tasks-view .tasks-heading-actions > a.btn--secondary {
+    background: var(--color-bg-tertiary); border: 1px solid var(--color-border-control); color: var(--color-text-primary);
+  }
+
+  /* Create a Bot: Role lines up with Goal and Bot name; fields do not show a desktop resize grip. */
+  :root .create-bot__roles > legend { padding-inline: 0; }
+  :root textarea:not(.composer__input) { resize: none; }
+
+  /* Model API has no brand artwork; a neutral mark keeps the provider column aligned. */
+  :root .provider-icon--generic { color: var(--color-text-secondary); }
+}
+@media (min-width: 761px) {
+  .provider-icon--generic { visibility: hidden; }
+}
+@media (hover: none) and (pointer: coarse) {
+  textarea:not(.composer__input) { resize: none; }
+}
+
+/* ---------- A5: secondary text sizes on phones ---------- */
+@media (max-width: 760px) {
+  :root .paper-shell .phone-tabs button span { font-size: 12px; line-height: 16px; }
+  :root .phone-drawer :is(.sidebar-island__count, .pinned__tag, .bot-row__preview, .sidebar__section-label, .usage-connection__name, .usage-connection__unavailable, .usage-connection__type, .usage-card__heading span) { font-size: 13px; line-height: 18px; }
+  :root .paper-shell :is(.setup-review__eyebrow, .coworker-setup__badge) { font-size: 12px; }
+  :root .paper-settings :is(.usage-connection__type, .usage-connection__detail, .usage-tile__label, .usage-tile__sub, .usage-report-period, .usage-report-empty) { font-size: 13px; }
+  :root .settings-usage-chart small { font-size: 12px; }
+}
+@media (max-width: 760px) {
+  /* Create a Bot: the shell header already names the sheet. */
+  :root .paper-shell .create-bot__page--shell-titled > .layout-page__content > .layout-page__header {
+    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
+  }
+}

@@ -88,7 +88,7 @@ function WorkWorkspace() {
       <div className="tasks-view__scroll" ref={scroll} tabIndex={0} role="region" aria-labelledby="tasks-heading">
         <Page type="list" className="tasks-view__inner work-ui">
           <div className="work-heading">
-            <div className="work-heading__copy">
+            <div className={`work-heading__copy${title === workTabLabel(tab) && !scope ? ' phone-title-in-shell' : ''}`}>
               <h1 id="tasks-heading" ref={pageHeading} tabIndex={-1}>{title === workTabLabel(tab) ? `${scope}${title}` : title}</h1>
               {tab === 'Tasks' && <p>Keep your team’s work moving.</p>}
             </div>

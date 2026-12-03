@@ -8,7 +8,7 @@ import { prefetchApps } from '../../lib/appsCatalogCache';
 import { visibleConnections, connectionStatus } from '@shared/connection-details';
 import { ConnectedAccountDetails, type DisplayAccount } from '../ConnectedAccountDetails';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Blocks, ChevronRight, CircleUserRound, Clock3, TextCursorInput, Monitor, PanelLeftOpen, Settings2, ShieldCheck } from 'lucide-react';
+import { Blocks, ChevronRight, CircleUserRound, Clock3, KeyRound, TextCursorInput, Monitor, PanelLeftOpen, Settings2, ShieldCheck } from 'lucide-react';
 import { SettingRow, SettingIcon } from './SettingRow';
 export { SettingRow } from './SettingRow';
 import type { Toolkit, User } from '@shared/types';
@@ -45,6 +45,7 @@ import { AccountSessions } from './AccountSessions';
 import { ReauthPrompt } from './ReauthPrompt';
 import { useAccessReauth } from './useAccessReauth';
 import { useAccessPanel } from './useAccessPanel';
+import { useCompactLayout } from '../../lib/useCompactLayout';
 import '../../styles/settings.css';
 import '../../styles/access-settings.css';
 
@@ -173,6 +174,9 @@ function Keys({ keys }: { keys: string[] }) {
 
 // ---------------------------------------------------------------------------
 
+/** Touch screens without a fine pointer (phones, tablets without a trackpad) have no shortcut keyboard. */
+const touchOnly = () => typeof window !== 'undefined' && window.matchMedia('(hover: none) and (pointer: coarse)').matches && !window.matchMedia('(any-pointer: fine)').matches;
+
 function GeneralSection() {
   const theme = useConfigUI(s => s.theme);
   const setTheme = useConfigUI(s => s.setTheme);
@@ -183,21 +187,26 @@ function GeneralSection() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
   const shortcuts = SHORTCUTS.filter(s => !(s.web && isNativeApp));
+  // The details panel default only applies where the panel is a side column, not on phones.
+  const compact = useCompactLayout();
+  const keyboard = !compact && !touchOnly();
+  const diagnostics = <button type="button" className="link-btn settings-diagnostics" aria-expanded={diagnosticsOpen} onClick={() => setDiagnosticsOpen(!diagnosticsOpen)}>Diagnostics</button>;
   return <div className="settings-general">
     <Section title="Preferences" className="settings-appearance"><Card variant="list"><SettingRow icon={Settings2} title="Theme" sub="System follows your device’s appearance.">
           <Segmented label="Theme" value={theme} onChange={setTheme} options={(['light', 'dark', 'system'] as const).map(t => ({ value: t, label: THEME_LABEL[t] }))} />
-        </SettingRow><SettingRow icon={PanelLeftOpen} title="Show details panel" sub="Open the details panel by default in chats.">
+        </SettingRow>{!compact && <SettingRow icon={PanelLeftOpen} title="Show details panel" sub="Open the details panel by default in chats.">
           <Switch label="Show details panel" on={detailsDefault} onChange={v => { writeDetailsDefault(accountId, v); setDetailsDefault(v); }} />
-        </SettingRow><SettingRow icon={Clock3} title="Time zone" sub={accountTimeZoneLabel((user as (User & { timezone?: string | null }) | null)?.timezone)}>
+        </SettingRow>}<SettingRow icon={Clock3} title="Time zone" sub={accountTimeZoneLabel((user as (User & { timezone?: string | null }) | null)?.timezone)}>
           <button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => useConfigUI.getState().openAppSettings('account')}>Change</button>
         </SettingRow></Card>
     </Section>
-    <Section title="Keyboard" footer={<button type="button" className="link-btn settings-diagnostics" aria-expanded={diagnosticsOpen} onClick={() => setDiagnosticsOpen(!diagnosticsOpen)}>Diagnostics</button>}>
+    {/* Phones and touch screens have no keyboard shortcuts; Diagnostics stays available. */}
+    {!keyboard ? <div className="layout-section__footer settings-general__diagnostics">{diagnostics}</div> : <Section title="Keyboard" footer={diagnostics}>
       <Card variant="list"><SettingRow icon={TextCursorInput} title="Keyboard shortcuts">
           <button type="button" className="cfg-btn cfg-btn--secondary" aria-expanded={shortcutsOpen} aria-controls="general-shortcuts" onClick={() => setShortcutsOpen(!shortcutsOpen)}>{shortcutsOpen ? 'Hide' : 'View'}</button>
         </SettingRow></Card>
     {shortcutsOpen && <Card variant="list" id="general-shortcuts" className="settings-shortcuts" aria-label="Keyboard shortcuts">{shortcuts.map(shortcut => <SettingRow icon={TextCursorInput} key={shortcut.label} title={shortcut.label}><Keys keys={shortcutKeys(shortcut)} /></SettingRow>)}</Card>}
-    </Section>
+    </Section>}
     {diagnosticsOpen && <InputLatencyDiagnostics />}
   </div>;
 }
@@ -214,7 +223,7 @@ function KeyCard({ name, title, status, canEdit, onChange }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   return <div className="settings-key-row">
-    <Row leading={<ProviderMark provider={name === 'voice' ? 'xai' : name} />} title={<span className="settings-provider">{title}<span className="cfg-chip">{status.set ? 'Key saved' : 'Not connected'}</span></span>} trailing={<button type="button" className="cfg-btn cfg-btn--secondary" disabled={!canEdit || busy} aria-expanded={editing} onClick={() => setEditing(v => !v)}>{status.set ? 'Replace' : 'Add key'}</button>} />
+    <Row leading={name === 'direct' ? <KeyRound className="provider-icon provider-icon--generic" size={16} strokeWidth={1.75} aria-hidden /> : <ProviderMark provider={name === 'voice' ? 'xai' : name} />} title={<span className="settings-provider">{title}<span className="cfg-chip">{status.set ? 'Key saved' : 'Not connected'}</span></span>} trailing={<button type="button" className="cfg-btn cfg-btn--secondary" disabled={!canEdit || busy} aria-expanded={editing} onClick={() => setEditing(v => !v)}>{status.set ? 'Replace' : 'Add key'}</button>} />
     {editing && <form className="settings-inline-form" onSubmit={async e => {
       e.preventDefault(); if (!value.trim() || busy) return;
       setBusy(true); setError('');

@@ -209,7 +209,7 @@ function CreateBotForm({ inline, userId }: { inline: boolean; userId: string | u
 
   const title = flow === 'create' ? 'Create a Bot' : 'Import a saved setup';
   const content = (
-    <Page type="form" title={title} className="create-bot__page">
+    <Page type="form" title={title} className={`create-bot__page${flow === 'create' ? ' create-bot__page--shell-titled' : ''}`}>
       {completedImport ? <div className="setup-create__form">
         <div className="setup-create__description" role="status"><strong>Setup imported</strong><p>{completedImport.name} is in your Bots.</p></div>
         <div className="setup-paper__actions"><button type="button" className="cfg-btn cfg-btn--primary" onClick={() => openImportedSetup(completedImport.botId)}>Open imported setup</button></div>
