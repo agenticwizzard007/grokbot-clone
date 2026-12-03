@@ -1,5 +1,8 @@
 import { providerBrand } from './providerBrand';
 
+/** The composer pill when no model is selected: an instruction, not a generic "Model". */
+export const CHOOSE_MODEL = 'Choose a model';
+
 /** The full label is also retained in model memory and the accessible name. */
 export function composerModelLabel(label: string, provider: string | null, planMode: boolean): string {
   return planMode && provider === 'codex-cli' ? 'Codex · ChatGPT plan' : label;
@@ -24,6 +27,7 @@ export function fittingComposerLabel(steps: ComposerLabel[], available: number, 
 
 /** Short complete names keep the model identifiable on phones. */
 export function compactModelName(label: string, provider: string | null): string {
+  if (label === CHOOSE_MODEL) return label;
   if (provider === 'codex-cli') return 'Codex';
   const family = label.match(/\b(Sonnet|Opus|Haiku|Fable|Codex|Gemini|Grok|DeepSeek|Qwen|Llama|Mistral|Nova|MiniMax)\b/i)?.[0];
   if (family) return family;

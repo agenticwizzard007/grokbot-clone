@@ -215,7 +215,7 @@ try {
     await taskAlert.getByRole('button', { name: 'Retry', exact: true }).click();
     await taskAlert.waitFor({ state: 'hidden' });
     await work.getByRole('heading', { name: 'No tasks yet', exact: true }).waitFor();
-    await all.click();
+    assert.equal(await all.count(), 0, 'Status tiles stay hidden until there is a task');
     failing = true;
     await refresh();
     await alert.waitFor();
@@ -223,7 +223,7 @@ try {
     failing = false;
     await retry.click();
     await work.getByRole('heading', { name: 'No tasks yet', exact: true }).waitFor();
-    await all.click();
+    assert.equal(await all.count(), 0, 'Status tiles stay hidden until there is a task');
     if (width === 1280) {
       failing = true;
       await refresh();
@@ -285,9 +285,11 @@ try {
     await refresh();
     await checkSidebar('ready', '', '0 waiting on you');
     await page.goto(base + '/#tasks');
-    await page.waitForFunction(() => document.querySelector('.task-filter.is-all .task-filter__count')?.textContent === '0');
-    for (const filter of await work.locator('.task-filter__count:visible').all()) assert.deepEqual(await dimensions(filter), filterSize);
-    console.log(`PASS ${width}px ${theme}: stable sidebar/filter slots, loading, initial failure, retry failure, recovery, stale cards and zero, scoped state, independent task errors`);
+    // With no tasks at all, the status tiles give way to the empty state and its Add task action.
+    await work.getByRole('heading', { name: 'No tasks yet', exact: true }).waitFor();
+    assert.equal(await work.locator('.task-filter').count(), 0, 'Status tiles are hidden while there are no tasks');
+    await work.locator('.tasks-empty').getByRole('button', { name: 'Add task', exact: true }).waitFor();
+    console.log(`PASS ${width}px ${theme}: stable sidebar/filter slots, loading, initial failure, retry failure, recovery, stale cards and empty state, scoped state, independent task errors`);
     assert.deepEqual(errors, [], 'No page errors or external browser requests');
     await context.close();
   }

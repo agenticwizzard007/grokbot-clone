@@ -85,7 +85,10 @@ ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(
         if (await panel.getByRole('button',{name:'Manage OpenRouter',exact:true}).count()) {
           await panel.getByRole('button',{name:'Manage OpenRouter',exact:true}).click();
           await page.getByRole('menuitem',{name:'Replace',exact:true}).click();
-        } else await panel.getByRole('button',{name:'Paste key',exact:true}).click();
+        } else {
+          await panel.getByRole('button',{name:'Connect OpenRouter',exact:true}).click();
+          await page.getByRole('menuitem',{name:'Paste an API key',exact:true}).click();
+        }
       } else await panel.getByRole('button',{name:/^(Add key|Replace)$/}).click();
     };
     const save = async value => { await edit(); await input.fill(value); await panel.getByRole('button',{name:'Save',exact:true}).click(); };

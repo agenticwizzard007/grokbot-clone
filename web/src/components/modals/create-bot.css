@@ -104,6 +104,7 @@
 .create-bot__page summary::-webkit-details-marker { display: none; }
 
 .create-bot__goal-hint,
+.create-bot__name-hint,
 .create-bot__examples {
   margin: 0;
   font-size: var(--text-sm);
@@ -321,3 +322,5 @@
     padding-inline: var(--space-2);
   }
 }
+
+.create-bot__name-hint { margin-top: calc(-1 * var(--space-2)); }

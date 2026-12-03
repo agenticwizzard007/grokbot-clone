@@ -27,13 +27,12 @@ function CompactConnection({ connection, outdated }: { connection: PlanUsageConn
     <span className="usage-connection__heading">
       <ConnectionName connection={connection} />
       {remaining !== null ? <strong className="usage-connection__remaining" data-level={level}>{remaining}%</strong>
-        : <span className="usage-connection__unavailable">{outdated ? 'Update needed' : connection.state === 'stale' ? 'Updating' : connection.softLimit && connection.limitCents == null ? 'No limit' : 'Unavailable'}</span>}
+        : <span className="usage-connection__unavailable">{outdated ? 'Update needed' : connection.state === 'stale' ? 'Updating' : status === 'Usage unavailable' ? 'Unavailable' : status}</span>}
     </span>
-    <span className="usage-connection__window" data-level={level}>
-      {remaining !== null
-        ? <progress max={100} value={remaining} aria-label={`${name} ${window?.label} remaining`} aria-valuetext={remainingUsageDescription(remaining, connection.softLimit)} />
-        : <span className="usage-connection__unknown-bar" aria-hidden />}
-    </span>
+    {/* No reported quota: no empty bar, the status text above says why. */}
+    {remaining !== null && <span className="usage-connection__window" data-level={level}>
+      <progress max={100} value={remaining} aria-label={`${name} ${window?.label} remaining`} aria-valuetext={remainingUsageDescription(remaining, connection.softLimit)} />
+    </span>}
   </span>;
 }
 

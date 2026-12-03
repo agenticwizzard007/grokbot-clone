@@ -401,7 +401,8 @@ try {
   await hashIs('#settings/subscriptions');
   await assertSettingsLayout('Closing the connection sheet', false);
   await connect.and(page.locator(':focus')).waitFor();
-  await page.getByRole('button',{name:'Paste key',exact:true}).click();
+  await page.getByRole('button',{name:'Connect OpenRouter',exact:true}).click();
+  await page.getByRole('menuitem',{name:'Paste an API key',exact:true}).click();
   assert.equal(await page.getByLabel('OpenRouter API key',{exact:true}).getAttribute('type'),'password');
   if(width<=760) assert.equal(await page.locator('button[aria-label="Back"]:not([inert] *)').count(),1);
   await cold('#settings/apps');await page.getByRole('button',{name:'Connect',exact:true}).click();

@@ -108,7 +108,7 @@ for(const width of (process.env.SETTINGS_WIDTHS || '320,390,500,768,1280').split
    // Phones have no Keyboard section, so only wider screens open the shortcuts list.
    if(section==='general') {if(width>760){await surface.getByRole('button',{name:'View',exact:true}).click();await checkState('Shortcuts');} else assert.equal(await surface.getByRole('heading',{name:'Keyboard',exact:true}).count(),0,'Phones omit the Keyboard section');}
    if(section==='subscriptions') {
-    await surface.getByRole('button',{name:'Paste key',exact:true}).click();await checkState('Paste key');
+    await surface.getByRole('button',{name:'Connect OpenRouter',exact:true}).click();await page.getByRole('menuitem',{name:'Paste an API key',exact:true}).click();await checkState('Paste key');
     assert.equal(await surface.getByLabel('OpenRouter API key',{exact:true}).getAttribute('type'),'password');
     await surface.getByRole('button',{name:'Cancel',exact:true}).click();
     const connect=surface.locator('[data-layout="row"][data-provider="claude"]').getByRole('button',{name:'Connect',exact:true});

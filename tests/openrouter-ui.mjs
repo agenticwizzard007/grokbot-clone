@@ -70,7 +70,7 @@ try {
   await page.locator('.openrouter-settings [role=status]').filter({hasText:/^Key saved$/}).waitFor();
   assert.equal(await page.getByRole('link', { name: 'Connect OpenRouter', exact: true }).count(), 0, 'OAuth signup must not ask to connect again');
   await page.getByRole('heading', { name: 'API keys', exact: true, level: 1 }).waitFor();
-  assert.equal(await page.locator('.openrouter-settings__oauth').count(), 0);
+  assert.equal(await page.getByRole('button', { name: 'Connect OpenRouter', exact: true }).count(), 0);
   await page.screenshot({ path: path.join(screenshots, 'oauth-connected-desktop.png') });
   const first = (await (await context.request.get(`${base}/api/auth/me`)).json()).user;
   assert.ok(first.id);
@@ -104,7 +104,7 @@ try {
   await page.getByRole('button',{name:'Key options',exact:true}).click();
   await page.getByRole('menuitem',{name:'Reconnect sign-in',exact:true}).click();
   await page.locator('.openrouter-settings [role=status]').filter({hasText:/^Key saved$/}).waitFor();
-  assert.equal(await page.locator('.openrouter-settings__oauth').count(), 0, 'Successful reconnection removes the authorization prompt');
+  assert.equal(await page.getByRole('button', { name: 'Connect OpenRouter', exact: true }).count(), 0, 'Successful reconnection removes the authorization prompt');
   assert.equal((await (await context.request.get(`${base}/api/auth/me`)).json()).user.id, first.id);
   await page.goto('about:blank');
   await context.request.post(`${base}/api/auth/logout`);
@@ -114,7 +114,7 @@ try {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.getByRole('link', { name: 'Continue with OpenRouter' }).click();
   await page.locator('.openrouter-settings [role=status]').filter({hasText:/^Key saved$/}).waitFor();
-  assert.equal(await page.locator('.openrouter-settings__oauth').count(), 0, 'Repeat sign-in must preserve the connected UI');
+  assert.equal(await page.getByRole('button', { name: 'Connect OpenRouter', exact: true }).count(), 0, 'Repeat sign-in must preserve the connected UI');
   assert.equal((await (await context.request.get(`${base}/api/auth/me`)).json()).user.id, first.id);
   assert.deepEqual(errors, []);
   // A non-owner has an independent connection and can paste a key without OAuth.

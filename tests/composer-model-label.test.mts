@@ -58,3 +58,12 @@ test('compact plan names retain Codex while API names keep their model version',
   assert.equal(compactModelName('GPT-6.1 Sol', 'codex-cli'), 'Codex');
   assert.equal(compactModelName('GPT-5.5', 'openrouter'), 'GPT-5.5');
 });
+
+test('with no model selected the pill asks to choose one at every width', async () => {
+  const { CHOOSE_MODEL, composerLabelSteps } = await import('../web/src/lib/composerModelLabel.ts');
+  assert.equal(CHOOSE_MODEL, 'Choose a model');
+  for (const [provider, plan] of [[null, false], ['openrouter', false]] as const) {
+    const steps = composerLabelSteps(CHOOSE_MODEL, provider, plan, null, '', false);
+    assert.deepEqual(steps.map(step => step.name), [CHOOSE_MODEL, CHOOSE_MODEL], 'phones keep the instruction instead of a bare "Model"');
+  }
+});

@@ -6,6 +6,7 @@ import { WhatsAppIcon } from './WhatsAppIcon';
 import { AuthButton } from './AuthButton';
 import '../styles/messaging.css';
 
+const PHONE_FORMAT_ERROR = 'Enter your full number with country code, like +1 415 555 0123.';
 const prettyNumber = (n: string) => n.replace(/^\+1(\d{3})(\d{3})(\d{4})$/, '+1 ($1) $2-$3');
 // "?&body=" opens Messages with the text filled in on both iOS and Android.
 const smsLink = (n: string, body: string) => `sms:${n}?&body=${encodeURIComponent(body)}`;
@@ -35,7 +36,7 @@ export function PhoneAuth({ mode, onAttached, reauth = false, onCodeStep, invite
 
   const begin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (phone.replace(/\D/g, '').length < 8) { setError('Enter your full number with country code, like +1 415 555 0123.'); return; }
+    if (phone.replace(/\D/g, '').length < 8) { setError(PHONE_FORMAT_ERROR); return; }
     setBusy(true); setError(null); setExisting(false);
     try { setStart(await (mode === 'signin' ? configApi.phoneStart(phone.trim(), inviteCode) : configApi.phoneAttachStart(phone.trim()))); setCode(''); setResendIn(30); }
     catch (err) {
@@ -78,11 +79,16 @@ export function PhoneAuth({ mode, onAttached, reauth = false, onCodeStep, invite
       <form className="phone-auth" onSubmit={begin}>
         <label className="phone-auth__field">
           <span className="phone-auth__label">Phone number</span>
-          <input className="text-input phone-auth__input" type="tel" inputMode="tel" autoComplete="tel" value={phone} onChange={(e) => { setPhone(e.target.value); setError(null); }} aria-invalid={!!error} aria-describedby={phoneHint} />
+          <input className="text-input phone-auth__input" type="tel" inputMode="tel" autoComplete="tel" placeholder="+356 9999 9999" value={phone} onChange={(e) => { setPhone(e.target.value); setError(null); }} aria-invalid={!!error} aria-describedby={phoneHint} />
         </label>
         <div className="phone-auth__input-hint" id={phoneHint}>Include your country code.</div>
         <AuthButton type="submit" disabled={busy} aria-busy={busy} icon={<Smartphone size={20} strokeWidth={1.75} />}>{busy ? 'Sending...' : mode === 'signin' ? 'Continue with phone' : 'Send me a code'}</AuthButton>
-        {error && <div className="card__error phone-auth__error" role="alert"><AlertCircle size={16} aria-hidden />{error}</div>}
+        {/* Sign-in reserves the error row so a validation message does not shift the centred form. */}
+        {mode === 'signin' ? <div className="phone-auth__error-slot">
+          <div className="card__error phone-auth__error phone-auth__error-space" aria-hidden="true"><AlertCircle size={16} />{PHONE_FORMAT_ERROR}</div>
+          {error && <div className="card__error phone-auth__error" role="alert"><AlertCircle size={16} aria-hidden />{error}</div>}
+        </div>
+          : error && <div className="card__error phone-auth__error" role="alert"><AlertCircle size={16} aria-hidden />{error}</div>}
         {existing && <button type="button" className="btn btn--secondary phone-auth__btn" disabled={busy} onClick={() => void signInWithPhone()}>Sign out and continue with this phone</button>}
 
       </form>

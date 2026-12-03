@@ -26,7 +26,8 @@
 .usage-connection [data-level='warning'] { --usage-remaining-color: var(--color-warn-text); }
 .usage-connection [data-level='critical'] { --usage-remaining-color: var(--color-danger-text); }
 .usage-connection__warning, .usage-connection__remaining:is([data-level='warning'], [data-level='critical']) { color: var(--usage-remaining-color); }
-.usage-connection__unknown-bar { display: block; height: 6px; border-radius: 8px; background: repeating-linear-gradient(120deg, var(--color-bg-active) 0 4px, transparent 4px 7px); border: 1px solid var(--color-border-secondary); }
+/* No reported quota is a plain empty track, not a hatched pattern. */
+.usage-connection__unknown-bar { display: block; height: 6px; border-radius: 8px; background: var(--color-bg-tertiary); }
 .usage-connections.is-compact { gap: 9px; }
 .usage-connections.is-compact .usage-connection { gap: 4px; }
 .usage-connections.is-compact .usage-connection + .usage-connection { border: 0; padding-top: 0; }

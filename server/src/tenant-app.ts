@@ -8,6 +8,7 @@ import { assertLegacyDatabaseFences } from './platform/legacy-database-fence.js'
 import { token as newToken, sha256 } from './lib/ids.js';
 import { serve } from '@hono/node-server';
 import { serveStatic } from '@hono/node-server/serve-static';
+import { spaFallback } from './lib/spa-fallback.js';
 import { Hono } from 'hono';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -134,7 +135,7 @@ if (fs.existsSync(webDist)) {
     if (c.res.status === 200 && /javascript|text\/css/.test(type) && /-[\w-]{8,}\.(js|css)$/.test(c.req.path)) c.header('Cache-Control', 'public, max-age=31536000, immutable');
   });
   app.use('/*', serveStatic({ root: path.relative(process.cwd(), webDist) }));
-  app.get('*', (c) => c.html(fs.readFileSync(path.join(webDist, 'index.html'), 'utf8')));
+  app.get('*', spaFallback(() => fs.readFileSync(path.join(webDist, 'index.html'), 'utf8')));
 }
 
 const server = serve({ fetch: withHeadSupport(app.fetch), port: env.port, ...(isTenant ? { hostname: '0.0.0.0' } : {}) }, (info) => console.log(`[swarm] server on http://localhost:${info.port} (models: ${env.llmProvider} ${defaultModel()}, computers: ${computers.kind})`));

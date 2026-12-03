@@ -94,7 +94,7 @@ try {
     assert.ok((await footer.boundingBox()).height >= 44 && (await footer.boundingBox()).height <= 64);
     if (width <= 760) await page.getByRole('button', { name: 'Close navigation', exact: true }).click();
     const rangeLabel = page.locator('.usage-page .settings-disclosure > .settings-stack > p').first();
-    assert.equal(await rangeLabel.innerText(), 'Nov 19 to Nov 25 · Asia/Dubai');
+    assert.equal(await rangeLabel.innerText(), 'Nov 19 to Nov 25 · Time zone: Asia/Dubai');
     assert.ok(await rangeLabel.isVisible());
     assert.equal(await page.locator('.usage-report__summary strong').innerText(), '565 requests');
     assert.equal(await page.locator('.usage-report__summary [role=status]').innerText(), 'Token counts are incomplete for 1 request; totals include only reported tokens.');
@@ -163,14 +163,14 @@ try {
       mode = next; timezone = 'UTC'; limited = next === 'cli';
       await page.getByLabel('Report period').selectOption(range);
       await page.waitForFunction(expected => document.querySelector('.usage-report__summary strong')?.textContent === expected, mode === 'cli' ? '560 requests' : mode === 'empty' ? '0 requests' : '5 requests');
-      assert.equal(await rangeLabel.innerText(), 'Nov 19 to Nov 25 · UTC');
+      assert.equal(await rangeLabel.innerText(), 'Nov 19 to Nov 25 · Time zone: UTC');
       const note = await page.locator('.usage-billing__note').innerText();
       assert.equal(note.includes('CLI requests use'), mode === 'cli');
       assert.equal(note.includes('API requests are billed per request'), ['api', 'unknown'].includes(mode));
       assert.equal(note.includes('no Swarm API charge'), mode === 'cli');
       if (mode === 'cli') {
-        await page.getByText('Messages today (UTC)', { exact: true }).waitFor();
-        assert.match(await page.locator('.usage-meter').innerText(), /Resets at midnight UTC/);
+        await page.getByText('Daily messages', { exact: true }).waitFor();
+        assert.match(await page.locator('.usage-meter').innerText(), /Resets at \d{1,2}:\d{2} [AP]M UTC time/);
       }
       if (mode === 'unknown') assert.match(await billing.innerText(), /Price not reported/);
       assert.doesNotMatch(await page.locator('.usage-page').innerText(), /0 requests with/);
