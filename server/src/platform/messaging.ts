@@ -164,19 +164,16 @@ export function platformMessaging(directory:Directory,envelopes:TenantEnvelopes,
       if (b.google && !google) return c.json({ error: 'Google authorization expired. Start again.' }, 410);
       const invitation=inviteInput(b.inviteCode);
       const id=opaqueToken(),code=String(randomInt(1000000)).padStart(6,'0');
-      await directory.pool.query('DELETE FROM phone_attempts WHERE phone=$1 OR expires_at<=now()',[phone]);
-      await directory.pool.query('INSERT INTO phone_attempts(hash,phone,ciphertext,code_hash,link_session,invite_code) VALUES($1,$2,$3,$4,$5,$6)',[hashToken(id),phone,secrets.seal(`phone:${hashToken(id)}`,{code,id,google}),codeHash(id,code),linking?s.hash:null,invitation??null]);
-      // Sending never proves ownership. Only the session-bound code verification does.
       const known=(await directory.pool.query("SELECT * FROM messaging_routes WHERE phone=$1 AND state='active' AND channel IN ('imessage','whatsapp') ORDER BY channel LIMIT 1",[phone])).rows[0];
+      const metadata = { code, id, google, channel: known?.channel, conversationId: known?.conversation_id };
+      await directory.pool.query('DELETE FROM phone_attempts WHERE phone=$1 OR expires_at<=now()',[phone]);
+      await directory.pool.query('INSERT INTO phone_attempts(hash,phone,ciphertext,code_hash,link_session,invite_code) VALUES($1,$2,$3,$4,$5,$6)',[hashToken(id),phone,secrets.seal(`phone:${hashToken(id)}`,metadata),codeHash(id,code),linking?s.hash:null,invitation??null]);
+      // Sending never proves ownership. Only the session-bound code verification does.
       let response:PhoneStart|null=null;
       if(known){
         try{
           const receipt=await messenger.send(known.channel,{phone,conversation:known.conversation_id},{text:`Your Swarm sign-in code is ${code}. It expires in 10 minutes. If you did not request it, ignore it.`},`phone-${id}`);
-          if (receipt) {
-            await directory.pool.query('UPDATE phone_attempts SET ciphertext=$2 WHERE hash=$1', [hashToken(id),
-              secrets.seal(`phone:${hashToken(id)}`, { code, id, google, channel: known.channel, conversationId: known.conversation_id })]);
-            response=await phoneStartResponse(id,'sent',null,()=>messenger.line());
-          }
+          if(receipt)response=await phoneStartResponse(id,'sent',null,()=>messenger.line());
         }catch(error){
           const hint=ib.awaitingInbound(error);
           if(hint.awaiting)response=await phoneStartResponse(id,'text-first',hint.textNumber,()=>messenger.line());
