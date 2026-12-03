@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
 import { layoutServer } from './layout-fixture.mjs';
+import { preparePbeState } from './paper-pbe-states.mjs';
 
 const output = path.resolve('.context/mobile-geometry'); fs.mkdirSync(output, { recursive: true });
 const report = process.env.MOBILE_GEOMETRY_REPORT === '1';
@@ -17,6 +18,8 @@ export const SCREENS = [
   { name: 'drawer', hash: '#bots', drawer: true },
   { name: 'chat', hash: '#bot/{bot}', chat: true },
   { name: 'room', hash: '#bot/{room}', chat: true },
+  { name: 'chat-error', hash: '#bot/{bot}', chat: true, state: 'error' },
+  { name: 'chat-approval', hash: '#bot/{bot}', chat: true, state: 'approval' },
   { name: 'tasks', hash: '#tasks' },
   { name: 'team', hash: '#team' },
   { name: 'goals', hash: '#goals' },
@@ -39,7 +42,7 @@ export const SCREENS = [
  *   composer, whose frame is taller than 44px; the approved stable composer pins its height.
  */
 export const EXCEPTIONS = [
-  /^(chat|room) textarea\.composer__input /,
+  /^(chat|chat-\w+|room) textarea\.composer__input /,
 ];
 
 /** Runs in the page: returns controls whose 44x44 hit area is incomplete and overflowing nodes. */
@@ -128,6 +131,11 @@ try {
       await page.locator('[data-layout="page"]:visible').first().waitFor();
       if (screen.chat) await page.locator('.composer__input:not([disabled])').waitFor();
       if (screen.settings) await page.waitForFunction(() => !document.querySelector('.settings-page-loading, [role=status][aria-busy=true]'));
+      if (screen.state) {
+        await page.waitForFunction(async id => (await import('/src/store.ts')).useStore.getState().transcripts[id]?.loaded, server.fixture.bot.id);
+        await preparePbeState(page, screen.state, server.fixture.bot.id);
+        if (screen.state === 'approval') await page.locator('.approval-card .tool-preview').waitFor();
+      }
       if (screen.drawer) { await page.locator('.shell-menu').click(); await page.locator('.phone-drawer').waitFor(); }
       await page.evaluate(() => document.fonts.ready); await page.waitForTimeout(600);
       // Disclosures are opened, so the rows they reveal are measured too.

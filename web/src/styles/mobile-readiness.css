@@ -104,6 +104,9 @@
   :root .phone-drawer :is(.sidebar-island, .sidebar__create, .sidebar__section-label) { min-height: 44px; display: flex; align-items: center; }
   :root .phone-drawer .sidebar__section-label { padding-block: 8px; }
 
+  /* Chat card disclosures */
+  :root :is(.tool-preview__details, .recovery-activity) > summary { min-height: 44px; padding-block: 12px; line-height: 20px; box-sizing: border-box; }
+
   /* Search, Artifacts and Tasks controls */
   :root .paper-shell .route-surface .search-modal__field input { min-height: 44px; }
   :root .pill-input input { min-height: 42px; }
