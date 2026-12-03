@@ -73,8 +73,8 @@ export function SignIn() {
           {googleLogin && <AuthLink href={`/api/auth/google/start${invite ? `?invite=${encodeURIComponent(invite)}` : ''}`}>Try again</AuthLink>}
         </div> : <div className="card__error signin__error" role="alert">{error}</div>)}
         <PhoneAuth key={phoneAttempt} mode="signin" onCodeStep={setCodeStep} inviteCode={invite} onOnboarding={platform ? setOnboarding : undefined} />
-        <section className="access-signin__alternatives" aria-labelledby="signin-other-methods">
-          <h2 className="signin__divider" id="signin-other-methods">or</h2>
+        <section className="access-signin__alternatives" aria-label="Other sign-in methods">
+          <div className="signin__divider" role="separator" aria-label="or"><span aria-hidden="true">or</span></div>
           <div className="signin__providers">
             {googleLogin && <AuthLink className="signin__google" href={`/api/auth/google/start${invite ? `?invite=${encodeURIComponent(invite)}` : ''}`} icon={<GoogleG />}>Continue with Google</AuthLink>}
             {appleLogin && <AppleSignIn invite={invite} />}
