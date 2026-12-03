@@ -38,9 +38,10 @@ export function kick(): Promise<void> {
       for (;;) {
         const ev = db.prepare(`SELECT * FROM messaging_inbox WHERE status IN ('pending','processing') AND next_at<=? AND ${eligible} ORDER BY created_at, rowid LIMIT 1`).get(now(), JSON.stringify(heldLegacyOwners())) as any;
         if (!ev) break;
-        // Claim the saved event before yielding to provider or Bot work. A stopped worker leaves an expiring lease.
+        // Claim a retry time before yielding to provider or Bot work. The event stays
+        // pending until it finishes so a migration hold can freeze it as pending.
         const lease = now() + PROCESSING_LEASE;
-        const claimed = db.prepare("UPDATE messaging_inbox SET status='processing',next_at=? WHERE id=? AND status=? AND next_at=?")
+        const claimed = db.prepare('UPDATE messaging_inbox SET next_at=? WHERE id=? AND status=? AND next_at=?')
           .run(lease, ev.id, ev.status, ev.next_at);
         if (!claimed.changes) continue;
         const owners = db.prepare('SELECT id FROM users WHERE phone=swarm_legacy_inbox_phone(?,?)').all(ev.source, ev.payload) as { id: string }[];

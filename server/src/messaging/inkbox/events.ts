@@ -1,6 +1,9 @@
 // Pure provider event decoding; safe to import in the platform without tenant SQLite.
 type Channel = 'imessage' | 'sms' | 'whatsapp';
-const verifiedPhone = (value?: string) => value && /^\+?[1-9]\d{7,14}$/.test(value) ? value.replace(/^\+/, '') : '';
+const verifiedPhone = (value?: string) => {
+  const phone = value?.replace(/[ ().-]/g, '') ?? '';
+  return /^\+?[1-9]\d{7,14}$/.test(phone) ? phone.replace(/^\+/, '') : '';
+};
 const digits = (value: unknown) => String(value ?? '').replace(/\D/g, '');
 const dict = (v: unknown): Record<string, any> | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as any) : null);
 const str = (v: unknown) => (typeof v === 'string' && v ? v : undefined);

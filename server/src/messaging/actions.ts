@@ -7,6 +7,7 @@ import { env } from '../env.js';
 import { resolveApproval } from '../agent/loop.js';
 import { startCardConnect } from '../agent/connection-cards.js';
 import { legacyWorkHeld } from '../security/legacy-work.js';
+import { legacyWritableRows } from '../platform/legacy-database-fence.js';
 import { TEXT_APPROVAL_TTL, isChannel, signUser, verifyUserSig, type Channel } from './store.js';
 import type { Verdict } from './approvals.js';
 
@@ -21,7 +22,7 @@ const hash = (ticket: string) => createHash('sha256').update(ticket).digest('hex
 export function messagingActionLink(userId: string, kind: Action['kind'], ref: string, channel: Channel, botId?: string, seq?: number) {
   const nonce = randomBytes(16).toString('base64url');
   const id = hash(nonce);
-  db.prepare('DELETE FROM messaging_actions WHERE expires_at<=?').run(now());
+  db.prepare(`DELETE FROM messaging_actions WHERE expires_at<=? AND ${legacyWritableRows(db, 'messaging_actions')}`).run(now());
   db.prepare('INSERT INTO messaging_actions VALUES (?,?,?,?,?,?,?,?)').run(id, userId, kind, ref, botId ?? null, seq ?? null, channel, now() + TEXT_APPROVAL_TTL);
   return `${env.serverUrl.replace(/\/$/, '')}/api/messaging/action/${nonce}.${signUser(userId, `text-action:${id}`)}`;
 }
