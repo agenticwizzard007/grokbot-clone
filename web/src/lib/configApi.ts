@@ -127,6 +127,7 @@ export interface MessagingStatus {
   line: MessagingLine | null;
   mergeAvailable?: boolean;
   reconnectAfterMerge?: string[];
+  mergeNotices?: string[];
   invites: { allowance: number };
   /** Present only for the server owner. */
   owner?: MessagingOwner;

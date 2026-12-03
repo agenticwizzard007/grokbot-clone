@@ -64,7 +64,11 @@ const { settle } = await import('../server/src/messaging/inbox.js');
 const { getLink, getPrefs, setPrefs } = await import('../server/src/messaging/store.js');
 const { appendRow, listBots } = await import('../server/src/store.js');
 const { sessionHash } = await import('../server/src/lib/auth.js');
-const { mergeVerifiedAccount } = await import('../server/src/messaging/account-merge.js');
+const { AccountMergeError, mergeVerifiedAccount } = await import('../server/src/messaging/account-merge.js');
+const { personalOpenRouterKey, saveOpenRouterKey } = await import('../server/src/providers/openrouter.js');
+const { privateKey: readPrivateKey, savePrivateKey } = await import('../server/src/providers/private-keys.js');
+const { accountPreferences, saveAccountPreferences, sealSecret } = await import('../server/src/settings.js');
+const { openPrivate } = await import('../server/src/security/secrets.js');
 const { directLine } = await import('../server/src/messaging/inkbox/lines.js');
 const { hub } = await import('../server/src/lib/hub.js');
 const { composio } = await import('../server/src/composio.js');
@@ -228,6 +232,30 @@ test('verified merge keeps the target primary, moves both Bot histories and link
     .run(source.id, bot.id, 'chat', 'fixture', 'merge-usage', Date.now());
   setPrefs(source.id, { activeBotId: bot.id, forward: 'engaged' });
 
+  saveOpenRouterKey(source.id, 'fixture-openrouter-credential', 'oauth');
+  savePrivateKey(source.id, 'direct', 'fixture-direct-credential');
+  savePrivateKey(target.id, 'direct', null);
+  db.prepare('INSERT INTO openrouter_identities(subject,user_id,created_at) VALUES(?,?,?)').run('fixture-openrouter-user', source.id, Date.now());
+  db.prepare('INSERT INTO apple_refresh_tokens(user_id,client_id,token) VALUES(?,?,?)')
+    .run(source.id, 'fixture-apple-client', sealSecret('fixture-apple-credential'));
+  const currentConfig = { views: ['fixture dashboard'] };
+  db.prepare('INSERT INTO ui_config(user_id,doc,schema_version,revision,updated_at,updated_by) VALUES(?,?,?,?,?,?)')
+    .run(source.id, JSON.stringify(currentConfig), 1, 2, Date.now(), source.id);
+  db.prepare("INSERT INTO coordination_supervision(user_id,primary_bot_id,source_cursor) VALUES(?,?,?)").run(source.id, bot.id, 37);
+  db.prepare("INSERT INTO routine_runs(user_id,routine_id,kind,at) VALUES(?,?,'manual',?)")
+    .run(source.id, 'routine-merge', Date.now());
+  db.prepare("INSERT INTO provision_jobs(id,kind,user_id,status,next_at,created_at,updated_at) VALUES(?,?,?,'done',0,0,0)")
+    .run('fixture-provision-job', 'create', source.id);
+  saveAccountPreferences(source.id, { askBeforeComputer: true, apiApprovalLevel: 'standard' });
+  saveAccountPreferences(target.id, { askBeforeComputer: false, apiApprovalLevel: 'every_action' });
+  const files = (id: string) => path.join(root, 'files', id, 'fixture.txt');
+  for (const id of [source.id, bot.id]) {
+    fs.mkdirSync(path.dirname(files(id)), { recursive: true });
+    fs.writeFileSync(files(id), `Source file for ${id}`);
+  }
+  const openRouterEnvelope = db.prepare('SELECT encrypted_key FROM provider_connections WHERE user_id=?').pluck().get(source.id);
+  const privateEnvelope = db.prepare('SELECT secret FROM private_api_keys WHERE user_id=?').pluck().get(source.id);
+
   const args = { phone: sourcePhone, merge: true };
   assert.equal((await post('/api/messaging/phone/start', args)).status, 401);
   const start = await post('/api/messaging/phone/start', args, targetSession);
@@ -240,7 +268,32 @@ test('verified merge keeps the target primary, moves both Bot histories and link
   assert.equal((await post('/api/messaging/phone/verify', { id, code, merge: true }, otherSession)).status, 400);
   const merged = await post('/api/messaging/phone/verify', { id, code, merge: true }, targetSession);
   assert.equal(merged.status, 200, await merged.clone().text());
-  assert.deepEqual((await merged.json() as any).reconnectAfterMerge, ['github', 'gmail']);
+  const summary = await merged.json() as any;
+  assert.deepEqual(summary.reconnectAfterMerge, ['github', 'gmail']);
+  assert.ok(summary.mergeNotices.some((text: string) => text.includes(`FILES_DIR/${source.id}`)));
+  assert.equal(fs.readFileSync(files(source.id), 'utf8'), `Source file for ${source.id}`);
+  assert.equal(fs.readFileSync(files(bot.id), 'utf8'), `Source file for ${bot.id}`);
+  assert.equal(personalOpenRouterKey(target.id), 'fixture-openrouter-credential');
+  assert.equal(readPrivateKey(target.id, 'direct'), 'fixture-direct-credential');
+  const movedOpenRouterEnvelope = db.prepare('SELECT encrypted_key FROM provider_connections WHERE user_id=?').pluck().get(target.id) as string;
+  const movedPrivateEnvelope = db.prepare('SELECT secret FROM private_api_keys WHERE user_id=?').pluck().get(target.id) as string;
+  assert.notEqual(movedOpenRouterEnvelope, openRouterEnvelope);
+  assert.notEqual(movedPrivateEnvelope, privateEnvelope);
+  assert.throws(() => openPrivate(source.id, 'provider:openrouter', movedOpenRouterEnvelope));
+  assert.throws(() => openPrivate(source.id, 'api:direct', movedPrivateEnvelope));
+  const apple = db.prepare('SELECT token FROM apple_refresh_tokens WHERE user_id=?').pluck().get(target.id) as string;
+  assert.equal(openPrivate(target.id, 'apple:fixture-apple-client', apple), 'fixture-apple-credential');
+  assert.equal(db.prepare("SELECT user_id FROM openrouter_identities WHERE subject='fixture-openrouter-user'").pluck().get(), target.id);
+  const config = db.prepare('SELECT doc,updated_by FROM ui_config WHERE user_id=?').get(target.id) as { doc: string; updated_by: string };
+  assert.deepEqual(JSON.parse(config.doc), currentConfig);
+  assert.equal(config.updated_by, target.id);
+  assert.equal(db.prepare('SELECT source_cursor FROM coordination_supervision WHERE user_id=? AND primary_bot_id=?').pluck().get(target.id, bot.id), 37);
+  assert.equal(db.prepare("SELECT user_id FROM routine_runs WHERE routine_id='routine-merge'").pluck().get(), target.id);
+  assert.equal(db.prepare("SELECT user_id FROM provision_jobs WHERE id='fixture-provision-job'").pluck().get(), target.id);
+  assert.equal(accountPreferences(target.id).apiApprovalLevel, 'every_action');
+  assert.ok(db.prepare('SELECT 1 FROM agent_evolution WHERE user_id=? AND bot_id=?').get(target.id, bot.id));
+  assert.throws(() => db.prepare('UPDATE agent_evolution SET reason=? WHERE user_id=? AND bot_id=?').run('changed', target.id, bot.id),
+    /Agent history is immutable/);
   assert.equal((await post('/api/messaging/phone/verify', { id, code, merge: true }, targetSession)).status, 200);
   assert.equal(accountByPhone(sourcePhone)?.id, target.id);
   assert.equal(primary(target.id).id, keep.id);
@@ -260,6 +313,56 @@ test('verified merge keeps the target primary, moves both Bot histories and link
   const rows = await (await app.request(`/api/bots/${bot.id}/rows?limit=200`, { headers: { cookie: targetSession } })).json() as any;
   assert.ok(rows.rows.some((r: any) => r.body.text === 'Source transcript'));
   assert.ok(rows.rows.some((r: any) => r.body.text === 'Continued after merge' && r.body.from.kind === 'imessage'));
+});
+
+test('unclassified account rows and session dependents block the merge without losing either account', async () => {
+  const targetSession = await webAccount('merge-guard-target@example.test');
+  const { id: target } = await me(targetSession);
+  const phone = '15550100150';
+  const { id: source } = createAccount({ phone, source: 'text' });
+  const bot = primary(source);
+  const account = accountByPhone(phone)!;
+  const sourceSession = await webAccount(account.email);
+  const sourceHash = sessionHash(sourceSession.split('=')[1]);
+  const proof = { kind: 'phone', subject: phone, sessionHash: sessionHash(targetSession.split('=')[1]) } as const;
+
+  const cases = [
+    ['future_account_data', 'user_id TEXT NOT NULL', source, /no merge policy/],
+    ['future_fk_data', 'owner_ref TEXT NOT NULL REFERENCES users ON DELETE CASCADE', source, /no merge policy/],
+    ['future_email_data', 'email_ref TEXT NOT NULL REFERENCES users(email) ON DELETE CASCADE', account.email, /no merge policy/],
+    ['future_session_data', 'session_ref TEXT NOT NULL REFERENCES auth_sessions(token) ON DELETE CASCADE', sourceHash, /depends on a record/],
+  ] as const;
+  for (const [table, definition, ref, expected] of cases) {
+    db.exec(`CREATE TABLE ${table} (${definition}, note TEXT NOT NULL)`);
+    try {
+      db.prepare(`INSERT INTO ${table} VALUES(?,?)`).run(ref, 'Keep this');
+      assert.throws(() => mergeVerifiedAccount(target, source, proof, []), error => error instanceof AccountMergeError && expected.test(error.message));
+      assert.equal(accountByPhone(phone)?.id, source);
+      assert.equal(primary(source).id, bot.id);
+      assert.equal(db.prepare(`SELECT note FROM ${table}`).pluck().get(), 'Keep this');
+      assert.ok(db.prepare('SELECT 1 FROM auth_sessions WHERE token=?').get(sourceHash));
+      assert.equal(db.prepare('SELECT 1 FROM messaging_account_merges WHERE source_id=?').get(source), undefined);
+    } finally {
+      db.exec(`DROP TABLE ${table}`);
+    }
+  }
+});
+
+test('a conflicting credential rolls back previously moved data', async () => {
+  const targetSession = await webAccount('merge-conflict@example.test');
+  const { id: target } = await me(targetSession);
+  const phone = '15550100151';
+  const { id: source } = createAccount({ phone, source: 'text' });
+  const original = primary(source);
+  savePrivateKey(source, 'direct', 'source-fixture-key');
+  savePrivateKey(target, 'direct', 'target-fixture-key');
+  const proof = { kind: 'phone', subject: phone, sessionHash: sessionHash(targetSession.split('=')[1]) } as const;
+  assert.throws(() => mergeVerifiedAccount(target, source, proof, []), /Both accounts have credentials/);
+  assert.equal(accountByPhone(phone)?.id, source);
+  assert.equal(primary(source).id, original.id);
+  assert.equal(primary(source).name, original.name);
+  assert.equal(readPrivateKey(source, 'direct'), 'source-fixture-key');
+  assert.equal(readPrivateKey(target, 'direct'), 'target-fixture-key');
 });
 
 test('Google OAuth can prove the source account and merge it into the current phone account', async () => {

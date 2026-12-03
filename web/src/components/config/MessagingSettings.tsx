@@ -229,6 +229,7 @@ function PhoneSection({ status, setStatus, code, setCode }: SectionProps & { cod
       {googleLogin && <a className="cfg-btn cfg-btn--secondary" href="/api/auth/google/start?intent=merge">Verify the other account with Google</a>}
     </div>}
     {merged && <p role="status">Accounts merged.</p>}
+    {!!status.mergeNotices?.length && <Row title="After your account merge" subtitle={<ul>{status.mergeNotices.map(item => <li key={item}>{item}</li>)}</ul>} />}
     {!!status.reconnectAfterMerge?.length && <Row title="Apps to reconnect after merge" subtitle={status.reconnectAfterMerge.join(', ')} trailing={<a className="cfg-btn cfg-btn--secondary" href="#settings/apps">Open Apps</a>} />}
     {status.links.some(link => link.error) && <p role="alert" className="cfg-error">{status.links.find(link => link.error)?.error}</p>}
     <Note note={note} />

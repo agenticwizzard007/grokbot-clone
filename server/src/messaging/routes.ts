@@ -1,6 +1,6 @@
 import { messagingActions } from './actions.js';
 import { consumeGoogleChoice, finishGoogleChoice, googlePhoneChoice } from '../auth/google.js';
-import { recentMergeApps } from './account-merge.js';
+import { recentMergeResult } from './account-merge.js';
 import { configuredLine, directLine } from './inkbox/lines.js';
 import { Hono } from 'hono';
 import QRCode from 'qrcode';
@@ -158,6 +158,7 @@ async function status(userId: string, owner: boolean) {
   const platform = isTenant ? await messagingRequest('status').catch(()=>null) : null;
   const line = isTenant ? platform?.line ?? null : await memberLine(userId);
   const cfg = signupConfig();
+  const merge = recentMergeResult(userId);
   const whatsapp = owner && env.inkboxAdminKey && env.inkboxHandle ? await ib.getWhatsAppStatus(env.inkboxAdminKey, env.inkboxHandle).catch(() => null) : null;
   return {
     account: { phone: acct?.phone ?? null, email: acct && !isPlaceholderEmail(acct.email) ? acct.email : null, signupSource: acct?.signupSource ?? 'web' },
@@ -166,7 +167,8 @@ async function status(userId: string, owner: boolean) {
     speech: { ...speechStatus(), voices: TTS_VOICES },
     line,
     mergeAvailable: deploymentRole === 'standalone',
-    reconnectAfterMerge: recentMergeApps(userId),
+    reconnectAfterMerge: merge.reconnect,
+    mergeNotices: merge.notices,
     invites: { allowance: isTenant ? platform?.memberInvites ?? 0 : cfg.memberInvites },
     ...(owner ? {
       owner: {
