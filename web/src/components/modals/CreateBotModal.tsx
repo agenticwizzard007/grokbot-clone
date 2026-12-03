@@ -243,8 +243,10 @@ function CreateBotForm({ inline, userId }: { inline: boolean; userId: string | u
                 <input className="text-input" placeholder="Give your Bot a name" aria-required="true" ref={nameInput}
                   value={name} maxLength={60} autoFocus={!mobile}
                   onChange={event => { lastInputAt.current = performance.now(); setName(event.target.value); }}
-                  onCompositionEnd={event => setName(event.currentTarget.value)} />
+                  onCompositionEnd={event => setName(event.currentTarget.value)} aria-describedby={!name.trim() ? `${goalId}-name-hint` : undefined} />
               </label>
+              {/* The disabled Create Bot button needs a visible reason next to the field that unlocks it. */}
+              {!name.trim() && <p className="create-bot__name-hint" id={`${goalId}-name-hint`}>Add a name to continue.</p>}
               <fieldset className="pb-role-picker create-bot__roles">
                 <legend><span className="create-bot__label">Role <span>Optional</span></span></legend>
                 <div>

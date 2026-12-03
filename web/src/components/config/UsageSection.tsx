@@ -1,5 +1,6 @@
 import { usePlanUsage } from '../../lib/planUsage';
-import { usageConnections } from '../../lib/usageConnections';
+import { reportingConnections } from '../../lib/usageConnections';
+import '../../styles/status-states.css';
 import { UsageConnections } from '../UsageConnections';
 import { useConfigUI } from '../../configStore';
 import { Section, Card, Row } from '../layout';
@@ -11,8 +12,8 @@ import { Download, Gauge } from 'lucide-react';
 import { useSelectedBot, useStore } from '../../store';
 import type { Bot } from '@shared/types';
 import { AccessRow } from './AccessRow';
-import { configApi, type ProviderUsage, type UsageCoverage, type UsageRange, type UsageReport, type UsageRow } from '../../lib/configApi';
-import { billingProviderName, computerTimeNote, requestHeadline, reportRangeLabel, tokenCoverageNote } from '../../lib/usageCopy';
+import { configApi, usageQuery, type ProviderUsage, type UsageCoverage, type UsageRange, type UsageReport, type UsageRow } from '../../lib/configApi';
+import { billingProviderName, computerTimeNote, requestHeadline, reportRangeLabel, tokenCoverageNote, zoneName, zoneTime } from '../../lib/usageCopy';
 import '../../styles/usage.css';
 import '../../styles/usage-settings.css';
 
@@ -417,7 +418,7 @@ function UsageActiveModel({ bot }: { bot: Bot }) {
 function AccountUsageReport() {
   const usage = usePlanUsage();
   const summaryComputedAt = usage.summary?.computedAt;
-  const connections = usageConnections(usage.summary);
+  const connections = reportingConnections(usage.summary);
   const allowance = usage.summary?.plan;
   const showAllowanceNote = allowance?.billing === 'api' && connections.some(connection => connection.id === 'api-allowance')
     && (allowance.estimatedCents > 0 || allowance.unpricedRequests > 0);
@@ -471,7 +472,7 @@ function AccountUsageReport() {
   const span = reportRangeLabel(days, data?.timezone);
   const peakRequests = Math.max(0, ...days.map(day => day.requests));
   const labelEvery = Math.ceil(days.length / 7);
-  const csv = `/api/usage/export.csv?range=${range}&scope=${scope}`;
+  const csv = `/api/usage/export.csv?${usageQuery(range, scope)}`;
   const voiceCalls = data?.byModel.filter((r) => r.minutes > 0).reduce((n, r) => n + r.requests, 0) ?? 0;
   const refreshUsage = () => {
     setAttempt(value => value + 1);
@@ -483,7 +484,7 @@ function AccountUsageReport() {
     <div className="usage-page">
       <Section title="Connected usage"><Card>
         <div className="usage-overview__intro"><p>What’s left across your connected plans and APIs.</p><button type="button" disabled={usage.loading} onClick={refreshUsage}>{usage.loading ? 'Refreshing…' : 'Refresh'}</button></div>
-        {usage.summary ? connections.length ? <UsageConnections connections={connections} outdated={usage.error} /> : <p className="usage-card__note">Connect a plan or API to track usage.</p> : <p role="status" className="usage-card__note">{usage.error ? 'Usage unavailable. Try refreshing.' : 'Loading usage…'}</p>}
+        {usage.summary ? connections.length ? <UsageConnections connections={connections} outdated={usage.error} /> : <p className="status-empty"><strong>Not connected</strong><span>Connect a plan or add an API key in Models and access to track usage.</span></p> : <p role="status" className="usage-card__note">{usage.error ? 'Usage unavailable. Try refreshing.' : 'Loading usage…'}</p>}
         {showAllowanceNote && <p className="usage-card__note usage-allowance-note">
           Swarm tracks recorded {allowance.source === 'tenant' ? 'model' : 'API'} spend {allowance.limitCents === null ? 'for the month.' : 'against the configured monthly allowance.'}
           {allowance.estimatedCents > 0 && ' Recorded spend includes estimated costs.'}
@@ -502,10 +503,12 @@ function AccountUsageReport() {
             </label>
             <div className="cfg-field">
               <label className="cfg-field__label" htmlFor={scopeId}>Scope</label>
-              <select className="text-input" id={scopeId} value={scope} onChange={event => setScope(event.target.value === 'all' ? 'all' : 'me')} disabled={!canSeeAll} aria-describedby={scopeRestricted ? `${scopeId}-hint` : undefined}>
+              {/* Members cannot change the scope: show it as a read-only value, not a greyed-out select. */}
+              {scopeRestricted ? <input className="text-input usage-scope--readonly" id={scopeId} value="Me" readOnly aria-describedby={`${scopeId}-hint`} />
+                : <select className="text-input" id={scopeId} value={scope} onChange={event => setScope(event.target.value === 'all' ? 'all' : 'me')} disabled={!canSeeAll}>
                 <option value="me">Me</option>
                 {canSeeAll && <option value="all">Everyone</option>}
-              </select>
+              </select>}
               {scopeRestricted && <span id={`${scopeId}-hint`} className="cfg-field__hint">Only admins can view usage for everyone.</span>}
             </div>
           </div>
@@ -549,7 +552,7 @@ function AccountUsageReport() {
                 <Seg label="Report display" value={reportView} options={[{ value: 'chart', label: 'Chart' }, { value: 'table', label: 'Table' }]} onChange={setReportView} />
                 {reportView === 'chart' ? <DailyChart timezone={data.timezone} days={days} metric={byCost ? 'cost' : 'tokens'} withComputer={hasComputer} /> : <div className="usage-table" tabIndex={0} role="region" aria-label="Daily usage table">
                   <table>
-                    <thead><tr><th>Day ({data.timezone || 'UTC'})</th><th>Recorded AI cost</th>{hasComputer && <th>Computer (est.)</th>}<th>Tokens</th><th>Requests</th></tr></thead>
+                    <thead><tr><th>Day ({zoneName(data.timezone)})</th><th>Recorded AI cost</th>{hasComputer && <th>Computer (est.)</th>}<th>Tokens</th><th>Requests</th></tr></thead>
                     <tbody>{days.map(day => <tr key={day.day}><td>{dayLabel(day.day)}</td><td>{day.costUsd === 0 && t.unpricedRequests > 0 && day.requests > 0 ? 'No recorded cost' : fmtUsd(day.costUsd)}</td>{hasComputer && <td>{fmtUsd(day.computerUsd)}</td>}<td>{tokenFigure(day.tokens, day)}</td><td>{compact(day.requests)}</td></tr>)}</tbody>
                   </table>
                 </div>}
@@ -564,7 +567,7 @@ function AccountUsageReport() {
               </>}
             </>
           )}
-          {scope === 'me' && limit && limit.resetsAt > Date.now() && <div className="usage-card"><Meter label="Messages today (UTC)" used={limit.used} limit={limit.limit} figure={`${compact(limit.used)} of ${compact(limit.limit)}`} note={`Resets at midnight UTC (${inHours(limit.resetsAt)}).`} /></div>}
+          {scope === 'me' && limit && limit.resetsAt > Date.now() && <div className="usage-card"><Meter label="Daily messages" used={limit.used} limit={limit.limit} figure={`${compact(limit.used)} of ${compact(limit.limit)}`} note={`Resets at ${zoneTime(limit.resetsAt, data.timezone)} (${inHours(limit.resetsAt)}).`} /></div>}
           {scope === 'me' && !limit && <AccessRow icon={Gauge} title="Plan limits" description="No daily message limit in Swarm. Provider limits still apply." />}
         </div>
       )}

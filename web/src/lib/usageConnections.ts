@@ -19,6 +19,11 @@ export function usageConnections(summary: PlanUsageSummary | null): PlanUsageCon
   }];
 }
 
+/** Connections that report usage. A deployment allowance with no limit and no spend is not something this account connected. */
+export function reportingConnections(summary: PlanUsageSummary | null): PlanUsageConnection[] {
+  return usageConnections(summary).filter(connection => !(connection.id === 'api-allowance' && connection.limitCents == null && !connection.usedCents));
+}
+
 export function connectionName(connection: PlanUsageConnection) {
   if (connection.provider === 'claude-cli') return 'Claude Code';
   if (connection.provider === 'codex-cli') return 'Codex · ChatGPT';
@@ -57,7 +62,7 @@ export function limitingWindow(connection: PlanUsageConnection, now = Date.now()
 export function connectionStatus(connection: PlanUsageConnection) {
   if (connection.state === 'stale') return 'Awaiting update';
   if (connection.softLimit && connection.limitCents == null) return 'No limit';
-  if (connection.billing === 'api' && connection.limitCents == null) return 'No quota reported';
+  if (connection.billing === 'api' && connection.limitCents == null) return 'No limit set';
   return 'Usage unavailable';
 }
 

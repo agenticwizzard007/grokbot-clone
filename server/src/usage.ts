@@ -183,10 +183,11 @@ export function rangeBounds(range: UsageRange, at = Date.now(), timezone = 'UTC'
   return { from: reportDayStart(shiftDay(today, 1 - days), timezone), to: at, days };
 }
 
-export function usageTimezone(userId: string | null): string {
+export function usageTimezone(userId: string | null, fallback?: string | null): string {
   // Internal callers can use the base account schema before profile fields are installed.
   const user = userId ? db.prepare('SELECT * FROM users WHERE id=?').get(userId) as { timezone?: string | null } | undefined : null;
-  return reportTimezone(user?.timezone);
+  // Without a saved account zone, reports use the zone the browser reports instead of UTC.
+  return reportTimezone(user?.timezone || fallback);
 }
 
 db.function('usage_day', { deterministic: true }, (at, timezone) => reportDay(Number(at), String(timezone)));

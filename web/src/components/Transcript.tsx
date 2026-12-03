@@ -246,7 +246,7 @@ const SystemRow = memo(function SystemRow({ row }: { row: Row }) {
       {b.credits.billingUrl && <a href={b.credits.billingUrl} target="_blank" rel="noopener noreferrer">Manage {b.credits.provider} credits</a>}
       <details className="recovery-activity"><summary>Provider error details</summary><p>{b.credits.details}</p></details>
     </div>}
-    {b.retry && <button type="button" className="btn btn--secondary" disabled={retrying || retried || running} onClick={() => void retry()}>{retrying ? 'Retrying...' : retried ? 'Retried' : 'Retry'}</button>}
+    {b.retry && <button type="button" className="btn btn--secondary notice__retry" disabled={retrying || retried || running} onClick={() => void retry()}>{retrying ? 'Retrying...' : retried ? 'Retried' : 'Retry'}</button>}
     {retryError && <div role="alert">{retryError}</div>}
     {b.recovery && <details className="recovery-activity">
       <summary>Review activity</summary>

@@ -33,7 +33,7 @@ test('tenant allowances distinguish a soft threshold and a known unlimited plan'
   assert.equal(remainingUsageDescription(remainingUsage(120)!, allowance.softLimit), '0% remaining, allowance used');
   assert.equal(remainingUsageDescription(0), '0% remaining, limit reached');
   assert.equal(connectionStatus({ ...allowance, state: 'unavailable', limitCents: null }), 'No limit');
-  assert.equal(connectionStatus({ ...allowance, softLimit: false, state: 'unavailable', limitCents: null }), 'No quota reported');
+  assert.equal(connectionStatus({ ...allowance, softLimit: false, state: 'unavailable', limitCents: null }), 'No limit set');
 });
 
 test('the compact window uses the least known remaining quota and skips windows after reset', () => {
@@ -93,7 +93,7 @@ test('older summaries retain spend and distinguish an unreported API quota from 
   const [allowance] = usageConnections(legacy);
   assert.equal(connectionName(allowance), 'API allowance');
   assert.equal(connectionSpend(allowance), '$12.34 used this month');
-  assert.equal(connectionStatus(allowance), 'No quota reported');
+  assert.equal(connectionStatus(allowance), 'No limit set');
   assert.equal(limitingWindow(allowance, now)?.percentUsed, null);
 
   const [subscription] = usageConnections({ ...legacy, plan: { ...legacy.plan, provider: 'codex-cli', billing: 'plan', unit: 'percent' } });

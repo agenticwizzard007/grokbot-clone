@@ -56,7 +56,7 @@ usageApi.get('/', (c) => {
   const user = c.get('user');
   const owner = canManageServer(user);
   const scope = c.req.query('scope') === 'all' && owner ? 'all' : 'me';
-  const report = usageReport(scope === 'all' ? null : user.id, parseRange(c.req.query('range')), usageTimezone(user.id));
+  const report = usageReport(scope === 'all' ? null : user.id, parseRange(c.req.query('range')), usageTimezone(user.id, c.req.query('tz')));
   const daily = dailyUsage(user.id, report.range.to);
   return c.json({
     ...report,
@@ -166,7 +166,7 @@ usageApi.get('/export.csv', (c) => {
   const user = c.get('user');
   const all = c.req.query('scope') === 'all' && canManageServer(user);
   const range = parseRange(c.req.query('range'));
-  return c.body(usageCsv(all ? null : user.id, range, usageTimezone(user.id)), 200, {
+  return c.body(usageCsv(all ? null : user.id, range, usageTimezone(user.id, c.req.query('tz'))), 200, {
     'Content-Type': 'text/csv; charset=utf-8',
     'Content-Disposition': `attachment; filename="swarm-usage-${all ? 'all' : 'me'}-${range}.csv"`,
     'X-Content-Type-Options': 'nosniff',

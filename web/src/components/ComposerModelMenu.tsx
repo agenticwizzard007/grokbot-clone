@@ -17,7 +17,7 @@ import { lastModelLabel, rememberModelLabel } from '../lib/modelMemory';
 import { useComposerLabel } from '../lib/useComposerLabel';
 import { planMenuLabel } from '../lib/planConnections';
 import { getCachedCliStatus, subscribeCliStatus } from '../lib/cliApi';
-import { composerLabelSteps, composerModelLabel } from '../lib/composerModelLabel';
+import { CHOOSE_MODEL, composerLabelSteps, composerModelLabel } from '../lib/composerModelLabel';
 
 
 const isPhone = () => window.matchMedia('(max-width: 480px)').matches;
@@ -98,7 +98,7 @@ export const ComposerModelMenu = memo(function ComposerModelMenu({ bot }: { bot:
   const current = known ? selection.current : undefined;
   const effort = known ? selection.effort : null;
   const loading = models.status === 'loading' || models.status === 'idle';
-  const label = loading ? lastModelLabel(accountId, bot) : models.status === 'error' || models.error ? 'Models unavailable' : !known ? 'Provider default' : current ? fallbackShort(current.id, current.short) : (planMode ? 'CLI default' : bot.model ? fallbackShort(bot.model) : 'Default model');
+  const label = loading ? lastModelLabel(accountId, bot) : models.status === 'error' || models.error ? 'Models unavailable' : !known ? CHOOSE_MODEL : current ? fallbackShort(current.id, current.short) : (planMode ? 'CLI default' : bot.model ? fallbackShort(bot.model) : CHOOSE_MODEL);
   const rememberedLabel = composerModelLabel(label, models.provider, planMode);
   useEffect(() => { if (known) rememberModelLabel(accountId, bot, rememberedLabel); }, [accountId, bot.id, bot.model, known, rememberedLabel]);
   const currentPlan = planLabel(models.provider, models.plan);
@@ -256,7 +256,7 @@ function ModelMenu({ bot, current, onClose, sheet }: { bot: Bot; current: Picker
           <label className="mm-search"><Search size={16} aria-hidden /><input ref={search} type="search" placeholder="Search models" value={q} onChange={e => setQ(e.target.value)} aria-label="Search models" />
             {!sheet && <button type="button" className="mm-close" aria-label="Close model picker" onClick={() => onClose()}><X size={16} aria-hidden /></button>}
           </label>
-          {loading ? <div className="mm-empty" role="status">Loading models</div> : error || status === 'error' ? <div className="mm-empty" role="status">Unavailable <button type="button" className="link-btn" onClick={() => void useModels.getState().load(true)}>Retry</button></div> : <>
+          {loading ? <div className="mm-empty" role="status">Loading models</div> : error || status === 'error' ? <div className="mm-empty mm-empty--error" role="status"><span>Models could not load.</span><button type="button" className="btn btn--secondary mm-retry" onClick={() => void useModels.getState().load(true)}>Retry</button></div> : <>
             {(['plan', 'api'] as const).map(source => <section className="mm-group" key={source} aria-label={source === 'plan' ? 'Your plans' : 'API billing'}>
               <div className="mm-group__head"><h3>{source === 'plan' ? 'Your plans' : 'API billing'}</h3></div>
               <ul className="mm-list">{visibleModels.filter(m => (m.billing ?? billing) === source).map(modelRow)}

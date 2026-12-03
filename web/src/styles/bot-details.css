@@ -10,7 +10,7 @@
 .pb-bot-card__identity > .bot-avatar { flex-shrink: 0; }
 .pb-bot-card__name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; flex: 1; min-width: 0; }
 .pb-bot-card__name small { flex-basis: 100%; }
-.pb-bot-card__name small, .pb-bot-card__status { color: var(--color-text-2); font-size: 13px; }
+.pb-bot-card__name small, .pb-bot-card__role { color: var(--color-text-2); font-size: 13px; }
 .pb-pill { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: var(--radius-full); background: var(--color-bg-subtle); font-size: 12px; line-height: 16px; color: var(--color-text-2); }
 .pb-pill--success { color: var(--color-success); background: var(--color-success-bg); }
 .pb-pill--warn { color: var(--color-warn-text); background: var(--color-warn-bg); }

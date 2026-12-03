@@ -187,6 +187,13 @@ export interface ProviderUsage {
   note: string;
 }
 
+/** Usage reports follow the account time zone; without one the server uses this browser's zone. */
+export function usageQuery(range: UsageRange, scope: 'me' | 'all'): string {
+  let zone = '';
+  try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch { /* The server falls back to UTC. */ }
+  return `range=${range}&scope=${scope}${zone && zone !== 'Etc/Unknown' ? `&tz=${encodeURIComponent(zone)}` : ''}`;
+}
+
 export const configApi = {
   mcpServers: () => req<{ servers: McpServerView[]; canManage: boolean; stdioAvailable?: boolean }>('GET', '/mcp/servers'),
   mcpFolders: (path = '', after = '') => req<{ folders: { path: string; name: string }[]; next: string | null }>('GET', `/mcp/servers/folders?path=${encodeURIComponent(path)}&after=${encodeURIComponent(after)}`),
@@ -238,7 +245,7 @@ export const configApi = {
   sleep: () => req<{ computer: ComputerState }>('POST', '/computer/suspend'),
   resetScreen: (botId: string) => req<{ ok: true }>('POST', `/bots/${botId}/screen/reset`),
   pairPc: () => req<Pairing>('POST', '/computer/pair'),
-  usage: (range: UsageRange, scope: 'me' | 'all') => req<UsageReport>('GET', `/usage?range=${range}&scope=${scope}`),
+  usage: (range: UsageRange, scope: 'me' | 'all') => req<UsageReport>('GET', `/usage?${usageQuery(range, scope)}`),
   usageProvider: () => req<ProviderUsage>('GET', '/usage/provider'),
   useThisComputer: () => req<{ ok: true }>('POST', '/computer/this-computer'),
   stopThisComputer: () => req<{ ok: true }>('DELETE', '/computer/this-computer'),

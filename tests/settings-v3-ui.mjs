@@ -107,7 +107,7 @@ for(const width of (process.env.SETTINGS_WIDTHS || '320,390,500,768,1280').split
    }
    if(section==='general') {await surface.getByRole('button',{name:'View',exact:true}).click();await checkState('Shortcuts');}
    if(section==='subscriptions') {
-    await surface.getByRole('button',{name:'Paste key',exact:true}).click();await checkState('Paste key');
+    await surface.getByRole('button',{name:'Connect OpenRouter',exact:true}).click();await page.getByRole('menuitem',{name:'Paste an API key',exact:true}).click();await checkState('Paste key');
     assert.equal(await surface.getByLabel('OpenRouter API key',{exact:true}).getAttribute('type'),'password');
     await surface.getByRole('button',{name:'Cancel',exact:true}).click();
     const connect=surface.locator('[data-layout="row"][data-provider="claude"]').getByRole('button',{name:'Connect',exact:true});
