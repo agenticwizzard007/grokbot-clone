@@ -51,6 +51,11 @@ primary_region = "iad"
     method = "GET"
     path = "/api/health"
 
+# Restart the machine if the server exits with an error (up to 10 times in a row).
+[[restart]]
+  policy = "on-failure"
+  retries = 10
+
 [[vm]]
   size = "shared-cpu-1x"
   memory = "1gb"
