@@ -193,6 +193,19 @@ export type CardBody =
     }
   | {
       type: 'card';
+      card: 'vault';
+      /** Random id binding the secure form to this card. Secrets never enter this row. */
+      requestId: string;
+      jobId?: string;
+      site: string;
+      label: string;
+      reason?: string;
+      status: 'pending' | 'saved' | 'dismissed';
+      /** Set once saved: the new vault item (metadata only). */
+      itemId?: string;
+    }
+  | {
+      type: 'card';
       card: 'draft';
       channel: 'email' | 'slack' | 'message';
       to: string;

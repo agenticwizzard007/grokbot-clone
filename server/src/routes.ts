@@ -53,6 +53,7 @@ import { ownBot as ownHandoffBot, requireEnabled, missing, sha256 } from './hand
 import { HandoffError } from './handoffs/errors.js';
 import { saveOutput } from './handoffs/outputs.js';
 import { messageRefSchema } from './handoffs/handoff-service.js';
+import { vaultApi } from './vault/routes.js';
 
 configureFlowRefresh(enqueueSystemRequest);
 
@@ -133,6 +134,8 @@ api.use('/*', async (c, next) => {
 api.use('/bots', apiBodyLimit);
 api.use('/bots/*', apiBodyLimit);
 api.use('/approvals/*', apiBodyLimit);
+// Password vault: session user scoped, behind requestBoundary (CSRF, nosniff, no-store) from requireUser.
+api.route('/vault', vaultApi);
 api.route('/', appSuggestionsApi);
 
 // The standalone service routers return records. Add the UI envelopes here while
@@ -663,6 +666,7 @@ api.post('/bots/:id/cards/:seq/dismiss', (c) => {
   const body: any = { ...row.body, status: row.body.card === 'connect' ? 'skipped' : row.body.card === 'draft' ? 'discarded' : 'dismissed' };
   updateRow(b.id, row.seq, body);
   if (row.body.card === 'connect') enqueue(b.id, { type: 'system', connectionCardSeq:row.seq,text: `The user skipped connecting ${row.body.toolkitName}. Continue without it.` });
+  if (row.body.card === 'vault') enqueue(b.id, { type: 'system', text: 'The user closed the secure login form without saving anything. Do not ask for the password in chat.' });
   return c.json({ ok: true });
 });
 

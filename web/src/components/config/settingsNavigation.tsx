@@ -1,4 +1,4 @@
-import { Brain, Blocks, ChevronRight, CircleUserRound, Gauge, KeyRound, MessageCircle, Monitor, LayoutDashboard, Server, Settings as SettingsIcon, ShieldCheck, Terminal, Users, type LucideIcon } from 'lucide-react';
+import { Brain, Blocks, ChevronRight, CircleUserRound, Gauge, KeyRound, Lock, MessageCircle, Monitor, LayoutDashboard, Server, Settings as SettingsIcon, ShieldCheck, Terminal, Users, type LucideIcon } from 'lucide-react';
 import { navigation } from '../../configStore';
 import { SETTINGS_LABELS } from '../../lib/navigation';
 import type { AppSection } from '../../configStore';
@@ -17,6 +17,7 @@ export const NAV: { group: string; items: NavItem[] }[] = [
     { id: 'learning', label: SETTINGS_LABELS.learning, icon: Brain, keywords: 'hermes memory skills review approval refine history maintenance' },
     { id: 'computer', label: SETTINGS_LABELS.computer, icon: Monitor, keywords: 'vm cloud browser screen desktop pc linux macos companion sleep wake reset device access accessibility recording files automation' },
     { id: 'permissions', label: SETTINGS_LABELS.permissions, icon: ShieldCheck, keywords: 'approvals always allow ask again tools' },
+    { id: 'vault', label: SETTINGS_LABELS.vault, icon: Lock, keywords: 'password passwords vault login logins card cards secure note totp one-time code autofill credentials' },
   ] },
   { group: 'Connections', items: [
     { id: 'subscriptions', label: 'Models and access', icon: Terminal, keywords: 'chatgpt codex claude code cli bridge connect subscription plan login auth api' },

@@ -3,7 +3,7 @@ import { useConfigUI } from '../../configStore';
 import { useStore } from '../../store';
 import { cliApi } from '../../lib/cliApi';
 
-type AccessSection = 'mcp' | 'account' | 'keys';
+type AccessSection = 'mcp' | 'account' | 'keys' | 'vault';
 const lifetime = 10 * 60_000;
 
 export function useAccessReauth<Intent>(section: AccessSection, accountId: string, parse: (value: unknown) => Intent | null) {
