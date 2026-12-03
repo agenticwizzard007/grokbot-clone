@@ -39,6 +39,7 @@ import { isNativeApp } from '../../lib/native';
 import { DeviceAccessSection } from './DeviceAccessSection';
 import { readDetailsDefault, writeDetailsDefault } from '../../lib/detailsDefault';
 import { toast } from '../../lib/toast';
+import { signOut } from '../../lib/signOut';
 import { SHORTCUTS, shortcutKeys } from '../../lib/shortcuts';
 import { TimeZonePicker } from './TimeZonePicker';
 import { accountTimeZoneLabel, browserTimeZone, canonicalTimeZone, buildTimeZoneOptions, loadErrorText, toolkitDisplayName } from './settingsLogic';
@@ -81,6 +82,7 @@ export function AppSettingsContent() {
 export function AgentsSection() {
   const accountId = useStore(s => s.user?.id);
   const bots = useStore(s => s.bots);
+  const mobile = useStore(s => s.mobile);
   const senders = bots.filter(bot => bot.kind !== 'room');
   const [selected, setSelected] = useState('');
   const sender = senders.find(bot => bot.id === selected) ?? senders[0];
@@ -127,11 +129,11 @@ export function AgentsSection() {
     </Section>
     {settings?.enabled && <Section title="Standing links" action={<AgentsInfoTip label="About standing links">Automatic sends matching finished work without another tap. Suggest offers a send button. Loop approval applies only to this pair.</AgentsInfoTip>}>
       <Card variant="list">
-        {sender && <Row title="From" trailing={<select className="text-input" aria-label="Links from" value={sender.id} disabled={busy || links.loading} onChange={event => { setSelected(event.target.value); setSaved(false); setError(''); }}>
+        {sender && <Row className="agents-links-from" title="From" trailing={<select className="text-input" aria-label="Links from" value={sender.id} disabled={busy || links.loading} onChange={event => { setSelected(event.target.value); setSaved(false); setError(''); }}>
           {senders.map(bot => <option key={bot.id} value={bot.id}>{handoffText(bot.name)}</option>)}
         </select>} />}
         {state(links)}
-        {(!sender || links.data?.links.length === 0) && <Row title={<span className="cfg-chip">No links</span>} />}
+        {(!sender || links.data?.links.length === 0) && <Row className="agents-links-empty" title={mobile ? 'No standing links yet' : <span className="cfg-chip">No links</span>} />}
         {links.data?.links.map(link => {
           const name = handoffText(bots.find(bot => bot.id === link.toBotId)?.name ?? 'Agent');
           return <Row key={link.id} title={name} trailing={<div className="settings-inline">
@@ -154,7 +156,7 @@ export function AgentsSection() {
         <Row title="Starts per day" trailing={<span>20</span>} />
         <Row title={<span className="settings-label-info">Cost and tokens<AgentsInfoTip label="About usage limits">Optional caps when usage is reported. Some plans do not report cost.</AgentsInfoTip></span>} trailing={<span>Optional</span>} />
       </details>
-        {settings?.enabled && <Row title="Loop activity" trailing={<button type="button" className="cfg-btn cfg-btn--primary" onClick={() => navigation.navigate({ kind: 'loops' })}>Open Loops</button>} />}
+        {settings?.enabled && <Row title="Loop activity" trailing={<button type="button" className={`cfg-btn ${mobile ? 'cfg-btn--secondary' : 'cfg-btn--primary'}`} onClick={() => navigation.navigate({ kind: 'loops' })}>Open Loops</button>} />}
       </Card>
     </Section>
     {error && <Card role="alert"><span className="cfg-chip">Not saved</span><AgentsInfoTip label="Save error">{error}</AgentsInfoTip></Card>}
@@ -779,7 +781,8 @@ function AccountSettings({ user }: { user: User }) {
   const googleLinked = useStore((s) => s.googleLinked);
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const [busy, setBusy] = useState<'signout' | 'delete' | null>(null);
+  const mobile = useStore((s) => s.mobile);
+  const [busy, setBusy] = useState(false);
   const action = useRef(false);
   const mounted = useRef(false);
   const deleteHeading = useRef<HTMLHeadingElement>(null);
@@ -791,21 +794,21 @@ function AccountSettings({ user }: { user: User }) {
   useEffect(() => { if (reauth.returned) setDeleting(true); }, [reauth.returned]);
   useEffect(() => { if (deleting) deleteHeading.current?.focus(); }, [deleting, reauth.pending]);
 
-  async function act(kind: 'signout' | 'delete') {
+  async function deleteAccount() {
     if (action.current || !current() || reauth.pending || reauth.checking) return;
-    action.current = true; setBusy(kind); setError(null);
+    action.current = true; setBusy(true); setError(null);
     try {
       await verifyAccessAccount(user.id);
       if (!current()) return;
-      await (kind === 'delete' ? api.deleteAccount(user.id) : api.logout());
+      await api.deleteAccount(user.id);
       if (useStore.getState().user?.id === user.id) window.location.replace('/');
     } catch (err) {
       if (!current()) return;
-      if (kind === 'delete' && needsReauth(err)) reauth.request('delete-account', err.message);
+      if (needsReauth(err)) reauth.request('delete-account', err.message);
       else setError(err instanceof Error ? err.message : 'The account action failed.');
     } finally {
       action.current = false;
-      if (current()) setBusy(null);
+      if (current()) setBusy(false);
     }
   }
 
@@ -819,14 +822,14 @@ function AccountSettings({ user }: { user: User }) {
     {reauth.returned && <p role="status" className="access-section-note">You're signed in again. Nothing has been deleted.</p>}
     <div className="account-delete__warning"><strong>This can't be undone</strong><p>Deleting your account is different from signing out or clearing local data.</p></div>
     <SettingRow icon={CircleUserRound} title="Account to delete" sub={email} />
-    <Section  title={<>Before you continue</>}><p>Cancel to keep your account and return to Account settings.</p>{error && <div className="cfg-error" role="alert">{error}</div>}<ButtonGroup stack ><button type="button" className="cfg-btn cfg-btn--danger" disabled={!!busy} onClick={() => void act('delete')}>{busy ? 'Deleting' : 'Delete my account'}</button><button type="button" className="cfg-btn cfg-btn--secondary" disabled={!!busy} onClick={() => { setDeleting(false); setError(null); }}>Cancel</button></ButtonGroup></Section>
+    <Section  title={<>Before you continue</>}><p>Cancel to keep your account and return to Account settings.</p>{error && <div className="cfg-error" role="alert">{error}</div>}<ButtonGroup stack ><button type="button" className="cfg-btn cfg-btn--danger" disabled={busy} onClick={() => void deleteAccount()}>{busy ? 'Deleting' : 'Delete my account'}</button><button type="button" className="cfg-btn cfg-btn--secondary" disabled={busy} onClick={() => { setDeleting(false); setError(null); }}>Cancel</button></ButtonGroup></Section>
   </div>;
 
   return <>
     {reauth.error && <p className="cfg-error" role="alert">{reauth.error}</p>}
     <Section title="Profile"><Card variant="list">
-      <Row leading={<SettingIcon icon={CircleUserRound} />} title={user.name || 'Your account'} subtitle={email} trailing={<SettingsMenu disabled={!!busy} items={[
-        { label: 'Sign out', onSelect: () => void act('signout') },
+      <Row leading={<SettingIcon icon={CircleUserRound} />} title={user.name || 'Your account'} subtitle={email} trailing={<SettingsMenu disabled={busy} items={[
+        { label: 'Sign out', onSelect: () => void signOut() },
         { label: 'Delete account', danger: true, onSelect: () => { setError(null); setDeleting(true); } },
       ]} />} />
       <TimeZoneRow user={user} />
@@ -836,6 +839,35 @@ function AccountSettings({ user }: { user: User }) {
       {(googleLogin || googleLinked) && <Row title="Google" trailing={googleLinked ? <span className="cfg-chip">Connected</span> : <AuthLink className="cfg-btn cfg-btn--secondary" href="/api/auth/google/start?intent=link">Connect</AuthLink>} />}
     </Card></details>
     <details className="settings-disclosure"><summary>Sessions</summary><AccountSessions accountId={user.id} /></details>
+    {mobile && <SignOutSection />}
     {error && <p className="cfg-error" role="alert">{error}</p>}
   </>;
+}
+
+/**
+ * Phones: Sign out as its own section, since the row menu above is easy to miss there.
+ * The first tap only asks; Cancel then takes the button's place, so a double tap never signs out.
+ */
+function SignOutSection() {
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const cancel = useRef<HTMLButtonElement>(null);
+  const ask = useRef<HTMLButtonElement>(null);
+  const answered = useRef(false);
+  useEffect(() => {
+    if (asking) cancel.current?.focus();
+    else if (answered.current) ask.current?.focus();
+  }, [asking]);
+  const confirm = async () => {
+    setBusy(true);
+    if (await signOut()) return;
+    setBusy(false); answered.current = true; setAsking(false);
+  };
+  return <Section title="Sign out" className="account-signout"><Card>
+    <p className="account-signout__note">You’ll return to sign-in on this device.</p>
+    <ButtonGroup stack>{asking ? <>
+      <button ref={cancel} type="button" className="cfg-btn cfg-btn--secondary" disabled={busy} onClick={() => { answered.current = true; setAsking(false); }}>Cancel</button>
+      <button type="button" className="cfg-btn cfg-btn--danger" disabled={busy} onClick={() => void confirm()}>{busy ? 'Signing out…' : 'Confirm sign out'}</button>
+    </> : <button ref={ask} type="button" className="cfg-btn cfg-btn--danger" onClick={() => setAsking(true)}>Sign out</button>}</ButtonGroup>
+  </Card></Section>;
 }

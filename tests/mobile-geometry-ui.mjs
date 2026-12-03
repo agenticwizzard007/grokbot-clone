@@ -17,6 +17,45 @@ export const SETTINGS_TABS = ['general', 'dashboards', 'appearance', 'agents', '
 const json = (route, change) => route.fetch().then(response => response.json().then(body => route.fulfill({ response, json: change(body) })));
 const text = value => page => page.getByText(value, { exact: false }).first().isVisible().then(ok => ok ? [] : [`missing "${value}"`]);
 const count = (selector, expected, why) => async page => (await page.locator(selector).count()) === expected ? [] : [why];
+/** Every visible match offers a 44x44 hit area: each point 21.5px from its centre reaches it (or its label). */
+const target44 = (selector, why, { min = 1 } = {}) => async page => {
+  const found = await page.locator(selector).evaluateAll(els => els.filter(el => el.getClientRects().length).map(el => {
+    el.scrollIntoView({ block: 'center', behavior: 'instant' });
+    const box = el.getBoundingClientRect(), owners = [el, ...(el.labels ?? [])];
+    // A row label that carries the control (an inset ::after) is probed around the row instead.
+    const row = el.labels?.length ? el.closest('.layout-row')?.getBoundingClientRect() : null;
+    // The 44x44 square is kept inside the row, as close to the control as the row allows.
+    const cx = row ? Math.min(Math.max(box.left + box.width / 2, row.left + 22), row.right - 22) : box.left + box.width / 2;
+    const cy = row && row.height >= 44 ? row.top + row.height / 2 : box.top + box.height / 2;
+    const misses = [];
+    const reaches = (x, y) => { const at = document.elementFromPoint(x, y); if (at && owners.some(owner => owner === at || owner.contains(at))) return true; misses.push(at ? `${at.tagName.toLowerCase()}.${String(at.className).split(' ')[0]}` : 'nothing'); return false; };
+    return [[cx - 21.5, cy], [cx + 21.5, cy], [cx, cy - 21.5], [cx, cy + 21.5], [cx, cy]].every(([x, y]) => reaches(x, y)) ? null : `${Math.round(box.width)}x${Math.round(box.height)}, reached ${misses[0]}`;
+  }));
+  if (found.length < min) return [`${why} missing`];
+  return found.filter(Boolean).map(size => `${why} hit area under 44x44 (${size})`);
+};
+/** Loading banners (Bots, messages) sit below the shell header and cover none of its controls. */
+const bannerClear = (page, when) => page.evaluate(when => {
+  const banners = [...document.querySelectorAll('.load-feedback')].filter(el => el.getClientRects().length);
+  const header = [...document.querySelectorAll('.shell-header')].find(el => el.getClientRects().length);
+  if (!banners.some(el => el.innerText.includes('Loading Bots...'))) return [`${when}: no roster banner to measure`];
+  if (!header) return [`${when}: no shell header`];
+  const issues = [], h = header.getBoundingClientRect();
+  for (const banner of banners) {
+    const b = banner.getBoundingClientRect(), name = banner.innerText.split('\n')[0];
+    if (b.top < h.bottom - 0.5) issues.push(`${when}: "${name}" top ${Math.round(b.top)} is above the header bottom ${Math.round(h.bottom)}`);
+    for (const control of header.querySelectorAll('button, a[href]')) {
+      if (!control.getClientRects().length) continue;
+      const r = control.getBoundingClientRect(), at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      if (!at || banner.contains(at)) issues.push(`${when}: "${name}" covers "${control.getAttribute('aria-label') || control.innerText.trim()}"`);
+    }
+  }
+  return issues;
+}, when);
+// The roster banner screen holds /api/bots open while it measures, then lets it finish.
+let rosterGate = null;
+const holdRoster = route => (rosterGate?.promise ?? Promise.resolve()).then(() => route.continue()).catch(() => {});
+const gateRoster = () => { let release; const promise = new Promise(resolve => { release = resolve; }); rosterGate = { promise, release }; return rosterGate; };
 
 export const SCREENS = [
   { name: 'sign-in', hash: '', signedOut: true, dark: true },
@@ -26,6 +65,28 @@ export const SCREENS = [
   { name: 'room', hash: '#bot/{room}', chat: true },
   { name: 'chat-error', hash: '#bot/{bot}', chat: true, state: 'error' },
   { name: 'chat-approval', hash: '#bot/{bot}', chat: true, state: 'approval' },
+  // A roster reload (reconnect) and a cold load with a slow roster: the banner never covers the chat header.
+  { name: 'chat-roster-banner', hash: '#bot/{bot}', chat: true, routes: { '/\\/api\\/bots$/': holdRoster },
+    after: async page => {
+      gateRoster();
+      await page.evaluate(() => window.dispatchEvent(new Event('swarm:resume')));
+      await page.locator('.load-feedback').filter({ hasText: 'Loading Bots...' }).waitFor();
+    },
+    expect: [
+      page => bannerClear(page, 'after reconnect'),
+      async page => {
+        rosterGate.release();
+        await page.locator('.load-feedback').filter({ hasText: 'Loading Bots...' }).waitFor({ state: 'detached' });
+        const gate = gateRoster();
+        await page.reload();
+        await page.locator('.load-feedback').filter({ hasText: 'Loading Bots...' }).waitFor();
+        await page.locator('.shell-header:visible').first().waitFor();
+        const issues = await bannerClear(page, 'cold load');
+        gate.release(); rosterGate = null;
+        await page.locator('.composer__input:not([disabled])').waitFor();
+        return issues;
+      },
+    ] },
   // Part B states: chat notices with Retry, the "Choose a model" pill and the model menu Retry.
   { name: 'chat-notice', hash: '#bot/{bot}', chat: true, notice: true, expect: [count('.notice__retry:visible', 1, 'notice Retry missing')] },
   { name: 'chat-no-model', hash: '#bot/{bot}', chat: true,
@@ -49,6 +110,7 @@ export const SCREENS = [
   { name: 'create-bot', hash: '#new-bot', dark: true, expect: [
     async page => (await page.locator('.create-bot__page > .layout-page__content > .layout-page__header').evaluate(el => getComputedStyle(el).clipPath)) === 'inset(50%)' ? [] : ['Create a Bot repeats its title'],
     async page => (await page.locator('.create-bot__goal-input').evaluate(el => getComputedStyle(el).resize)) === 'none' ? [] : ['Goal shows a resize grip'],
+    target44('.pb-create-room', 'Start a room instead'),
     async page => { const [role, name] = await Promise.all([page.locator('.create-bot__roles legend .create-bot__label').boundingBox(), page.locator('.create-bot__field').first().boundingBox()]); return Math.abs(role.x - name.x) <= 1 ? [] : [`Role is ${role.x - name.x}px off the field edge`]; }] },
   { name: 'bot-activity', hash: '#bot/{bot}/details/activity' },
   { name: 'bot-setup', hash: '#bot/{bot}/details/setup' },
@@ -65,7 +127,80 @@ export const SCREENS = [
     appearance: [count('#appearance-dashboards', 0, 'Layout repeats the Dashboards section')],
     keys: [count('.provider-icon--generic:visible', 1, 'Model API row has no mark')],
     messaging: [text('Texting is not set up on this server yet')],
-    usage: [text('Connect a plan or add an API key')],
+    usage: [text('Connect a plan or add an API key'),
+      target44('.usage-overview__intro > button', 'Usage Refresh'), target44('.usage-overview__footer > button', 'Manage connections'),
+      // The report card holds plain stat blocks: nothing inside it draws its own card border or fill.
+      async page => (await page.locator('.usage-report-card').evaluate(card => [...card.querySelectorAll('*')].filter(el => {
+        if (!el.getClientRects().length || el.matches('input, select, textarea, button, a, summary')) return false;
+        const style = getComputedStyle(el), filled = !/rgba\(0, 0, 0, 0\)|transparent/.test(style.backgroundColor);
+        return parseFloat(style.borderTopWidth) > 0 && parseFloat(style.borderLeftWidth) > 0 && (filled || parseFloat(style.borderRadius) > 0);
+      }).map(el => String(el.className)))).map(name => `card nested in the Usage report card: ${name}`),
+      count('.usage-report-card .usage-token-summary .usage-tile__label:text-is("Tokens used in Swarm")', 1, 'token stat missing')],
+    apps: [target44('.access-apps-settings .layout-section__footer .link-btn', 'Refresh status')],
+    learning: [
+      async page => (await page.locator('.learning-flags .layout-row').evaluateAll(rows => rows.filter(row => row.getBoundingClientRect().height < 44).length)) === 0 ? [] : ['a Learning checkbox row is under 44px'],
+      target44('.learning-flags input[type=checkbox]', 'Learning checkbox', { min: 5 }),
+      target44('.learning-flags .settings-info__button', 'Learning info icon', { min: 5 }),
+      // Tapping the row away from the label text and the box toggles the setting; tapping again restores it.
+      async page => {
+        const row = page.locator('.learning-flags .layout-row').first(), box = page.locator('.learning-flags input[type=checkbox]').first();
+        const before = await box.isChecked(), rect = await row.boundingBox(), boxRect = await box.boundingBox();
+        const tap = () => page.touchscreen.tap(boxRect.x - 24, rect.y + rect.height / 2);
+        await tap(); const toggled = await box.isChecked(); await tap();
+        return toggled !== before && (await box.isChecked()) === before ? [] : ['tapping a Learning row does not toggle its checkbox'];
+      },
+      // The info icon keeps its 16px face and sits beside its label.
+      async page => (await page.locator('.learning-flags .settings-label-info').first().evaluate(info => {
+        const label = info.querySelector('label').getBoundingClientRect(), icon = info.querySelector('.settings-info__button svg').getBoundingClientRect();
+        return icon.width <= 20 && icon.left - label.right < 24 && Math.abs((icon.top + icon.height / 2) - (label.top + label.height / 2)) < 4;
+      })) ? [] : ['Learning info icon moved away from its label'],
+    ],
+    agents: [
+      // Standing links: "From" and its select share one row, the empty state is plain text and only one control is primary.
+      async page => (await page.locator('.agents-settings .layout-row:has(select[aria-label="Links from"])').evaluate(row => {
+        const label = row.querySelector('.layout-row__title').getBoundingClientRect(), select = row.querySelector('select').getBoundingClientRect(), box = row.getBoundingClientRect();
+        return Math.abs((label.top + label.height / 2) - (select.top + select.height / 2)) < 4 && select.left > label.right && box.right - select.right < 2 && box.height < 72;
+      })) ? [] : ['Agents From label and select are not one row'],
+      target44('.agents-settings select[aria-label="Links from"]', 'From select'), target44('button[aria-label="Add link between agents"]', 'Add link'),
+      text('No standing links yet'), count('.agents-links-empty .cfg-chip', 0, 'Agents empty state is a chip'),
+      count('.agents-settings .cfg-btn--primary', 0, 'Agents shows a black primary button'),
+      count('.agents-settings button.cfg-btn--secondary:text-is("Open Loops")', 1, 'Open Loops is not a secondary button'),
+    ],
+    account: [
+      // The first screen of a fresh context can show the 8 second "Appearance updated" toast over the bottom of the page.
+      async page => { await page.evaluate(async () => (await import('/src/customization/store.ts')).dismissUndo()); return []; },
+      target44('.account-signout button', 'Sign out'), count('.account-signout .cfg-btn--danger:text-is("Sign out")', 1, 'Sign out is not a destructive button'),
+      async page => {
+        const issues = [], logouts = [];
+        if (!await page.locator('.account-signout').count()) return ['Account has no Sign out section'];
+        await page.route('**/api/auth/logout', route => { logouts.push(route.request().method()); return route.fulfill({ json: { ok: true } }); });
+        const section = page.locator('.account-signout'), signOut = section.getByRole('button', { name: 'Sign out', exact: true });
+        const first = await signOut.boundingBox();
+        // A double tap on Sign out lands on Cancel: the first tap only asks.
+        await page.touchscreen.tap(first.x + first.width / 2, first.y + first.height / 2);
+        const confirm = section.getByRole('button', { name: 'Confirm sign out', exact: true }), cancel = section.getByRole('button', { name: 'Cancel', exact: true });
+        await confirm.waitFor();
+        const cancelBox = await cancel.boundingBox();
+        if (Math.abs(cancelBox.y - first.y) > 1) issues.push('Cancel does not take the place of Sign out');
+        await page.touchscreen.tap(first.x + first.width / 2, first.y + first.height / 2);
+        await signOut.waitFor();
+        // The confirm step's Cancel and Confirm are 44px targets too; Cancel backs out again.
+        await signOut.tap(); await confirm.waitFor();
+        issues.push(...await target44('.account-signout button', 'Sign out confirm step', { min: 2 })(page));
+        await cancel.tap(); await signOut.waitFor();
+        const me = await page.evaluate(() => fetch('/api/auth/me').then(response => response.json()));
+        if (logouts.length || !me.user) issues.push('cancelling Sign out signed the user out');
+        // Confirm calls the shared sign-out action (stubbed here, so the session survives the reload).
+        await signOut.tap(); await confirm.waitFor();
+        const reload = page.waitForEvent('load');
+        await confirm.tap(); await reload;
+        if (logouts.length !== 1) issues.push(`Confirm sign out sent ${logouts.length} sign-out requests`);
+        await page.unroute('**/api/auth/logout');
+        await page.goto(`${new URL(page.url()).origin}/#settings/account`);
+        await page.locator('.account-signout').waitFor();
+        return issues;
+      },
+    ],
   }[tab] })),
   // Part B Settings states: slow plan status checks end in Retry, read-only key rows explain why,
   // the PC connection can be turned off, and unsaved Learning changes pin Save to the bottom.

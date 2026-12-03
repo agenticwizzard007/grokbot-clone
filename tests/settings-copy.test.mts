@@ -39,9 +39,13 @@ test('notice text splits Settings tab references into links to the existing sett
   // Rendered text is the original sentence: no Markdown brackets or hashes.
   assert.equal(parts!.map(part => typeof part === 'string' ? part : part.text).join(''), `Something went wrong: ${NO_LLM_KEY}`);
   assert.deepEqual(parseScreen('#settings/subscriptions'), { kind: 'settings', section: 'subscriptions' });
-  // Older bridges and stored rows keep the earlier label and still open the same tab.
+  // Older bridges and stored rows keep the earlier label; the link shows the current tab name and opens the same tab.
   assert.deepEqual(settingsReferenceParts('Reconnect your computer bridge in Settings > Subscriptions.'),
-    ['Reconnect your computer bridge in ', { text: 'Settings > Subscriptions', hash: '#settings/subscriptions' }, '.']);
+    ['Reconnect your computer bridge in ', { text: 'Settings > Models & access', hash: '#settings/subscriptions' }, '.']);
+  assert.deepEqual(settingsReferenceParts('Connect a subscription in Settings → Subscriptions, or add a model key in Settings → API keys.'), [
+    'Connect a subscription in ', { text: 'Settings → Models & access', hash: '#settings/subscriptions' },
+    ', or add a model key in ', { text: 'Settings → API keys', hash: '#settings/keys' }, '.',
+  ]);
   assert.deepEqual(settingsReferenceParts('Settings > Models & access'), [{ text: 'Settings > Models & access', hash: '#settings/subscriptions' }]);
   assert.deepEqual(settingsReferenceParts('Settings → Account.'), [{ text: 'Settings → Account', hash: '#settings/account' }, '.']);
 });
