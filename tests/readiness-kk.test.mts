@@ -54,6 +54,8 @@ internal.push(...'list_dashboards duplicate_dashboard reorder_dashboards add_age
 internal.push(...'get_requirements preview_adaptation update_requirements reset_requirements'.split(' '));
 // Handoffs use the same internal approval policy as send_to_bot and message_subagent.
 internal.push(...'submit_output handoff_to_agent read_handoff list_handoffs submit_verdict start_loop write_flow_summary'.split(' '));
+// Vault tools: listing and the secure form need no approval; fills carry their own per-use vault approval.
+internal.push(...'vault_list vault_fill vault_request_login'.split(' '));
 test('R11-2 audit covers every registered native tool', () => {
   const registered = [...toolMap.keys()].sort();
   const audited = [...internal, 'deliver_artifact', 'retry_delivery'].sort();

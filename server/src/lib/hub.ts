@@ -1,6 +1,7 @@
 import { canPublishRun, currentRun } from '../agent/run-scope.js';
 import type { ServerEvent } from '../types.js';
 import { afterCommit } from './commit-effects.js';
+import { scrubVaultDeep } from '../vault/redact.js';
 
 type Listener = (ev: ServerEvent) => void;
 
@@ -21,7 +22,8 @@ class Hub {
   emit(userId: string, ev: ServerEvent) {
     const run = currentRun();
     if (!canPublishRun(run)) return;
-    const tagged = run ? { ...ev, runId: run.id, runBotId: run.botId } : ev;
+    // SSE output never carries a decrypted vault value.
+    const tagged = scrubVaultDeep(run ? { ...ev, runId: run.id, runBotId: run.botId } : ev);
     afterCommit(() => { if (canPublishRun(run)) this.deliver(userId, tagged); });
   }
 

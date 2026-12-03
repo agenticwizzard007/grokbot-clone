@@ -29,6 +29,7 @@ import { SubscriptionSettings } from './SubscriptionSettings';
 import { openrouterApi } from '../../lib/openrouterApi';
 import { OpenRouterSettings } from './OpenRouterSettings';
 import { PrivateKeysSettings } from './PrivateKeysSettings';
+import { VaultSettings } from './VaultSettings';
 import { AppleSignIn } from '../AppleSignIn';
 import { AuthLink } from '../AuthButton';
 import { openPopup, api, needsReauth } from '../../lib/api';
@@ -72,6 +73,7 @@ export function AppSettingsContent() {
             {section === 'mcp' && <McpSettings />}
             {section === 'subscriptions' && <SubscriptionSettings />}
             {section === 'account' && <AccountSection />}
+            {section === 'vault' && <VaultSettings />}
   </>;
 }
 
