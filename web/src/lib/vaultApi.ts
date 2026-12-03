@@ -12,7 +12,7 @@ export interface VaultItem {
   hasPassword: boolean; hasTotp: boolean; approval: VaultApproval; createdAt: number; updatedAt: number; lastUsedAt: number | null;
 }
 export interface VaultSecrets { username?: string; password?: string; totp?: string; name?: string; number?: string; expiry?: string; cvc?: string; note?: string }
-export interface VaultAuditEntry { id: number; itemId: string | null; label: string | null; action: 'create' | 'update' | 'delete' | 'reveal' | 'fill' | 'denied'; origin: string | null; botId: string | null; botName: string | null; createdAt: number }
+export interface VaultAuditEntry { id: number; itemId: string | null; label: string | null; action: 'create' | 'update' | 'delete' | 'reveal' | 'fill' | 'denied' | 'fill_failed' | 'fill_blocked'; origin: string | null; botId: string | null; botName: string | null; createdAt: number }
 export interface VaultRequestRef { botId: string; seq: number; requestId: string }
 
 async function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {

@@ -17,7 +17,9 @@ import '../../styles/vault.css';
  */
 const TYPE_LABEL: Record<VaultItemType, string> = { login: 'Login', card: 'Card', note: 'Secure note' };
 export const APPROVAL_LABEL: Record<VaultApproval, string> = { always: 'Always ask', session: 'Ask once per session', never: "Don't ask on the saved site" };
-const ACTION_LABEL: Record<VaultAuditEntry['action'], string> = { create: 'Added', update: 'Edited', delete: 'Deleted', reveal: 'Revealed', fill: 'Filled', denied: 'Fill denied' };
+const ACTION_LABEL: Record<VaultAuditEntry['action'], string> = { create: 'Added', update: 'Edited', delete: 'Deleted', reveal: 'Revealed', fill: 'Filled', denied: 'Declined by you', fill_blocked: 'Fill blocked', fill_failed: 'Fill failed' };
+/** Unknown future actions still render, with a neutral label. */
+const actionLabel = (action: string) => ACTION_LABEL[action as VaultAuditEntry['action']] ?? 'Activity';
 const REVEAL_MS = 30_000;
 
 const host = (site: string | null) => { if (!site) return ''; try { return new URL(site).host; } catch { return site; } };
@@ -110,7 +112,7 @@ function VaultPanel({ accountId, accountEmail }: { accountId: string; accountEma
       <Card variant="list" className="vault-audit" aria-label="Vault activity">
         {audit === null && <Row title={<span role="status">Loading</span>} />}
         {audit && audit.length === 0 && <Row title="No vault activity yet" />}
-        {audit?.slice(0, 50).map(entry => <Row key={entry.id} title={<span className="vault-audit__title"><span className={`cfg-chip vault-audit__action is-${entry.action}`}>{ACTION_LABEL[entry.action]}</span><span className="vault-audit__label">{entry.label ?? 'Item'}</span></span>}
+        {audit?.slice(0, 50).map(entry => <Row key={entry.id} title={<span className="vault-audit__title"><span className={`cfg-chip vault-audit__action is-${entry.action}`}>{actionLabel(entry.action)}</span><span className="vault-audit__label">{entry.label ?? 'Item'}</span></span>}
           subtitle={[when(entry.createdAt), entry.botName ? `by ${entry.botName}` : entry.botId ? 'by an agent' : 'by you', entry.origin && entry.origin !== 'computer' ? `on ${host(entry.origin)}` : entry.origin === 'computer' ? 'on its computer' : ''].filter(Boolean).join(' · ')} />)}
       </Card>
     </Section>

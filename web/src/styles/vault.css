@@ -48,7 +48,7 @@
 .vault-audit__title { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
 .vault-audit__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .vault-audit__action { flex: 0 0 auto; }
-.vault-audit__action.is-denied { color: var(--color-danger-text); background: var(--color-danger-bg); }
+.vault-audit__action:is(.is-denied, .is-fill_blocked, .is-fill_failed) { color: var(--color-danger-text); background: var(--color-danger-bg); }
 
 .vault-card { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .vault-card .vault-form { margin-bottom: 0; }

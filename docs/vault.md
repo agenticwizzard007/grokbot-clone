@@ -19,8 +19,10 @@ hint, card last 4, created, updated, last used, approval setting) and every secr
 | card | name, number, expiry, cvc (all optional except number) |
 | note | note |
 
-Item ids are 96 random bits (24 hex characters). `vault_audit` records create, update, delete, reveal, fill and
-denied with user, item, origin, Bot and time. `vault_session_grants` holds "ask once per session" approvals.
+Item ids are 96 random bits (24 hex characters). `vault_audit` records create, update, delete, reveal, fill,
+denied (the user declined the approval card), fill_blocked (the server refused: wrong origin, no approval, or the page
+changed after approval) and fill_failed (allowed or approved, but the computer or page action failed), with user,
+item, origin, Bot and time. Values are never written to the audit log. `vault_session_grants` holds "ask once per session" approvals.
 
 **Envelope encryption.**
 
@@ -82,6 +84,10 @@ Every query is scoped by the session user id; another user's id, an unknown id a
 | `POST /items/:id/reveal` | the only route that returns secrets; needs a recent sign-in |
 | `GET /audit` | last 100 entries |
 | `POST /requests/dismiss` | close a chat form card |
+
+Any other path under `/api/vault` answers JSON `404 {"error":"Not found."}` and a listed path with another method
+answers JSON `405` with an `Allow` header, both with the same no-store headers; vault URLs never fall through to the
+web app's HTML.
 
 Bodies are strict zod schemas with length limits (label 120, password 1024, note 10,000, 32 KB body). Validation
 errors name the field, never the value. Secrets never go in URLs.

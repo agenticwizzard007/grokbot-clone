@@ -94,6 +94,31 @@ vaultApi.use('*', async (c, next) => {
   c.header('X-Content-Type-Options', 'nosniff');
   c.header('Referrer-Policy', 'no-referrer');
 });
+/**
+ * The vault's route table. Anything under /api/vault that is not listed answers JSON 404, and a listed path with
+ * another method answers JSON 405 with Allow, so no vault URL ever falls through to the web app's HTML. Keep this in
+ * step with the handlers below (tests/vault.test.mts checks both).
+ */
+export const VAULT_ROUTES: { pattern: RegExp; methods: string[] }[] = [
+  { pattern: /^\/status$/, methods: ['GET'] },
+  { pattern: /^\/items$/, methods: ['GET', 'POST'] },
+  { pattern: /^\/items\/[^/]+$/, methods: ['GET', 'PATCH', 'DELETE'] },
+  { pattern: /^\/items\/[^/]+\/reveal$/, methods: ['POST'] },
+  { pattern: /^\/audit$/, methods: ['GET'] },
+  { pattern: /^\/requests\/dismiss$/, methods: ['POST'] },
+];
+/** The path below the vault mount, e.g. "/items/abc" for "/api/vault/items/abc". */
+const vaultPath = (path: string) => { const at = path.indexOf('/vault'); const rest = at < 0 ? path : path.slice(at + 6); return rest || '/'; };
+vaultApi.use('*', async (c, next) => {
+  const route = VAULT_ROUTES.find(entry => entry.pattern.test(vaultPath(c.req.path)));
+  if (!route) return c.json({ error: 'Not found.' }, 404);
+  const method = c.req.method === 'HEAD' ? 'GET' : c.req.method;
+  if (!route.methods.includes(method)) {
+    c.header('Allow', route.methods.join(', '));
+    return c.json({ error: 'Method not allowed.' }, 405);
+  }
+  await next();
+});
 vaultApi.use('*', bodyLimit({ maxSize: VAULT_BODY_LIMIT, onError: c => c.json({ error: 'Request body is too large.' }, 413) }));
 // Status is readable without a key so Settings can explain the 503 state; everything else needs a key.
 vaultApi.get('/status', c => c.json({ configured: vaultConfigured(), reauthMinutes: VAULT_REAUTH_MINUTES }));

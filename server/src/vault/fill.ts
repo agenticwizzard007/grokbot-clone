@@ -153,21 +153,30 @@ export async function performVaultFill(toolName: string, args: any, ctx: ToolCtx
     if (!item || !FILL_FIELDS[item.type].includes(use.field)) return refused(`No vault item matches ${use.ref}. Use vault_list to find references.`);
     items.set(item.id, item);
   }
-  const screen = await vaultRuntime.screen(ctx);
-  if (browser && !screen.browser) return refused('Browser tools are not available on this computer.');
+  // Every outcome after this point is audited with item, Bot and origin; never the value.
+  const record = (action: 'fill' | 'fill_failed' | 'fill_blocked', origin: string | null) => {
+    for (const item of items.values()) audit(ctx.userId, item.id, item.label, action, origin ?? (browser ? null : 'computer'), ctx.botId);
+  };
+  let screen: BotScreen;
+  try { screen = await vaultRuntime.screen(ctx); }
+  catch (error) {
+    record('fill_failed', null);
+    return refused(`Fill failed for ${[...new Set(uses.map(use => use.ref))].join(', ')}: ${scrubVault(error instanceof Error ? error.message : String(error)).slice(0, 400)}`);
+  }
+  if (browser && !screen.browser) { record('fill_failed', null); return refused('Browser tools are not available on this computer.'); }
   const origin = browser ? await vaultRuntime.origin(screen) : null;
   const approval = approvedOrigin(ctx.botId, ctx.toolCallId);
   for (const item of items.values()) {
     const reason = requiresApproval(item, origin, ctx.userId, ctx.botId);
     if (!reason) continue;
     if (approval === undefined) {
-      audit(ctx.userId, item.id, item.label, 'denied', origin, ctx.botId);
+      audit(ctx.userId, item.id, item.label, 'fill_blocked', origin, ctx.botId);
       return refused(reason === 'origin'
         ? `Not filled: this page (${displayOrigin(origin)}) is not the saved site for ${item.label}. The user must approve filling it here.`
         : `Not filled: the user has not approved using ${item.label}.`);
     }
     if (approval !== origin) {
-      audit(ctx.userId, item.id, item.label, 'denied', origin, ctx.botId);
+      audit(ctx.userId, item.id, item.label, 'fill_blocked', origin, ctx.botId);
       return refused(`Not filled: the page changed after the user approved this fill (approved for ${displayOrigin(approval)}, now ${displayOrigin(origin)}).`);
     }
     if (item.type === 'login' && item.approval === 'session' && origin && originMatches(item.site, origin)) grantSession(ctx.userId, item.id, ctx.botId, origin);
@@ -177,10 +186,10 @@ export async function performVaultFill(toolName: string, args: any, ctx: ToolCtx
   const values: { use: VaultRefUse; value: string }[] = [];
   for (const use of uses) {
     const secret = fillSecret(ctx.userId, use.itemId, use.field);
-    if (!secret) return refused(`${use.ref} has no saved value.`);
+    if (!secret) { record('fill_failed', origin); return refused(`${use.ref} has no saved value.`); }
     let value = secret;
     if (use.field === 'totp') {
-      try { value = totpCode(secret); } catch { return refused(`${use.ref} could not produce a code.`); }
+      try { value = totpCode(secret); } catch { record('fill_failed', origin); return refused(`${use.ref} could not produce a code.`); }
     }
     if (value.length >= GLOBAL_MIN_LENGTH && use.field !== 'totp') registerVaultSecret(value, use.ref);
     else rememberShort(ctx.botId, value, use.ref);
@@ -212,13 +221,12 @@ export async function performVaultFill(toolName: string, args: any, ctx: ToolCtx
     failure = error instanceof Error ? error.message : String(error);
   }
   if (failure !== null) {
+    record('fill_failed', origin);
     return refused(`Fill failed for ${refs.join(', ')}: ${scrubVault(failure, extra).slice(0, 400)}`);
   }
   recentFills.set(ctx.botId, Date.now());
-  for (const item of items.values()) {
-    touchItem(ctx.userId, item.id);
-    audit(ctx.userId, item.id, item.label, 'fill', origin ?? (browser ? null : 'computer'), ctx.botId);
-  }
+  for (const item of items.values()) touchItem(ctx.userId, item.id);
+  record('fill', origin);
   return { output: `filled ${refs.join(', ')}`, summary: `Filled ${refs.length === 1 ? 'a saved' : `${refs.length} saved`} ${refs.length === 1 ? 'value' : 'values'} from the vault` };
 }
 
