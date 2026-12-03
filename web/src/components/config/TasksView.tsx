@@ -8,6 +8,7 @@ import { ArrowRight, CircleAlert, Plus, Search, X } from 'lucide-react';
 import { useConfigUI } from '../../configStore';
 import { botSlug, routeBot, workTabLabel, type WorkTab } from '../../lib/userRoutes';
 import { useStore } from '../../store';
+import { useCompactLayout } from '../../lib/useCompactLayout';
 import { RosterFeedback } from '../LoadFeedback';
 import { TeamBoard } from './TeamBoard';
 import { WorkflowsPanel } from './WorkflowsPanel';
@@ -55,6 +56,9 @@ function WorkWorkspace() {
   // Titles are fixed. A Bot is named only when the user filtered to it.
   const scope = selectedBot ? `${selectedBot.name} · ` : unavailable && botsLoaded ? 'Bot unavailable · ' : '';
   const title = heading?.title ?? workTabLabel(tab);
+  const compact = useCompactLayout();
+  // On phones the shell header already shows this title; keep it for screen readers and focus only.
+  const shellTitled = compact && title === workTabLabel(tab) && !scope;
 
 
   const { tasks, error, retry } = useTasks(botFilter, !rosterUnavailable && !unavailable && tab === 'Tasks');
@@ -87,8 +91,8 @@ function WorkWorkspace() {
     <main className={`chat tasks-view${tab === 'Reports' ? ' tasks-view--artifacts' : ''}`} aria-labelledby="tasks-heading">
       <div className="tasks-view__scroll" ref={scroll} tabIndex={0} role="region" aria-labelledby="tasks-heading">
         <Page type="list" className="tasks-view__inner work-ui">
-          <div className="work-heading">
-            <div className={`work-heading__copy${title === workTabLabel(tab) && !scope ? ' phone-title-in-shell' : ''}`}>
+          <div className={`work-heading${shellTitled ? ' work-heading--shell-titled' : ''}`}>
+            <div className={`work-heading__copy${shellTitled ? ' sr-only' : ''}`}>
               <h1 id="tasks-heading" ref={pageHeading} tabIndex={-1}>{title === workTabLabel(tab) ? `${scope}${title}` : title}</h1>
               {tab === 'Tasks' && <p>Keep your team’s work moving.</p>}
             </div>

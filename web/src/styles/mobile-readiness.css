@@ -155,16 +155,13 @@
 
 /* ---------- A4: phone pruning and alignment ---------- */
 @media (max-width: 760px) {
-  /* A page title that repeats the shell header stays for assistive technology only. */
-  :root .paper-shell .phone-title-in-shell {
-    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
-  }
-  :root .paper-shell .tasks-view .work-heading:has(.work-heading__copy.phone-title-in-shell):not(:has(.tasks-heading-actions)) { display: none; }
-  :root .paper-shell .tasks-view .work-heading:has(.work-heading__copy.phone-title-in-shell) { min-height: 0; justify-content: flex-end; }
-  :root .paper-shell .tasks-view .tasks-heading-actions { flex: 1 1 auto; justify-content: flex-end; }
+  /* Tasks: the page title repeats the shell header, so TasksView keeps it for screen readers only. */
+  :root .paper-shell .tasks-view .work-heading--shell-titled:not(:has(.tasks-heading-actions)) { display: none; }
+  :root .paper-shell .tasks-view .work-heading--shell-titled { min-height: 0; justify-content: flex-end; }
+  :root .paper-shell .tasks-view .work-heading--shell-titled .tasks-heading-actions { flex: 1 1 auto; justify-content: flex-end; }
   /* Loops is a secondary button, not bare text. */
   :root .paper-shell .tasks-view .tasks-heading-actions > a.btn--secondary {
-    background: var(--color-bg-tertiary); border: 1px solid var(--color-border-control); color: var(--color-text-primary);
+    background: var(--color-bg-tertiary); box-shadow: inset 0 0 0 1px var(--color-border-control); color: var(--color-text-primary);
   }
 
   /* Create a Bot: Role lines up with Goal and Bot name; fields do not show a desktop resize grip. */
