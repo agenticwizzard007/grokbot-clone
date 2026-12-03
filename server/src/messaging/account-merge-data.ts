@@ -1,6 +1,7 @@
 import type Database from 'better-sqlite3';
 import { openPrivate, sealPrivate } from '../security/secrets.js';
 import { unsealSecret } from '../settings.js';
+import { transferVaultItems } from '../vault/store.js';
 
 export class AccountMergeError extends Error {}
 
@@ -10,12 +11,14 @@ type Where = (alias: string) => string;
 type DeleteRows = (table: string, where: Where, args: Value[], discardChildren?: boolean) => void;
 type OwnerColumn = { column: string; parent: string };
 type Rule = {
-  action: 'move' | 'reseal' | 'discard';
   columns?: readonly string[];
   keepTarget?: readonly string[];
   immutableTrigger?: { name: string; sql: string };
-  secret?: { column: string; keys: readonly string[]; purpose: (row: DataRow) => string; legacy?: boolean; nullable?: boolean };
-};
+} & (
+  | { action: 'move' | 'discard' }
+  | { action: 'reseal'; secret: { column: string; keys: readonly string[]; purpose: (row: DataRow) => string; legacy?: boolean; nullable?: boolean } }
+  | { action: 'reseal'; transfer: (source: string, target: string) => void }
+);
 
 const move = { action: 'move' } as const;
 const discard = { action: 'discard' } as const;
@@ -151,6 +154,11 @@ const ownershipRules: Readonly<Record<string, Rule>> = Object.freeze({
   ui_widget_runs: move,
   usage_events: move,
   users: { ...move, columns: ['invited_by'] },
+  vault_audit: move,
+  vault_items: { action: 'reseal', transfer: transferVaultItems },
+  // The discard pass runs after vault_items have been resealed and transferred.
+  vault_keys: discard,
+  vault_session_grants: discard,
   vm_usage: move,
   vms: move,
   voice_calls: move,
@@ -244,8 +252,13 @@ function moveRows(db: Database.Database, table: OwnedTable, source: string, targ
   finally { db.exec(existing.sql); }
 }
 
-function resealRows(db: Database.Database, table: OwnedTable, source: string, target: string, deleteRows: DeleteRows) {
-  const secret = table.rule!.secret!;
+function resealRows(db: Database.Database, table: OwnedTable, rule: Extract<Rule, { action: 'reseal' }>, source: string, target: string, deleteRows: DeleteRows) {
+  if ('transfer' in rule) {
+    try { rule.transfer(source, target); }
+    catch { throw new AccountMergeError(`Could not transfer credentials in ${table.name}. Both accounts were kept.`); }
+    return;
+  }
+  const { secret } = rule;
   const name = quote(table.name);
   const column = quote(secret.column);
   const select = db.prepare(`SELECT * FROM ${name} WHERE user_id=?`);
@@ -328,7 +341,7 @@ export function prepareAccountDataMerge(db: Database.Database, sourceId: string,
             (SELECT 1 FROM messaging_links incoming WHERE incoming.user_id=? AND incoming.channel=${old}.channel
               AND (${old}.status!='connected' OR COALESCE(incoming.last_inbound_at,0)>COALESCE(${old}.last_inbound_at,0)))`, [targetId, sourceId]);
         }
-        if (rule.action === 'reseal') resealRows(db, table, sourceId, targetId, deleteRows);
+        if (rule.action === 'reseal') resealRows(db, table, rule, sourceId, targetId, deleteRows);
         else moveRows(db, table, sourceId, targetId);
         if (!rule.keepTarget || !present(db, table.name, table.keys, source)) continue;
         deleteRows(table.name, old => {

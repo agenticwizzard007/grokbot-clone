@@ -257,6 +257,43 @@ export function listItems(userId: string): VaultItemView[] {
   return (db.prepare(`SELECT ${VIEW_COLUMNS} FROM vault_items WHERE user_id=? ORDER BY label COLLATE NOCASE, created_at LIMIT 2000`).all(userId) as ItemRow[]).map(toView);
 }
 
+/** Transfer vault items within the verified account merge transaction. */
+export function transferVaultItems(source: string, target: string): void {
+  if (!db.inTransaction) throw new Error('Vault transfer requires a transaction.');
+  const items = db.prepare('SELECT * FROM vault_items WHERE user_id=? ORDER BY created_at,id').all(source) as ItemRow[];
+  if (!items.length) return;
+  if (!db.prepare('SELECT 1 FROM vault_keys WHERE user_id=?').get(source)) throw new VaultIntegrityError();
+
+  const labelExists = db.prepare('SELECT 1 FROM vault_items WHERE user_id=? AND label=? COLLATE NOCASE AND site_origin IS ? LIMIT 1');
+  const update = db.prepare('UPDATE vault_items SET user_id=?,label=?,sealed=?,rev=? WHERE id=? AND user_id=? AND rev=?');
+  withDek(source, sourceDek => withDek(target, targetDek => {
+    for (const item of items) {
+      const fields: unknown = JSON.parse(item.sealed);
+      if (!fields || typeof fields !== 'object' || Array.isArray(fields)) throw new VaultIntegrityError();
+      const rev = item.rev + 1;
+      const sealed: Record<string, string> = {};
+      for (const [field, ciphertext] of Object.entries(fields)) {
+        if (!SECRET_FIELDS[item.type].includes(field) || typeof ciphertext !== 'string') throw new VaultIntegrityError();
+        const value = openField(sourceDek, source, item.id, field, item.rev, ciphertext);
+        sealed[field] = sealField(targetDek, target, item.id, field, rev, value);
+      }
+      if ((item.type === 'login' && !sealed.password) || (item.type === 'note' && !sealed.note) ||
+          (item.has_totp && !sealed.totp) || (item.last4 && !sealed.number) || (item.username_hint && !sealed.username)) {
+        throw new VaultIntegrityError();
+      }
+
+      let label = item.label;
+      for (let copy = 2; labelExists.get(target, label, item.site_origin); copy++) {
+        const suffix = ` (${copy})`;
+        label = item.label.slice(0, LIMITS.label - suffix.length).trimEnd() + suffix;
+      }
+      if (!update.run(target, label, JSON.stringify(sealed), rev, item.id, source, item.rev).changes) {
+        throw new VaultIntegrityError();
+      }
+    }
+  }));
+}
+
 export function updateItem(userId: string, id: string, patch: VaultItemPatch): VaultItemView | null {
   if (!ITEM_ID.test(id)) return null;
   const row = db.prepare('SELECT * FROM vault_items WHERE id=? AND user_id=?').get(id, userId) as ItemRow | undefined;

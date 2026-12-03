@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHmac, randomUUID } from 'node:crypto';
+import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -19,6 +19,7 @@ Object.assign(process.env, {
   INKBOX_SIGNING_KEY: secret, INKBOX_LINE_NUMBER: '+15550100000', INKBOX_PHONE_NUMBER_ID: 'fixture-sms',
   INKBOX_INBOUND_PHONE_LIMIT: '8', INKBOX_INBOUND_ACCOUNT_LIMIT: '6', INKBOX_SEND_INTERVAL_MS: '0',
   INKBOX_ACCOUNT_SEND_INTERVAL_MS: '0', MESSAGING_SIGNUP_MODE: 'open',
+  VAULT_MASTER_KEY: randomBytes(32).toString('base64'), VAULT_MASTER_KEY_ID: 'texting-fixture',
 });
 const fixture = await import('./fixtures/api-approval-backends.mjs');
 const { db } = fixture;
@@ -72,6 +73,7 @@ const { openPrivate } = await import('../server/src/security/secrets.js');
 const { directLine } = await import('../server/src/messaging/inkbox/lines.js');
 const { hub } = await import('../server/src/lib/hub.js');
 const { composio } = await import('../server/src/composio.js');
+const { createItem, revealItem, grantSession, hasSessionGrant } = await import('../server/src/vault/store.js');
 const app = new Hono().route('/api/messaging/inkbox/webhook', inkboxWebhook).route('/api', messagingPublic)
   .route('/api/messaging', messagingApi).route('/api', api);
 registerAdapter(inkboxAdapter);
@@ -201,7 +203,8 @@ test('phone-first sign-in consumes browser-bound Google proof, with a separate-a
   assert.equal(users(), starting + 2);
 });
 
-test('a pending web connection intercepts an inbound without trusting an unverified form claim', async () => {
+test('a pending web connection intercepts an inbound without trusting an unverified form claim', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const session = await webAccount('attach@example.test');
   const owner = await me(session);
   const phone = '15550100103';
@@ -214,6 +217,9 @@ test('a pending web connection intercepts an inbound without trusting an unverif
   const verified = await post('/api/messaging/phone/verify', { id, code: codeFor(phone) }, session);
   assert.equal(verified.status, 200);
   assert.equal(accountByPhone(phone)?.id, owner.id);
+  // Settle the scheduled connect poll while the fixture database is still open.
+  t.mock.timers.tick(3000);
+  await drain(owner.id);
 });
 
 test('verified merge keeps the target primary, moves both Bot histories and links, and repeats safely', async () => {
@@ -224,6 +230,17 @@ test('verified merge keeps the target primary, moves both Bot histories and link
   const source = accountByPhone(sourcePhone)!;
   await turn(source.id);
   const bot = primary(source.id), keep = primary(target.id);
+  const sourceSession = await webAccount(source.email);
+  const loginSecrets = { username: 'vault-source-user@example.test', password: 'fixture-vault-transfer-password' };
+  const cardSecrets = { name: 'Vault Transfer Fixture Card', number: '4242424242424242', expiry: '12/40' };
+  const login = createItem(source.id, { type: 'login', label: 'Shared login', site: 'example.test', secrets: loginSecrets });
+  const card = createItem(source.id, { type: 'card', label: 'Shared card', secrets: cardSecrets });
+  grantSession(source.id, login.id, bot.id, 'https://example.test');
+  assert.ok(hasSessionGrant(source.id, login.id, bot.id, 'https://example.test'));
+  const keptLogin = createItem(target.id, { type: 'login', label: login.label, site: login.site, secrets: { password: 'fixture-kept-password' } });
+  createItem(target.id, { type: 'login', label: 'Shared login (2)', site: login.site, secrets: { password: 'fixture-suffixed-password' } });
+  const keptCard = createItem(target.id, { type: 'card', label: card.label, secrets: {} });
+  const sourceVaultFields = db.prepare('SELECT rev,sealed FROM vault_items WHERE id=?').get(login.id) as { rev: number; sealed: string };
   appendRow(bot.id, 'message', { type: 'message', role: 'user', text: 'Source transcript' });
   db.prepare('INSERT INTO memories(id,bot_id,text,created_at) VALUES(?,?,?,?)').run('memory-merge', bot.id, 'Source memory', Date.now());
   db.prepare('INSERT INTO routines(id,bot_id,name,prompt,schedule,timezone,enabled,created_at) VALUES(?,?,?,?,?,?,?,?)')
@@ -308,11 +325,74 @@ test('verified merge keeps the target primary, moves both Bot histories and link
   assert.throws(() => mergeVerifiedAccount(target.id, source.id, { kind: 'phone', subject: sourcePhone, sessionHash: 'invalid' }, []), /Sign in again/);
   assert.deepEqual(mergeVerifiedAccount(target.id, source.id, { kind: 'phone', subject: sourcePhone, sessionHash: sessionHash(targetSession.split('=')[1]) }, []).reconnect, ['github', 'gmail']);
 
+  const vault = await app.request('/api/vault/items', { headers: { cookie: targetSession } });
+  assert.equal(vault.status, 200);
+  const { items } = await vault.json() as { items: { id: string; label: string }[] };
+  const labelFor = (id: string) => items.find(item => item.id === id)?.label;
+  assert.equal(labelFor(login.id), 'Shared login (3)');
+  assert.equal(labelFor(card.id), 'Shared card (2)');
+  assert.equal(labelFor(keptLogin.id), 'Shared login');
+  assert.equal(labelFor(keptCard.id), 'Shared card');
+  for (const [item, secrets] of [[login, loginSecrets], [card, cardSecrets]] as const) {
+    assert.equal(revealItem(source.id, item.id), null);
+    assert.equal((await post(`/api/vault/items/${item.id}/reveal`, {}, sourceSession)).status, 401);
+    const revealed = await post(`/api/vault/items/${item.id}/reveal`, {}, targetSession);
+    assert.equal(revealed.status, 200);
+    assert.deepEqual(await revealed.json(), { secrets: { id: item.id, ...secrets } });
+    assert.ok(db.prepare("SELECT 1 FROM vault_audit WHERE user_id=? AND item_id=? AND action='create'").get(target.id, item.id));
+  }
+  const movedVaultFields = db.prepare('SELECT rev,sealed FROM vault_items WHERE id=?').get(login.id) as typeof sourceVaultFields;
+  assert.equal(movedVaultFields.rev, sourceVaultFields.rev + 1);
+  assert.notEqual(movedVaultFields.sealed, sourceVaultFields.sealed);
+  for (const table of ['vault_keys', 'vault_session_grants', 'vault_audit', 'vault_items']) {
+    assert.equal(db.prepare(`SELECT 1 FROM ${table} WHERE user_id=?`).get(source.id), undefined);
+  }
+  assert.equal(db.prepare('SELECT 1 FROM vault_session_grants WHERE item_id=?').get(login.id), undefined);
+  assert.deepEqual(db.prepare("SELECT item_id, action FROM vault_audit WHERE user_id=? AND item_label='Account merge'").all(target.id),
+    [{ item_id: null, action: 'update' }]);
+
   await send(sourcePhone, 'Continued after merge');
   await turn(target.id);
   const rows = await (await app.request(`/api/bots/${bot.id}/rows?limit=200`, { headers: { cookie: targetSession } })).json() as any;
   assert.ok(rows.rows.some((r: any) => r.body.text === 'Source transcript'));
   assert.ok(rows.rows.some((r: any) => r.body.text === 'Continued after merge' && r.body.from.kind === 'imessage'));
+  const outbound = JSON.stringify({ summary, sent });
+  for (const value of [...Object.values(loginSecrets), ...Object.values(cardSecrets)]) {
+    assert.equal(outbound.includes(value), false, 'Merge output or outbound text contained a vault field');
+  }
+});
+
+test('an unreadable vault field rolls back the whole merge, including newly created target keys', async () => {
+  const targetSession = await webAccount('merge-vault-rollback@example.test');
+  const { id: target } = await me(targetSession);
+  const phone = '15550100152';
+  const { id: source } = createAccount({ phone, source: 'text' });
+  const bot = primary(source);
+  const note = createItem(source, { type: 'note', label: 'Fixture note', secrets: { note: 'vault rollback fixture' } });
+  const card = createItem(source, { type: 'card', label: 'Fixture card', secrets: { number: '5555555555554444' } });
+  const sealed = db.prepare('SELECT sealed FROM vault_items WHERE id=?').pluck().get(card.id);
+  db.prepare('UPDATE vault_items SET created_at=? WHERE id=?').run(1, note.id);
+  db.prepare('UPDATE vault_items SET created_at=?,sealed=? WHERE id=?').run(2, JSON.stringify({ number: 'broken ciphertext' }), card.id);
+  const proof = { kind: 'phone', subject: phone, sessionHash: sessionHash(targetSession.split('=')[1]) } as const;
+  const key = db.prepare('SELECT wrapped_dek FROM vault_keys WHERE user_id=?').pluck();
+  const originalKey = key.get(source);
+  assert.throws(() => mergeVerifiedAccount(target, source, proof, []),
+    error => error instanceof AccountMergeError && /Could not transfer credentials in vault_items/.test(error.message));
+  assert.equal(accountByPhone(phone)?.id, source);
+  assert.equal(primary(source).id, bot.id);
+  assert.equal(key.get(source), originalKey);
+  assert.equal(key.get(target), undefined);
+  assert.equal(revealItem(target, note.id), null);
+  assert.equal(revealItem(source, note.id)?.note, 'vault rollback fixture');
+  assert.equal(db.prepare('SELECT 1 FROM vault_audit WHERE user_id=?').get(target), undefined);
+  assert.equal(db.prepare('SELECT 1 FROM messaging_account_merges WHERE source_id=?').get(source), undefined);
+
+  db.prepare('UPDATE vault_items SET sealed=? WHERE id=?').run(sealed, card.id);
+  mergeVerifiedAccount(target, source, proof, []);
+  assert.ok(key.get(target));
+  assert.equal(key.get(source), undefined);
+  assert.equal(revealItem(target, note.id)?.note, 'vault rollback fixture');
+  assert.equal(revealItem(target, card.id)?.number, '5555555555554444');
 });
 
 test('unclassified account rows and session dependents block the merge without losing either account', async () => {

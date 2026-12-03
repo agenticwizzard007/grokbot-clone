@@ -41,6 +41,7 @@ test('every user-linked table in a fresh standalone server has an explicit merge
     try {
       assert.ok(db.prepare("SELECT 1 FROM sqlite_schema WHERE name='ui_widget_results'").get());
       assert.ok(db.prepare("SELECT 1 FROM sqlite_schema WHERE name='coordination_synopses'").get());
+      assert.equal(db.prepare("SELECT count(*) FROM sqlite_schema WHERE type='table' AND name IN ('vault_items','vault_audit','vault_keys','vault_session_grants')").pluck().get(), 4);
       assert.deepEqual(unclassifiedMergeOwnership(db), []);
     } finally { db.close(); }
   } finally { inspector.close(); }

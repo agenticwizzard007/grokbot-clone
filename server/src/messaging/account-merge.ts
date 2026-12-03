@@ -15,6 +15,7 @@ import { afterCommit, transactionWithEffects } from '../lib/commit-effects.js';
 import { emitBot, getLive } from '../store.js';
 import { hub } from '../lib/hub.js';
 import { sessionRevoked } from '../security/session-lifecycle.js';
+import { audit as vaultAudit } from '../vault/store.js';
 
 db.exec(`CREATE TABLE IF NOT EXISTS messaging_account_merges (
   source_id TEXT PRIMARY KEY, target_id TEXT NOT NULL, proof TEXT NOT NULL,
@@ -129,6 +130,8 @@ export function mergeVerifiedAccount(target: string, source: string, proof: Merg
 
     // Transcript rows, memories and routines refer to the Bot ids, which do not change.
     data.move();
+    // Record the ownership change with the vault's existing audit action.
+    vaultAudit(target, null, 'Account merge', 'update');
     revoked.push(...(db.prepare('SELECT token FROM auth_sessions WHERE user_id=?').all(source) as { token: string }[]).map(s => s.token));
     data.discard();
 
