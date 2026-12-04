@@ -21,7 +21,18 @@ test('legacy links, malformed routes and auth fragments', () => {
   assert.deepEqual(parseScreen('#bot/quinn/settings'), { kind: 'bot-settings', bot: 'quinn', tab: 'general' });
   assert.deepEqual(parseScreen('#settings/api-keys'), { kind: 'settings', section: 'keys' });
   assert.deepEqual(parseScreen('#settings/missing'), { kind: 'settings' });
-  for (const hash of ['general', '#bot/id/details/toString', '', '#access_token=secret', '#bot/%ZZ', '#bot/id/details/nope', '#bot/id/settings/nope', '#bot/id/details/activity/history']) assert.equal(parseScreen(hash), null, hash);
+  for (const hash of ['general', '', '#access_token=secret', '#bot/%ZZ', '#bot/id/settings/nope']) assert.equal(parseScreen(hash), null, hash);
+});
+test('every details link opens the details panel', () => {
+  // No tab or an unknown tab lands on the panel's default tab; it is never written to the hash.
+  for (const hash of ['#bot/id/details', '#bot/id/details/', '#bot/id/details/toString', '#bot/id/details/nope', '#bot/id/details/nope/deeper'])
+    assert.deepEqual(parseScreen(hash), { kind: 'details', bot: 'id', tab: 'activity', landing: true }, hash);
+  assert.equal(screenHash(parseScreen('#bot/id/details/nope')!), '#bot/id/details/activity');
+  // An unknown section inside a known tab opens that tab.
+  assert.deepEqual(parseScreen('#bot/id/details/activity/history'), { kind: 'details', bot: 'id', tab: 'activity' });
+  assert.deepEqual(parseScreen('#bot/id/details/setup/nope'), { kind: 'details', bot: 'id', tab: 'configuration' });
+  assert.deepEqual(parseScreen('#bot/id/details/files/nope'), { kind: 'details', bot: 'id', tab: 'library' });
+  assert.deepEqual(parseScreen('#bot/id/details/tasks/x/y'), { kind: 'details', bot: 'id', tab: 'tasks' });
 });
 
 function fixture(hash = '#bots') {

@@ -38,6 +38,7 @@ import { KNOWLEDGE_TOOLS } from './knowledge-tools.js';
 import { WORKFLOW_TOOLS } from './workflow-tools.js';
 import { WORKFLOW_PLAN_TOOLS } from './workflow-plan-tools.js';
 import { DELIVERABLE_TOOLS } from './deliverable-tools.js';
+import { WEB_FETCH_TOOLS } from './web-fetch-tools.js';
 import { recordArtifact } from '../deliverables/index.js';
 import { accountPreferences } from '../settings.js';
 import { isExternalAppWrite, isExternalOnBehalfAction } from './external-actions.js';
@@ -142,6 +143,8 @@ export const TOOLS: ToolDef[] = [
   ...WORKFLOW_TOOLS,
   ...WORKFLOW_PLAN_TOOLS,
   ...DELIVERABLE_TOOLS,
+  // Public pages and files without a computer (see web-fetch.ts for SSRF limits).
+  ...WEB_FETCH_TOOLS,
   ...UI_TOOLS,
   ...HANDOFF_TOOLS.map(tool => tool.name === 'start_loop' ? { ...tool, parameters: { ...tool.parameters, examples: [{
     goal: 'Review a placeholder draft.', exit: { mode: 'verdict' },

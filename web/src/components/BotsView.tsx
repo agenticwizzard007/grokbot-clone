@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import type { Bot } from '@shared/types';
 import { Plus, Users } from 'lucide-react';
 import { BotAvatarFor } from '../avatar/BotAvatar';
+import { BotModelLabel } from './BotModelLabel';
 import { openConversation } from '../configStore';
 import { displayName, useStore } from '../store';
 import { isInSetup } from '../lib/botSetupState';
@@ -36,7 +37,7 @@ export function BotsView() {
         const status = state?.awaiting ? 'Needs you' : state?.isRunning ? 'Working' : setup ? 'Setup' : 'Ready';
         return <Card key={bot.id} className="pb-bot-card">
           <button type="button" className="pb-bot-card__open" onClick={() => openConversation(bot.id)} aria-description="Open conversation">
-            <span className="pb-bot-card__identity"><BotAvatarFor bot={bot} size={44} /><span className="pb-bot-card__name"><span className="pb-bot-card__title"><strong>{displayName(bot)}</strong>{bot.isPrimary && <span className="pb-pill">Primary</span>}</span><span className="pb-bot-card__role">{botRole(bot)}{statusChips === 'hide' && ` · ${status}`}</span></span><span className={`pb-pill pb-pill--${state?.awaiting ? 'warn' : state?.isRunning ? 'success' : 'neutral'}`}>{status}</span></span>
+            <span className="pb-bot-card__identity"><BotAvatarFor bot={bot} size={44} /><span className="pb-bot-card__name"><span className="pb-bot-card__title"><strong>{displayName(bot)}</strong>{bot.isPrimary && <span className="pb-pill">Primary</span>}</span><span className="pb-bot-card__role">{botRole(bot)}{statusChips === 'hide' && ` · ${status}`}</span><BotModelLabel bot={bot} className="pb-bot-card__model" /></span><span className={`pb-pill pb-pill--${state?.awaiting ? 'warn' : state?.isRunning ? 'success' : 'neutral'}`}>{status}</span></span>
           </button>
         </Card>;
       })}</div>

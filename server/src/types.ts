@@ -279,6 +279,8 @@ export interface LiveState {
   activity: { kind: ActivityKind; detail?: string; since: number } | null;
   awaiting: { reason: string; since: number } | null;
   startedAt: number | null;
+  /** The tool call running now, from the run itself. Null or absent between calls. */
+  step?: import('./activity/types.js').LiveStep | null;
 }
 
 export interface Routine {
@@ -339,7 +341,11 @@ export type ServerEvent = (
   | { type: 'messaging' }
   /** Daily synopsis or check-in schedule changed (for example the account time zone moved). */
   | { type: 'synopses'; timezone?: string }
-  | { type: 'ping' }) & { runId?: string; runBotId?: string };
+  | { type: 'ping' }
+  /** One tool call snapshot from a run (see activity/types.ts). `event.id` is the replay cursor. */
+  | { type: 'activity'; event: import('./activity/types.js').ActivityEvent }
+  /** Watchdog heartbeat for a running turn; not durable, sent every SWARM_RUN_HEARTBEAT_MS. */
+  | { type: 'heartbeat'; heartbeat: import('./activity/types.js').RunHeartbeat }) & { runId?: string; runBotId?: string };
 
 /**
  * How hard the model thinks. The OpenRouter levels, plus 'ultracode': the model's highest level,

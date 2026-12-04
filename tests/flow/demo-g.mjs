@@ -57,7 +57,8 @@ try {
     });
     const screenshot = async name => { const file = path.join(evidence, `${name}-${width}.png`); await page.screenshot({ path: file, fullPage: true }); report.screenshots.push(file); };
     async function show(input, checkDefault = false) {
-      await page.goto(`${app.base}/#bot/${input.bot.id}/details/activity`);
+      // A details link without a tab lands on Flow for a new Bot; an Activity link stays on Activity.
+      await page.goto(`${app.base}/#bot/${input.bot.id}/details${checkDefault ? '' : '/activity'}`);
       if (checkDefault) await page.locator('.flow-chart').waitFor();
       await page.getByRole('navigation', { name: 'Conversation details sections' }).getByRole('button', { name: 'Flow', exact: true }).click();
       await page.locator('.flow-chart').waitFor();

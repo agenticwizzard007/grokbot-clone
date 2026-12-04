@@ -2,6 +2,7 @@ import { visibleConnections, connectionSummary } from './connection-details.js';
 import { isEffort } from './types.js';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
+import { activityApi } from './routes-activity.js';
 import { checkRoutineCreate } from './routine-limits.js';
 import { stream } from 'hono/streaming';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
@@ -31,6 +32,7 @@ import { activateSetup, beginSetupInterview, briefSchema, emitSetup, getSetup, r
 import { importTeammate, provisionTeammate } from './agent/teammates.js';
 import type { ComputerState, ServerEvent, Toolkit } from './types.js';
 import { compareAppPriority, matchesAppCategory } from './app-catalog.js';
+import { planModelAllowed } from './cli/catalog.js';
 import { textCallbackScope } from './messaging/actions.js';
 import { deliver } from './messaging/bridge.js';
 import { isChannel, lastUserChannel, signUser, verifyUserSig } from './messaging/store.js';
@@ -141,6 +143,8 @@ api.use('/approvals/*', apiBodyLimit);
 // Password vault: session user scoped, behind requestBoundary (CSRF, nosniff, no-store) from requireUser.
 api.route('/vault', vaultApi);
 api.route('/', appSuggestionsApi);
+// Live tool activity: replay after a cursor and per Bot history (session required above).
+api.route('/', activityApi);
 
 // The standalone service routers return records. Add the UI envelopes here while
 // retaining the record fields for existing API clients and the service tests.
@@ -447,6 +451,8 @@ api.patch('/bots/:id', async (c) => {
     return c.json({ error: zodMessage(parsed.error) }, 400);
   }
   const p = parsed.data;
+  // A plan model must be one the connected CLI reports (when its catalog is known here).
+  if (p.model && !planModelAllowed(userId, p.model)) return c.json({ error: 'bad model' }, 400);
   const cols: Record<string, string> = { name: 'name', label: 'label', description: 'description', instructions: 'instructions', avatarShape: 'avatar_shape', avatarColor: 'avatar_color', mode: 'mode', effort: 'effort', pinned: 'pinned', voice: 'voice', voiceSpeed: 'voice_speed', voiceLanguage: 'voice_language', model: 'model', fast: 'fast' };
   const manifestCols = new Set(['name', 'label', 'description', 'instructions', 'avatarShape', 'avatarColor', 'mode', 'effort', 'model', 'voice', 'voiceSpeed', 'voiceLanguage']);
   const sqlValue = (v: unknown) => typeof v === 'boolean' ? (v ? 1 : 0) : v;

@@ -9,7 +9,7 @@ import path from 'node:path';
 import { after, afterEach, beforeEach, mock, test } from 'node:test';
 import { Hono } from 'hono';
 import { WebSocket } from 'ws';
-import { runGeneration } from '../companion/cli-bridge.mjs';
+import { claudeSelectionArgs, codexSelectionArgs, runGeneration } from '../companion/cli-bridge.mjs';
 
 // Configure every server module before importing it. Both API keys intentionally exist:
 // a subscription failure must still never send a request to a paid API.
@@ -44,6 +44,13 @@ const { withNativeTools } = await import('../server/src/cli/native-tools.js');
 const { modelsApi } = await import('../server/src/routes-models.js');
 const { clearCliCatalog, cliCatalog, cliModelCatalog, cliDisplayCatalog } = await import('../server/src/cli/catalog.js');
 const { cliApi } = await import('../server/src/cli/routes.js');
+const { setCodexModelReader, parseCodexModels } = await import('../server/src/cli/codex-models.js');
+// Hermetic by default: the Codex model list comes from the installed CLI, so tests choose it explicitly.
+// Without a list the server keeps the CLI's execution alias (codex/default), as these older tests expect.
+setCodexModelReader(() => Promise.reject(new Error('Fixture: no bundled Codex model list')));
+const { api: botApi } = await import('../server/src/routes.js');
+const botsApp = new Hono().route('/api', botApi);
+const bundledCodex = JSON.parse(fs.readFileSync(new URL('./fixtures/codex-models-bundled.json', import.meta.url), 'utf8'));
 const { requireUser } = await import('../server/src/lib/auth.js');
 const { llmClient, defaultModel, llmProvider, modelFor, modelInfo, serverTools, providerFields } = await import('../server/src/lib/llm.js');
 const { withUsage, recordModelUsage, usageReport } = await import('../server/src/usage.js');
@@ -1145,9 +1152,93 @@ test('replacing a CLI bridge drops capabilities from the previous connection', a
 });
 
 
+test('MP: Codex picker lists the exact models the CLI reports, and model, effort and Fast reach codex', async () => {
+  setCodexModelReader(async () => bundledCodex);
+  try {
+    const bridge = await connect(alice); await choose(alice, 'codex');
+    const claudeCatalog = bridge.catalog;
+    // Codex models come from the CLI's own list; only the other connected plan (Claude) asks the bridge.
+    bridge.catalog = request => { assert.equal(request.params.provider, 'claude', 'Codex catalog RPC must not run'); return claudeCatalog(request); };
+    const expected = parseCodexModels(bundledCodex);
+    const data = await (await app.request('/api/models', { headers: { cookie: `swarm_session=${alice}` } })).json();
+    assert.equal(data.billing, 'plan');
+    assert.deepEqual(data.models.map((m: any) => m.id), expected.models.map(m => m.id), 'one row per exact model, in the CLI order');
+    assert.ok(!data.models.some((m: any) => m.id === 'codex/default'), 'no alias row when exact models are known');
+    assert.ok(!data.models.some((m: any) => /daybreak|auto-review/.test(m.id)), 'hidden CLI models stay hidden');
+    assert.equal(data.defaultModel, expected.defaultModel);
+    const astra = data.models.find((m: any) => m.id === 'codex/gpt-6-astra');
+    assert.deepEqual(astra.efforts, ['low', 'medium', 'high', 'xhigh', 'max'], 'only levels the CLI reports (ultra has no app level)');
+    assert.equal(astra.fast, true); assert.equal(data.canFast, true);
+    assert.equal(data.models.find((m: any) => m.id === 'codex/gpt-5.5').efforts.includes('max'), false);
+
+    const run = async (body: any) => { const before = bridge.generations.length; await cliResponsesClient(alice, 'codex', 3000).responses.create({ ...requestBody(), ...body }); return bridge.generations[before].params; };
+    // Exact model, effort and Fast tier as advertised by the CLI.
+    let params = await run({ model: 'codex/gpt-6-astra', reasoning: { effort: 'max' }, service_tier: 'priority' });
+    assert.equal(params.model, 'gpt-6-astra'); assert.equal(params.effort, 'max'); assert.equal(params.fast, true); assert.equal(params.serviceTier, 'priority');
+    // The implicit plan default runs the exact default model the picker shows.
+    params = await run({ model: 'codex/default' });
+    assert.equal(params.model, expected.defaultModel!.slice('codex/'.length)); assert.equal(params.effort, undefined); assert.equal(params.fast, undefined);
+    // Unsupported values are rejected before the CLI runs.
+    const count = bridge.generations.length;
+    await assert.rejects(run({ model: 'codex/gpt-5.5', reasoning: { effort: 'max' } }), /effort is not supported/);
+    await assert.rejects(run({ model: 'codex/not-a-model' }), /no longer offered/);
+    assert.equal(bridge.generations.length, count);
+    // The agent request path snaps a saved effort to the model's levels and asks for Fast only when supported.
+    await withUsage({ userId: alice }, async () => {
+      assert.deepEqual(providerFields({ effort: 'max', reasoning: true, efforts: ['low', 'medium', 'high', 'xhigh'], cacheKey: 'k', safetyId: 's', fast: true }), { reasoning: { effort: 'xhigh' }, service_tier: 'priority' });
+      assert.deepEqual(providerFields({ effort: 'high', reasoning: true, efforts: ['low', 'high'], cacheKey: 'k', safetyId: 's' }), { reasoning: { effort: 'high' } });
+    });
+    // Saving: a plan model the CLI does not report is rejected once the catalog is known.
+    const bot = newBot(alice);
+    const patch = (body: unknown) => botsApp.request(`/api/bots/${bot.id}`, { method: 'PATCH', headers: { cookie: `swarm_session=${alice}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    assert.equal((await patch({ model: 'codex/not-a-model' })).status, 400);
+    const saved = await patch({ model: 'codex/gpt-6-astra', effort: 'max', fast: true });
+    assert.equal(saved.status, 200);
+    assert.deepEqual((({ model, effort, fast }) => ({ model, effort, fast }))((await saved.json()).bot), { model: 'codex/gpt-6-astra', effort: 'max', fast: true });
+  } finally { setCodexModelReader(() => Promise.reject(new Error('Fixture: no bundled Codex model list'))); clearCliCatalog(alice); }
+});
+
+test('MP (t183u): two agents keep their own plan model and effort, and each CLI run uses its own', async () => {
+  setCodexModelReader(async () => bundledCodex);
+  try {
+    const bridge = await connect(alice); await choose(alice, 'codex');
+    bridge.catalog = request => ({ models: [{ id: 'claude/opus', name: 'Opus 5.5', efforts: ['low', 'medium', 'high', 'xhigh', 'max'], defaultEffort: null, vision: true, fast: true }, { id: 'claude/sonnet', name: 'Sonnet 5.5', efforts: ['low', 'medium', 'high'], defaultEffort: null, vision: true }],
+      defaultModel: 'claude/opus', plan: 'max', usage: { available: false, checkedAt: Date.now(), windows: [] }, provider: request.params.provider });
+    const { agentCli } = await import('../server/src/cli/catalog.js');
+    const a = newBot(alice), b = createBot(alice, { name: 'Second agent', model: 'api/custom-model' }); bots.add(b.id);
+    const patch = (id: string, body: unknown) => botsApp.request(`/api/bots/${id}`, { method: 'PATCH', headers: { cookie: `swarm_session=${alice}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    assert.equal((await patch(a.id, { model: 'codex/gpt-6-astra', effort: 'max', fast: false })).status, 200);
+    assert.equal((await patch(b.id, { model: 'claude/sonnet', effort: 'low', fast: false })).status, 200);
+    // Changing one agent leaves the other as saved; the account plan selection is untouched.
+    assert.equal((await patch(a.id, { effort: 'high' })).status, 200);
+    const row = (id: string) => db.prepare('SELECT model, effort, fast FROM bots WHERE id=?').get(id) as any;
+    assert.deepEqual(row(a.id), { model: 'codex/gpt-6-astra', effort: 'high', fast: 0 });
+    assert.deepEqual(row(b.id), { model: 'claude/sonnet', effort: 'low', fast: 0 });
+    assert.equal(selectedCli(alice), 'codex');
+    // Each agent routes to its own plan CLI.
+    assert.equal(agentCli(alice, a.id), 'codex'); assert.equal(agentCli(alice, b.id), 'claude');
+    const runFor = async (bot: { id: string }) => withUsage({ userId: alice, botId: bot.id }, async () => {
+      const saved = row(bot.id);
+      const model = modelFor(saved.model);
+      const info = await modelInfo(model, true);
+      const before = bridge.generations.length;
+      await (llmClient(3000) as any).responses.create({ ...requestBody(), model, ...providerFields({ effort: saved.effort, reasoning: true, efforts: info?.efforts, cacheKey: 'k', safetyId: 's' }) });
+      return bridge.generations[before].params;
+    });
+    const first = await runFor(a), second = await runFor(b);
+    assert.deepEqual([first.provider, first.model, first.effort], ['codex', 'gpt-6-astra', 'high']);
+    assert.deepEqual([second.provider, second.model, second.effort], ['claude', 'sonnet', 'low']);
+    // The built command lines differ per agent.
+    assert.deepEqual(codexSelectionArgs(first), ['--model', 'gpt-6-astra', '-c', 'model_reasoning_effort="high"']);
+    assert.deepEqual(claudeSelectionArgs(second), ['--model', 'sonnet', '--effort', 'low']);
+  } finally { setCodexModelReader(() => Promise.reject(new Error('Fixture: no bundled Codex model list'))); clearCliCatalog(alice); }
+});
+
 test('Codex picker uses only a verified CLI default and never a legacy bridge catalog RPC', async () => {
   const bridge = await connect(alice); await choose(alice, 'codex');
-  bridge.catalog = () => { throw new Error('Codex catalog RPC must not run'); };
+  // MP: the picker may warm the other connected plan (Claude); a Codex catalog RPC must still never run.
+  const claudeCatalog = bridge.catalog;
+  bridge.catalog = request => { assert.equal(request.params.provider, 'claude', 'Codex catalog RPC must not run'); return claudeCatalog(request); };
   const response = await app.request('/api/models', { headers: { cookie: `swarm_session=${alice}` } });
   const data = await response.json();
   assert.equal(data.provider, 'codex-cli'); assert.equal(data.billing, 'plan');
@@ -1155,7 +1246,7 @@ test('Codex picker uses only a verified CLI default and never a legacy bridge ca
   assert.deepEqual(data.models[0].efforts, []);
   assert.equal(data.plan, null); assert.equal(data.usage.available, false);
   assert.deepEqual(data.usage.windows, []);
-  assert.equal(bridge.requests.filter(r => r.method === 'catalog').length, 0);
+  assert.equal(bridge.requests.filter(r => r.method === 'catalog' && r.params?.provider === 'codex').length, 0);
   assert.ok(bridge.requests.some(r => r.method === 'status'));
   await cliResponsesClient(alice, 'codex', 3000).responses.create({ ...requestBody(), model: 'codex/default' });
   assert.equal(bridge.generations[0].params.model, 'default');

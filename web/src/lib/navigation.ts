@@ -19,7 +19,9 @@ export type Screen =
   | { kind: 'loop' | 'handoff'; id: string }
   | { kind: 'output'; id: string; part?: string; send?: boolean }
   | { kind: 'chat'; bot: string }
-  | { kind: 'details'; bot: string; tab: DetailTab; setup?: SetupTab; reports?: boolean; flow?: boolean; link?: string }
+  // `landing` marks a details link that names no known tab. It is never written to a hash:
+  // the app resolves it to the panel's default tab (Flow for a new Bot, otherwise Activity).
+  | { kind: 'details'; bot: string; tab: DetailTab; setup?: SetupTab; reports?: boolean; flow?: boolean; link?: string; landing?: true }
   | { kind: 'bot-settings'; bot: string; tab: BotSettingsTab }
   | { kind: 'settings'; section?: AppSection; use?: true; dashboards?: true }
   | { kind: 'work'; route: WorkRoute }
@@ -77,16 +79,15 @@ export function parseScreen(hash: string): Screen | null {
   if (!parts.length) return { kind: 'chat', bot };
   if (parts[0] === 'settings' && parts.length <= 2 && BOT_TABS.includes((parts[1] ?? 'general') as BotSettingsTab))
     return { kind: 'bot-settings', bot, tab: (parts[1] ?? 'general') as BotSettingsTab };
-  if (parts[0] !== 'details' || parts.length > 3) return null;
+  if (parts[0] !== 'details') return null;
   const detailTabs = { activity: 'activity', tasks: 'tasks', files: 'library', setup: 'configuration' } as const;
-  const key = parts[1] ?? 'activity';
+  const key = parts[1] ?? '';
   const tab = Object.hasOwn(detailTabs, key) ? detailTabs[key as keyof typeof detailTabs] : null;
-  if (!tab) return null;
-  if (parts[2]) {
-    if (tab === 'configuration' && ['responsibilities', 'harness', 'files', 'history'].includes(parts[2])) return { kind: 'details', bot, tab, setup: parts[2] as SetupTab };
-    if (tab === 'library' && parts[2] === 'reports') return { kind: 'details', bot, tab, reports: true };
-    return null;
-  }
+  // Every details link opens the panel. Without a known tab it lands on the default tab,
+  // and an unknown section inside a known tab opens that tab.
+  if (!tab) return { kind: 'details', bot, tab: 'activity', landing: true };
+  if (tab === 'configuration' && parts.length === 3 && ['responsibilities', 'harness', 'files', 'history'].includes(parts[2])) return { kind: 'details', bot, tab, setup: parts[2] as SetupTab };
+  if (tab === 'library' && parts.length === 3 && parts[2] === 'reports') return { kind: 'details', bot, tab, reports: true };
   return { kind: 'details', bot, tab };
 }
 

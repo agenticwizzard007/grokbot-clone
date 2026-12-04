@@ -4,6 +4,7 @@ import type { RunnerOptions, LoginHandle } from '../cli/hosted.js';
 import type { CliProvider } from '../cli/store.js';
 import { hasNativeTools, ToolCallbacks } from '../cli/tool-callback.js';
 import { codexDefaultCatalog } from '../cli/codex-default.js';
+import { codexModelList } from '../cli/codex-models.js';
 
 function connect(options: RunnerOptions, message: Record<string, unknown>) {
   if (!isTenant || !options.tenantUserId || !process.env.SWARM_RUNNER_SOCKET?.startsWith('/run/swarm/')) throw new Error('Isolated subscription runner unavailable.');
@@ -75,7 +76,7 @@ export const isolatedRunner = {
   async readCatalog(params: unknown, options: RunnerOptions) {
     const provider = (params as { provider?: string })?.provider;
     if (provider !== 'codex' && provider !== 'claude') throw new Error('Select a subscription provider.');
-    if (provider === 'codex') return codexDefaultCatalog(await requireCodexExecOnly(options));
+    if (provider === 'codex') { const [status, bundled] = await Promise.all([requireCodexExecOnly(options), codexModelList()]); return codexDefaultCatalog(status, bundled); }
     return connect(options, { operation: 'catalog', provider }).done;
   },
   async runGeneration(params: unknown, options: RunnerOptions) {

@@ -7,11 +7,14 @@
 .model-pill:hover, .model-pill[aria-expanded='true'] { background: var(--color-bg-hover); }
 .model-pill__name { font-weight: 500; white-space: nowrap; flex-shrink: 0; }
 .model-pill__effort { color: var(--color-text-secondary); white-space: nowrap; }
-.model-pill__fast { font-size: 11px; color: var(--color-warn-text); }
+.model-pill__fast { display: inline-flex; align-items: center; color: var(--color-warn-text); }
 .model-pill__chev { color: var(--color-text-secondary); flex-shrink: 0; }
+/* No blue box on the chip: none after a click or tap, a subtle neutral ring for keyboard focus. */
+:root .model-pill:focus-visible { outline: 2px solid color-mix(in srgb, var(--color-text-primary) 45%, transparent); outline-offset: 2px; }
+:root .model-pill:focus:not(:focus-visible), :root .model-pill[data-pointer-focus]:focus { outline: none; }
 
 /* The model's real top level gets the same moving rainbow in every effort label. */
-.uc-text, .model-pill.is-ultracode .model-pill__effort, .mm-effort.is-ultracode .mm-effort__label, .mm-item__value.is-ultracode {
+.uc-text, .model-pill.is-ultracode .model-pill__effort, .mm-effort.is-ultracode .mm-effort__label, .mm-effort-option.is-ultracode .mm-effort-option__label, .mm-item__value.is-ultracode {
   background-image: linear-gradient(90deg, #ff5f6d, #ffb341, #3ddc84, #3aa0ff, #b05cff, #ff5f6d);
   background-size: 200% 100%; background-position: 0% 50%;
   -webkit-background-clip: text; background-clip: text; color: transparent; font-weight: 600;
@@ -60,7 +63,7 @@
 .mm-item > svg { flex-shrink: 0; }
 button.mm-item:hover { background: var(--color-bg-hover); }
 .mm-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 2px 0; border-top: 1px solid var(--color-border-tertiary); flex-shrink: 0; }
-.mm-foot__edit { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 8px; border-radius: 8px; font-size: 12px; color: var(--color-text-secondary); }
+.mm-foot__edit { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 4px 8px; border-radius: 8px; font-size: 12px; color: var(--color-text-secondary); }
 .mm-foot__edit:hover, .mm-foot__edit[aria-pressed='true'] { background: var(--color-bg-hover); }
 .mm-effort-section { display: flex; flex-direction: column; gap: 8px; }
 .mm-efforts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 96px), 1fr)); gap: 4px; padding: 4px; border-radius: 12px; background: var(--color-bg-subtle); }
@@ -68,9 +71,57 @@ button.mm-item:hover { background: var(--color-bg-hover); }
 .mm-effort.is-selected { background: var(--color-bg-elevated); color: var(--color-text-primary); box-shadow: var(--shadow-pill); }
 .mm-effort__label { font-size: 13px; line-height: 20px; font-weight: 500; }
 .mm-effort:focus-visible, .mm-close:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: -2px; }
-/* The search focus ring follows the rounded field inside the radius 16 popover. */
+/* The search field: no focus box on click or tap; inputs.css draws the shared typing pulse and keyboard cue. */
+.mm-search { margin: 2px 2px 4px; border-radius: 10px; background: var(--color-bg-subtle); }
 .mm-search input { align-self: stretch; padding: 0 6px; border-radius: 8px; }
-.mm-search input:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 0; }
+
+/* Exact model rows: drag handle, 16 px logo slot, name and effort badge, shortcut hint, check. */
+.mm-row { gap: 2px; padding: 0 4px; }
+.mm-row__grip { display: inline-flex; align-items: center; justify-content: center; width: 24px; min-height: 44px; flex: 0 0 24px; color: var(--color-text-tertiary); cursor: grab; touch-action: none; border-radius: 8px; }
+.mm-row__grip:hover { color: var(--color-text-primary); }
+.mm-row.is-dragging { opacity: 1; background: var(--color-bg-hover); }
+.mm-row.is-dragging .mm-row__grip { cursor: grabbing; }
+.mm-row__spacer { width: 24px; flex: 0 0 24px; }
+/* Effort, Fast and the footer stay in view below the list: the list is its own scroll area that ends above them. */
+.model-menu:has(> .mm-body) { overflow: hidden; }
+.mm-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.mm-search { flex-shrink: 0; }
+.mm-bottom { flex-shrink: 0; margin: 4px -6px -6px; padding: 0 6px 6px; background: var(--color-bg-elevated); border-top: 1px solid var(--color-border-tertiary); }
+.model-menu.is-sheet .mm-bottom { margin-bottom: calc(-1 * max(8px, var(--safe-bottom, 0px))); padding-bottom: max(8px, var(--safe-bottom, 0px)); }
+.mm-bottom > .mm-item--effort:first-child, .mm-bottom > .mm-notice:first-child + .mm-item--effort { border-top: 0; }
+.mm-row__mark { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; flex: 0 0 16px; overflow: visible; }
+.mm-row__effort { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: var(--radius-full); background: var(--color-bg-subtle); font-size: 12px; line-height: 16px; font-weight: 500; color: var(--color-text-secondary); white-space: nowrap; }
+.mm-row.is-selected .mm-row__effort { background: var(--color-bg-elevated); }
+.mm-row__key { flex-shrink: 0; font: 500 11px/16px var(--font-stack); color: var(--color-text-tertiary); white-space: nowrap; padding: 0 4px; }
+.mm-row__act { width: 36px; height: 44px; }
+.mm-plan-head { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 10px; font: 600 13px/18px var(--font-stack); color: var(--color-text-primary); }
+.mm-plan-head .provider-icon { flex: 0 0 16px; }
+.mm-plan-head__name { flex: 1; min-width: 0; }
+.mm-plan { display: flex; flex-direction: column; }
+.mm-subhead { padding: 8px 10px 2px; font: 600 12px/16px var(--font-stack); color: var(--color-text-tertiary); }
+.mm-group { display: flex; flex-direction: column; gap: 2px; }
+.mm-group + .mm-group { border-top: 1px solid var(--color-border-tertiary); margin-top: 4px; padding-top: 2px; }
+.mm-item { min-height: 44px; font-size: 14px; }
+.mm-item__value { display: inline-flex; align-items: center; gap: 4px; color: var(--color-text-secondary); font-weight: 500; white-space: nowrap; }
+.mm-item__label { display: inline-flex; align-items: center; gap: 8px; }
+.mm-item--effort, .mm-item--fast { border-top: 1px solid var(--color-border-tertiary); border-radius: 0; }
+.mm-item--fast + .mm-foot, .mm-item--effort + .mm-item--fast { border-top-color: transparent; }
+.mm-effort-list { padding: 2px 0; }
+.mm-effort-option { width: 100%; min-height: 44px; padding: 0 10px; border-radius: 10px; justify-content: space-between; }
+.mm-effort-option:hover { background: var(--color-bg-hover); }
+.mm-effort-option.is-selected { background: var(--color-bg-active); }
+.mm-effort-option__label { font-size: 14px; line-height: 20px; font-weight: 600; color: var(--color-text-primary); }
+.mm-state { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 10px; font-size: 14px; line-height: 20px; color: var(--color-text-secondary); flex-shrink: 0; }
+.mm-state--error { flex-wrap: wrap; justify-content: space-between; }
+.mm-state__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 160px; }
+.mm-state__text strong { color: var(--color-text-primary); font-weight: 600; }
+.mm-state__text small { font-size: 12px; line-height: 16px; color: var(--color-text-tertiary); overflow-wrap: anywhere; }
+.mm-retry { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; }
+.mm-spinner { width: 16px; height: 16px; flex: 0 0 16px; border-radius: 50%; border: 2px solid var(--color-border-secondary); border-top-color: var(--color-text-secondary); animation: mm-spin 800ms linear infinite; }
+@keyframes mm-spin { to { transform: rotate(360deg); } }
+.mm-notice { margin: 4px 6px; padding: 8px 10px; border-radius: 10px; background: var(--color-warn-bg); color: var(--color-warn-text); font-size: 12px; line-height: 16px; }
+.model-menu.is-sheet .mm-retry { min-height: 44px; }
+@media (prefers-reduced-motion: reduce) { .mm-spinner { animation: none; } }
 .mm-scrim { position: fixed; inset: 0; z-index: 70; background: var(--color-bg-scrim); }
 .mm-wrap.is-sheet { position: fixed; left: 0; right: 0; bottom: var(--mm-bottom, 0px); z-index: 71; }
 .model-menu.is-sheet { width: 100%; max-width: none; border-radius: 20px 20px 0 0; padding-bottom: max(8px, var(--safe-bottom, 0px)); animation: mm-sheet 180ms var(--ease-out); }
@@ -139,7 +190,7 @@ button.mm-item:hover { background: var(--color-bg-hover); }
 .activity-line.is-waiting .braille .is-on { fill: var(--color-warn-text); }
 
 @media (prefers-reduced-motion: reduce) {
-  .uc-text, .model-pill.is-ultracode .model-pill__effort, .mm-effort.is-ultracode .mm-effort__label, .mm-item__value.is-ultracode,
+  .uc-text, .model-pill.is-ultracode .model-pill__effort, .mm-effort.is-ultracode .mm-effort__label, .mm-effort-option.is-ultracode .mm-effort-option__label, .mm-item__value.is-ultracode,
   .composer.has-effort.is-ultracode, .composer-shell.is-top-effort .composer__glow, .composer-shell.is-top-effort.is-flaring .composer__glow,
   .model-menu, .mm-flyout, .model-menu.is-sheet,
   .activity-line.effort-motion .shimmer, .activity-line.effort-motion .activity-line__mark { animation: none; }

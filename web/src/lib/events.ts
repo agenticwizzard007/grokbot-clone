@@ -5,6 +5,7 @@ import { parseScreen } from './navigation';
 import { routeBot } from './userRoutes';
 import { createSseWatchdog } from './sseWatchdog';
 import { revalidateSession, sessionExpired } from './session';
+import { receiveActivityEvent, receiveHeartbeat } from '../activity/store';
 
 /**
  * One EventSource for the whole app. Check the session before retrying a failed stream,
@@ -68,6 +69,9 @@ export function startEvents(): () => void {
         if (event.type === 'handoff' || event.type === 'output' || event.type === 'loop' || event.type === 'flow') {
           window.dispatchEvent(new CustomEvent('swarm:event', { detail: event }));
         }
+        // Live tool activity has its own store, merged by snapshot id (see activity/store.ts).
+        if (event.type === 'activity') { receiveActivityEvent(event.event); return; }
+        if (event.type === 'heartbeat') { receiveHeartbeat(event.heartbeat); return; }
         useStore.getState().handleEvent(event);
       } catch (e) { console.warn('bad event', e); }
     };

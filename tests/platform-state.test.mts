@@ -23,6 +23,8 @@ const { platformState, platformContext } = await import('../server/src/agent/pla
 const { withUsage, usageReport } = await import('../server/src/usage.js');
 const { currentUserId } = await import('../server/src/usage-context.js');
 const { setEnvOverride } = await import('../server/src/env.js');
+// Hermetic: no bundled Codex model list, so the CLI alias path below is what runs.
+(await import('../server/src/cli/codex-models.js')).setCodexModelReader(() => Promise.reject(new Error('Fixture: no bundled Codex model list')));
 const { createCliPairing, selectCli, setCliRuntime } = await import('../server/src/cli/store.js');
 const { attachCliSocket, cliStatus, refreshCli, disconnectCli } = await import('../server/src/cli/bridge.js');
 const { clearCliCatalog } = await import('../server/src/cli/catalog.js');

@@ -1,0 +1,16 @@
+/* One agent's model and effort: 16 px logo slot, complete name, effort badge. Never truncated; wraps as a unit. */
+.bot-model-label { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; font-size: 12px; line-height: 16px; color: var(--color-text-secondary); }
+.bot-model-label__mark { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; flex: 0 0 16px; overflow: visible; }
+.bot-model-label__name { font-weight: 600; color: var(--color-text-primary); white-space: nowrap; }
+.bot-model-label__effort { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: var(--radius-full); background: var(--color-bg-subtle); font-weight: 500; white-space: nowrap; }
+.bot-model-label__fast { flex: 0 0 12px; color: var(--color-warn-text); }
+.pb-bot-card__model { margin-top: 4px; }
+.chat__subtitle .bot-model-label { font-size: inherit; line-height: inherit; vertical-align: middle; flex-wrap: nowrap; }
+.chat__subtitle .bot-model-label__effort { height: 16px; padding: 0 6px; }
+.chat__subtitle-sep { color: var(--color-text-tertiary); }
+@media (max-width: 480px) {
+  /* Phones keep one subtitle line: the model replaces the role when it is known. */
+  .chat__subtitle:has(.bot-model-label) .chat__subtitle-role, .chat__subtitle:has(.bot-model-label) .chat__subtitle-sep { display: none; }
+  /* The composer chip already shows Fast; the header keeps model and effort on one line. */
+  .chat__subtitle .bot-model-label__fast { display: none; }
+}

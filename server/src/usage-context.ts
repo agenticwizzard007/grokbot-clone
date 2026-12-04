@@ -36,6 +36,7 @@ export function attribution(explicit: { userId?: string | null; botId?: string |
 }
 
 export const currentUserId = () => attribution().userId;
+export const currentBotId = () => als.getStore()?.botId ?? null;
 export const currentComputerRevision = () => als.getStore()?.computerRevision;
 
 export const executionAudience = (botId: string): 'user'|'internal' => als.getStore()?.botId === botId ? als.getStore()?.audience ?? 'user' : 'user';

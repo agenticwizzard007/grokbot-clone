@@ -21,6 +21,8 @@ import { useDashboardDisclosure } from '../lib/sidebarDisclosure';
 import { useSidebarRows } from '../lib/useSidebarRows';
 import { routeDashboard } from '../lib/navigation';
 import { isInSetup } from '../lib/botSetupState';
+import { SidebarWorkingStatus } from '../activity/SidebarWorkingStatus';
+import type { LiveState } from '@shared/types';
 
 /** MF-027: a Bot is highlighted only while its chat is the visible page. */
 export function sidebarHighlightsBot(ui: { view: string; appSettings: unknown; botSettings: unknown }, modal: string | null): boolean {
@@ -50,7 +52,7 @@ function previewFor(bot: Bot, running: boolean, awaiting: string | null) {
   return bot.kind === 'room' ? 'Room' : 'Ready';
 }
 
-const BotRow = memo(function BotRow({ bot, selected, running, awaiting, onSelect }: { bot: Bot; selected: boolean; running: boolean; awaiting: string | null; onSelect: (id: string) => void }) {
+const BotRow = memo(function BotRow({ bot, selected, running, awaiting, onSelect, live }: { bot: Bot; selected: boolean; running: boolean; awaiting: string | null; onSelect: (id: string) => void; live?: LiveState }) {
   return (
     <button type="button" className={`bot-row${selected ? ' is-selected' : ''}`} onClick={() => onSelect(bot.id)} aria-current={selected || undefined}>
       <span className="bot-row__avatar">
@@ -61,7 +63,7 @@ const BotRow = memo(function BotRow({ bot, selected, running, awaiting, onSelect
       </span>
       <span className="bot-row__text">
         <span className="bot-row__name">{bot.name}</span>
-        <span className="bot-row__preview sidebar-status">{previewFor(bot, running, awaiting)}</span>
+        <SidebarWorkingStatus bot={bot} live={live} working={running} fallback={previewFor(bot, running, awaiting)} />
       </span>
     </button>
   );
@@ -162,7 +164,7 @@ export function Sidebar({ onClose }: { onClose?: () => void }) {
                 <BotAvatarFor bot={primary} size={36} star working={primaryWorking} />
                 {primaryWorking && <span className="status-dot is-working pinned__dot" />}
               </span>
-              {!collapsed && <span className="pinned__text"><span className="pinned__label"><span className="pinned__name">{primary.name}</span><span className="pinned__tag">Primary</span></span><span className="bot-row__preview sidebar-status">{previewFor(primary, primaryWorking, primaryLive?.awaiting?.reason ?? null)}</span></span>}
+              {!collapsed && <span className="pinned__text"><span className="pinned__label"><span className="pinned__name">{primary.name}</span><span className="pinned__tag">Primary</span></span><SidebarWorkingStatus bot={primary} live={primaryLive} working={primaryWorking} fallback={previewFor(primary, primaryWorking, primaryLive?.awaiting?.reason ?? null)} /></span>}
             </button>
           </div>
         )}
@@ -175,7 +177,7 @@ export function Sidebar({ onClose }: { onClose?: () => void }) {
                 <BotAvatarFor bot={bot} size={36} working={working} />
               </button>
             ) : (
-              <BotRow key={bot.id} bot={bot} selected={selectedBotId === bot.id} running={working} awaiting={botLive?.awaiting?.reason ?? null} onSelect={selectBot} />
+              <BotRow key={bot.id} bot={bot} selected={selectedBotId === bot.id} running={working} awaiting={botLive?.awaiting?.reason ?? null} onSelect={selectBot} live={botLive} />
             );
           })}
         </div>

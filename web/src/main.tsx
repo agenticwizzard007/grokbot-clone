@@ -8,10 +8,13 @@ import './styles/customization.css';
 import './styles/config.css'; // Shared control geometry precedes lazy page overrides.
 import './styles/scrollbars.css';
 import './styles/mobile-readiness.css'; // Phone-only tap targets, contrast and pruning.
+import './styles/inputs.css'; // One text input behaviour: no blue focus box, typing pulse, keyboard cue.
+import { installTypingPulse } from './lib/typingPulse';
 import './lib/native';
 import './configStore'; // Restore the saved theme before either entry surface renders.
 
 startCustomization();
+installTypingPulse();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
