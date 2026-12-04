@@ -658,8 +658,9 @@ const localProvider: ComputerProvider = {
   files: {
     async save(_userId, botId, name, content) {
       const root = filesRoot(botId);
-      fs.mkdirSync(root, { recursive: true });
-      fs.writeFileSync(inside(root, name), content, 'utf8');
+      const target = inside(root, name);
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, content);
       return `Library/${name}`;
     },
     async list(_userId, botId, rel) {

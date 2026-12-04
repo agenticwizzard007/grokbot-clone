@@ -99,6 +99,7 @@
     "test:readiness-bbb": "node --import tsx --test tests/provider-brand.test.mts tests/composer-first-render.test.mts tests/composer-model-label.test.mts tests/plan-connections.test.mts && npm run build -w web && node tests/provider-logos-ui.mjs && node tests/keyboard-chrome-ui.mjs && node tests/plan-connections-ui.mjs && node tests/composer-model-loading-ui.mjs && node tests/composer-stable-layout-ui.mjs",
     "test:readiness-ddd": "node --import tsx --test tests/builtin-tool-icon.test.mts tests/task-count.test.mts tests/provider-brand.test.mts && npm run build -w web && node tests/approval-icons-ui.mjs && node tests/tasks-attention-ui.mjs && node tests/provider-logos-ui.mjs",
     "test:navigation": "npm run build -w web && node --import tsx tests/navigation-every-route-ui.mjs",
+    "test:uploads": "node --import tsx --test --test-concurrency=1 tests/uploads.test.mts && node tests/uploads-ui.mjs",
     "test:texting": "node --import tsx --test tests/texting-*.test.mts && node tests/texting-settings-ui.mjs"
   },
   "engines": {

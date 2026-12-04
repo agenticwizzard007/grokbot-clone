@@ -17,6 +17,7 @@ import { db, now } from '../db.js';
 import { env } from '../env.js';
 import { newId, sha256 } from '../lib/ids.js';
 import { hub } from '../lib/hub.js';
+import { withAttachments } from '../uploads/model-input.js';
 import { appendHistory, appendRow, emitBot, getBotRow, getLive, getRow, loadHistory, setLive, updateRow } from '../store.js';
 import type { ApprovalStatus, RowBody, ToolCallBody } from '../types.js';
 import { composioTools, connectionsDetail } from '../composio.js';
@@ -64,7 +65,7 @@ export type Trigger = (
   | { type: 'bot'; fromBotId: string; fromName: string; text: string; depth: number }
   | { type: 'system'; text: string; connectionCardSeq?: number }
   | { type: 'native-tool'; name: 'SWARM_APPS_EXECUTE'; args: Record<string, unknown>; callId: string; requireApproval?: boolean; readOnly?: boolean }
-  | { type: 'resume' }) & { parentJobId?: string; audience?: 'internal'; /** Group chat turn: the final reply goes to this room. */ roomId?: string; coordinationRequestId?:string; coordinationWakeId?:string; workflowId?:string;taskId?:string;goalId?:string;proactiveSlotKey?:string;coordinationReportPeriod?:string };
+  | { type: 'resume' }) & { /** Upload ids on a user or group message; read at turn time (see uploads/model-input.ts). */ attachments?: string[]; parentJobId?: string; audience?: 'internal'; /** Group chat turn: the final reply goes to this room. */ roomId?: string; coordinationRequestId?:string; coordinationWakeId?:string; workflowId?:string;taskId?:string;goalId?:string;proactiveSlotKey?:string;coordinationReportPeriod?:string };
 
 interface PendingState {
   /** A native voice invocation resumes the exact tool without asking a text model to re-plan it. */
@@ -510,7 +511,7 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
       if (!await processCalls(ctx, st)) publishNativeResult(botId, st);
       return;
     } else {
-      const item = triggerItem(trigger);
+      const item = await withAttachments(triggerItem(trigger), userId, botId, trigger.attachments, { library: !trigger.roomId });
       if (item) appendHistory(botId, [item]);
     }
 
