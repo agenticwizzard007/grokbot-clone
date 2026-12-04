@@ -65,7 +65,7 @@ import http from 'node:http';
 import https from 'node:https';
 import { randomUUID } from 'node:crypto';
 
-const VERSION = '1.6.0';
+const VERSION = '1.6.1';
 const W = 1280;
 const H = 800;
 
@@ -1752,6 +1752,27 @@ const jobRunner = createJobRunner({ home: AGENT_HOME, asAgent, heartbeatSec: Num
 const screens = new Map();
 const usedDisplays = new Set();
 
+/** pkill/pgrep pattern for the Chrome processes of exactly this profile (never a Bot whose id starts the same). */
+const profilePattern = (profile) => `--user-data-dir=${profile.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}( |$)`;
+// "--" first: the pattern itself starts with "--", which pgrep/pkill would otherwise read as an option.
+const profileChromeRunning = (profile) => exec('pgrep', ['-f', '--', profilePattern(profile)]).then(() => true, () => false);
+
+/**
+ * Stop the Chrome that uses this Bot profile and wait until it is gone. SIGINT is Chrome's orderly shutdown,
+ * which writes cookies and the session to disk so logins survive (SIGTERM exits without writing recent
+ * cookies); SIGKILL only if it does not exit in time.
+ */
+async function stopProfileChrome(profile, timeoutMs = 10_000) {
+  if (!(await profileChromeRunning(profile))) return;
+  const [kc, ka] = asAgent('pkill', ['-INT', '-f', '--', profilePattern(profile)]);
+  await exec(kc, ka).catch(() => {});
+  for (let waited = 0; waited < timeoutMs && (await profileChromeRunning(profile)); waited += 200) await sleep(200);
+  if (await profileChromeRunning(profile)) {
+    const [k2, a2] = asAgent('pkill', ['-KILL', '-f', '--', profilePattern(profile)]);
+    await exec(k2, a2).catch(() => {});
+  }
+}
+
 function freeDisplay() {
   for (let n = 10; n < 300; n++) {
     if (!usedDisplays.has(n) && !fs.existsSync(`/tmp/.X11-unix/X${n}`) && !fs.existsSync(`/tmp/.X${n}-lock`)) return n;
@@ -1783,6 +1804,12 @@ async function createScreen(botId) {
     let chromeStarting = null;
     const ensureChrome = () => chromeStarting ??= (async () => {
       if (await cdpUp()) return;
+      // A Chrome left behind by an earlier companion (crash or restart) may still hold this profile on another
+      // display, and a profile restored on a new machine (an archived VM) keeps a lock naming the old host.
+      // Either makes a new Chrome hand off to it or refuse the profile. This profile belongs to this Bot alone.
+      await stopProfileChrome(profile);
+      const [rc, ra] = asAgent('rm', ['-f', ...['SingletonLock', 'SingletonSocket', 'SingletonCookie'].map((f) => path.join(profile, f))]);
+      await exec(rc, ra).catch(() => {});
       const [c, a] = asAgent('env', [`DISPLAY=${display}`, CHROME, `--user-data-dir=${profile}`, `--remote-debugging-port=${cdpPort}`, '--remote-debugging-address=127.0.0.1',
         '--no-first-run', '--no-default-browser-check', '--password-store=basic', '--disable-features=Translate,MediaRouter', '--hide-crash-restore-bubble',
         '--window-position=0,0', `--window-size=${SCREEN_W},${SCREEN_H}`, '--start-maximized', ...(NO_SANDBOX ? ['--no-sandbox'] : []), 'about:blank']);
@@ -1896,8 +1923,8 @@ async function closeScreen(botId) {
   if (!s) return;
   s.desktop.stopScreencasts();
   s.closeBrowser?.();
-  const [kc, ka] = asAgent('pkill', ['-f', `--user-data-dir=${s.profile}`]);
-  await exec(kc, ka).catch(() => {});
+  // Let Chrome shut down in order (cookies and session written) before its display goes away.
+  await stopProfileChrome(s.profile);
   for (const proc of s.procs.reverse()) { try { proc.kill('SIGTERM'); } catch { /* gone */ } }
   usedDisplays.delete(s.n);
   log(`Closed screen ${s.display} of Bot ${botId} (its browser profile is kept)`);
@@ -2189,7 +2216,7 @@ async function shutdown(code = 0) {
   desktop?.stopScreencasts();
   if (desktop) desktop.pendingInput.length = 0;
   await localBrowser?.closeAll();
-  for (const botId of [...screens.keys()]) await closeScreen(botId).catch(() => {});
+  await Promise.all([...screens.keys()].map((botId) => closeScreen(botId).catch(() => {})));
   for (const botId of [...browsers.keys()]) await closeBrowser(botId).catch(() => {});
   try { socket?.close(); } catch { /* */ }
   process.exit(code);

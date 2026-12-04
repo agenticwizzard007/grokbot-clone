@@ -359,16 +359,17 @@ function ComputerSection() {
 
   // Watch opens a Bot's screen in the viewer: the open chat's Bot, else the primary.
   const watchBot = bots.find(b => b.id === useStore.getState().selectedBotId && b.kind !== 'room') ?? bots.find(b => b.isPrimary && b.kind !== 'room') ?? bots.find(b => b.kind !== 'room');
-  const watch = () => {
-    if (!watchBot) return;
-    openConversation(watchBot.id);
+  // Each Bot has its own browser on the computer: Watch opens that Bot's screen in the viewer.
+  const watch = (botId = watchBot?.id) => {
+    if (!botId) return;
+    openConversation(botId);
     useStore.getState().set({ viewerOpen: true, viewerControl: false });
   };
 
   return (
     <>
       <Section title="Connection"><Card variant="list"><Row leading={<SettingIcon icon={Monitor} />} title={<span className="settings-provider">Cloud computer <span className="cfg-chip">{computerStatusText(computer ?? null)}</span></span>} trailing={<SettingsMenu items={[
-        {label: 'Watch', disabled: !watchBot, onSelect: watch},
+        {label: 'Watch', disabled: !watchBot, onSelect: () => watch()},
         ...(running ? [{label: 'Sleep', disabled: transitioning || busy, onSelect: () => void sleep()}] : []),
       ]} />} /><AskBeforeComputerRow /></Card><div className="cfg-field__hint">{details ? `Sleeps ${details.hibernation.idleMinutes} minutes after a Bot stops using it. Wakes on its own when a Bot uses it.` : 'Checking computer status.'}</div>{note && <p role="alert" className="cfg-error">{note}</p>}{computer?.error && <p role="alert" className="cfg-error">{computer.error}</p>}</Section>
       <details className="settings-disclosure"><summary>Learn more</summary><div className="settings-stack">
@@ -378,7 +379,7 @@ function ComputerSection() {
           ) : details.screens.map((s) => {
             const bot = byId.get(s.botId);
             return (
-              <Row key={s.botId}  leading={<SettingIcon icon={Monitor} />} title={<>{bot?.name ?? 'Removed Bot'}</>} subtitle={<><div className="cfg-row__sub">{screenLabel(s.screenId)} · used {relativeShort(s.lastUsedAt) === 'now' ? 'just now' : `${relativeShort(s.lastUsedAt)}${/^\d/.test(relativeShort(s.lastUsedAt)) ? ' ago' : ''}`}</div></>} trailing={<><ConfirmButton
+              <Row key={s.botId}  leading={<SettingIcon icon={Monitor} />} title={<>{bot?.name ?? 'Removed Bot'}</>} subtitle={<><div className="cfg-row__sub">{screenLabel(s.screenId)} · used {relativeShort(s.lastUsedAt) === 'now' ? 'just now' : `${relativeShort(s.lastUsedAt)}${/^\d/.test(relativeShort(s.lastUsedAt)) ? ' ago' : ''}`}</div></>} trailing={<>{bot && <button type="button" className="cfg-btn cfg-btn--secondary" disabled={!running} title={running ? `Watch ${bot.name}'s browser` : 'Available while the computer is awake'} aria-label={`Watch ${bot.name}'s browser`} onClick={() => watch(bot.id)}>Watch</button>}<ConfirmButton
                   className="cfg-btn cfg-btn--secondary"
                   confirmLabel="Reset screen"
                   disabled={!running}
@@ -388,7 +389,7 @@ function ComputerSection() {
                   Reset
                 </ConfirmButton></>} />
             );
-          })}</Card><div className="cfg-field__hint">Reset closes every window on that Bot's screen, so it starts clean next time. {(computer ?? details?.computer)?.provider === 'cloudvm' ? 'Every Bot has its own screen; the computer grows as you add Bots.' : 'Up to 4 Bots can have a screen at once.'}</div></Section>
+          })}</Card><div className="cfg-field__hint">Reset closes every window on that Bot's screen, so it starts clean next time; its logins are kept. {(computer ?? details?.computer)?.provider === 'cloudvm' ? 'Every Bot has its own screen and its own browser, with its own logins, on this computer.' : 'Up to 4 Bots can have a screen at once.'}</div></Section>
       <DeviceAccessSection />
       </div></details>
     </>
