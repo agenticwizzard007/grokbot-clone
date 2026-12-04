@@ -29,9 +29,10 @@ primary_region = "iad"
   VM_MAX_MEMORY_MB = "2048"
   VM_CPUS = "2"
   VM_VOLUME_GB = "3"
-  # Cost guard: who gets a VM. Comma-separated user ids or emails; "*" = everyone; empty = nobody.
-  # Accounts not listed keep the local PC companion (Settings, Computer). Open to everyone with VM_ALLOWED_USERS = "*".
-  VM_ALLOWED_USERS = ""
+  # Every account gets the hosted cloud computer ("*"; unset or empty also means everyone). Optional restriction:
+  # a comma-separated list of user ids or emails limits VMs to those accounts; others keep the local PC companion.
+  # A VM is created only on an agent's first computer tool call: never at sign-up, on deploy or from the UI.
+  VM_ALLOWED_USERS = "*"
   # A VM suspends (memory and disk kept) 3 minutes after the last agent activity, unless a background job runs.
   SWARM_IDLE_SUSPEND_MIN = "3"
   APP_URL = "https://swarm-team-app.fly.dev"

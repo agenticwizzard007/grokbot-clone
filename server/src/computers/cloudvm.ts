@@ -22,10 +22,11 @@ import { computerTurnRunning, lastAgentComputerUse, noteAgentComputerUse } from 
  * live viewer and tools are the ones in local.ts. This module owns the VM lifecycle:
  * create → boot → (idle) suspend → resume → destroy, and sizing (memory grows with the Bot count).
  *
- * Only agents wake a VM: a computer tool call (screen, browser, shell), a background computer job
- * (computers/jobs.ts), setting up a new account or Bot, or the explicit Wake action in Settings. The
- * live viewer and page views never start or resume one, and don't keep one awake (idle.ts).
- * Accounts not on VM_ALLOWED_USERS never get a VM (see vm-access.ts and index.ts).
+ * Only agents create or wake a VM: an agent computer tool call (screenshot, click, type, key, scroll, drag,
+ * open_browser, browser_*, shell) or a background computer job tool (computers/jobs.ts), both through
+ * screen() below. A VM is created lazily on the first such call. Sign-up, Bot setup, deploys, Settings, the
+ * /api/computer/ensure route, the live viewer and page views never create, start or resume one, and viewers
+ * don't keep one awake (idle.ts). Accounts left out by VM_ALLOWED_USERS never get a VM (vm-access.ts, index.ts).
  */
 
 export const driver: VmDriver = env.vmDriver === 'fake' ? fakeDriver : flyDriver;
@@ -319,8 +320,13 @@ export const cloudvmProvider: ComputerProvider = {
     }
     return state(userId);
   },
-  // The explicit Wake action in Settings (and setup). Agents wake it through screen() below.
-  ensure: async (userId) => { await ensureVm(userId); },
+  // Never wakes or creates a VM: only agents do, through screen() below (and background jobs, which use it).
+  // A UI or route asking to "ensure" the computer gets a clear answer instead.
+  ensure: async (userId) => {
+    const vm = vmFor(userId);
+    if (vm?.status === 'running' && companionConnected(userId)) return;
+    throw new ComputerError('The computer wakes on its own when a Bot uses it.', 409);
+  },
   suspend: (userId) => suspendVm(userId),
 
   // Agent computer tools: the one path that wakes a sleeping VM, and agent activity for idle suspend.

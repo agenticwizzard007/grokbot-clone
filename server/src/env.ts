@@ -112,10 +112,11 @@ export const env = {
   vmCpus: Number(process.env.VM_CPUS ?? 2),
   vmVolumeGb: Number(process.env.VM_VOLUME_GB ?? 10),
   /**
-   * cloudvm cost guard: who gets a hosted cloud VM. Comma-separated user ids and/or emails; "*" means everyone.
-   * Empty, unset or "none" means nobody (no VM is ever created). Accounts not on the list keep the local PC companion.
+   * cloudvm: optional restriction on who gets a hosted cloud VM. Unset, empty or "*" means everyone (the default).
+   * A comma-separated list of user ids and/or emails limits VMs to those accounts; "none" means nobody.
+   * Accounts not on a list keep the local PC companion.
    */
-  vmAllowedUsers: (process.env.VM_ALLOWED_USERS ?? '').split(',').map((s) => s.trim().toLowerCase()).filter((s) => s && s !== 'none'),
+  vmAllowedUsers: (process.env.VM_ALLOWED_USERS ?? '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean),
   /** cloudvm: upper bound for a VM's memory (MB). Fly suspends machines of 2 GB or less, so 2048 keeps idle suspend working. */
   vmMaxMemoryMb: Number(process.env.VM_MAX_MEMORY_MB ?? 2048),
   flyApiToken: process.env.FLY_API_TOKEN ?? '',

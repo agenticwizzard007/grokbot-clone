@@ -1,4 +1,5 @@
-// Hosted cloud computers (COMPUTER_PROVIDER=cloudvm): the VM allowlist, agent-only wake, idle suspend,
+// Hosted cloud computers (COMPUTER_PROVIDER=cloudvm): everyone by default with an optional VM_ALLOWED_USERS
+// restriction (exercised here), lazy creation on the first agent computer tool call, agent-only wake, idle suspend,
 // background computer jobs (start, poll, tail, cancel, restart reconcile, stale heartbeat, auto-resume)
 // and the agent's computer prompt. No VM provider is used: the driver is mocked and a fake VM companion
 // connects over the real companion socket, running jobs with the real companion job runner.
@@ -15,7 +16,8 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-cloud-computer-'));
 Object.assign(process.env, {
   DB_PATH: path.join(root, 'test.db'), FILES_DIR: path.join(root, 'files'), SESSION_SECRET: 'cloud-computer-test',
   COMPUTER_PROVIDER: 'cloudvm', VM_DRIVER: 'fake', VM_IMAGE: 'test-image:v1', SERVER_URL: 'https://swarm.test', APP_URL: 'https://swarm.test',
-  VM_ALLOWED_USERS: 'vm-user, vm-sleep ,Alice@Example.com', VM_BASE_MEMORY_MB: '2048', VM_SCREEN_MEMORY_MB: '512', VM_BOOT_TIMEOUT_SEC: '5',
+  // The optional restriction, so both cloud and PC accounts can be tested; unset or empty means everyone.
+  VM_ALLOWED_USERS: 'vm-user, vm-sleep ,Alice@Example.com,lazy-user', VM_BASE_MEMORY_MB: '2048', VM_SCREEN_MEMORY_MB: '512', VM_BOOT_TIMEOUT_SEC: '5',
   SWARM_NO_SCHEDULER: '1', COMPOSIO_API_KEY: '',
 });
 delete process.env.SWARM_IDLE_SUSPEND_MIN;
@@ -34,6 +36,9 @@ const { functionSchemas } = await import('../server/src/agent/tools.js');
 const { recoverJobs } = await import('../server/src/agent/jobs.js');
 const { createAccount } = await import('../server/src/accounts.js');
 const { createJobRunner } = await import('../companion/swarm-companion.mjs');
+const { api: appApi } = await import('../server/src/routes.js');
+const { createBot } = await import('../server/src/bots.js');
+const { Hono } = await import('hono');
 (await import('../server/src/agent/subagents.js')).initSubagents();
 (await import('../server/src/agent/rooms.js')).initRooms();
 
@@ -64,12 +69,13 @@ async function companion(token: string, mode: 'multi' | 'browser' = 'multi') {
   const ws = new WebSocket(`${origin}/api/companion`);
   sockets.add(ws);
   await once(ws, 'open');
-  const first = new Promise<any>((resolve) => { ws.once('message', (d) => resolve(JSON.parse(String(d)))); ws.once('close', (code) => resolve({ code })); });
-  ws.send(JSON.stringify({ type: 'hello', token, name: 'VM', platform: 'linux', mode, capabilities: { browser: true, shell: true } }));
-  const result = await first;
-  if (result.type === 'welcome') ws.send(JSON.stringify({ event: 'browsers', bots: [] }));
+  // Answer requests from the start: the server may send one right after its welcome.
+  let first!: (v: any) => void;
+  const hello = new Promise<any>((resolve) => { first = resolve; });
+  ws.once('close', (code) => first({ code }));
   ws.on('message', async (raw) => {
     const msg = JSON.parse(String(raw));
+    if (msg.type === 'welcome') { first(msg); ws.send(JSON.stringify({ event: 'browsers', bots: [] })); return; }
     if (msg.id === undefined) return;
     requests.push(msg.method);
     try {
@@ -78,6 +84,8 @@ async function companion(token: string, mode: 'multi' | 'browser' = 'multi') {
       ws.send(JSON.stringify({ id: msg.id, result }));
     } catch (e: any) { ws.send(JSON.stringify({ id: msg.id, error: e.message })); }
   });
+  ws.send(JSON.stringify({ type: 'hello', token, name: 'VM', platform: 'linux', mode, capabilities: { browser: true, shell: true } }));
+  const result = await hello;
   return { ws, result };
 }
 const vmCompanion = await companion(createPairing('vm-user', 'vm-vm-user'));
@@ -102,13 +110,14 @@ after(async () => {
 
 // ---------- allowlist ----------
 
-test('VM_ALLOWED_USERS accepts user ids and emails; "*" is everyone; empty or "none" is nobody', () => {
-  assert.deepEqual(env.vmAllowedUsers, ['vm-user', 'vm-sleep', 'alice@example.com']);
+test('VM_ALLOWED_USERS: unset, empty or "*" is everyone; a list of ids or emails restricts; "none" is nobody', () => {
+  assert.deepEqual(env.vmAllowedUsers, ['vm-user', 'vm-sleep', 'alice@example.com', 'lazy-user']);
   assert.equal(vmAllowed('vm-user'), true);
   assert.equal(vmAllowed('alice'), true, 'matched by email, case-insensitive');
   assert.equal(vmAllowed('pc-user'), false);
   assert.equal(vmAllowed('pc-user', ['*']), true);
-  assert.equal(vmAllowed('vm-user', []), false, 'an empty list allows nobody');
+  assert.equal(vmAllowed('pc-user', []), true, 'unset or empty means everyone (the default)');
+  assert.equal(vmAllowed('pc-user', ['none']), false, '"none" means nobody');
   assert.equal(vmAllowed(null, ['*']), false);
 });
 
@@ -140,6 +149,70 @@ test('non-allowlisted accounts connect a PC companion, never a VM one; sign-up c
   const createJobs = db.prepare("SELECT user_id FROM provision_jobs WHERE kind='create'").all() as { user_id: string }[];
   assert.ok(!createJobs.some((j) => j.user_id === created.id), 'no VM job for an account that is not allowlisted');
   assert.ok(!createJobs.some((j) => j.user_id === allowed.id));
+});
+
+// ---------- lazy creation and no UI wake ----------
+
+const routes = new Hono();
+routes.route('/api', appApi);
+db.prepare('INSERT INTO users(id,email,name,created_at) VALUES (?,?,?,?)').run('lazy-user', 'lazy@example.test', 'Lazy', t0);
+const lazySession = 'cloud-computer-lazy-session';
+db.prepare('INSERT INTO auth_sessions(token,user_id,created_at,expires_at) VALUES (session_hash(?),?,?,?)').run(lazySession, 'lazy-user', t0, t0 + 3_600_000);
+const lazyRequest = (method: string, url: string) => routes.request(url, { method, headers: { cookie: `swarm_session=${lazySession}` } });
+
+test('lazy creation: sign-up, Bot creation, Settings, the ensure route and the viewer create no VM; the first agent tool call does', async () => {
+  const create = mock.method(cloud.driver, 'create', async () => { throw new Error('must not create'); });
+  const start = mock.method(cloud.driver, 'start', async () => { throw new Error('must not start'); });
+  // Sign-up of an account that gets a VM: nothing is queued or created.
+  const signedUp = createAccount({ email: 'Lazy2@example.test', name: 'Lazy two' } as any);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM provision_jobs WHERE user_id IN (?,?)').get(signedUp.id, 'lazy-user').n, 0);
+  // Bots: a primary and a second Bot never create a VM (resize only applies to an existing one).
+  const primary = createBot('lazy-user', { name: 'Lazy primary', isPrimary: true });
+  createBot('lazy-user', { name: 'Lazy helper' });
+  await sleep(200);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM provision_jobs WHERE user_id='lazy-user'").get().n, 0, 'no resize without a VM');
+  // Settings and the old Wake route: state only.
+  for (const [method, url] of [['GET', '/api/computer'], ['POST', '/api/computer/ensure'], ['POST', '/api/computer/ensure']] as const) {
+    const res = await lazyRequest(method, url);
+    assert.equal(res.status, 200, url);
+    assert.equal((await res.json()).computer.status, 'absent');
+  }
+  await assert.rejects(computers.ensure('lazy-user'), /wakes on its own when a Bot uses it/);
+  let closed = 0;
+  await computers.viewer({ close: () => { closed++; }, once: () => {}, on: () => {} } as any, 'lazy-user', primary.id, 'watch');
+  assert.equal(closed, 1);
+  assert.equal(cloud.vmFor('lazy-user'), undefined, 'no VM row');
+  assert.equal(create.mock.callCount() + start.mock.callCount(), 0);
+  mock.restoreAll();
+
+  // The agent's first computer tool call creates the VM and waits for its companion.
+  mock.method(cloud.driver, 'list', async () => []);
+  const created = mock.method(cloud.driver, 'create', async (spec: any) => {
+    assert.equal(spec.userId, 'lazy-user');
+    assert.equal(spec.memoryMb, 2048);
+    void companion(spec.token, 'multi');
+    return { id: 'machine-lazy', volumeId: 'disk-lazy' };
+  });
+  const shot = await withUsage({ userId: 'lazy-user', botId: primary.id }, async () => (await computers.screen('lazy-user', primary.id)).screenshot());
+  assert.ok(shot.image);
+  assert.equal(created.mock.callCount(), 1);
+  assert.equal(cloud.vmFor('lazy-user')?.status, 'running');
+  assert.equal(cloud.vmFor('lazy-user')?.ext_id, 'machine-lazy');
+  // With a VM, a new Bot queues a resize (never a create).
+  createBot('lazy-user', { name: 'Lazy third' });
+  await until(() => (db.prepare("SELECT COUNT(*) n FROM provision_jobs WHERE user_id='lazy-user'").get() as { n: number }).n > 0);
+  assert.deepEqual((db.prepare("SELECT kind FROM provision_jobs WHERE user_id='lazy-user'").all() as { kind: string }[]).map((j) => j.kind), ['resize']);
+});
+
+test('the ensure route never wakes a suspended cloud VM', async () => {
+  db.prepare("UPDATE vms SET status='suspended' WHERE user_id='lazy-user'").run();
+  const start = mock.method(cloud.driver, 'start', async () => { throw new Error('must not start'); });
+  const res = await lazyRequest('POST', '/api/computer/ensure');
+  assert.equal((await res.json()).computer.status, 'suspended');
+  await sleep(50);
+  assert.equal(start.mock.callCount(), 0);
+  assert.equal(cloud.vmFor('lazy-user')?.status, 'suspended');
+  db.prepare("UPDATE vms SET status='running' WHERE user_id='lazy-user'").run();
 });
 
 test('companion handshake in cloudvm mode is decided per account', async () => {

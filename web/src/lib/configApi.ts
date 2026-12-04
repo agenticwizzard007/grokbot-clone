@@ -253,7 +253,6 @@ export const configApi = {
 
   computerDetails: () => req<ComputerDetails>('GET', '/computer/details'),
   computerJobs: (botId: string) => req<{ jobs: ComputerJob[] }>('GET', `/bots/${botId}/computer-jobs`),
-  wake: () => req<{ computer: ComputerState }>('POST', '/computer/ensure'),
   sleep: () => req<{ computer: ComputerState }>('POST', '/computer/suspend'),
   resetScreen: (botId: string) => req<{ ok: true }>('POST', `/bots/${botId}/screen/reset`),
   pairPc: () => req<Pairing>('POST', '/computer/pair'),

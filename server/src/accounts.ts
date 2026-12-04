@@ -1,5 +1,4 @@
 import { legacyWritableRows } from './platform/legacy-database-fence.js';
-import { vmAllowed } from './computers/vm-access.js';
 import crypto from 'node:crypto';
 import { db, now } from './db.js';
 import { deploymentRole } from './deployment.js';
@@ -10,7 +9,7 @@ import { interrupt } from './agent/loop.js';
 import { unscheduleRoutine } from './routines.js';
 import { removeSetupFiles } from './bot-setup.js';
 import { computers } from './computers/index.js';
-import { enqueueAccountDeletion, enqueueVmJob } from './provisioning.js';
+import { enqueueAccountDeletion } from './provisioning.js';
 
 /**
  * Accounts. A person can sign up in the web app (Google or dev email) or by text message (phone number only), and
@@ -140,9 +139,7 @@ export function createAccount(input: CreateAccountInput, beforeBotSetup?: (id: s
     .run(id, email, name, now(), phone, input.source ?? 'web', input.invitedBy ?? null);
   beforeBotSetup?.(id);
   createBot(id, { name: 'Quinn', label: 'Chief of Staff', description: 'Your main point of contact. Checks in proactively and coordinates work with your other Bots.', avatarShape: 'blob', avatarColor: 'black', isPrimary: true });
-  // Cloud VMs: the new account's computer is created and set up in the background, no manual steps.
-  // Cost guard: only for accounts on VM_ALLOWED_USERS; everyone else keeps the PC companion.
-  if (env.computerProvider === 'cloudvm' && vmAllowed(id)) enqueueVmJob('create', { userId: id });
+  // Cloud VMs are created lazily, on the first agent computer tool call (computers/cloudvm.ts), never at sign-up.
   return { id, isNew: true };
 }
 
