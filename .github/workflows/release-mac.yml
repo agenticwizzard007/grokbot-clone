@@ -19,7 +19,7 @@ on:
       server_origin:
         description: 'Default HTTPS server origin for new installations'
         required: true
-        default: 'https://swarm-team.fly.dev'
+        default: 'https://swarm-team-app.fly.dev'
         type: string
       architectures:
         description: 'Packaged architectures'
@@ -57,7 +57,7 @@ jobs:
       RELEASE_REF: ${{ inputs.ref || github.sha }}
       RELEASE_VERSION: ${{ inputs.version || '0.0.0' }}
       RELEASE_BUILD: ${{ inputs.build_number || '1' }}
-      RELEASE_ORIGIN: ${{ inputs.server_origin || 'https://swarm-team.fly.dev' }}
+      RELEASE_ORIGIN: ${{ inputs.server_origin || 'https://swarm-team-app.fly.dev' }}
       RELEASE_ARCH: ${{ inputs.architectures || 'universal' }}
       RELEASE_DRY_RUN: ${{ github.event_name != 'workflow_dispatch' || inputs.dry_run }}
     steps:

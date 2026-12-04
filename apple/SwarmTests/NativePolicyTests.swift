@@ -55,9 +55,9 @@ final class NativePolicyTests: XCTestCase {
                        "https://platform.example.com/")
         for value in ["http://localhost:8787", "https://user@example.com", "https://example.com/path", "https://example.com?token=secret", "not a URL"] {
             XCTAssertEqual(ServerAddress.defaultURL(configuration: ["SwarmDefaultServerOrigin": value]).absoluteString,
-                           "https://swarm-team.fly.dev")
+                           "https://swarm-team-app.fly.dev")
         }
-        XCTAssertEqual(ServerAddress.defaultURL(configuration: [:]).absoluteString, "https://swarm-team.fly.dev")
+        XCTAssertEqual(ServerAddress.defaultURL(configuration: [:]).absoluteString, "https://swarm-team-app.fly.dev")
     }
 
     func testNativeInvitePreservesPKCEAndDefaultSignInURL() throws {
