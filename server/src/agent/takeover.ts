@@ -50,21 +50,22 @@ export async function finishTakeover(botId: string, seq?: number): Promise<{ res
     .all(...[botId, bot.generation, ...(seq === undefined ? [] : [seq])]) as { seq: number }[];
   const resolved: number[] = [];
   let live = false;
-  let checkpoint = '';
   for (const row of rows) {
     const claimed = db.prepare("UPDATE rows SET body=json_set(body,'$.status','done') WHERE bot_id=? AND generation=? AND seq=? AND json_extract(body,'$.status')='waiting'").run(botId, bot.generation, row.seq);
     if (!claimed.changes) continue;
     const current = getRow(botId, row.seq);
-    if (current?.body.type === 'card' && current.body.card === 'takeover') { updateRow(botId, row.seq, { ...current.body, status: 'done' }); checkpoint ||= current.body.checkpoint ?? ''; }
+    if (current?.body.type === 'card' && current.body.card === 'takeover') updateRow(botId, row.seq, { ...current.body, status: 'done' });
     resolved.push(row.seq);
     const waiter = waiters.get(waiterKey(botId, row.seq));
     if (waiter) { live = true; releaseTakeoverWaiter(botId, row.seq); waiter(); }
   }
   if (!resolved.length) return { resolved, continued: 'none' };
   if (live) return { resolved, continued: 'wait' };
-  const { enqueue } = await import('./loop.js');
-  enqueue(botId, { type: 'user', text: `[Takeover finished] ${TAKEOVER_DONE_TEXT} on your screen. Inspect a fresh snapshot or screenshot, verify the result, then continue${checkpoint ? ` from your checkpoint: ${checkpoint}` : '.'}` });
+  // Exactly what the user sees in the chat: the agent already has its checkpoint (the tool call and its result), and a
+  // failed continuation marks this same bubble with Retry instead of showing internal text.
   appendRow(botId, 'message', { type: 'message', role: 'user', text: TAKEOVER_DONE_TEXT });
+  const { enqueue } = await import('./loop.js');
+  enqueue(botId, { type: 'user', text: TAKEOVER_DONE_TEXT });
   return { resolved, continued: 'reply' };
 }
 

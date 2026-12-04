@@ -137,7 +137,8 @@ export function TakeoverCard({ row, body }: { row: Row; body: Takeover }) {
     catch (e) { setBusy(false); setError((e as Error).message || 'Something went wrong'); }
   };
   const title = body.status === 'done' || busy ? `You finished on ${botName}'s screen` : body.status === 'waiting' ? `${botName} needs you on its screen` : `${botName}'s screen`;
-  const sub = body.status === 'done' || busy ? `${botName} continues from here.` : body.status === 'waiting' ? clean(body.reason) : 'The wait ended. Take over, then reply here to continue.';
+  const finished = body.status === 'done' || busy;
+  const sub = body.status === 'expired' ? 'The wait ended. Take over, then reply here to continue.' : clean(body.reason);
   return (
     <div ref={ref} className={`card takeover-card${body.status === 'waiting' && !busy ? '' : ' is-resolved'}`} data-card="takeover" data-status={busy ? 'done' : body.status}>
       <div className="card__head">
@@ -148,11 +149,11 @@ export function TakeoverCard({ row, body }: { row: Row; body: Takeover }) {
         </div>
         {waiting && live && <span className="takeover-card__live" aria-label="Live screen">Live</span>}
       </div>
-      <TakeoverPanel card={ref} botId={body.botId} active={waiting} actions={waiting ? <>
+      {!finished && <TakeoverPanel card={ref} botId={body.botId} active={waiting} actions={waiting ? <>
         <button type="button" className="btn btn--secondary" onClick={() => void done()}>I'm done</button>
         <button type="button" className="btn btn--primary" onClick={() => takeOver(body.botId)}>Take over</button>
-      </> : body.status === 'expired' ? <button type="button" className="btn btn--secondary" onClick={() => takeOver(body.botId)}>Take over</button> : undefined} />
-      {!waiting && body.status !== 'expired' && <div className="card__outcome is-allowed takeover-card__done"><Check size={12} aria-hidden /> Done. Control is back with {botName}.</div>}
+      </> : <button type="button" className="btn btn--secondary" onClick={() => takeOver(body.botId)}>Take over</button>} />}
+      {finished && <div className="card__outcome is-allowed takeover-card__done"><Check size={12} aria-hidden /> Done. Control is back with {botName}.</div>}
       {error && <div className="card__error" role="alert">{clean(error)}</div>}
     </div>
   );
