@@ -31,6 +31,12 @@ export interface BotScreen {
   browser?(tool: string, args: Record<string, unknown>): Promise<BrowserResult>;
   /** With browser tools: the CAPTCHA/human check on the Bot's current page, or null. */
   captcha?(): Promise<{ kind: string; url: string; title?: string } | null>;
+  /** Native Mac only (capabilities.apps): open an app by name or bring it to the front. */
+  openApp?(app: string): Promise<{ app: string }>;
+  /** Native Mac only (capabilities.apps): running apps (with the frontmost one) and installed app names. */
+  listApps?(): Promise<{ running: { name: string; active: boolean }[]; installed: string[] }>;
+  /** Native Mac only (capabilities.files): write a file into ~/Downloads/Swarm; returns where it was saved. */
+  saveFile?(name: string, data: Buffer): Promise<{ path: string }>;
 }
 
 /** An MCP tool result from Playwright: text (snapshots, logs) and images (screenshots). */
@@ -51,7 +57,8 @@ export class ComputerError extends Error {
 export interface ComputerProvider {
   kind: 'orgo' | 'local' | 'cloudvm';
   /** shell: a command line; browser: Playwright browser tools on the Bot's Chrome (see browser-tools.ts). */
-  capabilities: { shell: boolean; browser?: boolean; jobs?: boolean };
+  /** apps/files: native Mac app and file tools; mac: the computer is the user's own Mac (wording, approvals). */
+  capabilities: { shell: boolean; browser?: boolean; jobs?: boolean; apps?: boolean; files?: boolean; mac?: boolean };
   /** System-prompt line describing the Bot's computer. */
   promptLine: string;
   /** A user-specific prompt line (e.g. naming the connected PC's operating system); falls back to promptLine. */
@@ -78,6 +85,8 @@ export interface ComputerProvider {
     /** Save a Library file for the Bot; returns the path to report to the model. `name` may include folders. Strings are UTF-8. */
     save(userId: string, botId: string, name: string, content: string | Buffer): Promise<string>;
     list(userId: string, botId: string, rel: string, wake: boolean): Promise<LibraryListing>;
+    /** The bytes of a Library file stored on the server (local computers only). */
+    read?(userId: string, botId: string, rel: string): Promise<Buffer>;
     /** A URL the browser can download the file from. */
     download(userId: string, botId: string, rel: string): Promise<string>;
   };

@@ -6,7 +6,7 @@ import { db } from '../db.js';
 import { hub } from '../lib/hub.js';
 import { localAccess, setLocalAccess } from './local-access.js';
 import { nativeLocal } from './local.js';
-import { closeComputerViewers, computers } from './index.js';
+import { closeComputerViewers, computers, defaultComputerKindFor } from './index.js';
 import { registerCompanion } from '../runtime/companion-registration.js';
 
 export function localComputerStatus(userId: string) {
@@ -18,6 +18,8 @@ export function localComputerStatus(userId: string) {
     device: state.device ?? null,
     desktop: true,
     browser: nativeLocal.browserAvailable(userId),
+    /** The computer Bots use instead when this account does not use its Mac ('cloudvm' = hosted cloud computer). */
+    fallback: defaultComputerKindFor(userId),
   };
 }
 

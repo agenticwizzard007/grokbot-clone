@@ -9,7 +9,7 @@ import { checkRoutineCreate } from '../routine-limits.js';
 import { newId } from '../lib/ids.js';
 import { botSlug, workHash } from '../lib/user-routes.js';
 import { hub } from '../lib/hub.js';
-import { computers } from '../computers/index.js';
+import { computers, usesMacFor } from '../computers/index.js';
 import type { BotScreen } from '../computers/types.js';
 import { appendRow, getBotRow, listRoutines, toRoutine, describeCron, setLive } from '../store.js';
 import { APPS_OFF, connectionsDetail, executeComposio, innerToolSlugs, isReadOnlySlug, toolkitInfo } from '../composio.js';
@@ -39,7 +39,7 @@ import { WORKFLOW_TOOLS } from './workflow-tools.js';
 import { WORKFLOW_PLAN_TOOLS } from './workflow-plan-tools.js';
 import { DELIVERABLE_TOOLS } from './deliverable-tools.js';
 import { WEB_FETCH_TOOLS } from './web-fetch-tools.js';
-import { recordArtifact } from '../deliverables/index.js';
+import { readArtifact, recordArtifact } from '../deliverables/index.js';
 import { savedFileFor } from '../deliverables/saved-files.js';
 import { accountPreferences } from '../settings.js';
 import { isExternalAppWrite, isExternalOnBehalfAction } from './external-actions.js';
@@ -292,6 +292,56 @@ export const TOOLS: ToolDef[] = [
     },
   },
   ...COMPUTER_JOB_TOOLS,
+  // Native Mac only (capabilities.apps / capabilities.files, see computers/local.ts).
+  {
+    name: 'open_app',
+    description: 'Open an app on the user\'s Mac by name, or bring it to the front if it is already running, e.g. "Safari", "Notes", "Microsoft Excel", "System Settings". Use list_apps to see installed and running apps. Returns a screenshot.',
+    parameters: obj({ app: { type: 'string', description: 'The app name as shown in Finder, without ".app".' } }, ['app']),
+    activity: 'on_its_computer',
+    label: 'Opening an app',
+    impl: async (a, ctx) => {
+      const screen = await onScreen(ctx);
+      if (!screen.openApp) return { output: 'Opening apps by name is only available on a Mac. Use the computer_* tools instead.', summary: 'Not available' };
+      const r = await screen.openApp(String(a.app ?? ''));
+      return shot(ctx, `Opened ${r.app}.`, screen);
+    },
+  },
+  {
+    name: 'list_apps',
+    description: "List the apps on the user's Mac: the running apps (and which one is in front) and the installed apps you can open with open_app.",
+    parameters: obj({}),
+    activity: 'on_its_computer',
+    label: 'Checking apps',
+    impl: async (_a, ctx) => {
+      const screen = await onScreen(ctx);
+      if (!screen.listApps) return { output: 'Listing apps is only available on a Mac.', summary: 'Not available' };
+      const r = await screen.listApps();
+      return { output: JSON.stringify(r), summary: `${r.running.length} running` };
+    },
+  },
+  {
+    name: 'copy_file_to_mac',
+    description: "Copy a file from Swarm onto the user's Mac, into ~/Downloads/Swarm, so you can open it in a Mac app. Give either a Library path (e.g. \"Library/Uploads/abc123-report.pdf\", as shown when the user attached a file) or a saved artifact_id. Never overwrites: a file with the same name gets a numbered copy. Returns the path on the Mac. Up to 10 MB.",
+    parameters: obj({ path: { type: 'string', description: 'A Library path such as Library/Uploads/abc123-report.pdf.' }, artifact_id: { type: 'string', description: 'A saved file id from list_deliverables.' } }),
+    activity: 'drafting_file',
+    label: 'Copying a file to the Mac',
+    impl: async (a, ctx) => {
+      const screen = await onScreen(ctx);
+      if (!screen.saveFile) return { output: 'Copying files is only available on a Mac.', summary: 'Not available' };
+      let name: string, data: Buffer;
+      if (typeof a.artifact_id === 'string' && a.artifact_id) {
+        const { artifact, content } = readArtifact(ctx.userId, a.artifact_id);
+        if (artifact.botId !== ctx.botId) return { output: 'That saved file belongs to another Bot.', summary: 'Not found', isError: true };
+        name = artifact.filename; data = content;
+      } else if (typeof a.path === 'string' && a.path.trim()) {
+        const rel = a.path.trim().replace(/^\/+/, '').replace(/^Library\//, '');
+        data = await computers.files.read!(ctx.userId, ctx.botId, rel);
+        name = rel.split('/').pop() || 'file';
+      } else return { output: 'Give a Library path or an artifact_id.', summary: 'Nothing to copy', isError: true };
+      const r = await screen.saveFile(name, data);
+      return { output: `Copied to ${r.path} on the Mac.`, summary: `Copied ${name}` };
+    },
+  },
   {
     name: 'create_routine',
     description: 'Create a recurring routine you will run on a schedule. `schedule` is a 5-field cron expression (minute hour day-of-month month day-of-week), e.g. "0 8 * * 1-5" for weekdays at 8:00. `prompt` is the instruction you will follow each time it runs.',
@@ -754,7 +804,7 @@ export function functionSchemas(botId?: string, ctx?: Pick<ToolCtx, 'userId' | '
   const handoffsAvailable = !!bot && bot.kind !== 'room' && (!ctx?.userId || ctx.userId === bot.user_id) && handoffsEnabled(bot.user_id);
   return TOOLS.filter(t => !handoffToolNames.has(t.name) || handoffsAvailable).filter((t) => (!UI_TOOL_NAMES.has(t.name) || uiAvailable) && (!botId || allowedDuringSetup(botId, t.name)) && (t.name !== 'save_agent_setup' || !!botId && isConfiguring(botId)))
     .filter(t => !REQUIREMENTS_TOOL_NAMES.has(t.name) || uiAvailable && !!bot && uiAdaptEnabled(db, bot.user_id))
-    .filter((t) => (!['create_bot', 'replicate_bot', 'retry_bot_setup', 'update_profile', 'inspect_teammate_setup', 'prepare_teammate_setup', 'get_team_state', 'get_team_records', 'read_team_source', 'read_team_job'].includes(t.name) || canCreate)).filter((t) => t.name !== 'shell' || computers.capabilities.shell).filter((t) => !COMPUTER_JOB_TOOL_NAMES.has(t.name) || computers.capabilities.jobs === true).filter((t) => !t.name.startsWith('browser_') || computers.capabilities.browser).map((t) => ({
+    .filter((t) => (!['create_bot', 'replicate_bot', 'retry_bot_setup', 'update_profile', 'inspect_teammate_setup', 'prepare_teammate_setup', 'get_team_state', 'get_team_records', 'read_team_source', 'read_team_job'].includes(t.name) || canCreate)).filter((t) => t.name !== 'shell' || computers.capabilities.shell).filter((t) => !COMPUTER_JOB_TOOL_NAMES.has(t.name) || computers.capabilities.jobs === true).filter((t) => !t.name.startsWith('browser_') || computers.capabilities.browser).filter((t) => !MAC_APP_TOOLS.has(t.name) || computers.capabilities.apps === true).filter((t) => t.name !== 'copy_file_to_mac' || computers.capabilities.files === true).map((t) => ({
     type: 'function',
     name: t.name,
     description: computers.toolDescriptions?.[t.name] ?? t.description,
@@ -767,11 +817,16 @@ export function functionSchemas(botId?: string, ctx?: Pick<ToolCtx, 'userId' | '
 /** Policy keys for computer use; "Always allow" stores one of these in policies. */
 export const COMPUTER_POLICY_TITLES = { computer: 'Computer: use its cloud computer', browser: 'Browser: use its browser', shell: 'Shell: run commands on its computer' } as const;
 export type ComputerPolicyKey = keyof typeof COMPUTER_POLICY_TITLES;
+/** The same policies, worded for an account whose Bots use the user's own Mac. */
+export const MAC_POLICY_TITLES: Record<ComputerPolicyKey, string> = { computer: 'Computer: use your Mac', browser: 'Browser: use a browser on your Mac', shell: 'Shell: run commands on your Mac' };
+export const computerPolicyTitle = (userId: string, family: ComputerPolicyKey) => (usesMacFor(userId) ? MAC_POLICY_TITLES : COMPUTER_POLICY_TITLES)[family];
+const MAC_APP_TOOLS = new Set(['open_app', 'list_apps']);
 /** Observation-only tools never change anything, so they do not ask. */
-const COMPUTER_READ_TOOLS = new Set(['computer_screenshot', 'browser_snapshot', 'browser_take_screenshot', 'browser_find', 'browser_console_messages', 'browser_wait_for', 'wait_for_browser_access', 'computer_job_poll', 'computer_job_tail', 'computer_job_list']);
+const COMPUTER_READ_TOOLS = new Set(['list_apps', 'computer_screenshot', 'browser_snapshot', 'browser_take_screenshot', 'browser_find', 'browser_console_messages', 'browser_wait_for', 'wait_for_browser_access', 'computer_job_poll', 'computer_job_tail', 'computer_job_list']);
 export function computerFamily(toolName: string): ComputerPolicyKey | null {
   if (COMPUTER_READ_TOOLS.has(toolName)) return null;
   if (toolName === 'shell' || toolName === 'computer_job_start' || toolName === 'computer_job_cancel') return 'shell';
+  if (toolName === 'open_app' || toolName === 'copy_file_to_mac') return 'computer';
   if (toolName.startsWith('computer_')) return 'computer';
   if (toolName === 'open_browser' || toolName.startsWith('browser_')) return 'browser';
   return null;
@@ -821,7 +876,7 @@ export function policyFor(userId: string, toolName: string, args: any, botId?: s
     const family = computerFamily(toolName);
     if (family && accountPreferences(userId).askBeforeComputer) {
       const policy = db.prepare('SELECT mode FROM policies WHERE user_id=? AND tool=?').get(userId, family) as { mode: string } | undefined;
-      return { decision: policy?.mode === 'blocked' ? 'block' : policy?.mode === 'always_allow' ? 'allow' : 'ask', key: family, title: COMPUTER_POLICY_TITLES[family] };
+      return { decision: policy?.mode === 'blocked' ? 'block' : policy?.mode === 'always_allow' ? 'allow' : 'ask', key: family, title: computerPolicyTitle(userId, family) };
     }
     return { decision: 'allow', key: toolName, title: toolName };
   }

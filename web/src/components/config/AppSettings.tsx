@@ -438,9 +438,10 @@ function LocalComputerSection({ details, detailsError, reload }: { details: Comp
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const [note, setNote] = useState<string | null>(null);
-  const [confirm, setConfirm] = useState<'stop' | 'disconnect' | null>(null);
+  const [confirm, setConfirm] = useState<'stop' | 'disconnect' | 'cloud' | null>(null);
   const connected = computer?.status === 'running';
   const nativeMac = !!details?.localComputer?.enabled;
+  const fallbackName = details?.localComputer?.fallback === 'local' ? 'Your PC' : 'Cloud computer';
   const paired = !!details?.pairing?.paired;
   const here = details?.thisComputer;
   // The server reports no pairing for this account: PC connections are not offered here.
@@ -484,7 +485,20 @@ function LocalComputerSection({ details, detailsError, reload }: { details: Comp
     if (!pairing) return;
     try { await navigator.clipboard.writeText(pairing.command); setCopied(true); } catch { setNote('Couldn\'t copy. Select the command and copy it yourself.'); }
   };
+  // One computer per account: switching back from the Mac revokes its pairing, exactly like Disconnect in the Mac app.
+  const useCloud = async () => {
+    if (busy || !nativeMac || !accountId || !current()) return;
+    setBusy(true); setNote(null);
+    try {
+      await verifyAccessAccount(accountId);
+      if (!current()) return;
+      try { await configApi.useCloudComputer(); } finally { refresh(); }
+      if (current()) setConfirm(null);
+    } catch (err) { if (current()) setNote(err instanceof Error ? err.message : 'Couldn\'t switch computers.'); }
+    finally { if (current()) setBusy(false); }
+  };
   const changeConnection = async () => {
+    if (confirm === 'cloud') return useCloud();
     if (!confirm || busy || nativeMac || !accountId || !current()) return;
     setBusy(true); setNote(null);
     try {
@@ -502,8 +516,9 @@ function LocalComputerSection({ details, detailsError, reload }: { details: Comp
   };
 
   return <>
-    <Section title="Connection"><Card variant="list"><Row leading={<SettingIcon icon={Monitor} />} title={nativeMac ? 'Your Mac' : 'Your PC'} subtitle={<>
-      <span className="cfg-chip">{connected ? 'Connected' : pairingOff ? 'Turned off' : 'Not connected'}</span>
+    <Section title="Connection"><Card variant="list"><Row leading={<SettingIcon icon={Monitor} />} title={nativeMac ? <span className="settings-provider">Your Mac <span className="cfg-chip">Bots use this</span></span> : 'Your PC'} subtitle={<>
+      <span className="cfg-chip">{connected ? 'Connected' : nativeMac ? 'Offline' : pairingOff ? 'Turned off' : 'Not connected'}</span>
+      {nativeMac && !connected && <span className="cfg-row__sub computer-connect-note">Open the Swarm Mac app and choose Connect this Mac. Bots wait for your Mac; they do not move to the cloud computer.</span>}
       {pairingOff ? <span className="cfg-row__sub computer-connect-note">Connecting a computer is turned off on this server.</span>
         : !connected && !nativeMac && <span className="cfg-row__sub computer-connect-note">To connect, open Swarm on the computer Bots should use and choose Connect there.</span>}
     </>} trailing={!nativeMac && details && !pairingOff && <>
@@ -513,9 +528,12 @@ function LocalComputerSection({ details, detailsError, reload }: { details: Comp
         ...(paired ? [{ label: 'Disconnect', danger: true, onSelect: () => setConfirm('disconnect') }] : []),
         { label: 'Connect another PC', onSelect: () => void pair() },
       ]} />}
-    </>} /></Card></Section>
+    </>} />
+    {nativeMac && <Row leading={<SettingIcon icon={Monitor} />} title={fallbackName} subtitle={<span className="cfg-row__sub">Not in use. Bots use your Mac.</span>}
+      trailing={<button type="button" className="cfg-btn cfg-btn--secondary" disabled={busy} onClick={() => setConfirm('cloud')}>Use {fallbackName === 'Your PC' ? 'your PC' : 'cloud computer'}</button>} />}
+    </Card>{nativeMac && <div className="cfg-field__hint">All your Bots use one computer. Each Bot gets its own browser on it.</div>}</Section>
     {detailsError && <p className="cfg-error" role="alert">{detailsError} <button type="button" className="cfg-btn cfg-btn--secondary" onClick={reload}>Retry</button></p>}
-    {confirm && <Card><p>{confirm === 'stop' ? 'Stop this computer? Its pairing is kept.' : 'Disconnect this PC? Pair again to reconnect.'}</p><ButtonGroup><button type="button" className="cfg-btn cfg-btn--secondary" disabled={busy} onClick={() => setConfirm(null)}>Cancel</button><button type="button" className="cfg-btn cfg-btn--danger" disabled={busy} onClick={() => void changeConnection()}>{confirm === 'stop' ? 'Stop' : 'Disconnect'}</button></ButtonGroup></Card>}
+    {confirm && <Card><p>{confirm === 'cloud' ? `Switch your Bots to ${fallbackName === 'Your PC' ? 'your PC' : 'the cloud computer'}? This disconnects your Mac. To use your Mac again, choose Connect this Mac in the Swarm Mac app.` : confirm === 'stop' ? 'Stop this computer? Its pairing is kept.' : 'Disconnect this PC? Pair again to reconnect.'}</p><ButtonGroup><button type="button" className="cfg-btn cfg-btn--secondary" disabled={busy} onClick={() => setConfirm(null)}>Cancel</button><button type="button" className={`cfg-btn ${confirm === 'cloud' ? 'cfg-btn--primary' : 'cfg-btn--danger'}`} disabled={busy} onClick={() => void changeConnection()}>{confirm === 'cloud' ? 'Switch' : confirm === 'stop' ? 'Stop' : 'Disconnect'}</button></ButtonGroup></Card>}
     {pairing && !connected && <Card><p>Run the command on your PC with Node.js.</p><button type="button" className="cfg-btn cfg-btn--primary" onClick={copy}>{copied ? 'Copied' : 'Copy command'}</button><p>Keep it private and leave the program running.</p></Card>}
     {note && <p className="cfg-error" role="alert">{note}</p>}
     <details className="settings-disclosure"><summary>Device access</summary><div className="settings-stack">

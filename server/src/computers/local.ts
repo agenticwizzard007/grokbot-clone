@@ -40,6 +40,8 @@ import { assertLegacyWorkOpen, legacyWorkHeld } from '../security/legacy-work.js
  *   server -> companion  {method:'input', params}                       viewer input, no reply
  *   companion -> server  {event:'frame', botId, data}                   screencast JPEG (base64)
  *   companion -> server  {event:'browsers', bots:[botId...]}            which Bots have a browser open
+ *   server -> companion  {event:'agent-activity', botId, name, active}  native Mac only: a Bot started or
+ *                                                                       finished acting on the Mac (indicator)
  */
 
 // Existing VM/browser tokens remain in the default scope. Native Macs use a separate channel.
@@ -164,7 +166,7 @@ function dropCompanion(userId: string, reason = 'computer stopped') {
 
 // Invalidate immediately, before the asynchronous WebSocket close handshake completes.
 function forget(c: Companion) {
-  if (companions.get(c.userId) === c) companions.delete(c.userId);
+  if (companions.get(c.userId) === c) { companions.delete(c.userId); clearActivity(c.userId); }
   for (const p of c.pending.values()) { clearTimeout(p.timer); p.reject(new ComputerError('Your computer disconnected or access was revoked.', 503)); }
   c.pending.clear();
   for (const fn of [...c.onClose]) fn();
@@ -236,6 +238,7 @@ function revokePairings(userId: string): number {
   const c = companions.get(userId);
   if (c) { forget(c); c.ws.close(4401, 'pairing revoked'); }
   holders.delete(userId);
+  clearActivity(userId);
   emitState(userId);
   return n;
 }
@@ -538,6 +541,9 @@ function inside(root: string, rel: string) {
   return p;
 }
 
+/** Library files copied to the Mac travel inside one WebSocket message (base64), so keep them modest. */
+const MAX_COPY_BYTES = 10 * 1024 * 1024;
+
 const toShot = (r: { data: string; width?: number; height?: number }): Shot => {
   const data = Buffer.from(r.data, 'base64');
   const size = jpegSize(data);
@@ -569,6 +575,62 @@ async function takeDesktop(userId: string, botId: string) {
   }
 }
 
+// ---------- native Mac: tell the companion when a Bot is acting, for the on-screen indicator ----------
+
+/** A Bot counts as acting while an action runs, and for a short while after it while its turn continues. */
+const ACTIVITY_IDLE_MS = 3_000;
+interface Activity { inflight: number; last: number; name: string }
+const activity = new Map<string, Map<string, Activity>>();
+const activitySweeps = new Map<string, NodeJS.Timeout>();
+
+function sendActivity(userId: string, botId: string, name: string, active: boolean) {
+  const c = companions.get(userId);
+  if (!c || c.ws.readyState !== WebSocket.OPEN) return;
+  try { c.ws.send(JSON.stringify({ event: 'agent-activity', botId, name, active })); } catch { /* closing */ }
+}
+
+function clearActivity(userId: string) {
+  activity.delete(userId);
+  const t = activitySweeps.get(userId);
+  if (t) { clearInterval(t); activitySweeps.delete(userId); }
+}
+
+/** End activity for Bots that are idle: their turn ended, or they have not acted for HOLD_MS. */
+function sweepActivity(userId: string, at = Date.now()) {
+  const bots = activity.get(userId);
+  if (bots) for (const [botId, a] of bots) {
+    if (a.inflight > 0) continue;
+    const idle = at - a.last;
+    if (idle >= HOLD_MS || (idle >= ACTIVITY_IDLE_MS && !getLive(botId).isRunning)) {
+      bots.delete(botId);
+      sendActivity(userId, botId, a.name, false);
+    }
+  }
+  if (!bots?.size) clearActivity(userId);
+}
+
+/** Mark the start of one agent action on the Mac; returns the function that marks its end. */
+function beginActivity(userId: string, botId: string): () => void {
+  if (!DEVICE) return () => {};
+  let bots = activity.get(userId);
+  if (!bots) activity.set(userId, bots = new Map());
+  let a = bots.get(botId);
+  if (!a) bots.set(botId, a = { inflight: 0, last: Date.now(), name: botName(botId).slice(0, 80) });
+  a.inflight++;
+  a.last = Date.now();
+  // Sent on every action: a reconnected companion learns it again, and its own expiry is refreshed.
+  sendActivity(userId, botId, a.name, true);
+  if (!activitySweeps.has(userId)) activitySweeps.set(userId, setInterval(() => sweepActivity(userId), 1_000).unref());
+  const entry = a;
+  let ended = false;
+  return () => {
+    if (ended) return;
+    ended = true;
+    entry.inflight = Math.max(0, entry.inflight - 1);
+    entry.last = Date.now();
+  };
+}
+
 const osName = (platform: string) => (platform.startsWith('darwin') ? 'macOS' : platform.startsWith('linux') ? 'Linux' : platform.startsWith('win') ? 'Windows' : 'unknown');
 
 const DESKTOP_PROMPT =
@@ -587,22 +649,36 @@ const DESKTOP_TOOLS: Partial<Record<string, string>> = {
   save_file: 'Save a deliverable (report, notes, CSV, code, markdown) to your Library so the user can open and download it.',
 };
 
+/** The native Mac (Swarm Mac app): the same desktop tools, plus apps by name and files from Swarm. */
+const MAC_PROMPT = `${DESKTOP_PROMPT} This computer is the user's Mac. To open or switch to an app, use open_app with its name (list_apps shows installed and running apps); this is more reliable than Spotlight or the Dock. Files the user attached and files in your Library are stored in Swarm, not on this Mac: use copy_file_to_mac to put one in ~/Downloads/Swarm before you open it in a Mac app. While you act, a small Swarm panel with a Stop button shows on the Mac so the user knows; never click it.`;
+
+const MAC_TOOLS: Partial<Record<string, string>> = {
+  ...DESKTOP_TOOLS,
+  computer_screenshot: "Take a screenshot of the user's Mac screen. Use this before acting on the screen.",
+  computer_key:
+    'Press a key or key combination on the Mac, using X11 keysym names joined by "+", e.g. "Return", "Tab", "Escape", "BackSpace", "Page_Down". Use "cmd" for the Command key (e.g. "cmd+l" focuses the browser address bar, "cmd+w" closes a window). To open or switch apps, prefer open_app.',
+  open_browser: "Open a web page (http/https) in the user's default browser on their Mac, which comes to the front. Use computer_* for this browser; browser_* may use a separate managed Chrome. Returns a screenshot.",
+  shell: "Run a shell command on the user's Mac as the user (their login shell, starting in their home folder). Use for files, scripts, CLIs and quick data work. Output is truncated to 20k characters.",
+};
+
 const localProvider: ComputerProvider = {
   kind: 'local',
   get capabilities() {
     const id = currentUserId();
     const MULTI = multiFor(id);
-    return { shell: DESKTOP || MULTI, jobs: VM_MODE && MULTI, browser: MULTI ? true : DESKTOP ? (id && companions.has(id) ? companions.get(id)!.device.browser : DEVICE) : undefined };
+    return { shell: DESKTOP || MULTI, jobs: VM_MODE && MULTI, browser: MULTI ? true : DESKTOP ? (id && companions.has(id) ? companions.get(id)!.device.browser : DEVICE) : undefined,
+      ...(DEVICE ? { apps: true, files: true, mac: true } : {}) };
   },
   promptFor: (userId) => {
     if (!DESKTOP) return localProvider.promptLine;
+    if (DEVICE) return MAC_PROMPT;
     const c = companions.get(userId);
     return c ? `${DESKTOP_PROMPT} The computer runs ${osName(c.device.platform)}.` : DESKTOP_PROMPT;
   },
-  promptLine: DESKTOP
+  promptLine: DEVICE ? MAC_PROMPT : DESKTOP
     ? DESKTOP_PROMPT
     : "You have your own web browser: a Chrome browser on the user's own PC that only you use, with its own profile, so logins persist. You have no desktop apps and no shell. Use open_browser to go to a URL (there is no address bar), and the computer_* tools to see and use the page. Save finished deliverables (reports, notes, data) with save_file so they appear in the user's Library. Always take a screenshot before clicking, and check the screenshot after each action. Don't sign in to accounts or enter personal details unless the user asked you to.",
-  toolDescriptions: DESKTOP ? DESKTOP_TOOLS : {
+  toolDescriptions: DEVICE ? MAC_TOOLS : DESKTOP ? DESKTOP_TOOLS : {
     computer_screenshot: 'Take a screenshot of your browser (the current tab). Use this before acting on the page.',
     computer_click: 'Click at pixel coordinates in your browser tab. Returns a fresh screenshot.',
     computer_type: 'Type text into the focused element in your browser tab. A newline presses Enter. Returns a fresh screenshot.',
@@ -626,9 +702,12 @@ const localProvider: ComputerProvider = {
       guard();
       if (DESKTOP && method !== 'shell') await takeDesktop(userId, botId);
       guard();
-      const r = await call(userId, method, { botId, ...params }, timeoutMs);
-      touch(userId, botId);
-      return r;
+      const done = beginActivity(userId, botId);
+      try {
+        const r = await call(userId, method, { botId, ...params }, timeoutMs);
+        touch(userId, botId);
+        return r;
+      } finally { done(); }
     };
     const screen: BotScreen = {
       screenshot: async () => toShot(await rpc('screenshot', {}, 45_000)),
@@ -643,6 +722,14 @@ const localProvider: ComputerProvider = {
     if (MULTI || (DESKTOP && connection.device.browser)) screen.browser = async (tool, args) => rpc('browser', { tool, args }, 160_000);
     if (MULTI || (DESKTOP && connection.device.browser)) screen.captcha = async () => ((await rpc('captcha', {}, 30_000)) as any)?.captcha ?? null;
     if (DESKTOP || MULTI) screen.shell = async (command, timeoutSec) => rpc('shell', { command, timeout: timeoutSec }, (timeoutSec + 15) * 1000);
+    if (DEVICE) {
+      screen.openApp = async (app) => (await rpc('open_app', { app }, 30_000)) as { app: string };
+      screen.listApps = async () => (await rpc('list_apps', {}, 20_000)) as { running: { name: string; active: boolean }[]; installed: string[] };
+      screen.saveFile = async (name, data) => {
+        if (data.length > MAX_COPY_BYTES) throw new ComputerError(`That file is too large to copy to your Mac (limit ${MAX_COPY_BYTES / 1024 / 1024} MB).`, 413);
+        return (await rpc('file.put', { name, data: data.toString('base64') }, 60_000)) as { path: string };
+      };
+    }
     // Background jobs (computer_job_*): detached processes on the VM; no screen is started for them.
     if (VM_MODE && MULTI) screen.job = async (method, params, timeoutMs = 30_000) => { guard(); return call(userId, `job.${method}`, { botId, ...params }, timeoutMs); };
     return screen;
@@ -692,6 +779,12 @@ const localProvider: ComputerProvider = {
       });
       files.sort((a, b) => Number(b.isDir) - Number(a.isDir) || b.modifiedAt - a.modifiedAt);
       return { status: 'ok', path: rel, files };
+    },
+    async read(_userId, botId, rel) {
+      const p = inside(filesRoot(botId), rel);
+      if (!fs.existsSync(p) || !fs.statSync(p).isFile()) throw new ComputerError('file not found', 404);
+      if (fs.statSync(p).size > MAX_COPY_BYTES) throw new ComputerError(`That file is too large to copy to your Mac (limit ${MAX_COPY_BYTES / 1024 / 1024} MB).`, 413);
+      return fs.readFileSync(p);
     },
     async download(_userId, botId, rel) {
       const p = inside(filesRoot(botId), rel);

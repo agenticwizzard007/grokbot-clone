@@ -61,6 +61,9 @@ internal.push(...'vault_list vault_fill vault_request_login'.split(' '));
 // Workflow maps: get_workflow_plans is a read-only plan read; save_workflow_plan only saves the explanatory
 // graph (owner-only, revision-pinned, validated) and keeps agreed steps, activation and permissions; it never starts work.
 internal.push(...'get_workflow_plans save_workflow_plan'.split(' '));
+// Native Mac only: apps by name and copying a Library file to ~/Downloads/Swarm. Offered only when the account's
+// computer is the user's Mac; they follow the computer approval policy (list_apps is read-only).
+internal.push(...'open_app list_apps copy_file_to_mac'.split(' '));
 test('R11-2 audit covers every registered native tool', () => {
   const registered = [...toolMap.keys()].sort();
   const audited = [...internal, 'deliver_artifact', 'retry_delivery'].sort();

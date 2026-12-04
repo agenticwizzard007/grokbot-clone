@@ -35,6 +35,8 @@
 //   --playwright-mcp PATH     bundled @playwright/mcp cli.js (or PLAYWRIGHT_MCP_CLI)
 //   --browser-cdp URL         explicit desktop-only attach to an existing loopback CDP browser
 //   --parent-pid PID          stop when the launching Swarm app exits
+//   --status-file FILE        --local-device: keep a small JSON status (connected, which Bots are acting)
+//                             in FILE for the Swarm Mac app's on-screen indicator; no task data
 //   --max-width N             full desktop: screenshot width sent to Bots (default 1280)
 //   --multi                   cloud VM mode (Linux): every Bot gets its own virtual screen, Chrome
 //                             profile and shell folder on this machine (needs Xvfb, xdotool, ImageMagick)
@@ -134,6 +136,113 @@ export function validateDesktopOptions({ desktop, multi, localDevice, browserCdp
   }
   return null;
 }
+
+// ---------- native Mac helpers: apps by name, files from Swarm, status for the Mac app ----------
+
+/** An app name for `open -a`: letters, digits, spaces and . _ + ( ) , - only (no paths, quotes or shell syntax). */
+export function validateAppName(raw) {
+  const name = String(raw ?? '').trim().replace(/\.app$/i, '').trim();
+  if (!name || name.length > 80 || !/^[\p{L}\p{N}][\p{L}\p{N} ._+(),-]*$/u.test(name) || name.includes('..')) {
+    throw new Error('Give the app name as shown in Finder, e.g. "Safari" or "Microsoft Excel" (letters, digits, spaces and . _ + ( ) , - only).');
+  }
+  return name;
+}
+
+/** A plain file name for ~/Downloads/Swarm (never a path, never hidden). */
+export function safeDownloadName(raw) {
+  const base = String(raw ?? '').split(/[\\/]/).pop() ?? '';
+  const name = base.replace(/[\u0000-\u001f\u007f:*?"<>|]/g, '_').replace(/^[.\s]+/, '').trim().slice(0, 120);
+  return name || 'file';
+}
+
+/** Write a new file in `dir` without overwriting or following links: "name (2).ext" when the name is taken. */
+export function putFileExclusive(dir, rawName, data) {
+  fs.mkdirSync(dir, { recursive: true, mode: 0o755 });
+  const st = fs.lstatSync(dir);
+  if (!st.isDirectory() || st.isSymbolicLink()) throw new Error(`${dir} is not a folder.`);
+  const name = safeDownloadName(rawName);
+  const ext = path.extname(name);
+  const stem = name.slice(0, name.length - ext.length) || 'file';
+  for (let n = 1; n < 1000; n++) {
+    const target = path.join(dir, n === 1 ? name : `${stem} (${n})${ext}`);
+    try {
+      const fd = fs.openSync(target, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | (fs.constants.O_NOFOLLOW ?? 0), 0o644);
+      try { fs.writeFileSync(fd, data); } finally { fs.closeSync(fd); }
+      return target;
+    } catch (e) { if (e?.code !== 'EEXIST') throw e; }
+  }
+  throw new Error('Too many files with that name in Downloads/Swarm.');
+}
+
+export const MAX_PUT_BYTES = 10 * 1024 * 1024;
+
+/**
+ * Which Bots are acting on this Mac right now (server `agent-activity` events), mirrored to an
+ * optional status file for the Swarm Mac app. The file holds no task data: Bot ids and names only.
+ * Entries expire on their own if the server goes quiet (a lost "done" event never pins the indicator).
+ */
+export class AgentActivity {
+  constructor({ file = null, maxAgeMs = 6 * 60_000, now = Date.now } = {}) {
+    this.file = file;
+    this.maxAgeMs = maxAgeMs;
+    this.now = now;
+    this.bots = new Map(); // botId -> { name, since, seen }
+    this.connected = false;
+    /** Why the companion is stopping for good ('rejected', 'refused', 'replaced'): the Mac app must not restart it. */
+    this.reason = null;
+    this.write();
+  }
+  event(msg) {
+    const botId = String(msg?.botId ?? '');
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(botId)) return false;
+    if (msg.active === true) {
+      const name = String(msg.name ?? 'A Bot').replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 80) || 'A Bot';
+      const had = this.bots.get(botId);
+      this.bots.set(botId, { name, since: had?.since ?? this.now(), seen: this.now() });
+      if (!had || had.name !== name) this.write();
+    } else if (this.bots.delete(botId)) this.write();
+    return true;
+  }
+  expire() {
+    let changed = false;
+    for (const [botId, b] of this.bots) if (this.now() - b.seen > this.maxAgeMs) { this.bots.delete(botId); changed = true; }
+    if (changed) this.write();
+  }
+  setConnected(connected) {
+    if (!connected && this.bots.size) this.bots.clear();
+    else if (connected === this.connected) return;
+    this.connected = connected;
+    this.write();
+  }
+  clear() { this.bots.clear(); this.connected = false; this.write(); }
+  get snapshot() {
+    return { v: 1, pid: process.pid, connected: this.connected, active: [...this.bots].map(([botId, b]) => ({ botId, name: b.name, since: b.since })), reason: this.reason, updatedAt: this.now() };
+  }
+  write() {
+    if (!this.file) return;
+    // Atomic replace, private to this user: the Mac app polls this file.
+    const tmp = `${this.file}.${process.pid}.tmp`;
+    try {
+      fs.writeFileSync(tmp, JSON.stringify(this.snapshot), { mode: 0o600 });
+      fs.renameSync(tmp, this.file);
+    } catch { try { fs.rmSync(tmp, { force: true }); } catch { /* */ } }
+  }
+}
+
+/** Notice a clock jump (the computer slept, or the VM was frozen) and call onWake. Returns a stop function. */
+export function watchForWake(onWake, { tickMs = 1_000, jumpMs = 5_000, now = Date.now, setIntervalFn = setInterval, clearIntervalFn = clearInterval } = {}) {
+  let tick = now();
+  const timer = setIntervalFn(() => {
+    const t = now();
+    if (t - tick > jumpMs) onWake(t - tick);
+    tick = t;
+  }, tickMs);
+  timer?.unref?.();
+  return () => clearIntervalFn(timer);
+}
+
+/** Cloud VMs and the native Mac reconnect right after a wake instead of waiting for the server's ping. */
+export const reconnectsOnWake = ({ multi, localDevice }) => !!(multi || localDevice);
 
 export function validateBrowserCdp(raw) {
   const invalid = () => new Error('--browser-cdp must be an explicit loopback http(s)/ws(s) endpoint with no credentials, query, or fragment.');
@@ -453,6 +562,8 @@ const NO_SANDBOX = flag('no-sandbox');
 const IDLE_MS = Number(opt('idle-minutes', '30')) * 60_000;
 /** Set when Swarm's server started this companion ("Use this computer"): exit when that server is gone. */
 const PARENT_PID = Number(opt('parent-pid', '0')) || 0;
+/** --local-device: where the Swarm Mac app reads which Bots are acting (its private folder). */
+const STATUS_FILE = LOCAL_DEVICE && opt('status-file', '') ? path.resolve(opt('status-file', '')) : null;
 
 if (IS_MAIN && (!SERVER || !TOKEN)) {
   console.error('Usage: node swarm-companion.mjs --server <swarm url> --token <pairing token>\nGet both from Swarm: Settings → Computer → Connect your PC.');
@@ -1132,6 +1243,13 @@ JSON.stringify({ screen: !!$.CGPreflightScreenCaptureAccess() });
 
 let shotSeq = 0;
 
+/** Regular (Dock) apps that are running, and which one is in front. Reads only; no Automation permission. */
+export const MAC_RUNNING_APPS = `ObjC.import('AppKit');
+var apps = $.NSWorkspace.sharedWorkspace.runningApplications, out = [];
+for (var i = 0; i < apps.count; i++) { var a = apps.objectAtIndex(i); if (a.activationPolicy == 0 && a.localizedName) out.push({ name: ObjC.unwrap(a.localizedName), active: !!a.active }); }
+JSON.stringify(out);`;
+const MAC_APP_FOLDERS = ['/Applications', '/Applications/Utilities', '/System/Applications', '/System/Applications/Utilities', path.join(os.homedir(), 'Applications')];
+
 export const macBackend = {
   name: 'macOS',
   async size() {
@@ -1211,6 +1329,26 @@ export const macBackend = {
     }
   },
   async open(url) { await exec('/usr/bin/open', [url]); },
+  /** Open an app by name, or bring it to the front. No shell: the name is one argv entry after -a. */
+  async openApp(raw, execute = exec) {
+    const name = validateAppName(raw);
+    try { await execute('/usr/bin/open', ['-a', name], { timeoutMs: 20_000 }); }
+    catch (e) { throw new Error(/Unable to find application|can't open|cannot find/i.test(e.message) ? `No app named "${name}" is installed. Use list_apps to see the installed apps.` : `Could not open ${name}: ${e.message}`); }
+    return { app: name };
+  },
+  async listApps(execute = exec, folders = MAC_APP_FOLDERS) {
+    let running = [];
+    try {
+      running = JSON.parse((await execute('/usr/bin/osascript', ['-l', 'JavaScript', '-e', MAC_RUNNING_APPS], { timeoutMs: 15_000 })).toString());
+    } catch { running = []; }
+    const installed = new Set();
+    for (const dir of folders) {
+      let entries = [];
+      try { entries = fs.readdirSync(dir); } catch { continue; }
+      for (const e of entries) if (e.endsWith('.app') && !e.startsWith('.')) installed.add(e.slice(0, -4));
+    }
+    return { running: Array.isArray(running) ? running.slice(0, 100) : [], installed: [...installed].sort((a, b) => a.localeCompare(b)).slice(0, 400) };
+  },
   async checkPermissions(execute = exec) {
     try {
       const out = await execute('/usr/bin/osascript', ['-l', 'JavaScript', '-e', MAC_PERMISSION_PROBE]);
@@ -1340,6 +1478,18 @@ class Desktop {
     const p = await this.picture(70);
     this.img = { width: p.width, height: p.height };
     return { data: p.data.toString('base64'), width: p.width, height: p.height };
+  }
+
+  async openApp(name) {
+    if (!this.b.openApp) throw new Error('Opening apps by name is only available on macOS. Use the computer_* tools instead.');
+    const r = await this.serial(() => this.b.openApp(name));
+    await sleep(1200);
+    return r;
+  }
+
+  async listApps() {
+    if (!this.b.listApps) throw new Error('Listing apps is only available on macOS.');
+    return this.b.listApps();
   }
 
   async open(raw) {
@@ -2006,6 +2156,14 @@ const DESKTOP_METHODS = {
   key: (d, p) => d.key(String(p.keys ?? '')),
   scroll: (d, p) => d.scroll(p),
   shell: (d, p) => d.shell(String(p.command ?? ''), Number(p.timeout) || 120),
+  open_app: (d, p) => d.openApp(String(p.app ?? '')),
+  list_apps: (d) => d.listApps(),
+  'file.put': (d, p) => {
+    if (!LOCAL_DEVICE || process.platform !== 'darwin') throw new Error('Copying files from Swarm is only available on the Swarm Mac app.');
+    const data = Buffer.from(String(p.data ?? ''), 'base64');
+    if (data.length > MAX_PUT_BYTES) throw new Error('That file is too large to copy (limit 10 MB).');
+    return { path: putFileExclusive(path.join(os.homedir(), 'Downloads', 'Swarm'), p.name, data) };
+  },
   'screencast.start': (d, p) => d.startScreencast(p.botId, p.mode),
   'screencast.stop': (d, p) => d.stopScreencast(p.botId),
 };
@@ -2062,7 +2220,7 @@ async function handleDesktop(msg) {
         if (first) reportBrowsers();
       }
       result = await DESKTOP_METHODS[method](desktop, params);
-      if (!['screenshot', 'screencast.start', 'screencast.stop'].includes(method)) log(`${params.botId} ${method}${method === 'open' ? ` ${params.url}` : method === 'key' ? ` ${params.keys}` : method === 'shell' ? ` ${String(params.command).slice(0, 80)}` : ''}`);
+      if (!['screenshot', 'screencast.start', 'screencast.stop', 'list_apps'].includes(method)) log(`${params.botId} ${method}${method === 'open' ? ` ${params.url}` : method === 'open_app' ? ` ${params.app}` : method === 'key' ? ` ${params.keys}` : method === 'shell' ? ` ${String(params.command).slice(0, 80)}` : ''}`);
     } else throw new Error(`Unknown method ${method}`);
     if (id !== undefined) send({ id, result: result ?? {} });
   } catch (e) {
@@ -2113,6 +2271,8 @@ if (IS_MAIN) setInterval(async () => {
 // ---------- connection to Swarm ----------
 
 const wsUrl = `${SERVER.replace(/^http/, 'ws')}/api/companion${LOCAL_DEVICE ? '/local' : ''}`;
+const agentActivity = IS_MAIN ? new AgentActivity({ file: STATUS_FILE }) : null;
+if (agentActivity) setInterval(() => agentActivity.expire(), 5_000).unref();
 let stopping = false;
 let connectionCommands = null;
 let backoff = 1000;
@@ -2149,7 +2309,12 @@ function connect() {
       else if (DESKTOP) log(`Connected to ${SERVER}. Your Bots can now use this computer's desktop (${desktop.b.name}, ${desktop.logical.w}x${desktop.logical.h}) and a shell. Press Ctrl+C to stop.`);
       else log(`Connected to ${SERVER}. Your Bots can now use a browser on this PC${HEADED ? '' : ' (headless; watch it from Swarm)'}. Press Ctrl+C to stop.`);
       welcomed = true;
+      agentActivity?.setConnected(true);
       reportBrowsers();
+      return;
+    }
+    if (msg.event === 'agent-activity') {
+      if (socket === ws && welcomed) agentActivity?.event(msg);
       return;
     }
     if (msg.method === 'cancel') {
@@ -2183,14 +2348,15 @@ function connect() {
     if (socket === ws) {
       socket = null;
       binaryFrames = false;
+      agentActivity?.setConnected(false);
       desktop?.stopScreencasts();
       for (const pending of screens.values()) void pending.then(s => s.desktop.stopScreencasts(), () => {});
       for (const pending of browsers.values()) void pending.then(b => b.stopScreencast(), () => {}).catch(() => {});
     }
     if (stopping) return;
-    if (ev.code === 4401) { console.error('Swarm rejected the pairing token. Get a new command from Settings → Computer → Connect your PC.'); shutdown(1); return; }
-    if (ev.code === 4403) { console.error(ev.reason || 'Swarm refused this companion.'); shutdown(1); return; }
-    if (ev.code === 4409) { console.error('Another companion connected with this account, so this one is stopping.'); shutdown(1); return; }
+    if (ev.code === 4401) { if (agentActivity) agentActivity.reason = 'rejected'; console.error('Swarm rejected the pairing token. Get a new command from Settings → Computer → Connect your PC.'); shutdown(1); return; }
+    if (ev.code === 4403) { if (agentActivity) agentActivity.reason = 'refused'; console.error(ev.reason || 'Swarm refused this companion.'); shutdown(1); return; }
+    if (ev.code === 4409) { if (agentActivity) agentActivity.reason = 'replaced'; console.error('Another companion connected with this account, so this one is stopping.'); shutdown(1); return; }
     log(`Disconnected (${ev.code}${ev.reason ? ` ${ev.reason}` : ''}). Reconnecting in ${Math.round(backoff / 1000)}s…`);
     // Complete cleanup before accepting another local connection/profile session.
     setTimeout(() => { void Promise.resolve(cleanup).then(connect); }, backoff);
@@ -2199,14 +2365,16 @@ function connect() {
   ws.onerror = () => { /* onclose follows */ };
 }
 
-// A cloud VM that was suspended wakes with a dead connection: notice the clock jump and reconnect now.
-if (MULTI) {
-  let tick = Date.now();
-  setInterval(() => {
-    const t = Date.now();
-    if (t - tick > 5_000 && socket) { log('Woke up after a pause; reconnecting.'); try { socket.close(); } catch { /* */ } }
-    tick = t;
-  }, 1_000).unref();
+// A cloud VM that was suspended, or a Mac that slept, wakes with a dead connection: notice the clock
+// jump and reconnect now instead of waiting for the server's ping to time out.
+if (IS_MAIN && reconnectsOnWake({ multi: MULTI, localDevice: LOCAL_DEVICE })) {
+  watchForWake(() => {
+    if (!socket || stopping) return;
+    log('Woke up after a pause; reconnecting.');
+    backoff = 1000;
+    agentActivity?.setConnected(false);
+    try { socket.close(); } catch { /* */ }
+  });
 }
 
 async function shutdown(code = 0) {
@@ -2219,6 +2387,7 @@ async function shutdown(code = 0) {
   await Promise.all([...screens.keys()].map((botId) => closeScreen(botId).catch(() => {})));
   for (const botId of [...browsers.keys()]) await closeBrowser(botId).catch(() => {});
   try { socket?.close(); } catch { /* */ }
+  agentActivity?.clear();
   process.exit(code);
 }
 if (IS_MAIN) {
