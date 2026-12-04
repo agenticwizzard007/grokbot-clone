@@ -22,7 +22,8 @@
 @keyframes live-activity-shimmer { from { background-position: 100% 0; } to { background-position: 0% 0; } }
 
 /* ---------- chat step line ---------- */
-.live-step-row { display: flex; align-items: center; gap: 10px; min-width: 0; max-width: 100%; }
+/* The mark is pinned to the top so a heartbeat arriving under the step grows the row downward and never moves the mark. */
+.live-step-row { display: flex; align-items: flex-start; gap: 10px; min-width: 0; max-width: 100%; }
 .live-step { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; font-size: 14px; line-height: 20px; }
 .live-step__text {
   overflow-wrap: anywhere; min-width: 0; color: transparent;
@@ -32,7 +33,7 @@
 }
 .live-step__time { color: var(--color-text-tertiary); font-size: 12px; font-variant-numeric: tabular-nums; }
 /* One indicator: the flock mark, then the step (primary) and the heartbeat (secondary) stacked beside it. */
-.live-step-stack { display: flex; flex: 1 1 auto; flex-direction: column; gap: 2px; min-width: 0; }
+.live-step-stack { display: flex; flex: 1 1 auto; flex-direction: column; gap: 2px; min-width: 0; padding-top: 6px; } /* 6px centers the 20px step line on the 32px mark */
 .live-step-row .activity-line.is-bare { padding: 0; }
 .activity-line__secondary { flex-basis: 100%; min-width: 0; padding-left: 40px; }
 .activity-line__secondary:empty { display: none; }
