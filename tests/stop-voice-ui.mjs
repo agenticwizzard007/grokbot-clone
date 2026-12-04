@@ -82,7 +82,7 @@ try {
     assert.equal(stops.length, 0);
     await page.getByRole('button', { name: 'Start live voice with Fixture Bot', exact: true }).click();
     const call = page.getByRole('region', { name: 'Voice call with Fixture Bot' });
-    await call.locator('.vcall__time').waitFor(); assert.match(await call.innerText(), /Listening/);
+    await call.locator('.vcall__time').waitFor(); assert.match(await call.innerText(), /listening/i); // Paper v3: phone "Listening", desktop "Voice on. <Bot> is listening"
     await page.screenshot({ path: path.join(evidence, `voice-live-${width}.png`), fullPage: true });
     await call.getByRole('button', { name: 'End call', exact: true }).click();
     voiceMode = 'timeout';
