@@ -18,6 +18,7 @@ body:has(.settings-reference), .paper-shell .settings-reference {
   --color-elevated: #fff;
   --color-bg-sidebar: #fafafa;
   --color-bg-tertiary: #f4f4f4;
+  --color-bg-subtle: #f4f4f4;
   --color-bg-active: #ededee;
   --color-bg-hover: #f0f0f0;
   --color-bg-secondary-hover: #e8e8e9;
@@ -46,6 +47,7 @@ body:has(.settings-reference), .paper-shell .settings-reference {
   --color-elevated: #202022;
   --color-bg-sidebar: #19191b;
   --color-bg-tertiary: #2d2d30;
+  --color-bg-subtle: #2d2d30;
   --color-bg-active: #323235;
   --color-bg-hover: #303033;
   --color-bg-secondary-hover: #3b3b3f;

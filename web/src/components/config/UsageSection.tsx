@@ -483,7 +483,7 @@ function AccountUsageReport() {
   return (
     <div className="usage-page">
       <Section title="Connected usage"><Card>
-        <div className="usage-overview__intro"><p>What’s left across your connected plans and APIs.</p><button type="button" disabled={usage.loading} onClick={refreshUsage}>{usage.loading ? 'Refreshing…' : 'Refresh'}</button></div>
+        <div className="usage-overview__intro"><button type="button" disabled={usage.loading} onClick={refreshUsage}>{usage.loading ? 'Refreshing…' : 'Refresh'}</button></div>
         {usage.summary ? connections.length ? <UsageConnections connections={connections} outdated={usage.error} /> : <p className="status-empty"><strong>Not connected</strong><span>Connect a plan or add an API key in Models and access to track usage.</span></p> : <p role="status" className="usage-card__note">{usage.error ? 'Usage unavailable. Try refreshing.' : 'Loading usage…'}</p>}
         {showAllowanceNote && <p className="usage-card__note usage-allowance-note">
           Swarm tracks recorded {allowance.source === 'tenant' ? 'model' : 'API'} spend {allowance.limitCents === null ? 'for the month.' : 'against the configured monthly allowance.'}

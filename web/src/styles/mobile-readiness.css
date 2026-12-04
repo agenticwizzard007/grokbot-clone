@@ -32,7 +32,7 @@
     input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='hidden'], [type='color'], [type='button'], [type='submit']),
     select, textarea, .text-input, .cfg-input, .cfg-select, .cfg-textarea, .pill-input,
     a.auth-button, .tasks-search, .create-bot__roles button, .model-picker__trigger
-  ):not(.composer__input, .search-modal__field input, .tasks-search input, .pill-input input, .settings-search input, .phone-auth__code, .sr-only) {
+  ):not(.composer__input, .search-modal__field input, .tasks-search input, .pill-input input, .settings-search input, .access-apps-search__field input, .phone-auth__code, .sr-only, .usage-scope--readonly) {
     border-color: var(--color-border-control) !important;
   }
   /* Search fields: one 1px outlined field, with the focus ring on the field rather than the bare text box. */

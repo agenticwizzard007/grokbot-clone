@@ -8,7 +8,7 @@ import { prefetchApps } from '../../lib/appsCatalogCache';
 import { visibleConnections, connectionStatus } from '@shared/connection-details';
 import { ConnectedAccountDetails, type DisplayAccount } from '../ConnectedAccountDetails';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Blocks, ChevronRight, CircleUserRound, Clock3, KeyRound, TextCursorInput, Monitor, PanelLeftOpen, Settings2, ShieldCheck } from 'lucide-react';
+import { Blocks, ChevronRight, CircleUserRound, Clock3, KeyRound, TextCursorInput, Monitor, PanelLeftOpen, Settings2, ShieldCheck, Search } from 'lucide-react';
 import { SettingRow, SettingIcon } from './SettingRow';
 export { SettingRow } from './SettingRow';
 import type { Toolkit, User } from '@shared/types';
@@ -199,7 +199,7 @@ function GeneralSection() {
   return <div className="settings-general">
     <Section title="Preferences" className="settings-appearance"><Card variant="list"><SettingRow icon={Settings2} title="Theme" sub="System follows your device’s appearance.">
           <Segmented label="Theme" value={theme} onChange={setTheme} options={(['light', 'dark', 'system'] as const).map(t => ({ value: t, label: THEME_LABEL[t] }))} />
-        </SettingRow>{!compact && <SettingRow icon={PanelLeftOpen} title="Show details panel" sub="Open the details panel by default in chats.">
+        </SettingRow>{!compact && <SettingRow icon={PanelLeftOpen} title="Show details panel">
           <Switch label="Show details panel" on={detailsDefault} onChange={v => { writeDetailsDefault(accountId, v); setDetailsDefault(v); }} />
         </SettingRow>}<SettingRow icon={Clock3} title="Time zone" sub={accountTimeZoneLabel((user as (User & { timezone?: string | null }) | null)?.timezone)}>
           <button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => useConfigUI.getState().openAppSettings('account')}>Change</button>
@@ -228,9 +228,7 @@ function KeyCard({ name, title, status, canEdit, onChange }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   return <div className="settings-key-row">
-    {/* Accounts that cannot change server keys get the reason instead of a disabled Add key button. */}
     <Row leading={name === 'direct' ? <KeyRound className="provider-icon provider-icon--generic" size={16} strokeWidth={1.75} aria-hidden /> : <ProviderMark provider={name === 'voice' ? 'xai' : name} />} title={<span className="settings-provider">{title}<span className="cfg-chip">{status.set ? 'Key saved' : 'Not connected'}</span></span>}
-      subtitle={canEdit ? undefined : <span className="cfg-row__sub key-row__reason">Not available on this server. Only the server owner can {status.set ? 'change' : 'add'} this key.</span>}
       trailing={canEdit && <button type="button" className="cfg-btn cfg-btn--secondary" disabled={busy} aria-expanded={editing} onClick={() => setEditing(v => !v)}>{status.set ? 'Replace' : 'Add key'}</button>} />
     {editing && <form className="settings-inline-form" onSubmit={async e => {
       e.preventDefault(); if (!value.trim() || busy) return;
@@ -284,7 +282,8 @@ function ServerKeysSection({ accountId, onReauth }: { accountId: string; onReaut
   if (error) return <p className="cfg-error" role="alert">{error}</p>;
   if (!keys) return <p role="status">Loading</p>;
   if (keys.isolated) return <>
-    <Section title="Providers"><Card variant="list">
+    {/* Accounts that cannot change server keys get the reason once, not on every row. */}
+    <Section title="Providers" footer={keys.canEdit ? undefined : <p className="status-note key-row__reason">Not available on this server. Only the server owner can change these keys.</p>}><Card variant="list">
       <OpenRouterSettings onReauth={onReauth} onChanged={() => refreshPersonal(value => value + 1)} />
       <PrivateKeysSettings accountId={accountId} onReauth={onReauth} />
     </Card></Section>
@@ -293,7 +292,8 @@ function ServerKeysSection({ accountId, onReauth }: { accountId: string; onReaut
   const chosen = keys.provider.chosen ?? keys.provider.value;
   const current = chosen === 'openrouter' ? keys.openrouterModel.value : keys.model.value;
   return <>
-    <Section title="Providers"><Card variant="list">
+    {/* Accounts that cannot change server keys get the reason once, not on every row. */}
+    <Section title="Providers" footer={keys.canEdit ? undefined : <p className="status-note key-row__reason">Not available on this server. Only the server owner can change these keys.</p>}><Card variant="list">
       <OpenRouterSettings onReauth={onReauth} onChanged={() => refreshPersonal(value => value + 1)} />
       <KeyCard name="direct" title="Model API" status={keys.direct} canEdit={keys.canEdit} onChange={changed} />
       <KeyCard name="voice" title="xAI voice" status={keys.voice} canEdit={keys.canEdit} onChange={changed} />
@@ -568,7 +568,7 @@ function PermissionsSection() {
           })}</Card></Section>
       {/* Computer approvals live on the Computer page; a labelled row says what opens there. */}
       <Section><Card variant="list" data-swarm-device-access-link="">
-        <Row leading={<SettingIcon icon={Monitor} />} title="Computer permissions" subtitle={<span className="cfg-row__sub">Ask before Bots use their computer, and device access.</span>}
+        <Row leading={<SettingIcon icon={Monitor} />} title="Computer permissions" subtitle={<span className="cfg-row__sub">Computer use and device access.</span>}
           trailing={<button type="button" className="cfg-btn cfg-btn--secondary" aria-label="Open computer permissions" onClick={() => useConfigUI.getState().openAppSettings('computer')}>Open <ChevronRight size={14} aria-hidden /></button>} />
       </Card></Section>
     </>
@@ -717,16 +717,17 @@ function AccountAppsSection({ accountId }: { accountId: string }) {
     {(connectionsError || appsError) && <p className="cfg-error" role="alert">{connectionsError || appsError}</p>}
     {error && <p className="cfg-error" role="alert">{error}</p>}
     <Card variant="list">
-      <Row title={<input className="text-input" type="search" aria-label="Search connected apps" placeholder="Search apps" value={query} onChange={e => setQuery(e.target.value)} />} trailing={<button type="button" className="cfg-btn cfg-btn--primary" onClick={openApps}>Connect</button>} />
+      <Row className="access-apps-search" title={<label className="access-apps-search__field"><Search size={18} strokeWidth={1.75} aria-hidden /><input type="search" aria-label="Search connected apps" placeholder="Search apps" value={query} onChange={e => setQuery(e.target.value)} /></label>} trailing={<button type="button" className="cfg-btn cfg-btn--primary" onClick={openApps}>Connect</button>} />
       {connections === null ? <Row title="Loading" /> : !visible.length ? <Row title="No connections" /> : visible.filter(c => `${c.toolkit} ${JSON.stringify(c)}`.toLowerCase().includes(query.toLowerCase())).map(c => {
       const status = connectionStatus(c.status, c.isDisabled);
       const name = toolkitDisplayName(c.toolkit, apps?.find(a => a.slug === c.toolkit)?.name);
-      return <div key={c.id}><Row leading={<SettingIcon icon={Blocks} />} title={<span className="settings-provider">{name}<span className="cfg-chip">{status === 'active' ? 'Connected' : status === 'needs_reauth' ? 'Sign in needed' : c.isDisabled ? 'Disabled' : 'Not connected'}</span></span>} subtitle={<ConnectedAccountDetails account={c} />} trailing={<SettingsMenu ariaLabel={`Manage ${name}`} disabled={busy} items={[
-        {label: 'Refresh status', disabled: refreshing, onSelect: () => void refresh()},
-        ...(status === 'needs_reauth' ? [{label: 'Sign in again', onSelect: () => void reconnect(c.toolkit)}] : []),
+      return <div key={c.id}><Row leading={<SettingIcon icon={Blocks} />} title={<span className="settings-provider">{name}<span className="cfg-chip">{status === 'active' ? 'Connected' : status === 'needs_reauth' ? 'Sign in needed' : c.isDisabled ? 'Disabled' : 'Not connected'}</span></span>} subtitle={<ConnectedAccountDetails account={c} />} trailing={<>
+        {/* A row that needs sign-in shows that action; Refresh status lives once, in the section footer. */}
+        {status === 'needs_reauth' && <button type="button" className="cfg-btn cfg-btn--danger" disabled={busy} onClick={() => void reconnect(c.toolkit)}>Sign in again</button>}
+        {(status === 'active' || c.status === 'EXPIRED') && <SettingsMenu ariaLabel={`Manage ${name}`} disabled={busy} items={[
         ...(status === 'active' ? [{label: 'Use by default', disabled: c.isDefault, onSelect: () => void manage(c.id, 'default')}, {label: 'Disconnect', onSelect: () => setDisconnectId(c.id)}] : []),
         ...(c.status === 'EXPIRED' ? [{label: 'Remove record', onSelect: () => setDisconnectId(c.id)}] : []),
-      ]} />} />
+      ]} />}</>} />
       {disconnectId === c.id && <div className="settings-inline-form"><p>{c.status === 'EXPIRED' ? 'Remove this expired record?' : `Disconnect ${name}?`}</p><ButtonGroup stack><button type="button" className="cfg-btn cfg-btn--secondary" disabled={busy} onClick={() => setDisconnectId(null)}>Cancel</button><button ref={disconnectButton} type="button" className="cfg-btn cfg-btn--danger" disabled={busy} onClick={() => void manage(c.id, c.status === 'EXPIRED' ? 'remove-expired' : 'disconnect')}>Confirm</button></ButtonGroup></div>}
       </div>;
     })}</Card>

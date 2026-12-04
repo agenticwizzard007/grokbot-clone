@@ -118,3 +118,13 @@
 @media (max-width: 760px) {
   .access-apps-settings .settings-row__actions { flex-direction: column; align-items: stretch; }
 }
+
+/* PB-P: Connected apps search keeps its icon and the Connect button on one row at every width. */
+.paper-shell .access-apps-search { flex-wrap: nowrap; }
+.paper-shell .access-apps-search > .layout-row__text { flex: 1 1 0; min-width: 0; }
+.paper-shell .access-apps-search > .layout-row__trailing { margin-left: 0; }
+.access-apps-search__field { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border: 1px solid var(--color-border-secondary); border-radius: var(--radius-full); color: var(--color-text-tertiary); background: var(--color-bg-pane); }
+.access-apps-search__field:focus-within { outline: 2px solid var(--color-border-focus); outline-offset: 1px; }
+.access-apps-search__field svg { flex: 0 0 18px; }
+.access-apps-search__field input { flex: 1 1 auto; min-width: 0; width: 100%; min-height: 42px; padding: 0; border: 0; outline: 0; background: transparent; color: var(--color-text-primary); font: inherit; font-size: 15px; }
+@media (max-width: 760px) { .access-apps-search__field input { font-size: 16px; } }

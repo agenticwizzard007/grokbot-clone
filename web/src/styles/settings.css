@@ -270,7 +270,7 @@
 .settings-account { display: flex; align-items: center; gap: var(--space-2); padding: var(--card-pad); border: 1px solid var(--color-border-secondary); border-radius: var(--radius-card); text-align: left; }
 .settings-account > span:nth-child(2) { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 2px; }
 .settings-account strong { font-size: 15px; line-height: 22px; font-weight: 600; }
-.settings-account small { font-size: 13px; line-height: 18px; color: var(--color-text-tertiary); }
+.settings-account small { font-size: 13px; line-height: 18px; color: var(--color-text-tertiary); overflow-wrap: anywhere; }
 .paper-shell .settings-account .account__initials { width: 44px; height: 44px; font-size: 15px; }
 @media (min-width: 761px) and (max-width: 1100px) {
   .paper-shell .paper-settings .app-settings__page:not(.layout-page) { padding: 24px 16px; }

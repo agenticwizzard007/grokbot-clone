@@ -101,7 +101,7 @@ export function AppSettings({ onBackToChat }: { onBackToChat: () => void }) {
     <nav className={`settings-nav access-nav${compact ? ' access-nav--phone' : ''}`} aria-label="Settings sections" onKeyDown={arrows}>
       {compact && <button type="button" className="settings-account" onClick={() => pick('account')}>
         <span className="account__initials">{(user?.name || user?.email || '?').split(/\s+/).map(word => word[0]).slice(0, 2).join('').toUpperCase()}</span>
-        <span><strong>{user?.name || 'Your account'}</strong></span>
+        <span><strong>{user?.name || 'Your account'}</strong>{user?.email && user.email !== user.name && <small className="settings-account__email">{user.email}</small>}</span>
         <ChevronRight size={18} aria-hidden />
       </button>}
       <label className="settings-search">
