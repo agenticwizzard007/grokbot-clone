@@ -1,0 +1,42 @@
+/* Attachments on sent messages. Tiles have fixed sizes so history does not move while images load. */
+.msg-attachments { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; max-width: 100%; }
+.bubble.is-agent .msg-attachments { align-items: flex-start; }
+.bubble__plain + .msg-attachments, .msg-attachments + .bubble__plain { margin-top: 8px; }
+.msg-attachments__images { display: grid; grid-template-columns: repeat(auto-fill, 112px); gap: 6px; justify-content: end; max-width: min(360px, 100%); }
+.msg-attachments__images.is-single { grid-template-columns: 220px; }
+.msg-attachments__image {
+  display: block; width: 112px; height: 112px; padding: 0; border: 1px solid var(--color-border-secondary); border-radius: var(--radius-md, 12px);
+  overflow: hidden; background: var(--color-bg-tertiary); cursor: zoom-in;
+}
+.msg-attachments__images.is-single .msg-attachments__image { width: 220px; height: 165px; }
+.msg-attachments__image img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.msg-attachments__image:focus-visible, .msg-attachments__file:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.msg-attachments__file {
+  display: flex; align-items: center; gap: 10px; width: min(280px, 100%); min-height: 52px; padding: 8px 12px 8px 8px;
+  border: 1px solid var(--color-border-secondary); border-radius: var(--radius-md, 12px); background: var(--color-bg-elevated);
+  color: var(--color-text-primary); text-decoration: none; text-align: left;
+}
+.msg-attachments__file:hover { background: var(--color-bg-elevated-hover, var(--color-bg-tertiary)); }
+.msg-attachments__icon { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 36px; height: 36px; border-radius: var(--radius-sm, 8px); background: var(--color-bg-tertiary); color: var(--color-text-secondary); }
+.msg-attachments__text { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
+.msg-attachments__name { display: flex; min-width: 0; font-size: 13px; line-height: 18px; font-weight: 600; white-space: nowrap; }
+.msg-attachments__meta { font-size: 12px; line-height: 16px; color: var(--color-text-tertiary); }
+.msg-attachments__download { flex: 0 0 auto; color: var(--color-text-secondary); }
+@media (max-width: 480px) {
+  .msg-attachments__images { grid-template-columns: repeat(auto-fill, 96px); max-width: min(300px, 100%); }
+  .msg-attachments__image { width: 96px; height: 96px; }
+  .msg-attachments__images.is-single { grid-template-columns: 200px; }
+  .msg-attachments__images.is-single .msg-attachments__image { width: 200px; height: 150px; }
+}
+
+.modal.attach-viewer { width: min(1100px, calc(100vw - 32px)); max-height: calc(100vh - 32px); background: var(--color-bg-elevated); }
+.attach-viewer .modal-page-back { display: none; }
+.attach-viewer__bar { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 16px; border-bottom: 0.5px solid var(--color-border-secondary); }
+.attach-viewer__name { flex: 1 1 auto; min-width: 0; font-size: 14px; font-weight: 600; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.attach-viewer__action {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 36px; height: 36px; padding: 0 10px;
+  border: 0; border-radius: var(--radius-full, 999px); background: transparent; color: var(--color-text-primary); font-size: 13px; text-decoration: none; cursor: pointer;
+}
+.attach-viewer__action:hover { background: var(--color-bg-tertiary); }
+.attach-viewer__stage { display: flex; align-items: center; justify-content: center; min-height: 0; flex: 1 1 auto; padding: 12px; overflow: auto; background: var(--color-bg-tertiary); }
+.attach-viewer__stage img { display: block; max-width: 100%; max-height: calc(100vh - 140px); object-fit: contain; }

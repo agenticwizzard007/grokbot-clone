@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { LoaderCircle, Mic, PhoneOff, TextCursorInput } from 'lucide-react';
+import { LoaderCircle, Mic, Paperclip, PhoneOff, TextCursorInput } from 'lucide-react';
 import type { Bot } from '@shared/types';
 import { api } from '../lib/api';
 import { acknowledgeSubmission, beginSubmission, pendingSubmission } from '../lib/chatSubmission';
@@ -20,6 +20,8 @@ import { expectRowsAfterSend } from '../lib/sseWatchdog';
 import { takeComposerHold, whenTypingIdle } from '../lib/typingGuard';
 import { observeComposerInput, resetInputLatency } from '../lib/inputLatency';
 import { useDisplayText } from '../lib/useDisplayText';
+import { ACCEPT } from '../lib/uploads';
+import { AttachmentTray, DropOverlay, addFiles, clearSentAttachments, useDraftAttachments, useFileDrop } from './composer/Attachments';
 
 const MAX_LINES = 6;
 const drafts = new Map<string, string>();
@@ -101,6 +103,10 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
   const dictationCancelRef = useRef<HTMLButtonElement>(null);
   const dictationRange = useRef<{ text: string; start: number; end: number } | null>(null);
   const setModal = useStore((s) => s.setModal);
+  // Attachments: the + menu picker, pasted images and files dropped anywhere on the chat.
+  const files = useDraftAttachments(draftKey);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const attach = (list: File[]) => { const problem = addFiles(draftKey, bot.id, list); if (problem) setError(problem); };
 
   // Per-bot drafts.
   // Phones don't take focus on open: it would raise the keyboard over the conversation.
@@ -253,16 +259,20 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
 
   const send = async () => {
     const t = text.trim();
-    if (!t || sending || pendingSends.has(draftKey) || !isActiveComposer(accountId, bot.id)) return;
+    const attachmentIds = files.readyIds;
+    if ((!t && !files.items.length) || sending || pendingSends.has(draftKey) || !isActiveComposer(accountId, bot.id)) return;
+    if (files.uploading) { setError('Wait for the files to finish uploading.'); return; }
+    if (files.failed) { setError('Remove or retry the files that did not upload.'); return; }
     const request = Symbol();
     pendingSends.set(draftKey, request); sendErrors.delete(draftKey);
     const current = () => useStore.getState().user?.id === accountId && pendingSends.get(draftKey) === request;
     setSending(true); setError(null);
     const sentAt = Date.now();
     try {
-      const submission = beginSubmission(draftKey, t);
-      await api.send(bot.id, t, submission.id);
+      const submission = beginSubmission(draftKey, t, attachmentIds);
+      await api.send(bot.id, t, submission.id, undefined, attachmentIds);
       acknowledgeSubmission(draftKey, submission.id);
+      clearSentAttachments(draftKey, attachmentIds);
       // MF-011: if the event stream stays silent for this Bot, reload its rows once.
       const botId = bot.id;
       expectRowsAfterSend(botId, () => { if (useStore.getState().user?.id === accountId) useStore.getState().loadRows(botId).catch(() => {}); }, { since: sentAt });
@@ -344,9 +354,13 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
   };
 
   const hasText = text.trim().length > 0;
+  const hasDraft = hasText || files.items.length > 0;
+  const { dropRect } = useFileDrop(area, attach, onScreen);
 
   return (
     <div className="composer-area" ref={area}>
+      <AttachmentTray draftKey={draftKey} items={files.items} />
+      <DropOverlay rect={dropRect} label="Images, PDFs, documents and text files up to 20 MB" />
       {error && <div className="composer__error" role="alert">{clean(error)} <button type="button" className="link-btn" onClick={() => { sendErrors.delete(draftKey); setError(null); }}>Dismiss</button></div>}
       {dictation.state !== 'idle' && (
         <div className="composer__dictation">
@@ -373,6 +387,7 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
                 placement="above"
                 onClose={() => setMenu(false)}
                 items={[
+                  { label: 'Attach files', hint: 'Images, PDFs, docs', icon: Paperclip, onSelect: () => fileInput.current?.click() },
                   { label: 'New conversation', onSelect: fresh },
                   { label: 'Connect apps', onSelect: () => setModal('apps') },
                   liveVoiceMenuItem(voice, inCall, switchingCall ? bot.name : undefined, connecting),
@@ -380,6 +395,8 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
                 ]}
               />
             )}
+            <input ref={fileInput} type="file" multiple accept={ACCEPT} hidden tabIndex={-1} aria-hidden
+              onChange={(e) => { const list = [...(e.target.files ?? [])]; e.target.value = ''; if (list.length) attach(list); if (!mobile) ref.current?.focus({ preventScroll: true }); }} />
           </span>
         <textarea
           ref={ref}
@@ -396,6 +413,13 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
             if (prefillPointerFocus.current) placePrefillCaret();
             prefillPointerFocus.current = false;
           }}
+          onPaste={(e) => {
+            const data = e.clipboardData;
+            const list = data.files.length ? [...data.files] : [...data.items].filter(item => item.kind === 'file').map(item => item.getAsFile()).filter((f): f is File => !!f);
+            if (!list.length) return;
+            e.preventDefault();
+            attach(list);
+          }}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); }
           }}
@@ -404,7 +428,7 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
           <ComposerModelMenu bot={bot} />
         </div>
         <div className="composer__right">
-          {!hasText && !running && <button
+          {!hasDraft && !running && <button
             type="button"
             className={`composer__cta composer__voice${inCall ? ' is-in-call' : ''}`}
             aria-label={voiceLabel}
@@ -416,16 +440,16 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
           >
             {connecting ? <LoaderCircle size={16} className="composer__voice-spinner" aria-hidden /> : inCall ? <PhoneOff size={16} aria-hidden /> : <Icon name="mic" />}
             </button>}
-          {running && !hasText ? (
+          {running && !hasDraft ? (
             <button type="button" className="composer__cta" onClick={stop} aria-label="Stop" title="Stop">
               <Icon name="stop" size={14} />
             </button>
-          ) : hasText ? (
+          ) : hasDraft ? (
             <button
               type="button"
               className="composer__cta"
               onClick={send}
-              disabled={sending}
+              disabled={sending || files.uploading || (!hasText && !files.readyIds.length)}
               aria-label="Send"
               title="Send (Enter)"
             >

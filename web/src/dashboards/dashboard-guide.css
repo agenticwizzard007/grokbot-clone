@@ -1,0 +1,31 @@
+.guide-source-controls {
+  display: grid;
+  gap: 8px;
+}
+
+.guide-source-update,
+.guide-progress-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.guide-source-update {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+
+.guide-source-update p {
+  color: var(--color-text-secondary);
+  font-size: 13px;
+}
+
+.dashboard-guide .guide-progress {
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+}
+
+.guide-progress-actions {
+  margin-inline-start: auto;
+}

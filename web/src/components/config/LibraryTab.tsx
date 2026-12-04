@@ -7,6 +7,7 @@ import { formatBytes } from './ui';
 import { setupResourceText } from './setupResources';
 import { SetupConnectionHelp } from './SetupConnectionHelp';
 import { Section } from '../layout';
+import { LibraryUpload, useLibraryUpload } from './LibraryUpload';
 
 export function LibraryTab({ bot }: { bot: Bot }) {
   const userId = useStore(state => state.user?.id);
@@ -58,11 +59,17 @@ function ComputerLibrary({ bot, userId }: { bot: Bot; userId?: string }) {
     finally { if (current()) setBusyFile(''); }
   };
   const crumbs = path ? path.split('/') : [];
+  // Uploads go into the folder being viewed; the saved Setup folder is read only.
+  const upload = useLibraryUpload(bot.id, path, userId, () => load());
+  const canUpload = list?.status === 'ok' && !loading && crumbs[0] !== 'Setup';
   const problem = setupResourceText(error || list?.error || '');
   const visibleFiles = list?.files.filter(file => path || file.name !== 'Setup') ?? [];
-  // Files on the Bot's computer are read only here; there is no upload endpoint yet.
-  const refresh = <button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => void load()} disabled={!!loading}>Refresh</button>;
-  return <Section className="knowledge-files" aria-label="Computer files" title="Files" action={refresh}>
+  const refresh = <span className="library-upload__actions">
+    <LibraryUpload upload={upload} disabled={!canUpload} />
+    <button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => void load()} disabled={!!loading}>Refresh</button>
+  </span>;
+  return <Section className="knowledge-files" aria-label="Computer files" title="Files" action={refresh} {...upload.dropProps(canUpload)}>
+    {upload.status}
     {crumbs.length > 0 && <nav className="setup-paper__tabs knowledge-files__crumbs" aria-label="File path">
       <button type="button" onClick={() => navigate('')}>Files</button>
       {crumbs.map((part, index) => <button type="button" key={index} aria-current={index === crumbs.length - 1 ? 'location' : undefined} onClick={() => navigate(crumbs.slice(0, index + 1).join('/'))}>{part}</button>)}

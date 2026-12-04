@@ -44,6 +44,8 @@ jobs:
       - run: npm run test:isolation
       - run: npm run test:cli
       - run: npm run test:plan-connections
+      - name: Validate chat attachments and Bot Files uploads
+        run: npm run test:uploads
       - name: Validate operational alert rules
         shell: bash
         run: |

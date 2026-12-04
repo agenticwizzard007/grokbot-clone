@@ -46,7 +46,7 @@ export const GROUP_APPS_REFUSAL = "Group chats can't send to other apps. Ask me 
 export const setupNotice = (name: string) => `${name} is still being set up and can't answer in groups yet.`;
 
 /** Called instead of the agent loop when the user posts in a room. */
-export function dispatchRoomMessage(roomId: string, text: string, enqueue: (botId: string, t: any) => void) {
+export function dispatchRoomMessage(roomId: string, text: string, enqueue: (botId: string, t: any) => void, attachments: { name: string }[] = []) {
   const room = db.prepare('SELECT * FROM bots WHERE id=?').get(roomId) as any;
   const members = roomMembers(roomId);
   if (!members.length) {
@@ -77,6 +77,7 @@ export function dispatchRoomMessage(roomId: string, text: string, enqueue: (botI
         `[Group chat "${room.name}"] Members: ${members.map((x) => x.name).join(', ')}. ` +
         `${mentioned.length ? 'You were @mentioned.' : 'The user addressed the whole group.'}\n` +
         `Recent group messages:\n${recent}\n\n` +
+        (attachments.length ? `The user's latest message has ${attachments.length} attached file${attachments.length === 1 ? '' : 's'} (${attachments.map(a => a.name).join(', ')}), included with this notice.\n\n` : '') +
         `Reply to the group with post_to_group (group_name "${room.name}"), or end with a short plain reply; your final reply is posted to the group for you. ` +
         `Answer from the group conversation and what you already know. Group chats can't use other apps: no connected apps, email, Slack, MCP tools, your computer or browser${asksBeforeEveryAction(room.user_id) ? '. Every offered tool asks for approval in your own chat unless explicitly always allowed at this level. Wait for that decision.' : ', and no approvals.'} ` +
         `If you are asked to send, post, read or check anything in another app, do not look it up; reply exactly: "${GROUP_APPS_REFUSAL}" ` +

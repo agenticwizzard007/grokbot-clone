@@ -70,8 +70,8 @@ export interface ComputerProvider {
   screens(userId: string): { botId: string; screenId: string; lastUsedAt: number }[];
 
   files: {
-    /** Save a Library file for the Bot; returns the path to report to the model. */
-    save(userId: string, botId: string, name: string, content: string): Promise<string>;
+    /** Save a Library file for the Bot; returns the path to report to the model. `name` may include folders. Strings are UTF-8. */
+    save(userId: string, botId: string, name: string, content: string | Buffer): Promise<string>;
     list(userId: string, botId: string, rel: string, wake: boolean): Promise<LibraryListing>;
     /** A URL the browser can download the file from. */
     download(userId: string, botId: string, rel: string): Promise<string>;
