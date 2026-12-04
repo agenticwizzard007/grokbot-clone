@@ -41,6 +41,7 @@ import { LoopReceiptGroup } from '../handoffs/LoopReceiptGroup';
 import type { ReactNode } from 'react';
 import { StepApp, StepDetail } from '../activity/StepExtras';
 import { LiveStepLine } from '../activity/LiveStepLine';
+import { HeartbeatLine } from '../activity/HeartbeatLine';
 import { redactText } from '@shared/activity/redact';
 
 type Item =
@@ -565,6 +566,8 @@ export const Transcript = memo(function Transcript({ bot, generation, rows, live
             }
           }
         })}
+        {/* Watchdog heartbeat: elapsed time and the last real step while a run works. */}
+        {running && <HeartbeatLine botId={bot.id} live={live} />}
         {pendingResponse && (!empty || processing) && (
           <div ref={responseSlot} className={`first-response${empty ? ' first-response--empty' : ''}`} style={{ minHeight: responseHeight.current || undefined }}>
             {processing && <div className="live-step-row">

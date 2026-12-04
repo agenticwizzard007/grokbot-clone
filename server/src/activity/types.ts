@@ -59,3 +59,19 @@ export interface LiveStep {
   text: string;
   since: number;
 }
+
+/** Watchdog heartbeat for a running turn (activity/watchdog.ts). */
+export interface RunHeartbeat {
+  botId: string;
+  runId: string;
+  at: number;
+  startedAt: number;
+  elapsedMs: number;
+  /** Time since the last row, step, tool result or streamed token. */
+  idleMs: number;
+  /** The run is ended after this much idle time. */
+  stallAfterMs: number;
+  lastStep: { label: string; status: ActivityStatus; summary: string | null; timeoutSeconds: number | null } | null;
+  /** This heartbeat ended the run. */
+  stalled: boolean;
+}

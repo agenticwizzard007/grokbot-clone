@@ -343,7 +343,9 @@ export type ServerEvent = (
   | { type: 'synopses'; timezone?: string }
   | { type: 'ping' }
   /** One tool call snapshot from a run (see activity/types.ts). `event.id` is the replay cursor. */
-  | { type: 'activity'; event: import('./activity/types.js').ActivityEvent }) & { runId?: string; runBotId?: string };
+  | { type: 'activity'; event: import('./activity/types.js').ActivityEvent }
+  /** Watchdog heartbeat for a running turn; not durable, sent every SWARM_RUN_HEARTBEAT_MS. */
+  | { type: 'heartbeat'; heartbeat: import('./activity/types.js').RunHeartbeat }) & { runId?: string; runBotId?: string };
 
 /**
  * How hard the model thinks. The OpenRouter levels, plus 'ultracode': the model's highest level,

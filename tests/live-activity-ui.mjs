@@ -22,7 +22,7 @@ const before = process.env.LA_BEFORE === '1';
 const widths = (process.env.LA_WIDTHS ?? '1280,390').split(',').map(Number);
 await fs.mkdir(shots, { recursive: true });
 async function port() { const s = http.createServer().listen(0, '127.0.0.1'); await once(s, 'listening'); const n = s.address().port; await new Promise(r => s.close(r)); return n; }
-const apiPort = await port(), uiPort = await port(), modelPort = await port(), controlPort = await port();
+const apiPort = await port(), uiPort = await port(), modelPort = await port(), controlPort = await port(), brandPort = await port();
 const origin = `http://127.0.0.1:${uiPort}`;
 const env = {
   PATH: process.env.PATH, NODE_ENV: 'test', SWARM_ROLE: 'standalone', DEV_LOGIN: '1', SWARM_NO_SCHEDULER: '1',
@@ -30,7 +30,8 @@ const env = {
   COMPUTER_PROVIDER: 'local', PORT: String(apiPort), APP_URL: origin, SERVER_URL: origin, SWARM_API: `http://127.0.0.1:${apiPort}`,
   DIRECT_API_KEY: 'fixture', DIRECT_BASE_URL: `http://127.0.0.1:${modelPort}/v1`, LLM_PROVIDER: 'direct', OPENROUTER_API_KEY: '',
   COMPOSIO_API_KEY: 'fixture', INKBOX_TUNNEL: '0', WHATSAPP_DISABLED: '1', MEMORY_CONSOLIDATE_IDLE_MINUTES: '0',
-  FIXTURE_MODEL_PORT: String(modelPort), FIXTURE_CONTROL_PORT: String(controlPort), FIXTURE_MODEL_DELAY_MS: process.env.FIXTURE_MODEL_DELAY_MS ?? '1400', FIXTURE_APP_DELAY_MS: process.env.FIXTURE_APP_DELAY_MS ?? '2600',
+  FIXTURE_MODEL_PORT: String(modelPort), FIXTURE_CONTROL_PORT: String(controlPort), FIXTURE_BRAND_PORT: String(brandPort),
+  SWARM_FETCH_TEST_HOSTS: 'brand.fixture.test=127.0.0.1', SWARM_RUN_HEARTBEAT_MS: '2000', SWARM_RUN_STALL_MS: '20000', FIXTURE_MODEL_DELAY_MS: process.env.FIXTURE_MODEL_DELAY_MS ?? '1400', FIXTURE_APP_DELAY_MS: process.env.FIXTURE_APP_DELAY_MS ?? '2600',
 };
 const children = []; let log = ''; let browser, lastPage;
 function start(args, cwd = root) {
@@ -185,6 +186,30 @@ try {
       assert.doesNotMatch(await feed.innerText(), SECRET);
       await fits(page);
       await page.screenshot({ path: path.join(shots, `activity-tab-${width}.png`), fullPage: width < 761 });
+      assert.deepEqual(errors, []);
+      await context.close();
+    }
+
+    // ---------- watchdog: heartbeat line, then the stall error ----------
+    {
+      const { context, bot } = await account(width, 'light', 'watchdog');
+      const { page, errors } = await open(context, bot, 'light');
+      if (width < 761) await page.getByRole('button', { name: /^Quinn/ }).first().click();
+      await page.getByRole('textbox', { name: 'Message Quinn' }).fill('This run will stall after the browser step.');
+      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      const beat = page.locator('.transcript .heartbeat-line', { hasText: 'Last step: Computer: Browsing a site (failed)' });
+      await beat.waitFor();
+      assert.match(await beat.innerText(), /^Still working, \d+s\. Last step: Computer: Browsing a site \(failed\)\./);
+      await page.locator('.step.is-error .step__label', { hasText: 'Browsing a site' }).waitFor();
+      await fits(page);
+      await page.screenshot({ path: path.join(shots, `heartbeat-${width}.png`) });
+      const stalled = page.locator('.transcript').getByText(/Stopped: no progress for \d+ seconds\. Last step: Computer: Browsing a site \(failed/);
+      await stalled.first().waitFor({ timeout: 60000 });
+      assert.equal(await page.locator('.heartbeat-line').count(), 0, 'the heartbeat stops with the run');
+      await page.getByRole('button', { name: 'Retry' }).first().waitFor();
+      assert.equal(await page.locator('.first-response__mark').count(), 0, 'no spinner after the stall');
+      await fits(page);
+      await page.screenshot({ path: path.join(shots, `stall-error-${width}.png`) });
       assert.deepEqual(errors, []);
       await context.close();
     }

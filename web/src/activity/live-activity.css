@@ -83,3 +83,9 @@
 
 /* Bots list status pill: the same glyph before "Working". */
 .pb-pill .working-glyph { margin-right: 6px; vertical-align: -1px; }
+
+/* Watchdog heartbeat line (chat and Activity tab). */
+.heartbeat-line { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin: 0; padding: 2px 4px; font-size: 12px; line-height: 16px; color: var(--color-text-tertiary); overflow-wrap: anywhere; }
+.heartbeat-line svg { flex: none; }
+.heartbeat-line.is-quiet { color: var(--color-warn-text); }
+.heartbeat-line__idle { color: var(--color-warn-text); }

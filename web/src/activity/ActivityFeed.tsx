@@ -7,6 +7,9 @@ import { feedTime } from '../lib/time';
 import { botEvents, loadBotActivity, useActivity } from './store';
 import { ActivityIcon } from './ActivityIcon';
 import { ToolCallDetail } from './ToolCallDetail';
+import { HeartbeatLine } from './HeartbeatLine';
+import { useStore } from '../store';
+import { userFacingLive } from '../lib/audience';
 
 const STATUS: Record<ActivityStatus, [LucideIcon, string, string]> = {
   queued: [Clock, 'Queued', 'muted'], running: [LoaderCircle, 'Running', 'warn'], 'awaiting-approval': [Clock, 'Waiting for approval', 'warn'],
@@ -55,8 +58,10 @@ export function ActivityFeed({ botId }: { botId: string }) {
   const status = useActivity(state => state.bots[botId]);
   useEffect(() => { void loadBotActivity(botId, true); }, [botId]);
   const groups = useMemo(() => runs(botEvents(byKey, botId)), [byKey, botId]);
+  const live = useStore(state => userFacingLive(state.live[botId]));
   return <section className="activity-feed" aria-label="Tool activity">
     <h3 className="activity-feed__title">Tool activity</h3>
+    <HeartbeatLine botId={botId} live={live} />
     {status === 'error' && <p role="alert">Could not load tool activity. <button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => void loadBotActivity(botId, true)}>Retry</button></p>}
     {status === 'loading' && !groups.length && <p role="status">Loading tool activity...</p>}
     {status === 'loaded' && !groups.length && <p className="activity-feed__empty">No tool calls yet.</p>}

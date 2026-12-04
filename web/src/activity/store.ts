@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { ActivityEvent } from '@shared/activity/types';
+import type { ActivityEvent, RunHeartbeat } from '@shared/activity/types';
 
 /**
  * Live tool activity on the client. Snapshots arrive over the app's single SSE
@@ -12,6 +12,8 @@ interface ActivityState {
   /** Largest snapshot id seen; the replay cursor. */
   cursor: number;
   bots: Record<string, 'loading' | 'loaded' | 'error'>;
+  /** Latest watchdog heartbeat per Bot (not durable; one arrives every few seconds while a run works). */
+  heartbeats: Record<string, RunHeartbeat & { receivedAt: number }>;
   receive: (events: ActivityEvent[]) => void;
 }
 
@@ -19,6 +21,7 @@ export const useActivity = create<ActivityState>((set) => ({
   byKey: {},
   cursor: 0,
   bots: {},
+  heartbeats: {},
   receive(events) {
     if (!events.length) return;
     set(state => {
@@ -80,6 +83,11 @@ export async function loadBotActivity(botId: string, force = false): Promise<voi
 /** Called by the SSE client for each `activity` event. */
 export function receiveActivityEvent(event: ActivityEvent) {
   useActivity.getState().receive([event]);
+}
+
+/** Called by the SSE client for each watchdog `heartbeat` event. */
+export function receiveHeartbeat(heartbeat: RunHeartbeat) {
+  useActivity.setState(state => ({ heartbeats: { ...state.heartbeats, [heartbeat.botId]: { ...heartbeat, receivedAt: Date.now() } } }));
 }
 
 /** Reconnects replay missed snapshots. The SSE client announces them as `swarm:event` reconnect. */

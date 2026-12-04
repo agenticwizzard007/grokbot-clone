@@ -117,3 +117,63 @@ test('tool rows persist snapshots with an advancing replay cursor and drive the 
   assert.deepEqual(activityAfter('owner', missedFrom).map(e => e.id), seen.filter(e => e.id > missedFrom && replay.some(r => r.id === e.id)).map(e => e.id));
   assert.deepEqual(botActivity('owner', botId).map(e => e.callId), ['call-2', 'call-1']);
 });
+
+test('server-side fetch refuses private, link-local and local addresses', async () => {
+  const { blockedAddress, checkUrl, safeFetch, FetchRefused } = await import('../server/src/agent/web-fetch.js');
+  for (const ip of ['127.0.0.1', '10.1.2.3', '172.16.0.1', '192.168.1.1', '169.254.169.254', '100.64.0.1', '0.0.0.0', '224.0.0.1', '::1', '::', 'fc00::1', 'fd12::1', 'fe80::1', '::ffff:127.0.0.1', '::ffff:7f00:1', '::ffff:169.254.169.254']) assert.equal(blockedAddress(ip), true, ip);
+  for (const ip of ['93.184.216.34', '1.1.1.1', '2606:4700:4700::1111']) assert.equal(blockedAddress(ip), false, ip);
+  for (const url of ['file:///etc/passwd', 'ftp://example.com/x', 'http://user:pass@example.com/', 'http://localhost/', 'http://127.0.0.1/', 'http://[::1]/', 'http://169.254.169.254/latest/meta-data/', 'http://metadata.google.internal/', 'not a url']) assert.throws(() => checkUrl(url), FetchRefused, url);
+  // A host that resolves to a private address is refused at connect time.
+  const http = await import('node:http');
+  const local = http.createServer((req, res) => {
+    if (req.url === '/big') { res.writeHead(200, { 'content-type': 'text/plain' }); res.end(Buffer.alloc(3_000_000, 97)); return; }
+    if (req.url === '/redirect') { res.writeHead(302, { location: 'http://127.0.0.1/' }); res.end(); return; }
+    if (req.url === '/slow') return; // never answers
+    res.writeHead(200, { 'content-type': 'text/html' }); res.end('<title>ok</title>');
+  }).listen(0, '127.0.0.1');
+  await new Promise(r => local.once('listening', r));
+  const port = (local.address() as { port: number }).port;
+  await assert.rejects(safeFetch(`http://localtest.me:${port}/`, { maxBytes: 1000 }), /private|ENOTFOUND|EAI_AGAIN/);
+  // Test-only host mapping (NODE_ENV=test) reaches the local fixture, still bounded in size and time.
+  const before = { ...process.env };
+  Object.assign(process.env, { NODE_ENV: 'test', SWARM_FETCH_TEST_HOSTS: 'site.fixture.test=127.0.0.1' });
+  try {
+    const page = await safeFetch(`http://site.fixture.test:${port}/`, { maxBytes: 1000 });
+    assert.equal(page.status, 200); assert.equal(page.body.toString(), '<title>ok</title>');
+    const big = await safeFetch(`http://site.fixture.test:${port}/big`, { maxBytes: 1_000_000 });
+    assert.equal(big.truncated, true); assert.equal(big.body.length, 1_000_000);
+    await assert.rejects(safeFetch(`http://site.fixture.test:${port}/redirect`, { maxBytes: 1000 }), FetchRefused, 'a redirect to a private address is refused');
+    await assert.rejects(safeFetch(`http://site.fixture.test:${port}/slow`, { maxBytes: 1000, timeoutMs: 300 }), /too long/);
+  } finally { process.env.NODE_ENV = before.NODE_ENV; process.env.SWARM_FETCH_TEST_HOSTS = before.SWARM_FETCH_TEST_HOSTS ?? ''; local.close(); }
+  // Outside tests the mapping is ignored.
+  await assert.rejects(safeFetch(`http://site.fixture.test:${port}/`, { maxBytes: 1000 }), /private|ENOTFOUND|EAI_AGAIN/);
+});
+
+test('watchdog sends heartbeats and ends a run without progress with its last step', async () => {
+  const { watchRun, unwatchRun, noteProgress, checkRuns, STALL_MS } = await import('../server/src/activity/watchdog.js');
+  const botId = createBot('owner', { name: 'Brand Banner Studio' }).id;
+  setLive(botId, { isRunning: true, startedAt: Date.now(), activity: { kind: 'thinking', since: Date.now() } });
+  await new Promise(r => setImmediate(r));
+  const failedAt = Date.now();
+  const row = appendRow(botId, 'tool-call', { type: 'tool-call', callId: 'browse', name: 'open_browser', label: 'Browsing a site', status: 'queued', args: { url: 'https://example.com' }, jobId: 'job-watch' } as any);
+  updateRow(botId, row.seq, { ...(row.body as any), status: 'error', startedAt: failedAt, completedAt: failedAt + 5, summary: "Your PC isn't connected. token=abc123" });
+  const beats: any[] = [];
+  const off = hub.subscribe('owner', ev => { if (ev.type === 'heartbeat') beats.push(ev.heartbeat); });
+  let aborted: Error | undefined;
+  watchRun({ userId: 'owner', botId, runId: 'job-watch', abort: reason => { aborted = reason; } });
+  noteProgress(botId);
+  const start = Date.now();
+  checkRuns(start + 1000);
+  await new Promise(r => setImmediate(r));
+  assert.equal(aborted, undefined);
+  assert.equal(beats.at(-1).lastStep.label, 'Computer: Browsing a site');
+  assert.equal(beats.at(-1).lastStep.status, 'error');
+  assert.equal(beats.at(-1).stallAfterMs, STALL_MS);
+  checkRuns(start + STALL_MS + 1000);
+  await new Promise(r => setImmediate(r));
+  off(); unwatchRun(botId, 'job-watch');
+  assert.ok(aborted, 'the stalled run was aborted');
+  assert.match(aborted!.message, /^Stopped: no progress for \d+ minutes\. Last step: Computer: Browsing a site \(failed: Your PC isn't connected\. token=\[redacted\]\)/);
+  assert.ok(!aborted!.message.includes('abc123'));
+  assert.equal(beats.at(-1).stalled, true);
+});

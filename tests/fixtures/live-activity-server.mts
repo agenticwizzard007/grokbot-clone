@@ -49,7 +49,9 @@ mock.method(client.tools, 'execute', async (slug: string) => {
 });
 
 // ---------- scripted local model (Responses API) ----------
-type Step = { tool: string; args: Record<string, unknown> } | { say: string } | { fail: string };
+type Step = { tool: string; args: Record<string, unknown> } | { say: string } | { fail: string } | { hang: true };
+const BRAND = `http://brand.fixture.test:${process.env.FIXTURE_BRAND_PORT}`;
+export const seenOutputs: string[] = [];
 const pr = { owner: 'swarm-fixtures', repo: 'demo' };
 function script(text: string): Step[] {
   if (/pull requests/i.test(text)) return [
@@ -61,6 +63,15 @@ function script(text: string): Step[] {
     { tool: 'SWARM_APPS_EXECUTE', args: { connectionId: 'fixture-gmail', revision: 1, tool_slug: 'GMAIL_FETCH_EMAILS', arguments: { query: 'from:ci@example.test', max_results: 3 } } },
     { say: 'Two pull requests are open in swarm-fixtures/demo: #41 Add live activity stream (checks passing, build 812 passed) and #42 Fix sidebar status (checks pending). I could not run the checks command myself because no computer is connected, so these statuses come from GitHub and the CI email.' },
   ];
+  // Owner report t187u: the computer is not connected, the run must take another route.
+  if (/animated .*logo|banner/i.test(text)) return [
+    { tool: 'open_browser', args: { url: `${BRAND}/` } },
+    { tool: 'fetch_url', args: { url: `${BRAND}/` } },
+    { tool: 'download_file', args: { url: `${BRAND}/logo.svg`, filename: 'brand-logo.svg' } },
+    { say: 'I could not open a browser because no computer is connected, so I read the page and downloaded the logo from the server instead. brand-logo.svg is in Artifacts, ready for the animated banner.' },
+  ];
+  // A run whose model stops answering after a failed step (the 30 minute hang).
+  if (/stall/i.test(text)) return [{ tool: 'open_browser', args: { url: `${BRAND}/` } }, { hang: true }];
   if (/what can the qa bot do/i.test(text)) return [{ say: 'QA Test Bot reviews each release candidate. It runs the regression checklist, files an issue for each failure and posts a pass or fail summary here.' }];
   if (/check first/i.test(text)) return [{ say: 'Start with sign in and checkout. Those two flows changed most in the last release.' }];
   if (/report results/i.test(text)) return [{ say: 'After each run it posts a short summary in this chat with links to any new issues.' }];
@@ -89,11 +100,14 @@ http.createServer((req, res) => {
       const last = input.findLastIndex(item => item.role === 'user');
       const text = last >= 0 ? userText(input[last]) : '';
       const done = input.slice(last + 1).filter(item => item.type === 'function_call_output').length;
+      const outputs = input.slice(last + 1).filter(item => item.type === 'function_call_output');
+      if (outputs.length) seenOutputs.push(String(typeof outputs.at(-1).output === 'string' ? outputs.at(-1).output : JSON.stringify(outputs.at(-1).output)));
       const steps = script(text);
       step = steps[Math.min(done, steps.length - 1)];
       await sleep(MODEL_DELAY);
     }
     if ('fail' in step) return json(400, { error: { message: step.fail, type: 'invalid_request_error' } });
+    if ('hang' in step) return; // never answers; the run watchdog must end the run
     const item = 'say' in step
       ? { type: 'message', id: id('msg'), role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: step.say, annotations: [] }] }
       : { type: 'function_call', id: id('fc'), call_id: id('call'), name: step.tool, arguments: JSON.stringify(step.args), status: 'completed' };
@@ -110,6 +124,14 @@ http.createServer((req, res) => {
     res.end();
   });
 }).listen(MODEL_PORT, '127.0.0.1');
+
+// ---------- a public brand site, reached through the server-side fetch ----------
+const LOGO = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Brand logo</title><circle cx="32" cy="32" r="28" fill="#111"/></svg>';
+http.createServer((req, res) => {
+  if (req.url === '/logo.svg') { res.writeHead(200, { 'content-type': 'image/svg+xml' }); return res.end(LOGO); }
+  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+  res.end('<!doctype html><html><head><title>Brand fixture</title><link rel="icon" href="/logo.svg"></head><body><img class="logo" src="/logo.svg" alt="Brand logo"><h1>Brand fixture</h1><p>Public page for the server-side fetch fallback.</p></body></html>');
+}).listen(Number(process.env.FIXTURE_BRAND_PORT), '127.0.0.1');
 
 // ---------- app: the full server, as deployed ----------
 await import('../../server/src/index.js');
@@ -128,5 +150,7 @@ control.post('/qa-setup', async c => {
   const result = await createTeammate({ creation_request_id: 'qa-test-bot', name: 'QA Test Bot', purpose: 'Review release candidates before they ship', responsibilities: ['Run the regression checklist on each release candidate'], out_of_scope: ['Deploying releases'], success_criteria: ['A pass or fail summary for every release candidate'], context_summary: 'Release candidates are announced in this chat.', action_boundaries: 'Report results in chat. Ask before filing issues in external systems.', handoff_notes: ['Report to the primary Bot'], workflows: [{ name: 'Release review', trigger: 'A release candidate is ready', steps: ['Run the checklist', 'Record failures'], output: 'A pass or fail summary' }], instructions: 'Be factual and brief.', source_message_seqs: [answer.seq] }, { userId: owner, botId, depth: 0, enqueueBotMessage: () => { throw new Error('No operational work during setup'); } } as never);
   return c.json(JSON.parse(result.output as string).bot);
 });
+/** What the model was told after each tool call (to check the computer fallback hint). */
+control.get('/outputs', c => c.json({ outputs: seenOutputs }));
 serve({ fetch: control.fetch, port: Number(process.env.FIXTURE_CONTROL_PORT), hostname: '127.0.0.1' });
 console.log('[live-activity fixture] ready');
