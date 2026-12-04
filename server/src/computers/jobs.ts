@@ -6,6 +6,7 @@ import { runSignal } from '../agent/run-scope.js';
 import { appendRow } from '../store.js';
 import { redactTextCredentials } from '../messaging/format.js';
 import { scrubVault } from '../vault/redact.js';
+import { redactText } from '../activity/redact.js';
 import { computers } from './index.js';
 import { companionConnected, localProvider } from './local.js';
 import { setBackgroundJobSource, vmFor } from './cloudvm.js';
@@ -32,7 +33,7 @@ const MAX_RUNNING = Math.max(1, Number(process.env.COMPUTER_JOB_MAX_RUNNING ?? 8
 const MAX_WAIT_SEC = 280;
 
 /** Secrets never leave a job's output for the model, the chat or Activity. */
-export const redactJobText = (text: string) => scrubVault(redactTextCredentials(String(text ?? '')));
+export const redactJobText = (text: string) => redactText(scrubVault(redactTextCredentials(String(text ?? ''))));
 
 interface VmJobStatus {
   state: ComputerJobStatus | 'missing'; pid?: number | null; exitCode?: number | null; startedAt?: number | null;
