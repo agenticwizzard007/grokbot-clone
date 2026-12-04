@@ -50,7 +50,7 @@ function lastStep(run: Watched): RunHeartbeat['lastStep'] {
   const row = latest.get(run.botId, run.runId) as { data: string } | undefined;
   if (!row) return null;
   const event = JSON.parse(row.data) as ActivityEvent;
-  return { label: `${event.app}: ${event.action}`, status: event.status, summary: event.summary ? redactText(event.summary).slice(0, 200) : null, timeoutSeconds: timeoutOf(event) };
+  return { label: `${event.app}: ${event.action}`, status: event.status, summary: event.summary ? redactText(event.summary).slice(0, 200).replace(/[.\s]+$/, '') : null, timeoutSeconds: timeoutOf(event) };
 }
 
 function timeoutOf(event: ActivityEvent): number | null {
