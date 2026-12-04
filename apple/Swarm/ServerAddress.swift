@@ -11,7 +11,7 @@ struct ServerAddress: Equatable {
            let address = try? ServerAddress(value) {
             return address.url
         }
-        return URL(string: "https://swarm-team.fly.dev")!
+        return URL(string: "https://swarm-team-app.fly.dev")!
     }
     let url: URL
 

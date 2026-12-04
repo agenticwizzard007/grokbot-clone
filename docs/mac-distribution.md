@@ -22,7 +22,7 @@ Use your secret manager or GitHub's secret UI to transfer these values. Never pu
 The owner also chooses:
 
 - The reviewed source commit, version (`major.minor.patch`), increasing positive build number, and supported architectures (`universal`, `arm64`, `x64`). Version numbers are unique per Mac tag; do not reuse one to replace an artifact.
-- The approved **HTTPS server origin**, initially `https://swarm-team.fly.dev`, later the isolated-platform origin. Do not include a path, query, credentials or fragment. Building a client does not deploy or qualify that backend.
+- The approved **HTTPS server origin**, initially `https://swarm-team-app.fly.dev` (the staging Fly app `swarm-team-app`, also the app's built-in default), later the isolated-platform origin. Do not include a path, query, credentials or fragment. Building a client does not deploy or qualify that backend.
 - The website's Mac download location and the previous compatible release to retain for rollback.
 
 No real credentials are required for a manual dry run. Real Developer ID issuance, Sign in with Apple distribution authentication and notarization still require an owner-operated credentialed release; passing the dry run is not evidence of these services working.
@@ -51,7 +51,7 @@ Native builds and signing are tested when this workflow is manually dispatched. 
    ```bash
    gh workflow run release-mac.yml --ref mac-v1.2.3 \
      -f ref=mac-v1.2.3 -f version=1.2.3 -f build_number=42 \
-     -f server_origin=https://swarm-team.fly.dev \
+     -f server_origin=https://swarm-team-app.fly.dev \
      -f architectures=universal -f dry_run=false
    ```
 

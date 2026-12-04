@@ -30,7 +30,7 @@ Automatic native Mac and iPhone CI builds are paused while app work is deferred.
 
 ## Server configuration
 
-The app defaults to `https://swarm-team.fly.dev`. Use the native **… → Server settings** menu to point at your own server. It requires an HTTPS origin with no path, query, or embedded credentials. Debug builds additionally accept `http://localhost:8787` (and loopback IPs). Localhost on a physical iPhone is the phone itself; use an HTTPS server reachable from the device.
+The app defaults to `https://swarm-team-app.fly.dev` (a release build can stamp another origin; a server the user already saved in Server settings is kept). Use the native **… → Server settings** menu to point at your own server. It requires an HTTPS origin with no path, query, or embedded credentials. Debug builds additionally accept `http://localhost:8787` (and loopback IPs). Localhost on a physical iPhone is the phone itself; use an HTTPS server reachable from the device.
 
 Build and deploy **this version of the server and web app together** before using native Google sign-in or the new phone layout. Set `APP_URL` and `SERVER_URL` to that same public origin. A production server should have `DEV_LOGIN=0`. Keep the usual model and Composio keys on the server, never in the Apple project. The apps require connectivity and do not bundle or start the Node server. Packaged Mac builds include a local companion and its runtime, launched only from the native consent controls; ordinary development builds can omit that payload.
 

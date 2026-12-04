@@ -92,4 +92,35 @@ final class MacControlTokenFile {
     func remove() { try? FileManager.default.removeItem(at: directory) }
     deinit { remove() }
 }
+
+/// A private folder (mode 0700) where the companion keeps its status file for the indicator.
+/// It holds no credentials or task data: connection state and the names of acting Bots.
+final class MacControlStatusFile {
+    let directory: URL
+    let url: URL
+
+    init(temporaryDirectory: URL = FileManager.default.temporaryDirectory) throws {
+        var template = Array(temporaryDirectory.appendingPathComponent("swarm-status-XXXXXX").path.utf8CString)
+        let folder = template.withUnsafeMutableBufferPointer { buffer -> String? in
+            guard let base = buffer.baseAddress, let created = mkdtemp(base) else { return nil }
+            return String(cString: created)
+        }
+        guard let folder else { throw MacControlError.unavailable("Could not create a private folder for the companion status.") }
+        directory = URL(fileURLWithPath: folder, isDirectory: true)
+        url = directory.appendingPathComponent("status.json")
+    }
+
+    /// The latest status, or nil when the companion has not written one (or wrote something invalid).
+    func read() -> MacAgentStatus? {
+        let fd = open(url.path, O_RDONLY | O_NOFOLLOW)
+        guard fd >= 0 else { return nil }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        defer { try? handle.close() }
+        guard let data = try? handle.read(upToCount: 64 * 1024) else { return nil }
+        return MacAgentStatus.parse(data)
+    }
+
+    func remove() { try? FileManager.default.removeItem(at: directory) }
+    deinit { remove() }
+}
 #endif

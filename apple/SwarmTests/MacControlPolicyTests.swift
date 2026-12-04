@@ -88,6 +88,56 @@ final class MacControlPolicyTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.directory.path))
     }
 
+    func testStatusFileArgumentComesBeforeBrowserAttachment() throws {
+        let args = MacControlPolicy.arguments(companion: URL(fileURLWithPath: "/app/companion.mjs"), tokenFile: URL(fileURLWithPath: "/private/token"),
+            address: try ServerAddress("https://swarm.example.com"), parentPID: 1, playwright: URL(fileURLWithPath: "/app/mcp.js"),
+            statusFile: URL(fileURLWithPath: "/private/status/status.json"), browserCDP: "http://127.0.0.1:9222/")
+        XCTAssertEqual(Array(args.suffix(4)), ["--status-file", "/private/status/status.json", "--browser-cdp", "http://127.0.0.1:9222/"])
+    }
+
+    func testAgentStatusParsingIsBoundedAndNamesTheActingBots() throws {
+        let json = #"{"v":1,"pid":4,"connected":true,"active":[{"botId":"bot-1","name":"Researcher\nTwo","since":1},{"botId":"../x","name":"Bad"},{"botId":"bot-2","name":"   "}],"reason":null,"updatedAt":2}"#
+        let status = try XCTUnwrap(MacAgentStatus.parse(Data(json.utf8)))
+        XCTAssertTrue(status.connected)
+        XCTAssertEqual(status.active, [.init(id: "bot-1", name: "Researcher Two"), .init(id: "bot-2", name: "A Bot")])
+        XCTAssertEqual(status.label, "2 Bots are using your Mac")
+        XCTAssertEqual(MacAgentStatus(connected: true, active: [.init(id: "b", name: "Writer")], reason: nil).label, "Writer is using your Mac")
+        XCTAssertNil(MacAgentStatus.idle.label)
+        XCTAssertNil(MacAgentStatus.parse(Data(#"{"v":2,"active":[]}"#.utf8)))
+        XCTAssertNil(MacAgentStatus.parse(Data("not json".utf8)))
+        XCTAssertEqual(MacAgentStatus.parse(Data(#"{"v":1,"connected":false,"active":[],"reason":"rejected"}"#.utf8))?.reason, "rejected")
+        XCTAssertNil(MacAgentStatus.parse(Data(#"{"v":1,"connected":false,"active":[],"reason":"other"}"#.utf8))?.reason)
+    }
+
+    func testStatusFolderIsPrivateAndRemoved() throws {
+        let file = try MacControlStatusFile()
+        let folder = try FileManager.default.attributesOfItem(atPath: file.directory.path)
+        XCTAssertEqual((folder[.posixPermissions] as? NSNumber)?.intValue, 0o700)
+        XCTAssertNil(file.read())
+        try Data(#"{"v":1,"connected":true,"active":[{"botId":"bot-1","name":"Researcher"}]}"#.utf8).write(to: file.url)
+        XCTAssertEqual(file.read()?.active.first?.name, "Researcher")
+        file.remove()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.directory.path))
+    }
+
+    func testRestartsOnlyAnExplicitSessionWithBackoffAndALimit() {
+        func delay(_ attempt: Int, session: Bool = true, consent: Bool = true, grant: Bool = true, configuration: Bool = false, reason: String? = nil) -> TimeInterval? {
+            MacControlRestartPolicy.delay(attempt: attempt, sessionApproved: session, consentComplete: consent, savedGrant: grant, configurationError: configuration, reason: reason)
+        }
+        XCTAssertEqual([delay(0), delay(1), delay(2)], [2, 5, 15])
+        XCTAssertNil(delay(3))
+        XCTAssertNil(delay(0, session: false))
+        XCTAssertNil(delay(0, consent: false))
+        XCTAssertNil(delay(0, grant: false))
+        XCTAssertNil(delay(0, configuration: true))
+        for reason in ["rejected", "refused", "replaced"] { XCTAssertNil(delay(0, reason: reason)) }
+    }
+
+    func testStopShortcutIsControlOptionCommandEscape() {
+        XCTAssertEqual(MacStopShortcut.symbols, "⌃⌥⌘⎋")
+        XCTAssertEqual(MacStopShortcut.spoken, "Control+Option+Command+Esc")
+    }
+
     func testInvalidTokensNeverReachKeychainOrChildFiles() throws {
         for value in ["", "token\nvalue", " token", "token\0value", String(repeating: "a", count: 4097)] {
             XCTAssertFalse(MacControlPolicy.validToken(value))

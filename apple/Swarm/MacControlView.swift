@@ -1,4 +1,5 @@
 #if os(macOS)
+import AppKit
 import SwiftUI
 import WebKit
 import CoreText
@@ -129,8 +130,8 @@ struct MacControlView: View {
                         .foregroundStyle(MacControlBrand.secondary)
                     Spacer(minLength: 8)
                     if control.busy { ProgressView().controlSize(.small) }
-                    if control.running || control.busy {
-                        Button("Stop") { control.stop() }.buttonStyle(MacControlButtonStyle())
+                    if control.running || control.busy || control.restarting {
+                        Button("Stop") { control.stopNow() }.buttonStyle(MacControlButtonStyle())
                     } else {
                         Button(control.stopping ? "Stopping…" : "Connect this Mac") { control.start() }
                             .buttonStyle(MacControlButtonStyle(primary: true)).disabled(!control.canStart)
@@ -139,7 +140,7 @@ struct MacControlView: View {
                         Button("Disconnect") { control.disconnect() }.buttonStyle(MacControlButtonStyle())
                     }
                 }
-                Text("Stop keeps this Mac selected but offline. Disconnect returns agents to the cloud computer.")
+                Text("Stop keeps this Mac selected but offline. Disconnect returns agents to the cloud computer. Press \(MacStopShortcut.symbols) (\(MacStopShortcut.spoken)) anywhere to stop.")
                     .foregroundStyle(MacControlBrand.secondary)
             }
         }
@@ -324,9 +325,12 @@ struct MacControlMenu: View {
     let showControls: () -> Void
     var body: some View {
         Text("Mac control: \(control.statusLabel)")
+        if let acting = control.agentStatus.label { Text(acting) }
         if !control.accountID.isEmpty { Text(control.accountLabel) }
         Button("Computer & Device Access…", action: showControls)
-        Button("Stop Mac control", role: .destructive) { control.stop() }.disabled(!control.running && !control.busy)
+        Button("Stop Mac control", role: .destructive) { control.stopNow() }
+            .keyboardShortcut(.escape, modifiers: [.control, .option, .command])
+            .disabled(!control.running && !control.busy && !control.restarting)
         Button("Disconnect this Mac", role: .destructive) { control.disconnect() }.disabled(!control.canDisconnect)
     }
 }
@@ -334,8 +338,128 @@ struct MacControlMenu: View {
 struct MacControlMenuLabel: View {
     @ObservedObject var control: MacControlController
     var body: some View {
-        Label(control.running ? "Swarm Mac control running" : "Swarm Mac control stopped",
+        Label(control.agentStatus.label ?? (control.running ? "Swarm Mac control running" : "Swarm Mac control stopped"),
               systemImage: control.running ? "desktopcomputer.and.arrow.down" : "desktopcomputer")
     }
+}
+
+/// The on-screen sign that an agent is acting on this Mac: a small floating panel with the acting Bot
+/// and a Stop button. It never takes focus or activates Swarm, and only its own small frame receives
+/// clicks; everything around it reaches the apps below. The user can drag it elsewhere.
+@MainActor
+final class MacAgentIndicator: NSObject {
+    private var panel: MacAgentIndicatorPanel?
+    private let label = NSTextField(labelWithString: "")
+    private var onStop: (() -> Void)?
+    private var placed = false
+
+    var isVisible: Bool { panel?.isVisible == true }
+
+    func show(_ text: String, onStop: @escaping () -> Void) {
+        self.onStop = onStop
+        let panel = self.panel ?? makePanel()
+        self.panel = panel
+        label.stringValue = text
+        label.setAccessibilityLabel(text)
+        if let content = panel.contentView {
+            content.layoutSubtreeIfNeeded()
+            let size = content.fittingSize
+            let previous = panel.frame
+            var frame = previous
+            frame.size = NSSize(width: max(240, ceil(size.width)), height: max(36, ceil(size.height)))
+            // Keep the right edge where it was (or where the user dragged it) when the text changes.
+            frame.origin.x = previous.maxX - frame.width
+            // Place it again if it is not on any display (first show, or a display was removed).
+            if placed && !NSScreen.screens.contains(where: { $0.visibleFrame.intersects(frame) }) { placed = false }
+            if !placed, let screen = NSScreen.screens.first {
+                // Bottom right of the main display, clear of the Dock and menu bar.
+                let visible = screen.visibleFrame
+                frame.origin = NSPoint(x: visible.maxX - frame.width - 16, y: visible.minY + 16)
+                placed = true
+            }
+            panel.setFrame(frame, display: true)
+        }
+        if !panel.isVisible { panel.orderFrontRegardless() }
+    }
+
+    func hide() { panel?.orderOut(nil) }
+
+    @objc private func stopPressed() { onStop?() }
+
+    private func makePanel() -> MacAgentIndicatorPanel {
+        let panel = MacAgentIndicatorPanel(contentRect: NSRect(x: 0, y: 0, width: 320, height: 40),
+                                           styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        panel.isFloatingPanel = true
+        panel.level = .statusBar
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        panel.hidesOnDeactivate = false
+        panel.becomesKeyOnlyIfNeeded = true
+        panel.isMovableByWindowBackground = true
+        panel.isReleasedWhenClosed = false
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.title = "Swarm agent activity"
+
+        let background = NSVisualEffectView()
+        background.material = .hudWindow
+        background.blendingMode = .behindWindow
+        background.state = .active
+        background.wantsLayer = true
+        background.layer?.cornerRadius = 10
+        background.layer?.masksToBounds = true
+
+        let dot = NSView()
+        dot.wantsLayer = true
+        dot.layer?.backgroundColor = NSColor.systemRed.cgColor
+        dot.layer?.cornerRadius = 4
+        dot.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([dot.widthAnchor.constraint(equalToConstant: 8), dot.heightAnchor.constraint(equalToConstant: 8)])
+
+        label.font = .systemFont(ofSize: 12, weight: .medium)
+        label.textColor = .labelColor
+        label.lineBreakMode = .byTruncatingTail
+        label.maximumNumberOfLines = 1
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        label.widthAnchor.constraint(lessThanOrEqualToConstant: 240).isActive = true
+
+        let shortcut = NSTextField(labelWithString: MacStopShortcut.symbols)
+        shortcut.font = .systemFont(ofSize: 11)
+        shortcut.textColor = .secondaryLabelColor
+        shortcut.setAccessibilityLabel("Stop shortcut \(MacStopShortcut.spoken)")
+
+        let stop = MacIndicatorButton(title: "Stop", target: self, action: #selector(stopPressed))
+        stop.bezelStyle = .rounded
+        stop.controlSize = .small
+        stop.toolTip = "Stop Mac control (\(MacStopShortcut.spoken))"
+        stop.setAccessibilityLabel("Stop Mac control")
+
+        let row = NSStackView(views: [dot, label, shortcut, stop])
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        row.spacing = 8
+        row.edgeInsets = NSEdgeInsets(top: 6, left: 12, bottom: 6, right: 8)
+        row.translatesAutoresizingMaskIntoConstraints = false
+        background.addSubview(row)
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: background.leadingAnchor),
+            row.trailingAnchor.constraint(equalTo: background.trailingAnchor),
+            row.topAnchor.constraint(equalTo: background.topAnchor),
+            row.bottomAnchor.constraint(equalTo: background.bottomAnchor),
+        ])
+        panel.contentView = background
+        return panel
+    }
+}
+
+/// Never key or main: clicking Stop does not activate Swarm or take focus from the user's app.
+private final class MacAgentIndicatorPanel: NSPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+}
+
+/// Works on the first click even though its panel never becomes key.
+private final class MacIndicatorButton: NSButton {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 #endif

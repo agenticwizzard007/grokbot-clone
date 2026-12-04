@@ -63,9 +63,10 @@ enum MacControlPolicy {
         return url.absoluteString
     }
 
-    static func arguments(companion: URL, tokenFile: URL, address: ServerAddress, parentPID: Int32, playwright: URL, browserCDP: String? = nil) -> [String] {
+    static func arguments(companion: URL, tokenFile: URL, address: ServerAddress, parentPID: Int32, playwright: URL, statusFile: URL? = nil, browserCDP: String? = nil) -> [String] {
         var args = [companion.path, "--desktop", "--local-device", "--token-file", tokenFile.path,
          "--server", address.url.absoluteString, "--parent-pid", String(parentPID), "--playwright-mcp", playwright.path]
+        if let statusFile { args += ["--status-file", statusFile.path] }
         if let browserCDP { args += ["--browser-cdp", browserCDP] }
         return args
     }
@@ -73,6 +74,73 @@ enum MacControlPolicy {
     static func validToken(_ value: String) -> Bool {
         !value.isEmpty && value.utf8.count <= 4096 && !value.unicodeScalars.contains { CharacterSet.whitespacesAndNewlines.union(.controlCharacters).contains($0) }
     }
+}
+
+/// What the companion reports in its private status file (`--status-file`): its connection and which
+/// Bots are acting on this Mac now. Names come from the server, so they are trimmed and bounded here.
+struct MacAgentStatus: Equatable {
+    struct Bot: Equatable, Identifiable {
+        let id: String
+        let name: String
+    }
+    let connected: Bool
+    let active: [Bot]
+    /// Set when the companion stopped for good ("rejected", "refused", "replaced"): never restart it.
+    let reason: String?
+
+    static let idle = MacAgentStatus(connected: false, active: [], reason: nil)
+
+    static func parse(_ data: Data) -> MacAgentStatus? {
+        guard data.count <= 64 * 1024,
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              object["v"] as? Int == 1 else { return nil }
+        let rows = (object["active"] as? [[String: Any]]) ?? []
+        let bots: [Bot] = rows.prefix(20).compactMap { row in
+            guard let id = row["botId"] as? String, !id.isEmpty, id.count <= 64,
+                  id.unicodeScalars.allSatisfy({ CharacterSet.alphanumerics.contains($0) || $0 == "-" || $0 == "_" }) else { return nil }
+            let raw = (row["name"] as? String) ?? "A Bot"
+            let cleaned = String(raw.unicodeScalars.map { CharacterSet.controlCharacters.contains($0) ? " " : Character($0) }.prefix(80))
+                .trimmingCharacters(in: .whitespaces)
+            return Bot(id: id, name: cleaned.isEmpty ? "A Bot" : cleaned)
+        }
+        let reason = (object["reason"] as? String).flatMap { ["rejected", "refused", "replaced"].contains($0) ? $0 : nil }
+        return MacAgentStatus(connected: object["connected"] as? Bool == true, active: bots, reason: reason)
+    }
+
+    /// The indicator's text: one Bot by name, or how many.
+    var label: String? {
+        switch active.count {
+        case 0: return nil
+        case 1: return "\(active[0].name) is using your Mac"
+        default: return "\(active.count) Bots are using your Mac"
+        }
+    }
+}
+
+/// Automatic recovery after the companion exits unexpectedly. Only a connection the user explicitly
+/// started in this app session is restarted, with backoff and a small attempt limit.
+enum MacControlRestartPolicy {
+    static let delays: [TimeInterval] = [2, 5, 15]
+    /// A companion that stayed connected this long counts as healthy again: the attempt count resets.
+    static let healthyAfter: TimeInterval = 60
+    /// How long a running companion may stay disconnected (network loss, sleep) before control stops.
+    static let offlineGrace: TimeInterval = 90
+    /// After the Mac wakes, the companion reconnects on its own; give it this long before judging.
+    static let wakeGrace: TimeInterval = 45
+
+    /// The delay before the next restart, or nil when the companion must stay stopped.
+    /// `configurationError`: the companion exited with status 2 (bad options or no usable desktop); retrying cannot help.
+    static func delay(attempt: Int, sessionApproved: Bool, consentComplete: Bool, savedGrant: Bool, configurationError: Bool, reason: String?) -> TimeInterval? {
+        guard sessionApproved, consentComplete, savedGrant, reason == nil,
+              !configurationError, attempt >= 0, attempt < delays.count else { return nil }
+        return delays[attempt]
+    }
+}
+
+/// The global Stop shortcut (Carbon hot key, no Accessibility permission needed): Control+Option+Command+Esc.
+enum MacStopShortcut {
+    static let symbols = "\u{2303}\u{2325}\u{2318}\u{238B}"
+    static let spoken = "Control+Option+Command+Esc"
 }
 
 enum MacControlError: LocalizedError {
