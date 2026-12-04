@@ -1,5 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { Card, Row, ButtonGroup } from './layout';
+import { RefreshCw, WifiOff } from 'lucide-react';
+import { Page, Card, Row, ButtonGroup } from './layout';
 import { ProviderMark } from './ProviderMark';
 import { getCachedCliStatus, subscribeCliStatus } from '../lib/cliApi';
 import { useConfigUI } from '../configStore';
@@ -28,7 +29,8 @@ export function RosterFeedback() {
   return <LoadFeedback label="Bots" error={error} loading={loading || (!loaded && !error)} stale={loaded || hasBots} onRetry={() => { void useStore.getState().loadBots().catch(() => {}); }} />;
 }
 
-export function ConnectionFeedback() {
+/** True once live updates have been down for 5 seconds; brief reconnects stay quiet. */
+export function useConnectionLost() {
   const connected = useStore(s => s.sseConnected);
   const [lost, setLost] = useState(false);
   useEffect(() => {
@@ -36,8 +38,20 @@ export function ConnectionFeedback() {
     const timer = setTimeout(() => setLost(true), 5000);
     return () => clearTimeout(timer);
   }, [connected]);
+  return lost;
+}
+
+/** Pinned under the chat header, outside the scrolling thread. */
+export function ConnectionFeedback() {
+  const lost = useConnectionLost();
   if (!lost) return null;
-  return <Card className="connection-feedback" role="status"><span>Connection lost</span><button type="button" className="btn btn--secondary" onClick={() => window.dispatchEvent(new Event('swarm:resume'))}>Try again</button></Card>;
+  return <Page type="chat" className="connection-page"><Card className="connection-feedback" role="status">
+    <div className="connection-feedback__text">
+      <WifiOff size={18} aria-hidden />
+      <div><strong>Connection lost</strong><p>Sends when you reconnect.</p></div>
+    </div>
+    <button type="button" className="btn btn--secondary" onClick={() => window.dispatchEvent(new Event('swarm:resume'))}><RefreshCw size={16} aria-hidden />Try again</button>
+  </Card></Page>;
 }
 
 export function PlanFeedback() {
@@ -46,7 +60,7 @@ export function PlanFeedback() {
   const provider = status.selected;
   const name = provider === 'claude' ? 'Claude' : 'ChatGPT';
   return <Card className="plan-feedback">
-    <Row leading={<ProviderMark provider={provider} />} title={`${name} signed out`} trailing={<span className="plan-feedback__status">Sign in needed</span>} />
+    <Row leading={<ProviderMark provider={provider} />} title={`${name} signed out`} />
     <ButtonGroup stack><button type="button" className="btn btn--primary" onClick={() => { useConfigUI.getState().openAppSettings('subscriptions'); useConfigUI.setState({ subscriptionProvider: provider }); }}>Reconnect {name}</button></ButtonGroup>
   </Card>;
 }

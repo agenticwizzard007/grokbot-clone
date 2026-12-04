@@ -60,6 +60,7 @@ export function ApprovalCard({ body }: { body: Card<'approval'> }) {
           <div className="card__title">{clean(body.title)}</div>
           <div className="card__sub">{name}</div>
         </div>
+        {pending && <span className="approval-card__chip">Needs approval</span>}
       </div>
       {accountLabel && <div className="card__body">Account: {accountLabel}</div>}
       <Suspense fallback={<div className="card__body" role="status">Loading preview…</div>}><ActionPreview tool={body.tool} args={body.args} /></Suspense>

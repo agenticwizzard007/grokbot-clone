@@ -1,6 +1,6 @@
 // Transient states use only the development server and the seeded local Bot.
 export async function preparePbeState(page, state, botId) {
-  if(state === 'error') await page.route('**/api/cli', route => route.fulfill({json:{runtime:'server',selected:'claude',connected:false,providers:{claude:{installed:true,authenticated:false,subscription:false},codex:{installed:true,authenticated:false,subscription:false}}}}));
+  if(state === 'error') await page.route(url => url.pathname === '/api/cli', route => route.fulfill({json:{runtime:'server',selected:'claude',connected:false,providers:{claude:{installed:true,authenticated:false,subscription:false},codex:{installed:true,authenticated:false,subscription:false}}}}));
   await page.evaluate(async ({state,botId}) => {
     const {useStore} = await import('/src/store.ts');
     const {useVoice} = await import('/src/voice/call.ts');
