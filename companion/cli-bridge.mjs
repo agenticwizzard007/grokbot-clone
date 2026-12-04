@@ -322,6 +322,39 @@ export function claudeUsageWindows(result) {
   return windows.length ? { windows } : { windows, reason: 'no-windows' };
 }
 
+/** Codex windows are named by their length, never by slot: 300 minutes is the session window, 10080 the week. */
+export function codexWindowLabel(minutes) {
+  if (!Number.isFinite(minutes) || minutes <= 0) return { label: 'Plan limit' };
+  if (minutes === 300) return { label: 'Session limit', kind: 'session' };
+  if (minutes === 10080) return { label: 'Weekly limit', kind: 'weekly' };
+  if (minutes % 1440 === 0) return { label: `${minutes / 1440}-day limit` };
+  if (minutes % 60 === 0) return { label: `${minutes / 60}-hour limit` };
+  return { label: `${minutes}-minute limit` };
+}
+function codexWindow(w, suffix) {
+  if (!w || typeof w !== 'object') return null;
+  const used = w.usedPercent ?? w.used_percent;
+  if (!percent(used)) return null;
+  const { label, kind } = codexWindowLabel(w.windowDurationMins ?? w.window_minutes);
+  return { label: suffix ? `${label} · ${suffix}` : label, ...(kind ? { kind } : {}), usedPercent: used, resetsAt: resetTime(w.resetsAt ?? w.resets_at) };
+}
+/**
+ * Codex plan windows from `account/rateLimits/read` (camelCase: usedPercent, windowDurationMins, resetsAt in
+ * epoch seconds) or a `rate_limits` snapshot (snake_case: used_percent, window_minutes, resets_at).
+ * The main bucket is `rateLimitsByLimitId.codex` or `rateLimits`; other metered buckets keep their name.
+ */
+export function codexUsageWindows(result) {
+  if (!result || typeof result !== 'object') return { windows: [], reason: 'invalid-response' };
+  const byId = result.rateLimitsByLimitId && typeof result.rateLimitsByLimitId === 'object' ? result.rateLimitsByLimitId : {};
+  const main = byId.codex ?? result.rateLimits ?? result.rate_limits ?? (result.primary || result.secondary ? result : null);
+  const buckets = [[main, null], ...Object.entries(byId).filter(([id, bucket]) => id !== 'codex' && bucket && bucket !== main
+    && !(main && bucket.limitId && bucket.limitId === main.limitId)).map(([id, bucket]) => [bucket, safeLabel(bucket.limitName || id).trim() || null])];
+  const windows = buckets.flatMap(([bucket, suffix]) => bucket ? ['primary', 'secondary'].map(slot => codexWindow(bucket[slot], suffix)).filter(Boolean) : []);
+  const plan = safeLabel(main?.planType ?? main?.plan_type) || null;
+  if (!main) return { windows, plan, reason: windows.length ? undefined : 'not-reported' };
+  return windows.length ? { windows, plan } : { windows, plan, reason: 'no-windows' };
+}
+
 const SERVICE_TIER = /^[a-z][a-z0-9_-]{0,39}$/;
 /** Model, effort and Fast arguments for `codex exec`. Values were validated by validateParams. */
 export function codexSelectionArgs(params) {
@@ -409,6 +442,38 @@ export async function readCatalog(params, options = {}) {
     } finally { await rm(cwd, { recursive: true, force: true }); }
   });
 }
+
+/**
+ * Plan usage for one provider, read through the signed-in official CLI without a prompt or a turn.
+ * Codex: `codex app-server` → `account/read` (must be a ChatGPT login) → `account/rateLimits/read`.
+ * Owner decision t209u (2026-12-04) allows this read; generation still uses `codex exec` only.
+ */
+export const CODEX_USAGE = true;
+export async function readUsage(params, options = {}) {
+  if (params?.provider !== 'codex') throw new RunnerError('Usage reads are available for Codex only.');
+  return deadline(options.signal, 25_000, async signal => {
+    const cwd = await mkdtemp(join(tmpdir(), 'swarm-cli-usage-'));
+    try {
+      const args = ['app-server', '-c', 'forced_login_method="chatgpt"', '-c', 'model_provider="openai"', '-c', 'features.hooks=false', '-c', 'features.plugins=false',
+        '-c', 'features.apps=false', '-c', 'mcp_servers={}', '-c', 'notify=[]'];
+      if (options.fileCredentials === true) args.push('-c', 'cli_auth_credentials_store="file"');
+      return await controlSession('codex', args, options, cwd, signal, async (request, send) => {
+        await request('initialize', { clientInfo: { name: 'swarm', version: '1.0.0' } }, 10_000);
+        send({ method: 'initialized' });
+        const account = await request('account/read', { refreshToken: false }, 10_000);
+        if (account?.account?.type !== 'chatgpt') return { available: false, checkedAt: Date.now(), windows: [], plan: null, reason: 'not-available' };
+        let result, reason;
+        try { result = await request('account/rateLimits/read', null, CODEX_USAGE_TIMEOUT_MS); }
+        catch (error) { aborted(signal); reason = error?.code === 'timeout' ? 'timeout' : 'request-failed'; }
+        aborted(signal);
+        const parsed = result ? codexUsageWindows(result) : { windows: [], plan: null, reason };
+        const plan = parsed.plan || safeLabel(account.account.planType) || null;
+        return { available: parsed.windows.length > 0, checkedAt: Date.now(), windows: parsed.windows, plan, ...(parsed.reason ? { reason: parsed.reason } : {}) };
+      });
+    } finally { await rm(cwd, { recursive: true, force: true }); }
+  });
+}
+const CODEX_USAGE_TIMEOUT_MS = 15_000;
 
 function validateParams(params) {
   if (!params || typeof params !== 'object' || !Object.hasOwn(LABEL, params.provider)) throw new RunnerError('Provider must be codex or claude.');
@@ -1231,7 +1296,7 @@ async function connection(url, options) {
       send({ id: message.id, type: 'tool_call', call });
     });
     const localOptions = { codexPath: options.codexPath, claudePath: options.claudePath, env: options.env, signal: controller.signal, onToolCall };
-    const job = Promise.resolve().then(() => message.method === 'status' ? checkProviders(localOptions) : message.method === 'catalog' ? readCatalog(message.params, localOptions) : runGeneration(message.params, localOptions))
+    const job = Promise.resolve().then(() => message.method === 'status' ? checkProviders(localOptions) : message.method === 'catalog' ? readCatalog(message.params, localOptions) : message.method === 'usage' ? readUsage(message.params, localOptions) : runGeneration(message.params, localOptions))
       .then((result) => send({ id: message.id, result }), (error) => send({ id: message.id, error: safeError(error) }))
       .finally(() => {
         for (const reply of replies.values()) reply.reject(cancelled());
@@ -1247,7 +1312,7 @@ async function connection(url, options) {
     socket.addEventListener('open', () => {
       if (closed) { try { socket.close(); } catch {} return; }
       clearTimeout(handshake); openedAt = Date.now();
-      send({ type: 'hello', token: options.token, version: 1, device: hostname(), nativeMcp: true, noGenerationDeadline: true, codexExecOnly: CODEX_EXEC_ONLY, codexUltra: CODEX_ULTRA });
+      send({ type: 'hello', token: options.token, version: 1, device: hostname(), nativeMcp: true, noGenerationDeadline: true, codexExecOnly: CODEX_EXEC_ONLY, codexUltra: CODEX_ULTRA, codexUsage: CODEX_USAGE });
     });
     socket.addEventListener('message', receive);
     socket.addEventListener('close', (event) => {

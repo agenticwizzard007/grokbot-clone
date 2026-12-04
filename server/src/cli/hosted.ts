@@ -50,6 +50,7 @@ export interface RunnerOptions {
 interface Runner {
   checkProviders(options: RunnerOptions): Promise<CliProviders>;
   readCatalog(params: unknown, options: RunnerOptions): Promise<unknown>;
+  readUsage(params: unknown, options: RunnerOptions): Promise<unknown>;
   runGeneration(params: unknown, options: RunnerOptions): Promise<unknown>;
   startLogin(provider: CliProvider, options: RunnerOptions): Promise<LoginHandle>;
 }
@@ -159,6 +160,12 @@ export async function hostedGenerate(userId: string, params: unknown, signal?: A
 export async function hostedCatalog(userId: string, params: unknown, signal?: AbortSignal) {
   if (signingIn.has(userId)) throw new Error('Finish CLI sign-in before refreshing models.');
   return job(userId, signal, async opts => (await hostedRunner()).readCatalog(params, opts));
+}
+
+/** Plan usage read through the hosted profile's signed-in CLI; no prompt or turn. */
+export async function hostedUsage(userId: string, params: unknown, signal?: AbortSignal) {
+  if (signingIn.has(userId)) throw new Error('Finish CLI sign-in before reading usage.');
+  return job(userId, signal, async opts => (await hostedRunner()).readUsage(params, opts));
 }
 
 export function stopHostedJobs(userId: string) {

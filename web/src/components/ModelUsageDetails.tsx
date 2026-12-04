@@ -22,8 +22,8 @@ export function ModelUsageDetails({ onClose }: { onClose: (afterClose?: () => vo
   const { windows, checkedAt, state: usageState, reason } = useReportedPlanUsage(planMode ? catalog.usage : null);
   const planName = catalog.provider === 'codex-cli' ? 'Codex' : 'Claude Code';
   // The most specific honest state; never a number without a current reading.
-  const unavailable = usageState === 'stale' ? 'Awaiting update' : reason === 'not-shared' ? `${planName} hasn’t shared its plan limits with Swarm.`
-    : reason === 'checking' ? 'Checking usage…' : reason === 'read-failed' ? `Couldn’t read ${planName} usage. Retrying soon.` : 'Usage unavailable';
+  const unavailable = usageState === 'stale' || reason === 'checking' ? 'Awaiting update' : reason === 'not-shared' ? `${planName} hasn’t shared its plan limits with Swarm.`
+    : reason === 'read-failed' ? `Couldn’t read ${planName} usage. Retrying soon.` : reason === 'bridge-outdated' ? `Update the computer bridge to show ${planName} usage.` : 'Usage unavailable';
   const manage = () => onClose(() => useConfigUI.getState().openAppSettings(planMode || !known ? 'subscriptions' : 'keys'));
   return <section className={`usage-mode__panel${planMode ? ' is-plan' : ''}`} aria-label="Connection and usage">
     <header className="usage-mode__heading">
@@ -38,7 +38,7 @@ export function ModelUsageDetails({ onClose }: { onClose: (afterClose?: () => vo
           <progress aria-label={`${w.label} remaining`} aria-valuetext={remainingUsageDescription(left)} max={100} value={left} />
           <span className="usage-mode__muted">{w.resetsAt !== null ? usageResetPhrase(w.label, w.resetsAt) : 'Reset time not reported'}</span>
         </div>;
-      }) : <span className="model-billing" role="status">{unavailable}</span>}
+      }) : <p className="usage-mode__status" role="status">{unavailable}</p>}
       {checkedAt !== null && <p className="usage-mode__muted">Checked {dateLabel(checkedAt)}</p>}
     </div> : <span className="model-billing">Pay per use</span>)}
     <p className="usage-mode__scope">Voice has separate billing.</p>

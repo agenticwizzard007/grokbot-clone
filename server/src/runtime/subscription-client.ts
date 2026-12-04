@@ -83,6 +83,12 @@ export const isolatedRunner = {
     }
     return connect(options, { operation: 'catalog', provider }).done;
   },
+  /** Codex plan usage through the tenant's own signed-in CLI (no prompt). Older workers reject the operation. */
+  async readUsage(params: unknown, options: RunnerOptions) {
+    if ((params as { provider?: string })?.provider !== 'codex') throw new Error('Usage reads are available for Codex only.');
+    await requireCodexExecOnly(options);
+    return connect(options, { operation: 'usage', provider: 'codex' }).done;
+  },
   async runGeneration(params: unknown, options: RunnerOptions) {
     const provider = (params as { provider?: string })?.provider;
     if (provider !== 'codex' && provider !== 'claude') throw new Error('Select a subscription provider.');

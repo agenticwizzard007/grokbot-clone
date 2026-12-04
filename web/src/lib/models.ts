@@ -12,7 +12,7 @@ export interface PlanUsage {
   /** Epoch ms after which the reading is no longer current (older servers: checkedAt + 30s). */
   currentUntil?: number;
   /** Why there is no reading: see PlanUsageReason. */
-  reason?: 'checking' | 'read-failed' | 'not-shared';
+  reason?: 'checking' | 'read-failed' | 'bridge-outdated' | 'not-shared';
   windows: { label: string; usedPercent: number; resetsAt: number | null; kind?: 'session' | 'weekly' }[];
 }
 export type ModelProvider = 'openrouter' | 'direct' | 'codex-cli' | 'claude-cli';

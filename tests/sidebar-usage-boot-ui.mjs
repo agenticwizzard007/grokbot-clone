@@ -5,6 +5,7 @@ import Database from 'better-sqlite3';
 import { chromium } from 'playwright';
 import { layoutServer } from './layout-fixture.mjs';
 import { readableWords } from './paper-label-geometry.mjs';
+import { usageTextIssues } from './usage-text-geometry.mjs';
 
 const evidence = '.context/usage-condensed';
 fs.mkdirSync(evidence, { recursive: true });
@@ -203,6 +204,7 @@ async function checkCompact(surface) {
     }
     assert.ok((await surface.getAttribute('aria-label')).includes(`${nameAndQuota(id, remaining)}${level === 'warning' ? ', running low' : ''}`));
   }
+  assert.deepEqual(await usageTextIssues(surface.page(), '.sidebar-usage .usage-connection'), [], 'sidebar usage text never overlaps or clips');
   const { height } = await surface.boundingBox();
   assert.ok(height <= 280, `three-connection card is at most 280px, got ${height}px`);
   assert.doesNotMatch(await surface.innerText(), /\$|\bTokens\b|Running low|Limit reached|View all usage|Coordinator|Sonnet 4|GPT-4\.1/);
@@ -237,6 +239,7 @@ async function checkDetails(page) {
     if (level === 'warning') await window.getByText(/Running low/).waitFor();
   }
   assert.equal(await details.getByRole('progressbar').count(), allWindows.length);
+  assert.deepEqual(await usageTextIssues(page, '.usage-page .usage-connection'), [], 'Usage settings text never overlaps or clips');
   await checkWidth(details);
   return details;
 }
@@ -425,6 +428,7 @@ async function exercise(browser, server, original, width, theme) {
       assert.equal(await unshared.getByRole('progressbar').count(), 0);
       assert.doesNotMatch(await meter.innerText(), /\bUnavailable\b/);
       assert.match(await meter.getAttribute('aria-label'), /Codex · ChatGPT: Codex hasn’t shared its plan limits with Swarm/);
+      assert.deepEqual(await usageTextIssues(page, '.sidebar-usage .usage-connection'), [], 'honest states never overlap or clip');
       await page.screenshot({ path: `${evidence}/sidebar-honest-states.png` });
       snapshot = exhausted;
       await refresh();
