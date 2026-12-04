@@ -9,7 +9,8 @@ Decisions in [tenant infrastructure decisions](../../docs/tenant-infrastructure-
 key service, storage, Fly limits, budget and credentials. Use a dedicated staging organization; if only an organization
 shared with production is available, stop until the owner explicitly approves the staging boundary and inventory.
 Never use production apps, volumes, accounts or secrets for these tests. The initial tenant qualification bootstrap
-is also **unresolved**: step 9 explains why this guide cannot yet be executed end to end. No gate bypass is authorized.
+follows owner decision t210u (option A, step 9): a bounded, expiring bootstrap for one exact host image and at most two
+internal qualification tenants, with customer signups locked until every gate passes. No gate bypass is authorized.
 
 ## 0. Inputs you must already hold
 
@@ -332,17 +333,71 @@ curl --fail --silent --show-error https://swarm-gateway-staging.fly.dev/health
 ```
 The process-local TunnelBroker map requires exactly one serving platform machine; a second serving process is not
 safe failover. Health responses attest service readiness only. Do not deploy the provisioner yet: it exits until
-approved exact-image gate evidence exists, and no initial qualification bootstrap is implemented or approved.
+approved exact-image gate evidence exists or the bounded qualification bootstrap of step 9 is enabled for that image.
 
 ## 9. Qualification and release gates **[$ one performance-2x host for containment ≈ $0.09/hour]**
 
-**Stop before any step needing tenant inventory.** `startProvisioner` invokes `assertQualifiedImage` before starting
-workers. It requires `fly-network-isolation`, `nested-container-containment`, `signed-runtime-image`,
-`provider-hosted-login` and `provider-quotas` for the exact host image. Yet [provider qualification](../../docs/provider-qualification.md)
-requires two already provisioned isolated tenants. The coordinator confirmed on 2026-11-19 that no approved
-inventory-limited bootstrap exists. The owner must choose a bounded qualification contract or redesign; review and
-implementation must follow before the initial tenants can be created. Never seed passing gate rows, disable checks
-or insert tenant inventory directly to make this sequence proceed. Step 10 is conditional, not a bootstrap workaround.
+`startProvisioner` checks `fly-network-isolation`, `nested-container-containment`, `signed-runtime-image`,
+`provider-hosted-login` and `provider-quotas` for the exact host image. Network isolation and the
+[provider harness](../../docs/provider-qualification.md) need two already provisioned isolated tenants, so without a
+bootstrap the provisioner could never create them. The owner resolved this circular dependency on 2026-12-04
+(decision t210u) by approving **option A, a bounded qualification bootstrap**.
+
+What the bootstrap allows:
+
+- The provisioner may start for an image that is not yet fully qualified **only** while an operator-enabled bootstrap
+  for that exact `registry/app@sha256:<digest>` image is active. It logs `{"event":"provisioner_mode","mode":"qualification",...}`
+  at startup; a fully qualified image logs `"mode":"qualified"` and behaves exactly as before.
+- A bootstrap names who approved it and the owner decision reference (default `t210u`) and expires after at most
+  30 days (database CHECK). Only one bootstrap can be enabled at a time.
+- At most **two** internal qualification tenants (`tenants.purpose='qualification'`) may exist at once. Every one that is
+  not `deleted` counts, including `deleting` and `failed`. The limit is checked under a database advisory lock in the
+  same transaction that inserts the tenant and its `create` lifecycle job. These tenants have no identity or invitation
+  and never count toward customer capacity.
+- While the image is not fully qualified, the lifecycle worker claims only qualification tenant jobs. Customer
+  create/wake/suspend/delete jobs stay `queued` (never failed) and environment restore/update work waits. The scope
+  is re-read in every claim transaction: when the fifth gate is approved, the running provisioner switches to
+  ordinary provisioning without a restart. If the bootstrap is disabled or expires first, the running provisioner
+  only processes deletion of qualification tenants; a restarted provisioner refuses to start as before.
+
+What it does not allow:
+
+- Customer signups. Once any bootstrap has been enabled, new customer accounts are refused with a `not_open`
+  admission error ("Swarm is not open for new accounts yet") until the image of the most recent bootstrap has all
+  five approved gates. Disabling or letting an unqualified bootstrap expire does **not** reopen signups. Existing
+  sign-in, OAuth, sessions, phone and Composio behaviour are unchanged; phone attempts are noted on the waitlist.
+- Seeded or approved gates. The bootstrap never writes `release_gates`; evidence is recorded and approved only with
+  `release-gates-cli` as in item 5 below. `assertQualifiedImage` is unchanged and still guards recovery, migration
+  and capacity commands.
+- Other images, more than two tenants, a lifetime beyond 30 days or direct tenant inserts.
+
+Operator commands (trusted shell, `DATABASE_URL` supplied out of band, never in a tenant process):
+
+```sh
+image='registry.fly.io/<host app>@sha256:<signed digest from step 7>'
+node server/dist/platform/tenants-cli.js qualification enable --image "$image" --approved-by '<owner name>' --days 14 --decision t210u
+node server/dist/platform/tenants-cli.js qualification create-tenant --label 'Qualification A'
+node server/dist/platform/tenants-cli.js qualification create-tenant --label 'Qualification B'
+node server/dist/platform/tenants-cli.js qualification status            # bootstrap, tenants, jobs, gate status, signup lock
+```
+
+Then deploy the provisioner as in step 10 with `TENANT_HOST_IMAGE` set to the same digest and confirm its log line
+reports `"mode":"qualification"` and the bootstrap ID. Run the evidence steps below against the two tenants. Each
+internal tenant costs about the same as a running staging tenant in step 10 (about $27/month while running).
+Signing in to the internal tenants for the provider harness needs a separately reviewed identity binding; the
+bootstrap deliberately creates none (see [tenant qualification](../../docs/tenant-qualification.md)).
+
+Teardown of the two internal tenants after qualification (pass or fail), while the provisioner is still running:
+
+```sh
+node server/dist/platform/tenants-cli.js tenants delete --id <usr_...> --confirm <usr_...>   # once per qualification tenant
+node server/dist/platform/tenants-cli.js qualification status            # wait until both show state "deleted"
+node server/dist/platform/tenants-cli.js qualification disable --by '<operator>'
+```
+
+Deletion verifies actual machine, volume and app removal as described under Teardown. If the bootstrap has already
+expired and the provisioner was restarted, re-enable a short bootstrap for the same image to process the deletions,
+then disable it. Never insert tenant inventory directly, seed gate rows or disable checks to make this sequence proceed.
 
 The eventual evidence requirements are:
 
@@ -366,8 +421,9 @@ The eventual evidence requirements are:
 
 ## 10. Ordinary provisioning after qualification **[$ ≈ $25.40/month running, $1.50 volume]**
 
-Proceed only after the bootstrap contract is resolved and all five actual evidence gates for the candidate pass
-`release-gates-cli verify`. Deploy the provisioner using the same reviewed role-image digest as step 8:
+For ordinary customer provisioning, all five actual evidence gates for the candidate must pass
+`release-gates-cli verify`. During step 9 the same deployment runs in qualification mode. Deploy the provisioner using
+the same reviewed role-image digest as step 8:
 
 ```sh
 flyctl deploy -c infra/platform/fly.provisioner.toml -a swarm-provisioner-staging --image "$role_image" --ha=false

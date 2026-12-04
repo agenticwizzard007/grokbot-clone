@@ -4,6 +4,7 @@ import { getConnInfo } from '@hono/node-server/conninfo';
 import { Directory, hashToken, opaqueToken } from './directory.js';
 import { admissionCounts, inviteCode, signupLock, validWebInvite } from './onboarding.js';
 import { signupPolicy } from './signup.js';
+import { customerSignupsLocked } from './qualification.js';
 import { requestBoundary } from '../security/request.js';
 
 export function onboardingRoutes(directory: Directory) {
@@ -15,7 +16,8 @@ export function onboardingRoutes(directory: Directory) {
     let code: string | undefined;
     try { code = inviteCode(c.req.query('invite')); }
     catch { return c.json({ platform: true, state: 'invite_invalid' }); }
-    const state = counts.current >= counts.limit || policy.signupsPerDay > 0 && counts.today >= policy.signupsPerDay ? 'at_capacity'
+    const state = await customerSignupsLocked(directory.pool) ? 'not_open'
+      : counts.current >= counts.limit || policy.signupsPerDay > 0 && counts.today >= policy.signupsPerDay ? 'at_capacity'
       : policy.mode === 'closed' ? 'closed'
       : code ? await validWebInvite(directory.pool, code) ? 'invite_accepted' : 'invite_invalid'
       : policy.mode === 'invite' ? 'invite_needed' : 'open';

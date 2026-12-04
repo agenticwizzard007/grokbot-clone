@@ -75,7 +75,7 @@ Send each invite link yourself. After the first customer signs in, run `smoke.sh
 | Symptom | Likely cause | Fix |
 |---|---|---|
 | platform health 503 | directory LISTEN not ready (transaction pooling or missing grants) | use a direct or session pooled `DATABASE_URL`; rerun 6a and 6b |
-| provisioner will not start | no approved gate evidence for the image digest, or empty `TENANT_HOST_IMAGE` | record gates with `release-gates-cli.js` after qualification; never bypass |
+| provisioner will not start | no approved gate evidence for the image digest and no active qualification bootstrap for that exact digest, or empty `TENANT_HOST_IMAGE` | during initial qualification use `tenants-cli.js qualification enable` (staging-bootstrap.md step 9); otherwise record gates with `release-gates-cli.js` after qualification; never bypass |
 | sign-in loops or "unavailable" | provider credentials missing or redirect URI mismatch | check `GOOGLE_*`, redirect `<platform origin>/api/auth/google/callback` |
 | invite says used up | single use link already redeemed | create another with `invites create` |
 | two platform machines | Fly default HA | `flyctl machine destroy <id> -a <prefix>-platform --force` |

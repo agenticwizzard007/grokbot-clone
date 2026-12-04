@@ -8,6 +8,7 @@ const states: Record<string, [string, string]> = {
   invite_invalid: ['This invite has expired or been used up', 'Ask for a new invite or join the waitlist.'],
   at_capacity: ['Swarm is at capacity right now', 'All current places are taken. Join the waitlist for the next opening.'],
   closed: ['New accounts are paused right now', 'Join the waitlist and an operator can invite you when places reopen.'],
+  not_open: ['Swarm is not open yet', 'New accounts open after setup checks finish. Join the waitlist and an operator can invite you.'],
   waitlist_joined: ['You are on the waitlist', 'Your contact details have been saved. An operator will review your request.'],
 };
 export function PlatformOnboarding({ invite, result }: { invite?: string; result?: string }) {
@@ -17,7 +18,7 @@ export function PlatformOnboarding({ invite, result }: { invite?: string; result
     const controller = new AbortController();
     void fetch(`/api/auth/onboarding${invite ? `?invite=${encodeURIComponent(invite)}` : ''}`, { signal: controller.signal })
       .then(async response => { if (!response.ok) throw new Error(); return response.json(); })
-      .then(value => { if (value.platform === true) setState(result && ['invite_needed', 'invite_invalid', 'at_capacity', 'closed'].includes(result) ? result : value.state); else throw new Error(); })
+      .then(value => { if (value.platform === true) setState(result && ['invite_needed', 'invite_invalid', 'at_capacity', 'closed', 'not_open'].includes(result) ? result : value.state); else throw new Error(); })
       .catch(() => { if (!controller.signal.aborted) setError('Could not check signup availability. Please try again.'); });
     return () => controller.abort();
   }, [invite, result, retry]);
