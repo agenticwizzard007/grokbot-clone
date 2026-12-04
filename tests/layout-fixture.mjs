@@ -6,7 +6,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 
-export async function layoutServer({ root = path.resolve(new URL('..', import.meta.url).pathname), customization = false, dist } = {}) {
+export async function layoutServer({ root = path.resolve(new URL('..', import.meta.url).pathname), customization = false, dist, seed = 'tests/fixtures/layout.seed.mts' } = {}) {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-layout-'));
   async function port() { const s = net.createServer(); s.listen(0, '127.0.0.1'); await once(s, 'listening'); const p = s.address().port; await new Promise(r => s.close(r)); return p; }
   const apiPort = await port(), uiPort = await port(), base = `http://127.0.0.1:${uiPort}`;
@@ -33,8 +33,8 @@ export async function layoutServer({ root = path.resolve(new URL('..', import.me
   }
   const close = async () => { for (const c of children) c.kill(); await Promise.all(children.filter(c => c.exitCode === null).map(c => once(c, 'exit'))); fs.rmSync(temp, { recursive: true, force: true }); };
   try {
-    const seed = start(['--import', 'tsx', path.resolve('tests/fixtures/layout.seed.mts')]);
-    assert.equal((await once(seed, 'exit'))[0], 0, logs.join(''));
+    const seeding = start(['--import', 'tsx', path.resolve(seed)]);
+    assert.equal((await once(seeding, 'exit'))[0], 0, logs.join(''));
     await ready(`http://127.0.0.1:${apiPort}/api/health`, start(['--import', preload, '--import', 'tsx', 'server/src/index.ts']));
     const preview = dist ? ['preview', '--outDir', path.resolve(root, dist)] : [];
     await ready(base, start([path.join(root, 'web/node_modules/vite/bin/vite.js'), ...preview, '--host', '127.0.0.1', '--port', String(uiPort), '--strictPort'], path.join(root, 'web'), { SWARM_API: `http://127.0.0.1:${apiPort}` }));

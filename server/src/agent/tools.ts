@@ -40,6 +40,7 @@ import { WORKFLOW_PLAN_TOOLS } from './workflow-plan-tools.js';
 import { DELIVERABLE_TOOLS } from './deliverable-tools.js';
 import { WEB_FETCH_TOOLS } from './web-fetch-tools.js';
 import { recordArtifact } from '../deliverables/index.js';
+import { savedFileFor } from '../deliverables/saved-files.js';
 import { accountPreferences } from '../settings.js';
 import { isExternalAppWrite, isExternalOnBehalfAction } from './external-actions.js';
 import { appFailure } from './app-errors.js';
@@ -270,9 +271,10 @@ export const TOOLS: ToolDef[] = [
     impl: async (a, ctx) => {
       let name = String(a.filename).replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120);
       if (!name || /^\.+$/.test(name)) name = 'file.txt';
-      recordArtifact({ userId: ctx.userId, botId: ctx.botId, jobId: ctx.jobId, filename: name, content: String(a.content) });
+      const content = Buffer.from(String(a.content), 'utf8');
+      const artifact = recordArtifact({ userId: ctx.userId, botId: ctx.botId, jobId: ctx.jobId, filename: name, content });
       const library = workHash({ tab: 'Reports', botSlug: botSlug(getBotRow(ctx.botId)!) });
-      return { output: `Saved ${name} to Artifacts. [View Artifacts](${library})`, summary: `Saved ${name}`, savedFile: { filename: name, href: library } };
+      return { output: `Saved ${name} to Artifacts. [View Artifacts](${library})`, summary: `Saved ${name}`, savedFile: savedFileFor(artifact, content, library) };
     },
   },
   {

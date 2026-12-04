@@ -8,6 +8,7 @@ import { newId } from '../lib/ids.js';
 import { ownBot, writeOwner } from './ownership.js';
 import { getRoutineRun, runIdForJob } from './runs.js';
 import { DeliverableError, type Artifact } from './types.js';
+import { INLINE_IMAGE_TYPES } from './images.js';
 
 const MAX_BYTES = 10 * 1024 * 1024;
 interface ArtifactRow { id: string; user_id: string; bot_id: string; run_id: string | null; job_id: string | null;
@@ -26,7 +27,7 @@ function filename(name: string) {
   return name;
 }
 function mime(name: string) {
-  return ({ '.md': 'text/markdown', '.txt': 'text/plain', '.csv': 'text/csv', '.json': 'application/json', '.pdf': 'application/pdf', '.html': 'text/html' } as Record<string, string>)[path.extname(name).toLowerCase()] ?? 'application/octet-stream';
+  return ({ '.md': 'text/markdown', '.txt': 'text/plain', '.csv': 'text/csv', '.json': 'application/json', '.pdf': 'application/pdf', '.html': 'text/html', ...INLINE_IMAGE_TYPES } as Record<string, string>)[path.extname(name).toLowerCase()] ?? 'application/octet-stream';
 }
 
 /** Directory descriptors + O_NOFOLLOW prevent a changed parent/symlink from crossing Bot storage. */
@@ -97,4 +98,14 @@ export function readArtifact(userId: string, artifactId: string): { artifact: Ar
     return { artifact: a, content };
   } catch { throw new DeliverableError('Saved report is unavailable or failed its integrity check.', 409); }
   finally { if (fd !== undefined) fs.closeSync(fd); if (dir !== undefined) fs.closeSync(dir); }
+}
+
+/**
+ * The one artifact a transcript row saved, for rows written before they carried the artifact id.
+ * Matches owner, Bot, job and filename, and only when exactly one artifact matches.
+ */
+export function uniqueSavedArtifact(userId: string, botId: string, jobId: string | undefined, name: string): Artifact | null {
+  const rows = db.prepare('SELECT * FROM output_artifacts WHERE user_id=? AND bot_id=? AND job_id IS ? AND filename=? LIMIT 2')
+    .all(userId, botId, jobId ?? null, name) as ArtifactRow[];
+  return rows.length === 1 ? view(rows[0]) : null;
 }

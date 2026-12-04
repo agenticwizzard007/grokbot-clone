@@ -74,6 +74,7 @@
     "test:malformed-invite": "node tests/malformed-invite-ui.mjs",
     "test:session-boot": "node --import tsx --test tests/session-boot.test.mts && node tests/session-boot-ui.mjs",
     "test:tasks": "node tests/tasks-layout.mjs",
+    "test:inline-images": "node --import tsx --test tests/inline-images.test.mts && npm run build -w web && node tests/inline-images-ui.mjs",
     "test:layout-shift": "node --import tsx --test tests/layout-stability.test.mts && npm run build -w web && node tests/layout-shift-ui.mjs",
     "test:cli": "node --import tsx --test --test-concurrency=1 tests/cli-catalog.test.mts tests/cli-runner.test.mts tests/cli-native-runner.test.mts tests/cli-tool-manifest.test.mts tests/cli-tenant-browser-capability.test.mts tests/cli-tool-integrity-regressions.test.mts tests/cli-native-transport.test.mts tests/cli-native-isolated-transport.test.mts tests/cli-native-tools.test.mts tests/cli-runtime.test.mts tests/cli-login-runner.test.mts tests/cli-login.test.mts tests/cli-subscription.test.mts tests/cli-apps.test.mts tests/cli-concurrency.test.mts tests/cli-hosted-concurrency.test.mts tests/cli-supervisor.test.mts tests/pairing-token.test.mts && node tests/cli-chat.mjs",
     "cli:bridge": "node companion/cli-bridge.mjs",

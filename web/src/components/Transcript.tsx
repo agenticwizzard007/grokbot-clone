@@ -12,7 +12,7 @@ import { useDisplayText } from '../lib/useDisplayText';
 import { isInternalRow, userFacingLive } from '../lib/audience';
 import { CoworkerSetupCards } from './CoworkerSetupCards';
 import { AgentSetupCard } from './AgentSetupCard';
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Bot, LiveState, MessageBody, Row, ToolCallBody } from '@shared/types';
 import { BotAvatar, BotAvatarFor } from '../avatar/BotAvatar';
 import { clock, dividerLabel } from '../lib/time';
@@ -33,7 +33,8 @@ import { CalendarDays, Check, CircleAlert, CircleX, Clock, Copy, FileText, Globe
 import { toast } from '../lib/toast';
 import { MessageAttachments } from './MessageAttachments';
 import { stepApprovalOutcome } from '../lib/stepApproval';
-import { savedFileResult, savedFileLinksByMessage } from '../lib/savedFiles';
+import { savedFileLine, savedFileLinksByMessage, outputImages } from '../lib/savedFiles';
+import { AgentOutputImages } from './AgentOutputImages';
 import { handoffTurnFinished } from '../handoffs/presentation';
 import { HandoffRow, type HandoffRowBody } from '../handoffs/HandoffRow';
 import { groupReceipts } from '../handoffs/groupReceipts';
@@ -218,7 +219,8 @@ function Steps({ rows, visibility }: { rows: Row[]; visibility: ComponentVisibil
         <Icon name="chev_down" size={14} opacity={0.66} className="steps__chev" />
       </button>
       {rows.map(row => {
-        const saved = savedFileResult(row.body);
+        // Images show inline in the reply instead (RunImages); other files keep this line.
+        const saved = savedFileLine(row.body);
         return saved && <div key={row.seq} className="saved-file-result" data-row-seq={row.seq}>
           <span>Saved {saved.filename} to Artifacts.</span>
           <a href={saved.href}>View Artifacts</a>
@@ -254,6 +256,16 @@ function Steps({ rows, visibility }: { rows: Row[]; visibility: ComponentVisibil
     </div>
   );
 }
+
+/**
+ * Images the run saved, in the agent's reply group right after the run log and before the reply
+ * text. They stay outside the collapsible log (and show when the log is hidden), and sit above the
+ * text so a reply streaming in below never moves them.
+ */
+const RunImages = memo(function RunImages({ rows }: { rows: Row[] }) {
+  const images = useMemo(() => outputImages(rows), [rows]);
+  return images.length ? <AgentOutputImages images={images} /> : null;
+});
 
 /** Sends a failed request again once, with a stable submission id so a double tap cannot send twice. */
 function useNoticeRetry(row: Row) {
@@ -543,7 +555,7 @@ export const Transcript = memo(function Transcript({ bot, generation, rows, live
             case 'divider':
               return <div key={it.key} className="divider">{dividerLabel(it.ts)}</div>;
             case 'steps':
-              return <Steps key={it.key} rows={it.rows} visibility={runLog} />;
+              return <Fragment key={it.key}><Steps rows={it.rows} visibility={runLog} /><RunImages rows={it.rows} /></Fragment>;
             case 'row':
               return <SystemRow key={it.key} row={it.row} />;
             case 'failed':
@@ -554,6 +566,7 @@ export const Transcript = memo(function Transcript({ bot, generation, rows, live
                 <div key={it.key} className={`group is-${it.side}`} style={height ? { minHeight: height } : undefined}>
                   {it.side === 'left' && <AgentMessageHeading bot={bot} from={it.from} />}
                   {it.runRows && <Steps rows={it.runRows} visibility={runLog} />}
+                  {it.runRows && <RunImages rows={it.runRows} />}
                   {it.from && it.from.kind !== 'bot' && <SenderLabel from={it.from} />}
                   {it.rows.map((r, i) => (
                     r.body.type === 'message' && r.body.role === 'assistant' && !r.body.streaming && messageActions

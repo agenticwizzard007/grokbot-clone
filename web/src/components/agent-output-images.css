@@ -1,0 +1,35 @@
+/* Images an agent produced, inline in its reply. Frames are sized before the image loads
+   (aspect-ratio from the saved pixel size, capped height), so the transcript never moves. */
+.output-images { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2, 8px); width: 100%; max-width: 100%; }
+.output-images__grid { display: flex; flex-direction: column; gap: 12px; width: 100%; }
+.output-images.is-gallery .output-images__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.output-image { display: flex; flex-direction: column; min-width: 0; width: 100%; max-width: 100%; margin: 0; }
+.output-image__frame {
+  display: block; position: relative; width: 100%; max-height: min(560px, 70vh); padding: 0; overflow: hidden;
+  border: 1px solid var(--color-border-secondary); border-radius: var(--radius-md, 12px);
+  background: var(--color-bg-tertiary); cursor: zoom-in;
+}
+.output-images.is-gallery .output-image__frame { max-height: 360px; }
+/* scale-down: large images fit the frame, small ones (icons, logos) stay crisp at their own size. */
+.output-image__frame img { display: block; width: 100%; height: 100%; object-fit: scale-down; object-position: center; }
+.output-image__frame:focus-visible, .output-image__download:focus-visible, .output-images__more:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.output-image__caption { display: flex; align-items: center; gap: 4px; min-width: 0; min-height: 44px; padding-top: 2px; }
+/* Generated names differ in the middle (banner-01, banner-02), so wrap to two lines rather than cut the end.
+   Two classes so the layout primitives rule for spans ([data-layout] :is(span)) does not reset word-break. */
+.output-image .output-image__name {
+  flex: 1 1 auto; min-width: 0; font-size: 13px; line-height: 18px; color: var(--color-text-secondary); word-break: break-all;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
+}
+.output-image__download {
+  display: inline-flex; align-items: center; justify-content: center; flex: 0 0 44px; width: 44px; height: 44px; margin-right: -8px;
+  border-radius: var(--radius-full, 999px); color: var(--color-text-primary); text-decoration: none;
+}
+.output-image__download:hover { background: var(--color-bg-tertiary); }
+.output-images__more {
+  min-height: 44px; padding: 0 14px; border: 1px solid var(--color-border-secondary); border-radius: var(--radius-full, 999px);
+  background: transparent; color: var(--color-text-primary); font-size: 13px; cursor: pointer;
+}
+.output-images__more:hover { background: var(--color-bg-tertiary); }
+@media (max-width: 340px) {
+  .output-images.is-gallery .output-images__grid { grid-template-columns: minmax(0, 1fr); }
+}
