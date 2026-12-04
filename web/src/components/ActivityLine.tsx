@@ -3,6 +3,7 @@ import { useDisplayText } from '../lib/useDisplayText';
 import type { Bot, LiveState, Row } from '@shared/types';
 import { FlockMark } from './FlockMark';
 import { activityPhrase } from '../lib/phrases';
+import { liveStepText } from '../activity/liveStep';
 import { BrailleSpinner, ElapsedTimer, type SpinnerVariant } from './BrailleSpinner';
 import type { ActivityKind } from '@shared/types';
 import { modelSelection, useModels } from '../lib/models';
@@ -23,7 +24,8 @@ function WorkingPhrase({ live, rows }: { live: LiveState; rows: Row[] }) {
     return () => clearInterval(timer);
   }, []);
   const since = live.activity?.since ?? live.startedAt ?? now;
-  const phrase = clean(activityPhrase(live, rows, Math.max(0, Math.floor((now - since) / 6000))));
+  // The run's own current step wins over the derived phrase.
+  const phrase = clean(liveStepText(live) ?? activityPhrase(live, rows, Math.max(0, Math.floor((now - since) / 6000))));
   return <span className="activity-line__text shimmer" key={phrase}>{phrase}</span>;
 }
 

@@ -1,0 +1,86 @@
+/* Live activity: sidebar working state, chat step line, tool call details, Activity tab feed. */
+
+/* ---------- sidebar working state ---------- */
+.sidebar .bot-row__preview.sidebar-status.sidebar-working, .sidebar-working { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; overflow: hidden; white-space: nowrap; }
+.sidebar-working__text {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap !important;
+  color: transparent;
+  background: linear-gradient(90deg, var(--color-text-tertiary) 0%, var(--color-text-tertiary) 35%, var(--color-text-primary) 50%, var(--color-text-tertiary) 65%, var(--color-text-tertiary) 100%);
+  background-size: 250% 100%; -webkit-background-clip: text; background-clip: text;
+  animation: live-activity-shimmer 1.6s linear infinite;
+}
+.sidebar-working__time { flex: none; color: var(--color-text-tertiary); font-variant-numeric: tabular-nums; }
+.sidebar-working__time::before { content: '·'; margin-right: 6px; }
+
+.working-glyph { display: inline-grid; flex: none; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr); gap: 1px; }
+.working-glyph__cell { border-radius: 1px; background: var(--color-success); opacity: 0.25; animation: live-activity-pixel 1s steps(2, jump-none) infinite; }
+@keyframes live-activity-pixel { 0%, 100% { opacity: 0.25; } 45% { opacity: 1; } }
+@keyframes live-activity-shimmer { from { background-position: 100% 0; } to { background-position: 0% 0; } }
+
+/* ---------- chat step line ---------- */
+.live-step-row { display: flex; align-items: center; gap: 10px; min-width: 0; max-width: 100%; }
+.live-step { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; font-size: 14px; line-height: 20px; }
+.live-step__text {
+  overflow-wrap: anywhere; min-width: 0; color: transparent;
+  background: linear-gradient(90deg, var(--color-text-tertiary) 0%, var(--color-text-tertiary) 35%, var(--color-text-primary) 50%, var(--color-text-tertiary) 65%, var(--color-text-tertiary) 100%);
+  background-size: 250% 100%; -webkit-background-clip: text; background-clip: text;
+  animation: live-activity-shimmer 1.4s linear infinite;
+}
+.live-step__time { color: var(--color-text-tertiary); font-size: 12px; font-variant-numeric: tabular-nums; }
+
+/* ---------- transcript step additions ---------- */
+.step__app { display: inline-flex; align-items: center; gap: 4px; flex: none; color: var(--color-text-secondary); }
+.step__app-name { font-weight: 500; }
+.live-activity__icon { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 16px; height: 16px; color: var(--color-text-secondary); }
+.live-activity__icon .toolkit-logo { background: transparent; }
+
+/* ---------- expandable details ---------- */
+.tool-detail { flex-basis: 100%; min-width: 0; margin: 0 0 2px 22px; font-size: 12px; line-height: 16px; color: var(--color-text-secondary); }
+.tool-detail > summary { display: inline-flex; align-items: center; min-height: 24px; cursor: pointer; color: var(--color-text-tertiary); list-style: none; }
+.tool-detail > summary::-webkit-details-marker { display: none; }
+.tool-detail > summary::before { content: '›'; display: inline-block; width: 12px; transition: transform 120ms var(--ease-out, ease-out); }
+.tool-detail[open] > summary::before { transform: rotate(90deg); }
+.tool-detail > summary:hover { color: var(--color-text-primary); }
+.tool-detail__body { display: flex; flex-direction: column; gap: 4px; padding: 6px 0 4px 12px; border-left: 1px solid var(--color-border-tertiary); }
+.tool-detail__body h4 { margin: 4px 0 0; font-size: 11px; line-height: 16px; font-weight: 600; letter-spacing: 0.2px; text-transform: uppercase; color: var(--color-text-tertiary); }
+.tool-detail__meta { margin: 0; color: var(--color-text-tertiary); }
+.tool-detail__pre { margin: 0; max-width: 100%; max-height: 320px; overflow: auto; padding: 8px; border-radius: 6px; background: var(--color-bg-tertiary, rgba(127, 127, 127, 0.08)); font: 12px/16px var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--color-text-primary); }
+.tool-detail__more { align-self: flex-start; min-height: 24px; padding: 0; color: var(--color-text-secondary); text-decoration: underline; text-underline-offset: 2px; }
+.tool-detail__error { margin: 0; color: var(--color-danger-text); overflow-wrap: anywhere; }
+.tool-detail__note { margin: 0; color: var(--color-text-tertiary); }
+
+/* ---------- Activity tab ---------- */
+.activity-feed { display: flex; flex-direction: column; gap: 8px; margin: 0 0 16px; min-width: 0; }
+.activity-feed__title { margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; }
+.activity-feed__empty { margin: 0; color: var(--color-text-tertiary); font-size: 13px; }
+.activity-run { border: 1px solid var(--color-border-tertiary); border-radius: 10px; padding: 0 10px; min-width: 0; }
+.activity-run > summary { display: flex; align-items: center; gap: 8px; min-height: 40px; cursor: pointer; font-size: 13px; list-style: none; }
+.activity-run > summary::-webkit-details-marker { display: none; }
+.activity-run > summary::after { content: '⌄'; margin-left: 4px; color: var(--color-text-tertiary); }
+.activity-run[open] > summary::after { transform: rotate(180deg); }
+.activity-run__count { font-weight: 600; }
+.activity-run__state { font-size: 12px; }
+.activity-run__time { margin-left: auto; color: var(--color-text-tertiary); font-size: 12px; }
+.activity-run__list { list-style: none; margin: 0; padding: 0 0 8px; display: flex; flex-direction: column; gap: 6px; }
+.activity-event { display: flex; flex-direction: column; min-width: 0; }
+.activity-event__line { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; font-size: 13px; line-height: 18px; min-width: 0; }
+.activity-event__label { flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; color: var(--color-text-secondary); }
+.activity-event__label strong { font-weight: 600; color: var(--color-text-primary); }
+.activity-event__status { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--color-text-tertiary); }
+.activity-event__status.is-success { color: var(--color-success); }
+.activity-event__status.is-danger, .activity-run__state.is-danger { color: var(--color-danger-text); }
+.activity-event__status.is-warn, .activity-run__state.is-warn { color: var(--color-warn-text); }
+.activity-event .tool-detail { margin-left: 24px; }
+.activity-event.is-running .activity-event__status svg { animation: live-activity-spin 1s linear infinite; }
+@keyframes live-activity-spin { to { transform: rotate(360deg); } }
+
+/* Reduced motion: static glyph and plain status text, no pulse or shimmer. */
+@media (prefers-reduced-motion: reduce) {
+  .working-glyph__cell { animation: none !important; opacity: 0.6; }
+  .working-glyph__cell:nth-child(odd) { opacity: 1; }
+  .sidebar-working__text, .live-step__text { animation: none !important; background: none; color: var(--color-text-secondary); }
+  .activity-event.is-running .activity-event__status svg { animation: none !important; }
+}
+
+/* Bots list status pill: the same glyph before "Working". */
+.pb-pill .working-glyph { margin-right: 6px; vertical-align: -1px; }

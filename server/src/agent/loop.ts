@@ -22,6 +22,8 @@ import { appendHistory, appendRow, emitBot, getBotRow, getLive, getRow, loadHist
 import type { ApprovalStatus, RowBody, ToolCallBody } from '../types.js';
 import { composioTools, connectionsDetail } from '../composio.js';
 import { appName } from '../tool-activity.js';
+import { recordToolResult } from '../activity/events.js';
+import { redactText } from '../activity/redact.js';
 import { systemPrompt } from './prompt.js';
 import { requestAppConnection, connectionRequiredMessage } from './app-connections.js';
 import { isSetupRefusal, messageText, operationalHistory } from './setup-reply.js';
@@ -633,7 +635,7 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
     const credits = !ctrl.signal.aborted && isCreditError(e)
       ? (e instanceof ApiCreditsError ? e : new ApiCreditsError(e, llmProvider(), llmProvider() === 'openrouter' ? env.openrouterBaseUrl : env.directBaseUrl)).credits
       : undefined;
-    const msg = ctrl.signal.aborted ? interruptionMessage(ctrl.signal) : credits ? 'Out of API credits' : `Something went wrong: ${e?.message ?? e}`;
+    const msg = ctrl.signal.aborted ? interruptionMessage(ctrl.signal) : credits ? 'Out of API credits' : `Something went wrong: ${redactText(String(e?.message ?? e))}`;
     if (getBotRow(botId)?.generation === bot.generation) appendRow(botId, 'notice', { type: 'notice', text: msg, tone: userStopped ? 'info' : 'error', terminal: true, ...(credits ? { credits } : {}),
       ...(!userStopped && trigger.type === 'user' ? { retry: { text: trigger.text } } : {}), ...audience });
     if (ctrl.signal.aborted) console.warn('[agent] turn interrupted', { botId, jobId, source: ctrl.signal.reason instanceof TurnInterruption ? ctrl.signal.reason.source : 'unknown' });
@@ -927,6 +929,8 @@ async function processCalls(ctx: ToolCtx, st: PendingState, options: { nested?: 
     }
     // Central redaction: no decrypted vault value leaves a tool result for history, transcripts, SSE or the model.
     res = scrubToolResult(res, botId);
+    // Live activity keeps the redacted output for the expandable result.
+    recordToolResult(userId, botId, getBotRow(botId)?.generation ?? -1, c.rowSeq, res.output);
     if (['SWARM_APPS_SEARCH', 'SWARM_APPS_EXECUTE'].includes(c.name) && (res.isError || res.summary === 'failed')) {
       failure = res.summary && res.summary !== 'failed' ? res.summary : 'The connected app operation failed. Check the connection in Settings, then retry. Review activity before repeating any external action.';
       res.endTurn = true;
