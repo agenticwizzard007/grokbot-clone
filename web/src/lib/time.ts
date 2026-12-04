@@ -23,6 +23,16 @@ export function elapsed(ms: number): string {
   return `${Math.floor(m / 60)}h ${m % 60}m`;
 }
 
+/** Feed timestamps: "10:42 AM" today, "Yesterday", then "Nov 20". */
+export function feedTime(ts: number, now = Date.now()): string {
+  const d = new Date(ts), today = new Date(now);
+  if (sameDay(d, today)) return clock(ts);
+  if (sameDay(d, new Date(now - 86_400_000))) return 'Yesterday';
+  const opts: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' };
+  if (d.getFullYear() !== today.getFullYear()) opts.year = 'numeric';
+  return d.toLocaleDateString('en-US', opts);
+}
+
 export function relativeShort(ts: number, now = Date.now()): string {
   const s = (now - ts) / 1000;
   if (s < 60) return 'now';
