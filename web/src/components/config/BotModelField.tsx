@@ -7,12 +7,12 @@ import { useModels } from '../../lib/models';
 import { modelDisplayName } from '../../lib/modelDisplay';
 
 /** Per-Bot model: a model id, or null for the server default. */
-export function BotModelField({ value, onChange }: { value: string | null; onChange: (v: string | null) => void }) {
+export function BotModelField({ value, onChange, detail }: { value: string | null; onChange: (v: string | null) => void; detail?: string }) {
   const accountId = useStore(s => s.user?.id);
-  return <AccountBotModelField key={accountId} value={value} onChange={onChange} />;
+  return <AccountBotModelField key={accountId} value={value} onChange={onChange} detail={detail} />;
 }
 
-function AccountBotModelField({ value, onChange }: { value: string | null; onChange: (v: string | null) => void }) {
+function AccountBotModelField({ value, onChange, detail }: { value: string | null; onChange: (v: string | null) => void; detail?: string }) {
   const catalog = useModels();
   const [fallback, setFallback] = useState<string>('');
   const [cli, setCli] = useState<CliStatus | null>(null);
@@ -41,7 +41,7 @@ function AccountBotModelField({ value, onChange }: { value: string | null; onCha
   const defaultLabel = selected ? defaultModel ? modelDisplayName(defaultModel.id, defaultModel.name) : selected === 'codex' ? 'ChatGPT' : 'Claude' : fallback ? modelDisplayName(fallback) : 'Account model';
   return (
     <>
-      {cli ? <ModelPicker key={selected ?? 'api'} label="Bot model" value={selected && !value?.startsWith(`${selected}/`) ? null : value} onChange={onChange} defaultLabel={defaultLabel} />
+      {cli ? <ModelPicker key={selected ?? 'api'} label="Bot model" value={selected && !value?.startsWith(`${selected}/`) ? null : value} onChange={onChange} defaultLabel={defaultLabel} detail={detail} />
         : <button type="button" className="model-picker__button text-input" aria-label={`Bot model: ${error ? 'Provider status unavailable' : 'Checking provider...'}`} disabled>{error ? 'Provider status unavailable' : 'Checking provider...'}</button>}
       {error && <div className="cfg-error" role="alert">{error} <button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => setAttempt((current) => current + 1)}>Retry provider status</button></div>}
     </>

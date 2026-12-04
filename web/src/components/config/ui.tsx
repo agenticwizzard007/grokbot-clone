@@ -21,11 +21,11 @@ export function Field({ label, hint, children, htmlFor }: { label: string; hint?
 }
 
 /** A small segmented control with optional per-option hints. */
-export function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; label: string }) {
+export function Segmented<T extends string>({ value, options, onChange, label, className }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; label: string; className?: string }) {
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   const tabIndex = Math.max(0, options.findIndex(option => option.value === value));
   return (
-    <div className="cfg-seg" role="radiogroup" aria-label={label}>
+    <div className={className ? `cfg-seg ${className}` : 'cfg-seg'} role="radiogroup" aria-label={label}>
       {options.map((o, index) => (
         <button key={o.value} ref={element => { buttons.current[index] = element; }} type="button" role="radio" aria-checked={value === o.value} tabIndex={index === tabIndex ? 0 : -1} className={value === o.value ? 'is-active' : ''} onClick={() => onChange(o.value)}
           onKeyDown={event => {
