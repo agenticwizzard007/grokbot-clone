@@ -2,7 +2,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { BrowserResult } from '../computers/types.js';
 import { browserBlocker, browserObservation } from './browser-recovery.js';
 
-type AccessStatus = 'cleared' | 'timeout' | 'unrecognized' | 'aborted';
+type AccessStatus = 'cleared' | 'timeout' | 'unrecognized' | 'aborted' | 'user_done';
 export interface AccessWaitResult { status: AccessStatus; page?: BrowserResult }
 const accessBlocker = (page: BrowserResult) => ['login', 'verification', 'captcha'].includes(browserBlocker(page) ?? '');
 const readable = (page: BrowserResult) => {
@@ -31,6 +31,8 @@ export async function waitForBrowserAccess(options: {
   timeoutMs: number;
   pollMs?: number;
   resumeWhen?: string;
+  /** Aborted when the user taps "I'm done" on the takeover card: stop waiting and hand back a fresh page. */
+  userDone?: AbortSignal;
 }): Promise<AccessWaitResult> {
   const timeout = AbortSignal.timeout(Math.max(1, Math.floor(options.timeoutMs)));
   const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
@@ -43,8 +45,15 @@ export async function waitForBrowserAccess(options: {
     signal.throwIfAborted();
     options.onWaiting();
     let clearReadings = 0;
+    const done = options.userDone;
+    const pause = done ? AbortSignal.any([signal, done]) : signal;
     while (!signal.aborted) {
-      await delay(options.pollMs ?? 2_000, undefined, { signal });
+      if (!done?.aborted) await delay(options.pollMs ?? 2_000, undefined, { signal: pause }).catch(error => { if (!done?.aborted || signal.aborted) throw error; });
+      if (done?.aborted) {
+        try { page = await readWithSignal(options.read, signal); }
+        catch (error) { if (signal.aborted || (error as { fatal?: boolean })?.fatal) throw error; }
+        return { status: 'user_done', page };
+      }
       try { page = await readWithSignal(options.read, signal); }
       catch (error) {
         // A browser that is not running cannot be fixed by waiting for the user (browser-start.ts).

@@ -35,7 +35,7 @@ function isActiveComposer(accountId: string | undefined, botId: string) {
   const state = useStore.getState();
   const ui = useConfigUI.getState();
   return !!accountId && state.user?.id === accountId && state.selectedBotId === botId && !state.modal
-    && !(state.detailsOpen && detailsReplaceChat()) && !state.viewerOpen
+    && !(state.detailsOpen && detailsReplaceChat()) && !(state.viewerOpen && !state.viewerMinimized)
     && !hasOpenModal() && ui.view === 'chat' && !ui.appSettings && !ui.botSettings && (!state.mobile || state.mobilePane === 'chat');
 }
 useStore.subscribe((state, previous) => {

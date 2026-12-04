@@ -1,0 +1,21 @@
+// Local fixture for the takeover card in the real chat layout (chat fixes v2, t208u). No live account or credentials.
+import fs from 'node:fs';
+const { db } = await import('../../server/src/db.js');
+const { initRooms } = await import('../../server/src/agent/rooms.js');
+initRooms();
+const { createBot } = await import('../../server/src/bots.js');
+const { appendRow } = await import('../../server/src/store.js');
+const now = Date.now(), userId = 'takeover-owner';
+db.prepare('INSERT INTO users(id,email,name,created_at) VALUES(?,?,?,?)').run(userId, 'takeover@example.test', 'Test account', now);
+await import('../../server/src/accounts.js');
+db.prepare('UPDATE users SET onboarded_at=? WHERE id=?').run(now, userId);
+db.prepare('INSERT INTO auth_sessions(token,user_id,created_at,expires_at) VALUES(session_hash(?),?,?,?)').run('takeover-test-token', userId, now, now + 3600_000);
+const bot = createBot(userId, { name: 'Operator', isPrimary: true, avatarShape: 'bird-flock', avatarColor: 'blue' });
+appendRow(bot.id, 'message', { type: 'message', role: 'user', text: 'Download the monthly report from the reports site.' });
+const t = Date.now();
+appendRow(bot.id, 'tool-call', { type: 'tool-call', callId: 'call_nav', name: 'browser_navigate', label: 'Using the browser', status: 'done', args: { url: 'https://reports.example.test/login' }, startedAt: t - 9000, completedAt: t - 7000, summary: 'Opened https://reports.example.test/login' });
+appendRow(bot.id, 'tool-call', { type: 'tool-call', callId: 'call_wait', name: 'wait_for_browser_access', label: 'Waiting for browser access', status: 'running', args: { reason: 'Sign in', checkpoint: 'Next download the report' }, startedAt: t - 5000 });
+appendRow(bot.id, 'message', { type: 'message', role: 'assistant', text: 'The reports site wants you to sign in. Take over my screen below.\nI will check for access to return for up to 10 minutes.\n\nProgress saved: opened the reports site; next download the November report.' });
+const card = appendRow(bot.id, 'card', { type: 'card', card: 'takeover', botId: bot.id, reason: 'Please sign in to the reports site on my screen.', checkpoint: 'Opened the reports site; next download the November report.', status: 'waiting' });
+fs.writeFileSync(process.env.PHONE_QA_FIXTURE_FILE!, JSON.stringify({ userId, bot, cardSeq: card.seq }));
+db.close();

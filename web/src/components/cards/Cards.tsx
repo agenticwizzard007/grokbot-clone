@@ -119,7 +119,7 @@ export function QuestionCard({ row, body }: { row: Row; body: Card<'question'> }
           );
         })}
       </div>
-      {body.takeoverBotId && <Suspense fallback={null}><TakeoverPanel botId={body.takeoverBotId} active={pending} /></Suspense>}
+      {body.takeoverBotId && <Suspense fallback={null}><TakeoverPanel card={ref} botId={body.takeoverBotId} active={pending} actions={pending ? <button type="button" className="btn btn--primary" onClick={() => void import('./TakeoverCard').then(m => m.takeOver(body.takeoverBotId!))}>Take over</button> : undefined} /></Suspense>}
       {pending && (
         <div className="question-card__foot">
           <button type="button" className="link-btn" disabled={!!busy} onClick={() => run('dismiss', () => api.dismiss(row.botId, row.seq))}>Skip</button>
