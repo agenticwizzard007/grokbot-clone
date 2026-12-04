@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { Maximize2, Minimize2 } from 'lucide-react';
+import { api } from '../lib/api';
 import type RFBType from '@novnc/novnc';
 import { BotAvatarFor } from '../avatar/BotAvatar';
 import { usePageVisible } from '../lib/usePageVisible';
@@ -39,13 +41,42 @@ export function ComputerViewer() {
   const browserOpen = computer?.provider !== 'cloudvm' || !!computer?.screens?.some((s) => s.botId === bot?.id);
   const awake = computer?.status === 'running';
   const running = awake && browserOpen;
-  const close = () => set({ viewerOpen: false });
+  const minimized = useStore((s) => s.viewerMinimized);
+  const close = () => set({ viewerOpen: false, viewerMinimized: false });
+  // A takeover card still waiting for this Bot: "I'm done" hands control back and resumes the agent.
+  const waitingTakeover = useStore((s) => !!bot && Object.values(s.transcripts[bot.id]?.bySeq ?? {}).some((row) => row.body.type === 'card' && row.body.card === 'takeover' && row.body.status === 'waiting'));
+  const [handingBack, setHandingBack] = useState(false);
+  const [handBackError, setHandBackError] = useState('');
+  const handBack = async () => {
+    setHandBackError('');
+    if (bot && waitingTakeover) {
+      setHandingBack(true);
+      try { await api.takeoverDone(bot.id); }
+      catch (e) { setHandBackError((e as Error).message || 'Could not hand control back. Try again.'); setHandingBack(false); return; }
+      setHandingBack(false);
+    }
+    setMode('watch');
+  };
+  // The mini window can be dragged anywhere on screen; it starts in a corner clear of the composer (CSS).
+  const [position, setPosition] = useState<{ x: number; y: number } | null>(null);
+  const mini = useRef<HTMLDivElement>(null);
+  const drag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!minimized || (event.target as HTMLElement).closest('button')) return;
+    const box = mini.current?.getBoundingClientRect();
+    if (!box) return;
+    const dx = event.clientX - box.left, dy = event.clientY - box.top;
+    const target = event.currentTarget;
+    target.setPointerCapture(event.pointerId);
+    const move = (e: PointerEvent) => setPosition({ x: Math.min(Math.max(0, e.clientX - dx), innerWidth - box.width), y: Math.min(Math.max(0, e.clientY - dy), innerHeight - box.height) });
+    const up = () => { target.removeEventListener('pointermove', move); target.removeEventListener('pointerup', up); target.removeEventListener('pointercancel', up); };
+    target.addEventListener('pointermove', move); target.addEventListener('pointerup', up); target.addEventListener('pointercancel', up);
+  };
   // Watching never wakes the computer: only a Bot using it does (cost guard; see server idle.ts).
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       // In control mode Escape belongs to the remote desktop.
-      if (e.key === 'Escape' && mode === 'watch') { e.preventDefault(); close(); }
+      if (e.key === 'Escape' && mode === 'watch' && !useStore.getState().viewerMinimized) { e.preventDefault(); close(); }
     };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
@@ -91,8 +122,21 @@ export function ComputerViewer() {
   const openComputerSettings = () => { close(); useConfigUI.getState().openAppSettings('computer'); };
 
   return (
-    <div className={`viewer${preparing ? ' is-loading' : ''}${lost ? ' is-disconnected' : ''}`} role="dialog" aria-modal="true" aria-label={`${bot.name}'s computer`} style={botVars(bot.avatarColor)}>
-      <div className="viewer__scrim" onClick={mode === 'watch' ? close : undefined} />
+    <div ref={mini} className={`viewer${preparing ? ' is-loading' : ''}${lost ? ' is-disconnected' : ''}${minimized ? ' is-mini' : ''}${mode === 'control' ? ' is-control' : ''}`} role="dialog" aria-modal={minimized ? 'false' : 'true'} aria-label={`${bot.name}'s computer`}
+      style={{ ...botVars(bot.avatarColor), ...(minimized && position ? { left: position.x, top: position.y, right: 'auto', bottom: 'auto' } : {}) }}>
+      {!minimized && <div className="viewer__scrim" onClick={mode === 'watch' ? close : undefined} />}
+      {minimized && (
+        <div className="viewer__mini-bar" onPointerDown={drag}>
+          <span className="viewer__mini-title"><BotAvatarFor bot={bot} size={18} /><span>{mode === 'control' ? `In control of ${bot.name}` : `${bot.name}'s computer`}</span></span>
+          <span className="viewer__mini-actions">
+            <button type="button" className="viewer__mini-btn" onClick={() => set({ viewerMinimized: false })} aria-label="Restore computer" title="Restore"><Maximize2 size={15} aria-hidden /></button>
+            {mode === 'control'
+              ? <button type="button" className="viewer__mini-done" disabled={handingBack} onClick={() => void handBack()}>I'm done</button>
+              : <button type="button" className="viewer__mini-btn viewer__mini-close" onClick={close} aria-label="Close computer" title="Close">×</button>}
+          </span>
+        </div>
+      )}
+      {minimized && handBackError && <p className="viewer__mini-error" role="alert">{handBackError}</p>}
       <div className="viewer__top">
         <div className="viewer__title">
           <BotAvatarFor bot={bot} size={24} />
@@ -102,6 +146,7 @@ export function ComputerViewer() {
         <div className="viewer__actions">
           {/* R2F-011: settings are one click away for every provider and state. */}
           <button type="button" className="viewer__close viewer__settings" onClick={openComputerSettings} aria-label="Computer settings"><span className="viewer__label-long">Computer settings</span><span className="viewer__label-short" aria-hidden="true">Settings</span></button>
+          <button type="button" className="viewer__close viewer__minimize" onClick={() => set({ viewerMinimized: true })} aria-label="Minimize computer"><Minimize2 size={15} aria-hidden /><span className="viewer__label-long">Minimize</span></button>
           <button type="button" className="viewer__close" onClick={close} aria-label="Close computer"><span className="viewer__label-long">Close computer</span><span className="viewer__label-short" aria-hidden="true">Close</span></button>
         </div>
       </div>
@@ -140,7 +185,8 @@ export function ComputerViewer() {
 
       {lost && <div className="viewer__recovery"><div><strong>Disconnected</strong><p>Reconnect to see the current screen.</p></div><button type="button" className="btn btn--primary" onClick={() => setAttempt(value => value + 1)}>Reconnect</button></div>}
 
-      {running && conn === 'connected' && (
+      {/* In control mode the hand-back stays reachable even while the live view reconnects. */}
+      {running && (conn === 'connected' || mode === 'control') && (
         <div className={`viewer__bar${mode === 'control' ? ' is-control' : ''}`}>
           {mode === 'watch' ? (
             <>
@@ -150,7 +196,8 @@ export function ComputerViewer() {
           ) : (
             <>
               <span className="viewer__bar-text"><span className="viewer__live-dot" /> <b>You're in control</b></span>
-              <button type="button" className="btn btn--light" onClick={() => setMode('watch')}>I'm done</button>
+              {handBackError && <span className="viewer__bar-error" role="alert">{handBackError}</span>}
+              <button type="button" className="btn btn--light" disabled={handingBack} onClick={() => void handBack()}>I'm done</button>
             </>
           )}
         </div>

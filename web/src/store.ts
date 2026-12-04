@@ -66,6 +66,8 @@ interface State {
   viewerOpen: boolean;
   /** Open the viewer straight in Take control (a "solve this on my screen" link: /?screen=<botId>). */
   viewerControl: boolean;
+  /** The viewer shrunk to a floating mini window (control and the live view stay connected; the chat stays usable). */
+  viewerMinimized: boolean;
 
   checkAuth(): Promise<void>;
   loadBots(opts?: { silent?: boolean }): Promise<void>;
@@ -129,6 +131,7 @@ export const useStore = create<State>((set, get) => ({
   modal: null,
   viewerOpen: false,
   viewerControl: false,
+  viewerMinimized: false,
 
   async checkAuth() {
     if (get().authChecking) return;

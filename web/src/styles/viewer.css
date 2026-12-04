@@ -74,3 +74,44 @@
   .viewer.is-disconnected .viewer__stage { flex-basis: min(44svh, 370px); }
   .viewer__top .viewer__status { display: none; }
 }
+
+/* ---------- minimized viewer (chat fixes v2, t208u) ----------
+   The same viewer element and live connection, shrunk to a floating window: control mode, the live view and
+   "I'm done" stay; the chat underneath stays usable. It starts in the top right, under the chat header and clear
+   of the composer (safe-area aware), and can be dragged by its bar. */
+.viewer__minimize { gap: 6px; }
+.viewer.is-mini {
+  inset: auto; top: calc(76px + env(safe-area-inset-top)); right: max(16px, env(safe-area-inset-right)); bottom: auto; left: auto;
+  width: min(360px, calc(100vw - 32px)); height: auto; max-height: calc(100dvh - 200px); padding: 0; overflow: hidden;
+  display: flex; flex-direction: column; align-items: stretch; border-radius: 14px; z-index: 210;
+  background: var(--color-bg-pane); border: 1px solid var(--color-border-secondary); box-shadow: 0 14px 40px #00000040;
+}
+.viewer.is-mini .viewer__top, .viewer.is-mini .viewer__recovery { display: none; }
+.viewer.is-mini .viewer__bar { display: none; }
+.viewer.is-mini .viewer__stage { flex: 0 0 auto; aspect-ratio: 16 / 9; max-width: none; border: 0; border-radius: 0; }
+.viewer.is-mini .viewer__screen { border-radius: 0; }
+.viewer.is-mini .viewer__overlay { padding: 8px; font-size: 13px; }
+.viewer.is-mini .viewer__wake { transform: scale(0.75); }
+.viewer__mini-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 6px 6px 10px; min-height: 52px;
+  cursor: grab; touch-action: none; user-select: none; background: var(--color-bg-pane); color: var(--color-text-primary);
+}
+.viewer__mini-bar:active { cursor: grabbing; }
+.viewer__mini-title { display: inline-flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; font-weight: 500; }
+.viewer__mini-title > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.viewer__mini-actions { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.viewer__mini-btn {
+  display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 10px;
+  background: var(--color-bg-active); color: var(--color-text-primary); font-size: 20px; line-height: 1;
+}
+.viewer__mini-done {
+  min-height: 40px; padding: 0 14px; border-radius: 10px; background: var(--color-primary); color: var(--color-on-primary, #FFFFFF);
+  font-size: 14px; font-weight: 500; white-space: nowrap;
+}
+.viewer__mini-done:disabled { opacity: 0.6; }
+.viewer__mini-error { margin: 0; padding: 6px 10px; font-size: 12px; color: var(--color-warn-text); background: var(--color-bg-pane); }
+.viewer__bar-error { color: #FFB4A8; font-size: 13px; }
+@media (max-width: 760px) {
+  .viewer.is-mini { top: calc(64px + env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); width: min(260px, calc(100vw - 24px)); max-height: calc(100dvh - 240px); }
+  .viewer.is-mini .viewer__mini-title > span:last-child { max-width: 96px; }
+}

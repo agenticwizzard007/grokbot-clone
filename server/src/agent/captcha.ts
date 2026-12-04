@@ -1,6 +1,7 @@
 import { env } from '../env.js';
 import { appendRow, getBotRow, setLive } from '../store.js';
-import { postTakeover, settleTakeover } from './takeover.js';
+import { postTakeover, registerTakeoverWaiter, releaseTakeoverWaiter, settleTakeover } from './takeover.js';
+import { setTimeout as delay } from 'node:timers/promises';
 import type { BotScreen } from '../computers/types.js';
 
 /**
@@ -30,7 +31,7 @@ export const screenLink = (botId: string) => `${env.appUrl.replace(/\/$/, '')}/?
 const hostOf = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return 'this site'; } };
 
 /** Wait for the challenge to clear (by itself, or by the user on the Bot's screen). */
-export async function handOffCaptcha(botId: string, screen: BotScreen, found: Captcha, signal?: AbortSignal): Promise<{ solved: boolean; byUser: boolean; waitedMs: number }> {
+export async function handOffCaptcha(botId: string, screen: BotScreen, found: Captcha, signal?: AbortSignal): Promise<{ solved: boolean; byUser: boolean; waitedMs: number; userDone?: boolean }> {
   const t0 = Date.now();
   const stillThere = async () => {
     try { return !!(await screen.captcha!()); } catch { return true; }
@@ -49,24 +50,30 @@ export async function handOffCaptcha(botId: string, screen: BotScreen, found: Ca
     text: `🧩 I hit a ${found.kind} on ${host} and need a person for a moment. Please solve it on my screen: use Take over below.\nI'll carry on as soon as it's done.`,
   });
   const card = postTakeover(botId, { reason: `Solve the ${found.kind} on ${host} on my screen.` });
+  // "I'm done" on the card ends this wait at once; the page is checked one more time.
+  const userDone = new AbortController();
+  registerTakeoverWaiter(botId, card, () => userDone.abort());
   setLive(botId, { awaiting: { reason: `Solve the ${found.kind} on ${bot?.name ?? 'the Bot'}'s screen`, since: Date.now() } });
   let solved = false;
   try {
     while (Date.now() - t0 < WAIT_MS) {
       if (signal?.aborted) return { solved: false, byUser: false, waitedMs: Date.now() - t0 };
-      await sleep(POLL_MS);
+      await delay(POLL_MS, undefined, { signal: userDone.signal }).catch(() => {});
       if (!(await stillThere())) { solved = true; return { solved: true, byUser: true, waitedMs: Date.now() - t0 }; }
+      if (userDone.signal.aborted) return { solved: false, byUser: true, waitedMs: Date.now() - t0, userDone: true };
     }
     return { solved: false, byUser: false, waitedMs: Date.now() - t0 };
   } finally {
+    releaseTakeoverWaiter(botId, card);
     settleTakeover(botId, card, solved ? 'done' : 'expired');
     setLive(botId, { awaiting: null });
   }
 }
 
 /** What the Bot is told after a handoff. */
-export function captchaOutcome(found: Captcha, r: { solved: boolean; byUser: boolean; waitedMs: number }, page: string): string {
+export function captchaOutcome(found: Captcha, r: { solved: boolean; byUser: boolean; waitedMs: number; userDone?: boolean }, page: string): string {
   const host = hostOf(found.url);
+  if (!r.solved && r.userDone) return `The user tapped "I'm done", but the ${found.kind} on ${host} is still showing. Don't try to solve or get around it. Tell the user it is still there and ask them to finish it on your screen.`;
   if (r.solved && r.byUser) return `A ${found.kind} appeared on ${host}; the user solved it on your screen. Continue the task from here.\n${page}`;
   if (r.solved) return `A ${found.kind} on ${host} cleared by itself. Continue.\n${page}`;
   return `A ${found.kind} on ${host} is still waiting for a person after ${Math.max(1, Math.round(r.waitedMs / 60_000))} minutes. Don't try to solve or get around it. Tell the user you stopped at this step because the site wants a human check, and that you'll continue once they've solved it on your screen.`;

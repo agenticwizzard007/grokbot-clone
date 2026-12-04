@@ -16,7 +16,7 @@ export function expireSession(expectedAccountId: string) {
   useStore.getState().set({
     user: null, authChecked: true, bots: [], botsLoaded: false, selectedBotId: null,
     transcripts: {}, live: {}, routines: {}, computer: null, sseConnected: false,
-    modal: null, viewerOpen: false, viewerControl: false, detailsOpen: false,
+    modal: null, viewerOpen: false, viewerControl: false, viewerMinimized: false, detailsOpen: false,
   });
   try { localStorage.removeItem('swarm.selectedBot'); } catch { /* storage can be unavailable */ }
   // A fresh document also drops component drafts and settings caches.

@@ -3,7 +3,7 @@ import { db, now } from '../db.js';
 import { botTargetChoice, listVisibleAgents, resolveBotTarget } from '../bots.js';
 import { BROWSER_TOOLS } from '../computers/browser-tools.js';
 import { captchaOutcome, handOffCaptcha } from './captcha.js';
-import { asksForTakeover, postTakeover, settleTakeover, TAKEOVER_TOOLS } from './takeover.js';
+import { asksForTakeover, postTakeover, registerTakeoverWaiter, releaseTakeoverWaiter, settleTakeover, TAKEOVER_TOOLS } from './takeover.js';
 import { MCP_CHAT_TOOLS } from './mcp-chat.js';
 import { browserStarted, browserStartFailed, browserStartReason, BrowserNotRunning, recentBrowserStartFailure } from './browser-start.js';
 import { isSwarmSelfUrl, SELF_UI_REFUSAL } from './self-ui-guard.js';
@@ -675,17 +675,20 @@ export const TOOLS: ToolDef[] = [
       const configured = Number(process.env.BROWSER_ACCESS_WAIT_MIN ?? 10);
       const timeoutMs = (Number.isFinite(configured) && configured > 0 ? Math.min(configured, 30) : 10) * 60_000;
       let card: number | null = null;
+      const userDone = new AbortController();
       try {
         const result = await waitForBrowserAccess({
-          read, signal: turnSignal(ctx.botId), timeoutMs,
+          read, signal: turnSignal(ctx.botId), timeoutMs, userDone: userDone.signal,
           resumeWhen: typeof a.resume_when === 'string' ? a.resume_when.slice(0, 300) : undefined,
           onWaiting: () => {
             appendRow(ctx.botId, 'message', { type: 'message', role: 'assistant', text: `${reason}\nTake over my screen below. I'll check for access to return for up to ${Math.ceil(timeoutMs / 60_000)} minutes.\n\nProgress saved: ${checkpoint}` });
             card = postTakeover(ctx.botId, { reason, checkpoint, jobId: ctx.jobId });
+            registerTakeoverWaiter(ctx.botId, card, () => userDone.abort());
             setLive(ctx.botId, { awaiting: { reason, since: Date.now() } });
           },
         });
         if (result.status === 'aborted') return { output: 'Access wait stopped. Preserve the checkpoint; do not continue acting.', endTurn: true };
+        if (result.status === 'user_done') return { output: `The user tapped "I'm done" after taking over your screen. Verify the intended account and actual access on this fresh page, then continue from the checkpoint without repeating completed writes. If access is still blocked, use request_takeover once more and say what is missing.\nCheckpoint: ${checkpoint}\n${result.page ? browserText(result.page) : '(The page could not be read; take a fresh snapshot.)'}`, replan: true, summary: 'You finished on the screen' };
         if (result.status === 'unrecognized') return { output: `No recognizable access blocker was found. Inspect the current page; continue if access already works. If human help is still necessary, use request_takeover with the checkpoint, or provide resume_when for an unfamiliar login.\n${result.page ? browserText(result.page) : ''}`, replan: true };
         if (result.status === 'timeout') {
           if (card !== null) settleTakeover(ctx.botId, card, 'expired');
@@ -698,7 +701,10 @@ export const TOOLS: ToolDef[] = [
       } catch (error) {
         if (error instanceof BrowserNotRunning) { if (card !== null) settleTakeover(ctx.botId, card, 'expired'); return browserStartFailed(ctx.botId, error.reason); }
         throw error;
-      } finally { setLive(ctx.botId, { awaiting: null }); }
+      } finally {
+        if (card !== null) releaseTakeoverWaiter(ctx.botId, card);
+        setLive(ctx.botId, { awaiting: null });
+      }
     },
   },
   {

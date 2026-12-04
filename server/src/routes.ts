@@ -683,6 +683,17 @@ api.post('/bots/:id/cards/:seq/answer', async (c) => {
 
 });
 
+// Chat fixes v2 (t208u): "I'm done" on a takeover card or in the viewer. The user's own Bot only; idempotent.
+api.post('/bots/:id/takeover/done', async (c) => {
+  const b = ownBot(c.get('user').id, c.req.param('id'));
+  if (!b) return c.json({ error: 'not found' }, 404);
+  let input: any = {};
+  try { const text = await c.req.text(); input = text ? JSON.parse(text) : {}; } catch { return c.json({ error: 'Invalid JSON body' }, 400); }
+  if (input?.seq !== undefined && !(Number.isSafeInteger(input.seq) && input.seq >= 0)) return c.json({ error: 'Invalid card.' }, 400);
+  const { finishTakeover } = await import('./agent/takeover.js');
+  return c.json({ ok: true, ...await finishTakeover(b.id, input?.seq) });
+});
+
 // MCP from chat (t205u): Allow / Don't allow on the add_mcp_server card, or Try again after a failed test.
 api.post('/bots/:id/cards/:seq/mcp', async (c) => {
   const b = ownBot(c.get('user').id, c.req.param('id'));

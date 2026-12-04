@@ -25,6 +25,50 @@ export function settleTakeover(botId: string, seq: number, status: TakeoverCard[
   if (row?.body.type === 'card' && row.body.card === 'takeover' && row.body.status === 'waiting') updateRow(botId, seq, { ...row.body, status });
 }
 
+/**
+ * Live waits behind a takeover card (wait_for_browser_access, a CAPTCHA handoff) register here while they poll, so
+ * the user's "I'm done" ends the wait at once and the agent continues in the same turn. In-memory by design: a wait
+ * only exists inside a running turn on this server; after a restart the card falls back to the reply path below.
+ */
+const waiters = new Map<string, () => void>();
+const waiterKey = (botId: string, seq: number) => `${botId}:${seq}`;
+export function registerTakeoverWaiter(botId: string, seq: number, resolve: () => void) { waiters.set(waiterKey(botId, seq), resolve); }
+export function releaseTakeoverWaiter(botId: string, seq: number) { waiters.delete(waiterKey(botId, seq)); }
+
+export const TAKEOVER_DONE_TEXT = "I'm done";
+
+/**
+ * The user's "I'm done" on a takeover card or in the viewer (POST /api/bots/:id/takeover/done). Idempotent: only a
+ * card still waiting is claimed (an atomic status change), so double clicks and a second device change nothing.
+ * A live wait resumes the agent in the same turn. Otherwise (request_takeover ended its turn, or a follow-up card
+ * after an expired wait) the agent continues exactly as if the user had replied "I'm done" in the chat.
+ */
+export async function finishTakeover(botId: string, seq?: number): Promise<{ resolved: number[]; continued: 'wait' | 'reply' | 'none' }> {
+  const bot = getBotRow(botId);
+  if (!bot) return { resolved: [], continued: 'none' };
+  const rows = db.prepare("SELECT seq FROM rows WHERE bot_id=? AND generation=? AND kind='card' AND json_extract(body,'$.card')='takeover' AND json_extract(body,'$.status')='waiting'" + (seq === undefined ? '' : ' AND seq=?'))
+    .all(...[botId, bot.generation, ...(seq === undefined ? [] : [seq])]) as { seq: number }[];
+  const resolved: number[] = [];
+  let live = false;
+  for (const row of rows) {
+    const claimed = db.prepare("UPDATE rows SET body=json_set(body,'$.status','done') WHERE bot_id=? AND generation=? AND seq=? AND json_extract(body,'$.status')='waiting'").run(botId, bot.generation, row.seq);
+    if (!claimed.changes) continue;
+    const current = getRow(botId, row.seq);
+    if (current?.body.type === 'card' && current.body.card === 'takeover') updateRow(botId, row.seq, { ...current.body, status: 'done' });
+    resolved.push(row.seq);
+    const waiter = waiters.get(waiterKey(botId, row.seq));
+    if (waiter) { live = true; releaseTakeoverWaiter(botId, row.seq); waiter(); }
+  }
+  if (!resolved.length) return { resolved, continued: 'none' };
+  if (live) return { resolved, continued: 'wait' };
+  // Exactly what the user sees in the chat: the agent already has its checkpoint (the tool call and its result), and a
+  // failed continuation marks this same bubble with Retry instead of showing internal text.
+  appendRow(botId, 'message', { type: 'message', role: 'user', text: TAKEOVER_DONE_TEXT });
+  const { enqueue } = await import('./loop.js');
+  enqueue(botId, { type: 'user', text: TAKEOVER_DONE_TEXT });
+  return { resolved, continued: 'reply' };
+}
+
 /** The user wrote back: any takeover still waiting in this chat is finished. */
 export function settleWaitingTakeovers(botId: string) {
   const bot = getBotRow(botId);
