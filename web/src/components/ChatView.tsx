@@ -18,7 +18,7 @@ import { Transcript } from './Transcript';
 import { VoiceCallBar } from './VoiceCallBar';
 import { useFreshConversation } from '../lib/useFreshConversation';
 import { shortcutLabel } from '../lib/shortcuts';
-import { RosterFeedback } from './LoadFeedback';
+import { RosterFeedback, ConnectionFeedback, useConnectionLost } from './LoadFeedback';
 import { handoffApi, type RunOutput } from '../handoffs/api';
 import { useHandoffResource } from '../handoffs/useHandoffs';
 import { useJobOutput } from '../handoffs/useJobOutput';
@@ -87,6 +87,7 @@ function BotChat({ bot }: { accountId: string; bot: Bot }) {
   const onSend = (output: RunOutput, targetId?: string) => setSend({ output, targetId });
   const voice = useVoice();
   const fresh = useFreshConversation(bot.id);
+  const offline = useConnectionLost();
   return <main className="chat" data-ui-id="chat.avatars" data-ui-visibility={avatars}>
     <ShellHeaderSlot><header className="chat__header">
       <button type="button" className="chat__bot-details" aria-label={mobile ? detailsOpen ? 'Hide details' : 'Show details' : `Open ${bot.name} details`} aria-expanded={detailsOpen} aria-controls={detailsOpen ? 'bot-details' : undefined} onClick={() => set({ detailsOpen: !detailsOpen })}>
@@ -96,7 +97,7 @@ function BotChat({ bot }: { accountId: string; bot: Bot }) {
         <button ref={menuTrigger} type="button" className="chat__pill" aria-label={bot.name} onClick={() => setMenu(!menu)} aria-haspopup="menu" aria-expanded={menu}>
           <span className="chat__pill-name" title={bot.name}>{bot.name.split(/\s+/).some(word => word.length > 12) ? 'Bot' : bot.name}</span><ChevronDown size={14} aria-hidden />
         </button>
-        <span className="chat__subtitle">{bot.kind === 'room' ? <RoomSubtitle room={bot} /> : bot.label || (bot.isPrimary ? 'Primary' : bot.mode === 'personal' ? 'Personal assistant' : 'Your teammate')}</span>
+        <span className="chat__subtitle">{offline ? 'Offline' : bot.kind === 'room' ? <RoomSubtitle room={bot} /> : bot.label || (bot.isPrimary ? 'Primary' : bot.mode === 'personal' ? 'Personal assistant' : 'Your teammate')}</span>
         {menu && <Menu triggerRef={menuTrigger} onClose={() => setMenu(false)} items={[
           { label: detailsOpen ? 'Hide details' : 'Show details', hint: shortcutLabel('details'), onSelect: () => {
             // Details must capture the persistent trigger, not the departing menu item.
@@ -117,6 +118,7 @@ function BotChat({ bot }: { accountId: string; bot: Bot }) {
     </header></ShellHeaderSlot>
     {bot.kind === 'room' && <RoomMembersHeader room={bot} />}
     <RosterFeedback />
+    <ConnectionFeedback />
     <Transcript key={generation} bot={bot} generation={generation} rows={rows} live={live} loaded={!!currentTranscript?.loaded}
       messageActions={policy.data?.settings?.enabled ? row => <MessageHandoff row={row} final={lastReplies.get(row.body.jobId) === row.seq} onSend={onSend} /> : undefined} />
     {send && <Suspense fallback={null}><SendSheet open senderId={send.output.botId} output={send.output} roomId={bot.kind === 'room' ? bot.id : undefined} roomMemberIds={bot.kind === 'room' ? members.data?.members.map(member => member.id) ?? [] : undefined} initialTargetId={send.targetId} onClose={() => setSend(null)}
