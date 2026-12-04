@@ -28,7 +28,8 @@ export function fieldBox(el: HTMLElement): HTMLElement {
   for (let depth = 0; node && depth < 4; depth++, node = node.parentElement) {
     if (node === document.body) break;
     // Only a wrapper that holds this one field, never a whole form or card.
-    if (node.querySelectorAll('input, textarea, [contenteditable="true"]').length > 1) break;
+    // File pickers and other non-text controls (for example the composer's attachment input) do not count.
+    if ([...node.querySelectorAll('input, textarea, [contenteditable="true"]')].filter(isTextField).length > 1) break;
     if (visible(getComputedStyle(node))) return node;
   }
   return el;
