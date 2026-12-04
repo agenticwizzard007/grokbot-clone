@@ -36,7 +36,7 @@ export function browserStartFailed(botId: string, reason: string, at = Date.now(
   recent.set(botId, { at, count, reason });
   const output = count === 1
     ? `The browser on your cloud computer did not start: ${reason}. I will retry once.\nRetry the same browser action one time now. Do not call wait_for_browser_access or ask the user to sign in: no person can fix a browser that is not running.`
-    : `The browser on your cloud computer did not start again: ${reason}.\nDo not retry, do not call wait_for_browser_access and do not open any other page. Tell the user in one plain sentence that the cloud browser could not start and that you can try again in a minute. For a public page, fetch_url still works.`;
+    : `The browser on your cloud computer did not start again: ${reason}.\nDo not retry, do not call wait_for_browser_access and do not open any other page. Tell the user in one plain sentence that the cloud browser did not start and that you can try again in a minute. For a public page, fetch_url still works.`;
   return { output, isError: true, summary: count === 1 ? 'Browser did not start; retrying once' : 'Browser did not start again', replan: true };
 }
 

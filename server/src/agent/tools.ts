@@ -662,7 +662,7 @@ export const TOOLS: ToolDef[] = [
       const checkpoint = String(a.checkpoint ?? '').trim().slice(0, 2000);
       if (!reason || !checkpoint) return { output: 'Provide the specific user action and a checkpoint of completed work and the next step.', replan: true };
       // A browser that is not running cannot be fixed by a person signing in: answer at once instead of waiting.
-      const notRunning = (cause: string): ToolResult => ({ output: `The browser on your cloud computer is not running (${cause}). Waiting for the user cannot fix this, so no wait was started. Do not call wait_for_browser_access again for this. Tell the user in one plain sentence that the cloud browser could not start and that you can try again in a minute.`, isError: true, summary: 'Browser not running', replan: true });
+      const notRunning = (cause: string): ToolResult => ({ output: `The browser on your cloud computer is not running (${cause}). Waiting for the user cannot fix this, so no wait was started. Do not call wait_for_browser_access again for this. Tell the user in one plain sentence that the cloud browser did not start and that you can try again in a minute.`, isError: true, summary: 'Browser not running', replan: true });
       const failed = recentBrowserStartFailure(ctx.botId);
       if (failed) return notRunning(failed.reason);
       const screen = await onScreen(ctx);

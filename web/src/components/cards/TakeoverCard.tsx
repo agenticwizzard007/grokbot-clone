@@ -37,7 +37,8 @@ export function TakeoverPanel({ botId, active, reason }: { botId: string; active
   const urls = useRef<string[]>([]);
   useEffect(() => () => { urls.current.forEach(url => URL.revokeObjectURL(url)); urls.current = []; }, []);
   useEffect(() => {
-    if (!awake || !visible) return;
+    // A resolved card reads no frames; Take over still opens the live screen.
+    if (!awake || !visible || !active) return;
     let alive = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const load = async () => {
@@ -58,7 +59,7 @@ export function TakeoverPanel({ botId, active, reason }: { botId: string; active
     void load();
     return () => { alive = false; clearTimeout(timer); };
   }, [botId, awake, visible, active]);
-  const placeholder = !awake ? 'Computer asleep' : noScreen && !frame ? 'Screen opens when the agent uses it' : !frame ? 'Loading screen' : null;
+  const placeholder = !awake ? 'Computer asleep' : !active && !frame ? 'Open the live screen' : noScreen && !frame ? 'Screen opens when the agent uses it' : !frame ? 'Loading screen' : null;
   return (
     <div className="takeover-panel">
       <button type="button" className="takeover-panel__screen" onClick={() => takeOver(botId)} aria-label={`Take over ${botName}'s screen`}>

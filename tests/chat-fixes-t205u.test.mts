@@ -238,6 +238,9 @@ test('a browser that did not start is a clear failure: retry once, then stop; wa
   assert.match(String(first.output), /Do not call wait_for_browser_access/);
   const second = await tool('browser_navigate').impl({ url: 'https://example.org/' }, ctx('codex-user', b.id));
   assert.match(String(second.output), /did not start again.*Do not retry/s);
+  // The generic cloud "try the step once more" hint must not contradict "Do not retry".
+  const { computerFailureHint } = await import('../server/src/agent/web-fetch-tools.js');
+  for (const result of [first, second]) assert.equal(computerFailureHint('browser_navigate', String(result.output), 'cloudvm'), null);
   const started = Date.now();
   const wait = await tool('wait_for_browser_access').impl({ reason: 'Sign in.', checkpoint: 'Next step.' }, ctx('codex-user', b.id));
   assert.ok(Date.now() - started < 1000, 'returns at once');
