@@ -62,6 +62,6 @@ try {
     }
     assert.deepEqual(errors, []);
     await context.close();
-    console.log(`PASS ${baseline ? 'baseline' : 'standalone pixel comparison and 6 onboarding states'}: ${width} ${theme}`);
+    console.log(`PASS ${baseline ? 'baseline' : 'standalone pixel comparison and 7 onboarding states'}: ${width} ${theme}`);
   }
 } finally { await browser?.close(); await server.close(); }
