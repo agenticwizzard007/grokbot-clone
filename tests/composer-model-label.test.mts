@@ -53,9 +53,13 @@ test('phone model names identify the model family without hiding it', async () =
   }
 });
 
-test('compact plan names retain Codex while API names keep their model version', async () => {
-  const { compactModelName } = await import('../web/src/lib/composerModelLabel.ts');
-  assert.equal(compactModelName('GPT-6.1 Sol', 'codex-cli'), 'Codex');
+test('compact plan names keep exact Codex models, the CLI alias reads Codex, API names keep their version', async () => {
+  const { compactModelName, composerModelLabel, composerLabelSteps } = await import('../web/src/lib/composerModelLabel.ts');
+  // Exact models reported by the Codex CLI stay complete (the picker offers several).
+  assert.equal(compactModelName('GPT-6.1 Sol', 'codex-cli'), 'GPT-6.1 Sol');
+  assert.equal(composerModelLabel('GPT-6-Astra', 'codex-cli', true), 'GPT-6-Astra');
+  assert.deepEqual(composerLabelSteps('GPT-6-Astra', 'codex-cli', true, null, 'Max', true).map(step => step.name), ['GPT-6-Astra', 'GPT-6-Astra']);
+  assert.equal(compactModelName('Codex CLI default', 'codex-cli'), 'Codex');
   assert.equal(compactModelName('GPT-5.5', 'openrouter'), 'GPT-5.5');
 });
 

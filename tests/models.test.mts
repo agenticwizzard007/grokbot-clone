@@ -275,7 +275,10 @@ test('CLI resolved models use documented fallbacks and preserve catalog defaults
   const catalog = { provider: 'claude-cli' as const, billing: 'plan' as const, defaultModel: model.id, byId: new Map([[model.id, model]]) };
   assert.equal(modelSelection({ model: null, effort: 'ultracode' }, catalog).effort, 'medium');
   assert.equal(modelSelection({ model: 'claude/default', effort: 'ultracode' }, catalog).effort, 'max');
-  assert.equal(modelSelection({ model: 'claude/removed', effort: 'high' }, catalog).effort, null);
+  // MP (t177u): a saved plan model the CLI no longer reports falls back to the plan default, flagged for display.
+  const removed = modelSelection({ model: 'claude/removed', effort: 'high' }, catalog);
+  assert.equal(removed.current?.id, 'claude/default'); assert.equal(removed.fellBack, true); assert.equal(removed.savedModel, 'claude/removed');
+  assert.equal(removed.effort, 'high');
   assert.equal(defaultEffortFor({ ...model, defaultEffort: 'high' }), 'high');
 });
 

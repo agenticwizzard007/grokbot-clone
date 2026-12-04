@@ -27,6 +27,9 @@ mock.method(net, 'connect', (options: any, ...args: any[]) => {
   return originalConnect(options, ...args);
 });
 const { isolatedRunner } = await import('../server/src/runtime/subscription-client.js');
+const { setCodexModelReader, parseCodexModels } = await import('../server/src/cli/codex-models.js');
+// Hermetic: without a bundled Codex list the isolated runner offers only the execution alias.
+setCodexModelReader(() => Promise.reject(new Error('Fixture: no bundled Codex model list')));
 const nativeTools = [{ name: 'read_app', parameters: { type: 'object' } }];
 const params = { provider: 'codex', nativeTools, timeoutMs: 2000 };
 const options = { tenantUserId, env: {}, codexPath: '', claudePath: '' };
@@ -314,4 +317,17 @@ test('isolated Codex discovery uses a status probe and reports only the default 
   assert.equal(catalog.defaultModel, 'codex/default');
   assert.equal(catalog.plan, null); assert.equal(catalog.usage.available, false);
   assert.equal(sessions.length, count, 'no catalog operation is sent to the worker');
+});
+
+test('MP: isolated Codex discovery lists the exact models the installed CLI reports, still without a worker catalog call', async () => {
+  const bundled = JSON.parse(fs.readFileSync(new URL('./fixtures/codex-models-bundled.json', import.meta.url), 'utf8'));
+  setCodexModelReader(async () => bundled);
+  try {
+    const count = sessions.length;
+    const catalog = await isolatedRunner.readCatalog({ provider: 'codex' }, options);
+    const expected = parseCodexModels(bundled);
+    assert.deepEqual(catalog.models.map((m: any) => m.id), expected.models.map(m => m.id));
+    assert.equal(catalog.defaultModel, expected.defaultModel);
+    assert.equal(sessions.length, count, 'no catalog operation is sent to the worker');
+  } finally { setCodexModelReader(() => Promise.reject(new Error('Fixture: no bundled Codex model list'))); }
 });

@@ -43,6 +43,8 @@ interface ConfigUI {
   detailsTab: DetailTab;
   setupTab: SetupTab;
   detailsReports: boolean;
+  /** The applied details route is the Flow tab. The panel's tab follows the route, never local state. */
+  detailsFlow: boolean;
   setDetailsTab(tab: DetailTab, setup?: SetupTab, reports?: boolean): void;
   showSettingsList(): void;
   /** Published with each applied route so mounted controls follow restored history. */
@@ -151,7 +153,7 @@ export const useConfigUI = create<ConfigUI>((set, get) => ({
     if (get().workBotId !== botId) set({ workBotId: botId });
     try { sessionStorage.setItem(`swarm.workBot:${state.user.id}`, botId); } catch { /* storage can be unavailable */ }
   },
-  detailsTab: 'activity', setupTab: 'responsibilities', detailsReports: false,
+  detailsTab: 'activity', setupTab: 'responsibilities', detailsReports: false, detailsFlow: false,
   setDetailsTab: (tab, setup, reports) => {
     const id = useStore.getState().selectedBotId;
     if (id) navigation.navigate({ kind: 'details', bot: botReference(id), tab, ...(setup && setup !== 'responsibilities' ? { setup } : {}), ...(reports ? { reports } : {}) });
@@ -264,11 +266,31 @@ export function documentTitle(screen: Screen): string {
   return signedOut() ? SIGN_IN_TITLE : screenTitle(screen, state.bots, state.botsLoaded);
 }
 
+/** Flow is the landing tab for a Bot in its first 3 days or with no activity (handoffs SPEC). */
+const FLOW_LANDING_MS = 3 * 86400_000;
+/** Hash of a landing that showed Activity; the panel may still move it to Flow when the Bot has no runs. */
+let landingHash: string | null = null;
+/** True once, when the details panel mounts on the Activity tab it landed on without a tab in the link. */
+export function consumeDetailsLanding(): boolean {
+  const landed = landingHash === window.location.hash;
+  landingHash = null;
+  return landed;
+}
+function detailsLanding(screen: Extract<Screen, { kind: 'details' }>): Screen {
+  const bot = routeBot(screen.bot, useStore.getState().bots);
+  const flow = !!bot && bot.kind !== 'room' && (Date.now() - bot.createdAt < FLOW_LANDING_MS || !bot.lastActivityAt);
+  const target: Screen = { kind: 'details', bot: screen.bot, tab: 'activity', ...(flow ? { flow: true } : {}) };
+  landingHash = flow || bot?.kind === 'room' ? null : screenHash(target);
+  return target;
+}
+
 function applyScreen(requested: Screen, normalize = true, trail = navigation.trail) {
   const roster = useStore.getState();
   if (normalize) document.title = documentTitle(requested);
-  const screen = resolveScreen(requested, roster.bots, roster.botsLoaded);
+  let screen = resolveScreen(requested, roster.bots, roster.botsLoaded);
   if (!screen) return; // the hash is the pending intent; a newer action replaces it
+  if (screen.kind === 'details' && screen.landing) screen = detailsLanding(screen);
+  else if (screen.kind !== 'details' || screenHash(screen) !== landingHash) landingHash = null;
   if ('bot' in requested && screen.kind === 'bots') useConfigUI.setState({ botSettingsDrafts: {}, botSettingsDirty: false, botSettingsLeave: null });
   if (normalize && screenHash(screen) !== window.location.hash) { navigation.navigate(screen, 'replace'); return; }
   const st = useStore.getState(), ui = useConfigUI.getState();
@@ -303,7 +325,7 @@ function applyScreen(requested: Screen, normalize = true, trail = navigation.tra
     backLabel: parentLabel(screen, st.bots),
     view: base.kind === 'work' ? 'tasks' : base.kind === 'bots' ? 'bots' : 'chat',
     ...(base.kind === 'work' ? { workRoute: base.route } : {}),
-    ...(base.kind === 'details' ? { detailsTab: base.tab, setupTab: base.setup ?? 'responsibilities', detailsReports: !!base.reports } : {}),
+    ...(base.kind === 'details' ? { detailsTab: base.tab, setupTab: base.setup ?? 'responsibilities', detailsReports: !!base.reports, detailsFlow: !!base.flow } : {}),
     appSettings: screen.kind === 'settings' ? screen.section ?? 'general' : null,
     appSettingsHome: screen.kind === 'settings' && !screen.section,
     subscriptionProvider: screen.kind === 'settings' && screen.section === 'subscriptions' ? ui.subscriptionProvider : null,
@@ -324,13 +346,13 @@ export const navigation = new ScreenHistory(window, () => useStore.getState().us
 navigationActions.chat = (id, replace) => {
   const st = useStore.getState();
   const bot = botReference(id);
-  navigation.navigate(!st.mobile && readDetailsDefault(st.user?.id) ? { kind: 'details', bot, tab: 'activity' } : { kind: 'chat', bot }, replace ? 'replace' : 'push');
+  navigation.navigate(!st.mobile && readDetailsDefault(st.user?.id) ? { kind: 'details', bot, tab: 'activity', landing: true } : { kind: 'chat', bot }, replace ? 'replace' : 'push');
 };
 navigationActions.details = open => {
   const st = useStore.getState();
   if (!st.selectedBotId) return;
   const bot = botReference(st.selectedBotId);
-  if (open) navigation.navigate({ kind: 'details', bot, tab: 'activity' });
+  if (open) navigation.navigate({ kind: 'details', bot, tab: 'activity', landing: true });
   else navigation.back({ kind: 'chat', bot }, screen => screen.kind === 'chat' && screen.bot === bot);
 };
 navigationActions.list = () => navigation.backTo({ kind: 'bots' });
@@ -367,7 +389,7 @@ useStore.subscribe((state, previous) => {
     useConfigUI.setState({ workBotId: state.bots.some(bot => bot.id === workBotId && bot.kind !== 'room') ? workBotId : null });
     const settings = useConfigUI.getState().appSettings;
     const fallback: Screen = settings ? { kind: 'settings', section: settings } : defaultScreen();
-    navigation.initialize(fallback.kind === 'chat' && readDetailsDefault(state.user.id) ? { kind: 'details', bot: fallback.bot, tab: 'activity' } : fallback);
+    navigation.initialize(fallback.kind === 'chat' && readDetailsDefault(state.user.id) ? { kind: 'details', bot: fallback.bot, tab: 'activity', landing: true } : fallback);
   } else if (state.bots !== previous.bots) {
     const screen = navigation.screen;
     if (screen) applyScreen(screen);

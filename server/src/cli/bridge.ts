@@ -6,6 +6,7 @@ import { hostedCatalog, hostedGenerate, hostedStatus, refreshHosted, serverLogin
 import { legacyWorkHeld, withLegacyWork } from '../security/legacy-work.js';
 import { clearCliCatalog, invalidateSignedOutCliCatalogs } from './catalog.js';
 import { codexDefaultCatalog } from './codex-default.js';
+import { codexModelList } from './codex-models.js';
 import type { NativeToolHandler } from './native-tools.js';
 import { hasNativeTools, ToolCallbacks } from './tool-callback.js';
 import { withCliDiagnostics } from './diagnostics.js';
@@ -49,7 +50,7 @@ export function cliRequest(userId: string, method: 'status' | 'generate' | 'cata
     const status = cliRuntime(userId) === 'server'
       ? refreshHosted(userId, signal, 25_000)
       : cliRequest(userId, 'status', {}, timeoutMs, signal);
-    return status.then(providers => codexDefaultCatalog(providers.codex));
+    return Promise.all([status, codexModelList()]).then(([providers, bundled]) => codexDefaultCatalog(providers.codex, bundled));
   }
   const work = () => withLegacyWork(userId, () => admittedRequest(userId, method, params, timeoutMs, signal, onToolCall));
   return method === 'generate' ? withCliDiagnostics(params, cliRuntime(userId), work, attribution(), recordCliRun(userId)) : work();

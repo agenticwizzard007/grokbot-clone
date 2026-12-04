@@ -1,4 +1,6 @@
-import { cliDisplayCatalog } from './cli/catalog.js';
+import { cachedCliCatalog, cliDisplayCatalog, cliModelCatalog, connectedCliProviders, normalizedPlanModels } from './cli/catalog.js';
+import { codexModelList } from './cli/codex-models.js';
+import type { CliProvider } from './cli/store.js';
 import { createHash } from 'node:crypto';
 import { MetadataCache } from './lib/metadata-cache.js';
 import { selectedCli } from './cli/store.js';
@@ -42,6 +44,28 @@ function favouritesOf(userId: string): string[] | null {
   try { const v = JSON.parse(raw); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : null; } catch { return null; }
 }
 
+/**
+ * Other connected plans, listed under their own heading in the picker. Read only from what is already
+ * known (the Codex CLI's bundled list, a cached Claude catalog). A missing Claude catalog warms in the background.
+ */
+async function otherPlans(userId: string, active: CliProvider) {
+  const plans: { provider: CliProvider; models: unknown[]; defaultModel: string | null }[] = [];
+  for (const provider of connectedCliProviders(userId)) {
+    if (provider === active) continue;
+    const cached = cachedCliCatalog(userId, provider);
+    if (cached) { plans.push({ provider, models: cached.models, defaultModel: cached.defaultModel }); continue; }
+    if (provider === 'codex') {
+      const bundled = await codexModelList();
+      plans.push({ provider, models: bundled ? normalizedPlanModels('codex', bundled.models) : [], defaultModel: bundled?.defaultModel ?? null });
+    } else {
+      // Warm the other plan's catalog for the next read; this response does not wait for it.
+      void cliModelCatalog(userId, provider).catch(() => {});
+      plans.push({ provider, models: [], defaultModel: null });
+    }
+  }
+  return plans;
+}
+
 modelsApi.get('/models', async (c) => {
   const user = c.get('user');
   const provider = llmProvider();
@@ -52,8 +76,9 @@ modelsApi.get('/models', async (c) => {
       const data = await cliDisplayCatalog(user.id, cli);
       const ids = new Set(data.models.map(m => m.id));
       const saved = favouritesOf(user.id)?.filter(id => ids.has(id));
-      return c.json({ provider, billing: 'plan', canFast: false, ...data, favourites: saved?.length ? saved : data.models.slice(0, 12).map(m => m.id) });
-    } catch (e) { return c.json({ provider, billing: 'plan', canFast: false, models: [], favourites: [], error: (e as Error).message }); }
+      // Plan models carry their own Fast support; canFast says whether any of them has it.
+      return c.json({ provider, billing: 'plan', canFast: data.models.some(m => (m as { fast?: boolean }).fast), ...data, plans: await otherPlans(user.id, cli), favourites: saved?.length ? saved : data.models.slice(0, 12).map(m => m.id) });
+    } catch (e) { return c.json({ provider, billing: 'plan', canFast: false, models: [], favourites: [], plans: await otherPlans(user.id, cli).catch(() => []), error: (e as Error).message }); }
   }
   let models: (ModelInfo & { short: string })[] = [];
   let error: string | undefined;

@@ -3,10 +3,14 @@ import { z } from 'zod';
 import { cliRequest, cliStatus, type CliProviders } from './bridge.js';
 import { cliRuntime, selectedCli, type CliProvider, type CliRuntime } from './store.js';
 import { storedPlanStatus } from './status-history.js';
+import { db } from '../db.js';
+import { currentBotId, currentUserId } from '../usage-context.js';
 
 const effort = z.enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
 const schema = z.object({
-  models: z.array(z.object({ id: z.string().max(130), name: z.string().max(160), resolvedModel: z.string().max(120).optional(), efforts: z.array(effort), defaultEffort: effort.nullable(), vision: z.boolean() })).max(1000),
+  models: z.array(z.object({ id: z.string().max(130), name: z.string().max(160), resolvedModel: z.string().max(120).optional(), efforts: z.array(effort), defaultEffort: effort.nullable(), vision: z.boolean(),
+    // Fast is only offered when the CLI reports it: Claude's supportsFastMode, Codex's advertised Fast tier.
+    fast: z.boolean().optional(), fastTier: z.string().regex(/^[a-z][a-z0-9_-]{0,39}$/).optional() })).max(1000),
   defaultModel: z.string().nullable(), plan: z.string().max(160).nullable(),
   usage: z.object({ available: z.boolean(), checkedAt: z.number().finite(), windows: z.array(z.object({ label: z.string().max(700), usedPercent: z.number().finite().min(0), resetsAt: z.number().finite().nullable() })).max(100) }),
 });
@@ -24,6 +28,21 @@ export function connectedCliProviders(userId: string): CliProvider[] {
     return auth?.installed && auth.authenticated && auth.subscription;
   });
 }
+/**
+ * The plan CLI for one agent. Model, effort and Fast are saved per agent: an agent whose saved model
+ * belongs to another connected plan runs on that plan, so choosing it never changes any other agent.
+ * Billing mode (plan or API) stays an account setting.
+ */
+export function agentCli(userId: string | null | undefined, botId: string | null | undefined): CliProvider | null {
+  const cli = selectedCli(userId);
+  if (!cli || !userId || !botId) return cli;
+  const model = (db.prepare('SELECT model FROM bots WHERE id=? AND user_id=?').get(botId, userId) as { model: string | null } | undefined)?.model;
+  const other: CliProvider = cli === 'codex' ? 'claude' : 'codex';
+  return model?.startsWith(`${other}/`) && connectedCliProviders(userId).includes(other) ? other : cli;
+}
+/** The plan CLI for the current request's agent. */
+export const activeCli = () => agentCli(currentUserId(), currentBotId());
+
 /** Local observation only. Reading usage must never start a provider probe. */
 export function cachedCliCatalog(userId: string, provider: CliProvider) {
   return cache.get(`${userId}:${cliRuntime(userId)}:${provider}`)?.value ?? null;
@@ -36,16 +55,36 @@ interface PendingCatalog {
 }
 const pending = new Map<string, PendingCatalog>();
 
+/** Saving: a plan model id must be in that plan's known catalog. Unknown catalogs are checked again at run time. */
+export function planModelAllowed(userId: string, model: string): boolean {
+  const provider = (['codex', 'claude'] as const).find(p => model.startsWith(`${p}/`));
+  if (!provider || model === `${provider}/default`) return true;
+  const catalog = cachedCliCatalog(userId, provider);
+  return !catalog || catalog.models.some(m => m.id === model);
+}
+
 /** Saved defaults and explicit picker IDs must resolve identically for metadata and generation. */
 export function catalogModelId(provider: CliProvider, requested: string, catalog: { defaultModel: string | null }): string {
   return requested === `${provider}/default` ? catalog.defaultModel ?? requested : requested;
 }
 
+/** Picker rows for a plan's raw catalog models (shared by the active and the other connected plans). */
+export function normalizedPlanModels(provider: CliProvider, models: (Omit<z.infer<typeof schema>['models'][number], 'efforts' | 'defaultEffort'> & { efforts: string[]; defaultEffort: string | null })[]) {
+  return models.map(m => normalizeModelEfforts({ ...m, ...(m.fast || m.fastTier ? { fast: true } : {}), short: m.name, author: provider === 'codex' ? 'openai' : 'anthropic', reasoning: m.efforts.length > 0, context: 0, price: null, billing: 'plan' as const }));
+}
+
 function normalize(raw: unknown, provider: CliProvider) {
   const data = schema.parse(raw);
   if (data.models.some(m => !m.id.startsWith(`${provider}/`) || !/^[a-zA-Z0-9][a-zA-Z0-9._:[\]-]{0,119}$/.test(m.id.slice(provider.length + 1)))) throw new Error('Invalid subscription model catalog.');
+  // Older bridges send Claude's alias label as is. Prefer the exact model it resolves to.
+  const alias = data.models.find(m => m.id === `${provider}/default` && /^default\b/i.test(m.name));
+  if (alias) {
+    const same = alias.resolvedModel ? data.models.find(m => m !== alias && m.resolvedModel === alias.resolvedModel) : undefined;
+    if (same) { data.models = data.models.filter(m => m !== alias); if (data.defaultModel === alias.id) data.defaultModel = same.id; }
+    else alias.name = provider === 'claude' ? 'Claude Code default' : 'Codex CLI default';
+  }
   if (data.defaultModel && !data.models.some(m => m.id === data.defaultModel)) data.defaultModel = null;
-  return { ...data, models: data.models.map(m => normalizeModelEfforts({ ...m, short: m.name, author: provider === 'codex' ? 'openai' : 'anthropic', reasoning: m.efforts.length > 0, context: 0, price: null, billing: 'plan' as const })) };
+  return { ...data, models: normalizedPlanModels(provider, data.models) };
 }
 
 /** Never share an account's capabilities or quota with another account/runtime. */
@@ -83,9 +122,11 @@ export async function cliModelCatalog(userId: string, provider: CliProvider, sig
 
 async function selectedCatalog(userId: string, provider: CliProvider, force: boolean, signal: AbortSignal | undefined, maxAgeMs: number) {
   const changed = () => new Error('The model connection changed. Refresh the model picker.');
-  if (selectedCli(userId) !== provider) throw changed();
+  // The account's plan, or another connected plan an agent runs on.
+  const usable = () => selectedCli(userId) === provider || (!!selectedCli(userId) && connectedCliProviders(userId).includes(provider));
+  if (!usable()) throw changed();
   const value = await loadCatalog(userId, provider, force, signal, maxAgeMs);
-  if (selectedCli(userId) !== provider) throw changed();
+  if (!usable()) throw changed();
   return value;
 }
 
