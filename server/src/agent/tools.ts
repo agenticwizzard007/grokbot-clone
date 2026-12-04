@@ -2,7 +2,11 @@ import { asksBeforeEveryAction, MAX_APPROVAL_PREFIX } from './approval-level.js'
 import { db, now } from '../db.js';
 import { botTargetChoice, listVisibleAgents, resolveBotTarget } from '../bots.js';
 import { BROWSER_TOOLS } from '../computers/browser-tools.js';
-import { captchaOutcome, handOffCaptcha, screenLink } from './captcha.js';
+import { captchaOutcome, handOffCaptcha } from './captcha.js';
+import { asksForTakeover, postTakeover, settleTakeover, TAKEOVER_TOOLS } from './takeover.js';
+import { MCP_CHAT_TOOLS } from './mcp-chat.js';
+import { browserStarted, browserStartFailed, browserStartReason, BrowserNotRunning, recentBrowserStartFailure } from './browser-start.js';
+import { isSwarmSelfUrl, SELF_UI_REFUSAL } from './self-ui-guard.js';
 import { BrowserRecovery, browserText } from './browser-recovery.js';
 import { waitForBrowserAccess } from './browser-access.js';
 import { checkRoutineCreate } from '../routine-limits.js';
@@ -157,6 +161,9 @@ export const TOOLS: ToolDef[] = [
   ...FLOW_TOOLS,
   ...UI_REQUIREMENTS_TOOLS,
   ...VAULT_TOOLS,
+  // Chat fixes (t205u): MCP servers from chat (approval card) and the takeover card.
+  ...MCP_CHAT_TOOLS,
+  ...TAKEOVER_TOOLS,
   {
     name: 'get_platform_state',
     description: 'Read authoritative Swarm configuration: this agent’s text model and provider, separate voice model, subscription CLI connection, recorded usage and optionally the model catalog or fresh connected-service status (include_connections). Use this for questions about this app; never browse Swarm or ask for a browser login to inspect its own configuration. Unknown subscription tiers or remaining provider allowance must not be guessed.',
@@ -257,6 +264,7 @@ export const TOOLS: ToolDef[] = [
     activity: 'browsing_web',
     label: 'Browsing a site',
     impl: async (a, ctx) => {
+      if (isSwarmSelfUrl(a?.url)) return { output: SELF_UI_REFUSAL, isError: true, summary: 'Refused to open the Swarm app', replan: true };
       const screen = await onScreen(ctx);
       await screen.openUrl(String(a.url));
       return shot(ctx, `Opened ${a.url}.`, screen);
@@ -641,7 +649,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'wait_for_browser_access',
-    description: 'When a browser task requires the user to sign in or complete MFA, ask once with a live-screen link and watch for the access screen to clear. First try available connected apps or authorized existing sessions. Preserve progress in checkpoint; never include passwords or codes. Does not enter credentials. If the wait expires, ends the turn; the user can reply to resume.',
+    description: 'When a page in your running browser requires the user to sign in or complete MFA, show the takeover card (your live screen with a Take over button) once and watch for the access screen to clear. First try available connected apps or authorized existing sessions. Preserve progress in checkpoint; never include passwords or codes. Does not enter credentials. Never use it when the browser itself did not start: no person can fix that. If the wait expires, ends the turn; the user can reply to resume.',
     parameters: obj({
       reason: { type: 'string', description: 'The specific action only the user can perform, without secrets.' },
       checkpoint: { type: 'string', description: 'Task, completed work, and exact next step after access returns. No secrets.' },
@@ -653,28 +661,43 @@ export const TOOLS: ToolDef[] = [
       const reason = String(a.reason ?? '').trim().slice(0, 500);
       const checkpoint = String(a.checkpoint ?? '').trim().slice(0, 2000);
       if (!reason || !checkpoint) return { output: 'Provide the specific user action and a checkpoint of completed work and the next step.', replan: true };
+      // A browser that is not running cannot be fixed by a person signing in: answer at once instead of waiting.
+      const notRunning = (cause: string): ToolResult => ({ output: `The browser on your cloud computer is not running (${cause}). Waiting for the user cannot fix this, so no wait was started. Do not call wait_for_browser_access again for this. Tell the user in one plain sentence that the cloud browser could not start and that you can try again in a minute.`, isError: true, summary: 'Browser not running', replan: true });
+      const failed = recentBrowserStartFailure(ctx.botId);
+      if (failed) return notRunning(failed.reason);
       const screen = await onScreen(ctx);
-      const link = screenLink(ctx.botId);
-      if (!screen.browser) return { output: `Automatic access monitoring is unavailable on this computer. Use ask_user with the checkpoint and this screen link: ${link}. After their reply, inspect a fresh screenshot.`, replan: true };
+      if (!screen.browser) return { output: 'Automatic access monitoring is unavailable on this computer. Use request_takeover with the checkpoint so the user can act on your screen. After their reply, inspect a fresh screenshot.', replan: true };
+      const read = async () => {
+        try { return await screen.browser!('browser_snapshot', {}); }
+        catch (error) { const cause = browserStartReason(error instanceof Error ? error.message : error); throw cause ? new BrowserNotRunning(cause) : error; }
+      };
       const { turnSignal } = await import('./loop.js');
       const configured = Number(process.env.BROWSER_ACCESS_WAIT_MIN ?? 10);
       const timeoutMs = (Number.isFinite(configured) && configured > 0 ? Math.min(configured, 30) : 10) * 60_000;
+      let card: number | null = null;
       try {
         const result = await waitForBrowserAccess({
-          read: () => screen.browser!('browser_snapshot', {}), signal: turnSignal(ctx.botId), timeoutMs,
+          read, signal: turnSignal(ctx.botId), timeoutMs,
           resumeWhen: typeof a.resume_when === 'string' ? a.resume_when.slice(0, 300) : undefined,
           onWaiting: () => {
-            appendRow(ctx.botId, 'message', { type: 'message', role: 'assistant', text: `${reason}\nOpen my screen and use Take control: ${link}\nI'll check for access to return for up to ${Math.ceil(timeoutMs / 60_000)} minutes.\n\nProgress saved: ${checkpoint}` });
+            appendRow(ctx.botId, 'message', { type: 'message', role: 'assistant', text: `${reason}\nTake over my screen below. I'll check for access to return for up to ${Math.ceil(timeoutMs / 60_000)} minutes.\n\nProgress saved: ${checkpoint}` });
+            card = postTakeover(ctx.botId, { reason, checkpoint, jobId: ctx.jobId });
             setLive(ctx.botId, { awaiting: { reason, since: Date.now() } });
           },
         });
         if (result.status === 'aborted') return { output: 'Access wait stopped. Preserve the checkpoint; do not continue acting.', endTurn: true };
-        if (result.status === 'unrecognized') return { output: `No recognizable access blocker was found. Inspect the current page; continue if access already works. If human help is still necessary, use ask_user with the checkpoint and ${link}, or provide resume_when for an unfamiliar login.\n${result.page ? browserText(result.page) : ''}`, replan: true };
+        if (result.status === 'unrecognized') return { output: `No recognizable access blocker was found. Inspect the current page; continue if access already works. If human help is still necessary, use request_takeover with the checkpoint, or provide resume_when for an unfamiliar login.\n${result.page ? browserText(result.page) : ''}`, replan: true };
         if (result.status === 'timeout') {
-          appendRow(ctx.botId, 'message', { type: 'message', role: 'assistant', text: `I couldn't confirm browser access before the wait expired. Complete the step on my screen (${link}), then reply here to continue.\n\nProgress saved: ${checkpoint}` });
+          if (card !== null) settleTakeover(ctx.botId, card, 'expired');
+          appendRow(ctx.botId, 'message', { type: 'message', role: 'assistant', text: `I couldn't confirm browser access before the wait expired. Complete the step on my screen, then reply here to continue.\n\nProgress saved: ${checkpoint}` });
+          postTakeover(ctx.botId, { reason: `Complete the step on my screen, then reply here: ${reason}`, checkpoint, jobId: ctx.jobId });
           return { output: `Access wait expired. Stop here. Resume from this checkpoint after the user replies: ${checkpoint}`, endTurn: true };
         }
+        if (card !== null) settleTakeover(ctx.botId, card, 'done');
         return { output: `The access screen is no longer visible in two consecutive observations. Verify the intended account and actual access on this fresh page, then continue from the checkpoint without repeating completed writes.\nCheckpoint: ${checkpoint}\n${browserText(result.page!)}`, replan: true, summary: 'Access screen cleared' };
+      } catch (error) {
+        if (error instanceof BrowserNotRunning) { if (card !== null) settleTakeover(ctx.botId, card, 'expired'); return browserStartFailed(ctx.botId, error.reason); }
+        throw error;
       } finally { setLive(ctx.botId, { awaiting: null }); }
     },
   },
@@ -703,12 +726,14 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'ask_user',
-    description: 'Ask the user a multiple-choice question when you need a decision before continuing. Ends your turn; their answer arrives as their next message.',
-    parameters: obj({ question: { type: 'string' }, options: { type: 'array', items: { type: 'string' } } }, ['question', 'options']),
+    description: 'Ask the user a multiple-choice question when you need a decision before continuing. Ends your turn; their answer arrives as their next message. Set takeover: true when the question asks the user to sign in or act on your screen: the card then shows your live screen with a Take over button. Never paste screen links.',
+    parameters: obj({ question: { type: 'string' }, options: { type: 'array', items: { type: 'string' } }, takeover: { type: 'boolean', description: 'The user must sign in or act on your screen; show your live screen with Take over.' } }, ['question', 'options']),
     activity: 'waiting_for_you',
     label: 'Waiting on you',
     impl: async (a, ctx) => {
-      appendRow(ctx.botId, 'card', { type: 'card', card: 'question', jobId: ctx.jobId, question: a.question, options: (a.options ?? []).slice(0, 6), status: 'pending' });
+      const question = String(a.question ?? ''), options = (Array.isArray(a.options) ? a.options : []).map(String).slice(0, 6);
+      const takeover = a.takeover === true || asksForTakeover(question, options);
+      appendRow(ctx.botId, 'card', { type: 'card', card: 'question', jobId: ctx.jobId, question, options, status: 'pending', ...(takeover ? { takeoverBotId: ctx.botId } : {}) });
       return { output: 'Question shown to the user. Stop here and wait for their answer.', endTurn: true };
     },
   },
@@ -729,6 +754,7 @@ export const TOOLS: ToolDef[] = [
         // Vault references in browser_type/browser_fill_form are filled server side and never returned.
         const vault = await maybeVaultFill(b.name, a ?? {}, ctx);
         if (vault) return vault;
+        if (isSwarmSelfUrl((a as { url?: unknown } | undefined)?.url)) return { output: SELF_UI_REFUSAL, isError: true, summary: 'Refused to open the Swarm app', replan: true };
         const screen = await onScreen(ctx);
         if (!screen.browser) return { output: 'Browser tools are not available on this computer.', summary: 'No browser' };
         const recovery = ctx.recovery ?? new BrowserRecovery();
@@ -742,8 +768,12 @@ export const TOOLS: ToolDef[] = [
         try { r = await screen.browser(b.name, a ?? {}); }
         catch (error) {
           recovery.observe(b.name, a ?? {}, { isError: true, content: [{ type: 'text', text: String(error) }] });
+          // The browser itself did not start: a clear failure, retry once, never a wait for a human.
+          const cause = browserStartReason(error instanceof Error ? error.message : error);
+          if (cause) return browserStartFailed(ctx.botId, cause);
           throw error;
         }
+        browserStarted(ctx.botId);
         const recoveryResult = recovery.observe(b.name, a ?? {}, r);
         let handedOff = false;
         let captchaStopped = false;
@@ -753,7 +783,10 @@ export const TOOLS: ToolDef[] = [
           const { turnSignal } = await import('./loop.js');
           const outcome = await handOffCaptcha(ctx.botId, screen, r.captcha, turnSignal(ctx.botId));
           captchaStopped = !outcome.solved;
-          if (captchaStopped && !turnSignal(ctx.botId)?.aborted) appendRow(ctx.botId, 'message', { type: 'message', role: 'assistant', text: `The human check is still blocking this step. Complete it on my screen (${screenLink(ctx.botId)}), then reply here to continue.` });
+          if (captchaStopped && !turnSignal(ctx.botId)?.aborted) {
+            appendRow(ctx.botId, 'message', { type: 'message', role: 'assistant', text: 'The human check is still blocking this step. Complete it on my screen, then reply here to continue.' });
+            postTakeover(ctx.botId, { reason: 'Complete the human check on my screen, then reply here.', jobId: ctx.jobId });
+          }
           const page = outcome.solved ? await screen.browser('browser_snapshot', {}).catch(() => null) : null;
           const pageText = page ? page.content.filter((c) => c.type === 'text').map((c) => (c as { text: string }).text).join('\n') : '';
           r = { content: [{ type: 'text', text: captchaOutcome(r.captcha, outcome, pageText) }], isError: false };

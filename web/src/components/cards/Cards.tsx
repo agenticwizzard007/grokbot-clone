@@ -18,6 +18,9 @@ import type { OutputCardProps } from '../../handoffs/OutputCard';
 const ActionPreview = lazy(() => import('./ToolPreview').then(m => ({ default: m.ActionPreview })));
 const RunOutputCard = lazy(() => import('../../handoffs/OutputCard').then(m => ({ default: m.OutputCard })));
 const VaultFormCard = lazy(() => import('./VaultFormCard').then(m => ({ default: m.VaultFormCard })));
+const TakeoverCard = lazy(() => import('./TakeoverCard').then(m => ({ default: m.TakeoverCard })));
+const TakeoverPanel = lazy(() => import('./TakeoverCard').then(m => ({ default: m.TakeoverPanel })));
+const McpCard = lazy(() => import('./TakeoverCard').then(m => ({ default: m.McpCard })));
 /** Vault fill approvals are per use: no standing grant, and the subtitle names the vault. */
 const isVaultApproval = (tool: string) => tool.startsWith('vault:');
 
@@ -116,6 +119,7 @@ export function QuestionCard({ row, body }: { row: Row; body: Card<'question'> }
           );
         })}
       </div>
+      {body.takeoverBotId && <Suspense fallback={null}><TakeoverPanel botId={body.takeoverBotId} active={pending} /></Suspense>}
       {pending && (
         <div className="question-card__foot">
           <button type="button" className="link-btn" disabled={!!busy} onClick={() => run('dismiss', () => api.dismiss(row.botId, row.seq))}>Skip</button>
@@ -257,6 +261,8 @@ export function CardRow({ row, output, onSend, suggestions }: { row: Row } & Par
     case 'connect': return <ConnectCard row={row} body={b} />;
     case 'draft': return <DraftCard row={row} body={b} />;
     case 'vault': return <Suspense fallback={<div className="card" role="status">Loading secure form…</div>}><VaultFormCard row={row} body={b} /></Suspense>;
+    case 'takeover': return <Suspense fallback={<div className="card" role="status">Loading screen…</div>}><TakeoverCard row={row} body={b} /></Suspense>;
+    case 'mcp': return <Suspense fallback={<div className="card" role="status">Loading…</div>}><McpCard row={row} body={b} /></Suspense>;
     default: return null;
   }
 }

@@ -64,6 +64,9 @@ internal.push(...'get_workflow_plans save_workflow_plan'.split(' '));
 // Native Mac only: apps by name and copying a Library file to ~/Downloads/Swarm. Offered only when the account's
 // computer is the user's Mac; they follow the computer approval policy (list_apps is read-only).
 internal.push(...'open_app list_apps copy_file_to_mac'.split(' '));
+// Chat fixes (t205u): add_mcp_server needs no policy approval because it only shows its own approval card (nothing is
+// saved until the user taps Allow); list_mcp_servers is a read-only status read; request_takeover only shows the takeover card.
+internal.push(...'add_mcp_server list_mcp_servers request_takeover'.split(' '));
 test('R11-2 audit covers every registered native tool', () => {
   const registered = [...toolMap.keys()].sort();
   const audited = [...internal, 'deliver_artifact', 'retry_delivery'].sort();

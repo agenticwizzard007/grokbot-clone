@@ -25,6 +25,8 @@ mcpApi.get('/oauth/callback', async c => {
   try {
     const id = await finishMcpOAuth(c.get('user').id, sessionHash(sessionFromCookie(c.req.header('cookie')) ?? ''), c.req.query('state') ?? '', c.req.query('code') ?? '');
     await closeMcpSessions(id);
+    // A chat card waiting for this authorization (add_mcp_server) resolves and its agent continues.
+    void import('../agent/mcp-chat.js').then(m => m.mcpAuthorizedFromChat(c.get('user').id, id)).catch(() => console.warn('[mcp] chat card update after OAuth failed'));
     return c.html('<!doctype html><meta charset="utf-8"><title>MCP connected</title><p>MCP connected. Return to Swarm.</p>');
   } catch { return c.json({ error: 'MCP authorization expired or failed. Start again from Settings.' }, 400); }
 });

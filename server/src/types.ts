@@ -188,6 +188,41 @@ export type CardBody =
       options: string[];
       status: 'pending' | 'answered' | 'dismissed';
       answer?: string;
+      /** The question asks the user to sign in or take over on this Bot's screen: the card shows its live screen and Take over. */
+      takeoverBotId?: string;
+    }
+  | {
+      type: 'card';
+      card: 'takeover';
+      /** The Bot whose screen (and browser) the user takes over. */
+      botId: string;
+      jobId?: string;
+      reason: string;
+      checkpoint?: string;
+      /** waiting: the Bot needs the user on its screen; done: access returned or the user finished; expired: the wait ended. */
+      status: 'waiting' | 'done' | 'expired';
+    }
+  | {
+      type: 'card';
+      card: 'mcp';
+      /** Random id binding the decision to this card. */
+      requestId: string;
+      jobId?: string;
+      name: string;
+      url: string;
+      transport: 'http' | 'sse';
+      /** Assign the server to the requesting agent only, or to all agents. */
+      assign: 'agent' | 'all';
+      reason?: string;
+      /**
+       * pending: waiting for Allow / Don't allow. denied: not saved. testing: saved, connection test running.
+       * needs_auth: saved and assigned, the user connects it with the MCP OAuth flow from the card.
+       * connected: tested with toolCount tools. failed: the save or the test failed (error).
+       */
+      status: 'pending' | 'denied' | 'testing' | 'needs_auth' | 'connected' | 'failed';
+      serverId?: string;
+      toolCount?: number;
+      error?: string;
     }
   | {
       type: 'card';

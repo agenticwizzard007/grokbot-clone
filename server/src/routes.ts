@@ -683,6 +683,19 @@ api.post('/bots/:id/cards/:seq/answer', async (c) => {
 
 });
 
+// MCP from chat (t205u): Allow / Don't allow on the add_mcp_server card, or Try again after a failed test.
+api.post('/bots/:id/cards/:seq/mcp', async (c) => {
+  const b = ownBot(c.get('user').id, c.req.param('id'));
+  if (!b) return c.json({ error: 'not found' }, 404);
+  let input: any;
+  try { input = await c.req.json(); } catch { return c.json({ error: 'Invalid JSON body' }, 400); }
+  const decision = input?.decision;
+  if (typeof input?.requestId !== 'string' || !/^[a-f0-9]{32}$/.test(input.requestId) || !['allow', 'deny', 'retry'].includes(decision)) return c.json({ error: 'Invalid request.' }, 400);
+  const { decideMcpCard } = await import('./agent/mcp-chat.js');
+  const result = await decideMcpCard(c.get('user').id, b.id, Number(c.req.param('seq')), input.requestId, decision);
+  return result.status === 200 ? c.json({ ok: true, card: result.card }) : c.json({ error: result.error }, result.status);
+});
+
 api.post('/bots/:id/cards/:seq/dismiss', (c) => {
   const b = ownBot(c.get('user').id, c.req.param('id'));
   if (!b) return c.json({ error: 'not found' }, 404);
@@ -690,10 +703,11 @@ api.post('/bots/:id/cards/:seq/dismiss', (c) => {
   if (!row || row.body.type !== 'card') return c.json({ error: 'not a card' }, 400);
   if(row.body.status!=='pending')return c.json({ok:true});
   // A draft card (R2F-006) is discarded on the client's Discard; it never sends anything.
-  const body: any = { ...row.body, status: row.body.card === 'connect' ? 'skipped' : row.body.card === 'draft' ? 'discarded' : 'dismissed' };
+  const body: any = { ...row.body, status: row.body.card === 'connect' ? 'skipped' : row.body.card === 'draft' ? 'discarded' : row.body.card === 'mcp' ? 'denied' : 'dismissed' };
   updateRow(b.id, row.seq, body);
   if (row.body.card === 'connect') enqueue(b.id, { type: 'system', connectionCardSeq:row.seq,text: `The user skipped connecting ${row.body.toolkitName}. Continue without it.` });
   if (row.body.card === 'vault') enqueue(b.id, { type: 'system', text: 'The user closed the secure login form without saving anything. Do not ask for the password in chat.' });
+  if (row.body.card === 'mcp') enqueue(b.id, { type: 'system', text: `The user did not allow adding the MCP server "${row.body.name}". Nothing was saved. Do not retry unless they ask.` });
   return c.json({ ok: true });
 });
 

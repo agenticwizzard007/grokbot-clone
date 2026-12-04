@@ -124,7 +124,7 @@ test('tool skips a third ineffective click, but rechecks and allows it after ext
   assert.deepEqual(calls.slice(-2), ['browser_snapshot', 'browser_click']);
 });
 
-test('login handoff saves a checkpoint and link, times out once, and releases waiting state', async t => {
+test('login handoff saves a checkpoint and takeover card, times out once, and releases waiting state', async t => {
   const calls: string[] = [];
   const computer = mock.method(computers, 'screen', async () => ({ browser: async (name: string) => { calls.push(name); return login; } }) as any);
   t.after(() => computer.mock.restore());
@@ -133,7 +133,10 @@ test('login handoff saves a checkpoint and link, times out once, and releases wa
   assert.equal(result.endTurn, true);
   assert.equal(getLive(b.id).awaiting, null);
   const messages = listRows(b.id).map(r => (r.body as any).text ?? '').join('\n');
-  assert.match(messages, /\?screen=bot_/);
+  // Chat fixes (t205u): a takeover card with the live screen replaces the markdown screen link.
+  assert.doesNotMatch(messages, /\?screen=/);
+  const cards = listRows(b.id).map(r => r.body as any).filter(body => body.type === 'card' && body.card === 'takeover');
+  assert.deepEqual(cards.map(card => [card.botId, card.status]), [[b.id, 'expired'], [b.id, 'waiting']]);
   assert.match(messages, /Collected sources; next export the report/);
   assert.match(messages, /reply here to continue/);
   assert.ok(calls.every(name => name === 'browser_snapshot'));

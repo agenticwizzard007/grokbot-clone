@@ -47,7 +47,8 @@ export async function waitForBrowserAccess(options: {
       await delay(options.pollMs ?? 2_000, undefined, { signal });
       try { page = await readWithSignal(options.read, signal); }
       catch (error) {
-        if (signal.aborted) throw error;
+        // A browser that is not running cannot be fixed by waiting for the user (browser-start.ts).
+        if (signal.aborted || (error as { fatal?: boolean })?.fatal) throw error;
         clearReadings = 0;
         continue;
       }

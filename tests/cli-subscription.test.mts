@@ -1316,3 +1316,36 @@ test('a failed background refresh preserves the last good catalog and marks it s
     assert.deepEqual(again.models, first.models); assert.equal(again.stale, true);
   } finally { clock.mock.restore(); }
 });
+
+test('chat fixes (t205u): run status names each agent own provider and model on the model call and native tool paths', async () => {
+  setCodexModelReader(async () => bundledCodex);
+  try {
+    const bridge = await connect(alice); await choose(alice, 'claude');
+    bridge.catalog = request => ({ models: [{ id: 'claude/opus', name: 'Claude Opus 5.5', efforts: ['low', 'high'], defaultEffort: null, vision: true }],
+      defaultModel: 'claude/opus', plan: 'max', usage: { available: false, checkedAt: Date.now(), windows: [] }, provider: request.params.provider });
+    const claudeAgent = newBot(alice), codexAgent = newBot(alice);
+    const patch = (id: string, body: unknown) => botsApp.request(`/api/bots/${id}`, { method: 'PATCH', headers: { cookie: `swarm_session=${alice}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    assert.equal((await patch(claudeAgent.id, { model: 'claude/opus' })).status, 200);
+    assert.equal((await patch(codexAgent.id, { model: 'codex/gpt-6.1-sol' })).status, 200);
+    // The account preference stays Claude; agent B runs on Codex only through its own saved model.
+    assert.equal(selectedCli(alice), 'claude');
+    let current = '';
+    const modelCall: Record<string, string[]> = {}, nativeTool: Record<string, string[]> = {};
+    const detail = () => String(getLive(current).activity?.detail ?? '');
+    bridge.generate = request => {
+      (modelCall[current] ??= []).push(detail());
+      return request.params?.nativeTools?.length && !nativeTool[current] ? result('', [{ name: 'list_skills', arguments: '{}' }]) : result('Done.');
+    };
+    const toolCall = bridge.toolCall.bind(bridge);
+    bridge.toolCall = async (id: string, call: any) => { const value = await toolCall(id, call); (nativeTool[current] ??= []).push(detail()); return value; };
+    for (const bot of [claudeAgent, codexAgent]) {
+      current = bot.id;
+      enqueue(bot.id, { type: 'user', text: 'List my skills.' });
+      await runInBotQueue(bot.id, async () => {});
+    }
+    assert.deepEqual(modelCall[claudeAgent.id]?.[0], 'Waiting for Claude Opus 5.5');
+    assert.deepEqual(nativeTool[claudeAgent.id], ['Waiting for Claude Opus 5.5']);
+    assert.deepEqual(modelCall[codexAgent.id]?.[0], 'Waiting for Codex (GPT-6.1-Sol)');
+    assert.deepEqual(nativeTool[codexAgent.id], ['Waiting for Codex (GPT-6.1-Sol)'], 'the native tool path must not fall back to the account preference');
+  } finally { setCodexModelReader(() => Promise.reject(new Error('Fixture: no bundled Codex model list'))); clearCliCatalog(alice); }
+});

@@ -119,7 +119,7 @@ function recentMessages(botId: string, count: number, call?: ActiveCall) {
     const m = messageText(body);
     if (m) out.push({ seq: r.seq, at: r.created_at, who: m.role === 'user' ? `User${m.via ? ` (${m.via})` : ''}` : b.name, text: m.text });
     else if (body.type === 'event' && body.event === 'voice-call' && body.call?.phase === 'ended') out.push({ seq: r.seq, at: r.created_at, who: 'Call record', text: body.text });
-    else if (body.type === 'card' && body.status === 'pending' && (body.card !== 'approval' || !!call && pendingVoiceApproval(botId, b.generation, r.seq, body, call))) out.push({ seq: r.seq, at: r.created_at, who: 'Waiting for the user', text: body.card === 'approval' ? voiceApprovalDetail(body) : body.card === 'question' ? body.question : body.card === 'connect' ? `Connect ${body.toolkitName}` : 'Draft to review' });
+    else if (body.type === 'card' && body.status === 'pending' && (body.card !== 'approval' || !!call && pendingVoiceApproval(botId, b.generation, r.seq, body, call))) out.push({ seq: r.seq, at: r.created_at, who: 'Waiting for the user', text: body.card === 'approval' ? voiceApprovalDetail(body) : body.card === 'question' ? body.question : body.card === 'connect' ? `Connect ${body.toolkitName}` : body.card === 'mcp' ? `Allow adding the MCP server ${body.name}` : 'Draft to review' });
     if (out.length >= count) break;
   }
   return out.reverse();
@@ -142,7 +142,7 @@ export function activitySnapshot(botId: string, call?: ActiveCall) {
   else if (live.isRunning) lines.push(`Busy right now: ${ACTIVITY_WORDS[live.activity?.kind ?? 'working'] ?? 'working'}${live.activity?.detail ? ` (${live.activity.detail})` : ''}, started ${live.startedAt ? ago(live.startedAt) : 'recently'}.`);
   else lines.push('Idle: not working on anything right now.');
   if (tasks.length) lines.push(`Open tasks:\n${tasks.map((t) => `- ${t.title} [${t.state === 'needs_input' ? 'needs input' : 'in progress'}]${t.note ? `: ${clip(t.note, 120)}` : ''}`).join('\n')}`);
-  if (pending.length) lines.push(`Waiting on the user in chat:\n${pending.map((b: any) => `- ${b.card === 'approval' ? voiceApprovalDetail(b) : b.card === 'question' ? b.question : b.card === 'connect' ? `Connect ${b.toolkitName}` : 'A draft to review'}`).join('\n')}`);
+  if (pending.length) lines.push(`Waiting on the user in chat:\n${pending.map((b: any) => `- ${b.card === 'approval' ? voiceApprovalDetail(b) : b.card === 'question' ? b.question : b.card === 'connect' ? `Connect ${b.toolkitName}` : b.card === 'mcp' ? `Allow adding the MCP server ${b.name}` : 'A draft to review'}`).join('\n')}`);
   const comp = computerState(getBotRow(botId).user_id);
   if (comp.provider === 'local') lines.push(`${comp.desktop ? "The user's PC (full desktop)" : "Browser on the user's PC"}: ${comp.status === 'running' ? 'connected' : 'not connected'}.`);
   else lines.push(`Computer: ${comp.status === 'running' ? 'awake' : comp.status === 'absent' ? 'not set up yet' : comp.status}.`);
@@ -335,7 +335,7 @@ onRowChange((userId, row) => {
   else if (body.type === 'message' && body.role === 'user' && body.from?.kind === 'bot') { kind = 'input'; text = `From ${body.from.name}: ${body.text}`; }
   else if (body.type === 'card' && body.status === 'pending') {
     kind = 'waiting';
-    text = body.card === 'approval' ? `Approval required in chat: ${voiceApprovalDetail(body)}` : body.card === 'question' ? body.question : body.card === 'connect' ? `Connect ${body.toolkitName} in chat.` : 'A draft is waiting for review in chat.';
+    text = body.card === 'approval' ? `Approval required in chat: ${voiceApprovalDetail(body)}` : body.card === 'question' ? body.question : body.card === 'connect' ? `Connect ${body.toolkitName} in chat.` : body.card === 'mcp' ? `Allow adding the MCP server ${body.name} in chat.` : 'A draft is waiting for review in chat.';
   } else if (body.type === 'card' && body.card === 'approval') {
     kind = 'status';
     text = `Approval ${body.status === 'denied' ? 'declined' : body.status === 'expired' ? 'expired' : 'granted'} in chat: ${voiceApprovalDetail(body)}. ${body.status === 'allowed' || body.status === 'always' ? 'The decision is not proof of execution. Wait for the chat agent’s result.' : 'Do not repeat the action unless the user asks.'}`;
