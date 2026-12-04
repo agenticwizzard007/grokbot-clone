@@ -470,3 +470,75 @@ test('background job tools are offered on the cloud VM and not on a PC browser',
   assert.ok(!pcTools.includes('computer_job_start'));
   assert.ok(!pcTools.includes('shell'));
 });
+
+// ---------- run watchdog and computer failure hints ----------
+
+test('run watchdog: a turn waiting on a live background job is not a stall; without one it stalls as before', async () => {
+  const { checkRuns, watchRun, unwatchRun, STALL_MS } = await import('../server/src/activity/watchdog.js');
+  const { setLive } = await import('../server/src/store.js');
+  assert.equal(STALL_MS, 300_000);
+  db.prepare("UPDATE vms SET status='running' WHERE user_id='vm-user'").run();
+  const bot = 'bot-vm-user';
+  const run = (name: string) => {
+    const aborted: Error[] = [];
+    watchRun({ userId: 'vm-user', botId: bot, runId: name, abort: (e) => aborted.push(e) });
+    setLive(bot, { isRunning: true, activity: { kind: 'waiting_on_command', since: Date.now() }, awaiting: null, startedAt: Date.now(), runId: name } as any);
+    return aborted;
+  };
+  db.prepare("UPDATE computer_jobs SET status='cancelled' WHERE bot_id=? AND status IN ('starting','running')").run(bot);
+  try {
+    // A long job with a fresh VM heartbeat: 6, then 60 minutes without other progress, no stall.
+    const start = Date.now();
+    db.prepare("INSERT INTO computer_jobs(id,user_id,bot_id,name,command,status,heartbeat_at,created_at,updated_at) VALUES ('job_longRunning01','vm-user',?,'Train','x','running',?,?,?)").run(bot, start, start, start);
+    let aborted = run('run_waiting');
+    for (const minutes of [6, 60]) {
+      const at = start + minutes * 60_000;
+      db.prepare("UPDATE computer_jobs SET heartbeat_at=? WHERE id='job_longRunning01'").run(at - 10_000);
+      checkRuns(at);
+    }
+    assert.equal(aborted.length, 0, 'a turn waiting on a running job is never stalled');
+
+    // Frozen on a suspended VM (no heartbeat while it sleeps): still alive.
+    db.prepare("UPDATE vms SET status='suspended' WHERE user_id='vm-user'").run();
+    checkRuns(start + 70 * 60_000);
+    assert.equal(aborted.length, 0, 'a job frozen with its suspended VM keeps the turn');
+    db.prepare("UPDATE vms SET status='running' WHERE user_id='vm-user'").run();
+
+    // Stale heartbeat on an awake VM (process gone): the turn stalls normally.
+    checkRuns(start + 80 * 60_000);
+    assert.equal(aborted.length, 1, 'a stale job does not keep the turn alive');
+    assert.match(aborted[0].message, /no progress/);
+    // The job record itself is untouched by the watchdog (only the turn ends).
+    assert.equal((db.prepare("SELECT status FROM computer_jobs WHERE id='job_longRunning01'").get() as any).status, 'running');
+    unwatchRun(bot, 'run_waiting');
+
+    // No background job: a stall after 5 minutes, exactly as on main.
+    db.prepare("UPDATE computer_jobs SET status='succeeded' WHERE id='job_longRunning01'").run();
+    aborted = run('run_plain');
+    checkRuns(Date.now() + 4 * 60_000);
+    assert.equal(aborted.length, 0);
+    checkRuns(Date.now() + 5 * 60_000 + 1000);
+    assert.equal(aborted.length, 1);
+    unwatchRun(bot, 'run_plain');
+  } finally {
+    setLive(bot, { isRunning: false, activity: null, awaiting: null, startedAt: null } as any);
+  }
+});
+
+test('computer failure hints: "connect a computer" only for local companions; the cloud VM gets a retry hint', async () => {
+  const { computerFailureHint, COMPUTER_FALLBACK_HINT, CLOUD_COMPUTER_RETRY_HINT } = await import('../server/src/agent/web-fetch-tools.js');
+  const pcOffline = "Your PC isn't connected. Open Settings → Computer, then run the connect command on your PC.";
+  assert.equal(computerFailureHint('computer_screenshot', pcOffline, 'local'), COMPUTER_FALLBACK_HINT);
+  assert.equal(computerFailureHint('computer_screenshot', pcOffline, computerKindFor('pc-user')), COMPUTER_FALLBACK_HINT);
+  assert.equal(computerKindFor('vm-user'), 'cloudvm');
+  for (const message of ["Your Bots' computer isn't running yet. It starts on its own; try again in a moment.",
+    "Your Bots' computer couldn't start: The computer started but did not come online in time."]) {
+    const hint = computerFailureHint('browser_navigate', message, computerKindFor('vm-user'));
+    assert.equal(hint, CLOUD_COMPUTER_RETRY_HINT);
+    assert.doesNotMatch(hint!, /Ask the user to connect|connect command|Settings → Computer/);
+    assert.doesNotMatch(hint!, /[–—]/);
+  }
+  assert.equal(computerFailureHint('computer_click', pcOffline, 'cloudvm'), null, 'never the PC hint for a cloud VM account');
+  assert.equal(computerFailureHint('shell', "Your PC isn't connected.", 'local'), null, 'only computer tools');
+  assert.match(CLOUD_COMPUTER_RETRY_HINT, /Never ask the user to connect/);
+});

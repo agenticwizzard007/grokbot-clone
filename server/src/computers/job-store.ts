@@ -47,6 +47,28 @@ export const getComputerJob = (id: string) => db.prepare('SELECT * FROM computer
 export const runningComputerJobs = (userId: string) =>
   (db.prepare("SELECT COUNT(*) n FROM computer_jobs WHERE user_id=? AND status IN ('starting','running')").get(userId) as { n: number }).n;
 
+/** A running job whose VM heartbeat is older than this (on an awake VM) is treated as possibly gone. */
+export const JOB_STALE_MS = Math.max(30, Number(process.env.COMPUTER_JOB_STALE_SEC ?? 120)) * 1000;
+
+/**
+ * Does a background job keep this Bot's chat turn alive (run watchdog, activity/watchdog.ts)? Yes while one of
+ * its jobs is starting, has a fresh heartbeat from the VM, or is frozen on a suspended VM (it continues when an
+ * agent wakes it). A job with a stale heartbeat on an awake VM, or one marked lost or finished, does not. The
+ * watchdog only ends the chat turn; the job itself runs detached on the VM and is never touched by it.
+ */
+export function backgroundJobKeepsTurnAlive(botId: string, at = Date.now()): boolean {
+  let rows: { status: string; heartbeat_at: number | null; created_at: number; vm_status: string | null }[];
+  try {
+    rows = db.prepare(`SELECT j.status, j.heartbeat_at, j.created_at, (SELECT status FROM vms v WHERE v.user_id=j.user_id) vm_status
+      FROM computer_jobs j WHERE j.bot_id=? AND j.status IN ('starting','running')`).all(botId) as typeof rows;
+  } catch { return false; }
+  return rows.some((r) => {
+    if (r.vm_status && ['suspending', 'suspended'].includes(r.vm_status)) return true; // frozen with the VM's memory
+    if (r.status === 'starting') return at - r.created_at < 120_000;
+    return r.heartbeat_at !== null && at - r.heartbeat_at < JOB_STALE_MS;
+  });
+}
+
 /** Tools that only read a background job's state: safe to leave in flight across a restart. */
 export const JOB_READ_TOOLS = ['computer_job_poll', 'computer_job_tail', 'computer_job_list'] as const;
 

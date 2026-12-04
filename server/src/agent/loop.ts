@@ -26,7 +26,8 @@ import { appName } from '../tool-activity.js';
 import { recordToolResult } from '../activity/events.js';
 import { redactText } from '../activity/redact.js';
 import { RunStalled, unwatchRun, watchRun } from '../activity/watchdog.js';
-import { COMPUTER_FALLBACK_HINT, computerUnavailable } from './web-fetch-tools.js';
+import { computerFailureHint } from './web-fetch-tools.js';
+import { computerKindFor } from '../computers/index.js';
 import { systemPrompt } from './prompt.js';
 import { requestAppConnection, connectionRequiredMessage } from './app-connections.js';
 import { isSetupRefusal, messageText, operationalHistory } from './setup-reply.js';
@@ -926,7 +927,8 @@ async function processCalls(ctx: ToolCtx, st: PendingState, options: { nested?: 
           res = signal ? await abortable(signal, run) : await run();
         }
         assertTurnCanContinue();
-        if (res.isError && computerUnavailable(c.name, `${res.summary ?? ''} ${typeof res.output === 'string' ? res.output : ''}`) && typeof res.output === 'string') res.output += `\n${COMPUTER_FALLBACK_HINT}`;
+        const hint = res.isError && typeof res.output === 'string' ? computerFailureHint(c.name, `${res.summary ?? ''} ${res.output}`, computerKindFor(userId)) : null;
+        if (hint) res.output += `\n${hint}`;
         const successful = res.isError !== true && res.summary !== 'failed';
         apiRunDiagnostic({ event: 'tool_result', tool: c.name, admission: successful ? 'returned' : 'refused', ...(successful ? {} : { errorClass: 'tool_or_runner_error' }) });
         finishTool(botId, c.call_id, successful);
@@ -936,8 +938,9 @@ async function processCalls(ctx: ToolCtx, st: PendingState, options: { nested?: 
         apiRunDiagnostic({ event: 'tool_result', tool: c.name, admission: 'refused', errorClass: 'tool_or_runner_error' });
         finishTool(botId, c.call_id, false);
         res = { output: `Tool error: ${e?.message ?? e}`, isError: true, summary: String(e?.message ?? e).slice(0, 200), replan: /^(?:browser_|computer_|open_browser$|wait_for_browser_access$)/.test(c.name) };
-        // No computer: point the model at server-side fetch instead of waiting for one.
-        if (computerUnavailable(c.name, String(e?.message ?? e))) res.output += `\n${COMPUTER_FALLBACK_HINT}`;
+        // No computer: point the model at server-side fetch (a local PC), or retry (the hosted cloud computer starts on its own).
+        const hint = computerFailureHint(c.name, String(e?.message ?? e), computerKindFor(userId));
+        if (hint) res.output += `\n${hint}`;
         updateRow(botId, c.rowSeq, { ...body, status: 'error', summary: String(e?.message ?? e).slice(0, 200), completedAt: now() });
       } finally {
         latency('tool', toolStart, { botId, tool: c.name });

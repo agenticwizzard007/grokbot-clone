@@ -12,7 +12,7 @@ import { companionConnected, localProvider } from './local.js';
 import { setBackgroundJobSource, vmFor } from './cloudvm.js';
 import { noteAgentComputerUse } from './agent-use.js';
 import { ComputerError, type BotScreen } from './types.js';
-import { getComputerJob, isActiveJob, runningComputerJobs, type ComputerJobRow, type ComputerJobStatus } from './job-store.js';
+import { getComputerJob, isActiveJob, JOB_STALE_MS, runningComputerJobs, type ComputerJobRow, type ComputerJobStatus } from './job-store.js';
 
 /**
  * Background computer jobs (computer_job_start, _poll, _tail, _cancel, _list): long-running commands that
@@ -28,7 +28,7 @@ setBackgroundJobSource(runningComputerJobs);
 
 const MONITOR_MS = Math.max(5, Number(process.env.COMPUTER_JOB_MONITOR_SEC ?? 20)) * 1000;
 /** A job whose VM reports it running is trusted; this only flags a silent heartbeat in what the agent sees. */
-const STALE_MS = Math.max(30, Number(process.env.COMPUTER_JOB_STALE_SEC ?? 120)) * 1000;
+const STALE_MS = JOB_STALE_MS;
 const MAX_RUNNING = Math.max(1, Number(process.env.COMPUTER_JOB_MAX_RUNNING ?? 8));
 const MAX_WAIT_SEC = 280;
 
