@@ -382,7 +382,7 @@
   }
 
   .pb-create .pb-create-panel > .create-bot__page {
-    padding: 36px var(--layout-padding) 0;
+    padding: 36px var(--layout-padding) max(var(--layout-padding), env(safe-area-inset-bottom));
   }
 
   .pb-create-grabber {
