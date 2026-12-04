@@ -406,6 +406,7 @@ window.addEventListener('swarm:event', (e) => {
   if (ev.type === 'memories') bump(`memories:${ev.botId}`);
   if (ev.type === 'setup') { bump(`setup:${ev.botId}`); bump('needs-you'); }
   if (ev.type === 'messaging') bump('messaging');
+  if (ev.type === 'computer-jobs') bump(`computer-jobs:${ev.botId}`);
   // R2F-017: the server announces account time zone changes; Daily synopses reloads on it.
   if ((ev as { type: string }).type === 'synopses') bump('synopses');
 });

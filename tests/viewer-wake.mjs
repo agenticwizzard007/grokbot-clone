@@ -1,5 +1,6 @@
-// Built-UI regression check: waking a VM must finish even if its status changes
-// before the HTTP response arrives. No VM, provider, or live account is used.
+// Built-UI regression check: opening or watching the computer never wakes it (only a Bot using it
+// does), and the viewer follows the computer's status events as a Bot wakes it. No VM, provider,
+// or live account is used.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import http from 'node:http';
@@ -108,9 +109,9 @@ try {
       await page.waitForTimeout(4300);
       assert.equal(screenshots, 0, 'an unattended screen is never captured');
     }
-    // R2F-020: the Details Computer row is a button named "Open computer".
-    await page.getByRole('button', { name: 'Show details', exact: true }).click();
-    await page.getByRole('button', { name: 'Open computer', exact: true }).click();
+    // Paper v3: Open computer lives in the chat header's Bot menu.
+    await page.locator('.chat__pill').click();
+    await page.getByRole('menuitem', { name: 'Open computer', exact: true }).click();
     const viewer = page.getByRole('dialog', { name: "Quinn's computer" });
     await viewer.waitFor();
     // R2F-011: the viewer header links to Computer settings for every provider and state.
@@ -150,15 +151,18 @@ try {
       await page.evaluate(state => window.testEvents.onmessage({ data: JSON.stringify({ type: 'computer', state }) }), computer);
       assert.equal(requests, 0, 'a background viewer must not wake an idle VM');
       await visibility('visible');
-      await until(() => pending.length === 1);
+      await viewer.getByText('The computer is asleep. It wakes when Quinn uses it.', { exact: true }).waitFor();
+      await page.waitForTimeout(300);
+      assert.equal(requests, 0, 'returning to a sleeping VM does not wake it');
+      // A Bot wakes it: the viewer reconnects on the status event.
       computer.status = 'running';
-      await pending.shift()({ computer });
+      await page.evaluate(state => window.testEvents.onmessage({ data: JSON.stringify({ type: 'computer', state }) }), computer);
       await until(() => opened === connectionsBeforeHide + 1);
       await viewer.locator('.viewer__overlay').waitFor({ state: 'hidden' });
       await viewer.getByRole('button', { name: 'Close computer' }).click();
       await until(() => closed === connectionsBeforeHide + 1);
       assert.equal(screenshots, 0, 'closing the viewer does not start thumbnail capture');
-      assert.equal(requests, 1, 'returning to a sleeping VM wakes it once');
+      assert.equal(requests, 0, 'the viewer never wakes the computer');
     } else if (scenario.provider === 'local') {
       await viewer.getByRole('button', { name: 'Connect your PC' }).waitFor();
       assert.equal(requests, 0, 'local companions cannot be woken as cloud VMs');
@@ -166,35 +170,29 @@ try {
       await viewer.waitFor({ state: 'detached' });
       await page.waitForFunction(() => location.hash === '#settings/computer');
     } else {
-      await until(() => pending.length === 1);
-      await viewer.getByRole('status').getByText("Waking Quinn's computer...", { exact: true }).waitFor();
-      assert.equal(await viewer.getByRole('button', { name: 'Wake computer' }).count(), 0, 'no duplicate wake while pending');
-      if (scenario.intermediate) {
-        await page.evaluate(state => window.testEvents.onmessage({ data: JSON.stringify({ type: 'computer', state }) }), { ...computer, status: 'resuming' });
-        await page.locator('.viewer__status').filter({ hasText: "Waking Quinn's computer..." }).waitFor();
-      }
+      // Opening a sleeping computer does not wake it: only a Bot using it does.
       if (scenario.fail) {
-        await pending.shift()({ error: 'Temporary wake failure' }, 503);
+        await page.evaluate(state => window.testEvents.onmessage({ data: JSON.stringify({ type: 'computer', state }) }), { ...computer, error: 'Temporary wake failure' });
         await viewer.getByText('Temporary wake failure', { exact: true }).waitFor();
-        assert.equal(requests, 1, 'failure does not start an automatic retry loop');
-        await viewer.getByRole('button', { name: 'Wake computer' }).click();
-        await until(() => pending.length === 1);
       }
-      if (scenario.backgroundWake) {
-        await pending.shift()({ computer: { ...computer, status: 'starting' } });
-        await viewer.getByRole('status').getByText("Waking Quinn's computer...", { exact: true }).waitFor();
-        assert.equal(opened, 0, 'the screen waits for the VM readiness event');
-        await page.evaluate(state => window.testEvents.onmessage({ data: JSON.stringify({ type: 'computer', state }) }), { ...computer, status: 'running' });
-      } else await pending.shift()({ computer: { ...computer, status: 'running' } });
+      await viewer.getByText('The computer is asleep. It wakes when Quinn uses it.', { exact: true }).waitFor();
+      assert.equal(await viewer.getByRole('button', { name: 'Wake computer' }).count(), 0, 'the viewer offers no wake button');
+      await page.waitForTimeout(300);
+      assert.equal(requests, 0, 'opening the viewer never calls /api/computer/ensure');
+      // A Bot starts using it: the viewer shows the wake progress, then the screen.
+      await page.evaluate(state => window.testEvents.onmessage({ data: JSON.stringify({ type: 'computer', state }) }), { ...computer, error: null, status: scenario.intermediate ? 'resuming' : 'starting' });
+      await page.locator('.viewer__status').filter({ hasText: "Waking Quinn's computer..." }).waitFor();
+      assert.equal(opened, 0, 'the screen waits for the VM readiness event');
+      await page.evaluate(state => window.testEvents.onmessage({ data: JSON.stringify({ type: 'computer', state }) }), { ...computer, error: null, status: 'running' });
       await page.locator('.viewer__status').filter({ hasText: 'Awake' }).waitFor();
       await viewer.getByRole('button', { name: 'Take control' }).waitFor();
-      assert.equal(requests, scenario.fail ? 2 : 1);
+      assert.equal(requests, 0);
       assert.equal(await viewer.locator('.viewer__err').count(), 0);
     }
     assert.deepEqual(errors, []);
     await page.close();
     desktop.off('connection', connect);
-    console.log(`PASS viewer wake: ${scenario.provider}/${scenario.status}${scenario.intermediate ? ', intermediate status' : ''}${scenario.fail ? ', retry' : ''}${scenario.visibility ? `, ${scenario.control ? 'control' : 'watch'} hidden-tab pause/resume and no thumbnail polling` : ''}`);
+    console.log(`PASS viewer wake: ${scenario.provider}/${scenario.status}${scenario.intermediate ? ', intermediate status' : ''}${scenario.fail ? ', error shown' : ''}${scenario.visibility ? `, ${scenario.control ? 'control' : 'watch'} hidden-tab pause/resume and no thumbnail polling` : ''}`);
   }
 } finally {
   await browser?.close();

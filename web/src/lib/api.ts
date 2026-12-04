@@ -67,7 +67,6 @@ export const api = {
   setRoutine: (rid: string, enabled: boolean) => req<{ routine: Routine }>('PATCH', `/routines/${rid}`, { enabled }),
 
   computer: () => req<{ computer: ComputerState }>('GET', '/computer'),
-  ensureComputer: () => req<{ computer: ComputerState }>('POST', '/computer/ensure'),
 
   apps: (search = '', category = '', offset = 0, signal?: AbortSignal) => req<AppsResponse>('GET', `/apps?search=${encodeURIComponent(search)}&category=${encodeURIComponent(category)}&offset=${offset}`, undefined, signal),
   suggestedApps: (botId: string, draft: { description: string; instructions: string }, signal?: AbortSignal) => req<{ suggestions: SuggestedToolkit[]; hasContext?: boolean; filterVersion: string }>('POST', `/bots/${encodeURIComponent(botId)}/suggested-apps`, draft, signal),

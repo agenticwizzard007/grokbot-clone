@@ -9,7 +9,7 @@ import { getBotRow, listRoutines, listTasks } from './store.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { env } from './env.js';
-import { computers, ComputerError } from './computers/index.js';
+import { computers, computerKindFor, ComputerError } from './computers/index.js';
 import { getConnInfo } from '@hono/node-server/conninfo';
 import { createPairing, localFilePath, pairingInfo, revokePairings } from './computers/local.js';
 import { openOwnedFile } from './security/files.js';
@@ -201,6 +201,15 @@ configApi.get('/bots/:id/files/raw', (c) => {
   }); } finally { fs.closeSync(fd); }
 });
 
+/** A Bot's background computer jobs for Activity: status, last heartbeat and a short redacted output excerpt. Never wakes the computer. */
+configApi.get('/bots/:id/computer-jobs', async (c) => {
+  const user = c.get('user');
+  const b = ownBot(user.id, c.req.param('id'));
+  if (!b) return c.json({ error: 'not found' }, 404);
+  const { botComputerJobs } = await import('./computers/jobs.js');
+  return c.json({ jobs: botComputerJobs(user.id, b.id, 10) });
+});
+
 // ---------- computer: screens, reset, hibernation, pairing a PC ----------
 
 configApi.get('/computer/details', (c) => {
@@ -210,8 +219,8 @@ configApi.get('/computer/details', (c) => {
     screens: computers.screens(userId),
     hibernation: { idleMinutes: idleConfig.idleMin, viewers: viewerCount(userId), dryRun: idleConfig.dryRun },
     localComputer: localComputerStatus(userId),
-    pairing: computers.kind === 'local' && !localAccess(userId).enabled ? pairingInfo(userId) : null,
-    thisComputer: computers.kind === 'local' && !localAccess(userId).enabled ? { available: thisComputerAvailable() && fromThisMachine(c) && canManageServer(c.get('user')), active: thisComputerUser() === userId } : null,
+    pairing: computerKindFor(userId) === 'local' && !localAccess(userId).enabled ? pairingInfo(userId) : null,
+    thisComputer: computerKindFor(userId) === 'local' && !localAccess(userId).enabled ? { available: thisComputerAvailable() && fromThisMachine(c) && canManageServer(c.get('user')), active: thisComputerUser() === userId } : null,
   });
 });
 
@@ -225,7 +234,7 @@ function fromThisMachine(c: any): boolean {
 
 /** Local computers: use the computer the server runs on (the server starts the companion itself). */
 configApi.post('/computer/this-computer', (c) => {
-  if (computers.kind !== 'local') return c.json({ error: 'This server uses cloud computers.' }, 400);
+  if (computerKindFor(c.get('user').id) !== 'local') return c.json({ error: 'This server uses cloud computers.' }, 400);
   if (!thisComputerAvailable() || !fromThisMachine(c)) return c.json({ error: 'Only available when you open Swarm on the computer it runs on.' }, 403);
   const user = c.get('user');
   // Behind a reverse proxy on the same host every request looks local, so also require the server's owner.
@@ -256,7 +265,7 @@ configApi.post('/bots/:id/screen/reset', async (c) => {
 /** Local computers: make a pairing token and the command that connects a PC with it. */
 configApi.post('/computer/pair', async (c) => {
   if (localAccess(c.get('user').id).enabled) return c.json({ error: 'Manage this Mac in the Swarm desktop app → Mac Control.' }, 409);
-  if (computers.kind !== 'local') return c.json({ error: 'This server uses cloud computers (COMPUTER_PROVIDER=orgo).' }, 400);
+  if (computerKindFor(c.get('user').id) !== 'local') return c.json({ error: 'Your Bots use a hosted cloud computer, so there is no PC to connect.' }, 400);
   const token = createPairing(c.get('user').id);
   await registerCompanion('desktop', token);
   const server = env.serverUrl.replace(/\/+$/, '');
@@ -270,7 +279,7 @@ configApi.post('/computer/pair', async (c) => {
 /** Local computers: forget every paired PC and disconnect the current one. */
 configApi.delete('/computer/pair', async (c) => {
   if (localAccess(c.get('user').id).enabled) return c.json({ error: 'Disconnect this Mac in the Swarm desktop app → Mac Control.' }, 409);
-  if (computers.kind !== 'local') return c.json({ error: 'not available' }, 400);
+  if (computerKindFor(c.get('user').id) !== 'local') return c.json({ error: 'not available' }, 400);
   if (thisComputerUser() === c.get('user').id) stopThisComputer();
   const revoked = revokePairings(c.get('user').id);
   await registerCompanion('desktop');

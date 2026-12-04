@@ -8,7 +8,7 @@ import { Cron } from 'croner';
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-tool-integrity-'));
 Object.assign(process.env, {
   SWARM_ROLE: 'standalone', NODE_ENV: 'test', DB_PATH: path.join(root, 'test.db'), FILES_DIR: path.join(root, 'files'),
-  SESSION_SECRET: 'tool-integrity-test', COMPUTER_PROVIDER: 'cloudvm', VM_DRIVER: 'fake',
+  SESSION_SECRET: 'tool-integrity-test', COMPUTER_PROVIDER: 'cloudvm', VM_ALLOWED_USERS: '*', VM_DRIVER: 'fake',
   DIRECT_API_KEY: 'unused-fixture-key', OPENROUTER_API_KEY: '', LLM_PROVIDER: 'direct', COMPOSIO_API_KEY: 'fixture-app-key',
   INKBOX_TUNNEL: '0', CAPTCHA_AUTOPASS_SEC: '0', CAPTCHA_WAIT_MIN: '0',
 });

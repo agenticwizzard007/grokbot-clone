@@ -16,8 +16,25 @@ primary_region = "iad"
   PORT = "8787"
   DB_PATH = "/data/swarm.db"
   FILES_DIR = "/data/files"
-  # New app in the wizzardagentic Fly account: the per-user cloud VM app and image from the old org do not exist here.
-  COMPUTER_PROVIDER = "local"
+  # Bots' computers: one hosted cloud VM per user (Fly Machines in the swarm-team-app-vms app).
+  # The machine API token (FLY_API_TOKEN, scoped to swarm-team-app-vms) is a Fly secret, never set here.
+  COMPUTER_PROVIDER = "cloudvm"
+  VM_DRIVER = "fly"
+  FLY_VM_APP = "swarm-team-app-vms"
+  VM_IMAGE = "registry.fly.io/swarm-team-app-vms:v1"
+  VM_REGION = "iad"
+  VM_BASE_MEMORY_MB = "2048"
+  VM_SCREEN_MEMORY_MB = "512"
+  # Fly only suspends machines of 2 GB or less: every VM is capped at 2048 MB on shared-cpu-2x.
+  VM_MAX_MEMORY_MB = "2048"
+  VM_CPUS = "2"
+  VM_VOLUME_GB = "3"
+  # Every account gets the hosted cloud computer ("*"; unset or empty also means everyone). Optional restriction:
+  # a comma-separated list of user ids or emails limits VMs to those accounts; others keep the local PC companion.
+  # A VM is created only on an agent's first computer tool call: never at sign-up, on deploy or from the UI.
+  VM_ALLOWED_USERS = "*"
+  # A VM suspends (memory and disk kept) 3 minutes after the last agent activity, unless a background job runs.
+  SWARM_IDLE_SUSPEND_MIN = "3"
   APP_URL = "https://swarm-team-app.fly.dev"
   SERVER_URL = "https://swarm-team-app.fly.dev"
   DEV_LOGIN = "0"

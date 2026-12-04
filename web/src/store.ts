@@ -446,6 +446,7 @@ export const useStore = create<State>((set, get) => ({
       case 'memories':
       case 'setup':
       case 'messaging':
+      case 'computer-jobs':
         // Picked up by configStore.ts (Tasks view, Library/Tasks tabs, bot settings).
         window.dispatchEvent(new CustomEvent('swarm:event', { detail: ev }));
         return;

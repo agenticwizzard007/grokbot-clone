@@ -1,4 +1,5 @@
 import { assertTenant } from './deployment.js';
+import { vmAllowed } from './computers/vm-access.js';
 import { assertLegacyWorkOpen } from './security/legacy-work.js';
 import { publishNativeEvent } from './native/events.js';
 import { z } from 'zod';
@@ -127,10 +128,14 @@ export function createBot(userId: string, b: CreateBotInput): Bot {
     throw e;
   }
   hub.emit(userId, { type: 'roster' });
-  // Cloud VMs: every Bot has its own screen, so the user's VM grows to fit (a background job; it waits until no Bot is working).
-  if (env.computerProvider === 'cloudvm' && !b.isPrimary) void import('./provisioning.js').then((m) => m.enqueueVmJob('resize', { userId })).catch(() => {});
+  // Cloud VMs: every Bot has its own screen, so an existing VM grows to fit (a background job; it waits until no Bot is
+  // working). A Bot never creates a VM: that happens on an agent's first computer tool call.
+  if (env.computerProvider === 'cloudvm' && !b.isPrimary && vmAllowed(userId) && hasVm(userId)) void import('./provisioning.js').then((m) => m.enqueueVmJob('resize', { userId })).catch(() => {});
   return getBot(id)!;
 }
+
+/** Does this account already have a cloud VM (possibly asleep or archived)? */
+const hasVm = (userId: string) => { try { return !!db.prepare('SELECT 1 FROM vms WHERE user_id=?').get(userId); } catch { return false; } };
 
 export interface BotTarget { bot_id?: string; bot_name?: string }
 

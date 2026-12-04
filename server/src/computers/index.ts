@@ -12,6 +12,7 @@ import { orgoProvider } from './orgo.js';
 import { ComputerError, type BotScreen, type ComputerProvider } from './types.js';
 import { currentUserId, currentComputerRevision } from '../usage-context.js';
 import { localAccess } from './local-access.js';
+import { vmAllowed } from './vm-access.js';
 
 export { ComputerError } from './types.js';
 export type { BotScreen, ComputerProvider, Shot } from './types.js';
@@ -20,8 +21,13 @@ const serverProvider = env.computerProvider === 'local' ? localProvider : env.co
 const providerFor = (userId: string | null = currentUserId()) => {
   const revision = currentComputerRevision();
   if (userId && revision !== undefined && userId === currentUserId()) unchanged(userId, revision);
-  return userId && localAccess(userId).enabled ? nativeLocal.localProvider : serverProvider;
+  if (userId && localAccess(userId).enabled) return nativeLocal.localProvider;
+  // Cost guard: cloud VMs only for accounts on VM_ALLOWED_USERS; everyone else keeps the PC companion.
+  if (serverProvider.kind === 'cloudvm' && userId && !vmAllowed(userId)) return localProvider;
+  return serverProvider;
 };
+/** The kind of computer this account uses ('cloudvm', 'local' for a PC or Mac, or 'orgo'). */
+export const computerKindFor = (userId: string) => providerFor(userId).kind;
 
 function unchanged(userId: string, revision: number) {
   if (localAccess(userId).revision !== revision) throw new ComputerError('Your selected computer changed. Start a new action on the selected computer.', 409);

@@ -8,7 +8,7 @@ import { once } from 'node:events';
 import { WebSocket } from 'ws';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-legacy-background-'));
-Object.assign(process.env, { DB_PATH: path.join(root, 'app.db'), FILES_DIR: path.join(root, 'files'), CLI_PROFILES_DIR: path.join(root, 'cli'), SESSION_SECRET: 'legacy-background-tests-only', COMPUTER_PROVIDER: 'cloudvm', VM_DRIVER: 'fake', COMPOSIO_API_KEY: '', SWARM_NO_SCHEDULER: '1', SERVER_URL: 'https://swarm.test' });
+Object.assign(process.env, { DB_PATH: path.join(root, 'app.db'), FILES_DIR: path.join(root, 'files'), CLI_PROFILES_DIR: path.join(root, 'cli'), SESSION_SECRET: 'legacy-background-tests-only', COMPUTER_PROVIDER: 'cloudvm', VM_ALLOWED_USERS: '*', VM_DRIVER: 'fake', COMPOSIO_API_KEY: '', SWARM_NO_SCHEDULER: '1', SERVER_URL: 'https://swarm.test' });
 const { db } = await import('../server/src/db.js');
 await import('../server/src/routes.js'); await import('../server/src/routes-config.js'); await import('../server/src/mcp/oauth.js');
 const { initRooms } = await import('../server/src/agent/rooms.js'); initRooms();

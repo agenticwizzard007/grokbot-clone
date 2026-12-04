@@ -8,7 +8,7 @@ import { once } from 'node:events';
 import { WebSocket, WebSocketServer } from 'ws';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-viewer-ready-'));
-Object.assign(process.env, { DB_PATH: path.join(root, 'test.db'), FILES_DIR: root, SESSION_SECRET: 'viewer-test', COMPUTER_PROVIDER: 'cloudvm' });
+Object.assign(process.env, { DB_PATH: path.join(root, 'test.db'), FILES_DIR: root, SESSION_SECRET: 'viewer-test', COMPUTER_PROVIDER: 'cloudvm', VM_ALLOWED_USERS: '*' });
 const { db } = await import('../server/src/db.js');
 const { attachCompanionSocket, createPairing, localProvider } = await import('../server/src/computers/local.js');
 db.prepare('INSERT INTO users(id,email,name,created_at) VALUES (?,?,?,?)').run('viewer-user', 'viewer@example.com', 'Viewer', Date.now());

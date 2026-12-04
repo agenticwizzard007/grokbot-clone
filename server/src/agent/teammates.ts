@@ -50,16 +50,19 @@ export function provisionTeammate(userId: string, botId: string) {
   const job = (async () => {
     // Providers depend on the runtime idle watcher. Load them after tool
     // definitions initialize so importing this module cannot cycle through tools.
-    const { computers } = await import('../computers/index.js');
+    const { computers, computerKindFor } = await import('../computers/index.js');
     const release = reserveScreen(botId);
     try {
       writeSetupFiles(botId);
       // Canonical files also remain on the app server and downloadable if this computer is offline.
       if (computers.kind === 'orgo') for (const [name, content] of Object.entries(setupFiles(botId))) await computers.files.save(userId, botId, name, content);
-      const screen = await computers.screen(userId, botId);
-      // A local screenshot starts this Bot's Chrome; Orgo also needs its dedicated browser launched.
-      if (computers.kind === 'orgo' && getSetup(botId)?.computer.status !== 'ready') await screen.openUrl('about:blank');
-      await screen.screenshot();
+      // A hosted cloud VM is never created or woken by setting up a Bot: its screen starts on the Bot's first computer tool call.
+      if (computerKindFor(userId) !== 'cloudvm') {
+        const screen = await computers.screen(userId, botId);
+        // A local screenshot starts this Bot's Chrome; Orgo also needs its dedicated browser launched.
+        if (computers.kind === 'orgo' && getSetup(botId)?.computer.status !== 'ready') await screen.openUrl('about:blank');
+        await screen.screenshot();
+      }
       db.prepare("UPDATE bot_setups SET computer_status='ready', computer_error=NULL, updated_at=? WHERE bot_id=?").run(now(), botId);
       try { releaseSetupHandoff(botId); } catch { /* Assignment remains pending until durable admission succeeds. */ }
       return { status: 'ready' as const, error: null };

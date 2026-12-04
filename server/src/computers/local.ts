@@ -18,6 +18,7 @@ import { ByteQueue, browserHandshake, jpegSize, jpegUpdate, msgLength, RFB_DESKT
 import { ComputerError, type BotScreen, type BrowserResult, type ComputerProvider, type Shot } from './types.js';
 import { decodeCompanionFrame } from './frames.js';
 import { localAccess } from './local-access.js';
+import { vmAllowed } from './vm-access.js';
 import { currentUserId, withUsage } from '../usage-context.js';
 import { assertLegacyWorkOpen, legacyWorkHeld } from '../security/legacy-work.js';
 
@@ -52,11 +53,20 @@ function createLocalBackend(DEVICE: boolean) {
 const SCOPE = DEVICE ? 'native-local' : 'default';
 /** Bots use the PC's full desktop and a shell (COMPUTER_PROVIDER=desktop). */
 const DESKTOP = DEVICE || env.localDesktop;
-/** Isolated tenants and legacy cloud VMs each run one virtual screen per Bot. */
-const MULTI = !DEVICE && (env.computerProvider === 'cloudvm' || isTenant && env.computerProvider === 'local');
-const OFFLINE = DEVICE
+/** Isolated tenants run one virtual screen per Bot. */
+const TENANT_MULTI = !DEVICE && isTenant && env.computerProvider === 'local';
+/** Cloud VMs (one screen per Bot) for accounts on VM_ALLOWED_USERS; everyone else keeps the PC companion. */
+const VM_MODE = !DEVICE && env.computerProvider === 'cloudvm';
+/** Does this account's companion run one screen per Bot (a cloud VM or an isolated tenant)? */
+const multiFor = (userId: string | null | undefined) => {
+  if (TENANT_MULTI) return true;
+  if (!VM_MODE || !userId) return false;
+  const c = companions.get(userId);
+  return c ? c.multi : vmAllowed(userId);
+};
+const offline = (userId: string) => DEVICE
   ? "Your Mac is offline. Open the Swarm desktop app and start Mac Control. Actions will wait for your Mac; they will not move to a cloud computer."
-  : MULTI
+  : multiFor(userId)
   ? "Your Bots' computer isn't running yet. It starts on its own; try again in a moment."
   : "Your PC isn't connected. Open Settings → Computer, then run the connect command on your PC.";
 
@@ -70,6 +80,8 @@ interface Companion {
   tokenHash: string;
   welcomeSent: boolean;
   welcomeAcknowledged: boolean;
+  /** One screen per Bot (the cloud VM companion, --multi). */
+  multi: boolean;
   device: { name: string; platform: string; version: string; headless: boolean; desktop: boolean; browser: boolean };
   width: number;
   height: number;
@@ -114,7 +126,7 @@ const companionConnected = (userId: string) => companions.has(userId);
 
 /** Live host readiness, bound to this boot's default-scope token and the actual welcome exchange. */
 function tenantCompanionReady(expectedTokenHash: string): boolean {
-  if (!isTenant || DEVICE || !MULTI) return false;
+  if (!isTenant || DEVICE || !TENANT_MULTI) return false;
   const c = companions.get(tenantId);
   if (!c || c.ws.readyState !== WebSocket.OPEN || !c.welcomeAcknowledged || c.tokenHash !== expectedTokenHash || legacyWorkHeld(tenantId)) return false;
   return !!db.prepare('SELECT 1 FROM companion_tokens WHERE token_hash=? AND user_id=? AND scope=? AND (expires_at IS NULL OR expires_at>?)')
@@ -162,7 +174,7 @@ function forget(c: Companion) {
 function need(userId: string): Companion {
   assertLegacyWorkOpen(userId);
   const c = companions.get(userId);
-  if ((DEVICE && !localAccess(userId).enabled) || !c || c.ws.readyState !== WebSocket.OPEN) throw new ComputerError(OFFLINE, 409);
+  if ((DEVICE && !localAccess(userId).enabled) || !c || c.ws.readyState !== WebSocket.OPEN) throw new ComputerError(offline(userId), 409);
   return c;
 }
 
@@ -273,13 +285,15 @@ function onCompanion(ws: WebSocket) {
     if (!comp) {
       if (msg?.type !== 'hello' || typeof msg.token !== 'string') return ws.close(4400, 'expected hello');
       const hash = sha256(msg.token);
-      const row = db.prepare('SELECT user_id FROM companion_tokens WHERE token_hash=? AND scope=? AND (expires_at IS NULL OR expires_at>?)').get(hash, SCOPE, now()) as any;
+      const row = db.prepare('SELECT user_id, vm_id FROM companion_tokens WHERE token_hash=? AND scope=? AND (expires_at IS NULL OR expires_at>?)').get(hash, SCOPE, now()) as any;
       if (isTenant && row?.user_id !== tenantId) return ws.close(4401, 'invalid token');
       if (!row || legacyWorkHeld(row.user_id) || (DEVICE && !localAccess(row.user_id).enabled)) return ws.close(4401, 'invalid token');
       if (DEVICE && (msg.mode !== 'desktop' || msg.desktop !== true || !String(msg.platform).startsWith('darwin'))) return ws.close(4403, 'This pairing requires the Swarm Mac desktop companion.');
       clearTimeout(helloTimer);
-      if (MULTI && msg.mode !== 'multi') return ws.close(4403, 'This Swarm runs Bots on cloud VMs; only the VM companion (--multi) can connect.');
-      if (!MULTI && msg.mode === 'multi') return ws.close(4403, 'This Swarm does not use cloud VMs; start the companion without --multi.');
+      // A VM's own token (or an account on the VM allowlist) needs the VM companion; other accounts connect a PC.
+      const multi = TENANT_MULTI || (VM_MODE && (!!row.vm_id || vmAllowed(row.user_id)));
+      if (multi && msg.mode !== 'multi') return ws.close(4403, 'This Swarm runs Bots on cloud VMs; only the VM companion (--multi) can connect.');
+      if (!multi && msg.mode === 'multi') return ws.close(4403, 'This Swarm does not use cloud VMs; start the companion without --multi.');
       if (DESKTOP && msg.desktop !== true) return ws.close(4403, 'This Swarm gives Bots your full desktop. Update the companion and start it with --desktop.');
       db.prepare('UPDATE companion_tokens SET last_seen_at=?, expires_at=NULL WHERE token_hash=?').run(now(), hash);
       // One PC per user: a new connection replaces the old one.
@@ -291,6 +305,7 @@ function onCompanion(ws: WebSocket) {
         tokenHash: hash,
         welcomeSent: false,
         welcomeAcknowledged: false,
+        multi,
         device: {
           name: String(msg.name ?? 'My PC').slice(0, 80),
           platform: String(msg.platform ?? '').slice(0, 40),
@@ -310,7 +325,7 @@ function onCompanion(ws: WebSocket) {
       companions.set(row.user_id, comp);
       for (const finish of companionWaiters.get(row.user_id) ?? []) finish();
       const registered = comp;
-      ws.send(JSON.stringify({ type: 'welcome', protocol: PROTOCOL_VERSION, binaryFrames: true, mode: MULTI ? 'multi' : DESKTOP ? 'desktop' : 'browser' }), error => {
+      ws.send(JSON.stringify({ type: 'welcome', protocol: PROTOCOL_VERSION, binaryFrames: true, mode: comp.multi ? 'multi' : DESKTOP ? 'desktop' : 'browser' }), error => {
         if (error) { forget(registered); ws.terminate(); return; }
         registered.welcomeSent = true;
       });
@@ -475,7 +490,7 @@ async function viewer(client: WebSocket, userId: string, botId: string, mode: 'w
   try {
     // A connected VM can still have a cold desktop. Attach Playwright to its visible Chrome
     // before exposing the screen; listing tabs preserves the user's current page and form state.
-    if (MULTI) {
+    if (comp.multi) {
       const browser = await call<BrowserResult>(userId, 'browser', { botId, tool: 'browser_tabs', args: { action: 'list' } }, 90_000);
       if (browser.isError) throw new ComputerError('Chrome could not get ready. Reconnect to try again.');
     }
@@ -490,7 +505,7 @@ async function viewer(client: WebSocket, userId: string, botId: string, mode: 'w
     fresh = true;
     fbW = size.width;
     fbH = size.height;
-    await browserHandshake(fromClient, send, serverInit(fbW, fbH, MULTI ? 'Bot screen' : `${comp.device.name} ${DESKTOP ? 'desktop' : 'browser'}`));
+    await browserHandshake(fromClient, send, serverInit(fbW, fbH, comp.multi ? 'Bot screen' : `${comp.device.name} ${DESKTOP ? 'desktop' : 'browser'}`));
     ready = true;
     void idle().then((m) => m.viewerOpened(userId));
     counted = true;
@@ -576,7 +591,8 @@ const localProvider: ComputerProvider = {
   kind: 'local',
   get capabilities() {
     const id = currentUserId();
-    return { shell: DESKTOP || MULTI, browser: MULTI ? true : DESKTOP ? (id && companions.has(id) ? companions.get(id)!.device.browser : DEVICE) : undefined };
+    const MULTI = multiFor(id);
+    return { shell: DESKTOP || MULTI, jobs: VM_MODE && MULTI, browser: MULTI ? true : DESKTOP ? (id && companions.has(id) ? companions.get(id)!.device.browser : DEVICE) : undefined };
   },
   promptFor: (userId) => {
     if (!DESKTOP) return localProvider.promptLine;
@@ -623,9 +639,12 @@ const localProvider: ComputerProvider = {
       scroll: async (a) => { await rpc('scroll', a); },
       openUrl: async (url) => { await rpc('open', { url }, 60_000); },
     };
+    const MULTI = connection.multi;
     if (MULTI || (DESKTOP && connection.device.browser)) screen.browser = async (tool, args) => rpc('browser', { tool, args }, 160_000);
     if (MULTI || (DESKTOP && connection.device.browser)) screen.captcha = async () => ((await rpc('captcha', {}, 30_000)) as any)?.captcha ?? null;
     if (DESKTOP || MULTI) screen.shell = async (command, timeoutSec) => rpc('shell', { command, timeout: timeoutSec }, (timeoutSec + 15) * 1000);
+    // Background jobs (computer_job_*): detached processes on the VM; no screen is started for them.
+    if (VM_MODE && MULTI) screen.job = async (method, params, timeoutMs = 30_000) => { guard(); return call(userId, `job.${method}`, { botId, ...params }, timeoutMs); };
     return screen;
   },
 

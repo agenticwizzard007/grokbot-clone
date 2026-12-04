@@ -222,7 +222,7 @@ export type CardBody =
 
 export interface EventBody {
   type: 'event';
-  event: 'routine-created' | 'routine-updated' | 'routine-run' | 'task-changed' | 'bot-message' | 'conversation-cleared' | 'computer' | 'voice-call' | 'setup-saved';
+  event: 'routine-created' | 'routine-updated' | 'routine-run' | 'task-changed' | 'bot-message' | 'conversation-cleared' | 'computer' | 'computer-job' | 'voice-call' | 'setup-saved';
   text: string;
   ref?: string;
   /** voice-call only: the call record (set on the end-of-call row). */
@@ -333,6 +333,8 @@ export type ServerEvent = (
   | { type: 'roster' }
   | { type: 'bot'; bot: Bot }
   | { type: 'computer'; state: ComputerState }
+  /** A Bot's background computer jobs changed (started, heartbeat, finished). */
+  | { type: 'computer-jobs'; botId: string }
   | { type: 'routines'; botId: string }
   | { type: 'tasks'; botId: string }
   | { type: 'memories'; botId: string }

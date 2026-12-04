@@ -1,16 +1,16 @@
 // End-to-end test for cloud VMs (COMPUTER_PROVIDER=cloudvm): every user gets exactly one VM,
-// created automatically at sign-up, with one screen per Bot. Uses the fake VM driver (local
+// created lazily on their agent's first computer tool call (never at sign-up), with one screen per Bot. Uses the fake VM driver (local
 // process groups running the companion in --multi mode), so it needs Linux with Xvfb, xdotool,
 // ImageMagick and Chrome, plus an existing Unix user for the Bots' shells (FAKE_VM_RUN_AS).
 //
 //   node tests/mock-provider.mjs &
-//   COMPUTER_PROVIDER=cloudvm VM_DRIVER=fake FAKE_VM_RUN_AS=agent FAKE_VM_NO_SANDBOX=1 FAKE_VM_DIR=/tmp/vms \
+//   COMPUTER_PROVIDER=cloudvm VM_ALLOWED_USERS='*' VM_DRIVER=fake FAKE_VM_RUN_AS=agent FAKE_VM_NO_SANDBOX=1 FAKE_VM_DIR=/tmp/vms \
 //     VM_RECONCILE_MIN=0.1 DIRECT_API_KEY=mock DIRECT_BASE_URL=http://localhost:8790/v1 DEV_LOGIN=1 \
 //     DB_PATH=/tmp/cloudvm.db node server/dist/index.js
 //   DB_PATH=/tmp/cloudvm.db FAKE_VM_DIR=/tmp/vms node tests/cloudvm-computer.mjs [apiBase=http://localhost:8787]
 //
-// Don't set SWARM_NO_SCHEDULER=1 on that server: it also stops the provisioning worker, so
-// sign-ups never get their VM and most steps fail.
+// Don't set SWARM_NO_SCHEDULER=1 on that server: it also stops the provisioning worker (resize, archive)
+// and the idle watcher.
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -117,14 +117,21 @@ const step = async (name, fn) => {
 const stamp = Date.now().toString(36);
 let A, B, second;
 
-const setUp = (u) => waitFor('VM set up', () => sql.prepare("SELECT 1 FROM provision_jobs WHERE user_id=? AND kind='create' AND status='done'").get(u.userId), 90000);
+// Lazy creation: the first agent computer tool call creates the VM.
+const setUp = async (u) => {
+  const r = await chat(u, u.primary.id, script(call('computer_screenshot'), 'say {last}'));
+  noErrors(r);
+  await waitFor('VM running', () => sql.prepare("SELECT 1 FROM vms WHERE user_id=? AND status='running'").get(u.userId), 90000);
+};
 
-await step('sign-up creates the user\'s VM automatically, sets up its Bot\'s screen, then puts it to sleep', async () => {
+await step('sign-up creates no VM; the first agent computer tool call creates it', async () => {
   const t0 = Date.now();
   A = await signUp(`vm-a-${stamp}@example.com`);
+  await sleep(1500);
+  if (vmRows().some((v) => v.user_id === A.userId)) throw new Error('a VM was created at sign-up');
+  if ((await computer(A)).status !== 'absent') throw new Error('expected no computer yet');
   await setUp(A);
-  console.log(`     set up ${Math.round((Date.now() - t0) / 100) / 10}s after sign-up`);
-  await waitFor('asleep after setup', async () => (await computer(A)).status === 'suspended', 20000);
+  console.log(`     created ${Math.round((Date.now() - t0) / 100) / 10}s after sign-up, on the first tool call`);
 });
 
 await step('a second user gets their own, separate VM', async () => {
@@ -135,7 +142,7 @@ await step('a second user gets their own, separate VM', async () => {
 });
 
 await step('one VM per user: retries and wake-ups never create another', async () => {
-  await Promise.all([A.api('/api/computer/ensure', { method: 'POST' }), A.api('/api/computer/ensure', { method: 'POST' }), A.api('/api/computer/ensure', { method: 'POST' })]);
+  await Promise.all([1, 2, 3].map(() => chat(A, A.primary.id, script(call('computer_screenshot'), 'say {last}'))));
   await sleep(1500);
   const rows = vmRows().filter((v) => v.user_id === A.userId);
   if (rows.length !== 1) throw new Error(`user A has ${rows.length} VMs`);

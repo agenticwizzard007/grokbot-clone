@@ -5,6 +5,7 @@ import { TurnInterruption } from '../agent/interruption.js';
 import { getLive } from '../store.js';
 import { redactText } from './redact.js';
 import type { ActivityEvent, RunHeartbeat } from './types.js';
+import { backgroundJobKeepsTurnAlive } from '../computers/job-store.js';
 
 /**
  * Run watchdog. Every running turn is registered here. A heartbeat goes to the
@@ -13,6 +14,8 @@ import type { ActivityEvent, RunHeartbeat } from './types.js';
  * tool result or streamed token) for SWARM_RUN_STALL_MS (default 5 minutes) is
  * aborted with an explained error. Waiting for a person (approval, sign-in
  * hand-off) is not a stall, and a tool with its own longer timeout gets it.
+ * A Bot's running background computer job with a live heartbeat (or frozen on a
+ * suspended VM) counts as progress; the watchdog never touches the job itself.
  */
 const envMs = (name: string, fallback: number, min: number) => {
   const value = Number(process.env[name]);
@@ -69,6 +72,8 @@ export function checkRuns(at = Date.now()) {
     // A person is needed (approval card, sign-in hand-off): not a stall.
     const waiting = !!live.awaiting || live.activity?.kind === 'waiting_for_you' || step?.status === 'awaiting-approval';
     if (waiting) run.lastProgressAt = Math.max(run.lastProgressAt, at - HEARTBEAT_MS);
+    // A background computer job that is alive (computer_job_*) is progress for the turn waiting on it.
+    else if (backgroundJobKeepsTurnAlive(run.botId, at)) run.lastProgressAt = Math.max(run.lastProgressAt, at - HEARTBEAT_MS);
     const allowance = Math.max(STALL_MS, step?.timeoutSeconds ? step.timeoutSeconds * 1000 + 60_000 : 0);
     const idle = at - run.lastProgressAt;
     const heartbeat: RunHeartbeat = { botId: run.botId, runId: run.runId, at, startedAt: run.startedAt, elapsedMs: at - run.startedAt, idleMs: idle, stallAfterMs: allowance, lastStep: step, stalled: false };

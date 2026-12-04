@@ -9,7 +9,7 @@ import { WebSocket } from 'ws';
 import { Hono } from 'hono';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-native-computer-'));
-Object.assign(process.env, { DB_PATH: path.join(root, 'test.db'), FILES_DIR: root, SESSION_SECRET: 'native-computer-test', COMPUTER_PROVIDER: 'cloudvm', VM_DRIVER: 'fake', SERVER_URL: 'https://swarm.test', APP_URL: 'https://swarm.test' });
+Object.assign(process.env, { DB_PATH: path.join(root, 'test.db'), FILES_DIR: root, SESSION_SECRET: 'native-computer-test', COMPUTER_PROVIDER: 'cloudvm', VM_ALLOWED_USERS: '*', VM_DRIVER: 'fake', SERVER_URL: 'https://swarm.test', APP_URL: 'https://swarm.test' });
 const { db } = await import('../server/src/db.js');
 const { createSession } = await import('../server/src/lib/auth.js');
 const { sha256 } = await import('../server/src/lib/ids.js');

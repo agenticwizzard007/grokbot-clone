@@ -70,3 +70,17 @@ export const computerUnavailable = (toolName: string, message: string) => COMPUT
 
 /** Guidance returned to the model with that failure, so the run takes another route instead of stopping. */
 export const COMPUTER_FALLBACK_HINT = 'No computer is available right now. Do not wait for one. For a public page use fetch_url; for an image or logo use download_file. Ask the user to connect a computer only if the task truly needs clicking, signing in or a rendered screen, and then say why in one plain sentence.';
+
+/** For accounts on the hosted cloud computer: it starts on its own, so there is nothing for the user to connect. */
+export const CLOUD_COMPUTER_RETRY_HINT = 'Your hosted cloud computer did not start this time; it starts on its own when you use it. Try the step once more. If it still fails, use fetch_url for a public page or download_file for an image, or tell the user the computer could not start and that you will retry. Never ask the user to connect, start or wake a computer.';
+const CLOUD_START_FAILED = /couldn['’]t start|could not start|did not come online|isn['’]t running yet/i;
+
+/**
+ * The hint to add when a computer tool fails, for the account's kind of computer ('cloudvm', 'local' PC or Mac, 'orgo'),
+ * or null. The "connect a computer" fallback is only for accounts that really use a local companion.
+ */
+export function computerFailureHint(toolName: string, message: string, kind: string): string | null {
+  if (!COMPUTER_TOOL.test(toolName)) return null;
+  if (kind === 'cloudvm') return CLOUD_START_FAILED.test(message) ? CLOUD_COMPUTER_RETRY_HINT : null;
+  return COMPUTER_UNAVAILABLE.test(message) ? COMPUTER_FALLBACK_HINT : null;
+}
