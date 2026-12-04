@@ -106,10 +106,13 @@ bash infra/tenant-host/install-release-tools.sh
 RELEASE_SOURCE_SHA="$(git rev-parse HEAD)" node infra/tenant-host/release-images.mjs --dry-run
 ```
 
-All HIGH/CRITICAL scan findings currently block publication, including unfixed findings; there is no automatic
-exception or `ignore-unfixed` switch. Package-inventory scans also do not prove source-built/static codec libraries
-safe. Source provenance and deliberately restricted FFmpeg functionality accompany those scans. Any future exceptions
-policy needs separate owner approval and review; no exceptions are granted by this release code.
+HIGH/CRITICAL findings with an upstream fix always block publication. There is no `ignore-unfixed` switch. A finding
+without a fix passes only through a reviewed D2 exception in `scan-exceptions.json` for its exact CVE, package and
+image. The owner approved such exceptions on 2026-12-04 (t210u) for the no-fix findings listed there; they are valid
+until 2027-01-03 and then block again unless a new review renews them. `generate-scan-exceptions.mjs` builds the
+entries from dry-run reports and refuses to write if any finding has a fix or a package has no reviewed note.
+Package-inventory scans also do not prove source-built/static codec libraries safe. Source provenance and deliberately
+restricted FFmpeg functionality accompany those scans.
 
 ## First staging tenant: 4 GiB boot, evidenced growth to 8 GiB
 
