@@ -2,7 +2,7 @@ import { asksBeforeEveryAction } from '../agent/approval-level.js';
 import { attributedResponseCreate } from '../usage-key-kind.js';
 import { boundedResponseCreate } from './model-request-policy.js';
 import { normalizeModelEfforts } from './model-efforts.js';
-import { catalogModelId, cliModelCatalog } from '../cli/catalog.js';
+import { activeCli, catalogModelId, cliModelCatalog } from '../cli/catalog.js';
 import { isTenant, assertTenant } from '../deployment.js';
 import { privateKey } from '../providers/private-keys.js';
 import OpenAI from 'openai';
@@ -23,14 +23,14 @@ export const NO_LLM_KEY = 'Connect a subscription in Settings → Models & acces
 const clients = new Map<string, { sig: string; client: OpenAI }>();
 
 export const llmProvider = (): LlmProvider => {
-  const cli = selectedCli(currentUserId());
+  const cli = activeCli();
   return cli ? `${cli}-cli` : usesPersonalOpenRouter(currentUserId()) ? 'openrouter' : env.llmProvider;
 };
 
 /** A Responses API client for the active provider. subscriptionTimeoutMs: 0 opts agent work out of a total CLI deadline. */
 export function llmClient(timeout: number, options: { subscriptionTimeoutMs?: number } = {}): OpenAI | ReturnType<typeof cliResponsesClient> {
   const userId = currentUserId();
-  const cli = selectedCli(userId);
+  const cli = activeCli();
   if (cli && userId) return cliResponsesClient(userId, cli, options.subscriptionTimeoutMs ?? timeout);
   if (isTenant) { if (!userId) throw new Error(NO_LLM_KEY); assertTenant(userId); }
   const p = llmProvider();
@@ -67,14 +67,14 @@ export function llmClient(timeout: number, options: { subscriptionTimeoutMs?: nu
 }
 
 export const defaultModel = () => {
-  const cli = selectedCli(currentUserId());
+  const cli = activeCli();
   const personal = openrouterConnection(currentUserId());
   return cli ? `${cli}/default` : personal?.enabled ? personal.model || env.openrouterModel : llmProvider() === 'openrouter' ? env.openrouterModel : env.directModel;
 };
 
 /** A Bot's own model if it suits the active provider (OpenRouter ids look like "vendor/model"), else the default. */
 export function modelFor(botModel?: string | null): string {
-  const cli = selectedCli(currentUserId());
+  const cli = activeCli();
   if (cli) return botModel?.startsWith(`${cli}/`) ? botModel : defaultModel();
   if (!botModel || /^(codex|claude)\//.test(botModel)) return defaultModel();
   return (llmProvider() === 'openrouter') === botModel.includes('/') ? botModel : defaultModel();
@@ -82,7 +82,8 @@ export function modelFor(botModel?: string | null): string {
 
 /** OpenRouter's fastest-provider routing: the ":nitro" variant (throughput-sorted, priority tiers eligible). */
 export function withFast(model: string, fast: boolean): string {
-  if (!fast || llmProvider() !== 'openrouter' || model.includes(':')) return model;
+  // Subscription CLIs take Fast as a request field (providerFields), never as a model suffix.
+  if (!fast || selectedCli(currentUserId()) || llmProvider() !== 'openrouter' || model.includes(':')) return model;
   return `${model}:nitro`;
 }
 
@@ -158,10 +159,11 @@ export function effortFor(effort: string, supported: string[] | null | undefined
 }
 
 /** Request fields that differ by provider. */
-export function providerFields(opts: { effort: string; reasoning: boolean; efforts?: string[] | null; cacheKey: string; safetyId: string }): Record<string, unknown> {
+export function providerFields(opts: { effort: string; reasoning: boolean; efforts?: string[] | null; cacheKey: string; safetyId: string; fast?: boolean }): Record<string, unknown> {
   if (selectedCli(currentUserId())) {
     const effort = effortFor(opts.effort, opts.efforts);
-    return effort ? { reasoning: { effort } } : {};
+    // Fast only when the plan's model supports it; the CLI client checks the catalog again.
+    return { ...(effort ? { reasoning: { effort } } : {}), ...(opts.fast ? { service_tier: 'priority' } : {}) };
   }
   if (llmProvider() === 'direct') {
     // A compatible direct provider takes low | medium | high | xhigh.
@@ -250,7 +252,7 @@ async function fetchModels(): Promise<ModelInfo[]> {
 }
 
 export async function modelInfo(id: string, explicit = false, signal?: AbortSignal): Promise<ModelInfo | undefined> {
-  const userId = currentUserId(), cli = selectedCli(userId);
+  const userId = currentUserId(), cli = activeCli();
   if (cli && userId) {
     if (id === `${cli}/default` && !explicit) return undefined;
     const catalog = await cliModelCatalog(userId, cli, signal);

@@ -116,16 +116,17 @@ ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(
       await assertMotion(page.locator('.model-pill__effort'), 'background-position');
       await assertMotion(page.locator('.composer'), '--uc-angle');
       await assertMotion(page.locator('.composer__glow'), 'opacity');
-      await page.locator('.model-pill').click();
-      const selected = page.locator('.mm-effort.is-ultracode[aria-checked="true"] .mm-effort__label');
+      // MP: effort levels live in the picker's Effort submenu.
+      await page.locator('.model-pill').click(); await page.locator('.mm-item--effort').click();
+      const selected = page.locator('.mm-effort-option.is-ultracode[aria-checked="true"] .mm-effort-option__label');
       await selected.waitFor();
       await assertMotion(selected, 'background-position');
-      await assertStatic(page.locator('.mm-effort:not(.is-ultracode) .mm-effort__label'));
+      await assertStatic(page.locator('.mm-effort-option:not(.is-ultracode) .mm-effort-option__label').first());
       await page.screenshot({ path: `.context/effort-animation/${top}-${width}-${theme}.png` });
 
       // Switching the OS preference immediately removes both continuous and flare animations.
       await page.emulateMedia({ reducedMotion: 'reduce' });
-      for (const selector of ['.composer', '.composer__glow', '.model-pill__effort', '.mm-effort__label']) await assertStatic(page.locator(selector));
+      for (const selector of ['.composer', '.composer__glow', '.model-pill__effort', '.mm-effort-option.is-ultracode .mm-effort-option__label']) await assertStatic(page.locator(selector));
       assert.equal(await page.locator('.model-pill.is-ultracode').count(), 1, 'Reduced motion retains the top-level treatment');
       await page.keyboard.press('Escape'); await page.locator('.model-menu').waitFor({ state: 'hidden' });
       // A selection change under reduced motion must not start the one-shot glow flare.
@@ -141,9 +142,9 @@ ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(
       await page.waitForFunction(() => document.querySelector('.composer-shell')?.dataset.effort === 'low');
       assert.equal(await page.locator('.is-top-effort, .model-pill.is-ultracode, .composer.is-ultracode').count(), 0);
       for (const selector of ['.composer', '.composer__glow', '.model-pill__effort']) await assertStatic(page.locator(selector));
-      await page.locator('.model-pill').click();
-      await page.getByRole('radiogroup', { name: 'Effort', exact: true }).waitFor();
-      await assertStatic(page.locator('.mm-effort[aria-checked="true"] .mm-effort__label'));
+      await page.locator('.model-pill').click(); await page.locator('.mm-item--effort').click();
+      await page.getByRole('radiogroup', { name: /^Effort for / }).waitFor();
+      await assertStatic(page.locator('.mm-effort-option[aria-checked="true"] .mm-effort-option__label'));
       await page.keyboard.press('Escape'); await page.locator('.model-menu').waitFor({ state: 'hidden' });
       // The same high/xhigh IDs must stay static on models with a higher level.
       for (const lower of model.efforts.slice(0, -1).filter(effort => effort !== 'low')) {

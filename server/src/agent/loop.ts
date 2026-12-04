@@ -11,6 +11,7 @@ import { AppToolFailure } from './app-errors.js';
 import { TurnInterruption, interruptionMessage, type InterruptionSource } from './interruption.js';
 import { recordModelUsage, withUsage } from '../usage.js';
 import { selectedCli } from '../cli/store.js';
+import { agentCli } from '../cli/catalog.js';
 import { withNativeTools, type NativeToolHandler } from '../cli/native-tools.js';
 import { llmClient, llmProvider, modelFor, withFast, modelInfo, prepareInput, textOnlyInput, providerFields, serverTools, tagOutput } from '../lib/llm.js';
 import { db, now } from '../db.js';
@@ -1005,13 +1006,14 @@ function turnAudience(ctx: Pick<ToolCtx, 'roomId'>): { audience?: 'internal' } {
 // ---------- model call with streaming into a message row ----------
 
 const imageWarnings = new WeakSet<ToolCtx>();
+const planFallbackNotices = new WeakSet<ToolCtx>();
 async function callModel(ctx: ToolCtx, toolsPromise: Promise<any[]>, signal: AbortSignal, refreshes=0, setupRetries=0): Promise<{ output: any[] }> {
   const { botId, userId } = ctx;
   const bot = getBotRow(botId);
   const operational = !isConfiguring(botId);
   const prepareStart = performance.now();
   const preparedRevision=contextRevision(userId,botId);
-  const model = modelFor(bot.model);
+  let model = modelFor(bot.model);
   const checkModelBudget = () => {
     signal.throwIfAborted();
     if (ctx.jobId) {
@@ -1025,12 +1027,26 @@ async function callModel(ctx: ToolCtx, toolsPromise: Promise<any[]>, signal: Abo
   };
   setLive(botId, { activity: { kind: 'thinking', detail: 'Preparing model context', since: now() } });
   // Runs inside the bot's serial queue, so compaction can't race a turn.
-  const [history, prompt, info, allTools] = await Promise.all([
+  const [history, prompt, savedInfo, allTools] = await Promise.all([
     maybeCompact(botId, loadHistory(botId), { beforeModel: checkModelBudget, signal }).catch(error => { if (isCreditError(error)) throw error; return loadHistory(botId); }),
     systemPrompt(userId, botId, ctx.jobId),
     modelInfo(model, bot.model === model, signal),
     ctx.availableTools?.() ?? toolsPromise,
   ]);
+  let info = savedInfo;
+  // A saved plan model the connected CLI no longer reports falls back to that plan's default, visibly.
+  const planCli = agentCli(userId, botId);
+  if (planCli && !info && model !== `${planCli}/default` && model.startsWith(`${planCli}/`)) {
+    const cli = planCli;
+    const fallback = await modelInfo(`${cli}/default`, true, signal).catch(() => undefined);
+    if (fallback) {
+      if (!planFallbackNotices.has(ctx)) {
+        planFallbackNotices.add(ctx);
+        appendRow(botId, 'notice', { type: 'notice', text: `${model.slice(cli.length + 1)} is not offered by your ${cli === 'codex' ? 'Codex' : 'Claude Code'} plan. Using the plan default, ${fallback.name}. Choose a model in the model picker.`, tone: 'warn', ...turnAudience(ctx) });
+      }
+      model = `${cli}/default`; info = fallback;
+    }
+  }
   // Compaction can consume the remaining budget. Its usage is persisted before
   // returning, so check again before issuing the primary model request.
   checkModelBudget();
@@ -1068,6 +1084,7 @@ async function callModel(ctx: ToolCtx, toolsPromise: Promise<any[]>, signal: Abo
       effort: bot.effort ?? 'medium',
       reasoning: info?.reasoning ?? true,
       efforts: info ? info.efforts : undefined,
+      fast: !!bot.fast && !!(info as { fast?: boolean } | undefined)?.fast,
       cacheKey: `swarm:${botId}:${bot.generation}`,
       safetyId: sha256(userId).slice(0, 32),
     }),
@@ -1075,7 +1092,7 @@ async function callModel(ctx: ToolCtx, toolsPromise: Promise<any[]>, signal: Abo
   latency('model_prepare', prepareStart, { botId, model });
 
   const modelStart = performance.now();
-  const cli = selectedCli(userId);
+  const cli = agentCli(userId, botId);
   setLive(botId, { activity: { kind: 'thinking', detail: cli === 'claude' ? 'Waiting for Claude' : cli === 'codex' ? 'Waiting for Codex' : 'Waiting for model response', since: now() } });
   let receivedText = false;
   let stream: any;

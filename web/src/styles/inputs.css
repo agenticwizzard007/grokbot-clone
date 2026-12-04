@@ -1,0 +1,48 @@
+/*
+ * Text inputs everywhere: no blue focus outline, ring or border on click or tap.
+ * While keys are typed the field gets a soft neutral pulse (lib/typingPulse.ts sets data-typing),
+ * and keyboard focus gets a subtle neutral ring (data-keyboard-focus). Box shadows never change
+ * layout, so the composer keeps its stable height. Loaded after page styles, so the overrides
+ * use !important; data-typing and data-keyboard-focus are excluded from the reset. Colors are inline
+ * (no new :root tokens) and always derive from the neutral ink color, never the blue primary.
+ */
+:root :is(input:not([type]), input[type='text'], input[type='search'], input[type='email'], input[type='password'], input[type='url'], input[type='tel'], input[type='number'], textarea, [contenteditable='true']):focus:not([data-typing]):not([data-keyboard-focus]),
+:root :is(input:not([type]), input[type='text'], input[type='search'], input[type='email'], input[type='password'], input[type='url'], input[type='tel'], input[type='number'], textarea, [contenteditable='true']):focus-visible:not([data-typing]):not([data-keyboard-focus]) {
+  outline: none !important;
+  box-shadow: none !important;
+}
+:root :is(input:not([type]), input[type='text'], input[type='search'], input[type='email'], input[type='password'], input[type='url'], input[type='tel'], input[type='number'], textarea):focus {
+  outline: none !important;
+  border-color: color-mix(in srgb, var(--color-text-primary) 28%, var(--color-bg-pane)) !important;
+}
+
+/* Field wrappers that drew a focus box around their text input. */
+:root :is(.mm-search, .settings-search, .pill-input, .search-modal__field, .cli-login-terminal__code-field, .artifact-search, .tasks-search):focus-within:not([data-typing]):not([data-keyboard-focus]) {
+  outline: none !important;
+  box-shadow: none !important;
+}
+:root :is(.settings-search, .pill-input, .search-modal__field, .cli-login-terminal__code-field, .artifact-search, .tasks-search):focus-within {
+  outline: none !important;
+  border-color: color-mix(in srgb, var(--color-text-primary) 28%, var(--color-bg-pane)) !important;
+}
+
+/* Typing: a soft pulse of a neutral ring and glow, fading after typing stops. */
+:root [data-typing='active'] { animation: input-typing-pulse 1.1s ease-in-out infinite !important; }
+:root [data-typing='fading'] { animation: input-typing-fade 400ms ease-out forwards !important; }
+@keyframes input-typing-pulse {
+  0%, 100% { box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-text-primary) 40%, transparent), 0 0 0 3px color-mix(in srgb, var(--color-text-primary) 10%, transparent); }
+  50% { box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-text-primary) 40%, transparent), 0 0 0 7px color-mix(in srgb, var(--color-text-primary) 18%, transparent); }
+}
+@keyframes input-typing-fade {
+  from { box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-text-primary) 40%, transparent), 0 0 0 3px color-mix(in srgb, var(--color-text-primary) 16%, transparent); }
+  to { box-shadow: 0 0 0 0 transparent, 0 0 0 0 transparent; }
+}
+
+/* Keyboard focus only: a subtle neutral ring, never blue. */
+:root [data-keyboard-focus]:not([data-typing]) { outline: none !important; box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-text-primary) 45%, transparent) !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  /* No pulsing: a static, subtle cue while typing. */
+  :root [data-typing='active'] { animation: none !important; box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-text-primary) 40%, transparent), 0 0 0 3px color-mix(in srgb, var(--color-text-primary) 16%, transparent) !important; }
+  :root [data-typing='fading'] { animation: none !important; box-shadow: none !important; }
+}

@@ -24,7 +24,16 @@ export interface PickerModel {
   reasoning: boolean;
   vision: boolean;
   context: number;
+  /** Plan models: the connected CLI reports Fast mode for this exact model. */
+  fast?: boolean;
 }
+
+/** Another connected plan, listed under its own heading. Its models come from what the server already knows. */
+export interface OtherPlan { provider: 'codex' | 'claude'; models: PickerModel[]; defaultModel: string | null }
+
+/** The picker gives up waiting after this long and offers Retry. Background retries continue. */
+export const MODEL_LOAD_TIMEOUT_MS = 10_000;
+export const MODELS_ERROR = "Couldn't load models";
 
 async function req<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const r = await fetch(`/api${path}`, { method, signal, credentials: 'include', headers: body ? { 'content-type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined });
@@ -45,13 +54,19 @@ interface ModelsState {
   models: PickerModel[];
   byId: Map<string, PickerModel>;
   favourites: string[];
+  plans: OtherPlan[];
   error: string | null;
+  /** The provider's reason when it gave one (for example a signed out plan). */
+  errorDetail: string | null;
   load(force?: boolean): Promise<void>;
+  /** User Retry: shows loading again and restarts the bounded wait. */
+  retry(): Promise<void>;
   setFavourites(ids: string[]): Promise<void>;
 }
 
 let loadVersion = 0;
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
+let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
 let retryAttempt = 0;
 let activeVersion: number | undefined;
 const retryDelays = [1000, 2000, 4000, 8000];
@@ -61,11 +76,22 @@ function retryLoad(version: number, refreshing = false) {
   clearTimeout(retryTimer);
   const delay = retryDelays[retryAttempt++] ?? 30_000;
   retryTimer = setTimeout(() => {
+    retryTimer = undefined;
     if (version === loadVersion) void useModels.getState().load(true);
   }, refreshing ? Math.min(delay, 8000) : delay);
 }
+/** Bounded wait: without a catalog after MODEL_LOAD_TIMEOUT_MS the picker shows the error and Retry. */
+function armDeadline() {
+  if (deadlineTimer !== undefined) return;
+  deadlineTimer = setTimeout(() => {
+    deadlineTimer = undefined;
+    if (useModels.getState().status !== 'ready') useModels.setState({ status: 'error', error: MODELS_ERROR });
+  }, MODEL_LOAD_TIMEOUT_MS);
+}
+function clearDeadline() { clearTimeout(deadlineTimer); deadlineTimer = undefined; }
+const EMPTY = { status: 'idle' as const, stale: false, provider: null, billing: null, defaultModel: null, plan: null, usage: null, canFast: false, models: [], byId: new Map(), favourites: [], plans: [], error: null, errorDetail: null };
 export const useModels = create<ModelsState>((set, get) => ({
-  status: 'idle', stale: false, provider: null, billing: null, defaultModel: null, plan: null, usage: null, canFast: false, models: [], byId: new Map(), favourites: [], error: null,
+  ...EMPTY,
   async load(force) {
     // Session restoration owns the account identity. Never cache an anonymous
     // response or let a previous account's request populate this account.
@@ -74,27 +100,43 @@ export const useModels = create<ModelsState>((set, get) => ({
     clearTimeout(retryTimer); retryTimer = undefined;
     const version = ++loadVersion;
     activeVersion = version;
-    set({ status: 'loading', error: null });
+    // A refresh keeps a loaded list on screen. Only a first load shows loading, with a bounded wait.
+    const loaded = get().status === 'ready';
+    if (!loaded) { if (get().status !== 'error') set({ status: 'loading', error: null }); armDeadline(); }
     try {
-      const r = await readDeadline(signal => req<{ provider: ModelProvider; billing: 'api' | 'plan'; defaultModel?: string | null; plan?: string | null; usage?: PlanUsage; canFast: boolean; models: PickerModel[]; favourites: string[]; stale?: boolean; error?: string }>('GET', '/models', undefined, signal), 5000);
+      const r = await readDeadline(signal => req<{ provider: ModelProvider; billing: 'api' | 'plan'; defaultModel?: string | null; plan?: string | null; usage?: PlanUsage; canFast: boolean; models: PickerModel[]; favourites: string[]; plans?: OtherPlan[]; stale?: boolean; error?: string }>('GET', '/models', undefined, signal), 5000);
       if (version !== loadVersion) return;
-      if (r.error) throw new Error(r.error);
-      if (r.stale && !r.models.length) {
+      if (r.error) {
+        // The provider answered with a reason: show it now instead of waiting. Retries continue.
+        clearDeadline(); set({ status: 'error', error: MODELS_ERROR, errorDetail: r.error, stale: true, plans: Array.isArray(r.plans) ? r.plans : get().plans });
+        retryLoad(version);
+      } else if (r.stale && !r.models.length) {
         set({ stale: true });
+        retryLoad(version, true);
       } else {
-        set({ status: 'ready', stale: !!r.stale, provider: r.provider, billing: r.billing, defaultModel: r.defaultModel ?? null, plan: r.plan ?? null, usage: r.usage ?? null, canFast: r.canFast, models: r.models, byId: new Map(r.models.map((m) => [m.id, m])), favourites: r.favourites, error: null });
+        clearDeadline();
+        const plans = Array.isArray(r.plans) ? r.plans : [];
+        // Other connected plans' models resolve per agent too (an agent can run on any connected plan).
+        const byId = new Map([...plans.flatMap(p => p.models), ...r.models].map((m) => [m.id, m]));
+        set({ status: 'ready', stale: !!r.stale, provider: r.provider, billing: r.billing, defaultModel: r.defaultModel ?? null, plan: r.plan ?? null, usage: r.usage ?? null, canFast: r.canFast, models: r.models, byId, favourites: r.favourites, plans, error: null, errorDetail: null });
+        if (r.stale) retryLoad(version, true);
+        else retryAttempt = 0;
       }
-      if (r.stale) retryLoad(version, true);
-      else retryAttempt = 0;
     } catch {
       if (version !== loadVersion) return;
-      // A failed read is recoverable, including an auth-restore race or abort.
-      // Keep display caches and neutral loading copy until the retry succeeds.
-      set({ status: 'loading', stale: true, error: null });
+      // A failed read is recoverable, including an auth-restore race or abort. It keeps
+      // display caches and neutral loading copy while retrying, bounded by the deadline.
+      if (get().status !== 'error') set({ status: 'loading', stale: true, error: null });
+      armDeadline();
       retryLoad(version);
     } finally {
       if (activeVersion === version) activeVersion = undefined;
     }
+  },
+  async retry() {
+    clearDeadline(); retryAttempt = 0;
+    if (get().status !== 'ready') set({ status: 'loading', error: null, errorDetail: null });
+    await get().load(true);
   },
   async setFavourites(ids) {
     const version = loadVersion;
@@ -108,8 +150,8 @@ export const useModels = create<ModelsState>((set, get) => ({
 useStore.subscribe((state, previous) => {
   if (state.user?.id === previous.user?.id) return;
   loadVersion++;
-  clearTimeout(retryTimer); retryTimer = undefined; retryAttempt = 0; activeVersion = undefined;
-  useModels.setState({ status: 'idle', stale: false, provider: null, billing: null, defaultModel: null, plan: null, usage: null, canFast: false, models: [], byId: new Map(), favourites: [], error: null });
+  clearTimeout(retryTimer); retryTimer = undefined; retryAttempt = 0; activeVersion = undefined; clearDeadline();
+  useModels.setState({ ...EMPTY, byId: new Map() });
 });
 
 // Reconnection can complete login or restore a provider while this tab was away.
@@ -171,22 +213,29 @@ export function effortDescription(effort: Effort, m: PickerModel | undefined): s
 }
 
 /** Resolve defaults like the server. An explicit model removed from the catalog stays unavailable. */
-export function modelSelection(bot: Pick<Bot, 'model' | 'effort'>, catalog: Pick<ModelsState, 'provider' | 'billing' | 'defaultModel' | 'byId'>) {
-  const cli = catalog.provider === 'codex-cli' ? 'codex' : catalog.provider === 'claude-cli' ? 'claude' : null;
+export function modelSelection(bot: Pick<Bot, 'model' | 'effort'>, catalog: Pick<ModelsState, 'provider' | 'billing' | 'defaultModel' | 'byId'> & { plans?: OtherPlan[] }) {
+  const accountCli = catalog.provider === 'codex-cli' ? 'codex' : catalog.provider === 'claude-cli' ? 'claude' : null;
+  // Like the server's agentCli: an agent saved on another connected plan runs on that plan.
+  const otherPlan = accountCli ? catalog.plans?.find(p => bot.model?.startsWith(`${p.provider}/`)) : undefined;
+  const cli = otherPlan?.provider ?? accountCli;
+  const planDefault = otherPlan ? otherPlan.defaultModel : catalog.defaultModel;
   const implicitPlanDefault = !!cli && !bot.model?.startsWith(`${cli}/`);
   let id = bot.model;
   if (cli) {
-    if (implicitPlanDefault || id === `${cli}/default`) id = catalog.defaultModel;
+    if (implicitPlanDefault || id === `${cli}/default`) id = planDefault;
   } else if (!id || /^(claude|codex)\//.test(id) || (catalog.provider === 'openrouter') !== id.includes('/')) {
     id = catalog.defaultModel;
   }
-  const current = id ? catalog.byId.get(id) : undefined;
+  let current = id ? catalog.byId.get(id) : undefined;
+  // A saved plan model the CLI no longer reports runs on the plan default (the server does the same).
+  const fellBack = !!cli && !current && !!id && catalog.byId.size > 0 && !!planDefault && catalog.byId.has(planDefault);
+  if (fellBack) current = catalog.byId.get(planDefault!);
   const supported = effortsFor(current);
   // An implicit CLI default runs with the CLI's default effort until the user picks one.
-  const effort = !current || !supported.length ? null : implicitPlanDefault
-    ? defaultEffortFor(current)
+  const effort = !current || !supported.length ? null : implicitPlanDefault || fellBack
+    ? implicitPlanDefault ? defaultEffortFor(current) : effectiveEffort(bot.effort, current)
     : effectiveEffort(bot.effort, current);
-  return { current, effort };
+  return { current, effort, fellBack, savedModel: fellBack ? bot.model : null };
 }
 
 /** Readable labels for models missing from the catalog. */

@@ -287,6 +287,42 @@ function claudeWindows(result) {
   }));
 }
 
+const SERVICE_TIER = /^[a-z][a-z0-9_-]{0,39}$/;
+/** Model, effort and Fast arguments for `codex exec`. Values were validated by validateParams. */
+export function codexSelectionArgs(params) {
+  const args = [];
+  if (params.model && params.model !== 'default') args.push('--model', params.model);
+  if (params.effort) args.push('-c', `model_reasoning_effort=${JSON.stringify(params.effort)}`);
+  // Fast uses the service tier the CLI advertises for this model (for example "priority").
+  if (params.fast === true && params.serviceTier) args.push('-c', `service_tier=${JSON.stringify(params.serviceTier)}`);
+  return args;
+}
+/** Model, effort and Fast arguments for `claude -p`. */
+export function claudeSelectionArgs(params) {
+  const args = [];
+  if (params.model) args.push('--model', params.model);
+  if (params.effort) args.push('--effort', params.effort);
+  if (params.fast === true) args.push('--fast-mode', 'on');
+  return args;
+}
+
+/**
+ * Claude reports its default as an alias ("Default (recommended)") whose description names the
+ * model it uses ("Use the default model (currently Opus 5.5)"). Show that exact model: reuse its own
+ * row when Claude also lists it, otherwise name the alias after it. Never invent a name.
+ */
+export function resolveClaudeDefault(raw, models) {
+  const alias = models.find(m => m.id === 'claude/default');
+  if (!alias) return { models, defaultModel: null };
+  const entry = Array.isArray(raw) ? raw.find(m => m?.value === 'default') : undefined;
+  const currently = typeof entry?.description === 'string' ? /currently ([^)\u00b7\n]+?)\s*(?:\)|\u00b7|$)/i.exec(entry.description)?.[1]?.trim() : undefined;
+  const same = models.find(m => m !== alias && ((alias.resolvedModel && m.resolvedModel === alias.resolvedModel)
+    || (currently && m.name.toLowerCase() === safeLabel(currently).toLowerCase())));
+  if (same) return { models: models.filter(m => m !== alias), defaultModel: same.id };
+  const name = currently ? safeLabel(currently) : /^default\b/i.test(alias.name) ? 'Claude Code default' : alias.name;
+  return { models: models.map(m => m === alias ? { ...m, name } : m), defaultModel: alias.id };
+}
+
 /** Current account's picker and usage. No hardcoded model versions or quota estimates. */
 export const CODEX_EXEC_ONLY = true;
 export async function readCatalog(params, options = {}) {
@@ -313,8 +349,8 @@ export async function readCatalog(params, options = {}) {
         if (!Array.isArray(init?.models)) throw new RunnerError('Claude returned an invalid model catalog.');
         plan = safeLabel(init.account?.subscriptionType) || null;
         models = init.models.filter(m => modelId(m.value)).map(m => ({ id: `claude/${m.value}`, name: safeLabel(m.displayName) || m.value, ...(modelId(m.resolvedModel) ? { resolvedModel: m.resolvedModel } : {}),
-          efforts: m.supportsEffort ? effortList(m.supportedEffortLevels) : [], defaultEffort: null, vision: true }));
-        defaultModel = models.find(m => m.id === 'claude/default')?.id ?? null;
+          efforts: m.supportsEffort ? effortList(m.supportedEffortLevels) : [], defaultEffort: null, vision: true, ...(m.supportsFastMode === true ? { fast: true } : {}) }));
+        ({ models, defaultModel } = resolveClaudeDefault(init.models, models));
         try { const result = await request('get_usage', { skip_behaviors: true }, 5000); windows = claudeWindows(result); plan = safeLabel(result?.subscription_type) || plan; } catch { /* Older CLIs don't expose plan usage. */ }
         aborted(signal);
         return { models, defaultModel, plan, usage: { windows, available: windows.length > 0, checkedAt: Date.now() } };
@@ -330,6 +366,8 @@ function validateParams(params) {
   if (!Number.isSafeInteger(params.timeoutMs) || params.timeoutMs < 0 || params.timeoutMs > MAX_TIMEOUT_MS) throw new RunnerError('timeoutMs must be 0 (no generation deadline) or an integer from 1 to 900000.');
   if (params.model !== undefined && !modelId(params.model)) throw new RunnerError('Invalid CLI model.');
   if (params.effort !== undefined && !EFFORTS.has(params.effort)) throw new RunnerError('Invalid CLI effort.');
+  if (params.fast !== undefined && typeof params.fast !== 'boolean') throw new RunnerError('Invalid CLI fast mode.');
+  if (params.serviceTier !== undefined && (typeof params.serviceTier !== 'string' || !SERVICE_TIER.test(params.serviceTier))) throw new RunnerError('Invalid CLI service tier.');
   if (params.actionNames !== undefined && (!Array.isArray(params.actionNames) || params.actionNames.some(name => typeof name !== 'string' || !/^[A-Za-z0-9_-]{1,256}$/.test(name)))) throw new RunnerError('Invalid Swarm action manifest.');
   const nativeTools = params.nativeTools === undefined ? [] : params.nativeTools;
   if (!Array.isArray(nativeTools) || nativeTools.length > 512) throw new RunnerError('Invalid native tool manifest.');
@@ -627,8 +665,7 @@ async function generateCodex(params, options, cwd, signal) {
     await writeFile(imageFile, Buffer.from(image.data, 'base64'), { mode: 0o600 });
     args.push('--image', imageFile);
   }
-  if (params.model && params.model !== 'default') args.push('--model', params.model);
-  if (params.effort) args.push('-c', `model_reasoning_effort=${JSON.stringify(params.effort)}`);
+  args.push(...codexSelectionArgs(params));
   args.push('-');
   const output = await execute(executable('codex', options), args, { cwd, env: childEnvironment(options.env), signal, input: params.prompt, onStdout: options.nativeUsage?.observe });
   aborted(signal);
@@ -658,8 +695,7 @@ async function generateClaude(params, options, cwd, signal) {
       ? 'You are the stateless reasoning engine for Swarm. Follow the supplied conversation roles. Use the registered Swarm MCP tools for all actions and consume their results in this generation. Only application tool results establish execution outcomes. Return the requested final JSON schema with text and an empty tool_calls array.'
       : 'You are the stateless reasoning engine for Swarm. Follow the supplied conversation roles and return the requested JSON schema. Available Swarm tools are actions for the outer application, not native CLI tools. Put requested actions in tool_calls with JSON-encoded arguments, then stop so Swarm can execute them. Do not attempt native tool_use calls, use local tools, or infer that a Swarm action is unavailable from the CLI tool registry. Only supplied application tool results establish execution outcomes.'];
   if (options.nativeMcp) args.push('--allowedTools', params.nativeTools.map(tool => `mcp__swarm__${tool.name}`).join(','));
-  if (params.model) args.push('--model', params.model);
-  if (params.effort) args.push('--effort', params.effort);
+  args.push(...claudeSelectionArgs(params));
   let input = params.prompt;
   if (params.images.length) {
     args.push('--input-format', 'stream-json');

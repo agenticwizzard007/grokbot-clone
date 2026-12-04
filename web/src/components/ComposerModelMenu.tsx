@@ -1,9 +1,9 @@
 import { planLabel } from '../lib/planLabel';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { Check, ChevronDown, ChevronLeft, ChevronRight, GripVertical, Search, Settings2, Star, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Eye, EyeOff, GripVertical, RotateCw, Search, X, Zap } from 'lucide-react';
 import type { Bot } from '@shared/types';
 import { configApi } from '../lib/configApi';
-import { effortLabel, isTopEffort, effectiveEffort, effortsFor, fallbackShort, modelSelection, useModels, type PickerModel } from '../lib/models';
+import { effortLabel, isTopEffort, effectiveEffort, effortsFor, fallbackShort, modelSelection, useModels, MODELS_ERROR, type PickerModel } from '../lib/models';
 import { useStore } from '../store';
 import { LabelWords, ProviderMark } from './ProviderMark';
 import { providerBrand } from '../lib/providerBrand';
@@ -46,10 +46,11 @@ export function cycleEffort(bot: Bot, m: PickerModel | undefined) {
   const next = nextEffort(effortsFor(m), current);
   if (!next) return;
   toast(`Effort: ${effortLabel(next, m)}`);
-  void patchBot(bot, { effort: next, ...(m?.billing === 'plan' ? { model: m.id, fast: false } : {}) });
+  void patchBot(bot, { effort: next, ...(m?.billing === 'plan' ? { model: m.id } : {}) });
 }
 
 export const toggleFast = (bot: Bot) => void patchBot(bot, { fast: !bot.fast });
+
 
 export const ComposerModelMenu = memo(function ComposerModelMenu({ bot }: { bot: Bot }) {
   const [open, setOpen] = useState(false);
@@ -59,9 +60,18 @@ export const ComposerModelMenu = memo(function ComposerModelMenu({ bot }: { bot:
   const accountId = useStore(s => s.user?.id);
   const trigger = useRef<HTMLButtonElement>(null);
   const historyClose = useRef<((afterClose?: () => void) => void) | null>(null);
+  // Focus returns to the chip on close. A picker opened by click or tap gets no visible ring
+  // (no blue box after clicking); one opened from the keyboard keeps the neutral keyboard ring.
+  const openedByPointer = useRef(true);
+  const refocusTrigger = useCallback(() => {
+    const el = trigger.current;
+    if (!el) return;
+    if (openedByPointer.current) el.setAttribute('data-pointer-focus', ''); else el.removeAttribute('data-pointer-focus');
+    el.focus({ preventScroll: true, focusVisible: !openedByPointer.current } as FocusOptions);
+  }, []);
   const close = useCallback((afterClose?: () => void) => {
     if (historyClose.current) { historyClose.current(afterClose); return; }
-    setOpen(false); trigger.current?.focus({ preventScroll: true }); afterClose?.();
+    setOpen(false); refocusTrigger(); afterClose?.();
   }, []);
   useEffect(() => {
     if (!open || !sheet) return;
@@ -72,7 +82,7 @@ export const ComposerModelMenu = memo(function ComposerModelMenu({ bot }: { bot:
     history.pushState({ ...history.state, swarmModelPicker: marker }, '', url);
     const pop = () => {
       historyClose.current = null;
-      setOpen(false); trigger.current?.focus({ preventScroll: true });
+      setOpen(false); refocusTrigger();
       after?.();
     };
     historyClose.current = callback => {
@@ -108,20 +118,22 @@ export const ComposerModelMenu = memo(function ComposerModelMenu({ bot }: { bot:
   const markProvider = providerBrand(current?.author) ?? current?.id ?? (known && planMode ? models.provider : loading ? providerBrand(label) ?? bot.model : bot.model);
   const hasMark = !!(providerBrand(markProvider) ?? providerBrand(known ? models.provider : null));
   const fullEffort = efforts.length ? effort ? effortLabel(effort, current) : 'Default' : '';
+  const fastOn = bot.fast && supportsFast(current, models.canFast);
+  const fellBack = known && selection.fellBack ? ` ${fallbackShort(selection.savedModel ?? '')} is not offered by this plan, so the plan default runs.` : '';
   const shown = useComposerLabel(trigger, composerLabelSteps(label, known ? models.provider : null, planMode, models.plan, fullEffort, hasMark));
 
   return (
     <span className="model-pill-anchor">
-      <button ref={trigger} type="button" className={`model-pill${ultra ? ' is-ultracode' : ''}${shown.compact ? ' is-compact' : ''}`} onClick={() => { if (open) close(); else { if (!loading) void models.load(true); setOpen(true); } }} aria-haspopup="dialog" aria-expanded={open} aria-busy={loading}
-        title={`${rememberedLabel}${known ? `. ${billingDescription}` : ''}${fullEffort ? `. ${fullEffort} effort` : ''}`}
-        aria-label={`${shown.name}${known && shown.billing ? ` ${shown.billing}` : ''}${fullEffort ? ` ${shown.effort}` : ''}${bot.fast && models.canFast ? ' ⚡︎' : ''}. Model: ${label}${known ? `, ${billingDescription}` : ''}${efforts.length ? `, ${effort ? effortLabel(effort, current) : 'Default'} effort` : ''}${bot.fast && models.canFast ? ', fast' : ''}. Change`}>
+      <button ref={trigger} type="button" onPointerDown={() => { openedByPointer.current = true; }} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') openedByPointer.current = false; e.currentTarget.removeAttribute('data-pointer-focus'); }} onBlur={e => e.currentTarget.removeAttribute('data-pointer-focus')} className={`model-pill${ultra ? ' is-ultracode' : ''}${shown.compact ? ' is-compact' : ''}`} onClick={() => { if (open) close(); else { if (!loading) void models.load(true); setOpen(true); } }} aria-haspopup="dialog" aria-expanded={open} aria-busy={loading}
+        title={`${rememberedLabel}${known ? `. ${billingDescription}` : ''}${fullEffort ? `. ${fullEffort} effort` : ''}${fastOn ? '. Fast' : ''}.${fellBack}`}
+        aria-label={`${shown.name}${known && shown.billing ? ` ${shown.billing}` : ''}${fullEffort ? ` ${shown.effort}` : ''}${fastOn ? ' Fast' : ''}. Model: ${label}${known ? `, ${billingDescription}` : ''}${efforts.length ? `, ${effort ? effortLabel(effort, current) : 'Default'} effort` : ''}${fastOn ? ', fast' : ''}.${fellBack} Change`}>
         <span className="model-pill__provider" aria-hidden>
           <ProviderMark provider={markProvider} fallbackProvider={known ? models.provider : undefined} reserve />
         </span>
         <span className="model-pill__name">{shown.name}</span>{' '}
         {known && shown.billing && <span className="model-billing" title={billingDescription}>{shown.billing}</span>}{' '}
         {fullEffort && <span className="model-pill__effort">{shown.effort}</span>}{' '}
-        {bot.fast && models.canFast && <span className="model-pill__fast" title="Fast: fastest providers">⚡︎</span>}
+        {fastOn && <span className="model-pill__fast" title="Fast"><Zap size={12} aria-hidden /></span>}
         <ChevronDown size={14} strokeWidth={1.75} aria-hidden className="model-pill__chev" />
       </button>
       {open && <ModelMenu bot={bot} current={current} onClose={close} sheet={sheet} />}
@@ -129,23 +141,33 @@ export const ComposerModelMenu = memo(function ComposerModelMenu({ bot }: { bot:
   );
 });
 
+const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+/** Shortcut hint for the nth visible model row while the picker is open. */
+export const shortcutHint = (n: number) => isMac ? `⌥${n}` : `Alt+${n}`;
+const PLAN_NAMES = { codex: 'Codex CLI', claude: 'Claude Code' } as const;
+const supportsFast = (m: PickerModel | undefined, canFast: boolean) => !!m && (m.billing === 'plan' ? !!m.fast : canFast);
+
 function ModelMenu({ bot, current, onClose, sheet }: { bot: Bot; current: PickerModel | undefined; onClose: (afterClose?: () => void) => void; sheet: boolean }) {
-  const { models, byId, favourites, canFast, status, error, setFavourites, provider, billing } = useModels();
+  const catalog = useModels();
+  const { models, byId, favourites, canFast, status, setFavourites, provider, billing, plans } = catalog;
   // Use the existing account snapshot without starting a provider status probe.
   const plansLabel = planMenuLabel(useSyncExternalStore(subscribeCliStatus, getCachedCliStatus, getCachedCliStatus));
   const [q, setQ] = useState('');
-  const [view, setView] = useState<'main' | 'usage' | 'connections'>('main');
+  const [view, setView] = useState<'main' | 'effort' | 'usage' | 'connections'>('main');
   const [editing, setEditing] = useState(false);
-  const [drag, setDrag] = useState<number | null>(null);
+  const [drag, setDrag] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const usageTrigger = useRef<HTMLButtonElement>(null);
   const connectionsTrigger = useRef<HTMLButtonElement>(null);
+  const effortTrigger = useRef<HTMLButtonElement>(null);
   const loading = status === 'idle' || status === 'loading';
+  const failed = status === 'error';
+  const selection = modelSelection(bot, catalog);
   const back = () => {
     const previous = view;
     setView('main');
-    requestAnimationFrame(() => (previous === 'connections' ? connectionsTrigger.current : usageTrigger.current)?.focus());
+    requestAnimationFrame(() => (previous === 'connections' ? connectionsTrigger.current : previous === 'effort' ? effortTrigger.current : usageTrigger.current)?.focus());
   };
   useLayoutEffect(() => {
     const anchor = ref.current?.parentElement;
@@ -182,10 +204,60 @@ function ModelMenu({ bot, current, onClose, sheet }: { bot: Bot; current: Picker
     };
   }, [sheet]);
 
+  const favs = favourites.map(id => byId.get(id)).filter(Boolean) as PickerModel[];
+  // The ordered, visible list (Edit reorders and hides). Hidden models stay reachable by search.
+  const shown = useMemo(() => {
+    const list = favs.length ? [...favs] : models.slice(0, 12);
+    if (current && models.some(m => m.id === current.id) && !list.some(m => m.id === current.id)) list.push(current);
+    return list;
+  }, [models, favourites, current]);
+  const hidden = models.filter(m => !shown.some(v => v.id === m.id));
+  const visibleModels = useMemo(() => {
+    const query = q.trim().toLowerCase();
+    if (!query) return shown;
+    const pool = [...models, ...plans.flatMap(p => p.models)];
+    return pool.filter(m => `${fallbackShort(m.id, m.short)} ${m.name} ${m.id}`.toLowerCase().includes(query)).slice(0, 40);
+  }, [q, models, plans, shown]);
+  const effort = selection.effort;
+  const efforts = [...effortsFor(current)].reverse();
+  // Per agent: picking a model, including one from another connected plan, saves it on this agent only.
+  const choose = (m: PickerModel) => {
+    void patchBot(bot, { model: m.id, effort: effectiveEffort(bot.effort, m), fast: bot.fast && supportsFast(m, canFast) });
+    onClose();
+  };
+  const saveOrder = (ids: string[]) => void setFavourites(ids.slice(0, 12));
+  const move = (id: string, to: number) => {
+    const ids = shown.map(m => m.id);
+    const from = ids.indexOf(id);
+    if (from < 0 || to < 0 || to >= ids.length || from === to) return;
+    ids.splice(from, 1); ids.splice(to, 0, id);
+    saveOrder(ids);
+  };
+  const hide = (id: string) => saveOrder(shown.map(m => m.id).filter(x => x !== id));
+  const unhide = (id: string) => saveOrder([...shown.map(m => m.id), id]);
+  // Pointer reorder works for mouse, pen and touch on the drag handle.
+  const startDrag = (id: string) => (e: React.PointerEvent<HTMLElement>) => {
+    e.preventDefault();
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+    setDrag(id);
+  };
+  const dragMove = (e: React.PointerEvent<HTMLElement>) => {
+    if (!drag) return;
+    const rows = [...(ref.current?.querySelectorAll<HTMLElement>('[data-mm-order]') ?? [])];
+    const target = rows.findIndex(row => { const box = row.getBoundingClientRect(); return e.clientY >= box.top && e.clientY < box.bottom; });
+    if (target >= 0) move(drag, target);
+  };
   useEffect(() => {
     const down = (e: PointerEvent) => { if (ref.current && !ref.current.contains(e.target as Node) && !(e.target as Element).closest?.('.model-pill')) onClose(); };
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose(); return; }
+      // Alt (Option) + 1 to 9 picks the nth visible model, shown as a hint on each row.
+      const digit = /^Digit([1-9])$/.exec(e.code);
+      if (digit && e.altKey && !e.ctrlKey && !e.metaKey && view === 'main') {
+        const m = visibleModels[Number(digit[1]) - 1];
+        if (m) { e.preventDefault(); e.stopPropagation(); choose(m); }
+        return;
+      }
       if (e.key !== 'Tab') return;
       const items = [...(ref.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), a[href]') ?? [])].filter(el => el.getClientRects().length > 0);
       const first = items[0], last = items.at(-1);
@@ -197,99 +269,104 @@ function ModelMenu({ bot, current, onClose, sheet }: { bot: Bot; current: Picker
     const t = setTimeout(() => document.addEventListener('pointerdown', down));
     document.addEventListener('keydown', key, true);
     return () => { clearTimeout(t); document.removeEventListener('pointerdown', down); document.removeEventListener('keydown', key, true); };
-  }, [onClose]);
+  }, [onClose, view, visibleModels]);
   useEffect(() => { (sheet ? ref.current?.querySelector<HTMLElement>('[role=dialog]') : search.current)?.focus({ preventScroll: true }); }, [sheet]);
   useLayoutEffect(() => { if (view !== 'main') ref.current?.querySelector<HTMLElement>('.mm-back')?.focus({ preventScroll: true }); }, [view]);
 
-  const favs = favourites.map(id => byId.get(id)).filter(Boolean) as PickerModel[];
-  const visibleModels = useMemo(() => {
-    const query = q.trim().toLowerCase();
-    if (query) return models.filter(m => `${fallbackShort(m.id, m.short)} ${m.name} ${m.id}`.toLowerCase().includes(query)).slice(0, 40);
-    const list = [...favs];
-    if (current && !list.some(m => m.id === current.id)) list.push(current);
-    return list.length ? list : models.slice(0, 12);
-  }, [q, models, favourites, current]);
-  const efforts = [...effortsFor(current)].reverse();
-  const effort = modelSelection(bot, useModels.getState()).effort;
-  const choose = (m: PickerModel) => {
-    void patchBot(bot, { model: m.id, effort: effectiveEffort(bot.effort, m), ...(m.billing === 'plan' ? { fast: false } : {}) });
-    onClose();
+  const rowKeys = (id: string, i: number) => (e: ReactKeyboardEvent) => {
+    if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); move(id, i + (e.key === 'ArrowUp' ? -1 : 1)); }
   };
-  const toggleFav = (id: string) => setFavourites(favourites.includes(id) ? favourites.filter(x => x !== id) : [...favourites, id]);
-  const move = (from: number, to: number) => {
-    if (to < 0 || to >= favourites.length || from === to) return;
-    const ids = [...favourites];
-    const [id] = ids.splice(from, 1); ids.splice(to, 0, id);
-    void setFavourites(ids);
-  };
-  const rowKeys = (i: number) => (e: ReactKeyboardEvent) => {
-    if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); move(i, i + (e.key === 'ArrowUp' ? -1 : 1)); }
-  };
-  const modelRow = (m: PickerModel) => {
+  const modelRow = (m: PickerModel, index: number, options: { order?: boolean; hiddenRow?: boolean } = {}) => {
     const selected = m.id === current?.id;
-    const i = favourites.indexOf(m.id);
-    const source = m.billing ?? billing;
-    return <li key={m.id} className={`mm-row${selected ? ' is-selected' : ''}${drag === i ? ' is-dragging' : ''}`}
-      draggable={editing && i >= 0 && !sheet} onDragStart={() => setDrag(i)} onDragEnd={() => setDrag(null)}
-      onDragOver={e => { if (drag !== null && i >= 0) { e.preventDefault(); if (drag !== i) { move(drag, i); setDrag(i); } } }}>
-      {editing && i >= 0 && <GripVertical size={14} className="mm-row__grip" aria-hidden />}
-      <button type="button" className="mm-row__main" onClick={() => choose(m)} onKeyDown={i >= 0 ? rowKeys(i) : undefined} aria-current={selected || undefined}>
-        <ProviderMark provider={providerBrand(m.author) ?? m.id} fallbackProvider={provider} />
+    const rowEffort = selected ? effort : effortsFor(m).length ? effectiveEffort(bot.effort, m) : null;
+    const name = fallbackShort(m.id, m.short);
+    const effortText = rowEffort ? effortLabel(rowEffort, m) : '';
+    const hint = !sheet && !options.hiddenRow && index < 9 ? shortcutHint(index + 1) : null;
+    return <li key={m.id} className={`mm-row${selected ? ' is-selected' : ''}${drag === m.id ? ' is-dragging' : ''}`} {...(options.order ? { 'data-mm-order': m.id } : {})}>
+      {!options.order && <span className="mm-row__spacer" aria-hidden />}
+      {options.order && <span className="mm-row__grip" role="button" tabIndex={-1} aria-label={`Reorder ${name}`} title="Drag to reorder"
+        onPointerDown={startDrag(m.id)} onPointerMove={dragMove} onPointerUp={() => setDrag(null)} onPointerCancel={() => setDrag(null)}><GripVertical size={16} aria-hidden /></span>}
+      <button type="button" className="mm-row__main" onClick={() => choose(m)} onKeyDown={options.order ? rowKeys(m.id, index) : undefined} aria-current={selected || undefined}
+        aria-label={`${name}${effortText ? ` ${effortText}` : ''}${selected ? ', selected' : ''}`} aria-keyshortcuts={hint ? `Alt+${index + 1}` : undefined}>
+        <span className="mm-row__mark"><ProviderMark provider={providerBrand(m.author) ?? m.id} fallbackProvider={provider} /></span>
         <span className="mm-row__text">
-          <span className="mm-row__title"><span className="mm-row__name"><LabelWords>{fallbackShort(m.id, m.short)}</LabelWords></span><span className="model-billing">{source === 'plan' ? 'Plan' : 'API'}</span></span>
-          {m.resolvedModel ? <small className="mm-row__resolved"><LabelWords>{fallbackShort(m.resolvedModel)}</LabelWords></small> : !m.vision && <small className="mm-row__resolved">Text only</small>}
+          <span className="mm-row__title"><span className="mm-row__name"><LabelWords>{name}</LabelWords></span>{effortText && <span className="mm-row__effort">{effortText}</span>}</span>
+          {m.billing !== 'plan' && !m.vision && <small className="mm-row__resolved">Text only</small>}
         </span>
-        {selected && <Check size={16} className="mm-row__check" aria-label="Selected" />}
+        {hint && <kbd className="mm-row__key" aria-hidden>{hint}</kbd>}
+        {selected && <Check size={16} className="mm-row__check" aria-hidden />}
       </button>
-      {(editing || q.trim()) && <button type="button" className={`mm-row__act mm-star${i >= 0 ? ' is-on' : ''}`} onClick={() => toggleFav(m.id)} aria-pressed={i >= 0} aria-label={`${i >= 0 ? 'Remove from' : 'Add to'} favourites`}><Star size={14} /></button>}
+      {editing && !options.hiddenRow && options.order && <button type="button" className="mm-row__act" onClick={() => hide(m.id)} aria-label={`Hide ${name}`} title="Hide"><EyeOff size={16} aria-hidden /></button>}
+      {editing && options.hiddenRow && <button type="button" className="mm-row__act" onClick={() => unhide(m.id)} aria-label={`Show ${name}`} title="Show"><Eye size={16} aria-hidden /></button>}
     </li>;
   };
+  const activePlan = billing === 'plan' && (provider === 'codex-cli' ? 'codex' : provider === 'claude-cli' ? 'claude' : null);
+  const status_ = loading ? <div className="mm-state" role="status"><span className="mm-spinner" aria-hidden />Loading models</div>
+    : failed ? <div className="mm-state mm-state--error" role="alert"><span className="mm-state__text"><strong>{MODELS_ERROR}</strong>{catalog.errorDetail && <small>{catalog.errorDetail}</small>}</span>
+      <button type="button" className="btn btn--secondary mm-retry" onClick={() => void useModels.getState().retry()}><RotateCw size={16} aria-hidden />Retry</button></div> : null;
+  const query = q.trim();
+  const planHead = (planProvider: 'codex' | 'claude', _active: boolean) => <div className="mm-plan-head">
+    <ProviderMark provider={planProvider} /><span className="mm-plan-head__name">{PLAN_NAMES[planProvider]}</span><span className="model-billing">Plan</span>
+  </div>;
 
   return <>
     {sheet && <div className="mm-scrim" aria-hidden onClick={() => onClose()} />}
     <div ref={ref} className={`mm-wrap${sheet ? ' is-sheet' : ''}`}>
-      <div className={`model-menu${sheet ? ' is-sheet' : ''}`} role="dialog" aria-modal="true" tabIndex={-1} aria-label={view === 'connections' ? plansLabel : view === 'usage' ? 'Connection details' : 'Model and effort'}>
+      <div className={`model-menu${sheet ? ' is-sheet' : ''}`} role="dialog" aria-modal="true" tabIndex={-1} aria-label={view === 'connections' ? plansLabel : view === 'usage' ? 'Connection details' : view === 'effort' ? 'Effort' : 'Model and effort'}>
         {sheet && <div className="mm-grabber" aria-hidden />}
         {(sheet || view !== 'main') && <div className="mm-sheet-head">
-          {view !== 'main' ? <button type="button" className="mm-back" onClick={back}><ChevronLeft size={18} aria-hidden /><span>Back to models</span></button> : <h2>Model and effort</h2>}
+          {view !== 'main' ? <button type="button" className="mm-back" onClick={back}><ChevronLeft size={18} aria-hidden /><span>{view === 'effort' ? 'Effort' : 'Back to models'}</span></button> : <h2>Model and effort</h2>}
           <button type="button" className="mm-close" aria-label="Close model picker" onClick={() => onClose()}><X size={18} aria-hidden /></button>
         </div>}
-        {view === 'usage' ? <ModelUsageDetails onClose={onClose} /> : view === 'connections' ? <div className="usage-mode__panel"><PlanConnections onClose={onClose} /></div> : <>
+        {view === 'usage' ? <ModelUsageDetails onClose={onClose} /> : view === 'connections' ? <div className="usage-mode__panel"><PlanConnections onClose={onClose} /></div>
+        : view === 'effort' && current ? <ul className="mm-list mm-effort-list" role="radiogroup" aria-label={`Effort for ${fallbackShort(current.id, current.short)}`}>
+          {efforts.map(level => <li key={level}><button type="button" role="radio" aria-checked={level === effort}
+            className={`mm-row__main mm-effort-option${level === effort ? ' is-selected' : ''}${isTopEffort(level, current) ? ' is-ultracode' : ''}`}
+            onClick={() => { void patchBot(bot, { model: current.id, effort: level }); back(); }}>
+            <span className="mm-effort-option__label">{effortLabel(level, current)}</span>
+            {level === effort && <Check size={16} className="mm-row__check" aria-hidden />}
+          </button></li>)}
+        </ul> : <>
           <label className="mm-search"><Search size={16} aria-hidden /><input ref={search} type="search" placeholder="Search models" value={q} onChange={e => setQ(e.target.value)} aria-label="Search models" />
             {!sheet && <button type="button" className="mm-close" aria-label="Close model picker" onClick={() => onClose()}><X size={16} aria-hidden /></button>}
           </label>
-          {loading ? <div className="mm-empty" role="status">Loading models</div> : error || status === 'error' ? <div className="mm-empty mm-empty--error" role="status"><span>Models could not load.</span><button type="button" className="btn btn--secondary mm-retry" onClick={() => void useModels.getState().load(true)}>Retry</button></div> : <>
-            {(['plan', 'api'] as const).map(source => <section className="mm-group" key={source} aria-label={source === 'plan' ? 'Your plans' : 'API billing'}>
-              <div className="mm-group__head"><h3>{source === 'plan' ? 'Your plans' : 'API billing'}</h3></div>
-              <ul className="mm-list">{visibleModels.filter(m => (m.billing ?? billing) === source).map(modelRow)}
-                {!q.trim() && !models.length && billing === 'plan' && source === 'plan' && <li className="mm-row is-selected"><span className="mm-row__main"><ProviderMark provider={provider} /><span className="mm-row__name">{provider === 'codex-cli' ? 'Codex' : 'Claude'}</span><span className="model-billing">Plan</span></span></li>}
-              </ul>
-              {!q.trim() && (source === 'plan' ? <button ref={connectionsTrigger} type="button" className="mm-item" onClick={() => setView('connections')}><span>{plansLabel}</span><ChevronRight size={16} aria-hidden /></button>
-                : <button type="button" className="mm-item" onClick={() => onClose(() => useConfigUI.getState().openAppSettings('keys'))}><span>Manage API keys</span><ChevronRight size={16} aria-hidden /></button>)}
-            </section>)}
-            {q.trim() && !visibleModels.length && <div className="mm-empty">No models found</div>}
-          </>}
-          {!q.trim() && current && efforts.length > 0 && <div className="mm-section mm-effort-section">
-            <h3>Effort</h3>
-            <div className="mm-efforts" role="radiogroup" aria-label="Effort" onKeyDown={event => {
-              if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
-              event.preventDefault();
-              const options = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
-              const index = options.indexOf(document.activeElement as HTMLButtonElement);
-              const next = event.key === 'Home' ? 0 : event.key === 'End' ? options.length - 1 : (index + (['ArrowRight', 'ArrowDown'].includes(event.key) ? 1 : options.length - 1)) % options.length;
-              options[next]?.focus(); options[next]?.click();
-            }}>
-              {efforts.map(level => <button key={level} type="button" role="radio" aria-checked={level === effort} tabIndex={level === effort ? 0 : -1}
-                className={`mm-effort${level === effort ? ' is-selected' : ''}${isTopEffort(level, current) ? ' is-ultracode' : ''}`}
-                onClick={() => void patchBot(bot, { model: current.id, effort: level, ...(current.billing === 'plan' ? { fast: false } : {}) })}>
-                <span className="mm-effort__label">{effortLabel(level, current)}</span>
-              </button>)}
-            </div>
-          </div>}
-          {canFast && <div className="mm-item"><span>Fast</span><button type="button" role="switch" aria-checked={bot.fast} aria-label="Fast: route to the fastest providers" className={`toggle${bot.fast ? ' is-on' : ''}`} onClick={() => toggleFast(bot)}><span className="toggle__knob" /></button></div>}
+          {/* The list scrolls on its own and ends above the pinned Effort, Fast and footer block. */}
+          <div className="mm-body">{query ? <section className="mm-group" aria-label="Search results">
+            {status_}
+            <ul className="mm-list">{visibleModels.map((m, i) => modelRow(m, i))}</ul>
+            {!loading && !failed && !visibleModels.length && <div className="mm-empty">No models found</div>}
+          </section> : <>
+            <section className="mm-group" aria-label="Your plans">
+              <div className="mm-group__head"><h3>Your plans</h3></div>
+              {activePlan && planHead(activePlan, true)}
+              {(billing === 'plan' || !billing) && status_}
+              {activePlan && status === 'ready' && <ul className="mm-list" onPointerMove={dragMove} onPointerUp={() => setDrag(null)}>{shown.map((m, i) => modelRow(m, i, { order: true }))}</ul>}
+              {activePlan && status === 'ready' && editing && hidden.length > 0 && <><div className="mm-subhead">Hidden</div><ul className="mm-list">{hidden.map((m, i) => modelRow(m, i, { hiddenRow: true }))}</ul></>}
+              {plans.map(plan => <div key={plan.provider} className="mm-plan">
+                {planHead(plan.provider, false)}
+                {plan.models.length ? <ul className="mm-list">{plan.models.slice(0, 12).map((m, i) => modelRow(m, shown.length + i, { hiddenRow: true }))}</ul>
+                  : <button type="button" className="mm-item" onClick={() => setView('connections')}><span>Use {PLAN_NAMES[plan.provider]}</span><ChevronRight size={16} aria-hidden /></button>}
+              </div>)}
+              <button ref={connectionsTrigger} type="button" className="mm-item" onClick={() => setView('connections')}><span>{plansLabel}</span><ChevronRight size={16} aria-hidden /></button>
+            </section>
+            <section className="mm-group" aria-label="API billing">
+              <div className="mm-group__head"><h3>API billing</h3></div>
+              {billing === 'api' && status_}
+              {billing === 'api' && status === 'ready' && <ul className="mm-list" onPointerMove={dragMove} onPointerUp={() => setDrag(null)}>{shown.map((m, i) => modelRow(m, i, { order: true }))}</ul>}
+              {billing === 'api' && status === 'ready' && editing && hidden.length > 0 && <><div className="mm-subhead">Hidden</div><ul className="mm-list">{hidden.map((m, i) => modelRow(m, i, { hiddenRow: true }))}</ul></>}
+              <button type="button" className="mm-item" onClick={() => onClose(() => useConfigUI.getState().openAppSettings('keys'))}><span>Manage API keys</span><ChevronRight size={16} aria-hidden /></button>
+            </section>
+          </>}</div>
+          <div className="mm-bottom">
+          {!query && selection.fellBack && current && <p className="mm-notice" role="status">{fallbackShort(selection.savedModel ?? '')} is not offered by this plan. Using {fallbackShort(current.id, current.short)}.</p>}
+          {!query && current && efforts.length > 0 && <button ref={effortTrigger} type="button" className="mm-item mm-item--effort" onClick={() => setView('effort')} aria-haspopup="true">
+            <span>Effort</span><span className={`mm-item__value${isTopEffort(effort, current) ? ' is-ultracode' : ''}`}>{effort ? effortLabel(effort, current) : 'Default'}<ChevronRight size={16} aria-hidden /></span>
+          </button>}
+          {!query && supportsFast(current, canFast) && <div className="mm-item mm-item--fast"><span className="mm-item__label"><Zap size={16} aria-hidden />Fast</span><button type="button" role="switch" aria-checked={bot.fast} aria-label="Fast" className={`toggle${bot.fast ? ' is-on' : ''}`} onClick={() => toggleFast(bot)}><span className="toggle__knob" /></button></div>}
           <div className="mm-foot">
             <button ref={usageTrigger} type="button" className="mm-foot__edit" onClick={() => setView('usage')}>Usage</button>
-            <button type="button" className="mm-foot__edit" onClick={() => setEditing(!editing)} aria-pressed={editing} aria-label={editing ? 'Done editing favourites' : 'Edit favourites'} title={editing ? 'Done editing favourites' : 'Edit favourites'}><Settings2 size={14} aria-hidden />{editing && 'Done'}</button>
+            <button type="button" className="mm-foot__edit" onClick={() => setEditing(!editing)} aria-pressed={editing} disabled={status !== 'ready'}>{editing ? 'Done' : 'Edit'}</button>
+          </div>
           </div>
         </>}
       </div>

@@ -4,7 +4,8 @@ import { Settings, MessageSquare, ChartNoAxesColumn, ListTodo, Boxes, SlidersHor
 import type { Bot } from '@shared/types';
 import { clearImportedSetup, hasImportedSetup } from '../lib/setupApi';
 import { useSelectedBot, useStore } from '../store';
-import { openConversation, detailsCaller, useConfigUI } from '../configStore';
+import { openConversation, detailsCaller, useConfigUI, navigation as screenHistory, consumeDetailsLanding } from '../configStore';
+import { botSlug } from '../lib/userRoutes';
 import { LibraryTab } from './config/LibraryTab';
 import { FilesSummary } from './config/FilesSummary';
 import { ArtifactLibrary } from '../artifacts/ArtifactLibrary';
@@ -57,34 +58,31 @@ function ConversationDetails({ bot, userId }: { bot: Bot; userId?: string }) {
   const [headerHost, setHeaderHost] = useState<Element | null>(null);
   useLayoutEffect(() => { setHeaderHost(document.querySelector('.shell-header')); }, []);
   const returnFocus = useRef<HTMLElement | null>(null);
+  // The tab follows the applied route (click, deep link, reload, Back and Forward alike).
+  // The Flow landing default for new Bots is resolved by the router, never by local state.
   const storedTab = useConfigUI(state => state.detailsTab);
+  const routeFlow = useConfigUI(state => state.detailsFlow);
   const [flowEnabled, setFlowEnabled] = useState(true);
-  const [flow, setFlow] = useState(() => bot.kind !== 'room' && (Boolean(flowLocation()) || (storedTab === 'activity' && (Date.now() - bot.createdAt < 3 * 86400_000 || !bot.lastActivityAt))));
-  const flowRoute = useRef(Boolean(flowLocation()));
+  const landed = useRef(consumeDetailsLanding());
   const choseTab = useRef(false);
-  const tab = flow && storedTab === 'activity' && bot.kind !== 'room' ? 'flow' : storedTab;
-  useEffect(() => {
-    const sync = () => {
-      const next = Boolean(flowLocation());
-      if (next || flowRoute.current) setFlow(next);
-      flowRoute.current = next;
-    };
-    window.addEventListener('swarm:flow-location', sync);
-    return () => window.removeEventListener('swarm:flow-location', sync);
-  }, []);
-  // An automatic default must not rewrite an explicit Activity URL or its Back trail.
+  const tab: DetailTab = routeFlow && flowEnabled && bot.kind !== 'room' ? 'flow' : storedTab;
   useEffect(() => {
     if (bot.kind === 'room') return;
     const controller = new AbortController();
+    const opened = location.hash;
     void flowApi.hasRuns(bot.id, controller.signal).then(hasRuns => {
-      if (controller.signal.aborted || choseTab.current || storedTab !== 'activity') return;
-      if (hasRuns && /^#bot\/[^/]+\/details\/activity(?:\?|$)/.test(location.hash)) setFlow(false);
-      else if (!hasRuns && !flow) setFlow(true);
-    }).catch(error => { if (!controller.signal.aborted && error.code === 'disabled') { setFlowEnabled(false); setFlow(false); if (flowLocation()) useConfigUI.getState().setDetailsTab('activity'); } });
+      // Only a link that named no tab may move to Flow; an explicit Activity link stays on Activity.
+      if (controller.signal.aborted || hasRuns || !landed.current || choseTab.current || location.hash !== opened) return;
+      openFlow(bot.id, undefined, true);
+    }).catch(error => {
+      if (controller.signal.aborted || error.code !== 'disabled') return;
+      setFlowEnabled(false);
+      if (flowLocation()) screenHistory.navigate({ kind: 'details', bot: botSlug(bot), tab: 'activity' }, 'replace');
+    });
     return () => controller.abort();
   }, []);
   const reports = useConfigUI(state => state.detailsReports);
-  const setTab = (tab: DetailTab) => { choseTab.current = true; setFlow(tab === 'flow'); if (tab === 'flow') openFlow(bot.id); else useConfigUI.getState().setDetailsTab(tab); };
+  const setTab = (tab: DetailTab) => { choseTab.current = true; if (tab === 'flow') openFlow(bot.id); else useConfigUI.getState().setDetailsTab(tab); };
   const setReports = (reports: boolean) => useConfigUI.getState().setDetailsTab('library', undefined, reports);
   useEffect(() => {
     if (hasImportedSetup(userId, bot.id)) useConfigUI.getState().setDetailsTab('configuration');

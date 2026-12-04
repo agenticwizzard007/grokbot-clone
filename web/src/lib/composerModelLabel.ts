@@ -4,15 +4,17 @@ import { providerBrand } from './providerBrand';
 export const CHOOSE_MODEL = 'Choose a model';
 
 /** The full label is also retained in model memory and the accessible name. */
+/** The CLI's execution alias (no exact model reported) reads as the route; exact models keep their names. */
+const CODEX_ALIAS = /^(?:Codex(?: CLI default)?|CLI default)$/;
 export function composerModelLabel(label: string, provider: string | null, planMode: boolean): string {
-  return planMode && provider === 'codex-cli' ? 'Codex · ChatGPT plan' : label;
+  return planMode && provider === 'codex-cli' && CODEX_ALIAS.test(label) ? 'Codex · ChatGPT plan' : label;
 }
 
 export type ComposerLabel = { name: string; billing: string; effort: string; compact: boolean };
 
 /** Complete alternatives, in preference order. Never slice a model name to fit. */
 export function composerLabelSteps(label: string, provider: string | null, planMode: boolean, _plan: string | null, effort: string, _hasMark: boolean): ComposerLabel[] {
-  const full = /^Codex(?:[ ·]|$)/.test(label) || (planMode && provider === 'codex-cli') ? 'Codex' : label;
+  const full = /^Codex(?:[ ·]|$)/.test(label) || (planMode && provider === 'codex-cli' && CODEX_ALIAS.test(label)) ? 'Codex' : label;
   const billing = provider ? planMode ? 'Plan' : 'API' : '';
   const shortName = compactModelName(label, provider);
   return [
@@ -28,7 +30,8 @@ export function fittingComposerLabel(steps: ComposerLabel[], available: number, 
 /** Short complete names keep the model identifiable on phones. */
 export function compactModelName(label: string, provider: string | null): string {
   if (label === CHOOSE_MODEL) return label;
-  if (provider === 'codex-cli') return 'Codex';
+  // Exact plan models keep their complete name; only the alias collapses to the route.
+  if (provider === 'codex-cli') return CODEX_ALIAS.test(label) || /^Codex\b/.test(label) ? 'Codex' : label;
   const family = label.match(/\b(Sonnet|Opus|Haiku|Fable|Codex|Gemini|Grok|DeepSeek|Qwen|Llama|Mistral|Nova|MiniMax)\b/i)?.[0];
   if (family) return family;
   if (/\bKimi\b/i.test(label)) return 'Kimi K2';

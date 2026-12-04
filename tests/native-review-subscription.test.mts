@@ -33,6 +33,8 @@ Object.assign(process.env, {
 const { db } = await import('../server/src/db.js');
 const { createCliPairing, selectCli, selectedCli } = await import('../server/src/cli/store.js');
 const { attachCliSocket, disconnectCli, refreshCli } = await import('../server/src/cli/bridge.js');
+// Hermetic: no bundled Codex model list, so the CLI alias path below is what runs.
+(await import('../server/src/cli/codex-models.js')).setCodexModelReader(() => Promise.reject(new Error('Fixture: no bundled Codex model list')));
 const { cliResponsesClient } = await import('../server/src/cli/responses.js');
 const { withNativeTools, nativeToolHandler } = await import('../server/src/cli/native-tools.js');
 const { withUsage } = await import('../server/src/usage-context.js');
