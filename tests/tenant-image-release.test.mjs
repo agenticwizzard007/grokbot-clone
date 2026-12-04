@@ -32,8 +32,9 @@ test('publishing requires pinned upstream inputs and a bounded registry app',()=
   validatePipeline('publish',source,'approved-app',lock);
   for(const field of ['nodeImage','dockerImage'])assert.throws(()=>validatePipeline('publish',source,'approved-app',{...lock,[field]:'node:latest'}),/Unpinned/);
   assert.throws(()=>validatePipeline('publish',source,'x;echo bad',lock),/REGISTRY_APP/);
-  assert.throws(()=>validatePipeline('publish',source,'approved-app',{...lock,npmIntegrity:'unverified'}),/checksums/);
+  assert.throws(()=>validatePipeline('publish',source,'approved-app',{...lock,dockerStaticSha256:'unverified'}),/checksums/);
   assert.throws(()=>validatePipeline('publish',source,'approved-app',{...lock,goImage:'golang:latest'}),/Unpinned goImage/);
+  for(const field of ['zlibVersion','opensslVersion','zstdVersion','krb5Version'])assert.throws(()=>validatePipeline('publish',source,'approved-app',{...lock,[field]:'1.0 libc6'}),/Debian package pin/);
   assert.throws(()=>validatePipeline('publish',source,'approved-app',{...lock,runtimeBuild:{...lock.runtimeBuild,runcCommit:'main'}}),/runtime source pins/);
   assert.throws(()=>validatePipeline('publish',source,'approved-app',{...lock,runtimeBuild:{...lock.runtimeBuild,goModuleUpgrades:['golang.org/x/net@latest']}}),/Go module upgrades/);
 });

@@ -7,8 +7,9 @@ qualify Fly containment, provider logins, private networking or capacity.
 ## Inputs and image definitions
 
 `images.lock.json` pins Linux/amd64 Node 22 and Docker base manifest digests, the Debian Trixie snapshot, Chrome's
-version/checksum, the patched npm tarball integrity, zlib's fixed package version, FFmpeg source/signing identity/configuration,
-and checksums for Trivy and cosign. Updates are reviewed source changes; the pipeline never resolves a floating base tag.
+version/checksum, the fixed zlib, OpenSSL, zstd and Kerberos package versions (installed libraries are upgraded to these exact
+versions with `--only-upgrade`, never a blanket upgrade), FFmpeg source/signing identity/configuration, and checksums for Trivy
+and cosign. Updates are reviewed source changes; the pipeline never resolves a floating base tag.
 
 - `HostBase.Dockerfile`: Node 22, Docker 29.10.0 daemon/CLI and docker-init; containerd, its runc shim and runc rebuilt from pinned
   upstream release commits with the Go module upgrades in `images.lock.json` (`runtimeBuild`); `ctr` is not shipped;
@@ -22,7 +23,9 @@ and checksums for Trivy and cosign. Updates are reviewed source changes; the pip
   `@playwright/mcp` **0.0.85**. UID/GID 10001, no sudo, no runtime package-manager bootstrap or executable download.
   `Desktop.Dockerfile` adds the exact checked-out companion. Browser sandboxing stays enabled.
 - The app Dockerfile builds **one** artifact for APP/RUNNER/MCP, including lockfile-selected Claude/Codex packages.
-  The tenant pipeline supplies the pinned Node/snapshot/npm/zlib inputs; default standalone build behavior is preserved.
+  The tenant pipeline supplies the pinned Node/snapshot/Debian package inputs and removes npm, npx and corepack from the
+  runtime image (npm's bundled tar has HIGH findings fixed only in tar 8, which npm does not support), so user-configured
+  stdio MCP commands cannot use `npx`/`npm`; HTTP MCP servers are unaffected. Default standalone build behavior is preserved.
 - Desktop capture uses **FFmpeg 9.0.2 built from signed upstream source**, not Debian's codec stack or the older
   `ffmpeg-static` npm artifact. The source SHA-256 and release-key fingerprint are checked before compilation.
   Only XCB/X11 capture, rawvideo decoding, MJPEG encoding, scale/format conversion, image2/image2pipe and pipe/file

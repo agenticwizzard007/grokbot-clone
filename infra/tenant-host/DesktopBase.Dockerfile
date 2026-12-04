@@ -14,6 +14,9 @@ ARG DEBIAN_SNAPSHOT
 ARG CHROME_VERSION
 ARG CHROME_SHA256
 ARG ZLIB_VERSION
+ARG OPENSSL_VERSION
+ARG ZSTD_VERSION
+ARG KRB5_VERSION
 ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8 LC_ALL=C.UTF-8 \
     PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 \
     PLAYWRIGHT_MCP_CLI=/opt/playwright/node_modules/@playwright/mcp/cli.js \
@@ -29,7 +32,11 @@ RUN test -n "$DEBIAN_SNAPSHOT" && test -n "$CHROME_VERSION" && test -n "$CHROME_
  && printf '%s  /tmp/chrome.deb\n' "$CHROME_SHA256" | sha256sum --check - \
  && apt-get install -y --no-install-recommends /tmp/chrome.deb \
  && test "$(dpkg-query -W -f='${Version}' google-chrome-stable)" = "$CHROME_VERSION" \
- && rm -f /tmp/chrome.deb /etc/apt/sources.list.d/google-chrome.list \
+ && rm -f /tmp/chrome.deb /etc/apt/sources.list.d/google-chrome.list /etc/apt/sources.list.d/google-chrome.sources \
+ && apt-get install -y --no-install-recommends --only-upgrade \
+      "libssl3t64=$OPENSSL_VERSION" "openssl=$OPENSSL_VERSION" "openssl-provider-legacy=$OPENSSL_VERSION" "libzstd1=$ZSTD_VERSION" \
+      "libkrb5-3=$KRB5_VERSION" "libgssapi-krb5-2=$KRB5_VERSION" "libk5crypto3=$KRB5_VERSION" "libkrb5support0=$KRB5_VERSION" \
+ && test "$(dpkg-query -W -f='${Version}' google-chrome-stable)" = "$CHROME_VERSION" \
  && rm -rf /var/lib/apt/lists/*
 # Current, minimal signed-source FFmpeg. No Debian libav stack or package-manager updates at boot.
 COPY --from=ffmpeg /out/ffmpeg /usr/local/bin/ffmpeg
