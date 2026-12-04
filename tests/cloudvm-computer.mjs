@@ -199,11 +199,14 @@ await step('an invisible CAPTCHA badge doesn\'t interrupt the Bot', async () => 
   if ((await rowsOf(A, second)).slice(before).some((x) => x.kind === 'message' && /🧩/.test(x.body.text ?? ''))) throw new Error('handed off an invisible badge');
 });
 
-await step('a CAPTCHA is detected, handed to the user with a link to the Bot\'s screen, and the Bot continues once it\'s solved', async () => {
+await step('a CAPTCHA is detected, handed to the user with a takeover card for the Bot\'s screen, and the Bot continues once it\'s solved', async () => {
   captchaSolved = false;
   const t0 = Date.now();
   const pending = chat(A, second, script(call('browser_navigate', { url: `${SITE}/captcha` }), 'say {last}'));
-  const ask = await waitFor('the handoff message', async () => (await rowsOf(A, second)).find((x) => x.kind === 'message' && /🧩/.test(x.body.text ?? '') && x.body.text.includes(`/?screen=${second}`)), 40000);
+  const ask = await waitFor('the handoff message', async () => (await rowsOf(A, second)).find((x) => x.kind === 'message' && /🧩/.test(x.body.text ?? '')), 40000);
+  // Chat fixes (t205u): the chat shows a takeover card for that Bot's screen instead of a link in the message.
+  if (ask.body.text.includes('?screen=')) throw new Error('The handoff message must not carry a screen link');
+  await waitFor('the takeover card', async () => (await rowsOf(A, second)).find((x) => x.kind === 'card' && x.body.card === 'takeover' && x.body.botId === second), 10000);
   console.log(`     handoff after ${((Date.now() - t0) / 1000).toFixed(1)}s: ${ask.body.text.split('\n')[0].slice(0, 110)}`);
   const live = (await A.api('/api/bots')).body.live?.find?.((l) => l.botId === second);
   if (live && !live.awaiting) throw new Error('Bot not shown as waiting for the user');
