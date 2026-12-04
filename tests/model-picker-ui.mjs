@@ -14,8 +14,8 @@ import { normalizeModelEfforts } from '../server/src/lib/model-efforts.ts';
 const evidence = path.resolve('.context/model-picker'); fs.mkdirSync(evidence, { recursive: true });
 const docs = path.resolve('docs/design/model-picker'); fs.mkdirSync(docs, { recursive: true });
 const shots = process.env.MP_SHOTS === '1';
-const shot = async (target, name) => {
-  await target.screenshot({ path: path.join(evidence, name), animations: 'disabled', caret: 'initial' });
+const shot = async (target, name, animations = 'disabled') => {
+  await target.screenshot({ path: path.join(evidence, name), animations, caret: 'initial' });
   if (shots) fs.copyFileSync(path.join(evidence, name), path.join(docs, name));
 };
 
@@ -131,6 +131,26 @@ try {
     }
     await shot(page, `picker-${width}-${theme}.png`);
 
+    // The list is its own scroll area that ends above the pinned Effort, Fast and footer block:
+    // scrolled to the end, the last plan's heading and last model row are fully visible and uncovered.
+    {
+      const body = menu.locator('.mm-body'), bottom = menu.locator('.mm-bottom');
+      await body.evaluate(el => { el.scrollTop = el.scrollHeight; });
+      await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const lastPlan = menu.locator('.mm-plan').last();
+      const area = await body.boundingBox(), pinned = await bottom.boundingBox();
+      assert.ok(area.y + area.height <= pinned.y + 0.5, 'the list ends above the pinned block');
+      for (const target of [lastPlan.locator('.mm-plan-head'), lastPlan.locator('li').last()]) {
+        const b = await target.boundingBox();
+        assert.ok(b.y >= area.y - 0.5 && b.y + b.height <= area.y + area.height + 0.5, `fully visible in the list at ${width}: ${JSON.stringify(b)} in ${JSON.stringify(area)}`);
+        assert.ok(b.y + b.height <= pinned.y + 0.5, 'not covered by Effort, Fast or the footer');
+        const hit = await target.evaluate(el => { const r = el.getBoundingClientRect(); const top = document.elementFromPoint(r.left + r.width / 2, r.bottom - 2); return !!top && el.contains(top); });
+        assert.ok(hit, 'the row itself is on top at its bottom edge');
+      }
+      if (width <= 760 && theme === 'light') await shot(page, `picker-390-scrolled-end.png`);
+      await body.evaluate(el => { el.scrollTop = 0; });
+    }
+
     // Edit: hide and show a model, and reorder with the keyboard; the order is saved for the account.
     if (theme === 'light') {
       const saves = [];
@@ -169,7 +189,16 @@ try {
     await openPicker(); saved = patched(); await page.getByRole('switch', { name: 'Fast' }).click(); await saved;
     await page.waitForFunction(() => !!document.querySelector('.composer .model-pill__fast'));
     await closePicker();
+    // Focus returns to the chip: no ring after a click or tap opened the picker, a neutral one from the keyboard.
+    const chipOutline = () => chip.evaluate(el => { const c = getComputedStyle(el); return { focused: el === document.activeElement, style: c.outlineStyle, width: parseFloat(c.outlineWidth), color: c.outlineColor }; });
+    let ring = await chipOutline();
+    assert.ok(ring.focused, 'focus returns to the chip');
+    assert.ok(ring.style === 'none' || ring.width === 0, `no focus ring after a pointer-opened picker: ${JSON.stringify(ring)}`);
     if (theme === 'light') await shot(page.locator('.composer'), `composer-chip-${width}.png`);
+    await chip.press('Enter'); await page.locator('.model-menu').waitFor(); await closePicker();
+    ring = await chipOutline();
+    assert.ok(ring.focused && ring.style !== 'none' && ring.width > 0, 'keyboard focus keeps a visible ring');
+    assert.ok(!colorsIn(ring.color).some(isBlue), `keyboard ring is neutral: ${ring.color}`);
     // Agent header names the model too.
     assert.match(await page.locator('.chat__subtitle').innerText(), new RegExp(second.name));
 
@@ -247,8 +276,12 @@ try {
     const page = await context.newPage(); page.setDefaultTimeout(15000);
     const { bots } = await (await context.request.get(`${server.base}/api/bots`)).json();
     const bot = bots.find(b => b.isPrimary);
+    // A non-top effort (Medium): the top-effort rainbow decoration is off, so only the typing pulse shows.
+    assert.equal((await context.request.patch(`${server.base}/api/bots/${bot.id}`, { data: { model: codexModels[0].id, effort: 'medium', fast: false } })).status(), 200);
     await page.goto(`${server.base}/#bot/${bot.id}`);
     const chip = page.locator('.composer .model-pill'); await chip.waitFor();
+    await page.waitForFunction(() => document.querySelector('.composer .model-pill__effort')?.textContent === 'Medium');
+    assert.equal(await page.locator('.composer-shell.is-top-effort, .composer.is-ultracode').count(), 0, 'no top-effort decoration');
     const typingBox = loc => loc.evaluate(el => { for (let n = el, d = 0; n && d < 5; n = n.parentElement, d++) if (n.hasAttribute('data-typing')) return { state: n.getAttribute('data-typing'), animation: getComputedStyle(n).animationName, shadow: getComputedStyle(n).boxShadow, cls: String(n.className) }; return null; });
 
     // Search models: click (pointer) focus shows no blue box.
@@ -266,7 +299,7 @@ try {
     assert.ok(!colorsIn(pulse.shadow).some(isBlue), `typing cue is neutral: ${pulse.shadow}`);
     if (motion === 'no-preference') {
       await page.evaluate(() => new Promise(r => setTimeout(r, 550))); // mid pulse
-      await shot(page, `typing-search-${width}.png`);
+      await shot(page, `typing-search-medium-${width}.png`, 'allow');
     }
     await page.waitForFunction(() => !document.querySelector('[data-typing]'), null, { timeout: 4000 });
     await page.keyboard.press('Escape'); await page.locator('.model-menu').waitFor({ state: 'detached' });
@@ -281,7 +314,7 @@ try {
     const composerPulse = await typingBox(field);
     assert.ok(composerPulse && composerPulse.cls.includes('composer'), 'the composer box shows the typing cue');
     assert.equal((await composer.boundingBox()).height, before, 'stable composer height while typing');
-    if (motion === 'no-preference') { await page.evaluate(() => new Promise(r => setTimeout(r, 550))); await shot(page, `typing-composer-${width}.png`); }
+    if (motion === 'no-preference') { await page.evaluate(() => new Promise(r => setTimeout(r, 550))); await shot(page, `typing-composer-medium-${width}.png`, 'allow'); }
     await field.fill('');
 
     // Keyboard focus gets a subtle neutral ring, never blue.

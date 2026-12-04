@@ -9,6 +9,9 @@
 .model-pill__effort { color: var(--color-text-secondary); white-space: nowrap; }
 .model-pill__fast { display: inline-flex; align-items: center; color: var(--color-warn-text); }
 .model-pill__chev { color: var(--color-text-secondary); flex-shrink: 0; }
+/* No blue box on the chip: none after a click or tap, a subtle neutral ring for keyboard focus. */
+:root .model-pill:focus-visible { outline: 2px solid color-mix(in srgb, var(--color-text-primary) 45%, transparent); outline-offset: 2px; }
+:root .model-pill:focus:not(:focus-visible), :root .model-pill[data-pointer-focus]:focus { outline: none; }
 
 /* The model's real top level gets the same moving rainbow in every effort label. */
 .uc-text, .model-pill.is-ultracode .model-pill__effort, .mm-effort.is-ultracode .mm-effort__label, .mm-effort-option.is-ultracode .mm-effort-option__label, .mm-item__value.is-ultracode {
@@ -79,9 +82,12 @@ button.mm-item:hover { background: var(--color-bg-hover); }
 .mm-row.is-dragging { opacity: 1; background: var(--color-bg-hover); }
 .mm-row.is-dragging .mm-row__grip { cursor: grabbing; }
 .mm-row__spacer { width: 24px; flex: 0 0 24px; }
-/* Effort, Fast and the footer stay in view at the bottom of the picker while the list scrolls. */
-.mm-bottom { position: sticky; bottom: -6px; z-index: 1; margin: 4px -6px -6px; padding: 0 6px 6px; background: var(--color-bg-elevated); border-top: 1px solid var(--color-border-tertiary); }
-.model-menu.is-sheet .mm-bottom { bottom: calc(-1 * max(8px, var(--safe-bottom, 0px))); padding-bottom: max(8px, var(--safe-bottom, 0px)); margin-bottom: calc(-1 * max(8px, var(--safe-bottom, 0px))); }
+/* Effort, Fast and the footer stay in view below the list: the list is its own scroll area that ends above them. */
+.model-menu:has(> .mm-body) { overflow: hidden; }
+.mm-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.mm-search { flex-shrink: 0; }
+.mm-bottom { flex-shrink: 0; margin: 4px -6px -6px; padding: 0 6px 6px; background: var(--color-bg-elevated); border-top: 1px solid var(--color-border-tertiary); }
+.model-menu.is-sheet .mm-bottom { margin-bottom: calc(-1 * max(8px, var(--safe-bottom, 0px))); padding-bottom: max(8px, var(--safe-bottom, 0px)); }
 .mm-bottom > .mm-item--effort:first-child, .mm-bottom > .mm-notice:first-child + .mm-item--effort { border-top: 0; }
 .mm-row__mark { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; flex: 0 0 16px; overflow: visible; }
 .mm-row__effort { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: var(--radius-full); background: var(--color-bg-subtle); font-size: 12px; line-height: 16px; font-weight: 500; color: var(--color-text-secondary); white-space: nowrap; }

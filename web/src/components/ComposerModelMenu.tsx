@@ -60,9 +60,18 @@ export const ComposerModelMenu = memo(function ComposerModelMenu({ bot }: { bot:
   const accountId = useStore(s => s.user?.id);
   const trigger = useRef<HTMLButtonElement>(null);
   const historyClose = useRef<((afterClose?: () => void) => void) | null>(null);
+  // Focus returns to the chip on close. A picker opened by click or tap gets no visible ring
+  // (no blue box after clicking); one opened from the keyboard keeps the neutral keyboard ring.
+  const openedByPointer = useRef(true);
+  const refocusTrigger = useCallback(() => {
+    const el = trigger.current;
+    if (!el) return;
+    if (openedByPointer.current) el.setAttribute('data-pointer-focus', ''); else el.removeAttribute('data-pointer-focus');
+    el.focus({ preventScroll: true, focusVisible: !openedByPointer.current } as FocusOptions);
+  }, []);
   const close = useCallback((afterClose?: () => void) => {
     if (historyClose.current) { historyClose.current(afterClose); return; }
-    setOpen(false); trigger.current?.focus({ preventScroll: true }); afterClose?.();
+    setOpen(false); refocusTrigger(); afterClose?.();
   }, []);
   useEffect(() => {
     if (!open || !sheet) return;
@@ -73,7 +82,7 @@ export const ComposerModelMenu = memo(function ComposerModelMenu({ bot }: { bot:
     history.pushState({ ...history.state, swarmModelPicker: marker }, '', url);
     const pop = () => {
       historyClose.current = null;
-      setOpen(false); trigger.current?.focus({ preventScroll: true });
+      setOpen(false); refocusTrigger();
       after?.();
     };
     historyClose.current = callback => {
@@ -115,7 +124,7 @@ export const ComposerModelMenu = memo(function ComposerModelMenu({ bot }: { bot:
 
   return (
     <span className="model-pill-anchor">
-      <button ref={trigger} type="button" className={`model-pill${ultra ? ' is-ultracode' : ''}${shown.compact ? ' is-compact' : ''}`} onClick={() => { if (open) close(); else { if (!loading) void models.load(true); setOpen(true); } }} aria-haspopup="dialog" aria-expanded={open} aria-busy={loading}
+      <button ref={trigger} type="button" onPointerDown={() => { openedByPointer.current = true; }} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') openedByPointer.current = false; e.currentTarget.removeAttribute('data-pointer-focus'); }} onBlur={e => e.currentTarget.removeAttribute('data-pointer-focus')} className={`model-pill${ultra ? ' is-ultracode' : ''}${shown.compact ? ' is-compact' : ''}`} onClick={() => { if (open) close(); else { if (!loading) void models.load(true); setOpen(true); } }} aria-haspopup="dialog" aria-expanded={open} aria-busy={loading}
         title={`${rememberedLabel}${known ? `. ${billingDescription}` : ''}${fullEffort ? `. ${fullEffort} effort` : ''}${fastOn ? '. Fast' : ''}.${fellBack}`}
         aria-label={`${shown.name}${known && shown.billing ? ` ${shown.billing}` : ''}${fullEffort ? ` ${shown.effort}` : ''}${fastOn ? ' Fast' : ''}. Model: ${label}${known ? `, ${billingDescription}` : ''}${efforts.length ? `, ${effort ? effortLabel(effort, current) : 'Default'} effort` : ''}${fastOn ? ', fast' : ''}.${fellBack} Change`}>
         <span className="model-pill__provider" aria-hidden>
@@ -321,7 +330,8 @@ function ModelMenu({ bot, current, onClose, sheet }: { bot: Bot; current: Picker
           <label className="mm-search"><Search size={16} aria-hidden /><input ref={search} type="search" placeholder="Search models" value={q} onChange={e => setQ(e.target.value)} aria-label="Search models" />
             {!sheet && <button type="button" className="mm-close" aria-label="Close model picker" onClick={() => onClose()}><X size={16} aria-hidden /></button>}
           </label>
-          {query ? <section className="mm-group" aria-label="Search results">
+          {/* The list scrolls on its own and ends above the pinned Effort, Fast and footer block. */}
+          <div className="mm-body">{query ? <section className="mm-group" aria-label="Search results">
             {status_}
             <ul className="mm-list">{visibleModels.map((m, i) => modelRow(m, i))}</ul>
             {!loading && !failed && !visibleModels.length && <div className="mm-empty">No models found</div>}
@@ -346,7 +356,7 @@ function ModelMenu({ bot, current, onClose, sheet }: { bot: Bot; current: Picker
               {billing === 'api' && status === 'ready' && editing && hidden.length > 0 && <><div className="mm-subhead">Hidden</div><ul className="mm-list">{hidden.map((m, i) => modelRow(m, i, { hiddenRow: true }))}</ul></>}
               <button type="button" className="mm-item" onClick={() => onClose(() => useConfigUI.getState().openAppSettings('keys'))}><span>Manage API keys</span><ChevronRight size={16} aria-hidden /></button>
             </section>
-          </>}
+          </>}</div>
           <div className="mm-bottom">
           {!query && selection.fellBack && current && <p className="mm-notice" role="status">{fallbackShort(selection.savedModel ?? '')} is not offered by this plan. Using {fallbackShort(current.id, current.short)}.</p>}
           {!query && current && efforts.length > 0 && <button ref={effortTrigger} type="button" className="mm-item mm-item--effort" onClick={() => setView('effort')} aria-haspopup="true">
