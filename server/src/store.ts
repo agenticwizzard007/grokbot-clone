@@ -37,7 +37,10 @@ export function stripMarkdown(text: string): string {
 
 /** Sidebar preview for the latest user-facing row. Only pending cards say they are waiting. */
 export function previewFor(b: RowBody): string | null {
-  if (b.type === 'message') return stripMarkdown(b.text);
+  if (b.type === 'message') {
+    if (!b.text.trim() && b.attachments?.length) return b.attachments.length === 1 ? `Sent ${b.attachments[0].name}` : `Sent ${b.attachments.length} files`;
+    return stripMarkdown(b.text);
+  }
   if (b.type === 'event') return b.text;
   if (b.type !== 'card') return null;
   if (b.card === 'approval') {

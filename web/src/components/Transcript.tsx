@@ -31,6 +31,7 @@ import { FlockMark } from './FlockMark';
 import { CompletedReplyAnnouncer } from './CompletedReplyAnnouncer';
 import { CalendarDays, Check, CircleAlert, CircleX, Clock, Copy, FileText, Globe, LoaderCircle, Mail, PenLine, Sparkles, SquareCheck, TriangleAlert, Wrench, type LucideIcon } from 'lucide-react';
 import { toast } from '../lib/toast';
+import { MessageAttachments } from './MessageAttachments';
 import { stepApprovalOutcome } from '../lib/stepApproval';
 import { savedFileResult, savedFileLinksByMessage } from '../lib/savedFiles';
 import { handoffTurnFinished } from '../handoffs/presentation';
@@ -73,7 +74,7 @@ function buildItems(rows: Row[], exchanges: ExchangeGroup[], separateReplies: Se
     }
     if (b.type === 'message') {
       // Blank model deltas do not replace the processing flock with a bubble.
-      if (b.role === 'assistant' ? !b.text.trim() : !b.text && !b.streaming) continue;
+      if (b.role === 'assistant' ? !b.text.trim() : !b.text && !b.streaming && !b.attachments?.length) continue;
       const side = b.role === 'user' && (!b.from || b.from.kind === 'voice' || isText(b.from.kind)) ? 'right' : 'left';
       const sender = b.from ? `${b.from.kind}:${b.from.id}` : b.role;
       const lastRow = last?.kind === 'group' ? last.rows[last.rows.length - 1] : null;
@@ -128,7 +129,8 @@ const Bubble = memo(function Bubble({ row, side, pos, botName, savedFileLinks, f
     <div ref={ref} className={`bubble-wrap is-${side}`} data-row-seq={row.seq}>
       <div className={`bubble is-${side === 'right' ? 'user' : 'agent'}${pos}${b.streaming ? ' is-streaming' : ''}${failed ? ' is-failed' : ''}`}>
         <div className="bubble__sender">{side === 'right' ? 'You' : clean(b.from?.name || botName)}</div>
-        {side === 'right' ? <div className="bubble__plain">{b.text}</div> : <Markdown text={clean(b.text) || ' '} savedFileLinks={savedFileLinks} />}
+        {side === 'right' ? (b.text || !b.attachments?.length) && <div className="bubble__plain">{b.text}</div> : <Markdown text={clean(b.text) || ' '} savedFileLinks={savedFileLinks} />}
+        {b.attachments && b.attachments.length > 0 && <MessageAttachments attachments={b.attachments} />}
         {b.interrupted && <div className="bubble__interrupted">Interrupted reply</div>}
         {b.citations && b.citations.length > 0 && (
           <div className="bubble__cites">

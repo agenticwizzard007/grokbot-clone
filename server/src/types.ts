@@ -123,7 +123,12 @@ export interface MessageBody {
   citations?: { url: string; title?: string }[];
   /** The opening setup greeting; a rename rewrites it to the new name. */
   greeting?: boolean;
+  /** Files the user attached to this message (see server/src/uploads). */
+  attachments?: AttachmentRef[];
 }
+
+/** A file on a user message. The bytes stay in upload storage; history keeps only this reference. */
+export interface AttachmentRef { id: string; name: string; mimeType: string; size: number; kind: 'image' | 'file' }
 
 export interface ToolCallBody {
   type: 'tool-call';

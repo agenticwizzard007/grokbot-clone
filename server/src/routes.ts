@@ -24,6 +24,8 @@ import { voiceApi } from './voice.js';
 import { createBot, assertPrimaryRemovalAllowed, transferPrimary, botPatchSchema, botCreateSchema, BRIEF_FIELDS } from './bots.js';
 import { readJson, zodMessage } from './lib/json.js';
 import { apiBodyLimit } from './security/body-limits.js';
+import { UploadError, claimUploads, isUploadId } from './uploads/store.js';
+import { MAX_ATTACHMENTS, TOO_MANY } from './uploads/policy.js';
 import { renameSetupGreeting, skipSetup, SetupSkipError } from './bot-setup.js';
 import { activateSetup, beginSetupInterview, briefSchema, emitSetup, getSetup, repairActiveSetup, removeSetupFiles, setupFiles, setupView, writeSetupFiles, coworkerSetups, coworkerSetup } from './bot-setup.js';
 import { importTeammate, provisionTeammate } from './agent/teammates.js';
@@ -558,36 +560,53 @@ api.get('/bots/:id/row-changes', (c) => {
 });
 
 class ConversationChanged extends Error {}
+/** Upload ids on a message body: absent means none; anything malformed is rejected. */
+function messageAttachmentIds(value: unknown): string[] | null {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value) || value.length > MAX_ATTACHMENTS * 2 || !value.every(isUploadId)) return null;
+  return value;
+}
 
 api.post('/bots/:id/messages', async (c) => {
   const b = ownBot(c.get('user').id, c.req.param('id'));
   if (!b) return c.json({ error: 'not found' }, 404);
   const body = await readJson(c); if (!body.ok) return body.response;
-  const { text, submissionId, expectedGeneration } = body.data;
-  if (typeof text !== 'string' || !text.trim()) return c.json({ error: 'empty' }, 400);
+  const { text: rawText, submissionId, expectedGeneration, attachments: rawAttachments } = body.data;
+  // Attachments are upload ids from /api/uploads; a message may be only attachments.
+  const attachmentIds = messageAttachmentIds(rawAttachments);
+  if (!attachmentIds) return c.json({ error: 'Invalid attachments.' }, 400);
+  const text = rawText === undefined && attachmentIds.length ? '' : rawText;
+  if (typeof text !== 'string' || (!text.trim() && !attachmentIds.length)) return c.json({ error: 'empty' }, 400);
+  if (attachmentIds.length > MAX_ATTACHMENTS) return c.json({ error: TOO_MANY }, 400);
   if (text.length > MAX_MESSAGE_CHARS) return c.json({ error: MESSAGE_TOO_LONG }, 413);
   if (submissionId !== undefined && (typeof submissionId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(submissionId)))
     return c.json({ error: 'Invalid submission ID.' }, 400);
   if (expectedGeneration !== undefined && (!Number.isSafeInteger(expectedGeneration) || expectedGeneration < 1))
     return c.json({ error: 'Invalid conversation generation.' }, 400);
   try {
-    const receipt = acceptMessage(c.get('user').id, b.id, submissionId, text, () => {
+    const userId = c.get('user').id;
+    // The receipt fingerprint covers the attachment ids, so a replay cannot swap files.
+    const receiptContent = attachmentIds.length ? JSON.stringify([text, attachmentIds]) : text;
+    const receipt = acceptMessage(userId, b.id, submissionId, receiptContent, () => {
       // Admission runs after receipt lookup and inside the transaction that writes the row and jobs.
       if (expectedGeneration !== undefined && expectedGeneration !== getBotRow(b.id)?.generation) {
         throw new ConversationChanged('This conversation has changed. Open the current conversation to send your message.');
       }
-      const row = appendRow(b.id, 'message', { type: 'message', role: 'user', text: text.trim() });
+      const attachments = attachmentIds.length ? claimUploads(userId, b.id, attachmentIds, () => getBotRow(b.id)!.next_seq) : [];
+      const row = appendRow(b.id, 'message', { type: 'message', role: 'user', text: text.trim(), ...(attachments.length ? { attachments } : {}) });
       const jobIds: string[] = [];
+      const ids = attachmentIds.length ? { attachments: attachmentIds } : {};
       // Reserve every responder inside the receipt transaction. Events, live state and
       // execution are deferred until commit and discarded if any reservation fails.
-      if (b.kind === 'room') dispatchRoomMessage(b.id, text.trim(), (id, trigger) => { jobIds.push(enqueue(id, trigger)); });
-      else jobIds.push(enqueue(b.id, { type: 'user', text: text.trim() }));
+      if (b.kind === 'room') dispatchRoomMessage(b.id, text.trim(), (id, trigger) => { jobIds.push(enqueue(id, { ...trigger, ...ids })); }, attachments);
+      else jobIds.push(enqueue(b.id, { type: 'user', text: text.trim(), ...ids }));
       return { row, jobIds };
     });
     emitBot(b.id);
     return c.json(receipt);
   } catch (error) {
     if (error instanceof SubmissionConflict) return c.json({ error: error.message }, 409);
+    if (error instanceof UploadError) return c.json({ error: error.message, code: 'attachment_unavailable' }, error.status === 404 ? 404 : error.status === 409 ? 409 : 400);
     if (error instanceof ConversationChanged) return c.json({ error: error.message, code: 'conversation_changed' }, 409);
     if (error instanceof JobCapacityError) {
       c.header('Retry-After', '5');
