@@ -6,7 +6,7 @@ type ContentProps = { icon?: ReactNode; children: ReactNode };
 function AuthButtonContent({ icon, children }: ContentProps) {
   return (
     <>
-      <span className="auth-button__icon" aria-hidden="true">{icon}</span>
+      {icon && <span className="auth-button__icon" aria-hidden="true">{icon}</span>}
       <span className="auth-button__label">{children}</span>
     </>
   );

@@ -1,5 +1,6 @@
-import { ChevronLeft } from 'lucide-react';
+import { Bot, ChevronLeft, Shield, Terminal } from 'lucide-react';
 import { Page, Row } from './layout';
+import { SwarmMark } from './SwarmMark';
 import { ProviderLabel } from './ProviderMark';
 import { useEffect, useId, useState } from 'react';
 import '@fontsource-variable/instrument-sans';
@@ -59,21 +60,26 @@ export function SignIn() {
   };
 
   return (
-    <main className="signin access-signin">
+    <div className="signin access-signin">
       <aside className="signin__story" aria-label="About Swarm">
         <div className="signin__brand"><img className="signin__brand-light" src="/assets/swarms/wordmark.svg" alt="swarms.so" /><img className="signin__brand-dark" src="/assets/swarms/wordmark-night.svg" alt="swarms.so" /></div>
-        <div><h2>Ready on day one.</h2><Row title="Roles" /><Row title="Control" /><Row title="Your plan" /></div>
-        <div className="signin__works"><ProviderLabel provider="claude">Claude</ProviderLabel><ProviderLabel provider="openai">ChatGPT</ProviderLabel><ProviderLabel provider="openrouter">OpenRouter</ProviderLabel></div>
+        <div className="signin__pitch"><h2>Ready on day one.</h2>
+          <Row leading={<Bot size={18} />} title="Bots with roles" />
+          <Row leading={<Shield size={18} />} title="You stay in control" />
+          <Row leading={<Terminal size={18} />} title="Use the plan you have" />
+        </div>
+        <div className="signin__works"><span className="signin__works-label">Works with</span><ProviderLabel provider="claude">Claude</ProviderLabel><ProviderLabel provider="openai">ChatGPT</ProviderLabel><ProviderLabel provider="openrouter">OpenRouter</ProviderLabel></div>
       </aside>
-      <div className="signin__form-column">{(codeStep || googleRecovery) && <header className="signin__topbar"><button type="button" aria-label="Back" onClick={() => codeStep ? setPhoneAttempt(n => n + 1) : setError(null)}><ChevronLeft size={20} aria-hidden /><span>Back</span></button></header>}<Page type="form" className="signin-page"><div className="signin__card">
+      <main className="signin__form-column">{(codeStep || googleRecovery) && <header className="signin__topbar"><button type="button" aria-label="Back" onClick={() => codeStep ? setPhoneAttempt(n => n + 1) : setError(null)}><ChevronLeft size={20} aria-hidden /><span>Back</span></button></header>}<Page type="form" className="signin-page"><div className="signin__card">
         <header className="signin__header">
           <div className="signin__brand signin__phone-brand">
             <img className="signin__brand-light" src="/assets/swarms/wordmark.svg" width="200" height="32.62" alt="swarms.so" />
             <img className="signin__brand-dark" src="/assets/swarms/wordmark-night.svg" width="200" height="32.62" alt="swarms.so" />
           </div>
           <div className="signin__intro">
+            <SwarmMark size={40} className="signin__mark" />
             <h1 className="signin__title">{googleChoice ? 'Continue with your phone to connect this Google account' : 'Welcome'}</h1>
-
+            {!googleChoice && <p className="signin__sub">Your Bots, working for you.</p>}
           </div>
         </header>
         {platform && <PlatformOnboarding invite={invite} result={onboarding} />}
@@ -104,8 +110,8 @@ export function SignIn() {
             <button type="submit" className="btn btn--secondary" disabled={busy}>{busy ? 'Signing in...' : 'Continue with email'}</button>
           </form>
         )}
-      </div></Page></div>
-    </main>
+      </div></Page></main>
+    </div>
   );
 }
 
