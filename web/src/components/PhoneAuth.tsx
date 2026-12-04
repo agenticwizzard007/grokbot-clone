@@ -97,9 +97,8 @@ export function PhoneAuth({ mode, onAttached, reauth = false, onCodeStep, invite
 
   return (
     <form className="phone-auth" onSubmit={verify}>
-      {/* Announced for assistive technology; the Paper code step shows no extra visible label. */}
-      <div className="sr-only phone-auth__title">Check your phone</div>
-      {start.delivery === 'sent' && <p className="phone-auth__sent">Sent to {phone}.</p>}
+      <div className="phone-auth__title">Check your phone</div>
+      {!onCodeStep && <button type="button" className="phone-auth__back" onClick={() => { setStart(null); setError(null); setNeedInvite(false); }}>Change number</button>}
       <div className={`phone-auth__otp${error ? ' is-error' : ''}`}>
         {Array.from({ length: 6 }, (_, index) => <span key={index} className={index === activeDigit ? 'is-active' : undefined} aria-hidden="true">{code[index] || ''}</span>)}
         {/* One native input preserves SMS autofill, paste and a single keyboard tab stop.
@@ -141,8 +140,14 @@ export function PhoneAuth({ mode, onAttached, reauth = false, onCodeStep, invite
       {needInvite && (
         <input className="text-input phone-auth__input" placeholder="Invite code" value={invite} onChange={(e) => { setInvite(e.target.value.toUpperCase()); setError(null); }} aria-label="Invite code" />
       )}
-      {error && <div className="card__error phone-auth__error phone-auth__code-error" role="alert"><AlertCircle size={14} aria-hidden />{error}</div>}
-      <AuthButton type="submit" disabled={busy} aria-busy={busy}>{busy ? 'Checking...' : merge ? 'Verify and merge accounts' : google ? 'Verify and connect Google' : mode === 'signin' ? 'Verify' : 'Connect this number'}</AuthButton>
+      <AuthButton type="submit" disabled={busy} aria-busy={busy} icon={<Smartphone size={20} strokeWidth={1.75} />}>{busy ? 'Checking...' : merge ? 'Verify and merge accounts' : google ? 'Verify and connect Google' : mode === 'signin' ? 'Verify' : 'Connect this number'}</AuthButton>
+      {error && <div className="card__error phone-auth__error" role="alert"><AlertCircle size={16} aria-hidden />{error}</div>}
+      {start.delivery === 'sent' && (
+        <div className="phone-auth__help">
+          <div>Sent to {phone}.</div>
+          <button type="button" className="phone-auth__link" disabled={busy || resendIn > 0} onClick={(e) => void begin(e)}>{resendIn > 0 ? `Resend in 0:${String(resendIn).padStart(2, '0')}` : 'Resend code'}</button>
+        </div>
+      )}
       {start.delivery === 'text-first' && start.textNumber && (
         <div className="phone-auth__help">
           <div>Text Swarm to get your code.</div>
@@ -162,10 +167,7 @@ export function PhoneAuth({ mode, onAttached, reauth = false, onCodeStep, invite
           <div className="phone-auth__small">In Messages, send <code>{start.line.connectCommand}</code> to <code>{prettyNumber(start.line.number)}</code>. Swarm's contact card then arrives in a new thread: reply “hi” there to get your code.</div>}
         </div>
       )}
-      <div className="phone-auth__links">
-        {start.delivery === 'sent' && <button type="button" className="phone-auth__resend" disabled={busy || resendIn > 0} onClick={(e) => void begin(e)}>{resendIn > 0 ? `Resend code in 0:${String(resendIn).padStart(2, '0')}` : 'Resend code'}</button>}
-        <button type="button" className="phone-auth__change" onClick={() => { setStart(null); setCode(''); setError(null); setNeedInvite(false); }}>Use a different number</button>
-      </div>
+
     </form>
   );
 }

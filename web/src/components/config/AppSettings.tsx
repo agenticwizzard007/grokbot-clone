@@ -8,7 +8,7 @@ import { prefetchApps } from '../../lib/appsCatalogCache';
 import { visibleConnections, connectionStatus } from '@shared/connection-details';
 import { ConnectedAccountDetails, type DisplayAccount } from '../ConnectedAccountDetails';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Blocks, ChevronRight, CircleUserRound, Clock3, KeyRound, TextCursorInput, Monitor, PanelLeftOpen, Settings2, ShieldCheck, Search } from 'lucide-react';
+import { Blocks, ChevronRight, CircleUserRound, Clock3, KeyRound, TextCursorInput, Monitor, PanelLeftOpen, Settings2, ShieldCheck } from 'lucide-react';
 import { SettingRow, SettingIcon } from './SettingRow';
 export { SettingRow } from './SettingRow';
 import type { Toolkit, User } from '@shared/types';
@@ -717,17 +717,16 @@ function AccountAppsSection({ accountId }: { accountId: string }) {
     {(connectionsError || appsError) && <p className="cfg-error" role="alert">{connectionsError || appsError}</p>}
     {error && <p className="cfg-error" role="alert">{error}</p>}
     <Card variant="list">
-      <Row className="access-apps-search" title={<label className="access-apps-search__field"><Search size={18} strokeWidth={1.75} aria-hidden /><input type="search" aria-label="Search connected apps" placeholder="Search" value={query} onChange={e => setQuery(e.target.value)} /></label>} trailing={<button type="button" className="cfg-btn cfg-btn--primary" onClick={openApps}>Connect</button>} />
+      <Row title={<input className="text-input" type="search" aria-label="Search connected apps" placeholder="Search apps" value={query} onChange={e => setQuery(e.target.value)} />} trailing={<button type="button" className="cfg-btn cfg-btn--primary" onClick={openApps}>Connect</button>} />
       {connections === null ? <Row title="Loading" /> : !visible.length ? <Row title="No connections" /> : visible.filter(c => `${c.toolkit} ${JSON.stringify(c)}`.toLowerCase().includes(query.toLowerCase())).map(c => {
       const status = connectionStatus(c.status, c.isDisabled);
       const name = toolkitDisplayName(c.toolkit, apps?.find(a => a.slug === c.toolkit)?.name);
-      return <div key={c.id}><Row leading={<SettingIcon icon={Blocks} />} title={<span className="settings-provider">{name}<span className="cfg-chip">{status === 'active' ? 'Connected' : status === 'needs_reauth' ? 'Sign in needed' : c.isDisabled ? 'Disabled' : 'Not connected'}</span></span>} subtitle={<ConnectedAccountDetails account={c} />} trailing={<>
-        {/* A row that needs sign-in shows that action; Refresh status lives once, in the section footer. */}
-        {status === 'needs_reauth' && <button type="button" className="cfg-btn cfg-btn--danger" disabled={busy} onClick={() => void reconnect(c.toolkit)}>Sign in again</button>}
-        {(status === 'active' || c.status === 'EXPIRED') && <SettingsMenu ariaLabel={`Manage ${name}`} disabled={busy} items={[
+      return <div key={c.id}><Row leading={<SettingIcon icon={Blocks} />} title={<span className="settings-provider">{name}<span className="cfg-chip">{status === 'active' ? 'Connected' : status === 'needs_reauth' ? 'Sign in needed' : c.isDisabled ? 'Disabled' : 'Not connected'}</span></span>} subtitle={<ConnectedAccountDetails account={c} />} trailing={<SettingsMenu ariaLabel={`Manage ${name}`} disabled={busy} items={[
+        {label: 'Refresh status', disabled: refreshing, onSelect: () => void refresh()},
+        ...(status === 'needs_reauth' ? [{label: 'Sign in again', onSelect: () => void reconnect(c.toolkit)}] : []),
         ...(status === 'active' ? [{label: 'Use by default', disabled: c.isDefault, onSelect: () => void manage(c.id, 'default')}, {label: 'Disconnect', onSelect: () => setDisconnectId(c.id)}] : []),
         ...(c.status === 'EXPIRED' ? [{label: 'Remove record', onSelect: () => setDisconnectId(c.id)}] : []),
-      ]} />}</>} />
+      ]} />} />
       {disconnectId === c.id && <div className="settings-inline-form"><p>{c.status === 'EXPIRED' ? 'Remove this expired record?' : `Disconnect ${name}?`}</p><ButtonGroup stack><button type="button" className="cfg-btn cfg-btn--secondary" disabled={busy} onClick={() => setDisconnectId(null)}>Cancel</button><button ref={disconnectButton} type="button" className="cfg-btn cfg-btn--danger" disabled={busy} onClick={() => void manage(c.id, c.status === 'EXPIRED' ? 'remove-expired' : 'disconnect')}>Confirm</button></ButtonGroup></div>}
       </div>;
     })}</Card>

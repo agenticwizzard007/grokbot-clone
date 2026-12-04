@@ -63,7 +63,7 @@
 .access-signin .access-signin__disclosures { display: grid; gap: 8px; }
 .access-signin .access-signin__disclosures p { margin: 0; color: var(--color-text-secondary); font-size: 14px; line-height: 1.5; text-align: center; }
 .access-signin .auth-button {
-  width: 100%; max-width: none; min-height: 48px; height: auto; padding: 12px; gap: 10px;
+  width: 100%; max-width: none; min-height: 48px; height: auto; padding: 12px; gap: 8px;
   border: 1px solid transparent; border-radius: 12px; font-size: 15px; line-height: 22px; letter-spacing: 0;
 }
 .access-signin .signin__dev { margin: 0; }
@@ -81,26 +81,16 @@
 
 /* Paper v3 entry: story and form columns have symmetric shared gutters. */
 .access-signin.signin { display: grid; grid-template-columns: minmax(0, 560px) minmax(0, 1fr); padding: 0; align-items: stretch; }
-.signin__story { display: flex; flex-direction: column; justify-content: space-between; gap: var(--space-5); padding: var(--space-8); background: var(--color-bg-sidebar); border-right: 1px solid var(--color-border-tertiary); }
-.signin__story .signin__brand { width: 172px; }
-.signin__pitch { display: flex; flex-direction: column; gap: var(--space-4); }
-.signin__story h2 { font: 700 40px/48px var(--font-heading); letter-spacing: -.02em; margin: 0; }
-/* Paper value points: 40px quiet icon tile beside a 15/600 label. */
-.signin__story .layout-row { flex-wrap: nowrap; align-items: flex-start; gap: 14px; padding: 0; border: 0; }
-.signin__story .layout-row__leading { width: 40px; height: 40px; flex: 0 0 40px; border-radius: 10px; background: var(--color-bg-subtle); color: var(--color-text-primary); }
-.signin__story .layout-row__title { padding-top: 8px; font-size: 15px; line-height: 24px; font-weight: 600; }
-.signin__works { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); color: var(--color-text-2); font-size: 13px; line-height: 18px; font-weight: 500; }
-.signin__works-label { font-weight: 600; }
+.signin__story { display: flex; flex-direction: column; justify-content: space-between; gap: var(--space-5); padding: var(--space-5); background: var(--color-bg-sidebar); border-right: 1px solid var(--color-border); }
+.signin__story h2 { font: 700 40px/48px var(--font-heading); margin: 0 0 var(--space-4); }
+.signin__story .layout-row { border: 0; }
+.signin__works { display: flex; flex-wrap: wrap; gap: var(--space-3); }
 .signin__form-column { display: flex; align-items: center; min-width: 0; }
 .access-signin .signin-page { --layout-width: 400px; }
 .access-signin .signin__card { width: 100%; gap: var(--space-3); margin: 0; }
 .access-signin .signin__header { gap: var(--space-4); }
 .access-signin .signin__phone-brand { display: none; }
-/* Paper card head: centered 40px mark, 32/40 700 title, 14/20 subtitle. */
-.access-signin .signin__intro { gap: 12px; }
-.access-signin .signin__mark { display: inline-flex; }
-.access-signin .signin__title { font-size: 32px; line-height: 40px; font-weight: 700; letter-spacing: -.02em; }
-.access-signin .signin__sub { font-size: 14px; line-height: 20px; color: var(--color-text-2); }
+.access-signin .signin__title { font-size: 28px; line-height: 36px; }
 .access-signin .signin__providers { gap: var(--space-2); }
 /* Helper copy on the sign-in page stays at a readable 14px on phones. */
 .access-signin .signin__info { color: var(--color-text-2); font-size: 14px; line-height: 1.5; }
@@ -109,45 +99,25 @@
 .access-signin:has(.phone-auth__code) .access-signin__alternatives { display: none; }
 .access-signin .auth-button, .access-signin .signin__dev :is(input, button) { min-height: var(--control-h); padding-block: 8px; }
 .access-signin .phone-auth { gap: var(--space-2); }
-.access-signin .phone-auth:has(.phone-auth__otp) { gap: var(--space-3); }
 .access-signin .phone-auth__otp .phone-auth__code { height: 100%; padding: 0; border: 0; outline: 0; box-shadow: none; }
 .join.access-invite .join__bar { padding-inline: var(--space-5); }
 .join.access-invite .join__bar a { display: inline-flex; align-items: center; gap: var(--space-1); min-width: var(--control-h); min-height: var(--control-h); width: auto; color: var(--color-primary); text-decoration: none; }
 .access-invite .join__card.layout-card { width: 100%; max-width: none; margin: 0; padding: var(--space-3); border-radius: var(--radius-card); }
-/* Paper first run: pane background, 640 column, 24px rhythm (16 on phones). */
-.first-run { flex: 1; min-height: 0; overflow: auto; background: var(--color-bg-pane); }
-.first-run .layout-page__content { gap: var(--space-4); }
-.first-run__progress { display: flex; gap: 6px; }
-.first-run__progress span { height: 4px; flex: 1; border-radius: 2px; background: var(--color-border); }
+.first-run { flex: 1; min-height: 0; overflow: auto; }
+.first-run__progress { display: flex; gap: var(--space-2); }
+.first-run__progress span { height: 4px; flex: 1; background: var(--color-border); }
 .first-run__progress span:nth-child(-n+2) { background: var(--color-primary); }
-.first-run__header { gap: var(--space-4); }
-.first-run__step { margin: 0; font: 600 13px/18px var(--font-stack); color: var(--color-text-2); }
-.first-run__options .layout-section__content { gap: var(--space-4); }
-/* Radio card: the whole card is the target; selected = primary border + active fill. */
-.first-run .first-run__card { padding: 0; background: var(--color-bg-pane); }
-.first-run .first-run__card.first-run__selected { border-color: var(--color-primary); background: var(--color-bg-active); }
-.first-run__option { display: flex; align-items: center; width: 100%; gap: 12px; padding: 12px 16px; border-radius: inherit; color: inherit; text-align: left; }
-.first-run__text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
-.first-run__text strong { font-size: 15px; line-height: 24px; font-weight: 600; }
-.first-run__text small { font-size: 13px; line-height: 18px; color: var(--color-text-2); }
-.first-run__radio { display: grid; place-items: center; box-sizing: border-box; width: 20px; height: 20px; flex: 0 0 20px; border: 2px solid var(--color-border); border-radius: 50%; }
-.first-run__selected .first-run__radio { border-color: var(--color-primary); }
-.first-run__selected .first-run__radio::after { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--color-primary); }
-.first-run__next { display: flex; align-items: center; gap: 10px; font-size: 14px; line-height: 20px; font-weight: 600; }
-.first-run__next > svg { flex: 0 0 18px; color: var(--color-text-2); }
-.first-run__actions { justify-content: flex-end; }
-.first-run__actions > .btn { flex: 0 0 auto; padding-inline: var(--space-3); border-radius: 10px; font-size: 14px; line-height: 20px; font-weight: 500; }
-@media (max-width: 760px) {
-  .first-run .layout-page__content, .first-run__header, .first-run__options .layout-section__content { gap: var(--space-3); }
-  .first-run__actions > .btn { flex: 1 1 auto; }
-}
+.first-run__option { display: flex; align-items: center; width: 100%; gap: var(--space-3); text-align: left; }
+.first-run__option > span { flex: 1; }
+.first-run__option small { display: block; margin-top: 4px; color: var(--color-text-2); }
+.first-run__selected { border-color: var(--color-primary); background: var(--color-bg-active); }
 @media (max-width: 760px) {
   .access-signin.signin { display: flex; padding: 0; }
   .join.access-invite .join__bar { padding-inline: var(--space-3); }
   .signin__story { display: none; }
   .signin__form-column { flex: 1; width: 100%; }
   .access-signin .signin__phone-brand { display: block; }
-  .access-signin .signin__title { font-size: 28px; line-height: 36px; }
+  .access-signin .signin__title { font-size: 24px; line-height: 32px; }
 }
 @media (min-width: 761px) and (max-width: 1023px) {
   .access-signin.signin { display: flex; padding: 0; }
@@ -155,8 +125,6 @@
   .signin__form-column { flex: 1; width: 100%; }
   .access-signin .signin__phone-brand { display: block; }
 }
-/* Paper phone brand row: left aligned, 24px mark height. */
-.access-signin .signin__header .signin__phone-brand { align-self: flex-start; width: 147px; }
 .signin__form-column { position: relative; }
 .signin__topbar { position: absolute; top: 8px; left: var(--space-5); }
 .signin__topbar button { display: inline-flex; align-items: center; gap: 4px; min-height: var(--control-h); color: var(--color-primary); }
