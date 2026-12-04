@@ -68,15 +68,22 @@ try {
     words.push({ width, theme, composer: composerWords, picker: await count(picker), closedMain: closedMainWords, openMain: await count(page.locator('.chat')), pickerText: await picker.innerText() });
     if (!baseline) assert.ok(await count(picker) <= (width <= 480 ? 23 : 20), 'picker meets the Paper copy budget');
     if (!baseline) {
-      assert.deepEqual(await picker.locator('.mm-group h3').allTextContents(), ['Your plans', 'API billing']);
-      assert.deepEqual(await picker.locator('.mm-effort__label').allTextContents(), ['Low', 'Medium', 'High']);
-      assert.equal(await picker.locator('[role="radio"][aria-checked="true"]').innerText(), 'Medium');
+      // MP2: provider groups instead of "Your plans" and "API billing"; effort lives in the summary and its own view.
+      assert.equal(await picker.getByText('Your plans', { exact: true }).count(), 0);
+      assert.ok(await picker.locator('.mm-group-head').count() >= 1, 'provider group heads');
+      assert.equal(await picker.locator('.mm-row__effort, .mm-row__key, .mm-row__grip').count(), 0, 'rows carry no effort pill, hint or handle');
+      assert.equal(await picker.locator('.mm-item--effort .mm-item__value').innerText(), 'Medium');
+      await picker.locator('.mm-item--effort').click();
+      assert.deepEqual(await picker.locator('.mm-effort-option__label').allTextContents(), ['Low', 'Medium', 'High']);
+      assert.equal(await picker.locator('[role="radio"][aria-checked="true"] .mm-effort-option__label').innerText(), 'Medium');
+      await picker.locator('.mm-back').click();
+      await picker.locator('.mm-summary').waitFor();
       await readableWords(picker);
       for (const mark of await picker.locator('svg.provider-icon').all()) await boxFullyVisible(mark, { width: 16, height: 16 });
       assert.equal(await picker.evaluate(el => el.classList.contains('is-sheet')), width <= 480);
       if (width > 480) assert.equal((await picker.boundingBox()).width, 340);
       else {
-        assert.equal(await picker.getByRole('heading', { name: 'Model and effort' }).isVisible(), true);
+        assert.deepEqual([await picker.getAttribute('role'), await picker.getAttribute('aria-label')], ['dialog', 'Model and effort']);
         assert.equal(await picker.locator('.mm-grabber').isVisible(), true);
         assert.ok(Math.abs((await picker.boundingBox()).y + (await picker.boundingBox()).height - height) < 1);
       }
@@ -91,8 +98,10 @@ try {
       await readableWords(picker);
       assert.ok(await count(picker) <= 15, 'plan detail stays concise');
       await picker.getByRole('button', { name: 'Back to models', exact: true }).click();
+      // MP2: Effort opens its own view from the summary; choosing a level returns to the models.
+      await picker.locator('.mm-item--effort').click();
       await picker.getByRole('radio', { name: 'High', exact: true }).click();
-      await page.waitForFunction(() => document.querySelector('.mm-effort[aria-checked="true"]')?.textContent === 'High');
+      await page.waitForFunction(() => document.querySelector('.mm-item--effort .mm-item__value')?.textContent === 'High');
       assert.equal(writes.at(-1)?.body.effort, 'high');
       // More supported levels still wrap as whole segments.
       models[0].efforts = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
