@@ -39,6 +39,10 @@ import { HandoffRow, type HandoffRowBody } from '../handoffs/HandoffRow';
 import { groupReceipts } from '../handoffs/groupReceipts';
 import { LoopReceiptGroup } from '../handoffs/LoopReceiptGroup';
 import type { ReactNode } from 'react';
+import { StepApp, StepDetail } from '../activity/StepExtras';
+import { LiveStepLine } from '../activity/LiveStepLine';
+import { HeartbeatLine } from '../activity/HeartbeatLine';
+import { redactText } from '@shared/activity/redact';
 
 type Item =
   | { kind: 'exchange'; key: string; group: ExchangeGroup }
@@ -200,7 +204,7 @@ function Steps({ rows, visibility }: { rows: Row[]; visibility: ComponentVisibil
   const decisions = useStore(s => s.approvalDecisions);
   // Keep execution visible even when the user collapses completed history.
   const visible = open ? rows : rows.filter(r => stepApprovalOutcome(r.body as ToolCallBody, decisions)
-    || ['queued', 'running', 'awaiting-approval', 'uncertain', 'interrupted'].includes((r.body as ToolCallBody).status));
+    || ['queued', 'running', 'awaiting-approval', 'uncertain', 'interrupted', 'error'].includes((r.body as ToolCallBody).status));
   const n = rows.length;
   const statuses = rows.map(r => stepApprovalOutcome(r.body as ToolCallBody, decisions)?.status ?? (r.body as ToolCallBody).status);
   const Summary = statuses.some(s => ['queued', 'running', 'awaiting-approval'].includes(s)) ? LoaderCircle
@@ -228,19 +232,21 @@ function Steps({ rows, visibility }: { rows: Row[]; visibility: ComponentVisibil
             const StepIcon = stepIcon(c.name, outcome?.status ?? c.status);
             return <li key={c.callId} className={`step is-${outcome?.status ?? c.status}`}>
               <StepIcon size={14} aria-hidden className="step__icon" />
+              <StepApp botId={r.botId} generation={r.generation} seq={r.seq} />
               <span className="step__label">{clean(appToolLabel(c.name, c.args) ?? c.label)}</span>
               {outcome ? <span className="step__summary">{outcome.label}</span> : <>
               {c.status === 'running' && <span className="step__summary">Running · <ElapsedTimer since={c.startedAt ?? r.createdAt} /></span>}
               {c.status === 'queued' && <span className="step__summary">Queued</span>}
               {c.status === 'awaiting-approval' && <span className="step__summary">Waiting for approval</span>}
-              {c.summary && c.summary !== 'done' && c.summary !== 'failed' && <span className="step__summary">{clean(c.summary)}</span>}
+              {c.summary && c.summary !== 'done' && c.summary !== 'failed' && <span className="step__summary">{clean(redactText(c.summary))}</span>}
               {c.status === 'done' && <span className="step__summary">Done{c.startedAt !== undefined && c.completedAt !== undefined ? ` · ${fmtElapsed(c.completedAt - c.startedAt)}` : ''}</span>}
-              {c.status === 'error' && <span className="step__summary">Failed</span>}
+              {c.status === 'error' && <span className="step__summary">Failed{c.startedAt !== undefined && c.completedAt !== undefined ? ` · ${fmtElapsed(c.completedAt - c.startedAt)}` : ''}</span>}
               {c.status === 'denied' && !c.summary && <span className="step__summary">Not allowed</span>}
               {c.status === 'uncertain' && <span className="step__summary">Result unknown</span>}
               {c.status === 'interrupted' && <span className="step__summary">Interrupted</span>}
               </>}
               {c.screenshot && <img className="step__shot" src={c.screenshot} alt="" />}
+              <StepDetail botId={r.botId} generation={r.generation} seq={r.seq} />
             </li>;
           })}
         </ul>
@@ -303,7 +309,7 @@ const SystemRow = memo(function SystemRow({ row }: { row: Row }) {
   if (receipt) return <div className="ho-receipt-wrap" data-row-seq={row.seq}><HandoffRow body={receipt} otherBotName={otherBotName} /></div>;
   if (b.type === 'event') return <div className="system-event" data-row-seq={row.seq}><Markdown text={clean(b.text)} />{b.ref?.startsWith('#loop/') && <a href={b.ref.split('?')[0]}>View loop</a>}</div>;
   if (b.type === 'notice') return <Card className={`notice is-${b.tone ?? 'info'}`} data-row-seq={row.seq} data-recovery-job={b.recovery?.jobId}>
-    <NoticeText text={b.text === 'Stopped.' ? 'Request interrupted. Send again to retry.' : clean(b.text)} />
+    <NoticeText text={b.text === 'Stopped.' ? 'Request interrupted. Send again to retry.' : clean(redactText(b.text))} />
     {b.credits && <div className="credit-notice">
       <p><ProviderLabel provider={b.credits.provider}>{b.credits.provider}</ProviderLabel> could not fund this request. Check your API balance or wait for other requests to finish, then retry.</p>
       {b.credits.billingUrl && <a href={b.credits.billingUrl} target="_blank" rel="noopener noreferrer">Manage {b.credits.provider} credits</a>}
@@ -560,10 +566,15 @@ export const Transcript = memo(function Transcript({ bot, generation, rows, live
             }
           }
         })}
+        {/* Watchdog heartbeat: elapsed time and the last real step while a run works. */}
+        {running && <HeartbeatLine botId={bot.id} live={live} />}
         {pendingResponse && (!empty || processing) && (
           <div ref={responseSlot} className={`first-response${empty ? ' first-response--empty' : ''}`} style={{ minHeight: responseHeight.current || undefined }}>
-            {processing && <div className="first-response__mark" role="status" aria-label="Working">
-              <FlockMark size={32} working />
+            {processing && <div className="live-step-row">
+              <div className="first-response__mark" role="status" aria-label="Working">
+                <FlockMark size={32} working />
+              </div>
+              {!showActivity && <LiveStepLine bot={bot} live={live} />}
             </div>}
             {showActivity && live && <ActivityLine bot={bot} live={live} rows={visibleRows} />}
           </div>

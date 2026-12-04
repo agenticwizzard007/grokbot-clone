@@ -15,6 +15,8 @@ import { serializeVoiceCall, voiceCallsReferencing } from './voice-approvals.js'
 import { storedSuggestions } from './suggestion-store.js';
 import { approvalSteps, withStepApproval, withStepApprovals } from './step-approvals.js';
 import { scrubVaultDeep } from './vault/redact.js';
+import { recordToolRow } from './activity/events.js';
+import { noteProgress } from './activity/watchdog.js';
 
 // ---------- bots ----------
 
@@ -186,6 +188,8 @@ export function appendRow(botId: string, kind: RowKind, body: RowBody): Row {
   if (memoryChanged) hub.emit(userId, { type: 'memories', botId });
   hub.emit(userId, { type: 'rows', botId, generation: row.generation, rows: [row] });
   notifyRow(userId, row, true);
+  noteProgress(botId);
+  if (row.body.type === 'tool-call') recordToolRow(userId, row);
   if (body.type === 'card' && body.card === 'approval' && !body.approvalSourceBotId && asksBeforeEveryAction(userId)) {
     const displayBot = approvalDisplayBot(botId);
     if (displayBot !== botId) appendRow(displayBot, 'card', { ...body, jobId: undefined, approvalSourceBotId: botId });
@@ -216,6 +220,8 @@ export function updateRow(botId: string, seq: number, body: RowBody): Row | null
   if (res.memoryChanged) hub.emit(res.userId, { type: 'memories', botId });
   hub.emit(res.userId, { type: 'rows', botId, generation: res.row.generation, rows: [res.row] });
   notifyRow(res.userId, res.row, false);
+  noteProgress(botId);
+  if (res.row.body.type === 'tool-call') recordToolRow(res.userId, res.row);
   if (body.type === 'card' && body.card === 'approval') {
     if (!body.approvalSourceBotId) {
       const displayBot = approvalDisplayBot(botId);

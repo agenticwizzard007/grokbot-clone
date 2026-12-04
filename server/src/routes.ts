@@ -2,6 +2,7 @@ import { visibleConnections, connectionSummary } from './connection-details.js';
 import { isEffort } from './types.js';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
+import { activityApi } from './routes-activity.js';
 import { checkRoutineCreate } from './routine-limits.js';
 import { stream } from 'hono/streaming';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
@@ -142,6 +143,8 @@ api.use('/approvals/*', apiBodyLimit);
 // Password vault: session user scoped, behind requestBoundary (CSRF, nosniff, no-store) from requireUser.
 api.route('/vault', vaultApi);
 api.route('/', appSuggestionsApi);
+// Live tool activity: replay after a cursor and per Bot history (session required above).
+api.route('/', activityApi);
 
 // The standalone service routers return records. Add the UI envelopes here while
 // retaining the record fields for existing API clients and the service tests.

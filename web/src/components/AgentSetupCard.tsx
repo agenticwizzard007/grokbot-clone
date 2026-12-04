@@ -9,6 +9,7 @@ import { refocusComposer } from '../lib/composerFocus';
 import { stripInternalIds } from '../lib/stripInternalIds';
 import { prefillComposer } from './Composer';
 import { AgentSetupReviewCard } from './CoworkerSetupCards';
+import { useUntilNextTurn } from '../activity/untilNextTurn';
 
 /** Manual creation and imported setups use the same review as Quinn-created agents. */
 export function AgentSetupCard({ bot }: { bot: Bot }) {
@@ -64,7 +65,10 @@ function OwnSetup({ bot, userId }: { bot: Bot; userId?: string }) {
 
 function SetupComplete({ bot, setup }: { bot: Bot; setup: AgentSetupView }) {
   const [dismissed, setDismissed] = useState(false);
-  if (dismissed) return null;
+  // The ready card belongs to the activation moment; the next message replaces it with a real reply.
+  const [ready, showReady] = useUntilNextTurn(bot.id);
+  useEffect(() => { showReady(`${bot.name} is ready`); }, [showReady, bot.name]);
+  if (dismissed || !ready) return null;
   const workflow = setup.manifest.brief.workflows[0];
   const start = () => {
     prefillComposer(bot.id, workflow ? `Let’s try the ${stripInternalIds(workflow.name)} workflow.\n\nHere is the input:\n` : 'Here is the first task I’d like your help with:\n');

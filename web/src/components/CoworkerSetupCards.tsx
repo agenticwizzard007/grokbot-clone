@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, CheckCircle2, Circle, MessageSquare, ShieldCheck, Target, X } from 'lucide-react';
 import type { AgentSetupView, Bot, CoworkerSetupView } from '@shared/types';
+import { useUntilNextTurn } from '../activity/untilNextTurn';
 import { DEFAULT_AVATAR_SHAPE } from '@shared/avatar-shapes';
 import { BotAvatar } from '../avatar/BotAvatar';
 import { api } from '../lib/api';
@@ -29,7 +30,8 @@ function ScopedCoworkerSetups({ coordinator, userId }: { coordinator: Bot; userI
   const [setups, setSetups] = useState<CoworkerSetupView[]>([]);
   const [refresh, setRefresh] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const [confirmation, setConfirmation] = useState<string | null>(null);
+  // One-off: hidden once the user sends the next message, so it never reads as a later reply.
+  const [confirmation, setConfirmation] = useUntilNextTurn(coordinator.id);
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
@@ -77,6 +79,7 @@ export function AgentSetupReviewCard({ coordinator, setup, isCurrent, onRefresh,
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activated, setActivated] = useState(false);
+  const [activatedStatus, showActivated] = useUntilNextTurn(coordinator.id);
   const [editing, setEditing] = useState(false);
   const [changes, setChanges] = useState(() => readSetupCorrections(correctionKey).find(item => !item.receipt)?.answer ?? '');
   const [notice, setNotice] = useState('');
@@ -117,7 +120,7 @@ export function AgentSetupReviewCard({ coordinator, setup, isCurrent, onRefresh,
       const result = await configApi.activateSetup(setup.botId, review.onboarding.revision, direct ? undefined : coordinator.id);
       if (!isCurrent()) return;
       if (hasNewerRevision(result.onboarding.revision)) { onRefresh(); return; }
-      setActivated(true); onActivated(result); refocusComposer();
+      setActivated(true); showActivated(`${bot.name} activated.`); onActivated(result); refocusComposer();
     } catch (failure) {
       if (isCurrent()) { setError((failure as Error).message); onRefresh(); }
     } finally { pending.current = false; if (isCurrent()) setBusy(false); }
@@ -182,11 +185,11 @@ export function AgentSetupReviewCard({ coordinator, setup, isCurrent, onRefresh,
       if (hasNewerRevision(result.bot.onboarding?.revision ?? 0)) { onRefresh(); return; }
       useStore.setState(state => ({ bots: state.bots.map(existing => existing.id === result.bot.id &&
         (existing.onboarding?.revision ?? 0) <= (result.bot.onboarding?.revision ?? 0) ? { ...existing, onboarding: result.bot.onboarding } : existing) }));
-      setActivated(true); onActivated(); refocusComposer();
+      setActivated(true); showActivated(`${bot.name} activated.`); onActivated(); refocusComposer();
     } catch (failure) { if (isCurrent()) setError((failure as Error).message); }
     finally { pending.current = false; if (isCurrent()) setBusy(false); }
   };
-  if (activated) return <p role="status">{bot.name} activated.</p>;
+  if (activated) return activatedStatus ? <p role="status">{activatedStatus}</p> : null;
   return <>
     <article className="coworker-setup" aria-label={`${bot.name} setup`}>
       <div className="coworker-setup__heading"><span className="coworker-setup__icon" aria-hidden="true">{avatar}</span><div><span className="setup-review__eyebrow">Building your agent</span><h3>{bot.name}</h3></div><span className={`coworker-setup__badge${ready && !sent ? ' is-ready' : ''}`}>{sent ? unconfirmed ? 'Check delivery' : direct ? 'Answers sent' : 'Changes requested' : ready ? 'Ready for review' : 'In progress'}</span></div>

@@ -23,6 +23,10 @@ import { appendHistory, appendRow, emitBot, getBotRow, getLive, getRow, loadHist
 import type { ApprovalStatus, RowBody, ToolCallBody } from '../types.js';
 import { composioTools, connectionsDetail } from '../composio.js';
 import { appName } from '../tool-activity.js';
+import { recordToolResult } from '../activity/events.js';
+import { redactText } from '../activity/redact.js';
+import { RunStalled, unwatchRun, watchRun } from '../activity/watchdog.js';
+import { COMPUTER_FALLBACK_HINT, computerUnavailable } from './web-fetch-tools.js';
 import { systemPrompt } from './prompt.js';
 import { requestAppConnection, connectionRequiredMessage } from './app-connections.js';
 import { isSetupRefusal, messageText, operationalHistory } from './setup-reply.js';
@@ -434,6 +438,8 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
   aborts.set(botId, ctrl);
   running.set(botId, trigger);
   activeJobs.set(botId, jobId);
+  // Heartbeat and stall timeout (activity/watchdog.ts): a run without progress ends with a reason.
+  watchRun({ userId, botId, runId: jobId, abort: reason => { if (!ctrl.signal.aborted) ctrl.abort(reason); } });
   let depth = trigger.type === 'bot' ? trigger.depth : 0;
   const toolRows: number[] = [];
   let outcome: 'completed' | 'waiting' | 'interrupted' | 'failed' = 'completed';
@@ -634,8 +640,10 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
     const credits = !ctrl.signal.aborted && isCreditError(e)
       ? (e instanceof ApiCreditsError ? e : new ApiCreditsError(e, llmProvider(), llmProvider() === 'openrouter' ? env.openrouterBaseUrl : env.directBaseUrl)).credits
       : undefined;
-    const msg = ctrl.signal.aborted ? interruptionMessage(ctrl.signal) : credits ? 'Out of API credits' : `Something went wrong: ${e?.message ?? e}`;
-    if (getBotRow(botId)?.generation === bot.generation) appendRow(botId, 'notice', { type: 'notice', text: msg, tone: userStopped ? 'info' : 'error', terminal: true, ...(credits ? { credits } : {}),
+    const msg = ctrl.signal.aborted ? interruptionMessage(ctrl.signal) : credits ? 'Out of API credits' : `Something went wrong: ${redactText(String(e?.message ?? e))}`;
+    // A stalled run did real work: keep its steps with the error so it is reviewed before a retry.
+    const stalled = ctrl.signal.reason instanceof RunStalled ? { recovery: { jobId, activity: toolRows.flatMap(seq => { const step = getRow(botId, seq)?.body; return step?.type === 'tool-call' ? [{ label: step.label, status: step.status, summary: step.summary ? redactText(step.summary) : step.summary }] : []; }) } } : {};
+    if (getBotRow(botId)?.generation === bot.generation) appendRow(botId, 'notice', { type: 'notice', text: msg, tone: userStopped ? 'info' : 'error', terminal: true, ...(credits ? { credits } : {}), ...stalled,
       ...(!userStopped && trigger.type === 'user' ? { retry: { text: trigger.text } } : {}), ...audience });
     if (ctrl.signal.aborted) console.warn('[agent] turn interrupted', { botId, jobId, source: ctrl.signal.reason instanceof TurnInterruption ? ctrl.signal.reason.source : 'unknown' });
     else console.error('[agent] turn failed', botId);
@@ -643,6 +651,7 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
   } finally {
     run.closed = true;
     latency('turn', turnStart, { botId });
+    unwatchRun(botId, jobId);
     aborts.delete(botId);
     running.delete(botId);
     activeJobs.delete(botId);
@@ -908,10 +917,16 @@ async function processCalls(ctx: ToolCtx, st: PendingState, options: { nested?: 
           }
           st.approvalId = '';
           res = { output: JSON.stringify(program), summary: program.status === 'completed' ? 'Data processed' : program.status, isError: program.status !== 'completed' };
-        } else res = impl ? await impl.impl(args, { ...ctx, depth: st.depth, toolCallId: c.call_id })
-          : c.name.startsWith('mcp_') ? await runMcpTool(userId, botId, c.name, args)
-          : await runComposioTool({ ...ctx, readOnlyApps: ctx.readOnlyApps === true || pol.readOnlyApps }, c.name, args);
+        } else {
+          // A stalled or stopped run must not wait on a tool that ignores the abort signal.
+          const signal = turnSignal(botId);
+          const run = () => impl ? impl.impl(args, { ...ctx, depth: st.depth, toolCallId: c.call_id })
+            : c.name.startsWith('mcp_') ? runMcpTool(userId, botId, c.name, args)
+            : runComposioTool({ ...ctx, readOnlyApps: ctx.readOnlyApps === true || pol.readOnlyApps }, c.name, args);
+          res = signal ? await abortable(signal, run) : await run();
+        }
         assertTurnCanContinue();
+        if (res.isError && computerUnavailable(c.name, `${res.summary ?? ''} ${typeof res.output === 'string' ? res.output : ''}`) && typeof res.output === 'string') res.output += `\n${COMPUTER_FALLBACK_HINT}`;
         const successful = res.isError !== true && res.summary !== 'failed';
         apiRunDiagnostic({ event: 'tool_result', tool: c.name, admission: successful ? 'returned' : 'refused', ...(successful ? {} : { errorClass: 'tool_or_runner_error' }) });
         finishTool(botId, c.call_id, successful);
@@ -921,6 +936,8 @@ async function processCalls(ctx: ToolCtx, st: PendingState, options: { nested?: 
         apiRunDiagnostic({ event: 'tool_result', tool: c.name, admission: 'refused', errorClass: 'tool_or_runner_error' });
         finishTool(botId, c.call_id, false);
         res = { output: `Tool error: ${e?.message ?? e}`, isError: true, summary: String(e?.message ?? e).slice(0, 200), replan: /^(?:browser_|computer_|open_browser$|wait_for_browser_access$)/.test(c.name) };
+        // No computer: point the model at server-side fetch instead of waiting for one.
+        if (computerUnavailable(c.name, String(e?.message ?? e))) res.output += `\n${COMPUTER_FALLBACK_HINT}`;
         updateRow(botId, c.rowSeq, { ...body, status: 'error', summary: String(e?.message ?? e).slice(0, 200), completedAt: now() });
       } finally {
         latency('tool', toolStart, { botId, tool: c.name });
@@ -928,6 +945,8 @@ async function processCalls(ctx: ToolCtx, st: PendingState, options: { nested?: 
     }
     // Central redaction: no decrypted vault value leaves a tool result for history, transcripts, SSE or the model.
     res = scrubToolResult(res, botId);
+    // Live activity keeps the redacted output for the expandable result.
+    recordToolResult(userId, botId, getBotRow(botId)?.generation ?? -1, c.rowSeq, res.output);
     if (['SWARM_APPS_SEARCH', 'SWARM_APPS_EXECUTE'].includes(c.name) && (res.isError || res.summary === 'failed')) {
       failure = res.summary && res.summary !== 'failed' ? res.summary : 'The connected app operation failed. Check the connection in Settings, then retry. Review activity before repeating any external action.';
       res.endTurn = true;

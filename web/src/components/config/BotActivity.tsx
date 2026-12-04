@@ -12,6 +12,7 @@ import { HandoffList } from '../../handoffs/HandoffList';
 import { Check, CircleAlert, CircleDot, ClipboardCheck, MessageCircleQuestion, Plug, ShieldAlert } from 'lucide-react';
 import type { NeedsYouItem } from '../../lib/api';
 import { feedTime } from '../../lib/time';
+import { ActivityFeed } from '../../activity/ActivityFeed';
 
 const ATTENTION_ICON: Record<NeedsYouItem['type'], typeof Check> = { approval: ShieldAlert, question: MessageCircleQuestion, setup_review: ClipboardCheck, connect: Plug };
 const TASK_ICON = { done: [Check, 'success'], working: [CircleDot, 'primary'], needs_input: [CircleAlert, 'warn'] } as const;
@@ -42,6 +43,7 @@ export function BotActivity({ bot }: { bot: Bot }) {
       <Card><span>Approvals</span><strong>{attention.items ? attention.items.filter(item => item.type === 'approval').length : '-'}</strong><small>Pending</small></Card>
       <Card><span>Time saved</span><strong>{analytics?.totals ? fmtHours(analytics.totals.minutesSaved) : '-'}</strong><small>Estimated</small></Card>
     </div></Section>
+    {bot.kind !== 'room' && <Section><ActivityFeed key={bot.id} botId={bot.id} /></Section>}
     <Section title="Activity">
       {(tasks.error || attention.error) && <Row title="Could not refresh" trailing={<button className="cfg-btn cfg-btn--secondary" onClick={() => { tasks.retry(); attention.retry(); }}>Retry</button>} />}
       {attention.items?.map(item => <Row key={`${item.type}:${item.id}`} className="pb-feed-row" leading={feedIcon(ATTENTION_ICON[item.type] ?? CircleAlert, item.type === 'connect' ? 'danger' : 'warn')} title={item.title} trailing={<>{time(item.createdAt)}<button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => openNeedsYou(item)}>Review</button></>} />)}
@@ -50,7 +52,7 @@ export function BotActivity({ bot }: { bot: Bot }) {
         return <Row key={task.id} className="pb-feed-row" leading={feedIcon(Icon, tone)} title={task.title} trailing={<>{time(task.updatedAt)}<button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => openConversation(bot.id)}>{task.state === 'done' ? 'View result' : 'Open chat'}</button></>} />;
       })}
       {!tasks.error && !attention.error && (tasks.tasks === null || attention.items === null) && <p role="status">Loading activity...</p>}
-      {!tasks.error && !attention.error && tasks.tasks !== null && attention.items !== null && !tasks.tasks.length && !attention.items.length && <p>No activity yet.</p>}
+      {!tasks.error && !attention.error && tasks.tasks !== null && attention.items !== null && !tasks.tasks.length && !attention.items.length && <p>No tasks or approvals yet.</p>}
     </Section>
     {bot.kind !== 'room' && <HandoffList key={bot.id} botId={bot.id} />}
     {bot.kind === 'room' ? <Section title="Members"><MembersCard room={bot} /></Section> : <details className="pb-disclosure"><summary>More</summary>
