@@ -32,7 +32,6 @@
 .step__app { display: inline-flex; align-items: center; gap: 4px; flex: none; color: var(--color-text-secondary); }
 .step__app-name { font-weight: 500; }
 .live-activity__icon { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 16px; height: 16px; color: var(--color-text-secondary); }
-.live-activity__icon .toolkit-logo { background: transparent; }
 
 /* ---------- expandable details ---------- */
 .tool-detail { flex-basis: 100%; min-width: 0; margin: 0 0 2px 22px; font-size: 12px; line-height: 16px; color: var(--color-text-secondary); }
