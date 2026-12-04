@@ -17,6 +17,9 @@ import type { OutputCardProps } from '../../handoffs/OutputCard';
 // HTML parsing is loaded only for action cards, never on the initial chat path.
 const ActionPreview = lazy(() => import('./ToolPreview').then(m => ({ default: m.ActionPreview })));
 const RunOutputCard = lazy(() => import('../../handoffs/OutputCard').then(m => ({ default: m.OutputCard })));
+const VaultFormCard = lazy(() => import('./VaultFormCard').then(m => ({ default: m.VaultFormCard })));
+/** Vault fill approvals are per use: no standing grant, and the subtitle names the vault. */
+const isVaultApproval = (tool: string) => tool.startsWith('vault:');
 
 type Card<K extends CardBody['card']> = Extract<CardBody, { card: K }>;
 
@@ -44,7 +47,7 @@ export function ApprovalCard({ body }: { body: Card<'approval'> }) {
   const status = decision?.status ?? body.status;
   const pending = status === 'pending';
   const decide = (d: 'allow' | 'always' | 'deny') => run(d, () => useStore.getState().decideApproval(body.approvalId, d));
-  const name = clean(body.toolkitName ?? (body.toolkit ? humanizeToolkit(body.toolkit) : prettyTool(clean(body.tool))));
+  const name = isVaultApproval(body.tool) ? 'Password vault' : clean(body.toolkitName ?? (body.toolkit ? humanizeToolkit(body.toolkit) : prettyTool(clean(body.tool))));
   // Older persisted approvals stored their verified account label ahead of JSON.
   const accountLabel = body.accountLabel ?? body.detail?.match(/^Account: ([^\n]*)$/m)?.[1];
   const ref = useRef<HTMLDivElement>(null);
@@ -57,6 +60,7 @@ export function ApprovalCard({ body }: { body: Card<'approval'> }) {
           <div className="card__title">{clean(body.title)}</div>
           <div className="card__sub">{name}</div>
         </div>
+        {pending && <span className="approval-card__chip">Needs approval</span>}
       </div>
       {accountLabel && <div className="card__body">Account: {accountLabel}</div>}
       <Suspense fallback={<div className="card__body" role="status">Loading preview…</div>}><ActionPreview tool={body.tool} args={body.args} /></Suspense>
@@ -64,7 +68,7 @@ export function ApprovalCard({ body }: { body: Card<'approval'> }) {
         <>
           <ButtonGroup stack className="card__actions">
             <button type="button" className="btn btn--secondary" disabled={!!busy} onClick={() => decide('deny')}>Don't allow</button>
-            {body.tool !== 'update_profile:timezone' && <button type="button" className="btn btn--secondary" disabled={!!busy} onClick={() => decide('always')}>Always allow</button>}
+            {body.tool !== 'update_profile:timezone' && !isVaultApproval(body.tool) && <button type="button" className="btn btn--secondary" disabled={!!busy} onClick={() => decide('always')}>Always allow</button>}
             <button type="button" className="btn btn--primary" disabled={!!busy} onClick={() => decide('allow')}>Allow</button>
           </ButtonGroup>
           {error && <div className="card__error" role="alert">{clean(error)}</div>}
@@ -252,6 +256,7 @@ export function CardRow({ row, output, onSend, suggestions }: { row: Row } & Par
     case 'question': return <QuestionCard row={row} body={b} />;
     case 'connect': return <ConnectCard row={row} body={b} />;
     case 'draft': return <DraftCard row={row} body={b} />;
+    case 'vault': return <Suspense fallback={<div className="card" role="status">Loading secure form…</div>}><VaultFormCard row={row} body={b} /></Suspense>;
     default: return null;
   }
 }

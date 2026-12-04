@@ -1,10 +1,10 @@
 import { botSlug, routeBot, linkedWork, workHash, workTabLabel, type WorkRoute } from './userRoutes';
 
-export const APP_SECTIONS = ['general', 'appearance', 'agents', 'keys', 'usage', 'computer', 'messaging', 'permissions', 'apps', 'mcp', 'account', 'subscriptions', 'learning'] as const;
+export const APP_SECTIONS = ['general', 'appearance', 'agents', 'keys', 'usage', 'computer', 'messaging', 'permissions', 'apps', 'mcp', 'account', 'subscriptions', 'learning', 'vault'] as const;
 export const SETTINGS_LABELS: Record<AppSection, string> = {
-  general: 'General', appearance: 'Appearance', keys: 'API keys', usage: 'Usage', computer: 'Computer', messaging: 'Messaging',
+  general: 'General', appearance: 'Layout', keys: 'API keys', usage: 'Usage', computer: 'Computer', messaging: 'Messaging',
   permissions: 'Permissions', apps: 'Connected apps', mcp: 'MCP servers', account: 'Account',
-  subscriptions: 'Models & access', learning: 'Learning', agents: 'Agents',
+  subscriptions: 'Models & access', learning: 'Learning', agents: 'Agents', vault: 'Vault',
 };
 export const BOT_TABS = ['general', 'skills', 'memories', 'routines', 'learning', 'analytics'] as const;
 export type AppSection = typeof APP_SECTIONS[number];
@@ -116,6 +116,37 @@ export function screenHash(screen: Screen): string {
   }
 }
 
+// Server notices name Settings tabs in plain text so messaging channels stay readable.
+// Earlier releases called Models & access "Subscriptions"; stored rows and older bridges still say so.
+const SETTINGS_REFERENCE_SECTIONS = [
+  ...APP_SECTIONS.map((section): [string, AppSection] => [SETTINGS_LABELS[section], section]),
+  ['Subscriptions', 'subscriptions'] as [string, AppSection],
+].sort((a, b) => b[0].length - a[0].length);
+const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const SETTINGS_REFERENCE = new RegExp(`Settings (?:→|>) (${SETTINGS_REFERENCE_SECTIONS.map(([label]) => escapeRegExp(label)).join('|')})(?![\\w&])`, 'g');
+
+export type SettingsReferencePart = string | { text: string; hash: string };
+/**
+ * Splits notice text around "Settings → Models & access" style references so the row can render
+ * each one as a real in-app link to its existing #settings/<section> route, named with the tab's
+ * current label (older rows may say "Subscriptions"). Returns null when the text names no Settings tab.
+ */
+export function settingsReferenceParts(text: string): SettingsReferencePart[] | null {
+  const parts: SettingsReferencePart[] = [];
+  let last = 0;
+  for (const match of text.matchAll(SETTINGS_REFERENCE)) {
+    const section = SETTINGS_REFERENCE_SECTIONS.find(([name]) => name === match[1])![1];
+    if (match.index > last) parts.push(text.slice(last, match.index));
+    // Stored rows keep the label from when they were written; the link always shows today's tab name.
+    const label = match[0].slice(0, match[0].length - match[1].length) + SETTINGS_LABELS[section];
+    parts.push({ text: label, hash: screenHash({ kind: 'settings', section }) });
+    last = match.index + match[0].length;
+  }
+  if (!parts.length) return null;
+  if (last < text.length) parts.push(text.slice(last));
+  return parts;
+}
+
 /** Structural parents never depend on how a screen was opened. */
 export function parentScreen(screen: Screen): Screen | null {
   switch (screen.kind) {
@@ -190,7 +221,7 @@ export function screenTitle(screen: Screen, bots: NavigationBot[] = [], loaded =
     case 'handoff': title = 'Handoff'; break;
     case 'output': title = 'Output'; break;
     case 'chat': title = name; break;
-    case 'settings': title = screen.use ? 'Settings · About you' : screen.section ? `Settings · ${SETTINGS_LABELS[screen.section]}` : 'Settings'; break;
+    case 'settings': title = screen.use ? 'Settings · About you' : screen.dashboards ? 'Settings · Dashboards' : screen.section ? `Settings · ${SETTINGS_LABELS[screen.section]}` : 'Settings'; break;
     case 'work': {
       const scoped = screen.route.botSlug && routeBot(screen.route.botSlug, bots);
       const scope = scoped ? `${scoped.name} · ` : screen.route.botSlug && loaded ? 'Bot unavailable · ' : '';

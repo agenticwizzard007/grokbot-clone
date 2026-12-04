@@ -26,7 +26,7 @@ export const fieldName = (path: IntegrationPath, root = 'Root value') => path.le
   : root;
 
 const numberFormat = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 21 });
-export const formatIntegrationCell = (value: IntegrationCell) => value === null ? '—'
+export const formatIntegrationCell = (value: IntegrationCell) => value === null ? 'None'
   : typeof value === 'boolean' ? value ? 'Yes' : 'No'
   : typeof value === 'number' ? numberFormat.format(value)
   : value;

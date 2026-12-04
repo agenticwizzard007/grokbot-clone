@@ -119,3 +119,15 @@ test('artifact links retain their pathname without a chat hash when sign-in and 
     useStore.setState({ user: previous.user, bots: previous.bots, botsLoaded: previous.botsLoaded });
   }
 });
+
+test('signed out, the tab title names the sign-in page instead of the hidden Bots route', () => {
+  const previous = useStore.getState();
+  try {
+    useStore.setState({ authChecked: true, user: null });
+    assert.equal(document.title, 'Sign in · Swarm');
+    f.location.hash = '#tasks'; navigation.restore();
+    assert.equal(document.title, 'Sign in · Swarm', 'a route change while signed out keeps the sign-in title');
+  } finally {
+    useStore.setState({ user: previous.user, authChecked: previous.authChecked });
+  }
+});

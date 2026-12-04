@@ -52,6 +52,7 @@ import { FLOW_TOOLS, configureFlowTools } from './flow-tools.js';
 import { handoffService } from '../handoffs/handoff-service.js';
 import { enabled as handoffsEnabled } from '../handoffs/db.js';
 import { flowStore } from '../flow/summary.js';
+import { VAULT_TOOLS, maybeVaultFill, vaultPolicy } from '../vault/fill.js';
 
 configureHandoffTools(handoffService);
 configureFlowTools(flowStore, handoffService);
@@ -148,6 +149,7 @@ export const TOOLS: ToolDef[] = [
   }] } } : tool),
   ...FLOW_TOOLS,
   ...UI_REQUIREMENTS_TOOLS,
+  ...VAULT_TOOLS,
   {
     name: 'get_platform_state',
     description: 'Read authoritative Swarm configuration: this agent’s text model and provider, separate voice model, subscription CLI connection, recorded usage and optionally the model catalog or fresh connected-service status (include_connections). Use this for questions about this app; never browse Swarm or ask for a browser login to inspect its own configuration. Unknown subscription tiers or remaining provider allowance must not be guessed.',
@@ -195,6 +197,9 @@ export const TOOLS: ToolDef[] = [
     activity: 'on_its_computer',
     label: 'Typing',
     impl: async (a, ctx) => {
+      // Vault references (vault_<id>_<field>) are resolved and typed server side; the model never sees the value.
+      const vault = await maybeVaultFill('computer_type', a, ctx);
+      if (vault) return vault;
       const text = String(a.text);
       const screen = await onScreen(ctx);
       await screen.type(text);
@@ -662,6 +667,9 @@ export const TOOLS: ToolDef[] = [
       activity: 'browsing_web',
       label: 'Using the browser',
       impl: async (a, ctx) => {
+        // Vault references in browser_type/browser_fill_form are filled server side and never returned.
+        const vault = await maybeVaultFill(b.name, a ?? {}, ctx);
+        if (vault) return vault;
         const screen = await onScreen(ctx);
         if (!screen.browser) return { output: 'Browser tools are not available on this computer.', summary: 'No browser' };
         const recovery = ctx.recovery ?? new BrowserRecovery();
@@ -829,6 +837,15 @@ export type ExecutionPolicy = ReturnType<typeof policyFor> & { readOnlyApps: boo
  * Discovery can be cached; executeComposio rechecks the read-only attestation before dispatch.
  */
 export async function executionPolicyFor(userId: string, toolName: string, args: any, botId?: string): Promise<ExecutionPolicy> {
+  // Vault fills add their own per-use approval (cards always, logins per item, any origin mismatch). A blocked
+  // tool stays blocked; otherwise one approval card covers both the vault and the normal policy.
+  const vault = botId ? await vaultPolicy(userId, botId, toolName, args) : null;
+  const result = await appExecutionPolicyFor(userId, toolName, args, botId);
+  if (vault?.decision === 'ask' && result.decision !== 'block') return { decision: 'ask', key: vault.key, title: vault.title, readOnlyApps: false };
+  return result;
+}
+
+async function appExecutionPolicyFor(userId: string, toolName: string, args: any, botId?: string): Promise<ExecutionPolicy> {
   const base = policyFor(userId, toolName, args, botId);
   if (asksBeforeEveryAction(userId) || toolName !== 'SWARM_APPS_EXECUTE') return { ...base, readOnlyApps: false };
   const slug = typeof args?.tool_slug === 'string' ? args.tool_slug : '';

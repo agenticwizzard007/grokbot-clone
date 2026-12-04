@@ -2,12 +2,13 @@ import { prefillComposer } from '../Composer';
 import { openConversation } from '../../configStore';
 import { TaskCount } from './TaskCount';
 import { taskCountState } from '../../lib/taskCount';
-import { Page, Section, Card } from '../layout';
+import { Page, Section, Card, ButtonGroup } from '../layout';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, CircleAlert, Plus, Search, X } from 'lucide-react';
+import { ArrowRight, CircleAlert, ListChecks, Plus, Search, X } from 'lucide-react';
 import { useConfigUI } from '../../configStore';
 import { botSlug, routeBot, workTabLabel, type WorkTab } from '../../lib/userRoutes';
 import { useStore } from '../../store';
+import { useCompactLayout } from '../../lib/useCompactLayout';
 import { RosterFeedback } from '../LoadFeedback';
 import { TeamBoard } from './TeamBoard';
 import { WorkflowsPanel } from './WorkflowsPanel';
@@ -55,6 +56,10 @@ function WorkWorkspace() {
   // Titles are fixed. A Bot is named only when the user filtered to it.
   const scope = selectedBot ? `${selectedBot.name} · ` : unavailable && botsLoaded ? 'Bot unavailable · ' : '';
   const title = heading?.title ?? workTabLabel(tab);
+  const compact = useCompactLayout();
+  // On phones the shell header already shows this title; keep it for screen readers and focus only.
+  const shellTitled = compact && title === workTabLabel(tab) && !scope;
+  const workTabs = !heading?.detail && <nav className="work-tabs" aria-label="Work sections">{TABS.map(item => <button key={item} type="button" aria-current={item === tab ? 'page' : undefined} onClick={() => updateContext({ tab: item })}>{workTabLabel(item)}</button>)}</nav>;
 
 
   const { tasks, error, retry } = useTasks(botFilter, !rosterUnavailable && !unavailable && tab === 'Tasks');
@@ -74,6 +79,15 @@ function WorkWorkspace() {
   const matchingCount = filter === 'open' ? counts.all - counts.done : counts[filter];
   const resultsKnown = tasks !== null && !error && (attentionKnown || filter === 'working' || filter === 'done');
   const empty = resultsKnown && matchingCount === 0;
+  // The status tiles only help once there is work to count.
+  const noTasks = tasks !== null && !error && attentionKnown && scoped.length + waitingItems.length === 0;
+  const addTask = () => {
+    const bot = selectedBot ?? bots.find(b => b.isPrimary) ?? bots[0];
+    if (bot) {
+      prefillComposer(bot.id, 'Create a task: ');
+      openConversation(bot.id);
+    }
+  };
   const countLabel = (state: Exclude<Filter, 'open'>) => <TaskCount className="task-filter__count" count={counts[state]} name={state === 'needs_input' ? 'Pending input count' : 'Task count'} label={`${counts[state]} tasks`} state={taskCountState([
     { known: tasks !== null, error },
     ...(state === 'all' || state === 'needs_input' ? [{ known: attention.items !== null, ...attention }] : []),
@@ -86,11 +100,20 @@ function WorkWorkspace() {
   return (
     <main className={`chat tasks-view${tab === 'Reports' ? ' tasks-view--artifacts' : ''}`} aria-labelledby="tasks-heading">
       <div className="tasks-view__scroll" ref={scroll} tabIndex={0} role="region" aria-labelledby="tasks-heading">
-        <Page type="wide" className="tasks-view__inner work-ui">
-          <div className="work-heading"><div className="work-heading__copy"><h1 id="tasks-heading" ref={pageHeading} tabIndex={-1}>{title === workTabLabel(tab) ? `${scope}${title}` : title}</h1>{tab === 'Tasks' && <p>Keep your team’s work moving.</p>}</div>
-            {tab === 'Tasks' && <div className="tasks-heading-actions"><TaskLoopsLink /><button type="button" className="btn btn--primary" onClick={() => { const bot = selectedBot ?? bots.find(b => b.isPrimary) ?? bots[0]; if (bot) { prefillComposer(bot.id, 'Create a task: '); openConversation(bot.id); } }} disabled={!bots.length}><Plus size={16} aria-hidden />Add task</button></div>}
+        <Page type="list" className="tasks-view__inner work-ui">
+          {/* Phones: the tabs sit directly under the shell header, which already names the page. */}
+          {compact && workTabs}
+          <div className={`work-heading${shellTitled ? ' work-heading--shell-titled' : ''}`}>
+            <div className={`work-heading__copy${shellTitled ? ' sr-only' : ''}`}>
+              <h1 id="tasks-heading" ref={pageHeading} tabIndex={-1}>{title === workTabLabel(tab) ? `${scope}${title}` : title}</h1>
+              {tab === 'Tasks' && <p>Keep your team’s work moving.</p>}
+            </div>
+            {tab === 'Tasks' && <ButtonGroup className="tasks-heading-actions">
+              <TaskLoopsLink />
+              <button type="button" className="btn btn--primary" onClick={addTask} disabled={!bots.length}><Plus size={16} aria-hidden />Add task</button>
+            </ButtonGroup>}
           </div>
-          {!heading?.detail && <nav className="work-tabs" aria-label="Work sections">{TABS.map(item => <button key={item} type="button" aria-current={item === tab ? 'page' : undefined} onClick={() => updateContext({ tab: item })}>{workTabLabel(item)}</button>)}</nav>}
+          {!compact && workTabs}
           <RosterFeedback />
           {!rosterUnavailable && <>
           {tab !== 'Tasks' && unavailable && <p role="status">This Bot is no longer available. Return to Tasks to choose another scope.</p>}
@@ -104,9 +127,9 @@ function WorkWorkspace() {
           </Card>}
           {selectedBot && <div className="tasks-scope" role="status"><span>Showing tasks for {selectedBot.name}</span><button type="button" className="work-button" aria-label={`Show all Bots: clear the ${selectedBot.name} filter`} onClick={() => updateContext({ botId: undefined })}>Show all Bots</button></div>}
           <div className="tasks-toolbar">
-            <div className="task-filters" role="group" aria-label="Filter tasks by status">
+            {!noTasks && <div className="task-filters" role="group" aria-label="Filter tasks by status">
               {FILTERS.map(({ key, label }) => <button key={key} type="button" aria-pressed={filter === key} className={`task-filter is-${key}${filter === key ? ' is-selected' : ''}`} onClick={() => setFilter(key)}><span>{label}</span>{countLabel(key)}</button>)}
-            </div>
+            </div>}
             <div className="tasks-toolbar__tools">
             <div className="tasks-search"><Search size={16} aria-hidden /><label className="sr-only" htmlFor="task-search">Search tasks</label><input ref={searchInput} id="task-search" type="search" placeholder="Search tasks…" value={query} onChange={event => setQuery(event.currentTarget.value)} />{query && <button type="button" aria-label="Clear task search" onClick={clearSearch}><X size={14} aria-hidden /></button>}</div>
             <label className="tasks-owner"><span className="sr-only">Filter by Bot</span><select className="tasks-bot-filter" aria-label="Filter tasks by bot" value={botFilter ?? 'all'} onChange={(event) => updateContext({ botId: event.currentTarget.value === 'all' ? undefined : event.currentTarget.value })}>
@@ -118,7 +141,8 @@ function WorkWorkspace() {
           {!unavailable && <AttentionStatus attention={attention} />}
           {unavailable ? <Card role="status">Bot unavailable</Card> : tasks === null ? (!error && <Card role="status">Loading tasks...</Card>) : <>
             {search && <p className="tasks-search-result" role="status">{resultsKnown ? `${matchingCount} matching ${matchingCount === 1 ? 'task' : 'tasks'}` : 'Search results may be incomplete.'}</p>}
-            {empty && <div className="tasks-empty" aria-live="polite"><Search size={24} aria-hidden /><h2 className="tasks-empty-title">{search ? 'No matching tasks' : filter === 'needs_input' ? 'No pending tasks' : filter === 'done' ? 'Nothing finished yet' : filter === 'working' ? 'No tasks in progress' : 'No tasks yet'}</h2><p>{search ? 'Try a different task name or Bot.' : filter === 'needs_input' ? 'You’re all caught up. Your team can keep moving.' : 'Ask a Bot to take on a task to see its progress here.'}</p>{search && <button type="button" className="link-btn" onClick={clearSearch}>Clear search</button>}</div>}
+            {empty && <div className="tasks-empty" aria-live="polite">{search ? <Search size={24} aria-hidden /> : <ListChecks size={24} aria-hidden />}<h2 className="tasks-empty-title">{search ? 'No matching tasks' : noTasks ? 'No tasks yet' : filter === 'needs_input' ? 'No pending tasks' : filter === 'done' ? 'Nothing finished yet' : filter === 'working' ? 'No tasks in progress' : 'No tasks yet'}</h2><p>{search ? 'Try a different task name or Bot.' : noTasks ? 'Ask a Bot to take on a task to see its progress here.' : filter === 'needs_input' ? 'You’re all caught up. Your team can keep moving.' : 'Ask a Bot to take on a task to see its progress here.'}</p>{search ? <button type="button" className="link-btn" onClick={clearSearch}>Clear search</button>
+              : noTasks && <button type="button" className="btn btn--primary tasks-empty__add" onClick={addTask} disabled={!bots.length}><Plus size={16} aria-hidden />Add task</button>}</div>}
             {!empty && <div className={`task-board${filter !== 'all' ? ' is-filtered' : ''}`}>
               {shownColumns.map(column => <Section key={column.key} className={`task-column is-${column.key}`} title={<button type="button" className={`task-column__filter is-${column.key}`} aria-pressed={filter === column.key} onClick={() => setFilter(column.key)}><span className="task-column__label"><span className="task-column__dot" aria-hidden />{column.title}</span>{countLabel(column.key)}</button>} aria-label={column.title}>
                 {column.key === 'needs_input' && matchedWaiting.map(item => <NeedsYouCard key={`${item.type}:${item.id}`} item={item} bot={byId.get(item.botId)} />)}

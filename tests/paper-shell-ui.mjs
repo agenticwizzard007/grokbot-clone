@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { cp, mkdir, writeFile } from 'node:fs/promises';
 import { preview } from '../web/node_modules/vite/dist/node/index.js';
 import { chromium } from 'playwright';
-const evidence = 'docs/design/paper/build/pb-b';
+const evidence = process.env.PAPER_SHELL_EVIDENCE || '.context/pb-b';
 await mkdir(evidence, { recursive: true });
 await mkdir('.context/pb-b', { recursive: true });
 const outDir = `${process.cwd()}/.context/paper-shell-dist`;
@@ -50,10 +50,15 @@ async function screenshot(page, slug, width, theme) {
 try {
  for (const width of [320,390,500,768,1280]) for (const theme of ['light','dark']) {
   const { page, errors } = await shellFixture(browser, width, theme); last = page;
+  await page.route('**/api/usage/summary', route => route.fulfill({ json: {
+   plan: { name: 'Claude Max', provider: 'claude-cli', unit: 'percent', percentUsed: 42, resetsAt: null },
+   ownKeys: { usedCents: 0, requests: 0 },
+  } }));
   await page.goto(`${process.env.UI_ORIGIN}/#bot/coordinator`);
   await page.locator('.composer__input').waitFor();
   await page.waitForFunction(() => document.querySelector('.model-pill')?.getAttribute('aria-busy') === 'false');
   if (width > 760) {
+   await page.locator('.sidebar-usage .provider-icon[data-provider=claude]').waitFor();
    assert.equal(await page.locator('.sidebar-usage .provider-icon[data-provider]').count(), 1, 'Usage has a real provider mark');
    assert.equal(await page.locator('.sidebar-usage .provider-icon[data-provider=claude]').evaluate(el => getComputedStyle(el).color), 'rgb(217, 119, 87)');
   }
@@ -68,11 +73,11 @@ try {
   await screenshot(page, 'chat-sidebar', width, theme);
   if (width > 760) {
    assert.equal(await page.locator('.sidebar').evaluate(el => el.getBoundingClientRect().width), 272);
-   assert.deepEqual(await page.locator('.sidebar__nav button').allTextContents(), ['All Bots','Tasks','Files']);
+   assert.deepEqual((await page.locator('.sidebar__nav button').allTextContents()).map(label => label.trim()), ['All Bots','Tasks','Files']);
    await page.keyboard.press('Control+b');
    assert.equal(await page.locator('.sidebar').evaluate(el => el.getBoundingClientRect().width), 76);
    await page.getByRole('button', { name: /Account & settings$/ }).click();
-   assert.deepEqual(await page.getByRole('menuitem').allTextContents(), ['SettingsCtrl+,','Usage','Models and access','Connect apps','Log out']);
+   assert.deepEqual(await page.getByRole('menuitem').allTextContents(), ['SettingsCtrl+,','Usage','Loops','Models and access','Connect apps','Log out']);
    await audit(page, '.sidebar, .menu');
    await screenshot(page, 'rail-account-menu', width, theme);
    await page.keyboard.press('Escape'); await page.keyboard.press('Control+b');
@@ -99,17 +104,39 @@ try {
   }
   await screenshot(page, 'bots-tab', width, theme);
   await page.evaluate(() => { location.hash = '#settings'; });
+  const settings = page.getByRole('region', { name: 'Settings', exact: true });
+  const assertSettingsFrame = async () => {
+   assert.equal(await page.locator('.sidebar, .shell-menu, .phone-drawer').count(), 0, 'Settings hides app navigation');
+   assert.equal(await page.locator('.shell-header').isVisible(), width <= 760, 'Phone Settings retains the shell header');
+   assert.ok(await settings.evaluate(el => {
+    const { left, right } = el.getBoundingClientRect();
+    return Math.abs(left) <= 1 && Math.abs(right - innerWidth) <= 1;
+   }), 'Settings spans the viewport');
+  };
   await page.locator('.settings-nav__item').first().waitFor();
-  await audit(page, '.settings-nav, .shell-header, .sidebar, .phone-tabs');
+  await assertSettingsFrame();
+  await audit(page, '.settings-nav, .shell-header, .phone-tabs');
   await screenshot(page, 'settings-home', width, theme);
   await page.getByRole('button', { name: 'General', exact: true }).click();
   await page.locator('.settings-general').waitFor();
-  await audit(page, '.settings-general, .settings-nav, .shell-header, .sidebar');
-  if (width > 760) assert.equal(await page.locator('.app-settings__nav').evaluate(el => el.getBoundingClientRect().width), 220);
-  if (width > 760) { assert.equal(await page.locator('.sidebar .pinned__tile').isVisible(), true, 'Bot list stays visible in Settings'); }
+  await assertSettingsFrame();
+  await audit(page, '.settings-general, .settings-nav, .shell-header');
+  if (width > 760) assert.equal(await page.locator('.app-settings__nav').evaluate(el => el.getBoundingClientRect().width), 288);
   await screenshot(page, 'settings-general', width, theme);
   await page.getByRole('button', { name: 'View', exact: true }).click();
   await audit(page, '.settings-shortcuts');
+  if (width > 760) {
+   await settings.locator('.app-settings__nav').getByRole('button', { name: 'Back to chat', exact: true }).click();
+   await page.locator('#shell-chat-header').getByRole('button', { name: 'Coordinator', exact: true }).waitFor();
+   await page.locator('.sidebar:not(.is-collapsed) .pinned__tile').waitFor();
+  } else {
+   await page.locator('.shell-back').click();
+   await page.waitForURL('**/#settings');
+   await assertSettingsFrame();
+   await page.locator('.phone-tabs').getByRole('button', { name: 'Bots', exact: true }).click();
+   await page.waitForURL('**/#bots');
+   await page.getByRole('button', { name: 'Open navigation', exact: true }).waitFor();
+  }
   assert.deepEqual(errors, []);
   results.push({ width, theme, pass: true }); console.log(`PASS Paper shell ${width} ${theme}`);
   await page.context().close();

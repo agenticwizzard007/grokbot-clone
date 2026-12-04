@@ -47,8 +47,34 @@ export async function auditSidebarPolish(routes, output = path.resolve('.context
           try {
             const hash = route.hash.replace('{bot}', server.fixture.bot.id).replace('{room}', server.fixture.room);
             await page.goto(`${server.base}/${hash}`);
-            await page.locator('.shell-header').waitFor();
+            const isSettings = /^#settings(?:\/|$)/.test(hash);
+            const settings = page.getByRole('region', { name: 'Settings', exact: true });
+            await (isSettings ? settings : page.locator('.shell-header')).waitFor();
             await page.waitForFunction(async () => (await import('/src/customization/store.ts')).useCustomization.getState().status === 'ready');
+            if (isSettings) {
+              assert.equal(await page.locator('.sidebar, .shell-menu, .phone-drawer').count(), 0, 'Settings hides app navigation');
+              assert.ok(await settings.evaluate(el => {
+                const { left, right } = el.getBoundingClientRect();
+                return Math.abs(left) <= 1 && Math.abs(right - innerWidth) <= 1;
+              }), 'Settings spans the viewport');
+              if (width > 760) {
+                await settings.locator('.app-settings__nav').getByRole('button', { name: 'Back to chat', exact: true }).click();
+                await page.waitForURL(/#bot\/[^/]+$/);
+              } else {
+                const back = page.locator('.shell-back');
+                if (hash === '#settings/appearance/use') {
+                  await back.click();
+                  await page.waitForURL('**/#settings/appearance');
+                }
+                if (hash !== '#settings') {
+                  await back.click();
+                  await page.waitForURL('**/#settings');
+                }
+                await page.locator('.phone-tabs').getByRole('button', { name: 'Bots', exact: true }).click();
+                await page.waitForURL('**/#bots');
+              }
+              await settings.waitFor({ state: 'detached' });
+            }
             if (width <= 760) {
               const open = page.getByRole('button', { name: 'Open navigation', exact: true });
               if (await open.isVisible()) await open.click();

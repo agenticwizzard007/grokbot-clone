@@ -9,7 +9,7 @@ export async function snapshotStagingVolume({ run, now = Date.now, sleep = ms =>
   const deadline = now() + timeoutMs;
   const command = args => {
     assert.ok(now() < deadline, 'Volume snapshot deadline reached; deployment stopped');
-    return run([...args, '-a', 'swarm-team'], Math.min(60_000, deadline - now()));
+    return run([...args, '-a', 'swarm-team-app'], Math.min(60_000, deadline - now()));
   };
   const read = args => retryCommand(() => command(args), { sleep: ms => sleep(Math.min(ms, Math.max(0, deadline - now()))), log });
   const volumes = JSON.parse(await read(['volumes', 'list', '--json'])).filter(v => v.name === 'swarm_data' && v.attached_machine_id);

@@ -4,7 +4,7 @@ import { useEffectiveConfig, useUiConfig, useUiPatch, useSuggestionsAvailable } 
 import { navigation, openConversation } from '../../configStore';
 import { useStore } from '../../store';
 import { prefillComposer } from '../Composer';
-import { ButtonGroup, Card, Row, Section } from '../layout';
+import { Card, Row } from '../layout';
 import { Switch } from './ui';
 import { UiPreviewCard } from '../cards/UiPreviewCard';
 import { AppearanceSection } from './appearance/Controls';
@@ -15,17 +15,14 @@ import { Manage } from './appearance/Manage';
 import { appearanceRequest, AppearanceError, readPreview, readSaved } from './appearance/api';
 import { refreshAppearance, showAppearancePreview } from './appearance/runtime';
 import { Requirements } from './appearance/Requirements';
+import { useCompactLayout } from '../../lib/useCompactLayout';
 import '../../styles/appearance.css';
 
 export function AppearanceSettings() {
   const doc = useEffectiveConfig();
   const screen = navigation.screen;
   const dashboardSection = screen?.kind === 'settings' && screen.dashboards;
-  useEffect(() => {
-    if (!dashboardSection) return;
-    const frame = requestAnimationFrame(() => document.getElementById('appearance-dashboards')?.scrollIntoView({ block: 'start' }));
-    return () => cancelAnimationFrame(frame);
-  }, [dashboardSection]);
+  const compact = useCompactLayout();
   const { saved, revision, status } = useUiConfig();
   const write = useUiPatch();
   const bots = useStore(s => s.bots);
@@ -61,16 +58,21 @@ export function AppearanceSettings() {
   const ask = () => { const bot = bots.find(b => b.isPrimary) ?? bots[0]; if (bot) { prefillComposer(bot.id, 'Help me create or edit a dashboard: '); openConversation(bot.id); } };
   if (status === 'disabled') return <p role="status">Layout settings are unavailable.</p>;
   return <div className="appearance-settings">
-    <Section aria-label="Customize"><ButtonGroup><button type="button" className="cfg-btn cfg-btn--primary" disabled={!bots.length} onClick={ask}>Ask your agent</button></ButtonGroup></Section>
+    <AppearanceSection title="Customize">
+      <Row title="Dashboard help" subtitle="Create or edit a dashboard with your agent." trailing={<button type="button" className="cfg-btn cfg-btn--primary" disabled={!bots.length} onClick={ask}>Ask your agent</button>} />
+    </AppearanceSection>
     {profileAvailable && !dashboardSection && <Requirements embedded />}
-    {previewCard && <UiPreviewCard key={previewCard.previewId} body={previewCard} />}
+    {!dashboardSection && previewCard && <UiPreviewCard key={previewCard.previewId} body={previewCard} />}
     {errors.length > 0 && <Card role="alert" className="appearance-errors">{errors.map((error, i) => <p key={i}>{error.message}{error.hint ? ` ${error.hint}` : ''}{error.suggested ? ` Try ${error.suggested}.` : ''}</p>)}</Card>}
-    <fieldset disabled={status === 'loading'} className="appearance-fields" aria-label="Layout controls" aria-busy={busy}>
-      <Dashboards error={errors.map(e => e.message).join(' ')} doc={saved} patch={patch} readSaved={async () => (await readSaved()).doc} />
-      <LayoutControls doc={doc} patch={patch} />
-      <Shortcuts doc={doc} patch={patch} />
-      <AppearanceSection title="Agent"><Row title="Apply my agent's changes right away" trailing={<Switch label="Apply my agent's changes right away" on={agentAuto} disabled={!agentReady} onChange={value => void run(async () => { await appearanceRequest('/account/preferences', 'PATCH', { uiAgentApply: value ? 'auto' : 'ask' }); setAgentAuto(value); })} />} /></AppearanceSection>
-      <Manage doc={saved} revision={revision} run={run} onPreview={onPreview} onChange={refreshAppearance} />
+    <fieldset disabled={status === 'loading'} className="appearance-fields" aria-label={dashboardSection ? 'Dashboard controls' : 'Layout controls'} aria-busy={busy}>
+      {/* On phones Layout leaves dashboards to their own Settings tab, whose title already says Dashboards. */}
+      {(dashboardSection || !compact) && <Dashboards untitled={compact} error={errors.map(e => e.message).join(' ')} doc={saved} patch={patch} readSaved={async () => (await readSaved()).doc} />}
+      {!dashboardSection && <>
+        <LayoutControls doc={doc} patch={patch} />
+        <Shortcuts doc={doc} patch={patch} />
+        <AppearanceSection title="Agent"><Row title="Apply my agent's changes right away" trailing={<Switch label="Apply my agent's changes right away" on={agentAuto} disabled={!agentReady} onChange={value => void run(async () => { await appearanceRequest('/account/preferences', 'PATCH', { uiAgentApply: value ? 'auto' : 'ask' }); setAgentAuto(value); })} />} /></AppearanceSection>
+        <Manage doc={saved} revision={revision} run={run} onPreview={onPreview} onChange={refreshAppearance} />
+      </>}
     </fieldset>
   </div>;
 }

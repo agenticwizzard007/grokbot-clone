@@ -1,3 +1,4 @@
+import { env } from '../env.js';
 /**
  * iMessage and SMS show text as typed: no bold or italics. Strip Markdown to plain text a person would write.
  * Lists stay as lines; links become "text (url)"; tables become one line per row.
@@ -60,3 +61,16 @@ export function chunk(text: string, max = 3800): string[] {
 }
 
 export const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
+/** Generated text can contain pasted credentials or provider errors. Never forward known server keys or common credential fields. */
+export function redactTextCredentials(text: string) {
+  for (const secret of [env.sessionSecret, env.inkboxIdentityKey, env.inkboxAdminKey, env.inkboxSigningKey,
+    env.composioKey, env.directKey, env.openrouterKey, process.env.GOOGLE_CLIENT_SECRET, process.env.APPLE_PRIVATE_KEY]) {
+    if (secret && secret.length >= 8) text = text.replaceAll(secret, '[redacted]');
+  }
+  return text
+    .replace(/\bBearer[ \t]+[A-Za-z0-9_.~+\/-]+=*/gi, 'Bearer [redacted]')
+    .replace(/(["']?\b(?:access[_ -]?token|refresh[_ -]?token|id[_ -]?token|oauth[_ -]?code|client[_ -]?secret|api[_ -]?key|authorization|password)["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s&;,]+)/gi, '$1[redacted]')
+    .replace(/([?&]code=)[^\s&]+/gi, '$1[redacted]')
+    .replace(/\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]+|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)/g, '[redacted]');
+}

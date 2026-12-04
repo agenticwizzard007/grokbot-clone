@@ -11,20 +11,21 @@ export class TextSigninLimiter {
   constructor(
     private readonly clock: () => number = () => Date.now(),
     private readonly maxBuckets = TEXT_SIGNIN_MAX_BUCKETS,
+    private readonly policy = { windowMs: TEXT_SIGNIN_WINDOW_MS, sourceLimit: TEXT_SIGNIN_SOURCE_LIMIT, recipientLimit: TEXT_SIGNIN_RECIPIENT_LIMIT },
   ) {}
 
   get size() { return this.buckets.size; }
 
   allow(source: string, recipient: string): boolean {
     const now = this.clock();
-    const cutoff = now - TEXT_SIGNIN_WINDOW_MS;
+    const cutoff = now - this.policy.windowMs;
     for (const [key, hits] of this.buckets) {
       if (hits[hits.length - 1] > cutoff) break;
       this.buckets.delete(key);
     }
     // Count source attempts even when the recipient has already reached its quota.
-    return this.take(`source:${source}`, TEXT_SIGNIN_SOURCE_LIMIT, now, cutoff)
-      && this.take(`recipient:${recipient}`, TEXT_SIGNIN_RECIPIENT_LIMIT, now, cutoff);
+    return this.take(`source:${source}`, this.policy.sourceLimit, now, cutoff)
+      && this.take(`recipient:${recipient}`, this.policy.recipientLimit, now, cutoff);
   }
 
   private take(key: string, limit: number, now: number, cutoff: number): boolean {

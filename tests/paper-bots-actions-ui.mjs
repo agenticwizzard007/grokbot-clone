@@ -62,7 +62,8 @@ try {
   await page.getByRole('button', { name: 'Retry members', exact: true }).waitFor();
   await page.unroute(`**/api/rooms/${server.fixture.room}/members`);
   await page.getByRole('button', { name: 'Retry members', exact: true }).click();
-  await page.locator('.pb-room-member').first().waitFor();
+  // Paper v3 phone room header: loaded members show as the "N Bots, 1 person" subtitle.
+  await page.locator('#shell-chat-header .chat__subtitle').filter({ hasText: /\d+ Bots?, 1 person/ }).waitFor();
   await page.getByRole('button', { name: 'Retry members', exact: true }).waitFor({ state: 'detached' });
   console.log('PASS creation, saved settings and learning, draft guards, room setup gate, member recovery, and focus return');
 } finally { await browser.close(); await server.close(); }

@@ -18,7 +18,7 @@ import { openrouterConnection, personalOpenRouterKey, usesPersonalOpenRouter } f
  */
 
 export type LlmProvider = 'direct' | 'openrouter' | 'codex-cli' | 'claude-cli';
-export const NO_LLM_KEY = 'Connect a subscription in Settings → Subscriptions, or add a model key in Settings → API keys.';
+export const NO_LLM_KEY = 'Connect a subscription in Settings → Models & access, or add a model key in Settings → API keys.';
 
 const clients = new Map<string, { sig: string; client: OpenAI }>();
 

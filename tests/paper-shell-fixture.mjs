@@ -13,7 +13,8 @@ export async function shellFixture(browser, width = 1280, theme = 'light') {
     bot.model = 'claude/sonnet-4-5';
   }
   f.fixture.bots.push({ ...f.fixture.bots[1], id: 'project-room', name: 'Project room', kind: 'room', memberIds: ['coordinator', 'research-bot'] });
-  f.fixture.respond = ({ path }) => {
+  f.fixture.respond = ({ path, method }) => {
+    if (path === '/api/usage/connections/refresh' && method === 'POST') return { status: 202, json: { ok: true } };
     if (path === '/api/models') return { json: { provider: 'claude-cli', billing: 'plan', plan: 'max', usage: { available: true, checkedAt: Date.now(), windows: [{ label: 'Weekly', usedPercent: 42, resetsAt: null }] }, defaultModel: 'claude/sonnet-4-5', models: [{ id: 'claude/sonnet-4-5', name: 'Sonnet 4.5', short: 'Sonnet 4.5', author: 'anthropic', efforts: ['low', 'medium', 'high'], defaultEffort: 'medium' }], favourites: ['claude/sonnet-4-5'] } };
     if (path === '/api/cli') return { json: { runtime: 'server', selected: null, connected: false, providers: { codex: { installed: true, authenticated: false }, claude: { installed: true, authenticated: false } } } };
     if (path === '/api/providers/openrouter') return { json: { connected: false, linked: false, selected: false, active: false, hint: null } };

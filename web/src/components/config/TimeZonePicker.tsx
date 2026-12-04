@@ -1,5 +1,5 @@
 import { useId, useMemo, useRef, useState } from 'react';
-import type { TimeZoneOption } from './settingsLogic';
+import { UNSET_TIME_ZONE_LABEL, type TimeZoneOption } from './settingsLogic';
 
 /** Searchable listbox with explicit selection so typing never saves a partial zone. */
 export function TimeZonePicker({ value, options, disabled, onChange }: {
@@ -14,7 +14,7 @@ export function TimeZonePicker({ value, options, disabled, onChange }: {
     || option.value.toLowerCase().includes(query.trim().toLowerCase())), [options, query]);
   const close = () => { setOpen(false); trigger.current?.focus(); };
   const choose = (zone: string) => { close(); onChange(zone); };
-  const currentLabel = value ? options.find(option => option.value === value)?.label ?? value : 'Not set (using UTC)';
+  const currentLabel = value ? options.find(option => option.value === value)?.label ?? value : UNSET_TIME_ZONE_LABEL;
   const move = (index: number) => {
     setActive(index);
     document.getElementById(`${id}-${index}`)?.scrollIntoView({ block: 'nearest' });

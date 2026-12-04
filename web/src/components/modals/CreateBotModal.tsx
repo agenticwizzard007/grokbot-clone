@@ -1,4 +1,4 @@
-import { ChevronDown, MessageSquare, SlidersHorizontal } from 'lucide-react';
+import { ChevronDown, MessageSquare, SlidersHorizontal, Users, X } from 'lucide-react';
 import { create } from 'zustand';
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import type { AvatarColor, AvatarShape, Bot } from '@shared/types';
@@ -209,7 +209,7 @@ function CreateBotForm({ inline, userId }: { inline: boolean; userId: string | u
 
   const title = flow === 'create' ? 'Create a Bot' : 'Import a saved setup';
   const content = (
-    <Page type="form" title={title} className="create-bot__page">
+    <Page type="form" title={title} className={`create-bot__page${flow === 'create' ? ' create-bot__page--shell-titled' : ''}`}>
       {completedImport ? <div className="setup-create__form">
         <div className="setup-create__description" role="status"><strong>Setup imported</strong><p>{completedImport.name} is in your Bots.</p></div>
         <div className="setup-paper__actions"><button type="button" className="cfg-btn cfg-btn--primary" onClick={() => openImportedSetup(completedImport.botId)}>Open imported setup</button></div>
@@ -243,8 +243,10 @@ function CreateBotForm({ inline, userId }: { inline: boolean; userId: string | u
                 <input className="text-input" placeholder="Give your Bot a name" aria-required="true" ref={nameInput}
                   value={name} maxLength={60} autoFocus={!mobile}
                   onChange={event => { lastInputAt.current = performance.now(); setName(event.target.value); }}
-                  onCompositionEnd={event => setName(event.currentTarget.value)} />
+                  onCompositionEnd={event => setName(event.currentTarget.value)} aria-describedby={!name.trim() ? `${goalId}-name-hint` : undefined} />
               </label>
+              {/* The disabled Create Bot button needs a visible reason next to the field that unlocks it. */}
+              {!name.trim() && <p className="create-bot__name-hint" id={`${goalId}-name-hint`}>Add a name to continue.</p>}
               <fieldset className="pb-role-picker create-bot__roles">
                 <legend><span className="create-bot__label">Role <span>Optional</span></span></legend>
                 <div>
@@ -320,7 +322,7 @@ function CreateBotForm({ inline, userId }: { inline: boolean; userId: string | u
         </div>
         {(error || progress?.error) && <p className="cfg-error" role="alert">{error || progress?.error}</p>}
         <div className="pb-create-footer">
-          {flow === 'create' && <button type="button" className="cfg-btn pb-create-room" onClick={() => { if (submission.current !== 'pending') setModal('group'); }} disabled={busy}>Start a room instead</button>}
+          {flow === 'create' && <button type="button" className="cfg-btn pb-create-room" onClick={() => { if (submission.current !== 'pending') setModal('group'); }} disabled={busy}><Users size={16} aria-hidden="true" />Start a room instead</button>}
           <ButtonGroup>
             <button type="button" className="cfg-btn cfg-btn--secondary" onClick={close} disabled={busy}>Cancel</button>
             <button type="submit" className="cfg-btn cfg-btn--primary" onMouseDown={event => { if (flow === 'create') event.preventDefault(); }} disabled={busy || reading || composing || (flow === 'import' ? !selection || !importName.trim() || duplicate : !name.trim())}>{busy ? flow === 'create' ? 'Creating...' : 'Importing...' : flow === 'create' ? 'Create Bot' : 'Import setup'}</button>
@@ -330,6 +332,10 @@ function CreateBotForm({ inline, userId }: { inline: boolean; userId: string | u
       </form>}
     </Page>
   );
-  return inline ? <main className="setup-paper setup-create pb-create" aria-label={title}><div className="pb-create-backdrop" aria-hidden="true" ref={el => { if (el) el.inert = true; }}><BotsView /></div><div className="pb-create-panel" role="dialog" aria-label={title}>{content}</div></main>
+  return inline ? <main className="setup-paper setup-create pb-create" aria-label={title}><div className="pb-create-backdrop" aria-hidden="true" ref={el => { if (el) el.inert = true; }}><BotsView /></div><div className="pb-create-panel" role="dialog" aria-label={title}>
+      <span className="pb-create-grabber" aria-hidden="true" />
+      <button type="button" className="icon-btn pb-create-close" aria-label="Close" title="Close" onClick={close}><X size={18} aria-hidden="true" /></button>
+      {content}
+    </div></main>
     : <Modal onClose={close} className="setup-paper setup-paper--dialog setup-create create-modal" label={title}>{content}</Modal>;
 }

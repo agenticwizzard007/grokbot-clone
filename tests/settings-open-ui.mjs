@@ -33,7 +33,8 @@ try {
       await loading.waitFor({ state: 'detached' });
       assert.deepEqual(await back.boundingBox(), before, 'header does not move when page code arrives');
       await page.getByRole('switch', { name: 'Compact sidebar', exact: true }).waitFor();
-      await page.getByRole('heading', { name: 'Keyboard shortcuts', exact: true }).waitFor();
+      // Phones omit the Keyboard section; Diagnostics closes the General page there.
+      await (width === 390 ? page.getByRole('button', { name: 'Diagnostics', exact: true }) : page.getByRole('heading', { name: 'Keyboard shortcuts', exact: true })).waitFor();
       assert.deepEqual(errors, []);
       console.log(`PASS delayed settings load ${width}px: visible loading panel, close, immediate reopen, full General page`);
     } finally { held.release(); await page.context().close(); }

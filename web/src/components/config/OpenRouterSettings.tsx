@@ -75,10 +75,11 @@ function AccountOpenRouterSettings({ accountId, onReauth, onChanged, refreshToke
   return <div className="openrouter-settings settings-stack">
     <Row leading={<ProviderMark provider="openrouter" />} title={<span className="settings-provider">OpenRouter<span className={`cfg-chip ${status?.connected ? 'is-connected' : ''}`} role="status">{status?.connected ? 'Key saved' : 'Not connected'}</span></span>}
       trailing={<>
-        {!status?.connected && compact && <button type="button" className="link-btn" disabled={disabled || busy} aria-expanded={editing} onClick={() => setEditing(v => !v)}>Paste key</button>}
-        {!status?.connected && compact ? <a className="cfg-btn cfg-btn--primary openrouter-settings__oauth" href={oauth} aria-disabled={disabled || busy} onClick={e => {
-          e.preventDefault(); connect();
-        }}>Connect</a> : compact ? <SettingsMenu label="Manage" ariaLabel="Manage OpenRouter" disabled={disabled || busy} items={[
+        {/* One Connect control offers both ways to connect: OpenRouter sign-in or a pasted key. */}
+        {!status?.connected && compact ? <SettingsMenu primary label="Connect" ariaLabel="Connect OpenRouter" disabled={disabled || busy} items={[
+          { label: 'Sign in with OpenRouter', onSelect: connect },
+          { label: 'Paste an API key', onSelect: () => setEditing(true) },
+        ]} /> : compact ? <SettingsMenu label="Manage" ariaLabel="Manage OpenRouter" disabled={disabled || busy} items={[
           { label: 'Replace', onSelect: () => setEditing(true) },
           { label: 'Remove', danger: true, onSelect: () => setRemoving(true) },
           ...keyOptions,
@@ -94,7 +95,7 @@ function AccountOpenRouterSettings({ accountId, onReauth, onChanged, refreshToke
       <SettingsMenu label="Key options" disabled={disabled || busy} items={keyOptions} />
       {status?.connected && <button type="button" className="link-btn" disabled={disabled || busy} onClick={() => setRemoving(true)}>Remove key</button>}
     </form>}
-    {removing && <div className="settings-stack"><p>Remove this key? Active API turns will stop.</p><ButtonGroup>
+    {removing && <div className="settings-inline-form"><p>Remove this key? Active API turns will stop.</p><ButtonGroup>
       <button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => setRemoving(false)}>Cancel</button>
       <button type="button" className="cfg-btn cfg-btn--danger" disabled={disabled || busy} onClick={() => void run(openrouterApi.disconnect, () => { setRemoving(false); return 'Key removed.'; })}>Remove key</button>
     </ButtonGroup></div>}

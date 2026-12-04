@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { accessApi, verifyAccessAccount, type AccountSession } from '../../lib/accessApi';
 import { ApiError } from '../../lib/api';
 import { useStore } from '../../store';
+import { ButtonGroup, Card, Row, Section } from '../layout';
 
 const sessionCache = createSettingsCache<AccountSession[]>();
 useStore.subscribe((state, previous) => { if (state.user?.id !== previous.user?.id) sessionCache.scope(state.user?.id); });
@@ -73,38 +74,37 @@ export function AccountSessions({ accountId }: { accountId: string }) {
     }
   }
 
-  return <section className="cfg-section account-sessions" aria-labelledby="account-sessions-title">
-    <h2 id="account-sessions-title" className="cfg-section__label">Signed-in sessions</h2>
+  return <Section className="account-sessions" title="Signed-in sessions" aria-label="Signed-in sessions">
     <p className="access-section-note">Review where this account is signed in. Sign out of a session to end its access.</p>
     {loading && <p className="cfg-empty" role="status">Loading sessions…</p>}
     {loadError && <><p className="cfg-error" role="alert">Unavailable. {loadError}</p><button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => setRefresh(value => value + 1)}>Retry</button></>}
     {!loading && !loadError && !sessions.length && <p className="cfg-empty">No active sessions were reported.</p>}
-    {!!sessions.length && <div className="cfg-card">
+    {!!sessions.length && <Card variant="list">
       {sessions.map(session => {
         const confirmingThis = confirming?.id === session.id;
         const dates = [ ['Signed in', session.created_at], ['Last active', session.last_seen_at], ['Expires', session.expires_at] ] as const;
-        return <div className="cfg-row account-session" key={session.id}><SettingIcon icon={Monitor} />
-          <div className="cfg-row__text">
-            <div className="cfg-row__title">{session.current ? 'Current session' : session.device || 'Other session'}</div>
-            {session.current && session.device && <div className="cfg-row__sub">{session.device}</div>}
+        return <Row key={session.id} className="account-session" leading={<SettingIcon icon={Monitor} />}
+          title={session.current ? 'Current session' : session.device || 'Other session'}
+          subtitle={<div className="account-session__details">
+            {session.current && session.device && <span>{session.device}</span>}
             <dl className="account-session__dates">
               {dates.map(([label, value]) => {
                 const date = sessionDate(value);
                 return date && <div key={label}><dt>{label}</dt><dd><time dateTime={date.toISOString()}>{date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</time></dd></div>;
               })}
             </dl>
-            {confirmingThis && <div className="cfg-row__sub">{session.current ? 'You’ll return to sign-in on this device.' : 'That device will need to sign in again.'}</div>}
-          </div>
-          <div className="access-row-actions">
+            {confirmingThis && <span>{session.current ? 'You’ll return to sign-in on this device.' : 'That device will need to sign in again.'}</span>}
+          </div>}
+          trailing={<ButtonGroup stack>
             {confirmingThis ? <>
               <button type="button" className="cfg-btn cfg-btn--danger" disabled={busy} onClick={() => void revoke()}>{busy ? 'Signing out…' : 'Confirm sign-out'}</button>
               <button type="button" className="cfg-btn cfg-btn--secondary" disabled={busy} onClick={() => setConfirming(null)}>Cancel</button>
             </> : <button type="button" className="cfg-btn cfg-btn--secondary" disabled={busy} onClick={() => { setConfirming(session); setError(''); setNotice(''); }}>{session.current ? 'Sign out here' : 'Sign out session'}</button>}
-          </div>
-        </div>;
+          </ButtonGroup>}
+        />;
       })}
-    </div>}
+    </Card>}
     {error && <p className="cfg-error" role="alert">{error}</p>}
     {notice && <p className="access-section-note" role="status">{notice}</p>}
-  </section>;
+  </Section>;
 }

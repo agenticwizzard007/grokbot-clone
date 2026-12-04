@@ -147,7 +147,7 @@ export function recordUnits(opts: RecordOpts & { units: number; unit: string; co
       userId: who.userId, botId: who.botId, kind: who.kind, jobId: who.jobId, reviewId: who.reviewId, provider, keyKind: opts.keyKind ?? requestKeyKind(who.userId, provider), model: opts.model,
       input: 0, cached: 0, output: 0, reasoning: 0, tools: 0, units: opts.units, unit: opts.unit,
       cost: opts.costUsd ?? null, source: opts.costUsd != null ? 'provider' : null, byok: null, requestId: opts.requestId ?? null,
-      usageStatus: 'complete', tokenFields: null,
+      usageStatus: 'complete', tokenFields: [],
     });
   } catch (e) {
     console.warn('[usage] could not record', (e as Error)?.message);
@@ -183,10 +183,11 @@ export function rangeBounds(range: UsageRange, at = Date.now(), timezone = 'UTC'
   return { from: reportDayStart(shiftDay(today, 1 - days), timezone), to: at, days };
 }
 
-export function usageTimezone(userId: string | null): string {
+export function usageTimezone(userId: string | null, fallback?: string | null): string {
   // Internal callers can use the base account schema before profile fields are installed.
   const user = userId ? db.prepare('SELECT * FROM users WHERE id=?').get(userId) as { timezone?: string | null } | undefined : null;
-  return reportTimezone(user?.timezone);
+  // Without a saved account zone, reports use the zone the browser reports instead of UTC.
+  return reportTimezone(user?.timezone || fallback);
 }
 
 db.function('usage_day', { deterministic: true }, (at, timezone) => reportDay(Number(at), String(timezone)));
@@ -201,7 +202,7 @@ interface Totals extends UsageCoverage { costUsd: number; estimatedUsd: number; 
 
 export interface UsageRow extends UsageCoverage { key: string; label: string; costUsd: number; tokens: number; requests: number; unpriced: number; minutes: number; recordings: number; characters: number; computerUsd?: number; computerHours?: number }
 
-const known = (field: string) => `(token_fields IS NULL OR EXISTS (SELECT 1 FROM json_each(token_fields) WHERE value='${field}'))`;
+const known = (field: string) => `((token_fields IS NULL AND unit IS NULL) OR EXISTS (SELECT 1 FROM json_each(token_fields) WHERE value='${field}'))`;
 const measured = (field: string) => `CASE WHEN ${known(field)} THEN ${field} ELSE 0 END`;
 const measuredTokens = `(${measured('input_tokens')} + ${measured('output_tokens')})`;
 const coverageSql = `COALESCE(SUM(CASE WHEN usage_status='partial' THEN 1 ELSE 0 END),0) partial,
@@ -310,7 +311,7 @@ export function usageCsv(userId: string | null, range: UsageRange, timezone = us
   };
   const lines = rows.map((r) => {
     const fields: string[] | null = r.token_fields === null ? null : JSON.parse(r.token_fields);
-    const token = (key: string) => fields === null || fields.includes(key) ? r[key] : null;
+    const token = (key: string) => (fields === null ? r.unit === null : fields.includes(key)) ? r[key] : null;
     return [new Date(r.created_at).toISOString(), r.user_id, r.bot_id, r.kind, r.provider, r.model, token('input_tokens'), token('cached_tokens'), token('output_tokens'), token('reasoning_tokens'), r.tool_calls, r.units, r.unit, r.cost_usd, r.cost_source, r.usage_status, reportDay(r.created_at, timezone), timezone].map(esc).join(',');
   });
   const fromDay = reportDay(from, timezone);

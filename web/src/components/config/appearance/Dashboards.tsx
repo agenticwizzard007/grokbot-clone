@@ -5,14 +5,15 @@ import { Modal } from '../../modals/Modal';
 import { SettingsMenu } from '../SettingsControls';
 import { createDashboard, deleteDashboard, renameDashboard, setValue } from './patches';
 import type { Patch } from './LayoutControls';
-export function Dashboards({ doc, patch, readSaved, error }: { error: string; doc: UiConfig; patch: Patch; readSaved: () => Promise<UiConfig> }) {
+/** untitled: the page title already names this section (Settings Dashboards on phones). */
+export function Dashboards({ doc, patch, readSaved, error, untitled = false }: { error: string; doc: UiConfig; patch: Patch; readSaved: () => Promise<UiConfig>; untitled?: boolean }) {
   const [dialog, setDialog] = useState<{ kind: 'new' | 'rename' | 'delete'; id?: string } | null>(null);
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const dashboard = doc.dashboards.find(d => d.id === dialog?.id);
   const open = (id: string) => { location.hash = `dash/${id}`; };
-  return <Section id="appearance-dashboards" title="Dashboards" aria-label="Dashboards" className="appearance-section">
-    <Card>
+  return <Section id="appearance-dashboards" title={untitled ? undefined : 'Dashboards'} aria-label="Dashboards" className="appearance-section">
+    <Card variant="list">
       {doc.dashboards.map(d => <Row className="appearance-dashboard-row" key={d.id} title={d.name} subtitle={`${d.widgets.length} widget${d.widgets.length === 1 ? '' : 's'}`} trailing={<ButtonGroup>
         <span className="appearance-button"><button type="button" className="cfg-btn cfg-btn--secondary" aria-label={`Open ${d.name}`} onClick={() => open(d.id)}>Open</button></span>
         <SettingsMenu ariaLabel={`Manage ${d.name}`} items={[

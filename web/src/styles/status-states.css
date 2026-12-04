@@ -1,0 +1,27 @@
+/* Loading, empty and unavailable states shared by Settings, the model picker and the sidebar. */
+.status-checking { display: inline-flex; align-items: center; gap: 4px; }
+.status-checking__spinner { flex: 0 0 auto; animation: status-checking-spin 1s linear infinite; }
+@keyframes status-checking-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .status-checking__spinner { animation: none; } }
+.status-retry { min-height: 44px; }
+.status-empty { display: flex; flex-direction: column; gap: 4px; margin: 0; color: var(--color-text-secondary); font-size: 14px; line-height: 20px; }
+.status-empty strong { color: var(--color-text-primary); font-weight: 600; }
+.status-empty .link-btn { align-self: flex-start; min-height: 44px; }
+.status-note { margin: 0; color: var(--color-text-secondary); font-size: 14px; line-height: 20px; }
+.usage-card__not-connected { display: flex; flex-direction: column; gap: 2px; }
+.usage-card__not-connected > span:first-child { color: var(--color-text-primary); font-weight: 500; }
+.usage-card__link { display: inline-flex; align-items: center; gap: 4px; color: var(--color-primary); text-decoration: underline; text-underline-offset: 2px; }
+/* A read-only value reads as plain text with full contrast, not as a disabled control. */
+.app-settings .usage-report-filters .text-input.usage-scope--readonly, .paper-shell .settings-reference .usage-report-filters .text-input.usage-scope--readonly { border-color: transparent; background: transparent; box-shadow: none; padding-inline: 0; color: var(--color-text-primary); cursor: default; }
+.computer-connect-note { display: block; margin-top: 4px; color: var(--color-text-secondary); font-size: 13px; line-height: 18px; }
+/* Retry controls on chat error cards are full 44px buttons, not inline links. */
+.mm-empty--error { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.btn.mm-retry, .btn.notice__retry { min-height: 44px; height: auto; }
+/* Learning settings: Save explains itself when disabled and stays reachable while changes are unsaved. */
+.learning-save { display: flex; flex-direction: column; gap: 8px; }
+.learning-save__note { margin: 0; color: var(--color-text-secondary); font-size: 14px; line-height: 20px; }
+.learning-save.is-dirty { position: sticky; bottom: 0; z-index: 2; margin-inline: calc(-1 * var(--space-3)); padding: var(--space-3); padding-bottom: max(var(--space-3), env(safe-area-inset-bottom)); background: var(--color-bg-pane, var(--color-bg-primary)); border-top: 1px solid var(--color-border-tertiary); }
+/* An option that is not offered yet: an empty dashed circle, so it never reads as selectable. */
+.approval-option--unavailable input[type='radio'] { appearance: none; flex: 0 0 auto; width: 18px; height: 18px; margin: 0; border: 1.5px dashed var(--color-text-tertiary); border-radius: 50%; background: var(--color-bg-tertiary); cursor: not-allowed; }
+.approval-option--unavailable label { cursor: not-allowed; }
+.key-row__reason { display: block; margin-top: 2px; color: var(--color-text-secondary); font-size: 13px; line-height: 18px; }

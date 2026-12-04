@@ -1,0 +1,71 @@
+/* Password vault: Settings > Vault and the in-chat secure form. Tap targets are at least 44px everywhere. */
+.vault-settings { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+.vault-help, .vault-note, .vault-meta { margin: 0 0 var(--space-2); color: var(--color-text-secondary); font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
+.vault-meta { margin: 0; font-size: 12px; }
+.vault-icon { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 32px; width: 32px; height: 32px; border-radius: 8px; background: var(--color-bg-active); color: var(--color-text-secondary); }
+
+.vault-search { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); padding-left: 12px; border-radius: 12px; background: var(--color-bg-active); color: var(--color-text-tertiary); }
+.vault-search .text-input { flex: 1 1 auto; min-width: 0; min-height: var(--control-h); border: 0; background: transparent; box-shadow: none; }
+
+.vault-list { min-width: 0; }
+.vault-row { min-width: 0; border-bottom: 1px solid var(--color-border); }
+.vault-row:last-child { border-bottom: 0; }
+.vault-row__summary { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 8px 4px; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; border-radius: 8px; }
+.vault-row__summary:hover { background: var(--color-bg-hover); }
+.vault-row__summary:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: -2px; }
+.vault-row__text { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
+.vault-row__label { overflow: hidden; color: var(--color-ink); font-size: 14px; font-weight: 500; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
+.vault-row__sub { overflow: hidden; color: var(--color-text-secondary); font-size: 12px; line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
+.vault-row__type { flex: 0 0 auto; }
+.vault-row__detail { display: flex; flex-direction: column; gap: 12px; padding: 4px 4px 16px 48px; min-width: 0; }
+
+.vault-actions { flex-wrap: wrap; }
+.vault-actions .cfg-btn, .vault-form .cfg-btn, .vault-card .cfg-btn { min-height: 44px; }
+/* Delete is a full destructive button, not a text link. The confirmation step keeps the filled danger style. */
+.vault-settings .vault-actions .cfg-btn.vault-delete { min-width: 44px; min-height: 44px; border: 1px solid var(--color-danger-text); background: var(--color-danger-bg); color: var(--color-danger-text); font-weight: 500; box-shadow: none; }
+.vault-settings .vault-actions .cfg-btn.vault-delete:hover:not(:disabled) { background: var(--color-danger-bg); filter: brightness(0.97); }
+.vault-settings .vault-actions .cfg-btn.cfg-btn--danger { min-width: 44px; min-height: 44px; }
+
+.vault-form { display: flex; flex-direction: column; gap: 12px; min-width: 0; margin-bottom: var(--space-3); }
+.vault-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: 13px; color: var(--color-text-secondary); }
+.vault-field > span, .vault-field > label { font-weight: 500; }
+.vault-field .text-input, .vault-field select { width: 100%; min-width: 0; min-height: var(--control-h); box-sizing: border-box; }
+.vault-field textarea.text-input { min-height: 120px; resize: vertical; }
+.vault-form__pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.vault-password { display: flex; gap: 8px; min-width: 0; }
+.vault-password .text-input { flex: 1 1 auto; min-width: 0; font-family: var(--font-mono, ui-monospace, monospace); }
+.vault-icon-btn { flex: 0 0 44px; width: 44px; padding: 0 !important; justify-content: center; }
+.vault-generator { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 4px; }
+.vault-generator__length { display: inline-flex; align-items: center; gap: 6px; }
+.vault-generator__length .text-input { width: 72px; min-height: var(--control-h); }
+.vault-generator__symbols { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
+.vault-generator__symbols input { width: 20px; height: 20px; }
+
+.vault-revealed { display: flex; flex-direction: column; gap: 8px; margin: 0; min-width: 0; }
+.vault-revealed__item { min-width: 0; }
+.vault-revealed dt { color: var(--color-text-secondary); font-size: 12px; line-height: 16px; }
+.vault-revealed dd { display: flex; align-items: center; gap: 8px; margin: 0; min-width: 0; }
+.vault-revealed__value { flex: 1 1 auto; min-width: 0; font-family: var(--font-mono, ui-monospace, monospace); font-size: 14px; overflow-wrap: anywhere; user-select: all; }
+.vault-revealed__note { flex: 1 1 auto; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; }
+.vault-copy { flex: 0 0 auto; }
+
+.vault-audit__title { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
+.vault-audit__label { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+/* Long labels end in an ellipsis in both lists. The shared [data-layout] rule resets text-overflow to clip,
+   so these selectors carry the extra specificity; the full label stays in the title attribute. */
+.vault-settings .vault-list :is(.vault-row__label, .vault-row__sub), .vault-settings .vault-audit .vault-audit__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vault-settings .vault-audit .layout-row__text, .vault-settings .vault-audit .layout-row__title { min-width: 0; max-width: 100%; }
+.vault-audit__action { flex: 0 0 auto; }
+.vault-audit__action:is(.is-denied, .is-fill_blocked, .is-fill_failed) { color: var(--color-danger-text); background: var(--color-danger-bg); }
+
+.vault-card { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.vault-card .vault-form { margin-bottom: 0; }
+
+@media (max-width: 600px) {
+  .vault-row__detail { padding-left: 4px; }
+  .vault-row__type { display: none; }
+  .vault-actions { display: grid; grid-template-columns: 1fr 1fr; }
+  .vault-actions > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .vault-form__pair { grid-template-columns: 1fr; }
+  .vault-revealed dd { flex-wrap: wrap; }
+}

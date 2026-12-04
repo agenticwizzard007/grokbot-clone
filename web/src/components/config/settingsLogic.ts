@@ -83,18 +83,30 @@ export function timeZoneOptions(current?: string | null): string[] {
 }
 
 export interface TimeZoneOption { value: string; label: string; offset: number }
+function timeZoneOption(value: string, date: Date): TimeZoneOption {
+  try {
+    const offsetName = new Intl.DateTimeFormat('en', { timeZone: value, timeZoneName: 'longOffset' })
+      .formatToParts(date).find(part => part.type === 'timeZoneName')?.value ?? 'GMT';
+    const match = offsetName.match(/GMT([+-])(\d{2}):(\d{2})/);
+    const offset = match ? (Number(match[2]) * 60 + Number(match[3])) * (match[1] === '-' ? -1 : 1) : 0;
+    const city = value === 'UTC' ? 'Coordinated Universal Time' : value.split('/').at(-1)!.replaceAll('_', ' ');
+    return { value, offset, label: `(${match ? offsetName.replace('GMT', 'UTC') : 'UTC+00:00'}) ${city}` };
+  } catch { return { value, offset: Infinity, label: `${value.replaceAll('_', ' ')} (unavailable)` }; }
+}
 /** Offsets reflect the supplied date, including daylight saving and fractional hours. */
 export function buildTimeZoneOptions(current?: string | null, date = new Date()): TimeZoneOption[] {
-  return timeZoneOptions(current).map(value => {
-    try {
-      const offsetName = new Intl.DateTimeFormat('en', { timeZone: value, timeZoneName: 'longOffset' })
-        .formatToParts(date).find(part => part.type === 'timeZoneName')?.value ?? 'GMT';
-      const match = offsetName.match(/GMT([+-])(\d{2}):(\d{2})/);
-      const offset = match ? (Number(match[2]) * 60 + Number(match[3])) * (match[1] === '-' ? -1 : 1) : 0;
-      const city = value === 'UTC' ? 'Coordinated Universal Time' : value.split('/').at(-1)!.replaceAll('_', ' ');
-      return { value, offset, label: `(${match ? offsetName.replace('GMT', 'UTC') : 'UTC+00:00'}) ${city}` };
-    } catch { return { value, offset: Infinity, label: `${value.replaceAll('_', ' ')} (unavailable)` }; }
-  }).sort((a, b) => a.offset - b.offset || a.label.localeCompare(b.label));
+  return timeZoneOptions(current).map(value => timeZoneOption(value, date))
+    .sort((a, b) => a.offset - b.offset || a.label.localeCompare(b.label));
+}
+
+/** The server schedules an account without a saved zone in UTC. */
+export const UNSET_TIME_ZONE_LABEL = 'Not set (using UTC)';
+/**
+ * The saved account zone as General and Account both show it. A detected browser zone is only
+ * a suggestion until the user saves it, so an empty value always reads as not set.
+ */
+export function accountTimeZoneLabel(saved: string | null | undefined, date = new Date()): string {
+  return saved ? timeZoneOption(canonicalTimeZone(saved), date).label : UNSET_TIME_ZONE_LABEL;
 }
 
 /** The browser's own zone, or null when it cannot be read. */

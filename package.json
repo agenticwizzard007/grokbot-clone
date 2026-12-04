@@ -32,6 +32,7 @@
     "test:composer-live": "node tests/composer-live-performance-ui.mjs",
     "test:composer-polish": "node --import tsx --test tests/composer-first-render.test.mts tests/composer-model-label.test.mts tests/model-access-status.test.mts && node tests/composer-model-loading-ui.mjs && node tests/composer-performance-ui.mjs && node tests/model-access-status-ui.mjs",
     "test:voice-status": "node --import tsx --test tests/voice-connect.test.mts tests/cli-status-fast.test.mts tests/composer-first-render.test.mts && node tests/voice-status-composer-ui.mjs",
+    "test:settings-copy": "node --import tsx --test tests/settings-copy.test.mts tests/time-zone-options.test.mts && node tests/settings-copy-ui.mjs",
     "test:account-details": "node --import tsx --test tests/connected-account-details.test.mts && node tests/connected-account-details-ui.mjs",
     "test:signed-out-entry": "npm run build -w web && node tests/signed-out-entry-ui.mjs",
     "test:danger-menu": "node tests/destructive-menu-contrast-ui.mjs",
@@ -48,6 +49,7 @@
     "test:local": "node tests/local-computer.mjs",
     "test:mcp": "node --import tsx --test --test-concurrency=1 tests/mcp.test.mts tests/mcp-capacity.test.mts tests/mcp-isolated-transport.test.mts && node tests/mcp-chat.mjs",
     "test:onboarding": "node --import tsx --test --test-concurrency=1 tests/onboarding.test.mts",
+    "test:vault": "node --import tsx --test --test-concurrency=1 tests/vault.test.mts && npm run build -w web && node tests/ui-custom/vault-settings-ui.mjs",
     "test:messaging": "node --import tsx --test --test-concurrency=1 tests/messaging.test.mts",
     "test:composio": "node --import tsx --test tests/composio.test.mts",
     "test:suggestions": "node --import tsx --test tests/app-suggestions.test.mts && node tests/suggested-integrations-ui.mjs",
@@ -64,6 +66,7 @@
     "test:voice-entry": "node --import tsx --test tests/dictation-lifecycle.test.mts tests/voice-results-client.test.mts && node tests/voice-entry-ui.mjs",
     "test:mobile": "node tests/mobile-layout.mjs && node tests/toast-layout.mjs",
     "test:phone-sizes": "node tests/phone-sizes-ui.mjs",
+    "test:mobile-readiness": "node --import tsx --test tests/mobile-readiness.test.mts && node --import tsx tests/mobile-geometry-ui.mjs",
     "test:google-auth": "node --import tsx --test tests/google-auth.test.mts tests/google-composio-auth.test.mts tests/d1-google-login.test.mts",
     "test:google-sign-in-ui": "node tests/d1-google-login-ui.mjs && D1_LOGIN_FLOW=composio node tests/d1-google-login-ui.mjs && node tests/d1-gmail-connection-ui.mjs",
     "test:apple-auth": "node --import tsx --test tests/apple-auth.test.mts",
@@ -95,7 +98,8 @@
     "test:readiness-kk": "node --import tsx --test --test-concurrency=1 tests/readiness-kk.test.mts tests/app-text-policy.test.mts tests/app-readonly.test.mts tests/app-connections.test.mts tests/connected-account-details.test.mts tests/settings-connections-regressions.test.mts tests/account-time-zone.test.mts tests/stop-empty.test.mts && node --import tsx --test --test-name-pattern=R11-3 tests/cli-real-app-approvals.test.mts && node tests/readiness-kk-ui.mjs",
     "test:readiness-bbb": "node --import tsx --test tests/provider-brand.test.mts tests/composer-first-render.test.mts tests/composer-model-label.test.mts tests/plan-connections.test.mts && npm run build -w web && node tests/provider-logos-ui.mjs && node tests/keyboard-chrome-ui.mjs && node tests/plan-connections-ui.mjs && node tests/composer-model-loading-ui.mjs && node tests/composer-stable-layout-ui.mjs",
     "test:readiness-ddd": "node --import tsx --test tests/builtin-tool-icon.test.mts tests/task-count.test.mts tests/provider-brand.test.mts && npm run build -w web && node tests/approval-icons-ui.mjs && node tests/tasks-attention-ui.mjs && node tests/provider-logos-ui.mjs",
-    "test:navigation": "npm run build -w web && node --import tsx tests/navigation-every-route-ui.mjs"
+    "test:navigation": "npm run build -w web && node --import tsx tests/navigation-every-route-ui.mjs",
+    "test:texting": "node --import tsx --test tests/texting-*.test.mts && node tests/texting-settings-ui.mjs"
   },
   "engines": {
     "node": ">=22"

@@ -1,5 +1,6 @@
 import { ShieldCheck } from 'lucide-react';
-import { SettingIcon } from './SettingRow';
+import { Card, Row, Section } from '../layout';
+import { SettingRow } from './SettingRow';
 import { useEffect, useState } from 'react';
 import { isNativeApp } from '../../lib/native';
 import { isMacPlatform } from './settingsLogic';
@@ -19,42 +20,25 @@ export function DeviceAccessSection() {
   if (nativeControls) return <section className="device-access-native" data-swarm-mac-control-slot="" aria-label="Device access approvals and macOS permissions" />;
   // The native permission controls apply only on macOS; PC pairing also supports Linux.
   if (!isNativeApp && !isMacPlatform()) return (
-    <section className="cfg-section device-access-note" aria-label="Linux and Mac computers">
-      <h2 className="cfg-section__label">Linux and Mac computers</h2>
-      <p className="cfg-field__hint">On Linux, use Connect your PC when PC pairing is available. Run the connect command in a terminal on that PC with Node.js 22+ and keep it running. Browser access also needs Google Chrome.</p>
-      <p className="cfg-field__hint">Accessibility, Screen Recording, Full Disk Access and Automation permissions apply only on macOS. The Mac app is optional and requires macOS.</p>
-    </section>
+    <Section title="Linux and Mac computers" className="device-access-note" aria-label="Linux and Mac computers">
+      <Card variant="list">
+        <Row title="Linux" subtitle="Use Connect your PC when PC pairing is available. Run the connect command in a terminal on that PC with Node.js 22+ and keep it running. Browser access also needs Google Chrome." />
+        <Row title="macOS" subtitle="Accessibility, Screen Recording, Full Disk Access and Automation permissions apply only on macOS. The Mac app is optional and requires macOS." />
+      </Card>
+    </Section>
   );
 
   return (
-    <section className="cfg-section device-access" aria-label="Device access">
-      <h2 className="cfg-section__label">Use your Mac (optional)</h2>
-      <div className="cfg-card">
-        <div className="cfg-row"><SettingIcon icon={ShieldCheck} />
-          <div className="cfg-row__text">
-            <div className="cfg-row__title">Use your Mac</div>
-            <div className="cfg-row__sub">Open Swarm on your Mac and go to Settings → Computer to approve and connect.</div>
-            <div className="cfg-row__sub">Mac app required</div>
-          </div>
-        </div>
-        <div className="cfg-row"><SettingIcon icon={ShieldCheck} />
-          <div className="cfg-row__text">
-            <div className="cfg-row__title">Bot access</div>
-            <div className="cfg-row__sub">Terminal, Files, Browsers, and Desktop &amp; apps require review in the Mac app.</div>
-          </div>
-        </div>
-        <Permission title="Accessibility" detail="Required for mouse and keyboard control." />
-        <Permission title="Screen Recording" detail="Required for screen access." />
-        <Permission title="Full Disk Access" detail="Optional, when a task needs protected folders." />
-        <Permission title="Automation" detail="macOS asks for access per app." />
-      </div>
+    <Section title="Use your Mac (optional)" className="device-access" aria-label="Device access">
+      <Card variant="list">
+        <SettingRow icon={ShieldCheck} title="Use your Mac" sub="Open Swarm on your Mac and go to Settings → Computer to approve and connect." status={<div>Mac app required</div>} />
+        <SettingRow icon={ShieldCheck} title="Bot access" sub="Terminal, Files, Browsers, and Desktop & apps require review in the Mac app." />
+        <SettingRow icon={ShieldCheck} title="Accessibility" sub="Required for mouse and keyboard control." />
+        <SettingRow icon={ShieldCheck} title="Screen Recording" sub="Required for screen access." />
+        <SettingRow icon={ShieldCheck} title="Full Disk Access" sub="Optional, when a task needs protected folders." />
+        <SettingRow icon={ShieldCheck} title="Automation" sub="macOS asks for access per app." />
+      </Card>
       <div className="access-callout"><strong>Connect in the Mac app</strong><p>Keep Swarm open while it’s connected. Stop keeps this Mac selected but offline. Disconnect revokes access and returns Bots to the server’s default computer.</p></div>
-    </section>
+    </Section>
   );
-}
-
-function Permission({ title, detail }: { title: string; detail: string }) {
-  return <div className="cfg-row"><SettingIcon icon={ShieldCheck} />
-    <div className="cfg-row__text"><div className="cfg-row__title">{title}</div><div className="cfg-row__sub">{detail}</div></div>
-  </div>;
 }

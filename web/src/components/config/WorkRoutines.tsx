@@ -51,7 +51,7 @@ export function WorkRoutines({ bot, onReports }: { bot: Bot; onReports: () => vo
     if (disabled || !current() || !await confirmDialog({ title: `Run ${routine.name} now?`, body: 'It runs once now. Its schedule does not change.', confirmLabel: 'Run now' })) return;
     await mutate(routine, 'run');
   };
-  return <section aria-label="Routines">
+  return <section className="work-routines" aria-label="Routines">
     {readError && <p role="alert" className="work-error">{readError}</p>}
     {error && <p role="alert" className="work-error">{error}</p>}
     {receipt && <p role="status">{receipt}</p>}

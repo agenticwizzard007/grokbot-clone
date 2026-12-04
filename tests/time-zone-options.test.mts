@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildTimeZoneOptions, canonicalTimeZone, timeZoneOptions } from '../web/src/components/config/settingsLogic';
+import { accountTimeZoneLabel, buildTimeZoneOptions, canonicalTimeZone, timeZoneOptions, UNSET_TIME_ZONE_LABEL } from '../web/src/components/config/settingsLogic';
 
 const winter = new Date('2026-01-15T12:00:00Z');
 test('time zone labels are readable, unique and ordered by current UTC offset', () => {
@@ -34,4 +34,12 @@ test('time zone options remain usable without supportedValuesOf', () => {
     assert.equal(options.find(option => option.value === 'Pacific/Marquesas')?.label, '(UTC-09:30) Marquesas');
     assert.ok(options.some(option => option.value === 'UTC'));
   } finally { Object.defineProperty(Intl, 'supportedValuesOf', { configurable: true, value: original }); }
+});
+test('General and Account share one account time zone label and never present a detected zone as saved', () => {
+  assert.equal(UNSET_TIME_ZONE_LABEL, 'Not set (using UTC)');
+  for (const saved of [null, undefined, '']) assert.equal(accountTimeZoneLabel(saved, winter), 'Not set (using UTC)');
+  assert.equal(accountTimeZoneLabel('Asia/Dubai', winter), '(UTC+04:00) Dubai');
+  // A legacy alias reads the same as the canonical option the Account picker selects.
+  assert.equal(accountTimeZoneLabel('Asia/Calcutta', winter), buildTimeZoneOptions('Asia/Calcutta', winter).find(option => option.value === 'Asia/Kolkata')?.label);
+  assert.equal(accountTimeZoneLabel('Europe/Malta', winter), buildTimeZoneOptions(null, winter).find(option => option.value === 'Europe/Malta')?.label);
 });

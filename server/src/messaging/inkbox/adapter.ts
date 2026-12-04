@@ -1,5 +1,6 @@
 import { assertLegacyWorkOpen, legacyPhoneOwner, withLegacyWork } from '../../security/legacy-work.js';
 import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { env } from '../../env.js';
 import { saveSetting } from '../../settings.js';
 import { handleInbound, type ChannelAdapter, type Inbound } from '../bridge.js';
@@ -7,7 +8,10 @@ import { chunk, toPlainText } from '../format.js';
 import { accept, registerInboxHandler } from '../inbox.js';
 import { replyWithCode } from '../phone-auth.js';
 import { frontDesk, type Sender } from '../signup.js';
-import { digits, hostLinkByPhone, updateLink, type Channel, type Link } from '../store.js';
+import { digits, getLink, hostLinkByPhone, updateLink, type Channel, type Link } from '../store.js';
+import { accountByPhone } from '../../accounts.js';
+import { TextSigninLimiter } from '../text-signin-limiter.js';
+import { directLine, lineProviderId, isPoolLine } from './lines.js';
 import { now } from '../../db.js';
 import * as ib from './client.js';
 import { awaitingInbound } from './client.js';
@@ -25,24 +29,34 @@ export const SMS_MAX = 1200;
 export const WHATSAPP_MAX = 4000;
 
 export const inkboxConfigured = () => !!(env.inkboxIdentityKey && env.inkboxSigningKey && env.inkboxIdentityId);
+const whatsappOpen = (link: Link) => !!link.lastInboundAt && now() - link.lastInboundAt < 24 * 3600_000;
+const beforeSend = (link: Link) => () => {
+  assertLegacyWorkOpen(link.userId);
+  const current = getLink(link.userId, link.channel);
+  if (!current || current.status !== 'connected' || current.phone !== link.phone || current.chatRef !== link.chatRef || current.line !== link.line) {
+    throw new ib.InkboxError(409, 'link_changed', 'The messaging destination changed.');
+  }
+};
 const sentAsCarrierSms = (sent: Awaited<ReturnType<typeof ib.sendIMessage>>) => sent.wasDowngraded === true || String(sent.service ?? '').toLowerCase() === 'sms';
 
 export const inkboxAdapter: ChannelAdapter = {
   transport: 'inkbox',
   supportsPinnedDelivery: true,
-  ready: (link) => inkboxConfigured() && link.status === 'connected' && (!!link.chatRef || !!link.phone),
+  ready: (link) => inkboxConfigured() && link.status === 'connected' && (!!link.chatRef || !!link.phone) && (link.channel !== 'whatsapp' || whatsappOpen(link)),
   format: (md) => toPlainText(md),
   maxChars: (link) => link.channel === 'whatsapp' ? WHATSAPP_MAX : link.channel === 'sms' ? SMS_MAX : IMESSAGE_MAX,
   async send(link: Link, msg) {
     assertLegacyWorkOpen(link.userId);
     const key = env.inkboxIdentityKey;
     if (link.channel === 'whatsapp') {
-      return (await ib.sendWhatsApp(key, { conversationId: link.chatRef ?? undefined, to: link.chatRef ? undefined : `+${link.phone}`, text: msg.text, replyToMessageId: msg.quote })).id;
+      if (!whatsappOpen(link)) throw new Error('Ask the user to text the WhatsApp line first.');
+      return (await ib.sendWhatsApp(key, { conversationId: link.chatRef ?? undefined, to: link.chatRef ? undefined : `+${link.phone}`, text: msg.text, replyToMessageId: msg.quote, account: link.userId, dispatch: msg.dispatch, beforeSend: beforeSend(link) })).id;
     }
-    if (link.channel === 'sms' && env.inkboxPhoneNumberId) {
-      return (await ib.sendSms(key, env.inkboxPhoneNumberId, { conversationId: link.chatRef ?? undefined, to: link.chatRef ? undefined : `+${link.phone}`, text: msg.text })).id;
+    const numberId = lineProviderId(link.line) ?? env.inkboxPhoneNumberId;
+    if (link.channel === 'sms' && numberId) {
+      return (await ib.sendSms(key, numberId, { conversationId: link.chatRef ?? undefined, to: link.chatRef ? undefined : `+${link.phone}`, text: msg.text, account: link.userId, dispatch: msg.dispatch, beforeSend: beforeSend(link) })).id;
     }
-    const sent = await ib.sendIMessage(key, { conversationId: link.chatRef ?? undefined, to: link.chatRef ? undefined : `+${link.phone}`, text: msg.text, replyToMessageId: msg.quote });
+    const sent = await ib.sendIMessage(key, { conversationId: link.chatRef ?? undefined, to: link.chatRef ? undefined : `+${link.phone}`, text: msg.text, replyToMessageId: msg.quote, account: link.userId, dispatch: msg.dispatch, beforeSend: beforeSend(link) });
     if (link.channel === 'imessage' && sentAsCarrierSms(sent)) throw new Error('Inkbox downgraded this iMessage to carrier SMS.');
     return sent.id;
   },
@@ -54,7 +68,7 @@ export const inkboxAdapter: ChannelAdapter = {
     const key = env.inkboxIdentityKey;
     const url = await ib.uploadMedia(key, { data: file.data, filename: file.filename, contentType: file.mime });
     assertLegacyWorkOpen(link.userId);
-    const sent = await ib.sendIMessage(key, { conversationId: link.chatRef ?? undefined, to: link.chatRef ? undefined : `+${link.phone}`, mediaUrls: [url] });
+    const sent = await ib.sendIMessage(key, { conversationId: link.chatRef ?? undefined, to: link.chatRef ? undefined : `+${link.phone}`, mediaUrls: [url], account: link.userId, beforeSend: beforeSend(link) });
     if (sentAsCarrierSms(sent)) throw new Error('Inkbox downgraded this iMessage to carrier SMS.');
     return sent.id;
   },
@@ -63,7 +77,7 @@ export const inkboxAdapter: ChannelAdapter = {
     const key = env.inkboxIdentityKey;
     const url = await ib.uploadMedia(key, { data: audio.data, filename: audio.filename, contentType: audio.mime });
     assertLegacyWorkOpen(link.userId);
-    const sent = await ib.sendIMessage(key, { conversationId: link.chatRef ?? undefined, to: link.chatRef ? undefined : `+${link.phone}`, mediaUrls: [url] });
+    const sent = await ib.sendIMessage(key, { conversationId: link.chatRef ?? undefined, to: link.chatRef ? undefined : `+${link.phone}`, mediaUrls: [url], account: link.userId, beforeSend: beforeSend(link) });
     if (sentAsCarrierSms(sent)) throw new Error('Inkbox downgraded this iMessage to carrier SMS.');
     return sent.id;
   },
@@ -101,16 +115,24 @@ async function acknowledgeIncoming(e: Parsed) {
   }
 }
 
+const inboundLimit = new TextSigninLimiter(now, 20_000, {
+  windowMs: 60_000,
+  sourceLimit: Math.max(1, Number(process.env.INKBOX_INBOUND_PHONE_LIMIT) || 60),
+  recipientLimit: Math.max(1, Number(process.env.INKBOX_INBOUND_ACCOUNT_LIMIT) || 90),
+});
+
 /** Handle one saved event (called from the durable inbox). */
-async function onEvent(p: any) {
+async function onEvent(p: any, attempts: number) {
   const e = parseEvent(p);
   if (!e) return;
+  const link = hostLinkByPhone('inkbox', e.channel, e.phone);
+  const owner = link?.userId ?? accountByPhone(e.phone)?.id;
+  if (!attempts && !inboundLimit.allow(e.phone, owner ?? `phone:${e.phone}`)) return;
   await acknowledgeIncoming(e);
   assertLegacyWorkOpen(legacyPhoneOwner(e.phone));
-  const link = hostLinkByPhone('inkbox', e.channel, e.phone);
   let userId = link?.userId ?? null;
-  const sender: Sender = { phone: e.phone, channel: e.channel, transport: 'inkbox', chatRef: e.conversationId ?? null, name: e.name ?? null, text: e.text };
-  if (!userId) {
+  const sender: Sender = { phone: e.phone, channel: e.channel, transport: 'inkbox', chatRef: e.conversationId ?? null, name: e.name ?? null, text: e.text, line: e.line };
+  if (!userId || (!e.reaction && /^link\s+[a-z0-9]{6,12}\s*$/i.test(e.text.trim()))) {
     if (e.reaction) return;
     const r = await frontDesk(sender, (text) => rawReply(e, text));
     if (!r?.continueWith) return;
@@ -121,10 +143,14 @@ async function onEvent(p: any) {
     updateLink(userId, e.channel, { lastInboundAt: now(), ...(e.conversationId ? { chatRef: e.conversationId } : {}) });
     return;
   }
+  if (link?.status === 'logged_out') return;
+  const pinnedLine = e.channel === 'whatsapp' ? e.line : directLine(userId, e.line, e.channel)?.number ?? e.line;
+  if (link && pinnedLine && !link.line) updateLink(userId, e.channel, { line: pinnedLine });
+  const wrongLine = !!pinnedLine && isPoolLine(e.line) && pinnedLine !== e.line;
   const audio = e.media.find((m) => m.mime.startsWith('audio/'));
   const image = e.media.find((m) => m.mime.startsWith('image/'));
   const inb: Inbound = {
-    userId, channel: e.channel, waId: e.messageId, chatRef: e.conversationId, text: e.text, quotedId: e.replyTo,
+    userId, channel: e.channel, waId: e.messageId, chatRef: wrongLine ? undefined : e.conversationId, text: e.text, quotedId: wrongLine ? undefined : e.replyTo,
     reaction: e.reaction,
     audio: audio ? () => ib.download(audio.url).then((d) => ({ ...d, mime: audio.mime || d.mime })) : undefined,
     image: image ? () => ib.download(image.url, 5 * 1024 * 1024).then((d) => ({ ...d, mime: image.mime || d.mime })) : undefined,
@@ -135,11 +161,15 @@ async function onEvent(p: any) {
 /** Reply to someone without an account (no link exists yet). They just wrote, so the conversation is open. */
 async function rawReply(e: Parsed, text: string) {
   const max = e.channel === 'whatsapp' ? WHATSAPP_MAX : e.channel === 'sms' ? SMS_MAX : IMESSAGE_MAX;
-  for (const part of chunk(toPlainText(text), max)) {
+  const phoneOwner = legacyPhoneOwner(e.phone);
+  const numberId = lineProviderId(e.line) ?? env.inkboxPhoneNumberId;
+  for (const [index, part] of chunk(toPlainText(text), max).entries()) {
+    const control = { account: phoneOwner ?? `phone:${e.phone}`, dispatch: `inbound-${e.channel}-${e.messageId}-${index}`,
+      beforeSend: () => assertLegacyWorkOpen(legacyPhoneOwner(e.phone)) };
     assertLegacyWorkOpen(legacyPhoneOwner(e.phone));
-    if (e.channel === 'whatsapp') await ib.sendWhatsApp(env.inkboxIdentityKey, { conversationId: e.conversationId, to: e.conversationId ? undefined : `+${e.phone}`, text: part });
-    else if (e.channel === 'sms' && env.inkboxPhoneNumberId) await ib.sendSms(env.inkboxIdentityKey, env.inkboxPhoneNumberId, { conversationId: e.conversationId, to: e.conversationId ? undefined : `+${e.phone}`, text: part });
-    else await ib.sendIMessage(env.inkboxIdentityKey, { conversationId: e.conversationId, to: e.conversationId ? undefined : `+${e.phone}`, text: part });
+    if (e.channel === 'whatsapp') await ib.sendWhatsApp(env.inkboxIdentityKey, { conversationId: e.conversationId, to: e.conversationId ? undefined : `+${e.phone}`, text: part, ...control });
+    else if (e.channel === 'sms' && numberId) await ib.sendSms(env.inkboxIdentityKey, numberId, { conversationId: e.conversationId, to: e.conversationId ? undefined : `+${e.phone}`, text: part, ...control });
+    else await ib.sendIMessage(env.inkboxIdentityKey, { conversationId: e.conversationId, to: e.conversationId ? undefined : `+${e.phone}`, text: part, ...control });
   }
 }
 
@@ -147,7 +177,7 @@ registerInboxHandler('inkbox', onEvent);
 
 /** Public webhook: POST /api/messaging/inkbox/webhook. Verified, saved, acknowledged; handled in the background. */
 export const inkboxWebhook = new Hono();
-inkboxWebhook.post('/', async (c) => {
+inkboxWebhook.post('/', bodyLimit({ maxSize: 1024 * 1024 }), async (c) => {
   if (!inkboxConfigured()) return c.text('not configured', 503);
   const raw = await c.req.text();
   const ok = ib.verifySignature(raw, { requestId: c.req.header('x-inkbox-request-id'), timestamp: c.req.header('x-inkbox-timestamp'), signature: c.req.header('x-inkbox-signature') }, env.inkboxSigningKey);
@@ -156,9 +186,9 @@ inkboxWebhook.post('/', async (c) => {
   try { body = JSON.parse(raw); } catch { return c.text('bad json', 400); }
   const type = String(body?.event_type ?? '');
   if (!/^(imessage\.received|imessage\.reaction_received|text\.received|whatsapp\.received|whatsapp\.reaction_received)$/.test(type)) return c.body(null, 204);
-  const id = String(body?.id ?? c.req.header('x-inkbox-request-id') ?? '');
-  if (!id) return c.text('missing id', 400);
-  accept('inkbox', id, body);
+  const event = parseEvent(body);
+  if (!event) return c.body(null, 204);
+  accept('inkbox', `${event.channel}:${event.reaction ? 'reaction' : 'message'}:${event.messageId}`, body);
   return c.body(null, 204);
 });
 
@@ -240,12 +270,24 @@ export async function textNewlyConnected(phone: string, text: string): Promise<F
 }
 async function textNewlyConnectedOpen(phone: string, text: string): Promise<FirstText> {
   try {
-    const sent = await ib.sendIMessage(env.inkboxIdentityKey, { to: `+${digits(phone)}`, text: toPlainText(text) });
+    const sent = await ib.sendIMessage(env.inkboxIdentityKey, { to: `+${digits(phone)}`, text: toPlainText(text), account: legacyPhoneOwner(phone) ?? `phone:${digits(phone)}` });
     return sentAsCarrierSms(sent) ? { sent: false, textNumber: null } : { sent: true };
   } catch (e: any) {
     console.warn('[inkbox] first text to a newly connected number failed:', e?.code ?? '', e?.message ?? e);
     return { sent: false, textNumber: awaitingInbound(e).textNumber };
   }
+}
+
+let dedicated: { id: string; number: string | null; at: number } | null = null;
+export async function dedicatedLineInfo(): Promise<string | null> {
+  const id = env.inkboxPhoneNumberId;
+  if (!inkboxConfigured() || !id || !env.inkboxAdminKey) return null;
+  if (!dedicated || dedicated.id !== id || now() - dedicated.at >= 3600_000) {
+    const identity = await ib.getIdentity(env.inkboxAdminKey, env.inkboxHandle).catch(() => null);
+    const number = identity?.phoneNumberId === id && /^\+\d{8,15}$/.test(identity.phone ?? '') ? identity.phone : null;
+    dedicated = { id, number, at: now() };
+  }
+  return dedicated.number;
 }
 
 let router: { info: ib.RouterInfo; at: number } | null = null;
@@ -259,4 +301,4 @@ export async function lineInfo(): Promise<(ib.RouterInfo & { handle: string }) |
   const smsLink = `sms:${router.info.number}?&body=${encodeURIComponent(connect)}`;
   return { ...router.info, handle, connectCommand: connect, smsLink: router.info.smsLink && router.info.smsLink.includes(handle) ? router.info.smsLink : smsLink };
 }
-export const forgetLineInfo = () => { router = null; };
+export const forgetLineInfo = () => { router = null; dedicated = null; };

@@ -76,6 +76,8 @@ async function quietDashboards(instance: any, account: any) {
       await page.getByRole('dialog').waitFor();
     } else if (route.startsWith('#dash/')) await page.getByRole('button', { name: 'Add widget', exact: true }).waitFor();
     else if (route.endsWith('/use')) await page.getByText('Dashboard suggestions are not available for your account yet.', { exact: true }).waitFor();
+    // At this 390px default, phone Layout leaves dashboards to their own Settings tab.
+    else if (route === '#settings/appearance') await page.getByRole('group', { name: 'Layout controls', exact: true }).waitFor();
     else await page.locator('#appearance-dashboards').waitFor();
     await page.waitForTimeout(150);
     assert.equal(await page.getByRole('button', { name: 'Suggest a dashboard for me', exact: true }).count(), 0, route);

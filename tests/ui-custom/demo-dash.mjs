@@ -131,7 +131,10 @@ async function runPolishView({ before, output, view }) {
           return { height: card.height, savedHeight: rows * 88 + (rows - 1) * 16, rowFits: last.bottom <= card.bottom - 15 };
         });
         assert.ok(Math.abs(botGeometry.height - botGeometry.savedHeight) <= 1 && botGeometry.rowFits, 'Bots card honors its saved height and fits its rows');
-        assert.equal(await bot.locator('.dashboard-bot-name').evaluate(el => getComputedStyle(el).whiteSpace), 'nowrap');
+        assert.ok(await bot.locator('.dashboard-bot-name').evaluate(el => {
+          const style = getComputedStyle(el);
+          return style.whiteSpace === 'normal' && style.textOverflow !== 'ellipsis' && el.scrollWidth <= el.clientWidth + 1;
+        }), 'Bot names can wrap without clipping');
         assert.equal(await bot.getByRole('link', { name: /Project assistant/ }).evaluate(el => getComputedStyle(el).textDecorationLine), 'none');
         await page.locator('[data-widget-type="meter"] .plan-usage').waitFor();
         assert.equal(await page.getByRole('button', { name: 'Refresh dashboard', exact: true }).count(), 1);

@@ -5,6 +5,7 @@ import { useModels } from '../lib/models';
 import { useConfigUI } from '../configStore';
 import { useReportedPlanUsage } from '../lib/accessPlanUsage';
 import '../styles/model-usage.css';
+import { CHECK_FAILED_LABEL, Checking, useCheckTimedOut } from './StatusCheck';
 
 const dateLabel = (time: number) => new Date(time).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
@@ -12,6 +13,7 @@ const dateLabel = (time: number) => new Date(time).toLocaleString(undefined, { m
 export function ModelUsageDetails({ onClose }: { onClose: (afterClose?: () => void) => void }) {
   const catalog = useModels();
   const loading = catalog.status === 'loading' || catalog.status === 'idle';
+  const timedOut = useCheckTimedOut(loading);
   const failed = !loading && (catalog.status === 'error' || !!catalog.error);
   const known = !loading && !failed && catalog.billing !== null && catalog.provider !== null;
   const planMode = known && catalog.billing === 'plan';
@@ -21,7 +23,7 @@ export function ModelUsageDetails({ onClose }: { onClose: (afterClose?: () => vo
   return <section className={`usage-mode__panel${planMode ? ' is-plan' : ''}`} aria-label="Connection and usage">
     <header className="usage-mode__heading">
       <h2>{known && <><ProviderMark provider={catalog.provider} /> </>}{known ? planMode ? planLabel(catalog.provider, catalog.plan) : name : 'Connection'}</h2>
-      {!known && <span className="model-billing" role="status">{loading ? 'Checking' : failed ? 'Unavailable' : 'Not connected'}</span>}
+      {!known && <span className="model-billing" role="status">{loading ? timedOut ? CHECK_FAILED_LABEL : <Checking /> : failed ? 'Unavailable' : 'Not connected'}</span>}
     </header>
     {known && (planMode ? <div className="usage-mode__usage">
       {windows.length ? windows.map((w, i) => <div className="usage-mode__window" key={`${w.label}-${i}`}>
@@ -33,7 +35,7 @@ export function ModelUsageDetails({ onClose }: { onClose: (afterClose?: () => vo
     </div> : <span className="model-billing">Pay per use</span>)}
     <p className="usage-mode__scope">Voice has separate billing.</p>
     <footer className="usage-mode__actions">
-      <button type="button" onClick={() => void catalog.load(true)} disabled={loading}><RefreshCw size={14} aria-hidden />{loading ? 'Checking' : 'Refresh'}</button>
+      <button type="button" onClick={() => void catalog.load(true)} disabled={loading && !timedOut}><RefreshCw size={14} aria-hidden />{loading ? timedOut ? 'Retry' : 'Checking' : 'Refresh'}</button>
       {known && !planMode && <button type="button" onClick={() => onClose(() => useConfigUI.getState().openAppSettings('usage'))}>View usage</button>}
       <button type="button" className="usage-mode__manage" onClick={manage} disabled={loading}>Manage connection <span aria-hidden>→</span></button>
     </footer>
