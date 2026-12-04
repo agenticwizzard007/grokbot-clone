@@ -7,6 +7,11 @@ import { dataApi } from './data-routes.js';
 import { RequirementsStore } from './requirements-store.js';
 import { createRequirementsApi } from './requirements-routes.js';
 import { resultHash, type SqliteUiConfigService } from './service.js';
+import { DashboardBuilder } from './dashboard-builder.js';
+import { dashboardRecommendationSchema } from '../ui-config/dashboard-builder.js';
+import { createDashboardGuideApi } from './dashboard-guide-routes.js';
+import { createIntegrationApi } from './integration-routes.js';
+import { createOutputGalleryApi } from './output-gallery-routes.js';
 
 const empty = z.object({}).strict();
 const operation = z.discriminatedUnion('op', [
@@ -62,6 +67,7 @@ export function createUiApi(service: SqliteUiConfigService) {
   const agentic = widgetRuntime(service);
   if (process.env.SWARM_NO_SCHEDULER !== '1') agentic.scheduler.start();
   const requirements = new RequirementsStore(service);
+  const builder = new DashboardBuilder(service.store.db);
   api.route('/requirements', createRequirementsApi(requirements));
   const user = (c: Context<AuthVars>) => c.get('user').id;
   api.use('*', async (c, next) => {
@@ -110,6 +116,15 @@ export function createUiApi(service: SqliteUiConfigService) {
     }
     return c.json(result);
   };
+  api.get('/dashboard-builder', c => c.json(builder.context(user(c))));
+  api.route('/dashboard-guide', createDashboardGuideApi(service.store.db));
+  api.route('/integrations', createIntegrationApi({ config: service }));
+  api.route('/gallery', createOutputGalleryApi());
+  api.post('/dashboard-builder/recommend', async c => {
+    const input = await body(c, dashboardRecommendationSchema);
+    try { return c.json(builder.recommend(user(c), input)); }
+    catch (error) { throw new RequestError('invalid_value', error instanceof Error ? error.message : 'Could not suggest a dashboard.'); }
+  });
   api.get('/config', c => {
     agentic.widgets.touch(user(c));
     const current = service.get(user(c)); c.header('ETag', `"${current.revision}"`);

@@ -29,7 +29,9 @@ import { activateSetup, beginSetupInterview, briefSchema, emitSetup, getSetup, r
 import { importTeammate, provisionTeammate } from './agent/teammates.js';
 import type { ComputerState, ServerEvent, Toolkit } from './types.js';
 import { compareAppPriority, matchesAppCategory } from './app-catalog.js';
-import { signUser, verifyUserSig } from './messaging/store.js';
+import { textCallbackScope } from './messaging/actions.js';
+import { deliver } from './messaging/bridge.js';
+import { isChannel, lastUserChannel, signUser, verifyUserSig } from './messaging/store.js';
 import { createAccount, deleteAccount, updateProfile, AccountAuthorizationChanged } from './accounts.js';
 import { adoptAccountTimezone } from './proactive.js';
 import { finishNativeLogin, nativeAuth } from './native-auth.js';
@@ -53,6 +55,7 @@ import { ownBot as ownHandoffBot, requireEnabled, missing, sha256 } from './hand
 import { HandoffError } from './handoffs/errors.js';
 import { saveOutput } from './handoffs/outputs.js';
 import { messageRefSchema } from './handoffs/handoff-service.js';
+import { vaultApi } from './vault/routes.js';
 
 configureFlowRefresh(enqueueSystemRequest);
 
@@ -133,6 +136,8 @@ api.use('/*', async (c, next) => {
 api.use('/bots', apiBodyLimit);
 api.use('/bots/*', apiBodyLimit);
 api.use('/approvals/*', apiBodyLimit);
+// Password vault: session user scoped, behind requestBoundary (CSRF, nosniff, no-store) from requireUser.
+api.route('/vault', vaultApi);
 api.route('/', appSuggestionsApi);
 
 // The standalone service routers return records. Add the UI envelopes here while
@@ -335,10 +340,14 @@ api.get('/bots', (c) => {
 api.post('/bots', async (c) => {
   const parsed = await readJson(c, botCreateSchema);
   if (!parsed.ok) return parsed.response;
-  const body = parsed.data;
+  const { expectedUserId, ...body } = parsed.data;
+  const userId = c.get('user').id;
+  if (expectedUserId !== undefined && expectedUserId !== userId) {
+    return c.json({ error: 'Your account changed. Reload before creating this Bot.', code: 'account_changed' }, 409);
+  }
   const brief = body.brief === undefined ? undefined : briefSchema.safeParse(body.brief);
   if (brief && !brief.success) return c.json({ error: brief.error.message }, 400);
-  const bot = createBot(c.get('user').id, { ...body, name: body.name ?? '', isPrimary: false, brief: brief?.data, source: { messages: [] } });
+  const bot = createBot(userId, { ...body, name: body.name ?? '', isPrimary: false, brief: brief?.data, source: { messages: [] } });
   beginSetupInterview(bot.id);
   return c.json({ bot: getBot(bot.id) });
 });
@@ -474,16 +483,17 @@ api.patch('/bots/:id', async (c) => {
   return c.json({ bot: getBot(b.id) });
 });
 
-api.delete('/bots/:id', (c) => {
+api.delete('/bots/:id', async (c) => {
   const b = ownBot(c.get('user').id, c.req.param('id'));
   if (!b) return c.json({ error: 'not found' }, 404);
   const routines=listRoutines(b.id);
-  try { db.transaction(()=>{
+  const { uiConfigService } = await import('./ui/index.js');
+  try { uiConfigService.removeBotReferences(c.get('user').id, b.id, ()=>{
     assertPrimaryRemovalAllowed(c.get('user').id,b.id);
     interrupt(b.id);
     db.prepare('DELETE FROM screens WHERE bot_id=?').run(b.id);
     db.prepare('DELETE FROM bots WHERE id=?').run(b.id);
-  })(); } catch(e) { return c.json({error:(e as Error).message},409); }
+  }); } catch(e) { return c.json({error:(e as Error).message},409); }
   for(const r of routines) unscheduleRoutine(r.id);
   void computers.resetScreen(c.get('user').id,b.id).catch(()=>{});
   removeSetupFiles(b.id);
@@ -547,17 +557,25 @@ api.get('/bots/:id/row-changes', (c) => {
   return c.json({ generation: b.generation, rows, nextRev: rows.length === 200 ? rows[rows.length - 1].updatedSeq : null });
 });
 
+class ConversationChanged extends Error {}
+
 api.post('/bots/:id/messages', async (c) => {
   const b = ownBot(c.get('user').id, c.req.param('id'));
   if (!b) return c.json({ error: 'not found' }, 404);
   const body = await readJson(c); if (!body.ok) return body.response;
-  const { text, submissionId } = body.data;
+  const { text, submissionId, expectedGeneration } = body.data;
   if (typeof text !== 'string' || !text.trim()) return c.json({ error: 'empty' }, 400);
   if (text.length > MAX_MESSAGE_CHARS) return c.json({ error: MESSAGE_TOO_LONG }, 413);
   if (submissionId !== undefined && (typeof submissionId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(submissionId)))
     return c.json({ error: 'Invalid submission ID.' }, 400);
+  if (expectedGeneration !== undefined && (!Number.isSafeInteger(expectedGeneration) || expectedGeneration < 1))
+    return c.json({ error: 'Invalid conversation generation.' }, 400);
   try {
     const receipt = acceptMessage(c.get('user').id, b.id, submissionId, text, () => {
+      // Admission runs after receipt lookup and inside the transaction that writes the row and jobs.
+      if (expectedGeneration !== undefined && expectedGeneration !== getBotRow(b.id)?.generation) {
+        throw new ConversationChanged('This conversation has changed. Open the current conversation to send your message.');
+      }
       const row = appendRow(b.id, 'message', { type: 'message', role: 'user', text: text.trim() });
       const jobIds: string[] = [];
       // Reserve every responder inside the receipt transaction. Events, live state and
@@ -570,6 +588,7 @@ api.post('/bots/:id/messages', async (c) => {
     return c.json(receipt);
   } catch (error) {
     if (error instanceof SubmissionConflict) return c.json({ error: error.message }, 409);
+    if (error instanceof ConversationChanged) return c.json({ error: error.message, code: 'conversation_changed' }, 409);
     if (error instanceof JobCapacityError) {
       c.header('Retry-After', '5');
       return c.json({ error: error.message, code: 'chat_capacity', retryable: true }, 429);
@@ -649,6 +668,7 @@ api.post('/bots/:id/cards/:seq/dismiss', (c) => {
   const body: any = { ...row.body, status: row.body.card === 'connect' ? 'skipped' : row.body.card === 'draft' ? 'discarded' : 'dismissed' };
   updateRow(b.id, row.seq, body);
   if (row.body.card === 'connect') enqueue(b.id, { type: 'system', connectionCardSeq:row.seq,text: `The user skipped connecting ${row.body.toolkitName}. Continue without it.` });
+  if (row.body.card === 'vault') enqueue(b.id, { type: 'system', text: 'The user closed the secure login form without saving anything. Do not ask for the password in chat.' });
   return c.json({ ok: true });
 });
 
@@ -853,8 +873,11 @@ api.get('/apps/callback', async (c) => {
   const native = c.req.query('native') === '1';
   const expires = c.req.query('expires') ?? '';
   const nativeScope = `native-apps:${c.req.query('slug') ?? ''}:${c.req.query('bot') ?? ''}:${c.req.query('seq') ?? ''}:${expires}`;
-  const signed = c.req.query('u') && (!native || (Number(expires) > now() && Number(expires) <= now() + 15 * 60_000)) && verifyUserSig(c.req.query('u')!, native ? nativeScope : 'apps-callback', c.req.query('sig') ?? '') ? c.req.query('u')! : '';
-  const userId = native ? signed : userFromCookieHeader(c.req.header('cookie'))?.id ?? signed;
+  const textChannel = c.req.query('textChannel');
+  const textScope = isChannel(textChannel) ? textCallbackScope({ slug: c.req.query('slug') ?? '', bot: c.req.query('bot'), seq: c.req.query('seq'), channel: textChannel, expires }) : null;
+  const scope = native ? nativeScope : textScope;
+  const signed = scope && c.req.query('u') && Number(expires) > now() && Number(expires) <= now() + 15 * 60_000 && verifyUserSig(c.req.query('u')!, scope, c.req.query('sig') ?? '') ? c.req.query('u')! : '';
+  const userId = (native || textChannel ? signed : userFromCookieHeader(c.req.header('cookie'))?.id) || '';
   const slug = c.req.query('slug') ?? '';
   const botId = c.req.query('bot');
   const seq = Number(c.req.query('seq') ?? 0);
@@ -883,6 +906,10 @@ api.get('/apps/callback', async (c) => {
             if (verified && current && JSON.stringify(current.body) === JSON.stringify(row.body)) {
               ok = true;
               if (!row.body.answerJobId) {
+                if (isChannel(textChannel)) {
+                  const last = lastUserChannel(botId);
+                  void deliver(userId, { text: `Connected ${row.body.toolkitName}. Your Bot will continue the task.` }, { kind: 'system', channel: isChannel(last) ? last : textChannel });
+                }
                 updateRow(botId, seq, { ...row.body, status: 'connected', accountDetails: verified.accountLabel ? { accountLabel: verified.accountLabel, connectedAt: verified.connectedAt ?? null, displayStatus: verified.displayStatus! } : undefined });
                 const answerJobId = enqueue(botId, { type: 'system', connectionCardSeq: seq, text: `The user connected ${row.body.toolkitName}. Continue with what you were doing.` });
                 const resolved = getRow(botId, seq);
@@ -893,6 +920,11 @@ api.get('/apps/callback', async (c) => {
         }
       }
     }
+  }
+  if (textChannel) {
+    c.header('Cache-Control', 'no-store');
+    c.header('Referrer-Policy', 'no-referrer');
+    return c.html(`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>${ok ? 'Connected' : 'Connection not confirmed'}</title><h1>${ok ? 'App connected' : 'Connection not confirmed'}</h1><p>Return to your Swarm text thread.</p>`);
   }
   const message = JSON.stringify({ type: 'swarm-connected', slug, ok }).replace(/</g, '\\u003c');
   if (native) {

@@ -16,6 +16,7 @@ import { setupFileText, setupResourceText } from './setupResources';
 import { customerSetupText, customerSetupValue } from '../../../../server/src/customer-setup-text';
 import { ComputerStatusLine } from './computerStatus';
 import { SetupConnectionHelp } from './SetupConnectionHelp';
+import { Plus } from 'lucide-react';
 
 const SuggestedIntegrations = lazy(() => import('../SuggestedIntegrations').then(m => ({ default: m.SuggestedIntegrations })));
 const FlowCompact = lazy(() => import('../../flow/FlowCompact'));
@@ -213,9 +214,9 @@ function SetupConfiguration({ bot, navigation, userId }: { bot: Bot; navigation?
       {writeError && <p className="cfg-error" role="alert">{writeError}</p>}
       {purpose || responsibilities.length ? <section className="agent-config__section"><h3>Responsibilities</h3>{purpose && <p className="agent-config__mission">{purpose}</p>}{!!responsibilities.length && <ul>{responsibilities.map((item, i) => <li key={i}>{item}</li>)}</ul>}</section> : <p className="agent-config__muted">Describe its job in chat.</p>}
       <Items label="Expected results" items={outcomes.length ? outcomes : brief.workflows.map((w) => w.output)} />
-      {(boundaries || exclusions.length > 0) && <section className="agent-config__section"><h3>Agreed limits</h3>{boundaries && <p>{boundaries}</p>}{!!exclusions.length && <ul>{exclusions.map((item, i) => <li key={i}>{item}</li>)}</ul>}<p className="agent-config__muted"></p></section>}
+      {(boundaries || exclusions.length > 0) && <section className="agent-config__section"><h3>Agreed limits</h3>{boundaries && <p>{boundaries}</p>}{!!exclusions.length && <ul>{exclusions.map((item, i) => <li key={i}>{item}</li>)}</ul>}</section>}
       {status !== 'active' && !!questions.length && <Items label="Needs your input" items={questions} />}
-      {!!brief.workflows.length && <section className="agent-config__section"><h3>Planned workflows</h3><p className="agent-config__muted"></p>{brief.workflows.map((w, i) => <details key={i} className="agent-config__workflow"><summary><span>{w.name}</span><Icon name="chev_right" className="agent-config__chevron" /></summary><div className="agent-config__disclosure-body"><p><b>Starts when:</b> {w.trigger}</p><ol>{w.steps.map((step, j) => <li key={j}>{step}</li>)}</ol><p><b>Produces:</b> {w.output}</p></div></details>)}</section>}
+      {!!brief.workflows.length && <section className="agent-config__section"><h3>Planned workflows</h3>{brief.workflows.map((w, i) => <details key={i} className="agent-config__workflow"><summary><span>{w.name}</span><Icon name="chev_right" className="agent-config__chevron" /></summary><div className="agent-config__disclosure-body"><p><b>Starts when:</b> {w.trigger}</p><ol>{w.steps.map((step, j) => <li key={j}>{step}</li>)}</ol><p><b>Produces:</b> {w.output}</p></div></details>)}</section>}
       <Items label="Resources" items={brief.shared_resources.map(setupResourceText)} />
       <SetupConnectionHelp text={brief.shared_resources.map(setupResourceText).join('\n')} />
       <Items label="Handoffs" items={brief.handoff_notes} />
@@ -225,8 +226,7 @@ function SetupConfiguration({ bot, navigation, userId }: { bot: Bot; navigation?
           <button type="button" className="cfg-btn cfg-btn--secondary" disabled={busy} onClick={retryComputer}>Retry computer</button>
       </section>}
       {status === 'active' && <section className="agent-config__section agent-config__refine">
-        <p className="agent-config__muted"></p>
-        <button type="button" className="cfg-btn cfg-btn--primary" onClick={interview} disabled={busy || running}>{busy ? 'Updating setup...' : 'Refine setup'}</button>
+        <button type="button" className="cfg-btn cfg-btn--secondary" onClick={interview} disabled={busy || running}><Plus size={16} aria-hidden />{busy ? 'Updating setup...' : 'Refine setup'}</button>
       </section>}
     </div>
     <div className="agent-config__content" role="tabpanel" id={`config-${bot.id}-harness-panel`} aria-labelledby={`config-${bot.id}-harness`} tabIndex={0} hidden={tab !== 'harness'}>

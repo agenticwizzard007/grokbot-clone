@@ -4,7 +4,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { authenticateCli, cliRuntime, selectedCli, type CliProvider } from './store.js';
 import { hostedCatalog, hostedGenerate, hostedStatus, refreshHosted, serverLoginAvailable } from './hosted.js';
 import { legacyWorkHeld, withLegacyWork } from '../security/legacy-work.js';
-import { clearCliCatalog } from './catalog.js';
+import { clearCliCatalog, invalidateSignedOutCliCatalogs } from './catalog.js';
 import { codexDefaultCatalog } from './codex-default.js';
 import type { NativeToolHandler } from './native-tools.js';
 import { hasNativeTools, ToolCallbacks } from './tool-callback.js';
@@ -22,7 +22,7 @@ const missing = (): CliProviders => ({
   codex: { installed: false, authenticated: false, subscription: false },
   claude: { installed: false, authenticated: false, subscription: false },
 });
-export const CLI_OFFLINE = 'Your subscription CLI bridge is offline. Connect it in Settings → Subscriptions. No API fallback was used.';
+export const CLI_OFFLINE = 'Your subscription CLI bridge is offline. Connect it in Settings → Models & access. No API fallback was used.';
 
 export function cliStatus(userId: string) {
   const runtime = cliRuntime(userId);
@@ -67,7 +67,7 @@ function admittedRequest(userId: string, method: 'status' | 'generate' | 'catalo
     timeoutMs = LEGACY_GENERATION_TIMEOUT_MS + 1000;
   }
   if (method === 'generate' && hasNativeTools(params)) {
-    if (!c.nativeMcp) return Promise.reject(new Error('Your subscription CLI bridge needs an update for native tools. Reconnect it in Settings → Subscriptions using a freshly downloaded bridge script.'));
+    if (!c.nativeMcp) return Promise.reject(new Error('Your subscription CLI bridge needs an update for native tools. Reconnect it in Settings → Models & access using a freshly downloaded bridge script.'));
     if (!onToolCall) return Promise.reject(new Error('Native CLI tool callback is unavailable.'));
   }
   if (signal?.aborted) return Promise.reject(new Error('CLI request cancelled.'));
@@ -116,7 +116,10 @@ export async function refreshCli(userId: string, signal?: AbortSignal, statusTim
     providers[p] = { installed: s.installed, authenticated: s.authenticated, subscription: s.subscription, ...(typeof s.error === 'string' ? { error: s.error.slice(0, 500) } : {}) };
   }
   if (!c.codexExecOnly) providers.codex.error = 'Update your computer bridge in Models & access before using Codex.';
-  if (!signal?.aborted && connections.get(userId) === c) c.providers = providers;
+  if (!signal?.aborted && connections.get(userId) === c) {
+    c.providers = providers;
+    invalidateSignedOutCliCatalogs(userId, 'bridge', providers);
+  }
   return cliStatus(userId);
 }
 

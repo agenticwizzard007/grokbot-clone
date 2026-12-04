@@ -12,6 +12,7 @@ import { assertLegacyWorkOpen, legacyWorkHeld, withLegacyWork } from '../securit
 import type { NativeToolHandler } from './native-tools.js';
 import { hasNativeTools, ToolCallbacks } from './tool-callback.js';
 import { clearPlanStatus, savePlanStatus } from './status-history.js';
+import { invalidateSignedOutCliCatalogs } from './catalog.js';
 
 const require = createRequire(import.meta.url);
 // Claude uses OS Keychain on macOS; deleting a profile directory would leave
@@ -136,6 +137,7 @@ export async function refreshHosted(userId: string, signal?: AbortSignal, status
   if (!signal?.aborted && !legacyWorkHeld(userId) && !deleting.has(userId) && db.prepare('SELECT 1 FROM users WHERE id=?').get(userId)) {
     statuses.set(userId, providers);
     savePlanStatus(userId, providers);
+    invalidateSignedOutCliCatalogs(userId, 'server', providers);
   }
   return providers;
 }

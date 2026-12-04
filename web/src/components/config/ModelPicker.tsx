@@ -2,6 +2,7 @@ import { LabelWords, ProviderMark } from '../ProviderMark';
 import { useStore } from '../../store';
 import { useModels } from '../../lib/models';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { configApi, type ModelInfo } from '../../lib/configApi';
 import { modelDisplayName } from '../../lib/modelDisplay';
 
@@ -29,8 +30,10 @@ const price = (m: ModelInfo) => {
  * Searchable model picker. `value` null means "use the default" (when `defaultLabel` is given).
  * Models that can't see images get a warning: Bots need screenshots for browser work.
  */
-export function ModelPicker({ value, onChange, defaultLabel, disabled, label = 'Model', provider }: {
+export function ModelPicker({ value, onChange, defaultLabel, disabled, label = 'Model', provider, detail }: {
   value: string | null;
+  /** Optional trailing detail such as the effort; also adds a chevron to the field. */
+  detail?: string;
   onChange: (id: string | null) => void;
   defaultLabel?: string;
   disabled?: boolean;
@@ -81,12 +84,13 @@ export function ModelPicker({ value, onChange, defaultLabel, disabled, label = '
 
   return (
     <div className="model-picker" ref={box}>
-      <button ref={trigger} type="button" className="model-picker__button text-input" disabled={disabled} onClick={() => { setQuery(''); setOpen((o) => !o); }} aria-controls={open ? panelId : undefined} aria-expanded={open} aria-haspopup="listbox" aria-label={`${label}: ${currentLabel}${billingLabel ? ` ${billingLabel}` : ''}${selected && !selected.vision ? ' No images' : ''}`}>
+      <button ref={trigger} type="button" className="model-picker__button text-input" disabled={disabled} onClick={() => { setQuery(''); setOpen((o) => !o); }} aria-controls={open ? panelId : undefined} aria-expanded={open} aria-haspopup="listbox" aria-label={`${label}: ${currentLabel}${billingLabel ? ` ${billingLabel}` : ''}${selected && !selected.vision ? ' No images' : ''}${detail ? `, ${detail}` : ''}`}>
         <ProviderMark provider={value ?? defaultLabel} fallbackProvider={provider ?? data?.provider} /><span className="model-picker__current">
           <LabelWords>{currentLabel}</LabelWords>
         </span>{' '}
         {data?.billing && <span className="model-billing">{data.billing === 'plan' ? 'Plan' : 'API'}</span>}{' '}
         {selected && !selected.vision && <span className="cfg-chip cfg-chip--warn">No images</span>}
+        {detail !== undefined && <span className="model-picker__detail">{detail}<ChevronDown size={16} aria-hidden /></span>}
       </button>
       {open && (
         <div className="model-picker__pop" id={panelId} onKeyDown={e => {

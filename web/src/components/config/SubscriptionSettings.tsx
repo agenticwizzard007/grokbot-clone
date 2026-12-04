@@ -1,5 +1,6 @@
 import { ApprovalLevelSettings } from './ApprovalLevelSettings';
-import { Page, Section, Card, Row, ButtonGroup } from '../layout';
+import { Section, Card, Row, ButtonGroup } from '../layout';
+import { ArrowUpRight, X } from 'lucide-react';
 import { Modal } from '../modals/Modal';
 import { InfoTip, SettingsMenu } from './SettingsControls';
 import { ProviderMark } from '../ProviderMark';
@@ -14,6 +15,8 @@ import { CliLoginTerminal } from './CliLoginTerminal';
 import { ApiError } from '../../lib/api';
 import { usePlanUsage } from '../../lib/planUsage';
 import { PlanUsageContent } from '../PlanUsageContent';
+import { CHECK_FAILED_LABEL, Checking, useCheckTimedOut } from '../StatusCheck';
+import { reportingConnections } from '../../lib/usageConnections';
 import { useStore } from '../../store';
 import { cancelResume, planResume, useConfigUI, type ResumeAction } from '../../configStore';
 import '../../styles/subscriptions.css';
@@ -296,6 +299,15 @@ function AccountSubscriptionSettings({ accountId, accountEmail }: { accountId: s
   const closeLogin = () => {
     loginActive.current = false; setLoginRunning(false); setLoginProvider(null);
   };
+  const closeSheet = () => { setSheet(false); closeLogin(); dismiss(); };
+  const providerName = providerTab === 'claude' ? 'Claude' : 'ChatGPT';
+  // A slow status call must not leave the plan rows on Checking forever.
+  const [checkAttempt, setCheckAttempt] = useState(0);
+  const planChecking = (['claude', 'codex'] as const).some(id => { const access = modelAccessStatus(status, id, stale); return access.checking && !access.connected && !access.unavailable; });
+  const checkTimedOut = useCheckTimedOut(planChecking, checkAttempt);
+  const retryCheck = () => { setCheckAttempt(value => value + 1); void refresh(); };
+  const usageConnected = !planUsage.summary || reportingConnections(planUsage.summary).length > 0;
+  const statusKnown = !!status && !stale;
 
   useEffect(() => {
     if (!resumeLogin || disabled || loginActive.current) return;
@@ -304,21 +316,24 @@ function AccountSubscriptionSettings({ accountId, accountEmail }: { accountId: s
   }, [resumeLogin, disabled]);
 
   return <div className="subscription-settings settings-stack">
-    <Row className="settings-billing-row" title={<span className="settings-inline">Bots use <InfoTip label="About billing">Plan uses your subscription. API key pays per use.</InfoTip></span>}
+    <Section title="Billing"><Card variant="list"><Row title={<span className="settings-inline">Bots use <InfoTip label="About billing">Plan uses your subscription. API key pays per use.</InfoTip></span>}
       trailing={<ButtonGroup className="settings-billing cfg-seg" role="group" aria-label="Bots use">
         <button type="button" className={selected ? 'is-active' : ''} aria-pressed={!!selected} disabled={disabled} onClick={() => {
           const available = (['claude', 'codex'] as const).find(id => modelAccessStatus(status, id, stale).connected);
           if (available) void select(available); else setSheet(true);
         }}>Plan</button>
         <button type="button" className={!selected ? 'is-active' : ''} aria-pressed={!!status && !selected} disabled={disabled} onClick={() => void select(null)}>API key</button>
-      </ButtonGroup>} />
-    <Section title="Plan usage"><Card><PlanUsageContent summary={planUsage.summary} error={planUsage.error} /></Card></Section>
-    <Section title="Plans"><Card variant="list">
+      </ButtonGroup>} /></Card></Section>
+    <Section title="Plan usage"><Card>{usageConnected ? <PlanUsageContent summary={planUsage.summary} error={planUsage.error} />
+      : <p className="status-empty" role="status"><strong>Not connected</strong></p>}</Card></Section>
+    <Section title="Plans" footer={statusKnown && !selected ? <p className="status-note">Bots are set to use an API key. To use a connected plan, choose Plan above.</p> : undefined}><Card variant="list">
       {(['claude', 'codex'] as const).map(id => {
         const connection = modelAccessStatus(status, id, stale);
         const name = id === 'claude' ? 'Claude' : 'ChatGPT';
-        return <Row key={id} data-provider={id} leading={<ProviderMark provider={id} />} title={<span className="settings-provider">{name}<span className={`cfg-chip ${connection.connected ? 'is-connected' : ''}`} role="status">{connection.connection}</span></span>}
-          trailing={connection.connected ? <SettingsMenu label="Manage" ariaLabel={`Manage ${name}`} disabled={!!busy || authLocked || loginRunning} items={[
+        const pending = connection.checking && !connection.connected && !connection.unavailable;
+        const chip = pending ? checkTimedOut ? CHECK_FAILED_LABEL : <Checking /> : connection.connection;
+        return <Row key={id} data-provider={id} leading={<ProviderMark provider={id} />} title={<span className="settings-provider">{name}<span className={`cfg-chip ${connection.connected ? 'is-connected' : ''}`} role="status">{chip}</span></span>}
+          trailing={pending && checkTimedOut ? <button type="button" className="cfg-btn cfg-btn--secondary status-retry" aria-label={`Retry ${name} status`} disabled={(!!busy && busy !== 'load') || authLocked || loginRunning} onClick={retryCheck}>Retry</button> : connection.connected ? <SettingsMenu label="Manage" ariaLabel={`Manage ${name}`} disabled={!!busy || authLocked || loginRunning} items={[
             ...(connection.connected && selected !== id ? [{ label: `Use ${name}`, onSelect: () => void select(id) }] : []),
             { label: 'Refresh status', onSelect: () => { setProviderTab(id); void refresh(); } },
             { label: 'Reset connection', onSelect: () => { setProviderTab(id); setConfirmReset(true); } },
@@ -331,7 +346,7 @@ function AccountSubscriptionSettings({ accountId, accountEmail }: { accountId: s
       <button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => setConfirmReset(false)}>Cancel</button>
       <button type="button" className="cfg-btn cfg-btn--danger" disabled={authLocked || !!busy} onClick={reset}>Confirm reset</button>
     </ButtonGroup></Card>}
-    <Section title="Pay per use"><Card variant="list"><OpenRouterSettings compact disabled={!!busy || loginRunning || authLocked || !!credentialReauth} refreshToken={status?.selected} onReauth={error => setCredentialReauth(error.message)} onChanged={() => { void readStatus().catch(() => {}); }} /></Card></Section>
+    <Section title="Pay per use" footer={statusKnown && selected ? <p className="status-note">Bots are set to use a plan. To pay per use with a key, choose API key above.</p> : undefined}><Card variant="list"><OpenRouterSettings compact disabled={!!busy || loginRunning || authLocked || !!credentialReauth} refreshToken={status?.selected} onReauth={error => setCredentialReauth(error.message)} onChanged={() => { void readStatus().catch(() => {}); }} /></Card></Section>
     {credentialReauth && <CredentialReauthPrompt accountEmail={accountEmail} reason={credentialReauth} resume={{ section: 'subscriptions', accountId, action: 'credentials' }} retryLabel="Save or remove your key" terminalActive={loginRunning} onCancel={() => setCredentialReauth(null)} />}
     {recovery && <Card className="subscription-reauth"><p role="alert">{recovery.reason}</p><ButtonGroup>
       <button type="button" className="cfg-btn cfg-btn--primary" onClick={() => {
@@ -351,19 +366,30 @@ function AccountSubscriptionSettings({ accountId, accountEmail }: { accountId: s
       <Section title="API diagnostics"><Card><dl><RunDetails title="Last model run" run={status?.apiRuns?.latest ?? null} /><RunDetails title="Last tool run" run={status?.apiRuns?.lastToolRun ?? null} /></dl></Card></Section>
       <button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => useConfigUI.getState().openAppSettings('computer')}>Computer settings</button>
     </div></details>
-    {sheet && <Modal label={`Connect ${providerTab === 'claude' ? 'Claude' : 'ChatGPT'}`} className="settings-connect-sheet" onClose={() => { setSheet(false); closeLogin(); dismiss(); }}>
-      <Page type="form" title={`Connect ${providerTab === 'claude' ? 'Claude' : 'ChatGPT'}`}>
-        <button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => { setSheet(false); closeLogin(); dismiss(); }}>Close</button>
-        <Card><Row leading={<ProviderMark provider={providerTab} />} title={providerTab === 'claude' ? 'Claude' : 'ChatGPT'} subtitle={tabStatus.connection} trailing={<button className="cfg-btn cfg-btn--primary" disabled={disabled} onClick={startLogin}>{loginRunning ? 'Connecting' : 'Sign in'}</button>} /></Card>
-        {error && <p role="alert" className="cfg-error">{error}</p>}
-        {notice && <p role="status">{notice}</p>}
-        {loginProvider && <CliLoginTerminal key={loginAttempt} provider={loginProvider} onClose={closeLogin} onSessionRequired={() => { closeLogin(); requestSession('login', 'Sign in to Swarm to continue.'); }} onStateChange={next => {
-          const running = next === 'running' || next === 'verifying'; loginActive.current = running; setLoginRunning(running);
-          if ((next === 'failed' || next === 'cancelled') && !working.current) void readStatus().catch(() => {});
-        }} onConnected={() => { refreshModels(); void refresh(); }} />}
-        {selected === providerTab && <button type="button" className="cfg-btn cfg-btn--secondary" disabled={disabled} onClick={() => void select(null)}>Disconnect</button>}
-        {planReady && selected !== providerTab && <button type="button" className="cfg-btn cfg-btn--primary" disabled={disabled} onClick={() => void select(providerTab)}>Use {providerTab === 'claude' ? 'Claude' : 'ChatGPT'}</button>}
-        <details className="settings-disclosure"><summary>Learn more</summary><div className="settings-stack">
+    {sheet && <Modal label={`Connect ${providerName}`} className="settings-connect-sheet" onClose={closeSheet}>
+      <header className="settings-connect-sheet__header">
+        <span className="settings-connect-sheet__mark"><ProviderMark provider={providerTab} /></span>
+        <div className="settings-connect-sheet__heading"><h1>Connect {providerName}</h1><p>Use your {providerName} plan in Swarm.</p></div>
+        <button type="button" className="settings-connect-sheet__close" aria-label="Close connection" onClick={closeSheet}><X size={20} aria-hidden /></button>
+      </header>
+      <div className="settings-connect-sheet__scroll">
+        <div className="settings-connect-sheet__body">
+          {!loginProvider && <div className="settings-connect-sheet__intro">
+            <div className="settings-connect-sheet__status"><span className={`cfg-chip ${planReady ? 'is-connected' : ''}`}>{tabStatus.connection}</span><span>via {providerTab === 'claude' ? 'Claude Code' : 'Codex'}</span></div>
+            <h2>{planReady ? 'Your plan is connected' : `Sign in with your ${providerName} account`}</h2>
+            <p>{planReady ? 'Manage your connection or sign in with a different account.' : `Follow the official sign-in instructions, then return here to finish connecting your ${providerName} plan.`}</p>
+            <button type="button" className="cfg-btn cfg-btn--primary" disabled={disabled} onClick={startLogin}>{planReady ? 'Sign in again' : `Continue with ${providerName}`}<ArrowUpRight size={16} aria-hidden /></button>
+          </div>}
+          {error && <p role="alert" className="cfg-error">{error}</p>}
+          {notice && <p role="status">{notice}</p>}
+          {loginProvider && <CliLoginTerminal key={loginAttempt} provider={loginProvider} onClose={closeLogin} onDone={closeSheet} onSessionRequired={() => { closeSheet(); requestSession('login', 'Sign in to Swarm to continue.'); }} onStateChange={next => {
+            const running = next === 'running' || next === 'verifying'; loginActive.current = running; setLoginRunning(running);
+            if ((next === 'failed' || next === 'cancelled') && !working.current) void readStatus().catch(() => {});
+          }} onConnected={() => { refreshModels(); void refresh(); }} />}
+          {!loginProvider && selected === providerTab && <button type="button" className="cfg-btn cfg-btn--secondary" disabled={disabled} onClick={() => void select(null)}>Disconnect</button>}
+          {!loginProvider && planReady && selected !== providerTab && <button type="button" className="cfg-btn cfg-btn--primary" disabled={disabled} onClick={() => void select(providerTab)}>Use {providerName}</button>}
+        </div>
+        <details className="settings-disclosure settings-connect-sheet__options"><summary>Connection options</summary><div className="settings-stack">
           <p>{tabStatus.details}</p><p>{tabStatus.currentRoute}</p>
           {!tabStatus.connected && tabStatus.hasSavedState && <SettingsMenu ariaLabel="Manage saved connection" disabled={disabled} items={[
             { label: 'Refresh status', onSelect: () => void refresh() },
@@ -385,7 +411,7 @@ function AccountSubscriptionSettings({ accountId, accountEmail }: { accountId: s
           {blocked && <p>Reconnect the selected plan or choose API key.</p>}
           {health?.error && <p role="note">{health.error}</p>}
         </div></details>
-      </Page>
+      </div>
     </Modal>}
   </div>;
 }

@@ -1,72 +1,85 @@
-/* ---------- voice call bar (sits above the composer) ---------- */
-.vcall {
-  max-width: 960px; margin: 0 auto 8px; width: calc(100% - 32px);
-  background: #1C1C1C; color: #FFFFFF; border-radius: var(--radius-card);
-  box-shadow: var(--shadow-modal); padding: 10px 10px 10px 14px;
+/* ---------- voice bar (Paper v3: a pill directly above the composer) ---------- */
+.vcall, .vcall.layout-card {
+  display: flex; flex-direction: column; gap: var(--space-1); flex-shrink: 1; min-height: 0;
+  width: 100%; max-width: var(--content-width); margin: 0 auto; padding: 0;
+  border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--color-text-primary);
   animation: rise 0.22s var(--ease-out);
-  display: flex; flex-direction: column; flex-shrink: 1; min-height: 0;
 }
-.vcall__main { display: flex; align-items: center; gap: 12px; min-width: 0; flex-shrink: 0; }
-.vcall__avatar {
+.vcall__main {
   --out: 0; --mic: 0;
-  position: relative; display: inline-flex; flex-shrink: 0; width: 36px; height: 36px;
-  transform: scale(calc(1 + var(--out) * 0.16)); transition: transform 60ms linear;
+  order: 2; display: flex; align-items: center; gap: 10px; min-width: 0; flex-shrink: 0;
+  min-height: 52px; padding: 4px 4px 4px 14px; border-radius: var(--radius-full); background: var(--color-bg-active);
 }
-.vcall__halo {
-  position: absolute; inset: -7px; border-radius: 50%;
-  background: radial-gradient(circle, var(--bot-fill, #FFF) 0%, transparent 70%);
-  opacity: calc(var(--out) * 0.9); transform: scale(calc(0.9 + var(--out) * 0.5)); pointer-events: none;
+.vcall__dot { width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--color-success); flex-shrink: 0; }
+.vcall.is-connecting .vcall__dot { background: var(--color-text-tertiary); animation: breathe 1.4s ease-in-out infinite; }
+.vcall.is-muted .vcall__dot { background: var(--color-text-tertiary); }
+.vcall.is-error .vcall__dot { background: var(--color-danger); }
+.vcall__info { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
+.vcall__status { font-size: 13px; line-height: 18px; font-weight: 600; color: var(--color-text-primary); overflow-wrap: anywhere; }
+.vcall__sub { font-size: 12px; line-height: 16px; color: var(--color-text-secondary); }
+.vcall__time { font-variant-numeric: tabular-nums; }
+.vcall.is-error .vcall__status { color: var(--color-danger-text); font-weight: 500; }
+.vcall__levels { display: flex; align-items: center; gap: 2px; height: 24px; flex-shrink: 0; }
+.vcall__levels i {
+  display: block; width: 3px; border-radius: 2px; background: var(--color-primary);
+  transform: scaleY(calc(0.35 + max(var(--out), var(--mic)) * 0.65)); transition: transform 80ms linear;
 }
-.vcall.is-connecting .vcall__avatar { animation: breathe 1.4s ease-in-out infinite; }
-.vcall.is-listening .vcall__avatar::after {
-  content: ''; position: absolute; inset: -5px; border-radius: 50%;
-  border: 2px solid #FFFFFF; opacity: calc(0.25 + var(--mic) * 0.75); pointer-events: none;
-}
-.vcall.is-working:not(.is-speaking) .vcall__avatar { animation: bob 1.6s ease-in-out infinite; }
-.vcall__info { flex: 1 1 auto; min-width: 0; }
-.vcall__title { display: flex; align-items: baseline; gap: 8px; font-size: 14px; line-height: 18px; font-weight: var(--font-weight-semibold); }
-.vcall__name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.vcall__time { font-size: 12px; font-weight: var(--font-weight-regular); color: #FFFFFF8F; font-variant-numeric: tabular-nums; }
-.vcall__status { font-size: 12px; line-height: 16px; color: #FFFFFFAD; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.vcall.is-connecting .vcall__status { white-space: normal; }
-.vcall.is-error .vcall__btn { width: auto; min-width: 44px; padding: 0 8px; }
-.vcall.is-error .vcall__status { color: #FF8A93; white-space: normal; }
-.vcall__shimmer {
-  color: transparent;
-  background: linear-gradient(90deg, #FFFFFF8F 0%, #FFFFFF8F 35%, #FFFFFF 50%, #FFFFFF8F 65%, #FFFFFF8F 100%);
-  background-size: 250% 100%; -webkit-background-clip: text; background-clip: text;
-  animation: shimmer 1.4s linear infinite;
-}
-.vcall__actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.vcall__actions { display: flex; align-items: center; gap: 0; flex-shrink: 0; }
 .vcall__btn {
-  display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: var(--radius-full);
-  background: #FFFFFF1F; color: #FFFFFF; font-size: 13px; transition: background 120ms;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 44px; min-width: 44px; padding: 0 14px;
+  /* 44px hit box; the transparent border leaves a 36px visible face (40px on phones). */
+  border: 4px solid transparent; border-radius: 14px; background: var(--color-bg-elevated); background-clip: padding-box;
+  box-shadow: inset 0 0 0 1px var(--color-border-secondary); color: var(--color-text-primary);
+  font-size: 13px; font-weight: 600; line-height: 18px; white-space: nowrap; transition: background-color 120ms;
 }
-.vcall__btn:hover { background: #FFFFFF33; }
-.vcall__btn.is-on { background: #FFFFFF; color: #1C1C1C; }
+.vcall.vcall .vcall__main .vcall__btn { min-height: 44px; height: 44px; white-space: nowrap; }
+.vcall__btn:hover { background-color: var(--color-bg-hover); }
+.vcall__mute { width: 44px; padding: 0; }
+.vcall__mute.is-on { background-color: var(--color-bg-secondary-active); }
+/* Solid danger fill tuned for white text contrast (the danger token is below 4.5:1 with white). */
+.vcall__btn--end { border-radius: var(--radius-full); background-color: #B42332; box-shadow: none; color: #FFFFFF; }
+.vcall__btn--end:hover { background-color: #941B28; color: #FFFFFF; }
+.vcall__btn:focus-visible, .vcall__captions:focus-visible, .vcall__toggle:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .vcall { animation: none; }
+  .vcall.is-connecting .vcall__dot { animation: none; }
+  .vcall__levels i { transform: none; transition: none; }
+}
+@media (max-width: 760px) {
+  .vcall__main { gap: 8px; padding: 4px 4px 4px 12px; }
+  .vcall__actions { gap: 4px; }
+  .vcall__btn { border-width: 2px; }
+  .vcall__mute { border-radius: 12px; }
+}
+/* Transcript row: above the pill, so the pill sits directly on the composer. */
+.vcall.vcall .vcall__captions { min-height: var(--control-h); justify-content: center; }
 .vcall__captions {
-  display: flex; flex-direction: column; flex-shrink: 0; gap: 2px; width: 100%; text-align: left; margin-top: 8px; padding: 8px 10px;
-  border-radius: 14px; background: #FFFFFF0F; font-size: 13px; line-height: 18px; cursor: pointer;
+  display: flex; flex-direction: column; flex-shrink: 0; gap: 2px; width: 100%; min-height: 44px; padding: 4px 14px;
+  border-radius: var(--radius-md); background: none; text-align: left; font-size: 13px; line-height: 18px; cursor: pointer;
 }
-.vcall__captions:hover { background: #FFFFFF17; }
-.vcall__caption { display: block; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.vcall__caption.is-user { color: #FFFFFF99; }
-.vcall__caption.is-assistant { color: #FFFFFF; }
+.vcall__captions:hover { background: var(--color-bg-hover); }
+.vcall__caption { display: block; white-space: normal; overflow-wrap: anywhere; }
+.vcall__caption.is-user, .vcall__caption.is-empty { color: var(--color-text-secondary); }
+.vcall__caption.is-assistant { color: var(--color-text-primary); }
 .vcall__caption.is-partial { opacity: 0.8; }
-.vcall__caption.is-empty { color: #FFFFFF73; }
+.vcall__captions-label { color: var(--color-primary); font-size: 13px; line-height: 18px; }
 /* Share the remaining chat height; keep the collapse control outside the scrolling log. */
 .vcall__transcript {
-  display: flex; flex-direction: column; min-height: 54px; max-height: min(340px, 40svh); margin-top: 8px;
+  display: flex; flex-direction: column; min-height: 54px; max-height: min(340px, 40svh); padding: var(--space-3);
+  border-radius: var(--radius-card); background: var(--color-bg-active);
 }
-.vcall__log {
-  min-height: 0; padding: 8px 10px; border-radius: 14px; background: #FFFFFF0F; overflow-y: auto;
-  font-size: 13px; line-height: 18px; display: flex; flex-direction: column; gap: 6px;
-}
+.vcall__log { min-height: 0; padding: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; font-size: 13px; line-height: 18px; }
 .vcall__log > * { flex-shrink: 0; }
-.vcall__line b { font-weight: var(--font-weight-semibold); margin-right: 4px; }
-.vcall__line.is-user { color: #FFFFFFB3; }
-.vcall__line.is-empty { color: #FFFFFF73; }
-.vcall__toggle { align-self: flex-start; flex-shrink: 0; margin-top: 10px; font-size: 12px; color: #FFFFFF8F; text-decoration: underline; }
+.vcall__log h2 { margin: 0; font: 600 var(--text-panel-title)/1.3 'Instrument Sans Variable', 'Instrument Sans', var(--font-stack); }
+.vcall__line { padding: 12px 16px; font-size: 15px; line-height: 1.55; color: var(--color-text-primary); overflow-wrap: anywhere; }
+.vcall__line b { display: block; margin-bottom: 5px; font-size: 13px; font-weight: 400; color: var(--color-text-secondary); }
+.vcall__line.is-user { border-radius: 14px; background: var(--color-bg-pane); }
+.vcall__line.is-empty { color: var(--color-text-secondary); }
+.vcall__toggle {
+  align-self: flex-start; flex-shrink: 0; min-height: 44px; margin-top: var(--space-1); padding: 0 var(--space-2);
+  border-radius: var(--radius-md); font-size: 13px; color: var(--color-primary);
+}
+.vcall__toggle:hover { background: var(--color-bg-hover); }
 
 
 /* ---------- composer: live voice is the main microphone entry ---------- */
@@ -99,30 +112,7 @@
 .panel-row--call.is-active { color: var(--color-danger); }
 .voice-error { padding: 4px 12px 8px; font-size: 12px; color: var(--color-danger); }
 
-.vcall {
-  padding: 16px; border: 1px solid var(--color-border-secondary); border-radius: 18px;
-  background: var(--color-bg-pane); color: var(--color-text-primary); box-shadow: none;
-}
-.vcall__main { gap: 10px; }
-.vcall__name { font-size: 15px; font-weight: 500; }
-.vcall__status, .vcall__time, .vcall__caption:is(.is-user, .is-empty), .vcall__line b { color: var(--color-text-secondary); }
-.vcall__caption.is-assistant, .vcall__line { color: var(--color-text-primary); }
-.vcall.is-error .vcall__btn { width: auto; min-width: 44px; padding: 0 8px; }
-.vcall.is-error .vcall__status { color: var(--color-danger-text); }
-.vcall__shimmer { color: var(--color-text-secondary); background: none; animation: none; }
-.vcall__btn, .vcall__toggle, .voice-preview { width: auto; min-height: 44px; padding: 0 14px; border: 0; border-radius: 12px; background: var(--color-bg-active); color: var(--color-text-primary); font-size: 14px; text-decoration: none; }
-.vcall__btn:hover, .vcall__btn.is-on { background: var(--color-bg-secondary-active); color: var(--color-text-primary); }
-.vcall__btn--end { background: #B42332; color: #FFFFFF; border-radius: var(--radius-full); }
-.vcall__btn--end:hover { background: #941B28; color: #FFFFFF; }
-.vcall__btn:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 3px; }
-.vcall__captions { gap: 4px; padding: 10px 0 0; background: none; }
-.vcall__captions:hover, .vcall__log { background: none; }
-.vcall__captions-label { color: var(--color-primary); font-size: 13px; line-height: 1.5; }
-.vcall__log { padding: 4px 0 0; gap: 10px; }
-.vcall__log h2 { margin: 0; font: 600 var(--text-panel-title)/1.3 'Instrument Sans Variable', 'Instrument Sans', var(--font-stack); }
-.vcall__line { padding: 12px 16px; font-size: 15px; line-height: 1.55; overflow-wrap: anywhere; }
-.vcall__line b { display: block; margin-bottom: 5px; font-size: 13px; font-weight: 400; }
-.vcall__line.is-user { border-radius: 14px; background: var(--color-bg-active); color: var(--color-text-primary); }
+.voice-preview { width: auto; min-height: 44px; padding: 0 14px; border: 0; border-radius: 12px; background: var(--color-bg-active); color: var(--color-text-primary); font-size: 14px; text-decoration: none; }
 
 .voice-settings { display: grid; gap: 18px; }
 .voice-settings__title h2 { margin: 0; font: 600 var(--text-panel-title)/1.2 'Instrument Sans Variable', 'Instrument Sans', var(--font-stack); }
@@ -143,7 +133,4 @@
 .voice-settings__sample > div { flex: 1 1 160px; min-width: 0; }
 .voice-preview { flex: 0 0 auto; min-width: max-content; white-space: nowrap; overflow-wrap: normal; }
 
-.app.paper-shell .chat-dock .vcall.layout-card { width: 100%; max-width: none; margin: 0; padding: var(--space-3); border-radius: var(--radius-card); background: var(--color-bg-active); }
-.app.paper-shell .vcall__name, .app.paper-shell .vcall__caption { white-space: normal; overflow: visible; text-overflow: clip; word-break: normal; overflow-wrap: normal; }
-.app.paper-shell .vcall__main { flex-wrap: wrap; }
-.app.paper-shell .vcall__actions { margin-left: auto; }
+.app.paper-shell .chat-dock .vcall.layout-card { width: 100%; max-width: none; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; }

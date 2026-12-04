@@ -5,8 +5,8 @@ import type { McpServerInput, McpServerView } from '@shared/types';
 import { parsePhoneStart, PHONE_START_UNAVAILABLE, type PhoneStart } from '../../../server/src/messaging/phone-start';
 export type { PhoneStart } from '../../../server/src/messaging/phone-start';
 
-async function phoneStart(path: string, phone: string): Promise<PhoneStart> {
-  const response = parsePhoneStart(await req<unknown>('POST', path, { phone }));
+async function phoneStart(path: string, phone: string, inviteCode?: string, options?: { google?: boolean; merge?: boolean }): Promise<PhoneStart> {
+  const response = parsePhoneStart(await req<unknown>('POST', path, { phone, ...(inviteCode ? { inviteCode } : {}), ...options }));
   if (!response) throw new ApiError(503, PHONE_START_UNAVAILABLE);
   return response;
 }
@@ -24,9 +24,9 @@ async function req<T>(method: string, path: string, body?: unknown, signal?: Abo
 
 async function readResponse<T>(res: Response): Promise<T> {
   if (!res.ok) {
-    let msg = res.statusText;
-    try { msg = ((await res.json()) as { error?: string }).error ?? msg; } catch { /* not json */ }
-    throw new ApiError(res.status, msg);
+    let msg = res.statusText, code: string | undefined;
+    try { const body = await res.json(); msg = body.error ?? msg; if (body.platform === true && typeof body.onboarding === 'string') code = `onboarding:${body.onboarding}`; } catch { /* not json */ }
+    throw new ApiError(res.status, msg, code);
   }
   return res.json() as Promise<T>;
 }
@@ -92,7 +92,7 @@ export interface MessagingLink {
   error: string | null;
 }
 export interface MessagingWhatsAppStart { number: string | null; messageText: string; messageLink: string; qr: string }
-export interface MessagingLine { number: string; connectCommand: string; smsLink: string; whatsapp?: MessagingWhatsAppStart | null }
+export interface MessagingLine { number: string; direct?: boolean; connectCommand: string; smsLink: string; whatsapp?: MessagingWhatsAppStart | null }
 export type SignupMode = 'invite' | 'open' | 'closed';
 export interface PlatformSignupPolicy { mode: SignupMode; signupsPerDay: number; memberInvites: number; revision: string }
 
@@ -125,11 +125,14 @@ export interface MessagingStatus {
   speech: { transcription: 'xai' | 'openrouter' | 'direct' | null; speech: 'xai' | 'openrouter' | 'direct' | null; voices: string[] };
   /** null = texting isn't set up on this server. */
   line: MessagingLine | null;
+  mergeAvailable?: boolean;
+  reconnectAfterMerge?: string[];
+  mergeNotices?: string[];
   invites: { allowance: number };
   /** Present only for the server owner. */
   owner?: MessagingOwner;
 }
-export interface MessagingCode { code: string; expiresAt: number; number: string; connectCommand: string; smsLink: string; qr: string; whatsapp?: MessagingWhatsAppStart | null }
+export interface MessagingCode { code: string; direct?: boolean; expiresAt: number; number: string; connectCommand: string; smsLink: string; qr: string; whatsapp?: MessagingWhatsAppStart | null }
 export interface InkboxSetupResult { step: 'identity' | 'key' | 'signing' | 'webhook' | 'done'; handle: string; identityId: string | null; error?: string }
 export interface MessagingInvite { code: string; createdBy: string | null; createdByName: string | null; maxUses: number; uses: number; expiresAt: number | null; note: string | null; revoked: boolean; createdAt: number; url: string; qr?: string }
 export interface WaitlistEntry { phone: string; channel: MessagingChannel | string; name: string | null; firstMessage: string | null; status: 'pending' | 'approved' | 'declined' | 'deleted'; createdAt: number; decidedAt: number | null }
@@ -187,6 +190,13 @@ export interface ProviderUsage {
   note: string;
 }
 
+/** Usage reports follow the account time zone; without one the server uses this browser's zone. */
+export function usageQuery(range: UsageRange, scope: 'me' | 'all'): string {
+  let zone = '';
+  try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch { /* The server falls back to UTC. */ }
+  return `range=${range}&scope=${scope}${zone && zone !== 'Etc/Unknown' ? `&tz=${encodeURIComponent(zone)}` : ''}`;
+}
+
 export const configApi = {
   mcpServers: () => req<{ servers: McpServerView[]; canManage: boolean; stdioAvailable?: boolean }>('GET', '/mcp/servers'),
   mcpFolders: (path = '', after = '') => req<{ folders: { path: string; name: string }[]; next: string | null }>('GET', `/mcp/servers/folders?path=${encodeURIComponent(path)}&after=${encodeURIComponent(after)}`),
@@ -238,7 +248,7 @@ export const configApi = {
   sleep: () => req<{ computer: ComputerState }>('POST', '/computer/suspend'),
   resetScreen: (botId: string) => req<{ ok: true }>('POST', `/bots/${botId}/screen/reset`),
   pairPc: () => req<Pairing>('POST', '/computer/pair'),
-  usage: (range: UsageRange, scope: 'me' | 'all') => req<UsageReport>('GET', `/usage?range=${range}&scope=${scope}`),
+  usage: (range: UsageRange, scope: 'me' | 'all') => req<UsageReport>('GET', `/usage?${usageQuery(range, scope)}`),
   usageProvider: () => req<ProviderUsage>('GET', '/usage/provider'),
   useThisComputer: () => req<{ ok: true }>('POST', '/computer/this-computer'),
   stopThisComputer: () => req<{ ok: true }>('DELETE', '/computer/this-computer'),
@@ -299,12 +309,13 @@ export const configApi = {
     return j as InkboxProfile;
   },
   inkboxDeleteAvatar: () => req<InkboxProfile>('DELETE', '/messaging/inkbox/avatar'),
-  phoneStart: (phone: string) => phoneStart('/auth/phone/start', phone),
-  phoneVerify: (id: string, code: string, inviteCode?: string) => req<{ ok: true; created: boolean }>('POST', '/auth/phone/verify', { id, code, inviteCode }),
+  phoneStart: (phone: string, inviteCode?: string, google = false) => phoneStart('/auth/phone/start', phone, inviteCode, google ? { google } : undefined),
+  googleSeparateAccount: () => req<{ redirect: string }>('POST', '/auth/google/phone-choice', { action: 'create' }),
+  phoneVerify: (id: string, code: string, inviteCode?: string, google = false) => req<{ ok: true; created: boolean; redirect?: string }>('POST', '/auth/phone/verify', { id, code, inviteCode, ...(google ? { google } : {}) }),
   /** Connect your phone (signed in): the same code flow, attaching the number to this account. */
-  phoneAttachStart: (phone: string) => phoneStart('/messaging/phone/start', phone),
-  phoneAttachVerify: async (id: string, code: string) => {
-    const result = await req<MessagingStatus | {ok:true;phone:string}>('POST', '/messaging/phone/verify', { id, code });
+  phoneAttachStart: (phone: string, merge = false) => phoneStart('/messaging/phone/start', phone, undefined, merge ? { merge } : undefined),
+  phoneAttachVerify: async (id: string, code: string, merge = false) => {
+    const result = await req<MessagingStatus | {ok:true;phone:string}>('POST', '/messaging/phone/verify', { id, code, ...(merge ? { merge } : {}) });
     if ('account' in result) return result;
     let status = await req<MessagingStatus>('GET','/messaging');
     for (let attempt=0; attempt<6 && status.account.phone!==result.phone; attempt++) {

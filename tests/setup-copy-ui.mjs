@@ -49,8 +49,8 @@ function start(args, cwd = root) {
 }
 const healthy = url => fetch(url).then(response => response.ok, () => false);
 const assertSetupCopy = text => {
-  assert.match(text, /Details > Setup/);
-  assert.doesNotMatch(text, /Configuration|on the right/i);
+  assert.match(text, /Continue setup.*setup card in this chat.*Review agent/);
+  assert.doesNotMatch(text, /Details > Setup|Skip setup|Configuration|on the right/i);
 };
 
 try {
@@ -87,7 +87,7 @@ try {
     const creation = page.waitForResponse(response => response.url().endsWith('/api/bots') && response.request().method() === 'POST');
     await create.getByRole('button', { name: 'Create Bot', exact: true }).click();
     const { bot } = await (await creation).json();
-    const opening = page.getByText('I’ll ask about any important gaps and save the role in Details > Setup.', { exact: true });
+    const opening = page.getByText(/one real example of what you’d send and the result you’d want back/);
     await opening.waitFor();
     const firstGreeting = (await api(`/bots/${bot.id}/rows`)).rows.find(row => row.body.greeting);
     assertSetupCopy(firstGreeting.body.text);
@@ -126,7 +126,7 @@ try {
     await details.getByRole('button', { name: 'Refine setup', exact: true }).click();
     assert.equal((await refining).status(), 200);
     await details.getByRole('button', { name: 'Chat', exact: true }).click();
-    const refinement = page.getByText('Your saved role is visible in Details > Setup.', { exact: true });
+    const refinement = page.getByText('Is there anything you’d like to change before I prepare your saved workflow and action limits for review?', { exact: true });
     await refinement.waitFor();
     await refinement.scrollIntoViewIfNeeded();
     const greetings = (await api(`/bots/${bot.id}/rows`)).rows.filter(row => row.body.greeting);

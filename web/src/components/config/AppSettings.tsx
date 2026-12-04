@@ -8,7 +8,7 @@ import { prefetchApps } from '../../lib/appsCatalogCache';
 import { visibleConnections, connectionStatus } from '@shared/connection-details';
 import { ConnectedAccountDetails, type DisplayAccount } from '../ConnectedAccountDetails';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Blocks, ChevronRight, CircleUserRound, Clock3, TextCursorInput, Monitor, PanelLeftOpen, Settings2, ShieldCheck } from 'lucide-react';
+import { Blocks, ChevronRight, CircleUserRound, Clock3, KeyRound, TextCursorInput, Monitor, PanelLeftOpen, Settings2, ShieldCheck } from 'lucide-react';
 import { SettingRow, SettingIcon } from './SettingRow';
 export { SettingRow } from './SettingRow';
 import type { Toolkit, User } from '@shared/types';
@@ -29,6 +29,7 @@ import { SubscriptionSettings } from './SubscriptionSettings';
 import { openrouterApi } from '../../lib/openrouterApi';
 import { OpenRouterSettings } from './OpenRouterSettings';
 import { PrivateKeysSettings } from './PrivateKeysSettings';
+import { VaultSettings } from './VaultSettings';
 import { AppleSignIn } from '../AppleSignIn';
 import { AuthLink } from '../AuthButton';
 import { openPopup, api, needsReauth } from '../../lib/api';
@@ -38,15 +39,18 @@ import { isNativeApp } from '../../lib/native';
 import { DeviceAccessSection } from './DeviceAccessSection';
 import { readDetailsDefault, writeDetailsDefault } from '../../lib/detailsDefault';
 import { toast } from '../../lib/toast';
+import { signOut } from '../../lib/signOut';
 import { SHORTCUTS, shortcutKeys } from '../../lib/shortcuts';
 import { TimeZonePicker } from './TimeZonePicker';
-import { browserTimeZone, canonicalTimeZone, buildTimeZoneOptions, loadErrorText, toolkitDisplayName } from './settingsLogic';
+import { accountTimeZoneLabel, browserTimeZone, canonicalTimeZone, buildTimeZoneOptions, loadErrorText, toolkitDisplayName } from './settingsLogic';
 import { AccountSessions } from './AccountSessions';
 import { ReauthPrompt } from './ReauthPrompt';
 import { useAccessReauth } from './useAccessReauth';
 import { useAccessPanel } from './useAccessPanel';
+import { useCompactLayout } from '../../lib/useCompactLayout';
 import '../../styles/settings.css';
 import '../../styles/access-settings.css';
+import '../../styles/status-states.css';
 
 const THEME_LABEL: Record<Theme, string> = { system: 'System', light: 'Light', dark: 'Dark' };
 
@@ -70,6 +74,7 @@ export function AppSettingsContent() {
             {section === 'mcp' && <McpSettings />}
             {section === 'subscriptions' && <SubscriptionSettings />}
             {section === 'account' && <AccountSection />}
+            {section === 'vault' && <VaultSettings />}
   </>;
 }
 
@@ -77,6 +82,7 @@ export function AppSettingsContent() {
 export function AgentsSection() {
   const accountId = useStore(s => s.user?.id);
   const bots = useStore(s => s.bots);
+  const mobile = useStore(s => s.mobile);
   const senders = bots.filter(bot => bot.kind !== 'room');
   const [selected, setSelected] = useState('');
   const sender = senders.find(bot => bot.id === selected) ?? senders[0];
@@ -109,53 +115,39 @@ export function AgentsSection() {
   });
   const disabled = busy || policy.loading;
   const state = (resource: { loading: boolean; error?: string; retry: () => void }) => resource.error
-    ? <Card role="alert"><span className="cfg-chip">Unavailable</span><AgentsInfoTip label="Load error">{resource.error}</AgentsInfoTip><ButtonGroup><button className="cfg-btn cfg-btn--secondary" onClick={resource.retry}>Retry</button></ButtonGroup></Card>
-    : resource.loading ? <span className="cfg-chip" role="status">Loading</span> : null;
-  return <div className="agents-settings" aria-busy={busy || policy.loading || links.loading}>
-    <style>{`
-      .agents-settings { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; font-size: 14px; line-height: 20px; }
-      .agents-settings .cfg-chip { display: inline-flex; align-items: center; align-self: flex-start; height: 20px; padding: 2px var(--space-2); border-radius: var(--radius-full); font: 500 var(--text-xs)/var(--line-caption) var(--font-stack); white-space: normal; }
-      .agents-settings .cfg-btn { font-size: 14px; padding-inline: 16px; gap: 8px; }
-      .agents-settings .agents-field { display: flex; flex-direction: column; gap: 8px; min-width: 0; font-size: 14px; }
-      .agents-settings select { width: 100%; min-width: 0; min-height: var(--control-h); padding: 8px; border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-bg-pane); color: var(--color-text-primary); font: inherit; }
-      .agents-settings .agents-check { display: flex; align-items: center; gap: 8px; min-height: var(--control-h); cursor: pointer; }
-      .agents-settings .agents-check input { flex: 0 0 20px; width: 20px; height: 20px; margin: 0; accent-color: var(--color-primary); }
-      .agents-settings .layout-row__subtitle { font-size: 13px; line-height: 18px; }
-      .agents-settings .layout-row__trailing { align-self: center; }
-      .agents-settings .settings-disclosure .layout-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2); align-items: center; }
-      .agents-settings .settings-disclosure .layout-row__text { min-width: 0; }
-      .agents-settings .settings-info__content { font: 400 var(--text-base)/var(--line-body) var(--font-stack); }
-      .agents-settings .agents-saved { color: var(--color-success-text); background: var(--color-success-bg); }
-    `}</style>
+    ? <Row role="alert" title={<span className="settings-inline"><span className="cfg-chip">Unavailable</span><AgentsInfoTip label="Load error">{resource.error}</AgentsInfoTip></span>} trailing={<button type="button" className="cfg-btn cfg-btn--secondary" onClick={resource.retry}>Retry</button>} />
+    : resource.loading ? <Row title={<span role="status">Loading</span>} /> : null;
+  return <div className="agents-settings settings-stack" aria-busy={busy || policy.loading || links.loading}>
     <Section title="Handoffs" action={<AgentsInfoTip label="About handoffs">Send finished work to another agent. Team allows any available teammate; Links only follows standing links; Off stops agent sends. You can still send work yourself. Limits: 20 per agent per hour, 100 per account per day.</AgentsInfoTip>}>
-      {!settings && state(policy)}
-      {settings && <Card>
-        <Row title={<label className="agents-check"><input type="checkbox" role="switch" aria-label="Enable handoffs and loops" aria-checked={settings.enabled} checked={settings.enabled} disabled={disabled} onChange={event => void changePolicy({ enabled: event.target.checked })} />Enabled</label>} />
-        <Row title={<label className="agents-field">Agent handoffs<select aria-label="Agent handoffs" value={settings.agentHandoffs} disabled={disabled || !settings.enabled} onChange={event => void changePolicy({ agentHandoffs: event.target.value as HandoffSettings['agentHandoffs'] })}>
+      {!settings && <Card variant="list">{state(policy)}</Card>}
+      {settings && <Card variant="list">
+        <Row title="Enable handoffs and loops" trailing={<Switch label="Enable handoffs and loops" on={settings.enabled} disabled={disabled} onChange={enabled => void changePolicy({ enabled })} />} />
+        <Row title="Agent handoffs" trailing={<select className="text-input" aria-label="Agent handoffs" value={settings.agentHandoffs} disabled={disabled || !settings.enabled} onChange={event => void changePolicy({ agentHandoffs: event.target.value as HandoffSettings['agentHandoffs'] })}>
           <option value="team">Team</option><option value="links_only">Links only</option><option value="off">Off</option>
-        </select></label>} />
+        </select>} />
       </Card>}
     </Section>
     {settings?.enabled && <Section title="Standing links" action={<AgentsInfoTip label="About standing links">Automatic sends matching finished work without another tap. Suggest offers a send button. Loop approval applies only to this pair.</AgentsInfoTip>}>
-      <Card>
-        {sender && <Row title={<label className="agents-field">From<select aria-label="Links from" value={sender.id} disabled={busy || links.loading} onChange={event => { setSelected(event.target.value); setSaved(false); setError(''); }}>
+      <Card variant="list">
+        {sender && <Row className="agents-links-from" title="From" trailing={<select className="text-input" aria-label="Links from" value={sender.id} disabled={busy || links.loading} onChange={event => { setSelected(event.target.value); setSaved(false); setError(''); }}>
           {senders.map(bot => <option key={bot.id} value={bot.id}>{handoffText(bot.name)}</option>)}
-        </select></label>} />}
+        </select>} />}
         {state(links)}
-        {(!sender || links.data?.links.length === 0) && <Row title={<span className="cfg-chip">No links</span>} />}
+        {(!sender || links.data?.links.length === 0) && <Row className="agents-links-empty" title={mobile ? 'No standing links yet' : <span className="cfg-chip">No links</span>} />}
         {links.data?.links.map(link => {
           const name = handoffText(bots.find(bot => bot.id === link.toBotId)?.name ?? 'Agent');
-          return <Row key={link.id} title={<label className="agents-field">{name}<select aria-label={`Handoff mode for ${name}`} value={link.mode} disabled={busy || links.loading} onChange={event => void changeLink(link, { mode: event.target.value as HandoffLink['mode'] })}>
-            <option value="off">Off</option><option value="suggest">Suggest</option><option value="auto">Automatic</option>
-          </select></label>}>
-            <label className="agents-check"><input type="checkbox" aria-label={`Auto approve loops started by agents with ${name}`} checked={link.autoApproveLoops} disabled={busy || links.loading} onChange={event => void changeLink(link, { autoApproveLoops: event.target.checked })} />Approve loops</label>
-          </Row>;
+          return <Row key={link.id} title={name} trailing={<div className="settings-inline">
+            <select className="text-input" aria-label={`Handoff mode for ${name}`} value={link.mode} disabled={busy || links.loading} onChange={event => void changeLink(link, { mode: event.target.value as HandoffLink['mode'] })}>
+              <option value="off">Off</option><option value="suggest">Suggest</option><option value="auto">Automatic</option>
+            </select>
+            <span className="settings-inline">Approve loops <Switch label={`Auto approve loops started by agents with ${name}`} on={link.autoApproveLoops} disabled={busy || links.loading} onChange={autoApproveLoops => void changeLink(link, { autoApproveLoops })} /></span>
+          </div>} />;
         })}
+        {sender && <Row title="New standing link" trailing={<button type="button" className="cfg-btn cfg-btn--secondary" aria-label="Add link between agents" onClick={() => navigation.navigate({ kind: 'details', bot: sender.id, tab: 'activity', flow: true, link: 'new' })}>Add link</button>} />}
       </Card>
-      {sender && <ButtonGroup><button className="cfg-btn cfg-btn--secondary" aria-label="Add link between agents" onClick={() => navigation.navigate({ kind: 'details', bot: sender.id, tab: 'activity', flow: true, link: 'new' })}>Add link</button></ButtonGroup>}
     </Section>}
     <Section title="Loops" action={<AgentsInfoTip label="About loops">Work and review repeat until checks pass or a limit is reached. Choose limits when starting a loop. Agents need approval first unless their exact pair is approved above.</AgentsInfoTip>}>
-      <Card><details className="settings-disclosure">
+      <Card variant="list"><details className="settings-disclosure">
         <summary>Defaults and limits</summary>
         <Row title="Passes" trailing={<span>4 (1 to 10)</span>} />
         <Row title="Total minutes" trailing={<span>30 (5 to 240)</span>} />
@@ -163,11 +155,12 @@ export function AgentsSection() {
         <Row title="Running loops" trailing={<span>3</span>} />
         <Row title="Starts per day" trailing={<span>20</span>} />
         <Row title={<span className="settings-label-info">Cost and tokens<AgentsInfoTip label="About usage limits">Optional caps when usage is reported. Some plans do not report cost.</AgentsInfoTip></span>} trailing={<span>Optional</span>} />
-      </details></Card>
-      {settings?.enabled && <ButtonGroup><button className="cfg-btn cfg-btn--primary" onClick={() => navigation.navigate({ kind: 'loops' })}>Open Loops</button></ButtonGroup>}
+      </details>
+        {settings?.enabled && <Row title="Loop activity" trailing={<button type="button" className={`cfg-btn ${mobile ? 'cfg-btn--secondary' : 'cfg-btn--primary'}`} onClick={() => navigation.navigate({ kind: 'loops' })}>Open Loops</button>} />}
+      </Card>
     </Section>
     {error && <Card role="alert"><span className="cfg-chip">Not saved</span><AgentsInfoTip label="Save error">{error}</AgentsInfoTip></Card>}
-    {saved && <span className="cfg-chip agents-saved" role="status">Saved</span>}
+    {saved && <span role="status"><span className="cfg-chip">Saved</span></span>}
   </div>;
 }
 
@@ -186,6 +179,9 @@ function Keys({ keys }: { keys: string[] }) {
 
 // ---------------------------------------------------------------------------
 
+/** Touch screens without a fine pointer (phones, tablets without a trackpad) have no shortcut keyboard. */
+const touchOnly = () => typeof window !== 'undefined' && window.matchMedia('(hover: none) and (pointer: coarse)').matches && !window.matchMedia('(any-pointer: fine)').matches;
+
 function GeneralSection() {
   const theme = useConfigUI(s => s.theme);
   const setTheme = useConfigUI(s => s.setTheme);
@@ -196,18 +192,26 @@ function GeneralSection() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
   const shortcuts = SHORTCUTS.filter(s => !(s.web && isNativeApp));
+  // The details panel default only applies where the panel is a side column, not on phones.
+  const compact = useCompactLayout();
+  const keyboard = !compact && !touchOnly();
+  const diagnostics = <button type="button" className="link-btn settings-diagnostics" aria-expanded={diagnosticsOpen} onClick={() => setDiagnosticsOpen(!diagnosticsOpen)}>Diagnostics</button>;
   return <div className="settings-general">
-    <Section className="settings-appearance" aria-label="Appearance" footer={<button type="button" className="link-btn settings-diagnostics" aria-expanded={diagnosticsOpen} onClick={() => setDiagnosticsOpen(!diagnosticsOpen)}>Diagnostics</button>}><Card variant="list" ><SettingRow icon={Settings2} title="Theme">
+    <Section title="Preferences" className="settings-appearance"><Card variant="list"><SettingRow icon={Settings2} title="Theme" sub="System follows your device’s appearance.">
           <Segmented label="Theme" value={theme} onChange={setTheme} options={(['light', 'dark', 'system'] as const).map(t => ({ value: t, label: THEME_LABEL[t] }))} />
-        </SettingRow><SettingRow icon={PanelLeftOpen} title="Show details panel">
+        </SettingRow>{!compact && <SettingRow icon={PanelLeftOpen} title="Show details panel">
           <Switch label="Show details panel" on={detailsDefault} onChange={v => { writeDetailsDefault(accountId, v); setDetailsDefault(v); }} />
-        </SettingRow><SettingRow icon={Clock3} title="Time zone" sub={(user as (User & { timezone?: string }) | null)?.timezone || browserTimeZone()}>
+        </SettingRow>}<SettingRow icon={Clock3} title="Time zone" sub={accountTimeZoneLabel((user as (User & { timezone?: string | null }) | null)?.timezone)}>
           <button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => useConfigUI.getState().openAppSettings('account')}>Change</button>
-        </SettingRow><SettingRow icon={TextCursorInput} title="Keyboard shortcuts">
+        </SettingRow></Card>
+    </Section>
+    {/* Phones and touch screens have no keyboard shortcuts; Diagnostics stays available. */}
+    {!keyboard ? <div className="layout-section__footer settings-general__diagnostics">{diagnostics}</div> : <Section title="Keyboard" footer={diagnostics}>
+      <Card variant="list"><SettingRow icon={TextCursorInput} title="Keyboard shortcuts">
           <button type="button" className="cfg-btn cfg-btn--secondary" aria-expanded={shortcutsOpen} aria-controls="general-shortcuts" onClick={() => setShortcutsOpen(!shortcutsOpen)}>{shortcutsOpen ? 'Hide' : 'View'}</button>
         </SettingRow></Card>
     {shortcutsOpen && <Card variant="list" id="general-shortcuts" className="settings-shortcuts" aria-label="Keyboard shortcuts">{shortcuts.map(shortcut => <SettingRow icon={TextCursorInput} key={shortcut.label} title={shortcut.label}><Keys keys={shortcutKeys(shortcut)} /></SettingRow>)}</Card>}
-    </Section>
+    </Section>}
     {diagnosticsOpen && <InputLatencyDiagnostics />}
   </div>;
 }
@@ -224,7 +228,8 @@ function KeyCard({ name, title, status, canEdit, onChange }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   return <div className="settings-key-row">
-    <Row leading={<ProviderMark provider={name === 'voice' ? 'xai' : name} />} title={<span className="settings-provider">{title}<span className="cfg-chip">{status.set ? 'Key saved' : 'Not connected'}</span></span>} trailing={<button type="button" className="cfg-btn cfg-btn--secondary" disabled={!canEdit || busy} aria-expanded={editing} onClick={() => setEditing(v => !v)}>{status.set ? 'Replace' : 'Add key'}</button>} />
+    <Row leading={name === 'direct' ? <KeyRound className="provider-icon provider-icon--generic" size={16} strokeWidth={1.75} aria-hidden /> : <ProviderMark provider={name === 'voice' ? 'xai' : name} />} title={<span className="settings-provider">{title}<span className="cfg-chip">{status.set ? 'Key saved' : 'Not connected'}</span></span>}
+      trailing={canEdit && <button type="button" className="cfg-btn cfg-btn--secondary" disabled={busy} aria-expanded={editing} onClick={() => setEditing(v => !v)}>{status.set ? 'Replace' : 'Add key'}</button>} />
     {editing && <form className="settings-inline-form" onSubmit={async e => {
       e.preventDefault(); if (!value.trim() || busy) return;
       setBusy(true); setError('');
@@ -276,11 +281,19 @@ function ServerKeysSection({ accountId, onReauth }: { accountId: string; onReaut
 
   if (error) return <p className="cfg-error" role="alert">{error}</p>;
   if (!keys) return <p role="status">Loading</p>;
-  if (keys.isolated) return <><Card variant="list"><OpenRouterSettings onReauth={onReauth} onChanged={() => refreshPersonal(value => value + 1)} /><PrivateKeysSettings accountId={accountId} onReauth={onReauth} /></Card><PersonalDefaultModel onReauth={onReauth} revision={personalRevision} /></>;
+  if (keys.isolated) return <>
+    {/* Accounts that cannot change server keys get the reason once, not on every row. */}
+    <Section title="Providers" footer={keys.canEdit ? undefined : <p className="status-note key-row__reason">Not available on this server. Only the server owner can change these keys.</p>}><Card variant="list">
+      <OpenRouterSettings onReauth={onReauth} onChanged={() => refreshPersonal(value => value + 1)} />
+      <PrivateKeysSettings accountId={accountId} onReauth={onReauth} />
+    </Card></Section>
+    <PersonalDefaultModel onReauth={onReauth} revision={personalRevision} />
+  </>;
   const chosen = keys.provider.chosen ?? keys.provider.value;
   const current = chosen === 'openrouter' ? keys.openrouterModel.value : keys.model.value;
   return <>
-    <Section><Card variant="list">
+    {/* Accounts that cannot change server keys get the reason once, not on every row. */}
+    <Section title="Providers" footer={keys.canEdit ? undefined : <p className="status-note key-row__reason">Not available on this server. Only the server owner can change these keys.</p>}><Card variant="list">
       <OpenRouterSettings onReauth={onReauth} onChanged={() => refreshPersonal(value => value + 1)} />
       <KeyCard name="direct" title="Model API" status={keys.direct} canEdit={keys.canEdit} onChange={changed} />
       <KeyCard name="voice" title="xAI voice" status={keys.voice} canEdit={keys.canEdit} onChange={changed} />
@@ -288,9 +301,12 @@ function ServerKeysSection({ accountId, onReauth }: { accountId: string; onReaut
     <PersonalDefaultModel onReauth={onReauth} revision={personalRevision} />
     {note && <p role="status" className={note.tone === 'error' ? 'cfg-error' : ''}>{note.text}</p>}
     <details className="settings-disclosure"><summary>Server defaults</summary><div className="settings-stack">
-      <Section title="Default API model"><ModelPicker key={`${chosen}-${pickerKey}`} provider={chosen} label="Default API model" value={current} disabled={!keys.canEdit} onChange={id => { if (id && id !== current) void save(chosen === 'openrouter' ? 'openrouter_model' : 'model', id); }} /></Section>
-      <Row title="Provider" trailing={<Segmented label="Model provider" value={chosen} options={[{value:'direct',label:'Model API'},{value:'openrouter',label:'OpenRouter'}]} onChange={value => { if (keys.canEdit) void save('provider',value); }} />} />
-      <Card variant="list"><KeyCard name="openrouter" title="Server OpenRouter" status={keys.openrouter} canEdit={keys.canEdit} onChange={changed} /><KeyCard name="composio" title="Connected apps" status={keys.composio} canEdit={keys.canEdit} onChange={changed} /></Card>
+      <Card variant="list">
+        <Row title="Default API model" trailing={<ModelPicker key={`${chosen}-${pickerKey}`} provider={chosen} label="Default API model" value={current} disabled={!keys.canEdit} onChange={id => { if (id && id !== current) void save(chosen === 'openrouter' ? 'openrouter_model' : 'model', id); }} />} />
+        <Row title="Provider" trailing={<Segmented label="Model provider" value={chosen} options={[{value:'direct',label:'Model API'},{value:'openrouter',label:'OpenRouter'}]} onChange={value => { if (keys.canEdit) void save('provider',value); }} />} />
+        <KeyCard name="openrouter" title="Server OpenRouter" status={keys.openrouter} canEdit={keys.canEdit} onChange={changed} />
+        <KeyCard name="composio" title="Connected apps" status={keys.composio} canEdit={keys.canEdit} onChange={changed} />
+      </Card>
     </div></details>
   </>;
 }
@@ -301,10 +317,10 @@ function PersonalDefaultModel({ onReauth, revision }: { onReauth: (error: Error)
   const [status, setStatus] = useState<Awaited<ReturnType<typeof openrouterApi.status>> | null>(null);
   const [error, setError] = useState('');
   useEffect(() => { openrouterApi.status().then(r => { if (current()) setStatus(r); }).catch(e => { if (current()) setError(e.message); }); }, [current, revision]);
-  return <Section title="Default API model"><ModelPicker provider="openrouter" label="Default API model" value={status?.model ?? null} disabled={!status?.connected} onChange={model => {
+  return <Section title="Model preference"><Card variant="list"><Row title="Default API model" trailing={<ModelPicker provider="openrouter" label="Default API model" value={status?.model ?? null} disabled={!status?.connected} onChange={model => {
     if (!model || !accountId || !current()) return;
     void verifyAccessAccount(accountId).then(async () => { if (current()) { const r = await openrouterApi.update({model}); if (current()) { setStatus(r); refreshModels(); } } }).catch(e => { if (current()) { if (needsReauth(e)) onReauth(e); else setError(e.message); } });
-  }} />{error && <p role="alert" className="cfg-error">{error}</p>}</Section>;
+  }} />} /></Card>{error && <p role="alert" className="cfg-error">{error}</p>}</Section>;
 }
 
 const screenLabel = (id: string) => (id === 'default' ? 'Main screen' : `Screen ${Number(id.replace('screen-', '')) - 98 || id}`);
@@ -350,10 +366,10 @@ function ComputerSection() {
 
   return (
     <>
-      <Card variant="list"><Row leading={<SettingIcon icon={Monitor} />} title={<span className="settings-provider">Cloud computer <span className="cfg-chip">{computerStatusText(computer ?? null)}</span></span>} trailing={<SettingsMenu items={[
+      <Section title="Connection"><Card variant="list"><Row leading={<SettingIcon icon={Monitor} />} title={<span className="settings-provider">Cloud computer <span className="cfg-chip">{computerStatusText(computer ?? null)}</span></span>} trailing={<SettingsMenu items={[
         {label: 'Watch', disabled: !watchBot, onSelect: watch},
         {label: running ? 'Sleep' : 'Wake', disabled: transitioning || !!busy, onSelect: () => void act(running ? 'sleep' : 'wake')},
-      ]} />} />{note && <p role="alert" className="cfg-error">{note}</p>}{computer?.error && <p role="alert" className="cfg-error">{computer.error}</p>}<AskBeforeComputerRow /></Card>
+      ]} />} /><AskBeforeComputerRow /></Card>{note && <p role="alert" className="cfg-error">{note}</p>}{computer?.error && <p role="alert" className="cfg-error">{computer.error}</p>}</Section>
       <details className="settings-disclosure"><summary>Learn more</summary><div className="settings-stack"><p>{details ? `Sleeps after ${details.hibernation.idleMinutes} idle minutes. Wakes when a Bot needs it.` : 'Checking computer status.'}</p>
 
       <Section  title={<>Screens in use</>}><Card variant="list" >{detailsError ? <div className="cfg-error" role="alert">{detailsError} <button type="button" className="cfg-btn cfg-btn--secondary" onClick={load}>Try again</button></div> : !details ? <div className="cfg-empty cfg-empty--flat" role="status">Loading</div> : details.screens.length === 0 ? (
@@ -425,6 +441,8 @@ function LocalComputerSection({ details, detailsError, reload }: { details: Comp
   const nativeMac = !!details?.localComputer?.enabled;
   const paired = !!details?.pairing?.paired;
   const here = details?.thisComputer;
+  // The server reports no pairing for this account: PC connections are not offered here.
+  const pairingOff = !!details && !nativeMac && !details.pairing && !here;
   const refresh = () => {
     if (useStore.getState().user?.id !== accountId) return;
     useConfigUI.getState().bump('access-computer');
@@ -482,7 +500,11 @@ function LocalComputerSection({ details, detailsError, reload }: { details: Comp
   };
 
   return <>
-    <Section><Card variant="list"><Row leading={<SettingIcon icon={Monitor} />} title={nativeMac ? 'Your Mac' : 'Your PC'} subtitle={<span className="cfg-chip">{connected ? 'Connected' : 'Not connected'}</span>} trailing={!nativeMac && details && <>
+    <Section title="Connection"><Card variant="list"><Row leading={<SettingIcon icon={Monitor} />} title={nativeMac ? 'Your Mac' : 'Your PC'} subtitle={<>
+      <span className="cfg-chip">{connected ? 'Connected' : pairingOff ? 'Turned off' : 'Not connected'}</span>
+      {pairingOff ? <span className="cfg-row__sub computer-connect-note">Connecting a computer is turned off on this server.</span>
+        : !connected && !nativeMac && <span className="cfg-row__sub computer-connect-note">To connect, open Swarm on the computer Bots should use and choose Connect there.</span>}
+    </>} trailing={!nativeMac && details && !pairingOff && <>
       {!connected && <button type="button" className="cfg-btn cfg-btn--primary" disabled={busy} onClick={here?.available && !here.active ? useHere : pair}>Connect</button>}
       {(here?.active || paired) && <SettingsMenu disabled={busy} items={[
         ...(here?.active ? [{ label: 'Stop', onSelect: () => setConfirm('stop') }] : []),
@@ -495,7 +517,8 @@ function LocalComputerSection({ details, detailsError, reload }: { details: Comp
     {pairing && !connected && <Card><p>Run the command on your PC with Node.js.</p><button type="button" className="cfg-btn cfg-btn--primary" onClick={copy}>{copied ? 'Copied' : 'Copy command'}</button><p>Keep it private and leave the program running.</p></Card>}
     {note && <p className="cfg-error" role="alert">{note}</p>}
     <details className="settings-disclosure"><summary>Device access</summary><div className="settings-stack">
-      <DeviceAccessSection /><AskBeforeComputerRow />
+      <DeviceAccessSection />
+      <Section title="Approvals"><Card variant="list"><AskBeforeComputerRow /></Card></Section>
       <Section title={desktop ? 'Screens' : 'Browsers'}><Card variant="list">
         {!details ? <p role="status">Loading</p> : !details.screens.length ? <Row title="None open" /> : details.screens.map(screen => <Row key={screen.botId} leading={<SettingIcon icon={Monitor} />} title={byId.get(screen.botId)?.name ?? 'Removed Bot'} subtitle={relativeShort(screen.lastUsedAt)} trailing={!desktop && <ConfirmButton className="cfg-btn cfg-btn--secondary" confirmLabel="Close browser" disabled={!connected} onConfirm={async () => { try { await configApi.resetScreen(screen.botId); setNote(null); reload(); } catch (e) { setNote((e as Error).message); } }}>Close</ConfirmButton>} />)}
       </Card></Section>
@@ -533,9 +556,9 @@ function PermissionsSection() {
   return (
     <>
       <ApprovalLevelSettings explain />
-      <Section  title="Always allowed"><Card variant="list" >{loadError ? <div className="cfg-error" role="alert">Couldn't load permissions. {loadError} <button type="button" className="cfg-btn cfg-btn--secondary" onClick={load}>Retry</button></div>
-            : policies === null ? <div className="cfg-empty cfg-empty--flat">Loading</div> : policies.length === 0 ? (
-            <div className="cfg-empty cfg-empty--flat">None</div>
+      <Section title="Always allowed"><Card variant="list">{loadError ? <Row role="alert" title="Couldn't load permissions" subtitle={loadError} trailing={<button type="button" className="cfg-btn cfg-btn--secondary" onClick={load}>Retry</button>} />
+            : policies === null ? <Row title={<span role="status">Loading</span>} /> : policies.length === 0 ? (
+            <Row title="None" />
           ) : policies.map((p) => {
             const displayTool = p.tool.replace(/^api_max:/, '');
             const h = mcpNames[displayTool.replace(/:bot:.*$/, '')] ?? (displayTool.startsWith('mcp_') ? { app: 'MCP server', action: 'Previous tool permission' } : humanizeTool(displayTool));
@@ -543,10 +566,11 @@ function PermissionsSection() {
               <Row key={p.tool}  leading={<SettingIcon icon={ShieldCheck} />} title={<>{h.app}{h.action ? ` · ${h.action}` : ''}</>} subtitle={<><div className="cfg-row__sub">{p.tool.startsWith('api_max:') ? 'Ask before every action only · ' : 'Standard and CLI plans · '}{p.mode === 'always_allow' ? 'Always allowed' : p.mode === 'blocked' ? 'Never allowed' : 'Asks first'}{!displayTool.startsWith('mcp_') && <> · <code className="cfg-code">{displayTool}</code></>}</div></>} trailing={<><button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => askAgain(p.tool)}>Ask again</button>{rowError?.tool === p.tool && <div className="cfg-error cfg-error--inset" role="alert">{rowError.text}</div>}</>} />
             );
           })}</Card></Section>
-      <div className="device-access-link" data-swarm-device-access-link="">
-
-        <button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => useConfigUI.getState().openAppSettings('computer')}>Computer <ChevronRight size={14} aria-hidden /></button>
-      </div>
+      {/* Computer approvals live on the Computer page; a labelled row says what opens there. */}
+      <Section><Card variant="list" data-swarm-device-access-link="">
+        <Row leading={<SettingIcon icon={Monitor} />} title="Computer permissions" subtitle={<span className="cfg-row__sub">Computer use and device access.</span>}
+          trailing={<button type="button" className="cfg-btn cfg-btn--secondary" aria-label="Open computer permissions" onClick={() => useConfigUI.getState().openAppSettings('computer')}>Open <ChevronRight size={14} aria-hidden /></button>} />
+      </Card></Section>
     </>
   );
 }
@@ -689,11 +713,12 @@ function AccountAppsSection({ accountId }: { accountId: string }) {
   };
   const openApps = () => { setDisconnectId(null); setCatalog(true); };
   if (catalog) return <ConnectAppsCatalog inline onClose={() => setCatalog(false)} />;
-  return <div className="settings-stack access-apps-settings">
-    <Row title={<input className="text-input" type="search" aria-label="Search connected apps" placeholder="Search apps" value={query} onChange={e => setQuery(e.target.value)} />} trailing={<button type="button" className="cfg-btn cfg-btn--primary" onClick={openApps}>Connect</button>} />
+  return <Section title="Connections" className="access-apps-settings" footer={<button type="button" className="link-btn" disabled={busy || refreshing} onClick={() => void refresh()}>Refresh status</button>}>
     {(connectionsError || appsError) && <p className="cfg-error" role="alert">{connectionsError || appsError}</p>}
     {error && <p className="cfg-error" role="alert">{error}</p>}
-    <Card variant="list">{connections === null ? <Row title="Loading" /> : !visible.length ? <Row title="No connections" /> : visible.filter(c => `${c.toolkit} ${JSON.stringify(c)}`.toLowerCase().includes(query.toLowerCase())).map(c => {
+    <Card variant="list">
+      <Row title={<input className="text-input" type="search" aria-label="Search connected apps" placeholder="Search apps" value={query} onChange={e => setQuery(e.target.value)} />} trailing={<button type="button" className="cfg-btn cfg-btn--primary" onClick={openApps}>Connect</button>} />
+      {connections === null ? <Row title="Loading" /> : !visible.length ? <Row title="No connections" /> : visible.filter(c => `${c.toolkit} ${JSON.stringify(c)}`.toLowerCase().includes(query.toLowerCase())).map(c => {
       const status = connectionStatus(c.status, c.isDisabled);
       const name = toolkitDisplayName(c.toolkit, apps?.find(a => a.slug === c.toolkit)?.name);
       return <div key={c.id}><Row leading={<SettingIcon icon={Blocks} />} title={<span className="settings-provider">{name}<span className="cfg-chip">{status === 'active' ? 'Connected' : status === 'needs_reauth' ? 'Sign in needed' : c.isDisabled ? 'Disabled' : 'Not connected'}</span></span>} subtitle={<ConnectedAccountDetails account={c} />} trailing={<SettingsMenu ariaLabel={`Manage ${name}`} disabled={busy} items={[
@@ -702,11 +727,10 @@ function AccountAppsSection({ accountId }: { accountId: string }) {
         ...(status === 'active' ? [{label: 'Use by default', disabled: c.isDefault, onSelect: () => void manage(c.id, 'default')}, {label: 'Disconnect', onSelect: () => setDisconnectId(c.id)}] : []),
         ...(c.status === 'EXPIRED' ? [{label: 'Remove record', onSelect: () => setDisconnectId(c.id)}] : []),
       ]} />} />
-      {disconnectId === c.id && <div className="settings-stack"><p>{c.status === 'EXPIRED' ? 'Remove this expired record?' : `Disconnect ${name}?`}</p><ButtonGroup stack><button type="button" className="cfg-btn cfg-btn--secondary" disabled={busy} onClick={() => setDisconnectId(null)}>Cancel</button><button ref={disconnectButton} type="button" className="cfg-btn cfg-btn--danger" disabled={busy} onClick={() => void manage(c.id, c.status === 'EXPIRED' ? 'remove-expired' : 'disconnect')}>Confirm</button></ButtonGroup></div>}
+      {disconnectId === c.id && <div className="settings-inline-form"><p>{c.status === 'EXPIRED' ? 'Remove this expired record?' : `Disconnect ${name}?`}</p><ButtonGroup stack><button type="button" className="cfg-btn cfg-btn--secondary" disabled={busy} onClick={() => setDisconnectId(null)}>Cancel</button><button ref={disconnectButton} type="button" className="cfg-btn cfg-btn--danger" disabled={busy} onClick={() => void manage(c.id, c.status === 'EXPIRED' ? 'remove-expired' : 'disconnect')}>Confirm</button></ButtonGroup></div>}
       </div>;
     })}</Card>
-    <button type="button" className="link-btn" disabled={busy || refreshing} onClick={() => void refresh()}>Refresh status</button>
-  </div>;
+  </Section>;
 }
 
 // ---------------------------------------------------------------------------
@@ -757,7 +781,8 @@ function AccountSettings({ user }: { user: User }) {
   const googleLinked = useStore((s) => s.googleLinked);
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const [busy, setBusy] = useState<'signout' | 'delete' | null>(null);
+  const mobile = useStore((s) => s.mobile);
+  const [busy, setBusy] = useState(false);
   const action = useRef(false);
   const mounted = useRef(false);
   const deleteHeading = useRef<HTMLHeadingElement>(null);
@@ -769,21 +794,21 @@ function AccountSettings({ user }: { user: User }) {
   useEffect(() => { if (reauth.returned) setDeleting(true); }, [reauth.returned]);
   useEffect(() => { if (deleting) deleteHeading.current?.focus(); }, [deleting, reauth.pending]);
 
-  async function act(kind: 'signout' | 'delete') {
+  async function deleteAccount() {
     if (action.current || !current() || reauth.pending || reauth.checking) return;
-    action.current = true; setBusy(kind); setError(null);
+    action.current = true; setBusy(true); setError(null);
     try {
       await verifyAccessAccount(user.id);
       if (!current()) return;
-      await (kind === 'delete' ? api.deleteAccount(user.id) : api.logout());
+      await api.deleteAccount(user.id);
       if (useStore.getState().user?.id === user.id) window.location.replace('/');
     } catch (err) {
       if (!current()) return;
-      if (kind === 'delete' && needsReauth(err)) reauth.request('delete-account', err.message);
+      if (needsReauth(err)) reauth.request('delete-account', err.message);
       else setError(err instanceof Error ? err.message : 'The account action failed.');
     } finally {
       action.current = false;
-      if (current()) setBusy(null);
+      if (current()) setBusy(false);
     }
   }
 
@@ -797,14 +822,14 @@ function AccountSettings({ user }: { user: User }) {
     {reauth.returned && <p role="status" className="access-section-note">You're signed in again. Nothing has been deleted.</p>}
     <div className="account-delete__warning"><strong>This can't be undone</strong><p>Deleting your account is different from signing out or clearing local data.</p></div>
     <SettingRow icon={CircleUserRound} title="Account to delete" sub={email} />
-    <Section  title={<>Before you continue</>}><p>Cancel to keep your account and return to Account settings.</p>{error && <div className="cfg-error" role="alert">{error}</div>}<ButtonGroup stack ><button type="button" className="cfg-btn cfg-btn--danger" disabled={!!busy} onClick={() => void act('delete')}>{busy ? 'Deleting' : 'Delete my account'}</button><button type="button" className="cfg-btn cfg-btn--secondary" disabled={!!busy} onClick={() => { setDeleting(false); setError(null); }}>Cancel</button></ButtonGroup></Section>
+    <Section  title={<>Before you continue</>}><p>Cancel to keep your account and return to Account settings.</p>{error && <div className="cfg-error" role="alert">{error}</div>}<ButtonGroup stack ><button type="button" className="cfg-btn cfg-btn--danger" disabled={busy} onClick={() => void deleteAccount()}>{busy ? 'Deleting' : 'Delete my account'}</button><button type="button" className="cfg-btn cfg-btn--secondary" disabled={busy} onClick={() => { setDeleting(false); setError(null); }}>Cancel</button></ButtonGroup></Section>
   </div>;
 
   return <>
     {reauth.error && <p className="cfg-error" role="alert">{reauth.error}</p>}
-    <Section><Card variant="list">
-      <Row leading={<SettingIcon icon={CircleUserRound} />} title={user.name || 'Your account'} subtitle={email} trailing={<SettingsMenu disabled={!!busy} items={[
-        { label: 'Sign out', onSelect: () => void act('signout') },
+    <Section title="Profile"><Card variant="list">
+      <Row leading={<SettingIcon icon={CircleUserRound} />} title={user.name || 'Your account'} subtitle={email} trailing={<SettingsMenu disabled={busy} items={[
+        { label: 'Sign out', onSelect: () => void signOut() },
         { label: 'Delete account', danger: true, onSelect: () => { setError(null); setDeleting(true); } },
       ]} />} />
       <TimeZoneRow user={user} />
@@ -814,6 +839,35 @@ function AccountSettings({ user }: { user: User }) {
       {(googleLogin || googleLinked) && <Row title="Google" trailing={googleLinked ? <span className="cfg-chip">Connected</span> : <AuthLink className="cfg-btn cfg-btn--secondary" href="/api/auth/google/start?intent=link">Connect</AuthLink>} />}
     </Card></details>
     <details className="settings-disclosure"><summary>Sessions</summary><AccountSessions accountId={user.id} /></details>
+    {mobile && <SignOutSection />}
     {error && <p className="cfg-error" role="alert">{error}</p>}
   </>;
+}
+
+/**
+ * Phones: Sign out as its own section, since the row menu above is easy to miss there.
+ * The first tap only asks; Cancel then takes the button's place, so a double tap never signs out.
+ */
+function SignOutSection() {
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const cancel = useRef<HTMLButtonElement>(null);
+  const ask = useRef<HTMLButtonElement>(null);
+  const answered = useRef(false);
+  useEffect(() => {
+    if (asking) cancel.current?.focus();
+    else if (answered.current) ask.current?.focus();
+  }, [asking]);
+  const confirm = async () => {
+    setBusy(true);
+    if (await signOut()) return;
+    setBusy(false); answered.current = true; setAsking(false);
+  };
+  return <Section title="Sign out" className="account-signout"><Card>
+    <p className="account-signout__note">You’ll return to sign-in on this device.</p>
+    <ButtonGroup stack>{asking ? <>
+      <button ref={cancel} type="button" className="cfg-btn cfg-btn--secondary" disabled={busy} onClick={() => { answered.current = true; setAsking(false); }}>Cancel</button>
+      <button type="button" className="cfg-btn cfg-btn--danger" disabled={busy} onClick={() => void confirm()}>{busy ? 'Signing out…' : 'Confirm sign out'}</button>
+    </> : <button ref={ask} type="button" className="cfg-btn cfg-btn--danger" onClick={() => setAsking(true)}>Sign out</button>}</ButtonGroup>
+  </Card></Section>;
 }

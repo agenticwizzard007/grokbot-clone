@@ -128,3 +128,10 @@
   .app.is-mobile.pane-list .sidebar { overflow-y: auto; padding-bottom: max(16px, var(--safe-bottom)); }
   .app.is-mobile.pane-list .sidebar__scroll { flex: 1 0 auto; overflow: visible; }
 }
+
+/* PB-P, BUILD-SPEC section 2: outside Settings (which follows 0e) a secondary button is the
+   elevated surface with a 1px border. The border is an inset ring so button sizes do not change. */
+.paper-shell .shell-content :is(.cfg-btn--secondary, .btn--secondary):not(.settings-reference *, .composer *, .phone-tabs *) {
+  background: var(--color-bg-elevated); color: var(--color-text-primary); box-shadow: inset 0 0 0 1px var(--color-border-secondary);
+}
+.paper-shell .shell-content :is(.cfg-btn--secondary, .btn--secondary):not(.settings-reference *, .composer *, .phone-tabs *):hover:not(:disabled) { background: var(--color-bg-hover); }

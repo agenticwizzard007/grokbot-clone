@@ -70,10 +70,11 @@ try {
   await work.locator('.task-card').focus();await page.keyboard.press('Enter');await page.locator('.composer__input').waitFor();
   assert.equal(await page.locator('.chat__pill-name').innerText(),'Research Bot','Keyboard action opens the owner');
   await page.goto(process.env.UI_ORIGIN+'/#tasks');await work.locator('.task-card').waitFor();
-  tasks=[];await changed();await work.getByRole('heading',{name:'No pending tasks'}).waitFor();
-  await filter('All').click();await work.getByRole('heading',{name:'No tasks yet'}).waitFor();
+  tasks=[];await changed();await work.getByRole('heading',{name:'No tasks yet'}).waitFor();
+  assert.equal(await work.locator('.task-filters').count(),0,'Status tiles are hidden while there are no tasks');
+  await work.locator('.tasks-empty').getByRole('button',{name:'Add task',exact:true}).waitFor();
   tasks=[{id:'orphan',botId:'missing',title:'Unavailable teammate',state:'working',note:'',updatedAt:now},{id:'long',botId:'coordinator',title:'Reference '+ 'identifier'.repeat(12),state:'working',note:'',updatedAt:now}];
-  await changed();await work.getByRole('button',{name:/Unavailable teammate/}).waitFor();
+  await changed();await filter('All').click();await work.getByRole('button',{name:/Unavailable teammate/}).waitFor();
   assert.ok(await work.getByRole('button',{name:/Unavailable teammate/}).isDisabled());
   const long=work.getByRole('button',{name:/Task details/});
   assert.equal(await long.locator('.task-card__title').innerText(),'Task details','Oversized identifiers use a complete label');
@@ -107,7 +108,7 @@ try {
   }
   const tabs=work.getByRole('navigation',{name:'Work sections'});
   const tabRect=await tabs.boundingBox();
-  for(const tab of ['Team','Goals','Files','Tasks']) {
+  for(const tab of ['Team','Goals','Artifacts','Tasks']) {
    await tabs.getByRole('button',{name:tab,exact:true}).click();
    await work.getByRole('heading',{name:tab,exact:true}).first().waitFor();
    const current=await tabs.boundingBox();assert.ok(Math.abs(current.x-tabRect.x)<=1&&Math.abs(current.y-tabRect.y)<=1&&Math.abs(current.width-tabRect.width)<=1,'Tabs keep their position');

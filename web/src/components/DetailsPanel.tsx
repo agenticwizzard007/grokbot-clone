@@ -1,13 +1,13 @@
 import { createPortal } from 'react-dom';
 import { useEffect, useLayoutEffect, useRef, useState, lazy, Suspense } from 'react';
-import { Settings, MessageSquare, ChartNoAxesColumn, ListTodo, Folder, SlidersHorizontal, GitBranch } from 'lucide-react';
+import { Settings, MessageSquare, ChartNoAxesColumn, ListTodo, Boxes, SlidersHorizontal, GitBranch } from 'lucide-react';
 import type { Bot } from '@shared/types';
 import { clearImportedSetup, hasImportedSetup } from '../lib/setupApi';
 import { useSelectedBot, useStore } from '../store';
 import { openConversation, detailsCaller, useConfigUI } from '../configStore';
 import { LibraryTab } from './config/LibraryTab';
 import { FilesSummary } from './config/FilesSummary';
-import { DeliverablesPanel } from './config/DeliverablesPanel';
+import { ArtifactLibrary } from '../artifacts/ArtifactLibrary';
 import { BotTasksPage } from './config/BotTasksPage';
 import { AgentConfiguration } from './config/AgentConfiguration';
 import { hasOpenModal } from './modals/Modal';
@@ -22,9 +22,27 @@ import '../styles/bot-details.css';
 // Shared with the viewer and Settings; the copy lives in config/computerStatus (R2F-021).
 export { computerStatusText };
 
+// Opening the page moves focus to the current tab. Only a keyboard opening shows the ring.
+let keyboardOpened = false;
+if (typeof window !== 'undefined') {
+  window.addEventListener('keydown', event => { if (!event.metaKey && !event.ctrlKey) keyboardOpened = true; }, true);
+  window.addEventListener('pointerdown', () => { keyboardOpened = false; }, true);
+}
+function focusCurrentTab(root: HTMLElement | null) {
+  const current = root?.querySelector<HTMLButtonElement>('[aria-current]');
+  if (!current) return;
+  if (!keyboardOpened) {
+    current.dataset.quietFocus = '';
+    const clear = () => { delete current.dataset.quietFocus; current.removeEventListener('keydown', clear); current.removeEventListener('blur', clear); };
+    current.addEventListener('keydown', clear);
+    current.addEventListener('blur', clear);
+  }
+  current.focus({ preventScroll: true });
+}
+
 const sections = [
   { id: 'flow', label: 'Flow', icon: GitBranch },
-  { id: 'activity', label: 'Activity', icon: ChartNoAxesColumn }, { id: 'tasks', label: 'Tasks', icon: ListTodo }, { id: 'library', label: 'Files', icon: Folder }, { id: 'configuration', label: 'Setup', icon: SlidersHorizontal },
+  { id: 'activity', label: 'Activity', icon: ChartNoAxesColumn }, { id: 'tasks', label: 'Tasks', icon: ListTodo }, { id: 'library', label: 'Artifacts', icon: Boxes }, { id: 'configuration', label: 'Setup', icon: SlidersHorizontal },
 ] as const;
 type DetailTab = typeof sections[number]['id'];
 
@@ -86,7 +104,7 @@ function ConversationDetails({ bot, userId }: { bot: Bot; userId?: string }) {
     const element = panel.current;
     const previous = detailsCaller && detailsCaller !== document.body ? detailsCaller : document.querySelector<HTMLElement>('.chat__bot-details');
     returnFocus.current = previous;
-    element?.querySelector<HTMLButtonElement>('[aria-current]')?.focus({ preventScroll: true });
+    focusCurrentTab(element);
     return () => {
       // History traversal is asynchronous. Wait until the chat is visible and
       // its inert state has been removed before returning keyboard focus.
@@ -119,7 +137,7 @@ function ConversationDetails({ bot, userId }: { bot: Bot; userId?: string }) {
       {tab === 'activity' && <BotActivity bot={bot} />}
       {tab === 'tasks' && <BotTasksPage bot={bot} />}
       {tab === 'configuration' && <AgentConfiguration bot={bot} />}
-      {tab === 'library' && (reports ? <DeliverablesPanel botId={bot.id} /> : <>
+      {tab === 'library' && (reports ? <ArtifactLibrary botId={bot.id} /> : <>
         <FilesSummary bot={bot} onReports={() => setReports(true)} />
         <LibraryTab bot={bot} />
       </>)}

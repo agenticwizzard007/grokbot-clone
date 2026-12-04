@@ -85,7 +85,7 @@
   .tasks-view__header { height: auto; min-height: calc(56px + var(--safe-top)); padding: var(--safe-top) 8px 0 8px; gap: 8px; flex-wrap: wrap; }
   .tasks-view__header .chat__back { position: static; }
   .tasks-view__title { margin-right: auto; }
-  .tasks-view__inner { padding: 12px 12px calc(32px + var(--safe-bottom)); }
+  .app.is-mobile:not(.has-phone-tabs) .tasks-view__scroll { padding-block-end: var(--safe-bottom); }
 
   /* Details: a full-screen sheet over the chat */
   .app.is-mobile .details {

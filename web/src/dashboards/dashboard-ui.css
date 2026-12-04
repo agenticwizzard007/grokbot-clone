@@ -105,8 +105,7 @@
 .dashboard-bot-list a { display: block; color: var(--color-text-primary); text-decoration: none; }
 .dashboard-bot-list .layout-row { flex-wrap: nowrap; gap: 16px; padding-block: 8px; }
 .dashboard-bot-list .layout-row__text { min-width: 0; }
-/* Bot names are data. The full name remains in the link's accessible name. */
-.dashboard-page.dashboard-page .dashboard-bot-name { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px; line-height: 20px; }
+.dashboard-page.dashboard-page .dashboard-bot-name { display: block; white-space: normal; overflow-wrap: anywhere; font-size: 14px; line-height: 20px; }
 .dashboard-bot-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; line-height: 20px; }
 .dashboard-page.dashboard-page .dashboard-agent-list .btn { width: 100%; min-width: 120px; height: 44px; white-space: nowrap; }
 @media (max-width: 760px) {
@@ -136,8 +135,8 @@
 .dashboard-widget--stat { display: grid; grid-template-rows: 1fr auto; }
 .dashboard-widget--stat .dashboard-widget-header { align-items: flex-start; }
 
-/* Read mode follows content; rows still control how many complete items are shown.
-   Editing retains the row-unit sizing handles. */
+/* Read mode follows content with a minimum height from the saved row count.
+   Empty data stays compact; editing retains the row-unit tracks. */
 .dashboard-grid:not(.dashboard-grid--editing) { grid-auto-rows: auto; align-items: start; }
 .dashboard-grid:not(.dashboard-grid--editing) > .dashboard-grid-slot { grid-row: auto; min-height: 0; }
 .dashboard-grid:not(.dashboard-grid--editing) > [data-widget-kind="stat"] { align-self: stretch; }
@@ -162,4 +161,33 @@
 @media (max-width: 760px) {
   .dashboard-dialog.dashboard-dialog--full { height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; }
   .dashboard-dialog--full .dashboard-dialog-heading > button { display: none; }
+}
+
+.dashboard-grid--editing .dashboard-toolbar .dashboard-drag { display: inline-flex; cursor: grab; touch-action: none; }
+.dashboard-grid-slot.is-dragging { opacity: .55; }
+.dashboard-grid-slot.is-drop-target { outline: 3px solid var(--color-primary); outline-offset: 4px; border-radius: var(--radius-card); }
+.dashboard-edit-help { margin: 0; color: var(--color-text-secondary); line-height: 1.5; font-size: 14px; }
+.dashboard-dimensions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; }
+.dashboard-grid:not(.dashboard-grid--editing) > .dashboard-grid-slot:not([data-widget-empty]) { min-height: calc(var(--widget-rows) * 88px + (var(--widget-rows) - 1) * 16px); }
+.dashboard-grid-slot .dashboard-widget-cell { flex: 1; }
+
+.dashboard-agent-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding: 16px; border: 1px solid var(--color-border); border-radius: var(--radius-card); background: var(--color-bg-pane); }
+.dashboard-agent-identity { display: flex; align-items: center; gap: 16px; min-width: 0; flex: 1 1 120px; }
+.dashboard-agent-identity > .bot-avatar { flex-shrink: 0; }
+.dashboard-agent-identity > div { display: flex; flex-direction: column; min-width: 0; gap: 8px; }
+.dashboard-agent-identity strong { font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+.dashboard-agent-identity span { color: var(--color-text-secondary); font-size: 14px; line-height: 20px; }
+.dashboard-agent-bar > .btn { flex: 0 0 auto; }
+.dashboard-agent-bar .dashboard-team-summary { flex: 1 0 100%; }
+.dashboard-edit-layout svg, .dashboard-header-actions--editing svg { flex-shrink: 0; }
+.dashboard-header-actions--editing { width: auto; }
+.dashboard-header-actions--editing .btn { flex: 0 1 auto; }
+.dashboard-edit-banner { display: flex; flex-direction: column; gap: 8px; padding: 16px; background: var(--color-bg-active); border-radius: var(--radius-sm); }
+.dashboard-layout-status { display: flex; align-items: center; gap: 8px; color: var(--color-text-secondary); font-size: 14px; line-height: 20px; }
+@media (max-width: 760px) {
+  .shell-header:has(.dashboard-header-actions--editing) .dashboard-switcher { grid-column: 1 / -1; }
+  .shell-header:has(.dashboard-header-actions--editing) #dashboard-header-actions { grid-area: 3 / 1 / 4 / -1; }
+  .dashboard-header-actions--editing { width: 100%; justify-content: end; }
+  .dashboard-header-actions--editing .btn { flex: 1 1 0; }
+  .dashboard-header-actions--editing .btn:has(+ .btn--primary) { max-width: none; }
 }

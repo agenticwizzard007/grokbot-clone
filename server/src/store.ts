@@ -14,6 +14,7 @@ import { isHumanUserMessage } from './knowledge/sessions.js';
 import { serializeVoiceCall, voiceCallsReferencing } from './voice-approvals.js';
 import { storedSuggestions } from './suggestion-store.js';
 import { approvalSteps, withStepApproval, withStepApprovals } from './step-approvals.js';
+import { scrubVaultDeep } from './vault/redact.js';
 
 // ---------- bots ----------
 
@@ -44,6 +45,7 @@ export function previewFor(b: RowBody): string | null {
     return `${label}: ${b.title}`;
   }
   if (b.card === 'question') return b.question;
+  if (b.card === 'vault') return b.status === 'pending' ? 'Waiting for you: save a login securely' : b.status === 'saved' ? `Saved ${b.label} to the vault` : 'Secure login form closed';
   if (b.card === 'connect') return b.status === 'pending' ? `Connect ${b.toolkitName}` : b.status === 'connected' ? `Connected ${b.toolkitName}` : b.status === 'skipped' ? `Skipped: Connect ${b.toolkitName}` : `Expired: Connect ${b.toolkitName}`;
   return 'Draft';
 }
@@ -155,6 +157,8 @@ function roomTriggeredJob(botId: string, jobId: unknown): boolean {
 /** Append a new row. Returns its seq. */
 export function appendRow(botId: string, kind: RowKind, body: RowBody): Row {
   assertRunWritable();
+  // Transcript rows (and the SSE events and analytics built from them) never hold a decrypted vault value.
+  body = scrubVaultDeep(body);
   // Group turns cannot write cards into a member's chat, except action approvals
   // required by API maximum mode. Questions, connection and draft cards stay excluded.
   if ((kind === 'card' || body.type === 'card') && roomTriggeredJob(botId, (body as { jobId?: unknown }).jobId ?? currentJobId())
@@ -189,6 +193,7 @@ export function appendRow(botId: string, kind: RowKind, body: RowBody): Row {
 /** Rewrite an existing row's body (e.g. streaming text, card status). */
 export function updateRow(botId: string, seq: number, body: RowBody): Row | null {
   assertRunWritable();
+  body = scrubVaultDeep(body);
   const tx = db.transaction(() => {
     const b = db.prepare('SELECT user_id, generation FROM bots WHERE id=?').get(botId) as any;
     const existing = db.prepare('SELECT * FROM rows WHERE bot_id=? AND generation=? AND seq=?').get(botId, b.generation, seq) as any;
@@ -271,6 +276,8 @@ export function loadHistory(botId: string): any[] {
 export function appendHistory(botId: string, items: any[]) {
   assertRunWritable();
   if (!items.length) return;
+  // Model history is replayed in later requests: scrub decrypted vault values before it is stored.
+  items = scrubVaultDeep(items);
   const b = getBotRow(botId);
   const start = ((db.prepare('SELECT MAX(idx) m FROM llm_items WHERE bot_id=? AND generation=?').get(botId, b.generation) as any).m ?? -1) + 1;
   const ins = db.prepare('INSERT INTO llm_items(bot_id,generation,idx,item) VALUES (?,?,?,?)');

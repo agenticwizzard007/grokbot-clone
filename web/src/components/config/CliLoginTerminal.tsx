@@ -3,11 +3,11 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
-import { CheckCircle2, Eye, EyeOff, X } from 'lucide-react';
+import { CheckCircle2, Eye, EyeOff, TerminalSquare } from 'lucide-react';
 import { cliApi, type CliProvider, type LoginSession } from '../../lib/cliApi';
 import { ApiError } from '../../lib/api';
-import { SwarmMark } from '../SwarmMark';
 import '@xterm/xterm/css/xterm.css';
+import '../../styles/cli-login.css';
 
 const OFFICIAL_DOMAINS = ['openai.com', 'chatgpt.com', 'claude.ai', 'claude.com', 'anthropic.com'];
 const OFFICIAL_URL = /https:\/\/(?:[a-z0-9-]+\.)*(?:openai\.com|chatgpt\.com|claude\.ai|claude\.com|anthropic\.com)(?::443)?(?=$|[\s/?#])(?:[/?#][^\s<>"'`]*)?/i;
@@ -20,7 +20,7 @@ const officialUrl = (uri: string) => {
 };
 const active = (state: LoginSession['state']) => state === 'running' || state === 'verifying';
 const LABELS: Record<LoginSession['state'], string> = {
-  running: 'Running', verifying: 'Verifying', connected: 'Connected', failed: 'Failed', cancelled: 'Cancelled',
+  running: 'Waiting for sign-in', verifying: 'Verifying', connected: 'Connected', failed: 'Failed', cancelled: 'Cancelled',
 };
 
 function terminalTheme(element: HTMLElement) {
@@ -41,10 +41,11 @@ function terminalTheme(element: HTMLElement) {
   };
 }
 
-export function CliLoginTerminal({ provider, onConnected, onClose, onStateChange, onSessionRequired }: {
+export function CliLoginTerminal({ provider, onConnected, onClose, onDone, onStateChange, onSessionRequired }: {
   provider: CliProvider;
   onConnected: () => void;
   onClose: () => void;
+  onDone: () => void;
   onStateChange: (state: LoginSession['state']) => void;
   /** The browser session needs recovery. The parent preserves the connection destination. */
   onSessionRequired?: () => void;
@@ -263,26 +264,33 @@ export function CliLoginTerminal({ provider, onConnected, onClose, onStateChange
   const running = state === 'starting' || active(state);
   return (
     <section className="cli-login-terminal" data-state={state} aria-label={`${name} login terminal`}>
-      <div className="cli-login-terminal__header">
-        <SwarmMark size={24} />
-        <span className="cli-login-terminal__title"><ProviderLabel provider={provider}>{name} login</ProviderLabel></span>
-        <span className="cli-login-terminal__state" role="status">{state === 'connected' ? <CheckCircle2 size={13} aria-hidden /> : running && <span className="cfg-spinner" aria-hidden />}{state === 'starting' ? 'Starting' : LABELS[state]}</span>
-        <button type="button" className="cfg-icon-btn" aria-label={running ? 'Cancel login and close terminal' : 'Close login terminal'} title={running ? 'Cancel login' : 'Close terminal'} onClick={onClose}><X size={16} aria-hidden /></button>
-      </div>
+      {running && <div className="cli-login-terminal__step">
+        <span className="cli-login-terminal__number" aria-hidden>1</span>
+        <div><h2>Sign in to {provider === 'claude' ? 'Claude' : 'ChatGPT'}</h2><p>Open the sign-in link below and follow the instructions.</p></div>
+      </div>}
       {state === 'connected' && <div className="cli-login-terminal__success" role="status">
         <CheckCircle2 className="cli-login-terminal__success-icon" size={32} aria-hidden />
         <h3><ProviderLabel provider={provider}>{name} connected</ProviderLabel></h3>
         <p>Your {provider === 'claude' ? 'Claude' : 'ChatGPT'} subscription is verified and selected for all your Bots. You can close this panel and start chatting.</p>
         <div className="subscription-settings__actions">
-          <button type="button" className="cfg-btn cfg-btn--primary" onClick={onClose}>Done</button>
+          <button type="button" className="cfg-btn cfg-btn--primary" onClick={onDone}>Done</button>
           <button type="button" className="cfg-btn cfg-btn--secondary" aria-expanded={showDetails} onClick={() => setShowDetails(!showDetails)}>{showDetails ? 'Hide login details' : 'View login details'}</button>
         </div>
       </div>}
-      <div className="cli-login-terminal__screen" ref={container} hidden={state === 'connected' && !showDetails} onKeyDown={(event) => event.stopPropagation()} />
+      <div className="cli-login-terminal__console" hidden={state === 'connected' && !showDetails}>
+        <div className="cli-login-terminal__header">
+          <span className="cli-login-terminal__title"><TerminalSquare size={14} aria-hidden />{name} login</span>
+          <span className="cli-login-terminal__state" role="status">{state === 'connected' ? <CheckCircle2 size={13} aria-hidden /> : running && <span className="cfg-spinner" aria-hidden />}{state === 'starting' ? 'Starting' : LABELS[state]}</span>
+        </div>
+        <div className="cli-login-terminal__screen" ref={container} onKeyDown={(event) => event.stopPropagation()} />
+      </div>
       {(state === 'starting' || state === 'running') && <form className="cli-login-terminal__code" onSubmit={(event) => void submitCode(event)}>
-        <label htmlFor={`cli-login-code-${provider}`}>Authorization code</label>
-        <p id={`cli-login-code-hint-${provider}`}>If the sign-in page gives you a code, paste it here to finish connecting.</p>
-        <div className="cli-login-terminal__code-row">
+        <div className="cli-login-terminal__step">
+          <span className="cli-login-terminal__number" aria-hidden>2</span>
+          <div><h2>Complete connection</h2><p id={`cli-login-code-hint-${provider}`}>If you receive an authorization code, paste it below.</p></div>
+        </div>
+        <div className="cli-login-terminal__code-entry">
+          <label htmlFor={`cli-login-code-${provider}`}>Authorization code</label>
           <div className="cli-login-terminal__code-field">
             <input ref={codeInput} id={`cli-login-code-${provider}`} type={showCode ? 'text' : 'password'} value={code} onChange={(event) => { setCode(event.target.value); setCodeError(null); setCodeSent(false); }}
               placeholder="Paste your authorization code" autoComplete="off" autoCapitalize="off" spellCheck={false} maxLength={8191}
@@ -291,17 +299,22 @@ export function CliLoginTerminal({ provider, onConnected, onClose, onStateChange
               {showCode ? <EyeOff size={16} aria-hidden /> : <Eye size={16} aria-hidden />}<span>{showCode ? 'Hide' : 'Show'}</span>
             </button>
           </div>
-          <button type="submit" className="cfg-btn cfg-btn--primary" disabled={state !== 'running' || sendingCode || !code.trim()}>{sendingCode ? 'Sending code…' : `Connect ${name}`}</button>
         </div>
         {codeError && <p className="cli-login-terminal__error" role="alert">{codeError}</p>}
         {codeSent && <p role="status">Code sent. Waiting for {name} to finish signing in…</p>}
+        <div className="cli-login-terminal__actions">
+          <button type="button" className="cli-login-terminal__cancel" aria-label="Cancel login and close terminal" onClick={onClose}>Cancel sign-in</button>
+          <button type="submit" className="cfg-btn cfg-btn--primary" disabled={state !== 'running' || sendingCode || !code.trim()}>{sendingCode ? 'Sending code…' : `Connect ${name}`}</button>
+        </div>
       </form>}
-      {state !== 'connected' && <div className="cli-login-terminal__footer" role="status">
-        {error ? <span className="cli-login-terminal__error">{error}{exitCode !== null ? ` (exit ${exitCode})` : ''} Close this terminal and try Login again.</span>
+      {state !== 'connected' && (error || state === 'failed' || state === 'cancelled' || state === 'verifying') && <div className="cli-login-terminal__footer" role="status">
+        {error ? <span className="cli-login-terminal__error">{error}{exitCode !== null ? ` (exit ${exitCode})` : ''}</span>
           : state === 'cancelled' ? 'Login cancelled.'
-              : state === 'failed' ? `Login failed${exitCode !== null ? ` (exit ${exitCode})` : ''}. Close this terminal and try Login again.`
-                : state === 'verifying' ? 'Verifying your subscription login. The terminal is now read-only.'
-                : 'Open the official sign-in link above, then return here. You can also type directly into the terminal if prompted.'}
+              : state === 'failed' ? `Login failed${exitCode !== null ? ` (exit ${exitCode})` : ''}. Try signing in again.`
+                : 'Verifying your subscription. This will only take a moment.'}
+      </div>}
+      {state !== 'starting' && state !== 'running' && state !== 'connected' && <div className="cli-login-terminal__actions">
+        <button type="button" className="cfg-btn cfg-btn--secondary" aria-label={running ? 'Cancel login and close terminal' : 'Close login terminal'} onClick={onClose}>{running ? 'Cancel sign-in' : 'Back to connection'}</button>
       </div>}
     </section>
   );

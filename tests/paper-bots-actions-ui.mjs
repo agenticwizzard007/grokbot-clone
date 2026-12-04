@@ -12,6 +12,7 @@ try {
   await page.goto(`${server.base}/#new-bot`);
   await page.getByRole('textbox', { name: 'Bot name' }).fill('Writing Bot');
   await page.getByRole('button', { name: 'Writer', exact: true }).click();
+  await page.locator('summary').filter({ hasText: 'Advanced settings' }).click();
   await page.getByRole('button', { name: /^Bot model:/ }).click();
   await page.getByRole('option').filter({ hasText: 'GPT 4.1', hasNotText: 'Default' }).click();
   const created = page.waitForResponse(response => new URL(response.url()).pathname === '/api/bots' && response.request().method() === 'POST');
@@ -61,7 +62,8 @@ try {
   await page.getByRole('button', { name: 'Retry members', exact: true }).waitFor();
   await page.unroute(`**/api/rooms/${server.fixture.room}/members`);
   await page.getByRole('button', { name: 'Retry members', exact: true }).click();
-  await page.locator('.pb-room-member').first().waitFor();
+  // Paper v3 phone room header: loaded members show as the "N Bots, 1 person" subtitle.
+  await page.locator('#shell-chat-header .chat__subtitle').filter({ hasText: /\d+ Bots?, 1 person/ }).waitFor();
   await page.getByRole('button', { name: 'Retry members', exact: true }).waitFor({ state: 'detached' });
   console.log('PASS creation, saved settings and learning, draft guards, room setup gate, member recovery, and focus return');
 } finally { await browser.close(); await server.close(); }

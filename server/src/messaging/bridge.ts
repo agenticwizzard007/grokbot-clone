@@ -1,3 +1,4 @@
+import { afterCommit, transactionWithEffects } from '../lib/commit-effects.js';
 import { withUsage } from '../usage-context.js';
 import { createHash } from 'node:crypto';
 import { DeliverableError, DeliveryNotSentError } from '../deliverables/types.js';
@@ -7,25 +8,25 @@ import { db, now } from '../db.js';
 import { env } from '../env.js';
 import { hub } from '../lib/hub.js';
 import { appendRow, clearConversation, emitBot, getBotRow, getLive, getRow, listBots, onRowChange, updateRow } from '../store.js';
-import { currentTrigger, enqueue, interrupt, isBotBusy, resolveApproval, runInBotQueue, type Trigger } from '../agent/loop.js';
+import { currentTrigger, enqueue, interrupt, isBotBusy, runInBotQueue, type Trigger } from '../agent/loop.js';
 import { dispatchRoomMessage } from '../agent/rooms.js';
 import { activateSetup, getSetup } from '../bot-setup.js';
 import { connectionsDetail, toolkitInfo } from '../composio.js';
 import { connectedDate, visibleConnections, connectionStatusLabel, fallbackAccountLabel } from '../connection-details.js';
 import { appName } from '../tool-activity.js';
-import { startCardConnect } from '../agent/connection-cards.js';
+import { messagingActionLink, resolveTextApproval } from './actions.js';
 import { computers } from '../computers/index.js';
-import { createPairing } from '../computers/local.js';
+import { InkboxError } from './inkbox/client.js';
 import { isTenant } from '../deployment.js';
 import { createLoginLink, deleteAccount, getAccount } from '../accounts.js';
 import type { CardBody, MessageBody, NoticeBody, Row } from '../types.js';
-import { chunk, clip, toPlainText } from './format.js';
+import { chunk, clip, redactTextCredentials, toPlainText } from './format.js';
 import { DEFAULT_TTS_VOICE, SpeechUnavailable, synthesize, transcribe, speechStatus, TTS_VOICES } from '../lib/speech.js';
 import { matchApprovalReply, newToken, parseVerdict, type Verdict } from './approvals.js';
 import { dailyUsage, memberInvite } from './signup.js';
 import {
   CHANNEL_NAMES, claimRow, closeCard, engagedByText, getLink, getPrefs, isChannel, isLive, isOwnMessage, lastUserChannel, latestCard,
-  listUserLinks, logMessage, markMessage, messageByWaId, openApprovals, queuedMessages, seenInbound, setPrefs, signUser, updateLink,
+  listUserLinks, logMessage, markMessage, messageByWaId, openApprovals, queuedMessages, seenInbound, setPrefs, TEXT_APPROVAL_TTL, updateLink,
   type Channel, type Link, type LoggedMsg, type MsgKind, type Transport,
 } from './store.js';
 
@@ -49,6 +50,7 @@ export interface OutMessage {
   text: string;
   /** External message id to reply to (threaded reply where the channel supports it). */
   quote?: string;
+  dispatch?: string;
   /** A voice note to send after the text (adapters without audio skip it). */
   audio?: { data: Buffer; mime: string; filename: string };
 }
@@ -132,7 +134,7 @@ export async function sendControlledDeliverable(input: { userId: string; botId: 
       ? await adapter.sendControlledDelivery(link, { dispatchId: input.dispatchId, target: input.target, text })
       : adapter.sendAttachment && adapter.canSendAttachment?.(link)
       ? await adapter.sendAttachment(link, input.file)
-      : await adapter.send(link, { text });
+      : await adapter.send(link, { text, dispatch: input.dispatchId });
     if (!id) throw new Error('Messaging provider did not acknowledge delivery.');
     logMessage(input.userId, { channel, waId: id, botId: input.botId, kind: 'notice', ref: input.artifactId, status: 'sent' });
     return id;
@@ -169,15 +171,11 @@ const PROGRESS_EVERY_MS = Math.max(TYPING_HEARTBEAT_MS, Number(process.env.MESSA
 const typingHeartbeats = new Map<string, NodeJS.Timeout>();
 
 /**
- * Which channel reaches this user now: the one asked for if it's linked, else the one they last wrote from,
- * else any linked channel.
+ * Use the requested channel when supplied. Account-wide messages use the most recently active link.
  */
 export function pickLink(userId: string, channel?: Channel | null): Link | null {
   const links = listUserLinks(userId).filter(isLive);
-  if (channel) {
-    const l = links.find((x) => x.channel === channel);
-    if (l) return l;
-  }
+  if (channel) return links.find(l => l.channel === channel) ?? null;
   return links.sort((a, b) => (b.lastInboundAt ?? 0) - (a.lastInboundAt ?? 0) || (a.status === 'connected' ? -1 : 1))[0] ?? null;
 }
 
@@ -185,6 +183,7 @@ export const hasTextLink = (userId: string) => listUserLinks(userId).some(isLive
 
 /** Deliver, or queue until the adapter can. */
 export function deliver(userId: string, msg: OutMessage, meta: Meta): Promise<void> {
+  msg = { ...msg, text: redactTextCredentials(msg.text) };
   return serial(userId, async () => {
     const link = pickLink(userId, meta.channel);
     const a = link && adapterFor(link);
@@ -193,12 +192,22 @@ export function deliver(userId: string, msg: OutMessage, meta: Meta): Promise<vo
       meta.onOutcome?.('dropped');
       return;
     }
-    if (!a.ready(link)) { queue(userId, link.channel, msg, meta); meta.onOutcome?.('queued'); return; }
+    if (!a.ready(link)) {
+      if (meta.slot || !meta.onOutcome) queue(userId, link.channel, msg, meta);
+      meta.onOutcome?.('queued');
+      return;
+    }
     try {
       await sendParts(link, a, msg, meta);
       meta.onOutcome?.('sent');
     } catch (e) {
       if (legacyWorkHeld(userId)) { meta.onOutcome?.('failed', e); return; }
+      if (e instanceof InkboxError && e.status === 429 && meta.slot) {
+        queue(userId, link.channel, msg, meta);
+        retryOutbound(userId);
+        meta.onOutcome?.('queued', e);
+        return;
+      }
       console.warn(`[messaging] ${link.channel} send failed`, (e as Error).message);
       if (meta.slot) markMessage(meta.slot, { status: 'failed' });
       meta.onOutcome?.('failed', e);
@@ -218,7 +227,7 @@ async function sendParts(link: Link, a: ChannelAdapter, msg: OutMessage, meta: M
   for (let i = 0; i < parts.length; i++) {
     const last = i === parts.length - 1;
     assertLegacyWorkOpen(link.userId);
-    const id = await a.send(link, { text: parts[i], quote: i === 0 ? msg.quote : undefined });
+    const id = await a.send(link, { text: parts[i], quote: i === 0 ? msg.quote : undefined, dispatch: meta.slot ? `text:${meta.slot}:${i}` : undefined });
     // Every part maps back to its row, so quoting any of them reaches the right Bot.
     if (last && meta.slot) markMessage(meta.slot, { waId: id, status: 'sent', channel: link.channel });
     else logMessage(link.userId, { channel: link.channel, waId: id, botId: meta.botId, kind: meta.kind, ref: meta.ref, token: meta.token, status: last ? 'sent' : 'part' });
@@ -233,6 +242,20 @@ async function sendParts(link: Link, a: ChannelAdapter, msg: OutMessage, meta: M
   updateLink(link.userId, link.channel, { lastPrompted: meta.kind === 'approval' ? meta.token ?? null : null });
 }
 
+const outboundRetries = new Map<string, NodeJS.Timeout>();
+function retryOutbound(userId: string) {
+  if (outboundRetries.has(userId)) return;
+  outboundRetries.set(userId, setTimeout(() => {
+    outboundRetries.delete(userId);
+    void flushQueue(userId);
+  }, 30_000).unref());
+}
+
+export function resumeOutbound() {
+  const users = db.prepare("SELECT DISTINCT user_id FROM messaging_messages WHERE status='queued'").all() as { user_id: string }[];
+  for (const user of users) void flushQueue(user.user_id);
+}
+
 /** Send what waited for the adapter (line set up again, the user wrote). */
 export function flushQueue(userId: string) {
   if (!queuedMessages(userId).length) return Promise.resolve();
@@ -241,10 +264,19 @@ export function flushQueue(userId: string) {
       const link = pickLink(userId, m.channel);
       const a = link && adapterFor(link);
       if (!link || !a || !a.ready(link)) continue;
+      if ((m.kind === 'approval' && !openApprovals(userId).some(card => card.id === m.id)) ||
+          (m.kind === 'connect' && now() - m.createdAt >= TEXT_APPROVAL_TTL)) {
+        markMessage(m.id, { status: 'closed' });
+        continue;
+      }
       try {
         await sendParts(link, a, JSON.parse(m.payload ?? '{"text":""}'), { botId: m.botId, kind: m.kind, ref: m.ref, token: m.token, slot: m.id });
-      } catch {
+      } catch (error) {
         if (legacyWorkHeld(userId)) return;
+        if (error instanceof InkboxError && error.status === 429) {
+          retryOutbound(userId);
+          return;
+        }
         markMessage(m.id, { status: 'failed' });
       }
     }
@@ -293,7 +325,7 @@ type Origin = Channel | 'web' | 'background' | 'bot';
 /** Where the turn that wrote this row came from. */
 function originOf(botId: string): Origin {
   const t: Trigger | undefined = currentTrigger(botId);
-  if (t?.type === 'user') return t.channel ?? 'web';
+  if (t?.type === 'user') return lastUserChannel(botId) ?? t.channel ?? 'web';
   if (t?.type === 'routine') return 'background';
   if (t?.type === 'bot') return 'bot';
   if (t?.type === 'system' && (t.text.startsWith('[check-in]') || t.text.startsWith('[onboarding]'))) return t.text.startsWith('[onboarding]') ? lastUserChannel(botId) ?? 'background' : 'background';
@@ -339,7 +371,7 @@ function onRow(userId: string, row: Row, isNew: boolean) {
     const spoken = wantsVoice(userId, row.botId, channel);
     const quote = t?.type === 'user' && textOrigin && t.channel === textOrigin ? t.quote : undefined;
     void deliver(userId, { text: replyText(userId, bot, b), quote }, { botId: row.botId, kind: 'reply', slot, channel })
-      .then(() => (spoken ? voiceReply(userId, row.botId, b.text, channel) : undefined));
+      .then(() => (spoken ? voiceReply(userId, row.botId, redactTextCredentials(b.text), channel) : undefined));
     return;
   }
 
@@ -354,8 +386,9 @@ function onRow(userId: string, row: Row, isNew: boolean) {
     const token = kind === 'approval' ? newToken() : undefined;
     const slot = claimRow(userId, row.botId, row.generation, row.seq, kind, ref, token);
     if (!slot) return;
-    const channel = textOrigin ?? null;
-    void cardMessage(userId, bot, row, b, token).then((msg) => deliver(userId, msg, { botId: row.botId, kind, ref, token, slot, channel }));
+    const channel = textOrigin ?? pickLink(userId)?.channel;
+    if (!channel) return;
+    void cardMessage(userId, bot, row, b, channel, token).then((msg) => deliver(userId, msg, { botId: row.botId, kind, ref, token, slot, channel }));
     return;
   }
 
@@ -428,11 +461,12 @@ function replyText(userId: string, bot: any, b: MessageBody): string {
   return text;
 }
 
-async function cardMessage(userId: string, bot: any, row: Row, b: CardBody, token?: string): Promise<OutMessage> {
+async function cardMessage(userId: string, bot: any, row: Row, b: CardBody, channel: Channel, token?: string): Promise<OutMessage> {
   if (b.card === 'approval') {
-    const detail = b.detail ? `\n${clip(b.detail, 700)}` : '';
+    const link = isTenant ? null : messagingActionLink(userId, 'approve', b.approvalId, channel, row.botId, row.seq);
+    const tool = /^[a-z0-9_:-]{1,120}$/i.test(b.tool) ? b.tool : 'a tool';
     return {
-      text: `🔐 **${bot.name}** needs your OK\n**${b.title}**${detail}\n\nReply **yes ${token}** to allow, **always ${token}** to always allow, or **no ${token}**. You can also tap 👍 or 👎 on this message.`,
+      text: `🔐 **${bot.name}** needs your OK\nAction: ${tool}.\n\nReply **yes ${token}** to allow, **always ${token}** to always allow, or **no ${token}**. ${link ? `Or review in your browser: ${link} (15 minutes).` : 'This approval expires in 15 minutes.'}`,
     };
   }
   if (b.card === 'question') {
@@ -442,24 +476,11 @@ async function cardMessage(userId: string, bot: any, row: Row, b: CardBody, toke
     };
   }
   if (b.card === 'connect') {
-    let url = '';
-    try { url = await connectLink(userId, b.toolkit, row.botId, row.seq); } catch (e) { console.warn('[messaging] connect link failed', (e as Error).message); }
-    return {
-      text: `🔌 **${bot.name}** needs **${b.toolkitName}** connected: ${b.reason}\n${url ? `Connect it here: ${url}` : 'Open Swarm to connect it.'}\n\n_Reply **skip** to continue without it._`,
-    };
+    if (isTenant) return { text: `Connect ${b.toolkitName} in the Swarm web app to continue this task.` };
+    const url = messagingActionLink(userId, 'connect', b.toolkit, channel, row.botId, row.seq);
+    return { text: `🔌 **${bot.name}** needs **${b.toolkitName}**. Connect it here: ${url}\n\n_Reply **skip** to continue without it._` };
   }
   return { text: `${bot.name} sent something to review in Swarm.` };
-}
-
-/** A Composio connect link that works from the phone: the callback is signed instead of relying on a browser session. */
-async function connectLink(userId: string, slug: string, botId?: string, seq?: number) {
-  const cb = new URL(`${env.serverUrl}/api/apps/callback`);
-  cb.searchParams.set('slug', slug);
-  if (botId) cb.searchParams.set('bot', botId);
-  if (seq) cb.searchParams.set('seq', String(seq));
-  cb.searchParams.set('u', userId);
-  cb.searchParams.set('sig', signUser(userId, 'apps-callback'));
-  return (await startCardConnect(userId, slug, cb, botId, seq)).redirectUrl;
 }
 
 // ---------- inbound ----------
@@ -497,11 +518,11 @@ async function admittedInbound(inb: Inbound): Promise<void> {
   if (!isLive(link)) return;
   if (isOwnMessage(inb.userId, inb.waId) || seenInbound(inb.userId, inb.waId)) return;
   updateLink(inb.userId, inb.channel, { lastInboundAt: now(), ...(inb.chatRef ? { chatRef: inb.chatRef } : {}) });
-  logMessage(inb.userId, { channel: inb.channel, waId: inb.waId, kind: 'inbound' });
+  const seen = () => logMessage(inb.userId, { channel: inb.channel, waId: inb.waId, kind: 'inbound' });
   void flushQueue(inb.userId);
-  const reply = (text: string) => say(inb.userId, text, inb.waId, inb.channel);
+  const reply = (text: string) => { seen(); return say(inb.userId, text, inb.waId, inb.channel); };
 
-  if (inb.reaction) return handleReaction(link, inb);
+  if (inb.reaction) { seen(); return handleReaction(link, inb); }
 
   const a = adapterFor(link);
   if (a?.typing) void withLegacyWork(inb.userId, () => a.typing!(link, inb)).catch(() => {});
@@ -537,8 +558,8 @@ async function admittedInbound(inb: Inbound): Promise<void> {
   if (!text && !images.length) return;
 
   const quoted = inb.quotedId ? messageByWaId(inb.userId, inb.quotedId) : null;
-  if (/^[/!]\w/.test(text)) return command(link, inb, text);
-  if (await answerCard(link, inb, text, quoted)) return;
+  if (/^[/!]\w/.test(text)) { seen(); return command(link, inb, text); }
+  if (await answerCard(link, inb, text, quoted)) { seen(); return; }
 
   const usage = dailyUsage(inb.userId);
   if (usage.over) return void reply(`You've reached today's limit of ${usage.limit} messages. It resets at midnight UTC.`);
@@ -549,7 +570,11 @@ async function admittedInbound(inb: Inbound): Promise<void> {
   if (!bot) return void reply('You have no Bots yet.');
   const body = m ? m.rest : text;
   if (!body && !images.length) return void reply(`What should I tell ${bot.name}?`);
-  sendToBot(inb.userId, bot.id, body || '(image)', images, inb.channel, voice, inb.waId, inb.chatRef);
+  transactionWithEffects(() => {
+    if (seenInbound(inb.userId, inb.waId)) return;
+    sendToBot(inb.userId, bot.id, body || '(image)', images, inb.channel, voice, inb.waId, inb.chatRef);
+    seen();
+  });
 }
 
 const fromChannel = (channel: Channel): NonNullable<MessageBody['from']> => ({ kind: channel, id: channel, name: CHANNEL_NAMES[channel] });
@@ -561,7 +586,7 @@ export function sendToBot(userId: string, botId: string, text: string, images: s
   appendRow(botId, 'message', { type: 'message', role: 'user', text: images.length ? `${text}${text ? '\n' : ''}📷 ${images.length} photo${images.length > 1 ? 's' : ''}` : text, from: fromChannel(channel) });
   if (bot.kind === 'room') dispatchRoomMessage(botId, text, enqueue);
   else enqueue(botId, { type: 'user', text, channel, images, voice, quote });
-  keepTypingWhileBusy(userId, botId, channel, chatRef);
+  afterCommit(() => keepTypingWhileBusy(userId, botId, channel, chatRef));
 }
 
 /** Replies to approval/question/connect cards. Returns true if the message was consumed. */
@@ -577,7 +602,7 @@ async function answerCard(link: Link, inb: Inbound, text: string, quoted: Logged
     return true;
   }
   if (quoted?.kind === 'approval' && !quotedApproval && parseVerdict(text)) {
-    void say(userId, 'That request was already handled.', inb.waId, inb.channel);
+    void say(userId, 'That request has expired or was already handled.', inb.waId, inb.channel);
     return true;
   }
 
@@ -611,7 +636,8 @@ async function answerCard(link: Link, inb: Inbound, text: string, quoted: Logged
 
 async function decide(link: Link, inb: Inbound, approvalId: string, decision: Verdict) {
   try {
-    resolveApproval(link.userId, approvalId, decision);
+    const card = openApprovals(link.userId).find(card => card.ref === approvalId);
+    if (!card?.botId || !resolveTextApproval(link.userId, card.botId, approvalId, decision)) throw new Error('Approval expired.');
     closeCard(link.userId, 'approval', approvalId);
     await say(link.userId, decision === 'deny' ? "❌ Not allowed. I'll let them know." : decision === 'always' ? '✅ Allowed, and I won’t ask again for this action.' : '✅ Allowed.', inb.waId, inb.channel);
   } catch {
@@ -657,6 +683,7 @@ Just type to talk to your active Bot. Start with **@Name** to talk to another Bo
 /invite: invite a friend
 /voice [on|auto|off]: voice-note replies · /voice name nova
 /web: open your account in a browser
+/merge: find account merge in the web app
 /me: your profile and today's usage
 /computer: connect your PC as your Bots' computer
 /delete: delete your account
@@ -698,6 +725,9 @@ async function command(link: Link, inb: Inbound, raw: string) {
   switch (cmd.toLowerCase()) {
     case 'help': case 'start': case 'commands':
       return void reply(helpText(link));
+
+    case 'merge':
+      return void reply('Open Swarm > Settings > Messaging, choose Merge accounts, and verify the sign-in for your other account.');
 
     case 'bots': case 'team': {
       const active = activeBot(userId);
@@ -759,11 +789,8 @@ async function command(link: Link, inb: Inbound, raw: string) {
       const slug = arg.toLowerCase().replace(/[^a-z0-9_]/g, '');
       const info = await toolkitInfo(slug).catch(() => undefined);
       if (!info) return void reply(`I couldn't find an app called "${arg}". Try its short name, like gmail, slack, notion or github.`);
-      try {
-        return void reply(`🔌 Connect **${info.name}**: ${await connectLink(userId, info.slug)}`);
-      } catch (e) {
-        return void reply(`Couldn't start connecting ${info.name}: ${(e as Error).message}`);
-      }
+      if (isTenant) return void reply(`Connect ${info.name} in Settings > Apps in Swarm.`);
+      return void reply(`🔌 Connect **${info.name}**: ${messagingActionLink(userId, 'connect', info.slug, inb.channel)}`);
     }
 
     case 'approve': case 'allow': case 'deny': case 'reject': {
@@ -833,10 +860,7 @@ async function command(link: Link, inb: Inbound, raw: string) {
         const st = computers.state(userId);
         return void reply(`Your Bots use a cloud computer (status: ${st.status}). Nothing to set up.`);
       }
-      const token = createPairing(userId);
-      if(isTenant)await (await import('../runtime/companion-registration.js')).registerCompanion('desktop',token);
-      const server = env.serverUrl.replace(/\/+$/, '');
-      return void reply(`💻 To let your Bots use a browser on your PC, run this on it (needs Node.js 22+ and Chrome) and keep it running:\n\ncurl -fsSL ${server}/api/companion/script -o swarm-companion.mjs && node swarm-companion.mjs --server ${server} --token ${token}${env.localDesktop ? ' --desktop' : ''}\n\nThe token is private: anyone with it can connect their PC as your Bots' computer.`);
+      return void reply('Open Swarm > Settings > Computer on your PC to connect its browser.');
     }
 
     case 'delete': {

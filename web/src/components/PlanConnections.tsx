@@ -7,6 +7,7 @@ import { PLAN_PROVIDERS, planConnectionStatus, planState } from '../lib/planConn
 import { useModels } from '../lib/models';
 import { useConfigUI } from '../configStore';
 import { useStore } from '../store';
+import { CHECK_FAILED_LABEL, Checking, useCheckTimedOut } from './StatusCheck';
 import '../styles/plan-connections.css';
 
 /** Provider entry points share the same account-bound CLI status as Models & access. */
@@ -38,16 +39,19 @@ function AccountPlanConnections({ onClose, settings }: { onClose?: (afterClose?:
     document.addEventListener('visibilitychange', load);
     return () => { controller.abort(); clearInterval(timer); document.removeEventListener('visibilitychange', load); };
   }, [attempt, !!status?.statusChecking]);
+  // A slow status call shows a spinner, then a failed check with Retry instead of Checking forever.
+  const timedOut = useCheckTimedOut(PLAN_PROVIDERS.some(provider => { const state = planState(status, provider.id, failed); return state.checking && !state.connected && !state.unavailable; }), attempt);
   return <section className="plan-connections" aria-label="Connect a plan">
     {settings && <p>Use a subscription through the official CLI. API keys remain available.</p>}
-    {PLAN_PROVIDERS.some(provider => planState(status, provider.id, failed).unavailable) && <button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => setAttempt(value => value + 1)}>Retry status</button>}
+    {(timedOut || PLAN_PROVIDERS.some(provider => planState(status, provider.id, failed).unavailable)) && <button type="button" className="cfg-btn cfg-btn--secondary status-retry" onClick={() => setAttempt(value => value + 1)}>Retry status</button>}
     {PLAN_PROVIDERS.map(provider => {
       const active = status?.selected === provider.id;
       const state = planState(status, provider.id, failed);
       const available = state.connected;
       const plan = catalog.provider === `${provider.id}-cli` && catalog.status === 'ready' && !catalog.error ? catalog.plan : null;
-      const connectionStatus = failed ? 'Status unavailable' : planConnectionStatus(status, provider.id, plan);
-      const label = settings ? <span role="status"><span><ProviderText>{connectionStatus}</ProviderText></span><small className="plan-connections__hint" style={{ visibility: available && state.checking ? 'visible' : 'hidden' }} aria-hidden={!available || !state.checking}>Checking</small></span> : <span className="model-billing" role="status">{available ? active ? 'In use' : 'Connected' : state.checking ? 'Checking' : state.unavailable ? 'Unavailable' : 'Not connected'}</span>;
+      const pending = state.checking && !available && !state.unavailable;
+      const connectionStatus = failed ? 'Status unavailable' : pending && timedOut ? CHECK_FAILED_LABEL : planConnectionStatus(status, provider.id, plan);
+      const label = settings ? <span role="status"><span>{pending && !timedOut ? <Checking /> : <ProviderText>{connectionStatus}</ProviderText>}</span><small className="plan-connections__hint" style={{ visibility: available && state.checking ? 'visible' : 'hidden' }} aria-hidden={!available || !state.checking}>Checking</small></span> : <span className="model-billing" role="status">{available ? active ? 'In use' : 'Connected' : pending ? timedOut ? CHECK_FAILED_LABEL : <Checking /> : state.unavailable ? 'Unavailable' : 'Not connected'}</span>;
       const control = (available || state.canConnect) && <button type="button" className={settings ? 'cfg-btn cfg-btn--secondary' : undefined} aria-label={`${available ? active ? 'Manage' : 'Use' : 'Connect'} ${provider.name}`} onClick={() => {
         const navigate = () => useConfigUI.getState().openAppSettings('subscriptions', provider.id);
         if (onClose) onClose(navigate); else navigate();

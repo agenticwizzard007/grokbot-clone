@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { db, now } from '../db.js';
 import { env } from '../env.js';
+import { directLine, isPoolLine } from './inkbox/lines.js';
 import { hub } from '../lib/hub.js';
 
 /**
@@ -31,6 +32,7 @@ CREATE TABLE IF NOT EXISTS messaging_links (
   phone TEXT,
   name TEXT,
   chat_ref TEXT,
+  line_number TEXT,
   last_inbound_at INTEGER,
   last_prompted TEXT,
   error TEXT,
@@ -113,6 +115,10 @@ CREATE TABLE IF NOT EXISTS login_tokens (
 );
 `);
 
+if (!(db.pragma('table_info(messaging_links)') as { name: string }[]).some(c => c.name === 'line_number')) {
+  db.exec('ALTER TABLE messaging_links ADD COLUMN line_number TEXT');
+}
+
 for (const [col, ddl] of [['voice_replies', "TEXT NOT NULL DEFAULT 'voice-in'"], ['tts_voice', 'TEXT']] as const) {
   const cols = db.prepare('PRAGMA table_info(messaging_prefs)').all() as { name: string }[];
   if (!cols.some((c) => c.name === col)) db.exec(`ALTER TABLE messaging_prefs ADD COLUMN ${col} ${ddl}`);
@@ -132,6 +138,7 @@ export interface Link {
   name: string | null;
   /** Where replies go: the Inkbox conversation id. */
   chatRef: string | null;
+  line?: string | null;
   lastInboundAt: number | null;
   /** Token of the approval that was the last thing sent on this link (see approvals.ts). */
   lastPrompted: string | null;
@@ -140,7 +147,7 @@ export interface Link {
 
 const toLink = (r: any): Link => ({
   userId: r.user_id, channel: r.channel, transport: r.transport, status: r.status, phone: r.phone, name: r.name,
-  chatRef: r.chat_ref, lastInboundAt: r.last_inbound_at, lastPrompted: r.last_prompted, error: r.error,
+  chatRef: r.chat_ref, line: r.line_number, lastInboundAt: r.last_inbound_at, lastPrompted: r.last_prompted, error: r.error,
 });
 
 export function getLink(userId: string, channel: Channel): Link | null {
@@ -167,11 +174,13 @@ export function upsertLink(userId: string, channel: Channel, transport: Transpor
     db.prepare('DELETE FROM messaging_links WHERE user_id=? AND channel=?').run(userId, channel);
     db.prepare('INSERT INTO messaging_links(user_id,channel,transport,status,created_at,updated_at) VALUES (?,?,?,?,?,?)').run(userId, channel, transport, 'pairing', now(), now());
   }
-  updateLink(userId, channel, patch);
+  const line = channel === 'whatsapp' ? patch.line : directLine(userId, patch.line ?? undefined, channel)?.number ?? patch.line;
+  const wrongLine = !!line && isPoolLine(patch.line ?? undefined) && patch.line !== line;
+  updateLink(userId, channel, { ...patch, line, ...(wrongLine ? { chatRef: null } : {}) });
 }
 
 const COLS: Record<string, string> = {
-  status: 'status', phone: 'phone', name: 'name', chatRef: 'chat_ref',
+  status: 'status', phone: 'phone', name: 'name', chatRef: 'chat_ref', line: 'line_number',
   lastInboundAt: 'last_inbound_at', lastPrompted: 'last_prompted', error: 'error',
 };
 
@@ -278,10 +287,16 @@ export function latestCard(userId: string, kind: 'approval' | 'question' | 'conn
   return r ? toMsg(r) : null;
 }
 
+export const TEXT_APPROVAL_TTL = 15 * 60_000;
+export function textApprovalExpired(userId: string, approvalId: string, createdAt: number) {
+  return now() - createdAt >= TEXT_APPROVAL_TTL &&
+    !!db.prepare("SELECT 1 FROM messaging_messages WHERE user_id=? AND kind='approval' AND ref=?").get(userId, approvalId);
+}
+
 /** Approval cards sent to this user whose approval is still pending. */
 export function openApprovals(userId: string): LoggedMsg[] {
   return (db.prepare(`SELECT m.* FROM messaging_messages m JOIN approvals a ON a.id=m.ref
-    WHERE m.user_id=? AND m.kind='approval' AND m.token IS NOT NULL AND m.status IN ('sent','queued') AND a.status='pending' ORDER BY m.id DESC`).all(userId) as any[]).map(toMsg);
+    WHERE m.user_id=? AND m.kind='approval' AND m.token IS NOT NULL AND m.status IN ('sent','queued') AND a.status='pending' AND a.created_at>? ORDER BY m.id DESC`).all(userId, now() - TEXT_APPROVAL_TTL) as any[]).map(toMsg);
 }
 
 export function closeCard(userId: string, kind: MsgKind, ref: string) {
@@ -302,7 +317,7 @@ export function engagedByText(botId: string, withinMs = 24 * 3600_000): boolean 
 
 /** Where the user last wrote to this Bot: a text channel, 'web', or null if never. */
 export function lastUserChannel(botId: string): Channel | 'web' | null {
-  const r = db.prepare(`SELECT body FROM rows WHERE bot_id=? AND kind='message' AND json_extract(body,'$.role')='user' AND (json_extract(body,'$.from.kind') IS NULL OR json_extract(body,'$.from.kind') IN ('voice','imessage','sms','whatsapp')) ORDER BY created_at DESC, seq DESC LIMIT 1`).get(botId) as any;
+  const r = db.prepare(`SELECT body FROM rows WHERE bot_id=? AND kind='message' AND json_extract(body,'$.role')='user' AND (json_extract(body,'$.from.kind') IS NULL OR json_extract(body,'$.from.kind') IN ('human','user','voice','imessage','sms','whatsapp')) ORDER BY generation DESC, seq DESC LIMIT 1`).get(botId) as any;
   if (!r) return null;
   const kind = JSON.parse(r.body).from?.kind;
   return isChannel(kind) ? kind : 'web';

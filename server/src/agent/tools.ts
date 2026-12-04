@@ -52,6 +52,7 @@ import { FLOW_TOOLS, configureFlowTools } from './flow-tools.js';
 import { handoffService } from '../handoffs/handoff-service.js';
 import { enabled as handoffsEnabled } from '../handoffs/db.js';
 import { flowStore } from '../flow/summary.js';
+import { VAULT_TOOLS, maybeVaultFill, vaultPolicy } from '../vault/fill.js';
 
 configureHandoffTools(handoffService);
 configureFlowTools(flowStore, handoffService);
@@ -148,6 +149,7 @@ export const TOOLS: ToolDef[] = [
   }] } } : tool),
   ...FLOW_TOOLS,
   ...UI_REQUIREMENTS_TOOLS,
+  ...VAULT_TOOLS,
   {
     name: 'get_platform_state',
     description: 'Read authoritative Swarm configuration: this agent’s text model and provider, separate voice model, subscription CLI connection, recorded usage and optionally the model catalog or fresh connected-service status (include_connections). Use this for questions about this app; never browse Swarm or ask for a browser login to inspect its own configuration. Unknown subscription tiers or remaining provider allowance must not be guessed.',
@@ -160,12 +162,12 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'save_agent_setup',
-    description: 'Save your own agent specification during the setup interview. Incorporate the user’s answers into the brief, working style, workflows and boundaries. Save after each substantive answer. Use stage review only when the specification is complete and open_questions is empty. The user activates it in Configuration; you cannot activate yourself.',
+    description: 'Save your own agent specification during the setup interview. Incorporate the user’s answers into the brief, working style, workflows and boundaries. Save after each substantive answer. Use stage review only when the specification is complete and open_questions is empty. The user opens Review agent on the setup card in this conversation to review and activate; you cannot activate yourself.',
     parameters: (() => { const { $schema, ...schema } = z.toJSONSchema(setupDraftSchema, { io: 'input' }); return schema; })(),
     activity: 'working', label: 'Updating agent configuration',
     impl: async (a, ctx) => {
       const result = saveSetupDraft(ctx.botId, ctx.userId, a);
-      return { output: JSON.stringify({ ok: true, onboarding: result.onboarding, note: a.stage === 'review' ? 'The specification is ready for the user to review and activate in Configuration.' : 'Draft saved. Ask the next focused question about unresolved details.' }), summary: a.stage === 'review' ? 'Configuration ready for review' : 'Configuration updated' };
+      return { output: JSON.stringify({ ok: true, onboarding: result.onboarding, note: a.stage === 'review' ? 'The setup is ready. Direct the user to Review agent on the setup card in this conversation to review and activate.' : 'Draft saved. Ask the next focused question about unresolved details.' }), summary: a.stage === 'review' ? 'Setup ready for review' : 'Setup updated' };
     },
   },
   {
@@ -195,6 +197,9 @@ export const TOOLS: ToolDef[] = [
     activity: 'on_its_computer',
     label: 'Typing',
     impl: async (a, ctx) => {
+      // Vault references (vault_<id>_<field>) are resolved and typed server side; the model never sees the value.
+      const vault = await maybeVaultFill('computer_type', a, ctx);
+      if (vault) return vault;
       const text = String(a.text);
       const screen = await onScreen(ctx);
       await screen.type(text);
@@ -252,7 +257,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'save_file',
-    description: 'Save a report, notes, CSV, code or markdown as an immutable saved file. Confirms the filename and links to Files. Use list_deliverables to find its ID before deliver_artifact.',
+    description: 'Save a report, notes, CSV, code or markdown as an immutable saved file. Confirms the filename and links to Artifacts. Use list_deliverables to find its ID before deliver_artifact.',
     parameters: obj({ filename: { type: 'string', description: 'e.g. briefing-2026-11-09.md' }, content: { type: 'string' } }, ['filename', 'content']),
     activity: 'drafting_file',
     label: 'Saving notes',
@@ -261,7 +266,7 @@ export const TOOLS: ToolDef[] = [
       if (!name || /^\.+$/.test(name)) name = 'file.txt';
       recordArtifact({ userId: ctx.userId, botId: ctx.botId, jobId: ctx.jobId, filename: name, content: String(a.content) });
       const library = workHash({ tab: 'Reports', botSlug: botSlug(getBotRow(ctx.botId)!) });
-      return { output: `Saved ${name} to Files. [View Files](${library})`, summary: `Saved ${name}`, savedFile: { filename: name, href: library } };
+      return { output: `Saved ${name} to Artifacts. [View Artifacts](${library})`, summary: `Saved ${name}`, savedFile: { filename: name, href: library } };
     },
   },
   {
@@ -662,6 +667,9 @@ export const TOOLS: ToolDef[] = [
       activity: 'browsing_web',
       label: 'Using the browser',
       impl: async (a, ctx) => {
+        // Vault references in browser_type/browser_fill_form are filled server side and never returned.
+        const vault = await maybeVaultFill(b.name, a ?? {}, ctx);
+        if (vault) return vault;
         const screen = await onScreen(ctx);
         if (!screen.browser) return { output: 'Browser tools are not available on this computer.', summary: 'No browser' };
         const recovery = ctx.recovery ?? new BrowserRecovery();
@@ -829,6 +837,15 @@ export type ExecutionPolicy = ReturnType<typeof policyFor> & { readOnlyApps: boo
  * Discovery can be cached; executeComposio rechecks the read-only attestation before dispatch.
  */
 export async function executionPolicyFor(userId: string, toolName: string, args: any, botId?: string): Promise<ExecutionPolicy> {
+  // Vault fills add their own per-use approval (cards always, logins per item, any origin mismatch). A blocked
+  // tool stays blocked; otherwise one approval card covers both the vault and the normal policy.
+  const vault = botId ? await vaultPolicy(userId, botId, toolName, args) : null;
+  const result = await appExecutionPolicyFor(userId, toolName, args, botId);
+  if (vault?.decision === 'ask' && result.decision !== 'block') return { decision: 'ask', key: vault.key, title: vault.title, readOnlyApps: false };
+  return result;
+}
+
+async function appExecutionPolicyFor(userId: string, toolName: string, args: any, botId?: string): Promise<ExecutionPolicy> {
   const base = policyFor(userId, toolName, args, botId);
   if (asksBeforeEveryAction(userId) || toolName !== 'SWARM_APPS_EXECUTE') return { ...base, readOnlyApps: false };
   const slug = typeof args?.tool_slug === 'string' ? args.tool_slug : '';

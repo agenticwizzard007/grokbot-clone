@@ -2,16 +2,18 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { assertTenant, isTenant } from '../deployment.js';
 import {sealSecret,openSecret} from './secret-envelope.js';
+/** The tenant's 32-byte data key from TENANT_DATA_KEY_FILE. The caller must zero the returned buffer. */
+export function tenantDataKey(): Buffer {
+  const p = process.env.TENANT_DATA_KEY_FILE!;
+  const stat = fs.lstatSync(p);
+  if (!stat.isFile() || stat.isSymbolicLink() || (stat.mode & 0o077)) throw new Error('Insecure tenant key file.');
+  const k = Buffer.from(fs.readFileSync(p, 'utf8').trim(), 'base64');
+  if (k.length !== 32) { k.fill(0); throw new Error('Invalid tenant data key.'); }
+  return k;
+}
 function key(userId: string) {
   assertTenant(userId);
-  if (isTenant) {
-    const p = process.env.TENANT_DATA_KEY_FILE!;
-    const stat = fs.lstatSync(p);
-    if (!stat.isFile() || stat.isSymbolicLink() || (stat.mode & 0o077)) throw new Error('Insecure tenant key file.');
-    const k = Buffer.from(fs.readFileSync(p, 'utf8').trim(), 'base64');
-    if (k.length !== 32) throw new Error('Invalid tenant data key.');
-    return k;
-  }
+  if (isTenant) return tenantDataKey();
   if (!process.env.SESSION_SECRET) throw new Error('Encryption key is missing.');
   return Buffer.from(crypto.hkdfSync('sha256', process.env.SESSION_SECRET, userId, 'swarm-private-secrets-v1', 32));
 }

@@ -138,7 +138,7 @@ function diagnostic(provider, output, fallback) {
   // In particular, a loopback 401/403 must not ask the customer to log in again.
   if (/required MCP servers failed to initialize/i.test(output)) {
     const auth = /HTTP (?:401|403)\b/.test(output);
-    return new RunnerError(`${LABEL[provider]} ${auth ? 'could not authenticate with' : 'could not connect to'} the Swarm tool bridge. Update Swarm or reconnect your computer bridge in Settings > Subscriptions. The requested app action was not started.`, auth ? 'mcp_auth' : 'mcp_startup');
+    return new RunnerError(`${LABEL[provider]} ${auth ? 'could not authenticate with' : 'could not connect to'} the Swarm tool bridge. Update Swarm or reconnect your computer bridge in Settings > Models & access. The requested app action was not started.`, auth ? 'mcp_auth' : 'mcp_startup');
   }
   if (/prompt was flagged as potentially violating (?:our|the) usage policy|\b(?:content|safety)_policy_violation\b/i.test(output)) {
     return new RunnerError(`${LABEL[provider]} declined this request under its usage policy. Review the request in the official CLI. No API fallback was used.`, 'policy');
@@ -493,11 +493,7 @@ async function nativeMcp(params, options, controller) {
   };
 }
 
-const tokens = (value) => Number.isSafeInteger(value) && value >= 0 ? value : 0;
-function usage(input, output, cached) {
-  return { input_tokens: input, output_tokens: output, ...(cached ? { input_tokens_details: { cached_tokens: cached } } : {}) };
-}
-function measuredNativeUsage(provider, samples, final = false) {
+function measuredCliUsage(provider, samples, final = false) {
   const result = {}, valid = value => Number.isSafeInteger(value) && value >= 0;
   const fields = provider === 'claude' ? ['input_tokens', 'output_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens'] : ['input_tokens', 'output_tokens', 'cached_input_tokens'];
   const sum = (keys, assign) => {
@@ -512,6 +508,24 @@ function measuredNativeUsage(provider, samples, final = false) {
   const complete = final && samples.length > 0 && samples.every(sample => valid(sample?.input_tokens) && valid(sample?.output_tokens)
     && fields.every(key => !Object.hasOwn(sample, key) || valid(sample[key]))) && valid(result.input_tokens) && valid(result.output_tokens);
   return { usage: result, usage_status: complete ? 'complete' : 'partial' };
+}
+
+function measuredClaudeResult(result) {
+  const samples = Object.values(result.modelUsage ?? {}).map(u => ({ input_tokens: u?.inputTokens, output_tokens: u?.outputTokens,
+    ...(u?.cacheCreationInputTokens !== undefined ? { cache_creation_input_tokens: u.cacheCreationInputTokens } : {}),
+    ...(u?.cacheReadInputTokens !== undefined ? { cache_read_input_tokens: u.cacheReadInputTokens } : {}) }));
+  const perModel = measuredCliUsage('claude', samples, true);
+  const overall = measuredCliUsage('claude', [result.usage], true);
+  if (perModel.usage_status === 'complete' || overall.usage_status === 'unavailable') return perModel;
+  if (overall.usage_status === 'complete' || perModel.usage_status === 'unavailable') return overall;
+  // Both describe the same result. Fill missing counters, but never add their
+  // overlapping totals or promote incomplete observations to complete usage.
+  const usage = { ...overall.usage, ...perModel.usage };
+  // Cached tokens are a subset of their own source's input total.
+  if (perModel.usage.input_tokens !== undefined && perModel.usage.input_tokens_details === undefined) {
+    delete usage.input_tokens_details;
+  }
+  return { usage, usage_status: 'partial' };
 }
 // Completed assistant events can precede an application stop. Keep only counters
 // actually reported so accounting can mark this lower bound as partial, without
@@ -549,10 +563,10 @@ function observedNativeUsage(provider, tools) {
       samples.set(key, sample);
     }
   };
-  const snapshot = () => measuredNativeUsage(provider, [...samples.values()]);
+  const snapshot = () => measuredCliUsage(provider, [...samples.values()]);
   return { observe, snapshot,
     diagnostics: () => failures.length ? { nativeDiagnostics: failures } : {},
-    complete: values => { finalUsage = measuredNativeUsage(provider, values, true); },
+    complete: value => { finalUsage = value; },
     result: () => finalUsage?.usage_status !== 'unavailable' ? finalUsage ?? snapshot() : snapshot(),
   };
 }
@@ -622,19 +636,16 @@ async function generateCodex(params, options, cwd, signal) {
   const events = output.stdout.split(/\r?\n/).filter((line) => line.trim()).map((line) => {
     try { return JSON.parse(line); } catch { throw diagnostic('codex', output.stderr + output.stdout, 'Codex returned malformed JSON events.'); }
   });
-  let input = 0, generated = 0, cached = 0, completed = false;
+  const samples = [];
   for (const event of events) {
     if (event?.type === 'error' || event?.type === 'turn.failed') throw diagnostic('codex', JSON.stringify(event), 'Codex generation failed.');
-    if (event?.type === 'turn.completed') {
-      completed = true;
-      input += tokens(event.usage?.input_tokens);
-      generated += tokens(event.usage?.output_tokens);
-      cached += tokens(event.usage?.cached_input_tokens);
-    }
+    if (event?.type === 'turn.completed') samples.push(event.usage);
   }
-  if (!completed) throw new RunnerError('Codex returned no completed generation.');
-  options.nativeUsage?.complete(events.filter(event => event?.type === 'turn.completed').map(event => event.usage));
-  return { ...(params.model ? { model: params.model } : {}), text: structuredText(await readBounded(outputFile, MAX_BYTES - output.bytes), 'codex'), usage: usage(input, generated, cached) };
+  if (!samples.length) throw new RunnerError('Codex returned no completed generation.');
+  const accounting = measuredCliUsage('codex', samples, true);
+  options.nativeUsage?.complete(accounting);
+  return { ...(params.model ? { model: params.model } : {}), text: structuredText(await readBounded(outputFile, MAX_BYTES - output.bytes), 'codex'),
+    ...accounting };
 }
 
 async function generateClaude(params, options, cwd, signal) {
@@ -689,11 +700,8 @@ async function generateClaude(params, options, cwd, signal) {
   const output = await execute(executable('claude', options), args, { cwd, env: childEnvironment(options.env), signal, input, onStdout });
   aborted(signal);
   if (output.intercepted && actionMessage) {
-    const used = actionMessage.usage ?? {};
-    const cached = tokens(used.cache_read_input_tokens);
     const model = typeof actionMessage.model === 'string' ? actionMessage.model : params.model;
-    return { ...(model ? { model } : {}), text: actionText,
-      usage: usage(tokens(used.input_tokens) + tokens(used.cache_creation_input_tokens) + cached, tokens(used.output_tokens), cached) };
+    return { ...(model ? { model } : {}), text: actionText, ...measuredCliUsage('claude', [actionMessage.usage]) };
   }
   if (output.code !== 0) throw diagnostic('claude', output.stderr + output.stdout, 'Claude CLI exited unsuccessfully.');
   let result;
@@ -706,16 +714,10 @@ async function generateClaude(params, options, cwd, signal) {
   catch { throw diagnostic('claude', output.stderr + output.stdout, 'Claude returned malformed JSON output.'); }
   if (!result || typeof result !== 'object' || result.is_error || (typeof result.subtype === 'string' && result.subtype.startsWith('error'))) throw diagnostic('claude', output.stdout, 'Claude generation failed.');
   const text = structuredText(result.structured_output ?? result.result, 'claude');
-  const used = result.usage ?? {};
-  const cached = tokens(used.cache_read_input_tokens);
-  const totals = Object.values(result.modelUsage ?? {});
-  const reportedTotals = totals.length > 0 && totals.every(u => Number.isSafeInteger(u.inputTokens) && Number.isSafeInteger(u.outputTokens));
-  const aggregate = reportedTotals ? usage(totals.reduce((n, u) => n + tokens(u.inputTokens) + tokens(u.cacheCreationInputTokens) + tokens(u.cacheReadInputTokens), 0), totals.reduce((n, u) => n + tokens(u.outputTokens), 0), totals.reduce((n, u) => n + tokens(u.cacheReadInputTokens), 0)) : null;
-  options.nativeUsage?.complete(totals.length ? totals.map(u => ({ input_tokens: u?.inputTokens, output_tokens: u?.outputTokens,
-    ...(u?.cacheCreationInputTokens !== undefined ? { cache_creation_input_tokens: u.cacheCreationInputTokens } : {}),
-    ...(u?.cacheReadInputTokens !== undefined ? { cache_read_input_tokens: u.cacheReadInputTokens } : {}) })) : [result.usage]);
+  const accounting = measuredClaudeResult(result);
+  options.nativeUsage?.complete(accounting);
   const actualModels = Object.keys(result.modelUsage ?? {});
-  return { ...(actualModels.length === 1 || params.model ? { model: actualModels.length === 1 ? actualModels[0] : params.model } : {}), text, usage: aggregate ?? usage(tokens(used.input_tokens) + tokens(used.cache_creation_input_tokens) + cached, tokens(used.output_tokens), cached) };
+  return { ...(actualModels.length === 1 || params.model ? { model: actualModels.length === 1 ? actualModels[0] : params.model } : {}), text, ...accounting };
 }
 
 /** Generate JSON text using subscription auth. Options never come from the server. */
@@ -740,7 +742,7 @@ export async function runGeneration(params, options = {}) {
       mcp?.ready();
       if (mcp?.stopped) return { text: JSON.stringify({ text: '', tool_calls: [] }), stopped: true, ...nativeUsage.snapshot() };
       if (!mcp) return result;
-      const { usage: _legacyUsage, ...nativeResult } = result;
+      const { usage: _usage, usage_status: _usageStatus, ...nativeResult } = result;
       return { ...nativeResult, ...nativeUsage.result(), ...nativeUsage.diagnostics() };
     } catch (error) {
       if ((mcp?.stopped && !signal.aborted) || (controller.signal.reason instanceof RunnerError && controller.signal.reason.code === 'native_stop')) return { text: JSON.stringify({ text: '', tool_calls: [] }), stopped: true, ...nativeUsage.snapshot() };

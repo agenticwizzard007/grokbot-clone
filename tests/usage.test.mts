@@ -247,6 +247,25 @@ test('legacy subscription availability is inferred while valid zero counters rem
   assert.equal(report.totals.knownOutputRequests, 1);
 });
 
+test('units-only events contribute to requests and units without adding token coverage', async () => {
+  clear();
+  usage.recordUnits({ userId: member, model: 'voice', kind: 'voice', units: 2, unit: 'minutes', requestId: 'legacy-voice' });
+  db.prepare('UPDATE usage_events SET token_fields=NULL WHERE request_id=?').run('legacy-voice');
+  usage.recordUnits({ userId: member, model: 'voice', kind: 'voice', units: 1, unit: 'minutes' });
+  await usage.recordModelUsage({ userId: member, model: 'codex/default', kind: 'chat', response: {
+    billing: 'subscription', provider: 'codex-cli', usage: { input_tokens: 0, output_tokens: 0 },
+  } });
+  const { body: report } = await get(member, '/api/usage?range=today');
+  const totals = report.totals;
+  assert.deepEqual([totals.requests, totals.voiceMinutes, totals.inputTokens, totals.outputTokens], [3, 3, 0, 0]);
+  assert.deepEqual([totals.knownTokenRequests, totals.knownInputRequests, totals.knownOutputRequests], [1, 1, 1]);
+  assert.equal(totals.unavailableUsageRequests, 0, 'non-token work does not have missing model usage');
+  assert.equal(report.byKind.find((row: any) => row.key === 'voice').knownTokenRequests, 0);
+  const [columns, ...records] = usage.usageCsv(member, 'today').trim().split('\n').map(line => line.split(','));
+  const input = columns.indexOf('input_tokens');
+  assert.deepEqual(records.map(record => record[input]), ['', '', '0']);
+});
+
 for (const scenario of ['mixed', 'CLI only', 'API only', 'empty'] as const) {
   test(`billing sources: ${scenario} period uses recorded billing and providers`, async () => {
     clear();
@@ -522,4 +541,31 @@ test('computer daily estimates use one allocation for local chart, totals and CS
   near(computer.reduce((sum, row) => sum + Number(row[header.indexOf('cost_usd')]), 0), report.computer.costUsd);
   vm.recordVmSeconds(3600, Date.parse('2026-11-23T12:00:00Z'));
   near(vm.computerTotals(member, '2026-11-22', '2026-11-22', 'UTC', at).runningHours, 24);
+});
+
+test('tenant meter claims aggregate only this account in UTC without exporting tokens or identities',async()=>{
+  clear();db.prepare('DELETE FROM vm_usage').run();
+  await usage.recordModelUsage({userId:member,model:'fixture',response:{id:'meter-utc',usage:{cost:2.5,input_tokens:20,output_tokens:10}}});
+  await usage.recordModelUsage({userId:owner,model:'private',response:{usage:{cost:99}}});
+  usage.recordUnits({userId:member,kind:'voice',model:'voice',provider:'direct',units:3.5,unit:'minutes'});
+  const at=Date.parse('2026-11-28T00:01:00Z');
+  db.prepare("UPDATE usage_events SET created_at=? WHERE user_id=?").run(at-30000,member);
+  db.prepare("UPDATE users SET timezone='America/Los_Angeles' WHERE id=?").run(member);
+  db.prepare('INSERT INTO vm_usage(day,user_id,vm_key,provider,state,seconds,updated_at) VALUES(?,?,?,?,?,?,?)').run('2026-11-28',member,'meter','fake','running',120,at);
+  try{
+    const days=usage.dailyMeterClaims(member,at),today=days.at(-1)!;
+    assert.equal(days.length,32);assert.deepEqual(today,{day:'2026-11-28',modelSpendUsd:2.5,computerMinutes:2,voiceMinutes:3.5});
+    assert.equal(days.slice(0,-1).reduce((n,d)=>n+d.modelSpendUsd+d.computerMinutes+d.voiceMinutes,0),0);
+    assert.doesNotMatch(JSON.stringify(days),/tokens|private|user_id|model_id|provider/);
+  }finally{db.prepare('UPDATE users SET timezone=NULL WHERE id=?').run(member);}
+});
+
+test('standalone usage summary ignores tenant meter flag and keeps the existing allowance',async()=>{
+  const original=process.env.TENANT_METERING;
+  try{
+    delete process.env.TENANT_METERING;const before=(await get(member,'/api/usage/summary')).body;
+    process.env.TENANT_METERING='1';const after=await get(member,'/api/usage/summary');
+    assert.equal(after.status,200);assert.equal(after.body.plan.name,before.plan.name);assert.equal(after.body.plan.limitCents,before.plan.limitCents);
+    assert.equal(after.body.plan.softLimit,undefined);assert.equal(after.body.plan.source,undefined);
+  }finally{if(original===undefined)delete process.env.TENANT_METERING;else process.env.TENANT_METERING=original;}
 });

@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { LoaderCircle, Mic, PhoneOff, TextCursorInput } from 'lucide-react';
 import type { Bot } from '@shared/types';
@@ -52,6 +52,28 @@ export function prefillComposer(botId: string, text: string) {
   notifyDraft(key);
 }
 
+/** The Paper placeholder names the Bot; a name too long for the field falls back to "Message" instead of being cut. */
+function useFittingPlaceholder(ref: RefObject<HTMLTextAreaElement | null>, full: string) {
+  const [fits, setFits] = useState(true);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const context = el && document.createElement('canvas').getContext('2d');
+    if (!el || !context) return;
+    const measure = () => {
+      const style = getComputedStyle(el);
+      const room = el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      setFits(room <= 0 || context.measureText(full).width <= room);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    void document.fonts?.ready.then(measure);
+    return () => observer.disconnect();
+  }, [ref, full]);
+  return fits ? full : 'Message';
+}
+
 export const Composer = memo(function Composer({ bot, running }: { bot: Bot; running: boolean }) {
   const clean = useDisplayText();
   const accountId = useStore(s => s.user?.id);
@@ -60,7 +82,6 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
   const draftKey = `${accountId}:${bot.id}`;
   const active = useRef(true);
   useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
-  // Phones: the short name keeps the placeholder on one line.
   const mobile = useStore((s) => s.mobile);
   // Phones hide the chat while the Bot list is showing; the box can only be measured once it's on screen.
   const paneVisible = useStore((s) => !s.mobile || s.mobilePane === 'chat');
@@ -72,6 +93,7 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
   const [error, setError] = useState<string | null>(() => sendErrors.get(draftKey) ?? null);
   const [menu, setMenu] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
+  const placeholder = useFittingPlaceholder(ref, bot.kind === 'room' ? 'Message the room' : `Message ${bot.name}`);
   useEffect(() => ref.current ? observeComposerInput(ref.current) : undefined, [accountId]);
   const measureRef = useRef<{ field: HTMLTextAreaElement; lineHeight?: number } | null>(null);
   const prefillPointerFocus = useRef(false);
@@ -364,7 +386,7 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
           className="composer__input"
           rows={1}
           value={text}
-          placeholder={mobile ? 'Message' : `Message ${bot.name}`}
+          placeholder={placeholder}
           onChange={(e) => { prefilledDrafts.delete(draftKey); setText(e.target.value); }}
           onFocus={placePrefillCaret}
           onPointerDown={() => { prefillPointerFocus.current = document.activeElement !== ref.current && prefilledDrafts.has(draftKey); }}

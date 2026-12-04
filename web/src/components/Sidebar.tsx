@@ -5,22 +5,22 @@ import { Fragment } from 'react';
 import { RosterFeedback } from './LoadFeedback';
 import { userFacingLive } from '../lib/audience';
 import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react';
-import { Blocks, ChevronDown, ChevronRight, Folder, Gauge, GitBranch, House, LayoutDashboard, LogOut, Settings, Terminal, X, Repeat } from 'lucide-react';
+import { Blocks, ChevronDown, ChevronRight, Boxes, Gauge, GitBranch, House, LayoutDashboard, LogOut, Settings, Terminal, X, Repeat } from 'lucide-react';
 import { navigation, openConversation, useConfigUI } from '../configStore';
 import { TasksIsland } from './config/TasksIsland';
 import type { Bot } from '@shared/types';
 import { BotAvatarFor } from '../avatar/BotAvatar';
 import { displayName, useStore } from '../store';
-import { api } from '../lib/api';
 import { Icon } from './Icon';
 import { Menu } from './Menu';
 import { SidebarUsage } from './SidebarUsage';
 import { shortcutLabel } from '../lib/shortcuts';
-import { toast } from '../lib/toast';
+import { signOut } from '../lib/signOut';
 import './sidebar-labels.css';
 import { useDashboardDisclosure } from '../lib/sidebarDisclosure';
 import { useSidebarRows } from '../lib/useSidebarRows';
 import { routeDashboard } from '../lib/navigation';
+import { isInSetup } from '../lib/botSetupState';
 
 /** MF-027: a Bot is highlighted only while its chat is the visible page. */
 export function sidebarHighlightsBot(ui: { view: string; appSettings: unknown; botSettings: unknown }, modal: string | null): boolean {
@@ -46,6 +46,7 @@ export function TrafficLights() {
 function previewFor(bot: Bot, running: boolean, awaiting: string | null) {
   if (awaiting) return 'Needs you';
   if (running) return 'Working';
+  if (isInSetup(bot)) return 'Setup';
   return bot.kind === 'room' ? 'Room' : 'Ready';
 }
 
@@ -141,12 +142,7 @@ export function Sidebar({ onClose }: { onClose?: () => void }) {
   // R2F-004: leaving Bot settings with unsaved edits asks first.
   const createBot = () => setModal('create');
   const showBots = () => { useConfigUI.getState().setView('bots'); onClose?.(); };
-  const logout = async () => {
-    try { await api.logout(); }
-    catch { toast('Couldn\'t sign out. Check your connection and try again.', { tone: 'error' }); return; }
-    useStore.getState().set({ user: null, bots: [], transcripts: {}, live: {}, routines: {} });
-    location.reload();
-  };
+  const logout = () => { void signOut(); };
 
   const primary = bots.find((b) => b.isPrimary);
   const primaryLive = primary ? userFacingLive(live[primary.id]) : undefined;
@@ -157,7 +153,7 @@ export function Sidebar({ onClose }: { onClose?: () => void }) {
     allBots: <>{!collapsed && <button type="button" className={`sidebar-island${view === 'bots' && !settingsOpen && !modal ? ' is-active' : ''}`} onClick={showBots} aria-label="All Bots"><House size={18} aria-hidden /><span>All Bots</span></button>}</>,
     tasks: <TasksIsland />,
     routines: <button type="button" className="sidebar-island" aria-label="Routines" title="Routines" onClick={() => { const bot = bots.find(b => b.isPrimary) ?? bots[0]; if (bot) navigation.navigate({ kind: 'bot-settings', bot: bot.id, tab: 'routines' }); onClose?.(); }}><Repeat size={18} aria-hidden />{!collapsed && <span>Routines</span>}</button>,
-    files: <>        {!collapsed && <button type="button" className={`sidebar-island${view === 'tasks' && workTab === 'Reports' && !settingsOpen && !modal ? ' is-active' : ''}`} onClick={() => navigation.navigate({ kind: 'work', route: { tab: 'Reports' } })}><Folder size={18} aria-hidden /><span>Files</span></button>}</>,
+    files: <>        {!collapsed && <button type="button" className={`sidebar-island${view === 'tasks' && workTab === 'Reports' && !settingsOpen && !modal ? ' is-active' : ''}`} onClick={() => navigation.navigate({ kind: 'work', route: { tab: 'Reports' } })}><Boxes size={18} aria-hidden /><span>Artifacts</span></button>}</>,
     yourBots: <>        {!collapsed && bots.length > 0 && <button type="button" className="sidebar__section-label" onClick={showBots}>Your Bots</button>}
         {primary && (
           <div className="pinned">
@@ -243,9 +239,9 @@ export function Sidebar({ onClose }: { onClose?: () => void }) {
           </button>}
         </div>
       </div>
-      {layout.search && searchVisibility !== 'hide' && <button type="button" data-ui-id="sidebar.search" className="sidebar__search" onClick={() => setModal('search')} aria-label={collapsed ? 'Search' : `Search ${shortcutLabel('search')}`} title={`Search (${shortcutLabel('search')})`}>
+      {layout.search && searchVisibility !== 'hide' && <button type="button" data-ui-id="sidebar.search" className="sidebar__search" onClick={() => setModal('search')} aria-label={collapsed || mobile ? 'Search' : `Search ${shortcutLabel('search')}`} title={mobile ? undefined : `Search (${shortcutLabel('search')})`}>
         <Icon name="search" size={18} opacity={0.66} />
-        {!collapsed && <><span>Search</span>{' '}<kbd aria-hidden="true">{shortcutLabel('search')}</kbd></>}
+        {!collapsed && <><span>Search</span>{!mobile && <>{' '}<kbd aria-hidden="true">{shortcutLabel('search')}</kbd></>}</>}
       </button>}
 
       {layout.standardOrder ? <>

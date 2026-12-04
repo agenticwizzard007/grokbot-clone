@@ -8,7 +8,7 @@ export async function readableWords(scope) {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const parent = node.parentElement;
-      if (!parent || parent.closest('svg, script, style, [hidden], .sr-only') || !parent.checkVisibility()) continue;
+      if (!parent || parent.closest('svg, script, style, [hidden], .sr-only, .dashboard-sr-only') || !parent.checkVisibility()) continue;
       // Dashboard Bot names are data: the requested one-line ellipsis keeps a full accessible name.
       const botName = parent.closest('.dashboard-bot-name');
       if (botName) {

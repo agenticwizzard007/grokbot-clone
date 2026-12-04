@@ -121,7 +121,8 @@ export interface CreateAccountInput {
 }
 
 /** Find an account by email (or phone), or create it with its primary Bot. */
-export function createAccount(input: CreateAccountInput): { id: string; isNew: boolean } {
+export function createAccount(input: CreateAccountInput, beforeBotSetup?: (id: string) => void): { id: string; isNew: boolean } {
+  if (beforeBotSetup && !db.inTransaction) throw new Error('Account setup callback requires a transaction.');
   const phone = input.phone ? input.phone.replace(/\D/g, '') : null;
   const byEmail = input.email ? (db.prepare('SELECT id FROM users WHERE lower(email)=lower(?)').get(input.email) as any) : null;
   if (byEmail) {
@@ -136,6 +137,7 @@ export function createAccount(input: CreateAccountInput): { id: string; isNew: b
   const name = (input.name?.trim() || (input.email ? input.email.split('@')[0] : 'there')).slice(0, 80);
   db.prepare('INSERT INTO users(id,email,name,created_at,phone,signup_source,invited_by) VALUES (?,?,?,?,?,?,?)')
     .run(id, email, name, now(), phone, input.source ?? 'web', input.invitedBy ?? null);
+  beforeBotSetup?.(id);
   createBot(id, { name: 'Quinn', label: 'Chief of Staff', description: 'Your main point of contact. Checks in proactively and coordinates work with your other Bots.', avatarShape: 'blob', avatarColor: 'black', isPrimary: true });
   // Cloud VMs: the new account's computer is created and set up in the background, no manual steps.
   if (env.computerProvider === 'cloudvm') enqueueVmJob('create', { userId: id });

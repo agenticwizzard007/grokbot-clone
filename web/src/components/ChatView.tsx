@@ -1,6 +1,6 @@
 import { useComponentVisible } from '../customization';
 import { ComposerVisibility } from '../customization/layout/markers';
-import { RoomMembersHeader } from './MembersCard';
+import { RoomHeaderActions, RoomMembersHeader, RoomSubtitle, RoomTile } from './MembersCard';
 import { Page, Card } from './layout';
 import { Mic } from 'lucide-react';
 import { startCall, endCall, useVoice } from '../voice/call';
@@ -18,8 +18,7 @@ import { Transcript } from './Transcript';
 import { VoiceCallBar } from './VoiceCallBar';
 import { useFreshConversation } from '../lib/useFreshConversation';
 import { shortcutLabel } from '../lib/shortcuts';
-import { RosterFeedback } from './LoadFeedback';
-import { SetupBanner } from './SetupBanner';
+import { RosterFeedback, ConnectionFeedback, useConnectionLost } from './LoadFeedback';
 import { handoffApi, type RunOutput } from '../handoffs/api';
 import { useHandoffResource } from '../handoffs/useHandoffs';
 import { useJobOutput } from '../handoffs/useJobOutput';
@@ -88,16 +87,17 @@ function BotChat({ bot }: { accountId: string; bot: Bot }) {
   const onSend = (output: RunOutput, targetId?: string) => setSend({ output, targetId });
   const voice = useVoice();
   const fresh = useFreshConversation(bot.id);
+  const offline = useConnectionLost();
   return <main className="chat" data-ui-id="chat.avatars" data-ui-visibility={avatars}>
     <ShellHeaderSlot><header className="chat__header">
       <button type="button" className="chat__bot-details" aria-label={mobile ? detailsOpen ? 'Hide details' : 'Show details' : `Open ${bot.name} details`} aria-expanded={detailsOpen} aria-controls={detailsOpen ? 'bot-details' : undefined} onClick={() => set({ detailsOpen: !detailsOpen })}>
-        <BotAvatarFor bot={bot} size={32} working={!!live?.isRunning && !live.awaiting} />
+        {bot.kind === 'room' ? <RoomTile /> : <BotAvatarFor bot={bot} size={32} working={!!live?.isRunning && !live.awaiting} />}
       </button>
       <span className="chat__pill-anchor">
         <button ref={menuTrigger} type="button" className="chat__pill" aria-label={bot.name} onClick={() => setMenu(!menu)} aria-haspopup="menu" aria-expanded={menu}>
           <span className="chat__pill-name" title={bot.name}>{bot.name.split(/\s+/).some(word => word.length > 12) ? 'Bot' : bot.name}</span><ChevronDown size={14} aria-hidden />
         </button>
-        <span className="chat__subtitle">{bot.label || (bot.isPrimary ? 'Primary' : bot.kind === 'room' ? 'Group conversation' : (bot.mode === 'personal' ? 'Personal assistant' : 'Your teammate'))}</span>
+        <span className="chat__subtitle">{offline ? 'Offline' : bot.kind === 'room' ? <RoomSubtitle room={bot} /> : bot.label || (bot.isPrimary ? 'Primary' : bot.mode === 'personal' ? 'Personal assistant' : 'Your teammate')}</span>
         {menu && <Menu triggerRef={menuTrigger} onClose={() => setMenu(false)} items={[
           { label: detailsOpen ? 'Hide details' : 'Show details', hint: shortcutLabel('details'), onSelect: () => {
             // Details must capture the persistent trigger, not the departing menu item.
@@ -110,20 +110,21 @@ function BotChat({ bot }: { accountId: string; bot: Bot }) {
         ]} />}
       </span>
       <div className="chat__header-right">
-        {voiceButton !== 'hide' && <button type="button" data-ui-id="header.voiceButton" className="chat__voice icon-btn" aria-label={voice.botId === bot.id && voice.status === 'live' ? 'End call' : 'Start voice call'} disabled={voice.status === 'connecting'} onClick={() => voice.botId === bot.id && voice.status === 'live' ? endCall() : void startCall(bot.id)}><Mic size={18} aria-hidden /></button>}
-        {!mobile && <button type="button" className="chat__details" onClick={() => set({ detailsOpen: !detailsOpen })} aria-label={detailsOpen ? 'Hide details' : 'Show details'} aria-expanded={detailsOpen} aria-controls={detailsOpen ? 'bot-details' : undefined}>Details</button>}
+        {bot.kind === 'room' && <RoomHeaderActions room={bot} />}
+        {voiceButton !== 'hide' && bot.kind !== 'room' && <button type="button" data-ui-id="header.voiceButton" className="chat__voice icon-btn" aria-label={voice.botId === bot.id && voice.status === 'live' ? 'End call' : 'Start voice call'} disabled={voice.status === 'connecting'} onClick={() => voice.botId === bot.id && voice.status === 'live' ? endCall() : void startCall(bot.id)}><Mic size={18} aria-hidden /></button>}
+        {!mobile && bot.kind !== 'room' && <button type="button" className="chat__details" onClick={() => set({ detailsOpen: !detailsOpen })} aria-label={detailsOpen ? 'Hide details' : 'Show details'} aria-expanded={detailsOpen} aria-controls={detailsOpen ? 'bot-details' : undefined}>Details</button>}
         {FEATURE_SHARE && <button type="button" className="share-btn">Share</button>}
       </div>
     </header></ShellHeaderSlot>
     {bot.kind === 'room' && <RoomMembersHeader room={bot} />}
     <RosterFeedback />
+    <ConnectionFeedback />
     <Transcript key={generation} bot={bot} generation={generation} rows={rows} live={live} loaded={!!currentTranscript?.loaded}
       messageActions={policy.data?.settings?.enabled ? row => <MessageHandoff row={row} final={lastReplies.get(row.body.jobId) === row.seq} onSend={onSend} /> : undefined} />
     {send && <Suspense fallback={null}><SendSheet open senderId={send.output.botId} output={send.output} roomId={bot.kind === 'room' ? bot.id : undefined} roomMemberIds={bot.kind === 'room' ? members.data?.members.map(member => member.id) ?? [] : undefined} initialTargetId={send.targetId} onClose={() => setSend(null)}
       onSent={() => { void useStore.getState().loadRows(bot.id, { resync: true }); }} onLoopStarted={id => { setSend(null); navigation.navigate({ kind: 'loop', id }); }} /></Suspense>}
     <Page type="chat" className="chat-dock">
       <VoiceCallBar />
-      <SetupBanner bot={bot} />
       <ComposerVisibility><Composer bot={bot} running={!!live?.isRunning} /></ComposerVisibility>
     </Page>
   </main>;

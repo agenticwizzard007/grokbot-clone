@@ -116,7 +116,7 @@ export async function refreshUiConfig(): Promise<void> {
   })().finally(() => { if (epoch === generation) refresh = null; });
   return refresh;
 }
-export type UiPatchResult = { ok: true; revision: number } | { ok: false; errors: Violation[] };
+export type UiPatchResult = { ok: true; revision: number; createdDashboards: UiConfig['dashboards'] } | { ok: false; errors: Violation[] };
 export async function patchUiConfig(ops: PatchOp[], _intent?: string): Promise<UiPatchResult> {
   const { userId, revision, saved } = useCustomization.getState(), epoch = generation;
   if (!userId) return { ok: false, errors: [{ path: '/', code: 'not_found', message: 'Sign in to continue.' }] };
@@ -124,7 +124,7 @@ export async function patchUiConfig(ops: PatchOp[], _intent?: string): Promise<U
     const result = await uiRequest<ApplyResult>('/config', { method: 'PATCH', body: { patch: ops }, revision });
     if (epoch !== generation) return { ok: false, errors: [{ path: '/', code: 'not_found', message: 'Your session has changed.' }] };
     if (!result?.ok) return result ?? { ok: false, errors: [] };
-    clearPreview(); accept(result); offerUndo(saved, result.doc); return { ok: true, revision: result.revision };
+    clearPreview(); accept(result); offerUndo(saved, result.doc); return { ok: true, revision: result.revision, createdDashboards: result.doc.dashboards.filter(dashboard => !saved.dashboards.some(previous => previous.id === dashboard.id)) };
   } catch (error) {
     const errors = error instanceof UiApiError ? error.errors : [{ path: '/', code: 'invalid_value' as const, message: 'Could not save appearance. Try again when connected.' }];
     if (epoch === generation) { update({ errors }); if (error instanceof UiApiError && error.status === 409) await refreshUiConfig(); }

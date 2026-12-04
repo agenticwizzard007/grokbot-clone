@@ -14,6 +14,12 @@ const app = (slug, name, reason) => ({ slug, name, reason, logo: `https://logos.
 const github = app('github', 'GitHub', 'Track pull requests and review progress.');
 const slack = app('slack', 'Slack', 'Post review updates to the team.');
 const calendar = app('googlecalendar', 'Google Calendar', 'Manage events and upcoming meetings.');
+const setupBot = (name, status, revision) => ({ id: 'review-bot', name, kind: 'agent', generation: 1, onboarding: { status, revision } });
+const brief = {
+  purpose: 'Track GitHub PRs and post to Slack.', responsibilities: [], success_criteria: [], out_of_scope: [],
+  context_summary: '', shared_resources: [], handoff_notes: [], communication_style: '', working_principles: [],
+  action_boundaries: '', workflows: [], open_questions: [],
+};
 try {
   await mkdir('.context/suggestions', { recursive: true });
   let ready = false;
@@ -25,6 +31,7 @@ try {
     page.setDefaultTimeout(8000);
     const errors = [], requests = [], connects = [], iconPaths = [];
     let connected = false, holdCached = false, held, recoverHang = false, holdSkip = false, heldSkip, catalogRecovered = false;
+    let currentBot = setupBot('Review Bot', 'interviewing', 1);
     page.on('pageerror', error => errors.push(error.message));
     await page.addInitScript(() => {
       window.violations = [];
@@ -42,12 +49,12 @@ try {
 import React from '/node_modules/.vite/deps/react.js';
 import ReactDOM from '/node_modules/.vite/deps/react-dom_client.js';
 import { SuggestedIntegrations } from '/src/components/SuggestedIntegrations.tsx';
-import { SetupBanner } from '/src/components/SetupBanner.tsx';
+import { AgentSetupCard } from '/src/components/AgentSetupCard.tsx';
 import { useStore } from '/src/store.ts';
 import '/src/styles/tokens.css'; import '/src/styles/base.css'; import '/src/styles/config.css';
+import '/src/styles/modals.css';
 document.documentElement.dataset.theme = ${JSON.stringify(theme)};
-useStore.setState({ user: { id: 'owner', name: 'Test account' } });
-useStore.setState({ bots: [{ id: 'review-bot', name: 'Review Bot', kind: 'agent', onboarding: { status: 'interviewing', revision: 1 } }] });
+useStore.setState({ user: { id: 'owner', name: 'Test account' }, bots: [${JSON.stringify(currentBot)}], selectedBotId: 'review-bot' });
 window.refreshConnections = () => useStore.setState(state => ({ connectionsVersion: state.connectionsVersion + 1 }));
 window.switchAccount = () => useStore.setState({ user: { id: 'another-account', name: 'Another account' } });
 function Harness() {
@@ -59,7 +66,7 @@ function Harness() {
   window.setSuggestionDraft = setDescription;
   const bot = useStore(state => state.bots[0]);
   return React.createElement('main', { style: { margin: '24px auto', padding: '16px', maxWidth: '640px' } },
-    bot && React.createElement(SetupBanner, { bot }),
+    bot && React.createElement(AgentSetupCard, { bot }),
     React.createElement('label', { htmlFor: 'about' }, 'About'),
     React.createElement('textarea', { id: 'about', className: 'text-input', value: description, onChange: event => setDescription(event.target.value) }),
     React.createElement(SuggestedIntegrations, { key: mount, botId, description, instructions: '' }));
@@ -84,8 +91,14 @@ ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(
       }
       if (url.pathname.endsWith('/setup/skip')) {
         if (holdSkip) { heldSkip = route; return; }
-        return route.fulfill({ json: { ok: true, bot: { id: 'review-bot', name: 'Review Bot', kind: 'agent', onboarding: { status: 'active', revision: 3 } } } });
+        currentBot = setupBot('Review Bot', 'active', 3);
+        return route.fulfill({ json: { ok: true, bot: currentBot } });
       }
+      if (url.pathname === '/api/bots/review-bot/setup') return route.fulfill({ json: {
+        manifest: { format: 'swarm-bot-setup', version: 1, bot: { name: currentBot.name, label: '', instructions: '' }, brief },
+        computer: { status: 'pending', error: null },
+        onboarding: { ...currentBot.onboarding, confirmedAt: null, missing: [] }, files: {},
+      } });
       if (url.pathname === '/api/bots') return route.fulfill({ status: 503, json: { error: 'Roster refresh unavailable.' } });
       if (url.pathname === '/api/auth/me') return route.fulfill({ json: { user: { id: 'owner', name: 'Test account' } } });
       if (url.pathname === '/api/apps/github/connect') { connects.push(request.postDataJSON()); return route.fulfill({ json: { redirectUrl: `${origin}/fixture-authorize` } }); }
@@ -139,29 +152,46 @@ ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(
     await page.getByText('Updating saved suggestions...', { exact: true }).waitFor({ state: 'hidden' });
     await page.getByRole('button', { name: 'Connect GitHub', exact: true }).waitFor();
     if (width === 900 && theme === 'light') {
-      await page.getByRole('button', { name: 'Skip setup', exact: true }).click();
-      await page.getByRole('region', { name: 'Review Bot setup', exact: true }).waitFor({ state: 'hidden' });
+      const setupCard = page.getByRole('article', { name: 'Review Bot setup', exact: true });
+      const dialog = page.getByRole('dialog', { name: 'Set up Review Bot', exact: true });
+      const skip = dialog.getByRole('button', { name: 'Skip setup', exact: true });
+      const openBasicSetup = async () => {
+        await setupCard.getByRole('button', { name: 'Continue setup: Review Bot', exact: true }).click();
+        await dialog.getByText('Start with a basic setup instead', { exact: true }).click();
+      };
+      await openBasicSetup();
+      await skip.click();
+      await dialog.waitFor({ state: 'detached' });
+      await setupCard.waitFor({ state: 'detached' });
       assert.equal(await page.evaluate(() => import('/src/store.ts').then(({ useStore }) => useStore.getState().bots[0].onboarding.status)), 'active');
+      await page.getByRole('region', { name: 'Review Bot ready', exact: true }).waitFor();
       holdSkip = true;
-      await page.evaluate(async () => {
+      currentBot = setupBot('Review Bot', 'interviewing', 4);
+      await page.evaluate(async bot => {
         const { useStore } = await import('/src/store.ts');
-        useStore.setState(state => ({ bots: state.bots.map(bot => ({ ...bot, onboarding: { status: 'interviewing', revision: 4 } })) }));
-      });
-      await page.getByRole('button', { name: 'Skip setup', exact: true }).click();
+        useStore.setState({ bots: [bot] });
+      }, currentBot);
+      await openBasicSetup();
+      await skip.click();
       for (let i = 0; !heldSkip && i < 40; i++) await page.waitForTimeout(25);
       assert.ok(heldSkip);
-      await page.evaluate(async () => {
+      await skip.waitFor({ state: 'hidden' });
+      currentBot = setupBot('Updated Bot', 'interviewing', 6);
+      await page.evaluate(async bot => {
         const { useStore } = await import('/src/store.ts');
-        const bot = useStore.getState().bots[0];
-        useStore.getState().handleEvent({ type: 'bot', bot: { ...bot, name: 'Updated Bot', onboarding: { status: 'interviewing', revision: 6 } } });
-      });
-      await heldSkip.fulfill({ json: { ok: true, bot: { id: 'review-bot', name: 'Old Bot', onboarding: { status: 'active', revision: 5 } } } });
-      await page.getByRole('button', { name: 'Skip setup', exact: true }).waitFor();
+        useStore.getState().handleEvent({ type: 'bot', bot });
+      }, currentBot);
+      await heldSkip.fulfill({ json: { ok: true, bot: setupBot('Old Bot', 'active', 5) } });
+      const updatedCard = page.getByRole('article', { name: 'Updated Bot setup', exact: true });
+      const currentDialog = page.getByRole('dialog', { name: /^Set up (Review|Updated) Bot$/ });
+      await currentDialog.getByRole('button', { name: 'Skip setup', exact: true }).or(updatedCard).waitFor();
       assert.deepEqual(await page.evaluate(async () => {
         const { useStore } = await import('/src/store.ts');
         const bot = useStore.getState().bots[0];
         return { name: bot.name, onboarding: bot.onboarding };
       }), { name: 'Updated Bot', onboarding: { status: 'interviewing', revision: 6 } });
+      if (await currentDialog.isVisible()) await currentDialog.getByRole('button', { name: 'Close review', exact: true }).click();
+      await updatedCard.waitFor();
       await page.getByRole('button', { name: 'Connect GitHub', exact: true }).click();
       await page.getByRole('button', { name: 'Refresh status', exact: true }).waitFor();
       assert.equal(connects.length, 1);

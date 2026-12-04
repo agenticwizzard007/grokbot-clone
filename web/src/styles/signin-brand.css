@@ -48,8 +48,8 @@
 .access-signin .phone-auth__field { gap: 8px; }
 .access-signin .phone-auth__label { color: var(--color-text-primary); font-size: 14px; }
 .access-signin .phone-auth__input { min-width: 0; height: 48px; border-radius: 12px; font-size: 16px; }
-.phone-auth__input-hint { color: var(--color-text-secondary); font-size: 13px; line-height: 1.5; }
-.access-signin .phone-auth__signup { margin: 0; font-size: 13px; line-height: 1.5; }
+.phone-auth__input-hint { color: var(--color-text-secondary); font-size: 14px; line-height: 1.5; }
+.access-signin .phone-auth__signup { margin: 0; font-size: 14px; line-height: 1.5; }
 .access-signin .phone-auth__signup strong { color: var(--color-text-primary); font-weight: 500; }
 .access-signin .phone-auth__signup p { display: inline; margin: 0 0 0 4px; }
 /* Recovery actions remain easy to tap when code delivery needs another step. */
@@ -61,7 +61,7 @@
 .access-signin .signin__providers { margin: 0; gap: var(--space-4); }
 .access-signin .access-signin__provider { display: flex; flex-direction: column; gap: 8px; }
 .access-signin .access-signin__disclosures { display: grid; gap: 8px; }
-.access-signin .access-signin__disclosures p { margin: 0; color: var(--color-text-secondary); font-size: 13px; line-height: 1.5; text-align: center; }
+.access-signin .access-signin__disclosures p { margin: 0; color: var(--color-text-secondary); font-size: 14px; line-height: 1.5; text-align: center; }
 .access-signin .auth-button {
   width: 100%; max-width: none; min-height: 48px; height: auto; padding: 12px; gap: 8px;
   border: 1px solid transparent; border-radius: 12px; font-size: 15px; line-height: 22px; letter-spacing: 0;
@@ -92,13 +92,16 @@
 .access-signin .signin__phone-brand { display: none; }
 .access-signin .signin__title { font-size: 28px; line-height: 36px; }
 .access-signin .signin__providers { gap: var(--space-2); }
-.access-signin .signin__info { color: var(--color-text-2); font-size: 12px; }
+/* Helper copy on the sign-in page stays at a readable 14px on phones. */
+.access-signin .signin__info { color: var(--color-text-2); font-size: 14px; line-height: 1.5; }
+.access-signin .signin__info p { margin: 0; text-align: center; }
 .access-signin .signin__info summary { cursor: pointer; min-height: var(--control-h); display: flex; align-items: center; justify-content: center; }
 .access-signin:has(.phone-auth__code) .access-signin__alternatives { display: none; }
 .access-signin .auth-button, .access-signin .signin__dev :is(input, button) { min-height: var(--control-h); padding-block: 8px; }
 .access-signin .phone-auth { gap: var(--space-2); }
-.access-signin .phone-auth__code { text-align: center; font-size: 24px; letter-spacing: .55em; padding-inline: 8px; max-width: 100%; }
-.access-invite .join__bar a { display: inline-flex; align-items: center; gap: 4px; min-height: var(--control-h); color: var(--color-primary); }
+.access-signin .phone-auth__otp .phone-auth__code { height: 100%; padding: 0; border: 0; outline: 0; box-shadow: none; }
+.join.access-invite .join__bar { padding-inline: var(--space-5); }
+.join.access-invite .join__bar a { display: inline-flex; align-items: center; gap: var(--space-1); min-width: var(--control-h); min-height: var(--control-h); width: auto; color: var(--color-primary); text-decoration: none; }
 .access-invite .join__card.layout-card { width: 100%; max-width: none; margin: 0; padding: var(--space-3); border-radius: var(--radius-card); }
 .first-run { flex: 1; min-height: 0; overflow: auto; }
 .first-run__progress { display: flex; gap: var(--space-2); }
@@ -110,6 +113,7 @@
 .first-run__selected { border-color: var(--color-primary); background: var(--color-bg-active); }
 @media (max-width: 760px) {
   .access-signin.signin { display: flex; padding: 0; }
+  .join.access-invite .join__bar { padding-inline: var(--space-3); }
   .signin__story { display: none; }
   .signin__form-column { flex: 1; width: 100%; }
   .access-signin .signin__phone-brand { display: block; }
@@ -130,3 +134,4 @@
 .access-signin .signin__recovery { display: flex; flex-direction: column; gap: 8px; width: 100%; }
 .access-signin .signin__recovery .signin__error { padding: 16px; font-size: 14px; line-height: 24px; }
 .access-signin .signin__recovery .auth-button { min-height: 48px; padding: 8px 16px; gap: 8px; }
+.boot--error .btn { min-height: var(--control-h); height: auto; }

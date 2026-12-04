@@ -147,10 +147,15 @@ export function previewPatch(current: UiConfig, ops: PatchOp[], opts: { autofix?
     if (opts.ctx?.botIds) {
       const botIds = new Set(opts.ctx.botIds);
       doc.layout.pinned = doc.layout.pinned.filter(p => { if (p.type !== 'bot' || botIds.has(p.id)) return true; warnings.push(violation('/layout/pinned', 'not_found', 'Removed a pin for an unavailable Bot.')); return false; });
-      for (const [di, d] of doc.dashboards.entries()) for (const [wi, w] of d.widgets.entries()) {
-        const refs: unknown[] = [w.source?.params.botId, w.options.botId];
-        if (w.type === 'shortcuts' && Array.isArray(w.options.items)) for (const item of w.options.items) if (typeof item?.target === 'string' && /^(?:ask|bot):/.test(item.target)) refs.push(item.target.split(':')[1]);
-        if (refs.some(id => typeof id === 'string' && !botIds.has(id))) return fail([violation(pointer(['dashboards', di, 'widgets', wi]), 'not_found', 'Bot does not exist.')]);
+      for (const [di, d] of doc.dashboards.entries()) {
+        if (d.context?.botIds.some(id => !botIds.has(id))) return fail([violation(pointer(['dashboards', di, 'context']), 'not_found', 'Bot does not exist.')]);
+        for (const [wi, w] of d.widgets.entries()) {
+          const refs: unknown[] = [w.source?.params.botId, w.options.botId];
+          if (Array.isArray(w.source?.params.botIds)) refs.push(...w.source.params.botIds);
+          if (w.type === 'gallery' && Array.isArray(w.options.botIds)) refs.push(...w.options.botIds);
+          if (w.type === 'shortcuts' && Array.isArray(w.options.items)) for (const item of w.options.items) if (typeof item?.target === 'string' && /^(?:ask|bot):/.test(item.target)) refs.push(item.target.split(':')[1]);
+          if (refs.some(id => typeof id === 'string' && !botIds.has(id))) return fail([violation(pointer(['dashboards', di, 'widgets', wi]), 'not_found', 'Bot does not exist.')]);
+        }
       }
     }
     let accessibility = checkAccessibility(doc);

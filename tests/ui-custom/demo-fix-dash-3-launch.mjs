@@ -27,8 +27,10 @@ export async function runDashboardLaunch({ output = path.resolve('.context/ui-cu
         assert.doesNotMatch(await page.locator('body').innerText(), /mock|Fixture|PRIVATE|QA-|undefined|null|\[object|[\u2013\u2014]/i, `${state}: clean visible text`);
         assert.deepEqual(await page.evaluate(inspectAlignment, { selector, requirePage: !selector.includes('sidebar') }), [], `${state}: alignment`);
         assert.deepEqual(await page.evaluate(inspectDashboardPolish), [], `${state}: polish`);
-        const typography = await page.locator(selector).evaluateAll(roots => roots.flatMap(root => [...root.querySelectorAll('p,label,button,input,textarea,[role=radio]')].filter(el => el.checkVisibility() && el.textContent.trim()).filter(el => parseFloat(getComputedStyle(el).fontSize) < 14).map(el => el.textContent)));
-        assert.deepEqual(typography, [], `${state}: body type is at least 14px`);
+        const typography = await page.locator(selector).evaluateAll(roots => roots.flatMap(root => [...root.querySelectorAll('p,label,button,input,textarea,[role=radio]')]
+          .filter(el => el.checkVisibility() && el.textContent.trim() && !el.closest('.sr-only, .dashboard-sr-only'))
+          .filter(el => parseFloat(getComputedStyle(el).fontSize) < (el.closest('.dashboard-builder') ? 13 : 14)).map(el => el.textContent)));
+        assert.deepEqual(typography, [], `${state}: body type is at least 14px, with a 13px floor in the builder`);
         const scan = await new AxeBuilder({ page }).withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa']).analyze();
         axe.push({ state, tag, violations: scan.violations }); assert.deepEqual(scan.violations, [], `${state}: axe`);
         if (width <= 760 && selector === 'dialog[open]') {
@@ -65,60 +67,120 @@ export async function runDashboardLaunch({ output = path.resolve('.context/ui-cu
       await disclosure.press('Space'); assert.equal(await disclosure.getAttribute('aria-expanded'), 'true');
       if (width <= 760) await page.locator('.sidebar__dashboards').getByRole('button', { name: 'All dashboards', exact: true }).click();
       check(`zero dashboards retain the accessible group, keyboard disclosure and All dashboards ${tag}`);
+      const builder = () => page.getByRole('dialog', { name: 'Create dashboard', exact: true });
       await page.getByRole('button', { name: 'Create', exact: true }).click();
-      let dialog = page.getByRole('dialog');
-      assert.equal(await dialog.locator('form button').first().innerText(), 'Suggest a dashboard for me');
+      const dialog = builder();
+      await dialog.getByLabel('Dashboard goal', { exact: true }).waitFor();
+      assert.equal(await dialog.getByRole('button', { name: 'Plan with agent', exact: true }).isEnabled(), true);
       await capture('create-dialog', 'dialog[open]');
-      await page.getByLabel('Name', { exact: true }).fill(' ');
-      assert.equal(await dialog.getByRole('button', { name: 'Create', exact: true }).isDisabled(), true);
-      await dialog.getByText('Enter a dashboard name.', { exact: true }).waitFor(); await capture('empty-name', 'dialog[open]');
-      await page.getByLabel('Name', { exact: true }).fill('Daily summary');
+      await dialog.getByRole('button', { name: 'Start blank', exact: true }).click();
+      await dialog.getByLabel('Name', { exact: true }).fill(' ');
+      assert.equal(await dialog.getByRole('button', { name: 'Create dashboard', exact: true }).isDisabled(), true);
+      await capture('empty-name', 'dialog[open]');
+      await dialog.getByLabel('Name', { exact: true }).fill('Daily summary');
       let release; const hold = new Promise(resolve => { release = resolve; });
-      await page.route('**/api/ui/config', async route => { if (route.request().method() === 'PATCH') await hold; await route.continue(); });
-      await dialog.getByRole('button', { name: 'Create', exact: true }).click();
-      await dialog.getByText('Saving your dashboard...', { exact: true }).waitFor(); assert.equal(await dialog.getByRole('button', { name: 'Create', exact: true }).isDisabled(), true);
-      release(); await page.getByRole('button', { name: 'Add widget', exact: true }).waitFor(); await page.unroute('**/api/ui/config');
-      assert.match(page.url(), /#dash\/daily-summary-/); check(`empty name and saving have visible reasons; first client dashboard creates ${tag}`);
+      const delaySave = async route => { if (route.request().method() === 'PATCH') await hold; await route.continue(); };
+      await page.route('**/api/ui/config', delaySave);
+      try {
+        await dialog.getByRole('button', { name: 'Create dashboard', exact: true }).click();
+        const creating = dialog.getByRole('button', { name: 'Creating...', exact: true });
+        await creating.waitFor(); assert.equal(await creating.isDisabled(), true);
+      } finally { release(); }
+      await page.getByRole('button', { name: 'Add widget', exact: true }).waitFor();
+      await page.unroute('**/api/ui/config', delaySave);
+      assert.match(page.url(), /#dash\/daily-summary-/); check(`blank creation requires a name and shows its pending save ${tag}`);
       await capture('empty-dashboard');
-      await page.getByRole('button', { name: 'Create with your agent', exact: true }).click();
-      await page.getByRole('dialog', { name: 'Create with your agent', exact: true }).waitFor();
-      await page.getByRole('dialog').getByRole('button', { name: width <= 760 ? 'Back' : 'Close', exact: true }).click();
-      await page.getByRole('button', { name: 'Suggest a dashboard for me', exact: true }).click();
-      await page.getByLabel('Role', { exact: true }).waitFor(); await capture('suggest-about-you', 'dialog[open]');
-      await page.getByLabel('Role', { exact: true }).fill('Project coordinator'); await page.getByLabel('Goals', { exact: true }).fill('Draft the launch email');
+      server.scripts.set('Suggest improvements to the “Daily summary” dashboard.', `mock: clarify_dashboard ${JSON.stringify({ message: 'What would help you review the day?', questions: [{ id: 'focus', prompt: 'Which work should come first?' }], limitations: [] })}`);
       config = await request('GET', '/ui/config');
-      await page.getByRole('button', { name: 'Preview dashboard', exact: true }).click();
-      await page.getByRole('button', { name: 'Apply', exact: true }).waitFor();
+      await page.getByRole('button', { name: 'Plan with your agent', exact: true }).click();
+      const assistant = page.getByRole('dialog', { name: 'Customize dashboard', exact: true });
+      await assistant.getByRole('textbox', { name: 'Answer: Which work should come first?', exact: true }).waitFor();
+      await assistant.getByRole('button', { name: width <= 760 ? 'Back' : 'Close', exact: true }).click();
+      assert.equal((await request('GET', '/ui/config')).body.revision, config.body.revision);
+
+      await manager(); await page.getByRole('button', { name: 'Create', exact: true }).click();
+      await dialog.getByLabel('Dashboard goal', { exact: true }).fill('Track tasks for the launch.');
+      await capture('suggest-team', 'dialog[open]');
+      await dialog.getByRole('button', { name: 'Suggest dashboard', exact: true }).click();
+      await dialog.getByText('Choose what to showcase', { exact: true }).waitFor();
       assert.equal((await request('GET', '/ui/config')).body.revision, config.body.revision);
       await capture('suggest-preview', 'dialog[open]');
-      await page.getByRole('button', { name: 'Apply', exact: true }).click(); await page.getByRole('dialog').waitFor({ state: 'hidden' });
-      await page.getByRole('button', { name: 'Edit dashboard', exact: true }).waitFor();
-      assert.equal((await request('GET', '/ui/config')).body.doc.dashboards.length, 2); check(`suggestion saves About you, waits for Apply and opens the new dashboard ${tag}`);
-      await manager(); await page.getByRole('button', { name: 'Create with your agent', exact: true }).click(); dialog = page.getByRole('dialog');
-      let sends = []; const observe = req => { if (req.method() === 'POST' && /\/messages$/.test(new URL(req.url()).pathname)) sends.push({ url: req.url(), body: req.postDataJSON() }); }; page.on('request', observe);
-      assert.equal(await dialog.getByRole('radio').count(), 2); assert.equal(await dialog.locator('.bot-avatar svg').count(), 2);
-      assert.equal(await dialog.getByRole('radio', { name: primary.name, exact: true }).getAttribute('aria-checked'), 'true');
-      assert.equal(await dialog.getByRole('button', { name: `Send to ${primary.name}`, exact: true }).isDisabled(), true);
-      await dialog.getByLabel('Request', { exact: true }).fill(' '); await dialog.locator('form').dispatchEvent('submit'); assert.equal(sends.length, 0);
-      await dialog.getByRole('radio', { name: other.name, exact: true }).click(); await dialog.getByLabel('Request', { exact: true }).fill(''); await capture('agent-sheet-picker', 'dialog[open]');
+      await dialog.getByLabel('Name', { exact: true }).fill('Launch overview');
+      await dialog.getByRole('button', { name: 'Create dashboard', exact: true }).click(); await dialog.waitFor({ state: 'hidden' });
+      await page.getByRole('button', { name: 'Edit layout', exact: true }).waitFor();
+      config = await request('GET', '/ui/config');
+      assert.equal(config.body.doc.dashboards.length, 2);
+      assert.equal(config.body.doc.dashboards[1].context.leadBotId, primary.id);
+      assert.equal(config.body.doc.dashboards[1].context.goal, 'Track tasks for the launch.');
+      check(`quick suggestions preserve the selected goal and save only after Create dashboard ${tag}`);
+
+      await manager();
+      const sends = [], turns = [];
+      const observe = req => {
+        if (req.method() !== 'POST') return;
+        const pathname = new URL(req.url()).pathname;
+        if (pathname.endsWith('/messages')) sends.push(req.url());
+        if (pathname === '/api/ui/dashboard-guide/turn') turns.push(req.postDataJSON());
+      };
+      page.on('request', observe);
+      await page.getByRole('button', { name: 'Create', exact: true }).click();
+      const leadPicker = dialog.getByRole('group', { name: 'Lead agent', exact: true });
+      await leadPicker.getByRole('radio', { name: primary.name, exact: true }).waitFor();
+      assert.equal(await leadPicker.getByRole('radio').count(), 2);
+      assert.equal(await leadPicker.getByRole('radio', { name: primary.name, exact: true }).isChecked(), true);
+      await leadPicker.getByRole('radio', { name: other.name, exact: true }).check();
+      await dialog.getByRole('checkbox', { name: `Include ${primary.name}`, exact: true }).check();
       const prompt = 'Make me a dashboard for my daily summary';
-      server.scripts.set(prompt, 'mock: create_dashboard {"name":"Team summary","template":"blank"} | say Review the dashboard preview.');
-      await dialog.getByLabel('Request', { exact: true }).fill(prompt);
-      await dialog.getByRole('button', { name: `Send to ${other.name}`, exact: true }).click();
-      await page.locator('.composer__input').waitFor();
-      assert.equal(sends.length, 1); assert.ok(sends[0].url.endsWith(`/bots/${other.id}/messages`)); assert.equal(sends[0].body.text, prompt);
-      await page.getByRole('region', { name: 'Create dashboard: Team summary', exact: true }).getByRole('button', { name: 'Apply', exact: true }).click({ timeout: 30000 });
-      await page.getByRole('button', { name: 'Add widget', exact: true }).waitFor(); assert.match(page.url(), /#dash\/team-summary-/);
-      page.off('request', observe); check(`agent picker sends only explicit nonempty text to the selected Bot, Apply opens dashboard ${tag}`);
+      const question = { id: 'range', prompt: 'Which date window?', options: ['Today', 'This week'] };
+      const proposal = { name: 'Team summary', widgets: [{ type: 'list', title: 'Current assignments', span: 6, rows: 4, source: { id: 'tasks.list', params: { state: 'working', limit: 5 } }, options: { limit: 5, fields: ['title', 'botName'] } }] };
+      server.scripts.set(prompt, `mock: clarify_dashboard ${JSON.stringify({ message: 'Choose the window for your summary.', questions: [question], limitations: [] })}`);
+      server.scripts.set(`${question.prompt}\nToday`, `mock: submit_dashboard ${JSON.stringify({ message: 'Here is a summary of current assignments.', questions: [], limitations: [], proposal })}`);
+      await dialog.getByLabel('Dashboard goal', { exact: true }).fill(prompt);
+      await capture('agent-sheet-picker', 'dialog[open]');
+      assert.deepEqual(turns, []);
+      await dialog.getByRole('button', { name: 'Plan with agent', exact: true }).click();
+      await dialog.getByRole('heading', { name: `Plan with ${other.name}`, exact: true }).waitFor();
+      await dialog.getByRole('button', { name: 'Today', exact: true }).click();
+      await dialog.getByRole('button', { name: 'Send answers', exact: true }).click();
+      await dialog.getByRole('button', { name: 'Review dashboard', exact: true }).click();
+      assert.equal((await request('GET', '/ui/config')).body.revision, config.body.revision);
+      assert.equal(turns.length, 2);
+      assert.ok(turns.every(turn => turn.leadBotId === other.id && turn.goal === prompt));
+      assert.deepEqual(turns[1].botIds, [other.id, primary.id]);
+      assert.deepEqual(turns[1].messages.at(-1), { role: 'user', content: `${question.prompt}\nToday` });
+      assert.deepEqual(sends, []);
+      await dialog.getByRole('button', { name: 'Create dashboard', exact: true }).click();
+      await page.getByRole('region', { name: 'Current assignments', exact: true }).waitFor(); assert.match(page.url(), /#dash\/team-summary-/);
+      const saved = (await request('GET', '/ui/config')).body.doc.dashboards;
+      assert.equal(saved.length, 3);
+      assert.deepEqual(saved[2].context.botIds, [other.id, primary.id]);
+      page.off('request', observe); check(`planning uses the selected lead and team, asks a question, and waits for explicit creation ${tag}`);
+      const settings = page.getByRole('region', { name: 'Settings', exact: true });
+      const shellHeader = page.locator('.shell-header');
+      const settingsBack = width <= 760
+        ? shellHeader.getByRole('button', { name: 'Back', exact: true })
+        : settings.locator('.app-settings__nav').getByRole('button', { name: 'Back to chat', exact: true });
       for (const route of ['/settings?section=dashboards', '/#settings/dashboards', '/#settings/appearance/dashboards']) {
-        await page.goto(`${server.base}${route}`); await page.locator('#appearance-dashboards').waitFor();
+        await page.goto(`${server.base}${route}`); await settings.locator('#appearance-dashboards').waitFor();
         await page.waitForFunction(async () => { const { navigation } = await import('/src/configStore.ts'); return navigation.screen?.kind === 'settings' && navigation.screen.section === 'appearance' && navigation.screen.dashboards; });
-        if (width <= 760) await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
-        assert.equal(await page.locator('.sidebar__dashboards .is-active, .sidebar__dashboards [aria-current]').count(), 0);
-        if (route === '/#settings/dashboards') await capture('settings-dashboards-unhighlighted', '.sidebar', false);
-        if (width <= 760) await page.getByRole('dialog', { name: 'App navigation' }).press('Escape');
+        assert.equal(await page.locator('.sidebar, .shell-menu, .phone-drawer').count(), 0, `${route}: Settings hides app navigation`);
+        assert.ok(await settings.evaluate(el => {
+          const { left, right } = el.getBoundingClientRect();
+          return Math.abs(left) <= 1 && Math.abs(right - innerWidth) <= 1;
+        }), `${route}: Settings spans the viewport`);
+        assert.equal(await shellHeader.isVisible(), width <= 760, `${route}: only phone Settings uses the shared header`);
+        await settingsBack.waitFor();
+        if (route === '/#settings/dashboards') await capture('settings-dashboards', '.app-settings', false);
       }
-      check(`every dashboard Settings alias opens Appearance with no dashboard selection ${tag}`);
+      await settingsBack.click();
+      if (width <= 760) {
+        await page.waitForURL('**/#settings');
+        await page.getByRole('navigation', { name: 'App navigation', exact: true }).getByRole('button', { name: 'Settings', exact: true }).waitFor();
+      } else {
+        await page.locator('.composer__input').waitFor();
+        await page.locator('.sidebar').waitFor();
+      }
+      check(`every dashboard Settings alias opens full-screen Settings with the expected Back path ${tag}`);
       await manager();
       let loaded; const loading = new Promise(resolve => { loaded = resolve; });
       const delayConfig = async route => { await loading; await route.continue(); };

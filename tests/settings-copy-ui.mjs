@@ -1,0 +1,113 @@
+// Settings copy, time zone and Loops card checks on the local layout fixture. No live account or provider.
+import assert from 'node:assert/strict';
+import Database from 'better-sqlite3';
+import { chromium } from 'playwright';
+import { layoutServer } from './layout-fixture.mjs';
+
+const server = await layoutServer({ customization: true });
+const notice = 'Something went wrong: Connect a subscription in Settings → Models & access, or add a model key in Settings → API keys.';
+// A row stored before the tab was renamed keeps its old wording in the database.
+const legacy = 'Reconnect your computer bridge in Settings → Subscriptions.';
+const db = new Database(server.dbPath);
+try {
+  const { generation, next_seq: seq, rev } = db.prepare('SELECT generation,next_seq,rev FROM bots WHERE id=?').get(server.fixture.bot.id);
+  const insert = db.prepare('INSERT INTO rows(bot_id,generation,seq,updated_seq,kind,body,created_at) VALUES(?,?,?,?,?,?,?)');
+  insert.run(server.fixture.bot.id, generation, seq, rev + 1, 'notice', JSON.stringify({ type: 'notice', text: legacy, tone: 'error', terminal: true }), Date.now() - 1000);
+  insert.run(server.fixture.bot.id, generation, seq + 1, rev + 2, 'notice', JSON.stringify({ type: 'notice', text: notice, tone: 'error', terminal: true }), Date.now());
+  db.prepare('UPDATE bots SET next_seq=?, rev=? WHERE id=?').run(seq + 2, rev + 2, server.fixture.bot.id);
+} finally { db.close(); }
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+
+try {
+  for (const width of [390, 1280]) {
+    const context = await browser.newContext({ viewport: { width, height: 900 }, timezoneId: 'Europe/Malta', reducedMotion: 'reduce' });
+    await context.addCookies([{ name: 'swarm_session', value: 'layout-test-token', url: server.base }]);
+    await context.addInitScript(id => localStorage.setItem('swarm.selectedBot', id), server.fixture.bot.id);
+    // Record any notice paint that shows Markdown link syntax, from the very first frame.
+    await context.addInitScript(() => {
+      window.rawNoticeText = [];
+      new MutationObserver(() => {
+        for (const notice of document.querySelectorAll('.notice')) if (/\]\(#|\[Settings/.test(notice.textContent)) window.rawNoticeText.push(notice.textContent);
+      }).observe(document, { subtree: true, childList: true, characterData: true });
+    });
+    const page = await context.newPage();
+    page.setDefaultTimeout(15000);
+    const errors = [], writes = [];
+    page.on('pageerror', error => errors.push(error.message));
+    page.on('request', request => { if (request.url().endsWith('/api/auth/me') && request.method() !== 'GET') writes.push(request.postDataJSON()); });
+    await page.route('**/api/handoff-settings', route => route.fulfill({ json: { settings: { enabled: true, agentHandoffs: 'team' } } }));
+    await page.route('**/api/handoff-links?*', route => route.fulfill({ json: { links: [] } }));
+
+    // 1. The no-model error opens Models & access through the existing settings route.
+    await page.goto(`${server.base}/#bot/${server.fixture.bot.id}`);
+    const card = page.locator('.notice.is-error').filter({ hasText: 'Connect a subscription' });
+    const link = card.getByRole('link', { name: 'Settings → Models & access', exact: true });
+    const keys = card.getByRole('link', { name: 'Settings → API keys', exact: true });
+    await link.waitFor();
+    await keys.waitFor();
+    assert.equal(await link.getAttribute('href'), '#settings/subscriptions');
+    assert.equal(await keys.getAttribute('href'), '#settings/keys');
+    const visible = (await card.innerText()).trim();
+    assert.equal(visible, notice, 'The rendered notice is the plain sentence');
+    assert.doesNotMatch(visible, /[[\]]|#settings/, 'No Markdown brackets or hashes are visible');
+    assert.deepEqual(await page.evaluate(() => window.rawNoticeText), [], 'Raw Markdown syntax is never painted');
+    assert.equal(await link.getAttribute('target'), null, 'The settings link stays in this tab');
+    // The stored older wording shows the current tab name and opens the same tab.
+    const old = page.locator('.notice.is-error').filter({ hasText: 'Reconnect your computer bridge' });
+    assert.equal((await old.innerText()).trim(), 'Reconnect your computer bridge in Settings → Models & access.');
+    assert.equal(await old.getByRole('link', { name: 'Settings → Models & access', exact: true }).getAttribute('href'), '#settings/subscriptions');
+    await link.click();
+    await page.waitForURL(/#settings\/subscriptions$/);
+    await page.locator('.app-settings__page').waitFor();
+    await page.waitForFunction(() => document.title === 'Settings · Models & access · Swarm');
+
+    // 2. With no saved zone, General and Account agree and nothing is saved by opening them.
+    await page.goto(`${server.base}/#settings/general`);
+    const general = page.locator('.settings-general .layout-row').filter({ hasText: 'Time zone' });
+    await general.waitFor();
+    assert.equal(await general.locator('.layout-row__subtitle').innerText(), 'Not set (using UTC)');
+    await general.getByRole('button', { name: 'Change', exact: true }).click();
+    await page.waitForURL(/#settings\/account$/);
+    const account = page.getByRole('button', { name: /^Time zone:/ });
+    assert.equal(await account.innerText(), 'Not set (using UTC)');
+    // Sign out has its own section on phones only; desktop keeps it in the profile row menu.
+    assert.equal(await page.locator('.account-signout').count(), width > 760 ? 0 : 1);
+    await page.getByRole('button', { name: 'Use (UTC+01:00) Malta', exact: true }).or(page.getByRole('button', { name: 'Use (UTC+02:00) Malta', exact: true })).waitFor();
+    assert.deepEqual(writes, [], 'Opening General and Account does not save the detected zone');
+
+    // 3. The Loops card gives its disclosure row height and a divider on desktop; phone spacing is unchanged.
+    await page.goto(`${server.base}/#settings/agents`);
+    const open = page.getByRole('button', { name: 'Open Loops', exact: true });
+    await open.waitFor();
+    const geometry = await open.evaluate(button => {
+      const card = button.closest('[data-layout="card"]'), summary = card.querySelector('.settings-disclosure > summary');
+      const row = button.closest('.layout-row'), cardBox = card.getBoundingClientRect(), summaryBox = summary.getBoundingClientRect(), rowBox = row.getBoundingClientRect();
+      return { summary: summaryBox.height, row: rowBox.height, divider: parseFloat(getComputedStyle(summary.parentElement).borderBottomWidth), summaryDivider: parseFloat(getComputedStyle(summary).borderBottomWidth),
+        top: summaryBox.top - cardBox.top, bottom: cardBox.bottom - rowBox.bottom, left: summaryBox.left - cardBox.left, rowLeft: rowBox.left - cardBox.left };
+    });
+    assert.equal(geometry.row, 64, 'Loop activity keeps the settings row height');
+    // Phones keep one black primary per screen: Open Loops is secondary there and the empty state is a sentence. Desktop is unchanged.
+    assert.match(await open.getAttribute('class'), width > 760 ? /cfg-btn--primary/ : /cfg-btn--secondary/);
+    await page.locator('.agents-links-empty').getByText(width > 760 ? 'No links' : 'No standing links yet', { exact: true }).waitFor();
+    assert.equal(geometry.left, geometry.rowLeft, 'Disclosure and Loop activity share the card inset');
+    if (width > 760) {
+      assert.equal(geometry.summary, 64, 'Desktop disclosure is as tall as a settings row');
+      assert.equal(geometry.divider, 1, 'Desktop disclosure is divided from Loop activity');
+    } else {
+      // Phones show the disclosure as a list row: 56px with a divider before Loop activity.
+      assert.equal(geometry.summary, 56, 'Phone disclosure is a 56px row');
+      assert.equal(geometry.summaryDivider, 1, 'Phone disclosure is divided from Loop activity');
+    }
+    await page.locator('.agents-settings summary').click();
+    const limits = await page.locator('.agents-settings .settings-disclosure .layout-row').evaluateAll(rows => rows.map(row => parseFloat(getComputedStyle(row).marginTop)));
+    assert.equal(limits.length, 6);
+    if (width > 760) assert.deepEqual(limits, [0, 0, 0, 0, 0, 0], 'Desktop limit rows use row spacing alone');
+    await page.locator('.agents-settings').screenshot({ path: `.context/settings-agents-loops-${width}.png` });
+    assert.deepEqual(errors, []);
+    await context.close();
+    console.log(`PASS settings copy, time zone and Loops card at ${width}px`);
+  }
+} finally {
+  await browser.close();
+  await server.close();
+}

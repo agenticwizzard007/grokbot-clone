@@ -125,7 +125,7 @@ export async function accessibilityFixture() {
     // Quiescence and loaded-widget assertions apply to the new document only.
     page.a11yTraffic.pending.clear();
     await page.goto(`${server.base}/${hash}`);
-    await page.locator('.shell-header').waitFor();
+    await page.locator('.shell-header:visible, .app-settings:visible').first().waitFor();
     await page.waitForFunction(() => !document.querySelector('.shell-loading'));
     await page.evaluate(() => document.fonts.ready);
     await page.locator('[data-layout="page"]:visible').first().waitFor();

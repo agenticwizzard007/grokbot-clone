@@ -15,7 +15,7 @@ Each screen row on a page holds 4 artboards left to right: Desktop Light, Deskto
 1. Composer height is stable while typing. Desktop and tablet: one row grid (add, field, model chip, send or voice), 52 px tall at 1 line. Phone (max-width 480 px): fixed two row box (field row on top at full width, controls row below), 84 px tall at 1 line. Both grow 24 px per wrapped line up to 6 lines, then the field scrolls inside. The layout never switches based on text length.
 2. Provider logo (Claude, ChatGPT or Codex, OpenRouter, xAI and others) is shown wherever a model, plan or effort label is shown, in a fixed 16 x 16 slot (flex: 0 0 16px, overflow visible), never clipped, never hidden by a breakpoint. Claude mark uses brand color #D97757 in both themes; OpenAI and OpenRouter marks use the ink color.
 3. No label truncates or ellipsizes at any width (no text-overflow: ellipsis, no line-clamp on labels, no clipping overflow). When space is tight use a shorter complete label (Sonnet 4.5 to Sonnet, sk-or-v1-...4f2a to "•••• 4f2a"), wrap, or stack.
-4. Navigation is clear for first customers: desktop sidebar always shows All Bots, Tasks, Files, Your Bots, Create a Bot, Usage and Settings; phone shows a tab bar (Bots, Tasks, Search, Settings) on top level screens and a Back button inside a Bot.
+4. The expanded desktop sidebar shows All Bots, Tasks, Files, Your Bots, Create a Bot, Usage and Settings on workspace screens. On phones, top level screens show a tab bar (Bots, Tasks, Search, Settings) and Bot screens show a Back button.
 5. No em or en dashes in copy. No owner names. Placeholder data only (Test User, user@example.com, team@example.com, keys shown masked).
 6. Tests: every chunk adds or extends Playwright checks at 320, 390, 500, 768 and 1280, light and dark: scrollWidth <= clientWidth on every label, logo bounding box fully inside its parent, composer height sequence while typing.
 
@@ -44,9 +44,10 @@ The owner found Models and access far too cluttered. Target: about 70 percent le
 ## 0c. Back navigation (owner requirement, Nov 27; binding)
 
 - Phone (max-width 760): every screen that is not a top level tab (Bots, Tasks, Search, Settings) has a visible Back control at the left of the top bar: chevron + the word "Back", 44 px tall hit area, primary color. Target is the previous screen in history, or the structural parent when there is no history (chat to Bots, Bot settings to the Bot chat, a settings page to Settings, Models & access to Settings).
-- Desktop: the app sidebar is always visible or reachable (collapsed rail with an expand button) on every route, including Settings and Bot settings. Settings keeps "Back to chat" in its header.
+- Desktop Settings fills the viewport with its own section navigation and hides the app sidebar. The header's "Back to chat" returns to the selected Bot and restores the previous expanded or collapsed sidebar. Other desktop routes, including Bot settings, show the app sidebar or its collapsed rail.
 - Phone tab bar is shown on the four top level screens.
-- Test: tests/navigation-every-route-ui.mjs opens every route at 390 and 1280 and asserts a Back control (phone, non root), sidebar or rail (desktop) or tab bar (phone, root), and that home is reachable in at most 3 clicks.
+- Phone Settings hides the app navigation menu. The Settings root retains the phone tab bar. Back leads from a Settings section to its parent, and the Bots tab on the Settings root leads home.
+- `tests/navigation-every-route-ui.mjs` checks Back controls, the sidebar or rail, phone tabs, and a path home within three clicks. It also checks Settings deep links and sidebar visibility after browser Back and Forward.
 
 ### Word count per screen, before and after
 Live counts: current main (801496e) on a local seeded server (tests/phone-sizes-ui.mjs fixture), main region words at 1280 x 800 and 390 x 844. Paper counts: artboard text minus the app sidebar, status bar and tab bar (desktop settings counts include the 22 word settings nav). Chat sample messages are content, not copy, and are not cut. Live Search at 390 opens with an empty query, the artboard shows results. Create a Bot desktop counts include the Bot list behind the modal.
@@ -101,6 +102,8 @@ Across the 17 screens that exist live: 2984 words at 1280 today, 895 in Paper v2
 
 ## 0d. Layout system v3 (owner requirement, Nov 27; binding)
 
+Settings uses the later owner reference in §0e where its geometry differs.
+
 The owner found the app not symmetrical, boxes not aligned and containers of different sizes. Paper v3 regenerates every artboard on this system; every route in the app must follow it.
 
 1. Page types and one content max-width each: form pages (Settings pages, Bot settings, Bot details tabs, Create a Bot) 640 px; list pages (Bot list, Tasks, Files, Search results page, Usage) 880 px; chat column 760 px. The content column is centered in the main area (equal space left and right).
@@ -116,6 +119,17 @@ The owner found the app not symmetrical, boxes not aligned and containers of dif
 11. Test: tests/layout-alignment-ui.mjs opens every route at 390 and 1280 and asserts: cards in the same column have equal width (within 1 px) and shared left and right edges; cards in the same row have equal width; ButtonGroup children equal width; page content padding left equals right (within 1 px); buttons and rows are at least 44 px tall; no element extends past the viewport (no horizontal scroll).
 
 Design check: the same assertions were run on all 128 v3 screen artboards (local renders of the generator): 0 issues.
+
+## 0e. Settings reference layout (owner requirement, Nov 28; binding)
+
+The owner's supplied Settings screenshot supersedes the older Paper geometry for account Settings. Apply the same visual system to every Settings section and expanded state while preserving the app's existing controls and data.
+
+- Desktop: full-height 288 px section navigation with a neutral background, Settings heading, pill search and quiet selected row. The main chat sidebar and global shell header are hidden. Back to chat remains visible in the settings navigation footer and restores the selected Bot and sidebar preference.
+- Main content: a centered 736 px content column, symmetric 32 px gutters, 40 px top padding and a 28/36 px page heading. Usage follows the same column. Phone gutters remain 16 px and use the existing section Back/navigation pattern.
+- Groups: 16 px rounded corners, a subtle 1 px border, 16 px horizontal insets, divided rows with 10 px vertical padding and a 64 px minimum height, and 40 px between desktop sections (32 px on phones). Section labels use 14/20 px medium text. Generic row icons are omitted; provider brand marks remain visible.
+- Controls: neutral secondary fills, monochrome primary actions and switches, clear focus indicators and 44 px interactive targets. Switch tracks use a compact 32 × 20 px visual inside the larger target. Preserve semantic status and danger colors.
+- The dark theme uses the same geometry and neutral surfaces. All form, disclosure, owner, Layout, About you, Dashboard and Agents settings use this shared system.
+
 
 ## 1. Tokens
 
@@ -200,7 +214,7 @@ Slugs match screenshot names. "Live" means swarm-team.fly.dev at main d510420 as
 | Bot settings: Skills | bs-skills | Suggested skill card (Review skill / Not now) then list with toggles. | Skill request lands on a skill card (matches R18-3). |
 | Bot settings: Memories | bs-memory | Search, memory rows with source + date, Add a memory. | Source line per memory. |
 | Bot settings: Routines | bs-routines | Routine cards with toggle and last or next run line. | Clearer on and off state. |
-| Settings: General | settings | Desktop: app sidebar stays, 220 settings nav (Workspace, Connections groups, search) + 640 content. Phone: account card + grouped list + tab bar. | Live replaces the Bot list with the settings nav; design keeps the app sidebar so users never lose their place. |
+| Settings: General | settings | Full-width desktop frame with a 220 px settings nav (Workspace, Connections groups, search) and 640 px content. Phone Settings root has an account card, grouped list and tab bar. | The desktop header's "Back to chat" restores the selected Bot and its sidebar. |
 | Models and access | models | Segmented Claude / ChatGPT / OpenRouter with logos; status card for the active plan (Connected, In use, Refresh status, Disconnect); "Other ways" cards: ChatGPT plan with Connect plan, OpenRouter key with Manage key; approvals note. | Live shows Codex / Claude Code tabs and 6 rows of CLI terms (CLI connection, CLI authentication, Reset connection). Design hides CLI detail behind the status card and puts Connect plan (R18-2) and the OpenRouter key (t90u) at the same level. |
 | API keys (OpenRouter) | keys | OpenRouter card with masked key field (desktop full mask, phone "•••• 4f2a"), Test key, Remove key; Default API model with logo; Other providers. | Users can connect their own OpenRouter key beside a ChatGPT plan; masked display never wraps. |
 | Usage | usage | Weekly runs chart, per plan meters with logos, By Bot list with logo per Bot model. | Live shows "Provider usage unavailable"; design defines all states with logos. |
@@ -230,7 +244,7 @@ Each PR: local tests with no new failures versus main, screenshots at 390 and 12
 11. P11 Bot list home (#bots) with status cards and Rooms section; Create a Bot modal and phone sheet with model row.
 12. P12 Bot details as a page with Bot tabs (Activity, Tasks, Files with Saved reports card, Setup with wrapping pills on phones).
 13. P13 Bot settings as a page: vertical tabs desktop, wrapping pills phone, sticky footer, model field with logo, per Bot "Ask before every action", Skills card, Memories, Routines.
-14. P14 Settings frame: keep app sidebar, 220 settings nav with groups and search, phone grouped list; General page.
+14. P14 Full-screen Settings frame with 220 px desktop section navigation, groups and search, a phone grouped list, and the General page.
 15. P15 Models and access v2 per section 0b (Bots use toggle, Plans card, one OpenRouter row with Connect and Paste key, Manage menus, Connect sheet holding the CLI steps) plus the API keys provider list and Default API model.
 16. P16 Usage, Permissions, Connected apps pages per spec.
 17. P17 Tasks board (desktop) and grouped list (phone); Search command panel and phone Search tab.

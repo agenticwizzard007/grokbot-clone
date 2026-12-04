@@ -6,11 +6,11 @@ const saved = page => page.evaluate(async () => (await import('/src/customizatio
 try {
   const page = await server.page(), dashboard = await server.create(page); await server.open(page, dashboard.id);
   page.on('request', request => { if (request.method() === 'PATCH' && request.url().endsWith('/api/ui/config')) requests.push({ headers: request.headers(), body: request.postDataJSON() }); });
-  await page.getByRole('button', { name: 'Edit dashboard', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit layout', exact: true }).click();
   const activate = async (action, title = 'Cost by day') => {
     const button = page.getByRole('button', { name: `${action}: ${title}`, exact: true });
     await button.focus(); await page.keyboard.press('Enter');
-    if (action !== 'Settings') await page.getByRole('button', { name: 'Done', exact: true }).waitFor();
+    if (action !== 'Settings') await page.getByRole('button', { name: 'Confirm layout', exact: true }).waitFor();
   };
   for (const [size, span, rows] of [['Small',4,2], ['Large',8,4], ['Full',12,4], ['Medium',6,3]]) {
     await activate('Settings');
@@ -45,13 +45,12 @@ try {
   });
   await activate('Move down', 'Needs you'); await page.getByRole('alert').filter({ hasText: 'This change could not be saved.' }).waitFor(); passed++;
   await page.unroute('**/api/ui/config');
-  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirm layout', exact: true }).click();
   await patch(page, [{ op: 'replace', path: '/dashboards/0/widgets', value: [] }]);
   await page.getByText('Your dashboard is empty.', { exact: true }).waitFor(); passed++;
   const messages = []; page.on('request', request => { if (request.method() === 'POST' && /\/(message|messages|send)(?:\?|$)/.test(request.url())) messages.push(request.url()); });
-  await page.getByRole('button', { name: 'Create with your agent', exact: true }).click();
-  await page.getByRole('dialog', { name: 'Create with your agent', exact: true }).waitFor();
-  assert.equal(await page.getByLabel('Request', { exact: true }).inputValue(), '');
+  await page.getByRole('button', { name: 'Plan with your agent', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Customize dashboard', exact: true }).waitFor();
   await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
   assert.equal(messages.length, 0); passed++;
   await patch(page, [{ op: 'replace', path: '/dashboards/0/widgets', value: [{ id:'$new72', type:'shortcuts', title:'Quick links', span:6, rows:2, options:{items:[{label:'Draft a plan',target:`ask:${server.fixture.bot.id}:Help me draft the launch plan`}]}}] }]);
@@ -78,7 +77,7 @@ try {
     passed++;
   }
   await phone.setViewportSize({ width: 390, height: 844 });
-  await phone.getByRole('button', { name: 'Edit dashboard', exact: true }).tap();
+  await phone.getByRole('button', { name: 'Edit layout', exact: true }).tap();
   for (const size of ['Small', 'Medium', 'Large', 'Full']) {
     await phone.getByRole('button', { name: 'Settings: Weekly focus', exact: true }).tap();
     await phone.getByRole('radio', { name: size, exact: true }).tap();

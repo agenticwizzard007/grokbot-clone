@@ -38,8 +38,9 @@ let browser, page, activeFixture;
 async function assertPaneFits(labelLeft, label) {
   const geometry = await page.locator('.app-settings__main').evaluate(pane => {
     const bounds = pane.getBoundingClientRect();
-    const popup = pane.querySelector('.model-picker__pop').getBoundingClientRect();
-    const label = [...pane.querySelectorAll('.cfg-row__title')].find(el => el.textContent === 'Default model').getBoundingClientRect();
+    const picker = pane.querySelector('.model-picker__pop');
+    const popup = picker.getBoundingClientRect();
+    const label = picker.closest('[data-layout="section"]').querySelector('h2').getBoundingClientRect();
     return {
       paneLeft: bounds.left, paneRight: bounds.left + pane.clientWidth,
       popupLeft: popup.left, popupRight: popup.right,
@@ -90,17 +91,25 @@ try {
     };
     await page.addInitScript(() => localStorage.setItem('swarm.sidebarCollapsed', '0'));
     await page.goto(`${origin}/#settings/keys`);
-    const button = page.getByRole('button', { name: 'Default model', exact: true });
-    await button.waitFor();
-    assert.equal(await button.isEnabled(), true, 'synthetic server defaults are editable');
-    if (width >= 768) {
-      assert.equal(await page.locator('.sidebar:not(.is-collapsed)').isVisible(), true, 'desktop sidebar stays expanded');
+    const settings = page.getByRole('region', { name: 'Settings', exact: true });
+    await settings.waitFor();
+    assert.equal(await page.locator('.sidebar, .shell-menu, .phone-drawer').count(), 0, 'Settings hides app navigation');
+    assert.ok(await settings.evaluate(el => {
+      const { left, right } = el.getBoundingClientRect();
+      return Math.abs(left) <= 1 && Math.abs(right - innerWidth) <= 1;
+    }), 'Settings spans the viewport');
+    if (width > 760) {
       assert.equal(await page.getByRole('navigation', { name: 'Settings sections', exact: true }).isVisible(), true);
     }
+    const serverDefaults = settings.locator('details').filter({ has: page.getByText('Server defaults', { exact: true }) });
+    await serverDefaults.getByText('Server defaults', { exact: true }).click();
+    const button = serverDefaults.getByRole('button', { name: /^Default API model:/ });
+    await button.waitFor();
+    assert.equal(await button.isEnabled(), true, 'synthetic server defaults are editable');
     await button.scrollIntoViewIfNeeded();
-    const labelLeft = await page.getByText('Default model', { exact: true }).evaluate(el => el.getBoundingClientRect().left);
+    const labelLeft = await serverDefaults.getByRole('heading', { name: 'Default API model', exact: true }).evaluate(el => el.getBoundingClientRect().left);
     const search = page.getByRole('textbox', { name: 'Search models', exact: true });
-    const list = page.getByRole('listbox', { name: 'Default model options', exact: true });
+    const list = page.getByRole('listbox', { name: 'Default API model options', exact: true });
 
     // I09 uses ordinary short names and IDs, independent of I17's long metadata.
     await button.click();
@@ -131,7 +140,7 @@ try {
       return { metaWidth: meta.clientWidth, metaScrollWidth: meta.scrollWidth, nameWidth: name.clientWidth, nameScrollWidth: name.scrollWidth, nameHeight: name.clientHeight, fontSize: parseFloat(getComputedStyle(name).fontSize), rowWidth: row.clientWidth, rowScrollWidth: row.scrollWidth, listWidth: list.clientWidth, listScrollWidth: list.scrollWidth };
     });
     assert.ok(dimensions.metaScrollWidth <= dimensions.metaWidth + 1, `${width}px: metadata wraps inside its own box: ${JSON.stringify(dimensions)}`);
-    assert.ok(dimensions.rowScrollWidth <= dimensions.rowWidth + 1, `${width}px: option stays within its row`);
+    assert.ok(dimensions.rowScrollWidth <= dimensions.rowWidth + 1, `${width}px: option stays within its row: ${JSON.stringify(dimensions)}`);
     assert.ok(dimensions.listScrollWidth <= dimensions.listWidth + 1, `${width}px: no horizontal catalog scroller`);
     assert.ok(dimensions.metaScrollWidth <= dimensions.listWidth, `${width}px: metadata fits the list`);
     assert.ok(dimensions.nameScrollWidth <= dimensions.nameWidth + 1, `${width}px: the display name wraps inside its own box`);
@@ -144,6 +153,17 @@ try {
     await page.screenshot({ path: `${screenshots}/long-${width}.png` });
     await page.keyboard.press('Escape');
     await button.and(page.locator(':focus')).waitFor();
+    if (width > 760) {
+      await page.getByRole('button', { name: 'Back to chat', exact: true }).click();
+      await page.locator('#shell-chat-header').getByRole('button', { name: 'Coordinator', exact: true }).waitFor();
+      await page.locator('.sidebar:not(.is-collapsed)').waitFor();
+    } else {
+      await page.locator('.shell-back').click();
+      await page.waitForURL('**/#settings');
+      await page.locator('.phone-tabs').getByRole('button', { name: 'Bots', exact: true }).click();
+      await page.waitForURL('**/#bots');
+      await page.getByRole('button', { name: 'Open navigation', exact: true }).waitFor();
+    }
     assert.deepEqual(fixture.errors, []);
     assert.deepEqual(fixture.writes, [], 'picker layout checks need no API mutations');
     console.log(`PASS ${width}px: I09 pane ${shortGeometry.clientWidth}px, scroll ${shortGeometry.scrollWidth}px, offset ${shortGeometry.scrollLeft}px; I17 list ${dimensions.listWidth}px, scroll ${dimensions.listScrollWidth}px`);

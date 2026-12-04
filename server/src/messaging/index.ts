@@ -1,4 +1,4 @@
-import { registerAdapter, startBridge } from './bridge.js';
+import { registerAdapter, resumeOutbound, startBridge } from './bridge.js';
 import { resumeInbox } from './inbox.js';
 import { startConnectionWatcher } from './connections.js';
 import { ensureTunnel, inkboxAdapter } from './inkbox/adapter.js';
@@ -15,6 +15,7 @@ export function initMessaging(opts: { process: boolean }) {
   startBridge();
   if (opts.process) {
     resumeInbox();
+    resumeOutbound();
     // Greet people the moment they text "connect @<handle>" (one text to join).
     if (!isTenant) startConnectionWatcher();
     // Reopen the line's tunnel so texts keep arriving after a restart.

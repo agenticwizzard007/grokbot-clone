@@ -14,6 +14,7 @@ const AUTH_ERRORS: Record<string, string> = {
   google_busy: 'Google sign-in is busy. Please try again shortly.',
   google_expired: 'That sign-in link expired. Please try again.',
   google_link_required: 'You already have a Swarm account with this email. Sign in with your phone or Apple, then connect Google in Settings → Account.',
+  google_merge_failed: 'Could not merge these accounts. Check that you signed in to your other Google account and try again.',
   google_already_linked: 'This Google account is already connected to a different Swarm account, or this Swarm account already has Google connected.',
   apple_denied: 'Apple sign-in was cancelled. You can try again or choose another sign-in option.',
   apple_session: 'Apple sign-in expired or no longer matches this browser. Please start again.',
@@ -32,7 +33,7 @@ export function useAuthCallback(consume = true) {
   useEffect(() => {
     if (!consume) return;
     const params = new URLSearchParams(location.search);
-    if (!params.has('login')) return;
+    if (!params.has('login') || params.get('login') === 'google_phone_choice') return;
     params.delete('login');
     const query = params.toString();
     history.replaceState(history.state, '', `${location.pathname}${query ? `?${query}` : ''}${location.hash}`);

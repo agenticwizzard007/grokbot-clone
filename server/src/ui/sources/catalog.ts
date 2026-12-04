@@ -1,9 +1,14 @@
 import type { z } from 'zod';
+import { db } from '../../db.js';
 import { SOURCES as SOURCE_REGISTRY } from '../../ui-config/registry-sources.js';
 import { resolveSource } from './queries.js';
 import { cachedWindows } from './cached-windows.js';
 
-export type Params = Record<string, string | number>;
+export interface Params {
+  botId?: string;
+  botIds?: string[];
+  [key: string]: string | number | string[] | undefined;
+}
 export interface SourceData { rows?: Record<string, unknown>[]; value?: Record<string, unknown>; count: number; available?: boolean }
 export interface Source {
   id: string;
@@ -12,6 +17,23 @@ export interface Source {
   fields: readonly string[];
   series: boolean;
   resolve(userId: string, params: Params): SourceData;
+}
+
+export function botSelection({ botId, botIds }: Params) {
+  const ids = botIds ?? (botId ? [botId] : undefined);
+  return ids ? { ids, placeholders: ids.map(() => '?').join(',') } : undefined;
+}
+
+/** Check before cache lookup and again in the query worker. */
+export function hasOwnedBotScope(userId: string, params: Params): boolean {
+  if (!userId) return false;
+  const selection = botSelection(params);
+  if (!selection) return true;
+  const { ids, placeholders } = selection;
+  const agent = params.botIds ? " AND COALESCE(kind,'agent')='agent'" : '';
+  const row = db.prepare(`SELECT COUNT(*) AS count FROM bots WHERE user_id=? AND id IN (${placeholders})${agent}`)
+    .get(userId, ...ids) as { count: number };
+  return row.count === ids.length;
 }
 
 /** Shared schemas remain authoritative. Only optional parameters receive defaults. */

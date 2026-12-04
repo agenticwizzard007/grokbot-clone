@@ -6,6 +6,7 @@ import { useStore } from '../../store';
 import { formatBytes } from './ui';
 import { setupResourceText } from './setupResources';
 import { SetupConnectionHelp } from './SetupConnectionHelp';
+import { Section } from '../layout';
 
 export function LibraryTab({ bot }: { bot: Bot }) {
   const userId = useStore(state => state.user?.id);
@@ -59,7 +60,9 @@ function ComputerLibrary({ bot, userId }: { bot: Bot; userId?: string }) {
   const crumbs = path ? path.split('/') : [];
   const problem = setupResourceText(error || list?.error || '');
   const visibleFiles = list?.files.filter(file => path || file.name !== 'Setup') ?? [];
-  return <section className="knowledge-files" aria-label="Computer files">
+  // Files on the Bot's computer are read only here; there is no upload endpoint yet.
+  const refresh = <button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => void load()} disabled={!!loading}>Refresh</button>;
+  return <Section className="knowledge-files" aria-label="Computer files" title="Files" action={refresh}>
     {crumbs.length > 0 && <nav className="setup-paper__tabs knowledge-files__crumbs" aria-label="File path">
       <button type="button" onClick={() => navigate('')}>Files</button>
       {crumbs.map((part, index) => <button type="button" key={index} aria-current={index === crumbs.length - 1 ? 'location' : undefined} onClick={() => navigate(crumbs.slice(0, index + 1).join('/'))}>{part}</button>)}
@@ -77,8 +80,5 @@ function ComputerLibrary({ bot, userId }: { bot: Bot; userId?: string }) {
         {file.isDir ? `Open ${file.name}` : busyFile === file.name ? 'Preparing download...' : `Download ${file.name}`}
       </button>
     </div>)}
-    <div className="setup-paper__actions knowledge-files__actions">
-      <button type="button" className="cfg-btn cfg-btn--primary" onClick={() => void load()} disabled={!!loading}>Refresh</button>
-    </div>
-  </section>;
+  </Section>;
 }

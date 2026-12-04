@@ -69,3 +69,16 @@
 .draft-card__to-name { white-space: pre-wrap; overflow: visible; overflow-wrap: anywhere; }
 .draft-card__to-avatar { flex-shrink: 0; }
 .draft-card__content .draft-card__text { padding-top: 0; }
+
+/* Paper approval card: elevated surface, 15/22 title with a warn chip while
+   pending, and the action fields in a subtle detail box with a 64px label column. */
+.app.paper-shell .approval-card.layout-card { padding: 16px; border: 1px solid var(--color-border-secondary); border-radius: 16px; background: var(--color-bg-elevated); box-shadow: none; }
+.app.paper-shell .approval-card .card__head { align-items: center; gap: 10px; padding: 0; }
+.approval-card .card__title { font-size: 15px; font-weight: 600; line-height: 22px; letter-spacing: 0; }
+.approval-card .card__sub { font-size: 13px; line-height: 18px; letter-spacing: 0; }
+.approval-card__chip { display: inline-flex; align-items: center; flex-shrink: 0; height: 20px; padding: 0 8px; border-radius: var(--radius-full); background: var(--color-warn-bg); color: var(--color-warn-text); font-size: 12px; font-weight: 500; line-height: 16px; white-space: nowrap; }
+.approval-card .tool-preview { padding-top: 12px; font-size: 13px; line-height: 18px; }
+.approval-card .tool-preview__fields { display: flex; flex-direction: column; gap: 6px; padding: 12px; border-radius: 12px; background: var(--color-bg-subtle); }
+.approval-card .tool-preview__fields > div { grid-template-columns: 64px minmax(0, 1fr); gap: 12px; padding: 0; }
+.approval-card .tool-preview__fields dt { color: var(--color-text-tertiary); }
+.approval-card .tool-preview__fields dd { color: var(--color-text-primary); }

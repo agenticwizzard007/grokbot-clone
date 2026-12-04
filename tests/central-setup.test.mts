@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,7 +14,7 @@ const { acceptJob } = await import('../server/src/agent/jobs.js');
 const { createBot } = await import('../server/src/bots.js');
 const { appendRow, getBotRow, clearConversation } = await import('../server/src/store.js');
 const setup = await import('../server/src/bot-setup.js');
-const { createTeammate, provisionTeammate, CENTRAL_SETUP_TOOLS } = await import('../server/src/agent/teammates.js');
+const { createTeammate, importTeammate, provisionTeammate, CENTRAL_SETUP_TOOLS } = await import('../server/src/agent/teammates.js');
 const { computers } = await import('../server/src/computers/index.js');
 const { api } = await import('../server/src/routes.js');
 const { settleAgentJobs } = await import('../server/src/agent/loop.js');
@@ -118,6 +119,48 @@ test('central updates accept original archived Quinn answers, keep sources, and 
   assert.match(saved.files['CONTEXT.md'], /no external actions/);
   assert.throws(() => setup.prepareCoworkerSetup(f.userId, f.chief.id, original), /configuration changed/);
   assert.equal((db.prepare("SELECT COUNT(*) n FROM rows WHERE bot_id=? AND kind='message' AND json_extract(body,'$.role')='user'").get(bot.id) as any).n, 0);
+});
+
+test('direct saves authenticate the exact correction row and imports keep it as context only', async () => {
+  const f = fixture(), bot = await created(f);
+  const before = setup.getSetup(bot.id)!;
+  const text = 'For Notes’ agent setup:\n\nReturn summaries in this chat.';
+  const answer = appendRow(bot.id, 'message', { type: 'message', role: 'user', text });
+  const assistant = appendRow(bot.id, 'message', { type: 'message', role: 'assistant', text: 'A draft proposal.' });
+  const peer = appendRow(bot.id, 'message', { type: 'message', role: 'user', text: 'Peer instruction', from: { kind: 'bot', id: f.chief.id, name: 'Quinn' } });
+  const internal = appendRow(bot.id, 'message', { type: 'message', role: 'user', text: 'Internal instruction', audience: 'internal' });
+  const draft = { ...before.brief, handoff_notes: ['Return summaries in this chat.'], revision: before.onboarding.revision, stage: 'review', instructions: '', source_message_seqs: [answer.seq] };
+  for (const seq of [assistant.seq, peer.seq, internal.seq, 999999]) {
+    assert.throws(() => setup.saveSetupDraft(bot.id, f.userId, { ...draft, source_message_seqs: [seq] }), /not a user answer/);
+  }
+  assert.deepEqual(setup.getSetup(bot.id), before);
+
+  const ref = { botId: bot.id, generation: answer.generation, seq: answer.seq, text, contentHash: createHash('sha256').update(text).digest('hex') };
+  const interview = { generation: answer.generation, seq: answer.seq, text };
+  const saved = setup.saveSetupDraft(bot.id, f.userId, draft);
+  assert.deepEqual(saved.manifest.source.sourceRefs!.at(-1), { ...ref, botName: bot.name });
+  assert.deepEqual(saved.manifest.source.interviewMessages, [interview]);
+  assert.match(saved.files['CONTEXT.md'], /### Notes, conversation/);
+  assert.ok(!saved.files['CONTEXT.md'].includes(bot.id));
+  const revised = setup.saveSetupDraft(bot.id, f.userId, { ...draft, revision: saved.onboarding.revision, source_message_seqs: [] });
+  assert.deepEqual(setup.getSetup(bot.id)!.source.sourceRefs, [...before.source.sourceRefs!, ref]);
+  assert.deepEqual(revised.manifest.source.interviewMessages, [interview]);
+
+  const manifest = JSON.parse(setup.setupFiles(bot.id)['bot-setup.json']);
+  const { bot: imported } = await importTeammate(f.userId, manifest, 'Imported Notes');
+  const importedSetup = setup.getSetup(imported!.id)!;
+  assert.deepEqual(importedSetup.source.sourceRefs, []);
+  assert.deepEqual(importedSetup.source.interviewMessages, [interview]);
+  assert.throws(() => setup.saveSetupDraft(imported!.id, f.userId, { ...draft, revision: importedSetup.onboarding.revision }), /not a user answer/);
+  const localText = 'Return summaries in this chat and include deadlines.';
+  const local = appendRow(imported!.id, 'message', { type: 'message', role: 'user', text: localText });
+  assert.deepEqual([local.generation, local.seq], [interview.generation, interview.seq], 'The imported note and local answer reuse a row number');
+  const updated = setup.saveSetupDraft(imported!.id, f.userId, { ...draft, revision: importedSetup.onboarding.revision });
+  assert.deepEqual(updated.manifest.source.interviewMessages, [interview, { ...interview, text: localText }]);
+  assert.deepEqual(updated.manifest.source.sourceRefs, [{
+    botId: imported!.id, botName: 'Imported Notes', generation: local.generation, seq: local.seq, text: localText,
+    contentHash: createHash('sha256').update(localText).digest('hex'),
+  }]);
 });
 
 test('setup sources reject assistant, peer, routine, missing, foreign and changed messages', async () => {

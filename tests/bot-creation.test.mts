@@ -205,6 +205,40 @@ test('saved-manifest import rejects a switched cookie before persisting or provi
   assert.equal(calls.at(-1), `other:${legacyBot.id}`);
 });
 
+test('Bot creation rejects a switched account before saving the setup goal', async () => {
+  const changedCookie = 'changed-create-session';
+  const time = Date.now();
+  db.prepare('INSERT INTO auth_sessions(token,user_id,created_at,expires_at,authenticated_at,last_seen_at) VALUES (session_hash(?),?,?,?,?,?)')
+    .run(changedCookie, 'other', time, time + 60_000, time, time);
+  const request = (session: string, body: unknown) => app.request('/api/bots', {
+    method: 'POST', headers: { cookie: `swarm_session=${session}`, 'content-type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const input = { name: 'Bound create', description: 'Summarize private project notes.' };
+  const snapshot = () => ({
+    bots: db.prepare('SELECT id,user_id FROM bots ORDER BY id').all(),
+    setups: db.prepare('SELECT bot_id FROM bot_setups ORDER BY bot_id').all(),
+    files: fs.readdirSync(path.dirname(setupDirectory(master.id))).sort(),
+  });
+  const before = snapshot();
+  const mismatch = await request(changedCookie, { ...input, expectedUserId: 'owner' });
+  assert.equal(mismatch.status, 409);
+  assert.equal((await mismatch.json()).code, 'account_changed');
+  for (const invalid of [null, '', 42]) {
+    assert.equal((await request(cookie, { ...input, expectedUserId: invalid })).status, 400);
+  }
+  assert.deepEqual(snapshot(), before);
+
+  const match = await request(cookie, { ...input, expectedUserId: 'owner' });
+  assert.equal(match.status, 200);
+  const { bot } = await match.json();
+  assert.equal(getBotRow(bot.id).user_id, 'owner');
+  assert.equal(getSetup(bot.id)?.brief.purpose, input.description);
+
+  const legacy = await request(changedCookie, { ...input, name: 'Legacy create' });
+  assert.equal(legacy.status, 200);
+  assert.equal(getBotRow((await legacy.json()).bot.id).user_id, 'other');
+});
+
 test('authenticated Library/API serve setup while offline and reject another owner', async () => {
   const request = (url: string, init: any = {}) => app.request(url, { ...init, headers: { cookie: `swarm_session=${cookie}`, 'content-type': 'application/json', ...init.headers } });
   const listing = await request(`/api/bots/${teammate.id}/files?path=Setup`);

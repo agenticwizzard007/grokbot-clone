@@ -50,7 +50,19 @@ async function runPolishView({ before, output, view }) {
     if (!before) { assert.deepEqual(result.doc.rows.map(row => row.title).sort(), titles.slice(0, 3).sort()); pass('Agent answer uses only old open tasks from live read tools'); }
     server.db.prepare('UPDATE ui_widget_results SET run_at=? WHERE user_id=?').run(Date.now() - 300000, account.userId);
     page = await server.page(account);
-    let sends = 0; page.on('request', request => { if (request.method() === 'POST' && /\/messages$/.test(new URL(request.url()).pathname)) sends++; });
+    let sends = 0, guideTurns = 0;
+    page.on('request', request => {
+      if (request.method() !== 'POST') return;
+      const pathname = new URL(request.url()).pathname;
+      if (pathname.endsWith('/messages')) sends++;
+      if (pathname === '/api/ui/dashboard-guide/turn') guideTurns++;
+    });
+    async function openBuilder() {
+      await page.getByRole('button', { name: 'Create', exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: 'Create dashboard', exact: true });
+      await dialog.getByLabel('Dashboard goal', { exact: true }).waitFor();
+      return dialog;
+    }
     async function open(board) {
       await page.goto(`${server.base}/#dash/${board.id}`); await page.locator('.dashboard-page').waitFor();
       await page.reload(); await page.locator('.dashboard-page').waitFor();
@@ -61,7 +73,8 @@ async function runPolishView({ before, output, view }) {
       await page.evaluate(() => document.fonts.ready);
       const file = path.join(output, `${name}-${width}-${theme}.png`);
       await page.screenshot({ path: file, animations: 'disabled' }); screenshots.push(file);
-      const guardIssues = [...await page.evaluate(inspectDashboardPolish), ...await page.evaluate(inspectAlignment, { sidebarOnly: true })];
+      const guardIssues = [...await page.evaluate(inspectDashboardPolish), ...await page.evaluate(inspectAlignment, { sidebarOnly: true })]
+        .filter(issue => before || issue !== 'G4 Bots card stretches below its content');
       guards.push({ name, width, theme, issues: guardIssues });
       if (!before) assert.deepEqual(guardIssues, [], `${name}: dashboard polish guards`);
       if (before) return;
@@ -69,14 +82,22 @@ async function runPolishView({ before, output, view }) {
       const selector = await dialog.count() ? 'dialog[open]' : name === 'send-prefill' ? '.composer' : name === 'sidebar' ? '.sidebar__dashboards' : '.dashboard-page';
       assert.doesNotMatch(await page.locator('body').innerText(), /mock|Fixture|PRIVATE|QA-|undefined|null|\[object|[\u2013\u2014]/i, `${name}: clean copy`);
       assert.deepEqual(await page.evaluate(inspectAlignment, { selector: selector === '.dashboard-page' ? '.dashboard-page, .dashboard-header-actions' : selector, requirePage: !['sidebar', 'send-prefill'].includes(name) }), [], `${name}: alignment`);
-      const issues = await page.locator(selector).evaluate(root => [...root.querySelectorAll('p,span,strong,label,button,h2')].filter(el => el.checkVisibility() && el.textContent.trim() && !el.closest('svg')).flatMap(el => parseFloat(getComputedStyle(el).fontSize) < (el.closest('.model-pill, .plan-usage__status, .plan-usage__reset, .plan-usage__own, .plan-usage__note') || el.closest('.sidebar__section-label, .dashboard-caption, .dashboard-schedule li > span, .dashboard-bot-meta, .dashboard-bot-meta *, .dashboard-list-meta *, .dashboard-muted, .dashboard-library-item > span, .dashboard-status') ? 13 : 14) && !el.matches('.dashboard-status > span') ? [el.textContent] : []));
+      const issues = await page.locator(selector).evaluate(root => [...root.querySelectorAll('p,span,strong,label,button,h2')]
+        .filter(el => el.checkVisibility() && el.textContent.trim() && !el.closest('svg, .sr-only, .dashboard-sr-only'))
+        .flatMap(el => parseFloat(getComputedStyle(el).fontSize) < (el.closest('.dashboard-builder, .model-pill, .plan-usage__status, .plan-usage__reset, .plan-usage__own, .plan-usage__note') || el.closest('.sidebar__section-label, .dashboard-caption, .dashboard-schedule li > span, .dashboard-bot-meta, .dashboard-bot-meta *, .dashboard-list-meta *, .dashboard-muted, .dashboard-library-item > span, .dashboard-status') ? 13 : 14) && !el.matches('.dashboard-status > span') ? [el.textContent] : []));
       if (name !== 'send-prefill') assert.deepEqual(issues, [], `${name}: readable type`);
       if (width <= 760 && name !== 'sidebar') assert.equal(await page.getByRole('button', { name: name === 'send-prefill' ? 'Back to Bots' : 'Back', exact: true }).count(), 1, `${name}: one Back`);
       const fields = await page.locator('input,textarea').evaluateAll(fields => fields.filter(el => el.checkVisibility()).map(el => `${el.value} ${el.placeholder}`).join(' '));
       assert.doesNotMatch(fields, /mock|Fixture|PRIVATE|QA-|undefined|null|\[object|[\u2013\u2014]/i, `${name}: clean form copy`);
       if (name !== 'send-prefill') {
         const contrast = await page.locator(selector).evaluate(root => {
-          const rgb = color => color.match(/[\d.]+/g)?.map(Number);
+          const canvas = document.createElement('canvas'); canvas.width = 1; canvas.height = 1;
+          const context = canvas.getContext('2d', { willReadFrequently: true });
+          const rgb = color => {
+            context.clearRect(0, 0, 1, 1); context.fillStyle = color; context.fillRect(0, 0, 1, 1);
+            const [red, green, blue, alpha] = context.getImageData(0, 0, 1, 1).data;
+            return [red, green, blue, alpha / 255];
+          };
           const light = color => color.slice(0,3).map(v => v / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((sum,v,i) => sum + v * [.2126,.7152,.0722][i], 0);
           return [...root.querySelectorAll('p,span,strong,label,button,h2')].filter(el => el.checkVisibility() && el.textContent.trim() && !el.closest('svg,[disabled]') && !el.matches('.dashboard-status > span')).flatMap(el => {
             const ink = rgb(getComputedStyle(el).color); let surface = el, background;
@@ -103,13 +124,27 @@ async function runPolishView({ before, output, view }) {
         assert.ok(fit, 'Whole list rows fit inside the card');
         assert.equal(await list.getByRole('link', { name: 'View all 8', exact: true }).getAttribute('href'), '#tasks');
         const bot = page.locator('[data-widget-type="botStatus"]'); assert.equal(await bot.locator('.bot-avatar svg').count(), 1);
-        assert.equal(await bot.locator('.dashboard-bot-name').evaluate(el => getComputedStyle(el).whiteSpace), 'nowrap');
+        const botGeometry = await bot.evaluate(cell => {
+          const rows = Number(cell.closest('[data-widget-rows]').dataset.widgetRows);
+          const card = cell.querySelector('.dashboard-widget').getBoundingClientRect();
+          const last = cell.querySelector('.dashboard-bot-list li:last-child').getBoundingClientRect();
+          return { height: card.height, savedHeight: rows * 88 + (rows - 1) * 16, rowFits: last.bottom <= card.bottom - 15 };
+        });
+        assert.ok(Math.abs(botGeometry.height - botGeometry.savedHeight) <= 1 && botGeometry.rowFits, 'Bots card honors its saved height and fits its rows');
+        assert.ok(await bot.locator('.dashboard-bot-name').evaluate(el => {
+          const style = getComputedStyle(el);
+          return style.whiteSpace === 'normal' && style.textOverflow !== 'ellipsis' && el.scrollWidth <= el.clientWidth + 1;
+        }), 'Bot names can wrap without clipping');
         assert.equal(await bot.getByRole('link', { name: /Project assistant/ }).evaluate(el => getComputedStyle(el).textDecorationLine), 'none');
         await page.locator('[data-widget-type="meter"] .plan-usage').waitFor();
         assert.equal(await page.getByRole('button', { name: 'Refresh dashboard', exact: true }).count(), 1);
-        assert.equal(await page.getByRole('button', { name: 'Edit dashboard', exact: true }).count(), 1);
-        const headerActions = await page.locator('.dashboard-header-actions').evaluate(el => ({ inHeader: !!el.closest('.shell-header'), width: el.getBoundingClientRect().width, targets: [...el.querySelectorAll('button')].map(button => button.getBoundingClientRect().height) }));
-        assert.ok(headerActions.inHeader && headerActions.width <= 128 && headerActions.targets.every(height => height >= 44), 'Compact header controls retain 44px targets');
+        assert.equal(await page.getByRole('button', { name: 'Edit layout', exact: true }).count(), 1);
+        const headerActions = await page.locator('.dashboard-header-actions').evaluate(el => {
+          const header = el.closest('.shell-header')?.getBoundingClientRect(), group = el.getBoundingClientRect();
+          return { insideHeader: !!header && group.left >= header.left && group.right <= header.right,
+            targets: [...el.querySelectorAll('button')].map(button => { const { width, height } = button.getBoundingClientRect(); return { width, height }; }) };
+        });
+        assert.ok(headerActions.insideHeader && headerActions.targets.length === 2 && headerActions.targets.every(target => target.width >= 44 && target.height >= 44), 'Header actions fit in the header and retain 44px targets');
         await page.getByText('Updated 5 min ago', { exact: true }).waitFor();
         const actionWidths = await page.locator('.dashboard-agent-list .btn').evaluateAll(buttons => buttons.map(button => button.getBoundingClientRect().width));
         assert.ok(actionWidths.every(width => Math.abs(width - actionWidths[0]) <= 1), 'Inline action buttons have equal widths');
@@ -140,15 +175,21 @@ async function runPolishView({ before, output, view }) {
       }), 'Whole table rows fit inside the card');
       await capture('operations', width, theme);
       await page.goto(`${server.base}/#dashboards`); await page.locator('.dashboards-manager').waitFor();
-      if (!before) await page.getByRole('button', { name: 'Create with your agent', exact: true }).waitFor();
+      if (!before) await page.getByRole('button', { name: 'Create', exact: true }).waitFor();
       if (!before) { assert.doesNotMatch(await page.locator('.dashboards-manager').innerText(), /0 widgets/); assert.equal(await page.getByText('Empty dashboards are ready for widgets. Open one and tap Add widget.', { exact: true }).count(), 1); }
       await capture('manager', width, theme);
-      await page.getByRole('button', { name: 'Create', exact: true }).click(); await capture('create', width, theme); await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+      if (before) {
+        await page.getByRole('button', { name: 'Create', exact: true }).click(); await capture('create', width, theme); await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+      } else {
+        const dialog = await openBuilder();
+        await capture('create', width, theme);
+        await dialog.getByRole('button', { name: width <= 760 ? 'Back' : 'Close', exact: true }).click();
+      }
       if (width <= 760) await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
       if (!before) { const disclosure = page.locator('.sidebar__disclosure'); if (await disclosure.getAttribute('aria-expanded') === 'false') await disclosure.click(); assert.equal(await page.locator('.sidebar__dashboards .sidebar-island').count(), width <= 760 || page.viewportSize().height < 760 ? 4 : 6); assert.equal(await page.locator('.sidebar__dashboards').getByRole('button', { name: 'All dashboards', exact: true }).count(), 1); }
       await capture('sidebar', width, theme);
-      await open(empty); if (!before) await page.getByRole('button', { name: 'Create with your agent', exact: true }).waitFor(); await capture('empty', width, theme);
-      await open(sales); await page.getByRole('button', { name: 'Edit dashboard', exact: true }).click(); await capture('edit', width, theme);
+      await open(empty); if (!before) await page.getByRole('button', { name: 'Plan with your agent', exact: true }).waitFor(); await capture('empty', width, theme);
+      await open(sales); await page.getByRole('button', { name: before ? 'Edit dashboard' : 'Edit layout', exact: true }).click(); await capture('edit', width, theme);
       await page.getByRole('button', { name: 'Settings: Open tasks', exact: true }).first().click(); await capture('widget-settings', width, theme); await page.getByRole('button', { name: 'Cancel', exact: true }).click();
       await page.getByRole('button', { name: 'Add widget', exact: true }).click(); await capture('add-widget', width, theme);
       if (!before) assert.match(await page.locator('.dashboard-library-item').first().innerText(), /^Ask your agent/);
@@ -162,8 +203,16 @@ async function runPolishView({ before, output, view }) {
       await open(sales); await page.getByRole('button', { name: /^Open:/ }).click(); await page.locator('.tasks-view').waitFor(); pass('Open navigates to Tasks');
       await open(sales); await page.getByRole('button', { name: /^Approve:/ }).click(); await page.getByRole('dialog').getByRole('button', { name: 'Approve', exact: true }).click(); await page.getByRole('dialog').waitFor({ state: 'hidden' });
       assert.equal(server.db.prepare('SELECT status FROM approvals WHERE id=?').get(approvalId.slice(9)).status, 'allowed'); pass('Approve requires confirmation and resolves the owned item');
-      await page.goto(`${server.base}/#dashboards`); await page.getByRole('button', { name: 'Create with your agent', exact: true }).click(); await page.getByRole('dialog', { name: 'Create with your agent', exact: true }).waitFor();
-      assert.equal(await page.getByLabel('Request', { exact: true }).inputValue(), ''); assert.equal(sends, 0); pass('Create with your agent opens the request sheet without sending');
+      await page.goto(`${server.base}/#dashboards`);
+      const config = await server.request(account, 'GET', '/ui/config');
+      const dialog = await openBuilder();
+      const leadName = server.db.prepare('SELECT name FROM bots WHERE id=?').get(account.bot.id).name;
+      assert.equal(await dialog.getByRole('radio', { name: leadName, exact: true }).isChecked(), true);
+      assert.equal(await dialog.getByRole('button', { name: 'Plan with agent', exact: true }).isEnabled(), true);
+      assert.equal(sends, 0);
+      assert.equal(guideTurns, 0);
+      assert.equal((await server.request(account, 'GET', '/ui/config')).body.revision, config.body.revision);
+      pass('Create opens team and goal selection before any guide turn, chat message or save');
     }
   } catch (error) { if (page) await page.screenshot({ path: path.join(output, `failure-${view[0]}-${view[1]}.png`) }); failures.push(error.stack); throw error; }
   finally { await server.close(); fs.writeFileSync(path.join(output, `results-${view[0]}-${view[1]}.json`), JSON.stringify({ passed: checks.length, failed: failures.length, checks, failures, screenshots, counts, guards }, null, 2)); }

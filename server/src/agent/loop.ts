@@ -1,3 +1,4 @@
+import { textApprovalExpired } from '../messaging/store.js';
 import { isReviewApproval } from './review-approvals.js';
 import { apiRunDiagnostic, withApiRunDiagnostics } from './run-diagnostics.js';
 import { resumeVoiceApproval } from '../voice-action-approvals.js';
@@ -48,6 +49,9 @@ import { configureCoordinationRuntime, recordCoordinationJobOutcome, enqueueInte
 import { onJobFinished as onHandoffJobFinished } from '../handoffs/hooks.js';
 import { prepareDeliveryAction } from '../deliverables/approval.js';
 import { bindSetupHandoffRuntime, releaseReadySetupHandoffs } from '../bot-setup.js';
+import { isVaultApprovalKey, scrubToolResult } from '../vault/fill.js';
+import { scrubVaultDeep } from '../vault/redact.js';
+import { audit as vaultAudit } from '../vault/store.js';
 
 // A native CLI generation can span the entire agent workflow, including tool
 // calls. Let it finish or be cancelled; an API request keeps its own deadline.
@@ -834,7 +838,7 @@ async function processCalls(ctx: ToolCtx, st: PendingState, options: { nested?: 
       if (ctx.roomId) appendRow(ctx.roomId, 'notice', { type: 'notice', text: `${getBotRow(botId).name} is waiting for approval. Open this Bot's chat to allow or decline the action.`, tone: 'info' });
       if (options.onPause) options.onPause(st);
       else db.prepare('INSERT OR REPLACE INTO pending_turns(bot_id,state) VALUES (?,?)').run(botId, JSON.stringify(st));
-      setLive(botId, { isRunning: false, activity: { kind: 'waiting_for_you', since: now() }, awaiting: { reason: asksBeforeEveryAction(userId) || Object.hasOwn(COMPUTER_POLICY_TITLES, pol.key) ? pol.title : humanizeSlug(pol.key), since: now() } });
+      setLive(botId, { isRunning: false, activity: { kind: 'waiting_for_you', since: now() }, awaiting: { reason: asksBeforeEveryAction(userId) || Object.hasOwn(COMPUTER_POLICY_TITLES, pol.key) || isVaultApprovalKey(pol.key) ? pol.title : humanizeSlug(pol.key), since: now() } });
       hub.emit(userId, { type: 'tasks', botId });
       return true;
     }
@@ -920,6 +924,8 @@ async function processCalls(ctx: ToolCtx, st: PendingState, options: { nested?: 
         latency('tool', toolStart, { botId, tool: c.name });
       }
     }
+    // Central redaction: no decrypted vault value leaves a tool result for history, transcripts, SSE or the model.
+    res = scrubToolResult(res, botId);
     if (['SWARM_APPS_SEARCH', 'SWARM_APPS_EXECUTE'].includes(c.name) && (res.isError || res.summary === 'failed')) {
       failure = res.summary && res.summary !== 'failed' ? res.summary : 'The connected app operation failed. Check the connection in Settings, then retry. Review activity before repeating any external action.';
       res.endTurn = true;
@@ -1036,6 +1042,7 @@ async function callModel(ctx: ToolCtx, toolsPromise: Promise<any[]>, signal: Abo
   apiRunDiagnostic({ event: 'tools', manifestCount: tools.length });
   // The model is only called when no approval is pending, so every orphaned call can be repaired.
   let input = [{ role: 'system', content: prompt + (ctx.workflowPrompt ? `\n\n${ctx.workflowPrompt}` : '') + (manifest ? `\n\n## Available tools\n${manifest}` : '') }, ...prepareInput(pruneImages(deduplicateBrowserSnapshots(repairHistory(operational ? operationalHistory(history) : history))), model)];
+  input = scrubVaultDeep(input);
   if (setupRetries) input.push({ role: 'system', content: 'The previous response repeated an obsolete setup refusal and was discarded. Answer the latest user request using the active configuration. Setup is already complete.' });
 
   const discloseImages = (omitted: number) => {
@@ -1077,7 +1084,7 @@ async function callModel(ctx: ToolCtx, toolsPromise: Promise<any[]>, signal: Abo
     signal.throwIfAborted();
     if (e?.status === 404 && /image input/i.test(e?.message ?? '')) {
       const prepared = textOnlyInput(body.input);
-      if (!prepared.omitted) throw new Error('The selected API model has no endpoint available for image input. Choose another image-capable model or connect your plan in Settings → Subscriptions. No fallback was used.');
+      if (!prepared.omitted) throw new Error('The selected API model has no endpoint available for image input. Choose another image-capable model or connect your plan in Settings → Models & access. No fallback was used.');
       body.input = prepared.input;
       discloseImages(prepared.omitted);
       // Same selected model/provider. Never reroute a plan request to an API.
@@ -1238,10 +1245,22 @@ export function resolveApproval(userId: string, approvalId: string, decision: 'a
   if (!ap || ap.user_id !== userId) throw new Error('not found');
   if (ap.status !== 'pending') return ap.status as ApprovalStatus;
   if (ap.tool === 'update_profile:timezone' && decision === 'always') decision = 'allow';
-  const status = decision === 'deny' ? 'denied' : decision === 'always' ? 'always' : 'allowed';
+  const expired = textApprovalExpired(userId, approvalId, ap.created_at);
+  // Vault fills are approved per use: "Always allow" never becomes a standing grant.
+  if (isVaultApprovalKey(ap.tool)) {
+    if (decision === 'always') decision = 'allow';
+    if (!expired && decision === 'deny') {
+      const itemId = String(ap.tool).slice(6, String(ap.tool).indexOf('@'));
+      const item = db.prepare('SELECT label FROM vault_items WHERE id=? AND user_id=?').get(itemId, userId) as { label: string } | undefined;
+      const origin = String(ap.tool).slice(String(ap.tool).indexOf('@') + 1);
+      if (item) vaultAudit(userId, itemId, item.label, 'denied', origin === 'unknown' ? null : origin, ap.bot_id);
+    }
+  }
+  const status = expired ? 'expired'
+    : decision === 'deny' ? 'denied' : decision === 'always' ? 'always' : 'allowed';
   db.prepare('UPDATE approvals SET status=?, resolved_at=? WHERE id=?').run(status, now(), approvalId);
   const card = getRow(ap.bot_id, ap.row_seq);
-  if (decision === 'always') {
+  if (status === 'always') {
     // Scope a grant to the mode the user is choosing now, including cards opened before a mode switch.
     const step = db.prepare("SELECT body FROM rows WHERE bot_id=? AND kind='tool-call' AND json_extract(body,'$.callId')=? ORDER BY seq DESC LIMIT 1").get(ap.bot_id, ap.call_id) as { body: string } | undefined;
     const reviewAction = isReviewApproval(approvalId) && card?.body.type === 'card' && card.body.card === 'approval'

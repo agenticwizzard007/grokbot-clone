@@ -56,6 +56,11 @@
 .account { position: relative; display: flex; align-items: center; flex: 1 1 0; min-width: 0; }
 .account .menu { max-width: min(280px, calc(100vw - 32px)); max-height: min(320px, var(--account-menu-height, 320px)); }
 .account .menu__header { overflow-wrap: anywhere; }
+/* Paper v3 account menu: 36px rows in a 248px menu (desktop). */
+@media (min-width: 761px) {
+  .account .menu.has-icons { min-width: 248px; }
+  .account .menu.has-icons .menu__item { height: 36px; }
+}
 @media (max-width: 760px) {
   .account .menu { max-height: min(70dvh, 480px, var(--account-menu-height, 480px)); }
 }
@@ -104,12 +109,16 @@
 
 /* Shared route chrome stays outside lazy pages and loading or empty states. */
 .paper-shell .shell-content { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
-.paper-shell .shell-header { display: flex; flex-shrink: 0; align-items: center; gap: 12px; min-height: 64px; padding: 0 24px; border-bottom: 1px solid var(--color-border-tertiary); background: var(--color-bg-pane); outline: none; }
+.paper-shell .shell-header { display: flex; flex-shrink: 0; align-items: center; gap: 16px; min-height: 64px; padding: 0 32px; border-bottom: 1px solid var(--color-border-tertiary); background: var(--color-bg-pane); outline: none; }
 .shell-header__title { flex: 1; font-size: 15px; line-height: 22px; font-weight: 600; }
-.shell-back, .shell-menu { display: flex; align-items: center; justify-content: center; flex-shrink: 0; gap: 4px; min-height: 36px; min-width: 36px; border-radius: 10px; color: var(--color-text-secondary); font-size: 13px; line-height: 18px; }
+.shell-back, .shell-menu { display: flex; align-items: center; justify-content: center; flex-shrink: 0; gap: 4px; min-height: var(--control-h); min-width: var(--control-h); border-radius: 10px; color: var(--color-text-secondary); font-size: 13px; line-height: 18px; }
 .shell-back { padding: 0 4px; }
 .shell-back:hover, .shell-menu:hover { background: var(--color-bg-hover); }
 .shell-back:focus-visible, .shell-menu:focus-visible, .phone-tabs button:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: -2px; }
+/* A page action in the top bar (the phone Bots "+"), sized like the menu button. */
+.shell-action { display: flex; align-items: center; justify-content: center; flex-shrink: 0; min-width: var(--control-h); min-height: var(--control-h); border-radius: 10px; color: var(--color-text-primary); }
+.shell-action:hover { background: var(--color-bg-hover); }
+.shell-action:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: -2px; }
 #shell-chat-header { flex: 1; min-width: 0; }
 .paper-shell #shell-chat-header .chat__header { padding: 0; min-height: 62px; margin: 0; max-width: none; background: transparent; }
 .paper-shell .chat__context { display: none; }

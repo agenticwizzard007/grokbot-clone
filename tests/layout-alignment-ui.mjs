@@ -79,8 +79,17 @@ export function inspectAlignment({ selector = '.shell-content > :not(.shell-head
   const rect = el => el.getBoundingClientRect();
   const close = (a, b) => Math.abs(a - b) <= 1;
   const textRect = el => {
-    const range = document.createRange(); range.selectNodeContents(el);
-    return range.getBoundingClientRect();
+    // A section action may own a fixed tooltip. Measure its in-flow label or
+    // icon target, not the text of the floating surface it opens.
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), boxes = [];
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!node.textContent.trim() || !node.parentElement.checkVisibility() || node.parentElement.closest('[role="tooltip"], .sr-only')) continue;
+      const range = document.createRange(); range.selectNodeContents(node);
+      boxes.push(range.getBoundingClientRect());
+    }
+    if (!boxes.length) return rect(el);
+    const left = Math.min(...boxes.map(r => r.left)), top = Math.min(...boxes.map(r => r.top));
+    return { left, top, right: Math.max(...boxes.map(r => r.right)), height: Math.max(...boxes.map(r => r.bottom)) - top };
   };
   if (document.documentElement.scrollWidth > innerWidth + 1) issues.push('Horizontal document overflow');
   for (const el of all) {
@@ -94,6 +103,8 @@ export function inspectAlignment({ selector = '.shell-content > :not(.shell-head
     if (el.matches('button, [role="button"], [data-layout="row"]') && r.height < minControl) issues.push(`Below 44px (${r.height}): ${label(el)}`);
     if (el.dataset.layout === 'page') {
       if (!close(parseFloat(cs.paddingLeft), parseFloat(cs.paddingRight))) issues.push(`Unequal Page padding: ${label(el)}`);
+      const gutter = parseFloat(cs.getPropertyValue('--layout-padding'));
+      if (!close(parseFloat(cs.paddingLeft), gutter)) issues.push(`Page gutter differs from its shared token (${cs.paddingLeft} vs ${gutter}px): ${label(el)}`);
       const p = rect(el.parentElement);
       if (!close(r.left - p.left, p.right - r.right)) issues.push(`Page is not centered: ${label(el)}`);
     }
@@ -116,7 +127,8 @@ export function inspectAlignment({ selector = '.shell-content > :not(.shell-head
         if (!close(tr.top + tr.height / 2, ar.top + ar.height / 2)) issues.push(`Section action text not centered: ${label(el)} (${Math.abs(tr.top + tr.height / 2 - ar.top - ar.height / 2).toFixed(2)}px)`);
         if (!close(rect(action).right, rect(el.closest('[data-layout="section"]')).right)) issues.push(`Section action right edge: ${label(el)}`);
         const ts = getComputedStyle(title);
-        if (ts.fontSize !== '13px' || ts.lineHeight !== '18px' || ts.fontWeight !== '600') issues.push(`Section title style: ${label(el)}`);
+        const [fontSize, lineHeight, fontWeight] = el.closest('.settings-reference') ? ['14px', '20px', '500'] : ['13px', '18px', '600'];
+        if (ts.fontSize !== fontSize || ts.lineHeight !== lineHeight || ts.fontWeight !== fontWeight) issues.push(`Section title style: ${label(el)}`);
       }
     }
   }
@@ -176,7 +188,7 @@ async function main() {
             await page.route('**/api/auth/phone/start', r => r.fulfill({ json: { id: 'layout-code', delivery: 'sent', textNumber: null, line: null } }));
           }
           await page.goto('about:blank'); await page.goto(server.base + '/' + hash.replace(/^\//, ''));
-          await page.locator(route.signedOut ? '.signin, .access-signin, .join' : '.shell-header').first().waitFor();
+          await page.locator(route.signedOut ? '.signin, .access-signin, .join' : '.shell-header:visible, .app-settings:visible').first().waitFor();
           if (route.code) {
             await page.locator('input[type=tel]').fill('+15555550123');
             await page.getByRole('button', { name: 'Continue with phone', exact: true }).click();

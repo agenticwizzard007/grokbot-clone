@@ -6,18 +6,11 @@ import { describeCron } from '../../store.js';
 import { rangeBounds, usageReport, usageTimezone, type UsageRange } from '../../usage.js';
 import { planUsageRange } from '../../plan-usage.js';
 import { reportDay, reportDayStart, shiftDay } from '../../report-days.js';
-import { SourceError, type Params, type SourceData } from './catalog.js';
+import { botSelection, hasOwnedBotScope, SourceError, type Params, type SourceData } from './catalog.js';
 
 type Row = Record<string, any>;
 const all = (sql: string, args: (string | number)[]) => db.prepare(sql).all(...args) as Row[];
 const one = (sql: string, args: (string | number)[]) => db.prepare(sql).get(...args) as Row;
-
-function botScope(userId: string, params: Params) {
-  if (params.botId && !db.prepare('SELECT 1 FROM bots WHERE user_id=? AND id=?').get(userId, params.botId)) {
-    throw new SourceError('not_found', 'Bot not found.');
-  }
-  return { where: 'b.user_id=?' + (params.botId ? ' AND b.id=?' : ''), args: params.botId ? [userId, params.botId] : [userId] };
-}
 
 /** Routine receipts supersede their associated jobs, including follow-up jobs. */
 const runsSql = `WITH runs AS (
@@ -43,15 +36,22 @@ const runsSql = `WITH runs AS (
 /** Called only with parsed params and a session user. Every SQL scope is account bound. */
 export function resolveSource(id: string, userId: string, params: Params): SourceData {
   if (!userId) throw new SourceError('not_found', 'Account not found.');
-  const scope = botScope(userId, params), limit = Number(params.limit ?? 25), now = Date.now();
+  if (!hasOwnedBotScope(userId, params)) throw new SourceError('not_found', 'Bot not found.');
   if (AGENTIC_SOURCES.includes(id)) return agenticSource(id, userId, params);
+  const selected = botSelection(params);
+  const scope = {
+    where: 'b.user_id=?' + (selected ? ` AND b.id IN (${selected.placeholders})` : ''),
+    args: [userId, ...(selected?.ids ?? [])],
+  };
+  const limit = Number(params.limit ?? 25), now = Date.now();
   const range = (params.range ?? '7d') as UsageRange;
   // Scan tasks against one account-owned id set instead of looking up the Bot
   // separately for every task. The existing schema has no task Bot index.
-  const taskWhere = 't.bot_id IN (SELECT b.id FROM bots b WHERE b.user_id=?)' + (params.botId ? ' AND t.bot_id=?' : '');
+  const taskWhere = `t.bot_id IN (SELECT b.id FROM bots b WHERE ${scope.where})`;
   if (id === 'tasks.counts' || id === 'tasks.list') {
-    const where = taskWhere + (params.state ? ' AND t.state=?' : '');
-    const args = [...scope.args, ...(params.state ? [params.state] : [])];
+    const state = typeof params.state === 'string' ? params.state : undefined;
+    const where = taskWhere + (state ? ' AND t.state=?' : '');
+    const args = [...scope.args, ...(state ? [state] : [])];
     const counts = one(`SELECT COUNT(*) AS total, COALESCE(SUM(t.state='working'),0) AS working,
       COALESCE(SUM(t.state='needs_input'),0) AS needs_input, COALESCE(SUM(t.state='done'),0) AS done
       FROM tasks t WHERE ${where}`, args);
@@ -77,20 +77,25 @@ export function resolveSource(id: string, userId: string, params: Params): Sourc
     return { rows: series, count: series.reduce((n, day) => n + day.created, 0) };
   }
   if (id === 'bots.list' || id === 'bots.status') {
-    const count = one('SELECT COUNT(*) AS n FROM bots b WHERE b.user_id=?', [userId]).n;
+    const count = one(`SELECT COUNT(*) AS n FROM bots b WHERE ${scope.where}`, scope.args).n;
     if (id === 'bots.list') return { count, rows: all(`SELECT b.id, b.name, b.avatar_shape AS avatarShape,
-      b.avatar_color AS avatarColor, b.updated_at AS lastActiveAt FROM bots b WHERE b.user_id=? ORDER BY b.updated_at DESC,b.id LIMIT ?`, [userId, limit]) };
+      b.avatar_color AS avatarColor, b.updated_at AS lastActiveAt FROM bots b WHERE ${scope.where} ORDER BY b.updated_at DESC,b.id LIMIT ?`, [...scope.args, limit]) };
     const attention = new Set(needsYou(userId).map(item => item.botId));
     return { count, rows: all(`WITH selected AS (
-        SELECT id,name,user_id,updated_at FROM bots WHERE user_id=? ORDER BY updated_at DESC,id LIMIT ?
+        SELECT b.id,b.name,b.user_id,b.updated_at FROM bots b WHERE ${scope.where} ORDER BY b.updated_at DESC,b.id LIMIT ?
       ), open AS (SELECT t.bot_id,COUNT(*) AS n FROM tasks t
         WHERE t.state<>'done' AND t.bot_id IN (SELECT id FROM selected) GROUP BY t.bot_id)
       SELECT b.id,b.name,COALESCE(o.n,0) AS openTasks,
         EXISTS(SELECT 1 FROM agent_jobs j WHERE j.user_id=b.user_id AND j.bot_id=b.id AND j.state='running') AS working
-      FROM selected b LEFT JOIN open o ON o.bot_id=b.id ORDER BY b.updated_at DESC,b.id`, [userId, limit])
+      FROM selected b LEFT JOIN open o ON o.bot_id=b.id ORDER BY b.updated_at DESC,b.id`, [...scope.args, limit])
       .map(({ working, ...bot }) => ({ ...bot, status: attention.has(bot.id) ? 'needs_you' : working ? 'working' : 'ready' })) };
   }
-  if (id === 'needsYou.list') { const rows = needsYou(userId); return { count: rows.length, rows: rows.slice(0, limit).map(({ id, type, botName, title, createdAt }) => ({ id, type, botName, title, createdAt })) }; }
+  if (id === 'needsYou.list') {
+    // Resolve mirrored approvals before scoping by the Bot that displays them.
+    const attention = needsYou(userId);
+    const rows = selected ? attention.filter(item => selected.ids.includes(item.botId)) : attention;
+    return { count: rows.length, rows: rows.slice(0, limit).map(({ id, type, botName, title, createdAt }) => ({ id, type, botName, title, createdAt })) };
+  }
   if (id === 'usage.summary' || id === 'usage.series') {
     const report = usageReport(userId, range, undefined, now);
     const counted = planUsageRange(userId, range, now);
@@ -108,7 +113,7 @@ export function resolveSource(id: string, userId: string, params: Params): Sourc
   }
   if (id === 'routines.upcoming') {
     const routines = all(`SELECT r.id, r.name, r.schedule, r.timezone, b.name AS botName FROM routines r
-      JOIN bots b ON b.id=r.bot_id WHERE b.user_id=? AND r.enabled=1 AND r.schedule NOT LIKE 'event:%'`, [userId]);
+      JOIN bots b ON b.id=r.bot_id WHERE ${scope.where} AND r.enabled=1 AND r.schedule NOT LIKE 'event:%'`, scope.args);
     const rows: Row[] = []; let count = 0;
     const end = now + Number(params.days) * 86400_000;
     for (const routine of routines) {
@@ -129,8 +134,8 @@ export function resolveSource(id: string, userId: string, params: Params): Sourc
   }
   if (id.startsWith('runs.')) {
     const { from, to, days } = rangeBounds(range, now, usageTimezone(userId));
-    const where = `${params.botId ? 'botId=? AND ' : ''}${id === 'runs.recent' ? '1=1' : 'createdAt BETWEEN ? AND ?'}`;
-    const args = [userId, userId, userId, userId, ...(params.botId ? [params.botId] : []), ...(id === 'runs.recent' ? [] : [from, to])];
+    const where = `${selected ? `botId IN (${selected.placeholders}) AND ` : ''}${id === 'runs.recent' ? '1=1' : 'createdAt BETWEEN ? AND ?'}`;
+    const args = [userId, userId, userId, userId, ...(selected?.ids ?? []), ...(id === 'runs.recent' ? [] : [from, to])];
     const count = one(`${runsSql} SELECT COUNT(*) AS n FROM runs WHERE ${where}`, args).n;
     if (id === 'runs.recent') return { count, rows: all(`${runsSql} SELECT id, botName, kind, state, startedAt,
       CASE WHEN startedAt IS NULL THEN NULL ELSE MAX(0,COALESCE(finishedAt,?)-startedAt) END AS durationMs

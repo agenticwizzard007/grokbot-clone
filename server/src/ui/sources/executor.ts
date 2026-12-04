@@ -1,7 +1,6 @@
-import { db } from '../../db.js';
 import { getLive } from '../../store.js';
 import { cachedWindows } from './cached-windows.js';
-import { SourceError, sourceById, type SourceData, type Params, type Source } from './catalog.js';
+import { hasOwnedBotScope, SourceError, sourceById, type SourceData, type Params, type Source } from './catalog.js';
 import { SourceRunner } from './runner.js';
 
 export type DataResult = (SourceData & { ok: true; fetchedAt: number }) |
@@ -30,7 +29,7 @@ export class DataExecutor {
     if (!parsed.success) return fail('invalid_value', 'Invalid data source parameters.');
     const params = parsed.data as Params;
     // Recheck ownership even for a warm cache after a Bot was removed or moved.
-    if (!userId || (params.botId && !db.prepare('SELECT 1 FROM bots WHERE user_id=? AND id=?').get(userId, params.botId))) return fail('not_found', 'Bot not found.');
+    if (!hasOwnedBotScope(userId, params)) return fail('not_found', 'Bot not found.');
     const key = JSON.stringify([userId, source.id, Object.fromEntries(Object.entries(params).sort(([a], [b]) => a.localeCompare(b)))]);
     if (fresh) this.cache.delete(key);
     const hit = this.cache.get(key);

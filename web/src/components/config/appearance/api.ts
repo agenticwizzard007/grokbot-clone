@@ -2,8 +2,8 @@ import type { StoredPreview, UiConfig, Violation } from '@shared/ui-config/index
 export class AppearanceError extends Error {
   constructor(readonly errors: Violation[]) { super(errors.map(error => `${error.message}${error.hint ? ` ${error.hint}` : ''}${error.suggested ? ` Try ${error.suggested}.` : ''}`).join(' ')); }
 }
-export async function appearanceRequest<T>(path: string, method = 'GET', body?: unknown, revision?: number): Promise<T> {
-  const response = await fetch(`/api${path}`, { method, credentials: 'include', headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(revision === undefined ? {} : { 'If-Match': `"${revision}"` }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+export async function appearanceRequest<T>(path: string, method = 'GET', body?: unknown, revision?: number, signal?: AbortSignal): Promise<T> {
+  const response = await fetch(`/api${path}`, { method, signal, credentials: 'include', headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(revision === undefined ? {} : { 'If-Match': `"${revision}"` }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   const result = await response.json();
   if (!response.ok) throw new AppearanceError(result.details ?? [{ code: result.code ?? 'invalid_value', path: '', message: result.message ?? 'Could not update layout.' }]);
   return result as T;

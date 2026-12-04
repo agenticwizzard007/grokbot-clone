@@ -10,7 +10,12 @@
 @keyframes pop { from { opacity: 0; transform: scale(0.98) translateY(4px); } to { opacity: 1; transform: none; } }
 .modal__header { position: relative; display: flex; align-items: center; padding: 16px; border-bottom: 0.5px solid var(--color-border-secondary); }
 .modal__title { font-size: 14px; font-weight: 600; line-height: 22px; letter-spacing: -0.15px; color: var(--color-ink); }
-.confirm-dialog .modal__title { min-width: 0; overflow-wrap: anywhere; }
+.confirm-dialog { width: min(400px, 100%); }
+.confirm-dialog .layout-page { overflow-y: auto; }
+.confirm-dialog .layout-page__content :is(h1, p, button) { overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  :root .modal-root .confirm-dialog { align-self: flex-end; height: auto !important; border-radius: var(--radius-card) var(--radius-card) 0 0; }
+}
 .modal__close { position: absolute; right: 10px; top: 10px; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: var(--radius-full); }
 .modal__close:hover { background: var(--color-bg-hover); }
 .modal__footer { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 12px 12px 16px; border-top: 0.5px solid var(--color-border-secondary); }
@@ -50,9 +55,10 @@
 .search-row { display: flex; align-items: center; gap: 16px; height: 56px; padding: 8px 12px; border-radius: 14px; flex-shrink: 0; width: 100%; }
 .search-row.is-active { background: var(--color-bg-active); }
 .search-row__text { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; }
-.search-row__name, .search-row__sub { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.search-row__name { font-size: 14px; line-height: 20px; letter-spacing: 0.14px; color: var(--color-ink); }
-.search-row__sub { font-size: 13px; line-height: 18px; letter-spacing: 0.195px; color: var(--color-text-secondary); }
+/* Labels wrap rather than truncate (Paper rule 0.3). */
+.search-row__name, .search-row__sub { display: block; white-space: normal; overflow-wrap: anywhere; }
+.search-row__name { font-size: 14px; line-height: 20px; font-weight: 500; letter-spacing: 0.14px; color: var(--color-ink); }
+.search-row__sub { font-size: 12px; line-height: 16px; letter-spacing: 0.12px; color: var(--color-text-tertiary); }
 .search-modal__empty { padding: 24px 12px; font-size: 14px; color: var(--color-text-tertiary); }
 
 /* Connect Apps: 900x702 */

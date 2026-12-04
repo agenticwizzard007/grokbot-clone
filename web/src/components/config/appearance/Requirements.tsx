@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ButtonGroup, Card, Row, Section } from '../../layout';
+import { Card, Row, Section } from '../../layout';
 import { prefillComposer } from '../../Composer';
 import { openConversation } from '../../../configStore';
 import { useStore } from '../../../store';
@@ -32,12 +32,14 @@ export function Requirements({ embedded = false }: { embedded?: boolean }) {
     prefillComposer(bot.id, 'Help me describe my role and goals for my dashboards: ');
     openConversation(bot.id);
   };
+  const loaded = available && !loading && !error ? profile : null;
+  const detail = !available ? <span role="status">{status === 'loading' ? 'Loading your profile...' : 'Dashboard suggestions are not available for your account yet.'}</span>
+    : loading ? <span role="status">Loading your profile...</span> : error ? <span role="alert">{error}</span>
+      : loaded && (loaded.role || loaded.goals.length) ? loaded.goals.join(' · ') || undefined : 'Share your role and goals.';
   return <Section title={embedded ? 'About you' : undefined} className="requirements-settings" aria-label="About you">
-    <Card className="requirements-card">
-      {!available ? <p role="status">{status === 'loading' ? 'Loading your profile...' : 'Dashboard suggestions are not available for your account yet.'}</p> : loading ? <p role="status">Loading your profile...</p> : error ? <p role="alert">{error}</p>
-        : profile?.role || profile?.goals.length ? <Row title={profile.role || 'Your goals'} subtitle={profile.goals.join(' · ') || undefined} />
-          : <p>Share your role and goals.</p>}
-      <ButtonGroup><button type="button" className="cfg-btn cfg-btn--primary" disabled={!bot} onClick={ask}>Tell your agent</button></ButtonGroup>
+    <Card variant="list" className="requirements-card">
+      <Row title={loaded?.role || (loaded?.goals.length ? 'Your goals' : 'Your profile')} subtitle={detail}
+        trailing={<button type="button" className="cfg-btn cfg-btn--primary" disabled={!bot} onClick={ask}>Tell your agent</button>} />
     </Card>
   </Section>;
 }

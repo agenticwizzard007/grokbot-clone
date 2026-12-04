@@ -282,8 +282,8 @@ try {
   const nav = page.getByRole('navigation', { name: 'Settings sections' });
   assert.equal(await nav.locator('xpath=ancestor::*[contains(@class,"app-settings__nav")]').count(), 1);
   await shot('access-general-desktop-light.png');
-  await button('Collapse sidebar').click();
-  await button('Expand sidebar').click();
+  assert.equal(await page.locator('.sidebar').count(), 0, 'Desktop Settings hides the chat sidebar');
+  assert.equal(await page.locator('.shell-header').isVisible(), false, 'Desktop Settings hides the shell header');
   await nav.getByLabel('Search settings').fill('sessions');
   await nav.getByRole('button', { name: 'Account', exact: true }).click();
   await heading('Your account').waitFor();

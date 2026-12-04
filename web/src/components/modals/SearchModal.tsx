@@ -7,7 +7,7 @@ import { FileText, ListTodo, LayoutDashboard } from 'lucide-react';
 import '../../styles/search.css';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { BotAvatarFor } from '../../avatar/BotAvatar';
-import { displayName, useStore } from '../../store';
+import { useStore } from '../../store';
 import { Icon } from '../Icon';
 import { openConversation } from '../../configStore';
 import { api, type ConversationSearchHit } from '../../lib/api';
@@ -44,6 +44,7 @@ export function SearchModal({ inline = false }: { inline?: boolean }) {
   const bots = useStore((s) => s.bots);
   const accountId = useStore((s) => s.user?.id);
   const setModal = useStore((s) => s.setModal);
+  const mobile = useStore((s) => s.mobile);
   const [q, setQ] = useState('');
   const [active, setActive] = useState(0);
   const [work, setWork] = useState<WorkHit[]>([]);
@@ -165,7 +166,9 @@ export function SearchModal({ inline = false }: { inline?: boolean }) {
             else if (e.key === 'Enter' && items[active]) { e.preventDefault(); choose(items[active]); }
           }}
         />
-        <button type="button" className="icon-btn" aria-label="Close search" onClick={close}><Icon name="close" size={20} /></button>
+        {mobile
+          ? <button type="button" className="icon-btn search-modal__close" aria-label="Close search" onClick={close}><Icon name="close" size={20} /></button>
+          : <button type="button" className="search-modal__esc" aria-label="Close search" title="Close search" onClick={close}><kbd aria-hidden="true">Esc</kbd></button>}
       </div>
       <div className="search-modal__results" ref={listRef} role="listbox" aria-label="Search results">
         {botResults > 0 && <div className="search-modal__section">Bots</div>}
@@ -181,10 +184,10 @@ export function SearchModal({ inline = false }: { inline?: boolean }) {
             onMouseMove={() => setActive(i)}
             onClick={() => choose({ kind: 'bot', id: b.id })}
           >
-            <BotAvatarFor bot={b} size={28} />
+            <BotAvatarFor bot={b} size={24} />
             <span className="search-row__text">
-              <SearchText className="search-row__name" text={displayName(b)} fallback="Bot" />
-
+              <SearchText className="search-row__name" text={b.name} fallback="Bot" />
+              <span className="search-row__sub">{b.kind === 'room' ? 'Room' : b.label || (b.isPrimary ? 'Primary' : 'Bot')}</span>
             </span>
           </button>
         ))}
@@ -213,11 +216,11 @@ export function SearchModal({ inline = false }: { inline?: boolean }) {
             </button>
           );
         })}
-        {work.length > 0 && <div className="search-modal__section">Files and tasks</div>}
+        {work.length > 0 && <div className="search-modal__section">Artifacts and tasks</div>}
         {work.map((item, j) => {
           const index = botResults + messageItems.length + j;
           return <button key={`${item.kind}:${item.id}`} type="button" className={`search-row${index === active ? ' is-active' : ''}`} role="option" aria-selected={index === active} data-idx={index} onMouseMove={() => setActive(index)} onClick={() => void choose(item)}>
-            {item.kind === 'file' ? <FileText size={20} aria-hidden /> : <ListTodo size={20} aria-hidden />}<span className="search-row__text"><SearchText className="search-row__name" text={item.title} fallback={item.kind === 'file' ? 'Saved file' : 'Task details'} /><SearchText className="search-row__sub" text={bots.find(bot => bot.id === item.botId)?.name ?? 'Bot'} fallback="Bot" /></span>
+            {item.kind === 'file' ? <FileText size={20} aria-hidden /> : <ListTodo size={20} aria-hidden />}<span className="search-row__text"><SearchText className="search-row__name" text={item.title} fallback={item.kind === 'file' ? 'Artifact' : 'Task details'} /><SearchText className="search-row__sub" text={bots.find(bot => bot.id === item.botId)?.name ?? 'Bot'} fallback="Bot" /></span>
           </button>;
         })}
         {items.at(-1)?.kind === 'dashboards' && <button type="button" role="option" aria-selected={active === items.length - 1} data-idx={items.length - 1} className={`search-row${active === items.length - 1 ? ' is-active' : ''}`} onMouseMove={() => setActive(items.length - 1)} onClick={() => void choose({ kind: 'dashboards' })}><LayoutDashboard size={20} aria-hidden /><span className="search-row__name">Dashboards</span></button>}

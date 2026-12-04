@@ -33,8 +33,9 @@ test('fresh signed-in account creates its first dashboard from the client', asyn
   try {
     await page.goto(`${server.base}/#dashboards`);
     await page.getByRole('button', { name: 'Create', exact: true }).click();
+    await page.getByRole('button', { name: 'Start blank', exact: true }).click();
     await page.getByLabel('Name', { exact: true }).fill('Daily summary');
-    await page.getByRole('dialog').getByRole('button', { name: 'Create', exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Create dashboard', exact: true }).click();
     await page.getByRole('button', { name: 'Add widget', exact: true }).waitFor();
     assert.match(page.url(), /#dash\/daily-summary-/);
     const saved = await account.request('GET', '/ui/config');
@@ -75,6 +76,8 @@ async function quietDashboards(instance: any, account: any) {
       await page.getByRole('dialog').waitFor();
     } else if (route.startsWith('#dash/')) await page.getByRole('button', { name: 'Add widget', exact: true }).waitFor();
     else if (route.endsWith('/use')) await page.getByText('Dashboard suggestions are not available for your account yet.', { exact: true }).waitFor();
+    // At this 390px default, phone Layout leaves dashboards to their own Settings tab.
+    else if (route === '#settings/appearance') await page.getByRole('group', { name: 'Layout controls', exact: true }).waitFor();
     else await page.locator('#appearance-dashboards').waitFor();
     await page.waitForTimeout(150);
     assert.equal(await page.getByRole('button', { name: 'Suggest a dashboard for me', exact: true }).count(), 0, route);
@@ -98,28 +101,20 @@ test('per-account suggestion override is advertised before any requirements requ
   finally { await account.context.close(); }
 });
 
-test('UI_ADAPT on: requirements load only when Suggest opens, then preview and Apply work', async () => {
-  const account = await server.context(browser), page = await account.context.newPage(), requests: string[] = [], errors: string[] = [];
-  page.on('request', (request: any) => { if (new URL(request.url()).pathname.startsWith('/api/ui/requirements')) requests.push(request.method()); });
-  page.on('console', (message: any) => { if (message.type() === 'error') errors.push(message.text()); });
+test('agent-aware creation reads roles without writing or probing the personal profile', async () => {
+  const account = await server.context(browser), page = await account.context.newPage(), requirements: string[] = [], errors: string[] = [];
+  page.on('request', (request: any) => { if (new URL(request.url()).pathname.startsWith('/api/ui/requirements')) requirements.push(request.method()); });
+  page.on('pageerror', (error: Error) => errors.push(error.message));
   try {
-    assert.equal((await account.request('GET', '/ui/config')).body.flags.ui_adapt, true);
     await page.goto(`${server.base}/#dashboards`);
-    await page.getByRole('button', { name: 'Suggest a dashboard for me', exact: true }).waitFor();
     await page.getByRole('button', { name: 'Create', exact: true }).click();
-    await page.getByRole('dialog').waitFor(); assert.deepEqual(requests, []);
-    await page.getByRole('dialog').getByRole('button', { name: 'Suggest a dashboard for me', exact: true }).click();
-    await page.getByLabel('Role', { exact: true }).fill('Project coordinator');
-    // Development StrictMode can replay the mount read; writes must remain singular.
-    const reads = requests.length;
-    assert.ok(reads >= 1 && reads <= 2); assert.ok(requests.every(method => method === 'GET'));
-    await page.getByLabel('Goals', { exact: true }).fill('Draft the launch email');
-    await page.getByRole('button', { name: 'Preview dashboard', exact: true }).click();
-    await page.getByRole('button', { name: 'Apply', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Which agent is this for?', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Suggest dashboard', exact: true }).click();
+    await page.getByRole('heading', { name: 'Choose what to showcase', exact: true }).waitFor();
     assert.deepEqual((await account.request('GET', '/ui/config')).body.doc.dashboards, []);
-    await page.getByRole('button', { name: 'Apply', exact: true }).click();
-    await page.getByRole('button', { name: 'Edit dashboard', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Create dashboard', exact: true }).click();
+    await page.getByRole('button', { name: 'Edit layout', exact: true }).waitFor();
     assert.equal((await account.request('GET', '/ui/config')).body.doc.dashboards.length, 1);
-    assert.deepEqual(requests, [...Array(reads).fill('GET'), 'PUT', 'POST']); assert.deepEqual(errors, []);
+    assert.deepEqual(requirements, []); assert.deepEqual(errors, []);
   } finally { await account.context.close(); }
 });
