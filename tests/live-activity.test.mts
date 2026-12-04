@@ -177,3 +177,14 @@ test('watchdog sends heartbeats and ends a run without progress with its last st
   assert.ok(!aborted!.message.includes('abc123'));
   assert.equal(beats.at(-1).stalled, true);
 });
+
+test('sidebar step labels fit two lines without cutting a word', async () => {
+  const { sidebarStepLabel, SIDEBAR_LABEL_MAX } = await import('../web/src/activity/liveStep.ts');
+  assert.equal(sidebarStepLabel('Calling GitHub: list pull requests'), 'GitHub: list pull requests');
+  assert.equal(sidebarStepLabel('Calling Google Calendar: find free slots between two attendees'), 'Using Google Calendar');
+  assert.equal(sidebarStepLabel('Searching GitHub actions'), 'Searching GitHub actions');
+  assert.equal(sidebarStepLabel(`Running: ${'npm run build && npm test '.repeat(3)}`), 'Running a command');
+  const long = sidebarStepLabel('Reading the quarterly planning document and its attached spreadsheets');
+  assert.ok(long.length <= SIDEBAR_LABEL_MAX && long.endsWith('…'));
+  assert.ok('Reading the quarterly planning document and its attached spreadsheets'.startsWith(`${long.slice(0, -1)} `), 'cut at a word boundary');
+});
