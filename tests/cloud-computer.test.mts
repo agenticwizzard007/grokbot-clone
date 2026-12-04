@@ -250,6 +250,27 @@ test('companion handshake in cloudvm mode is decided per account', async () => {
   }
 });
 
+test('a Bot browser closed while idle stays listed (logins kept) and Watch never reopens it', async () => {
+  const lastUsedAt = Date.now() - 12 * 60_000;
+  vmCompanion.ws.send(JSON.stringify({ event: 'browsers', bots: ['bot-open'], closed: [{ botId: 'bot-vm-user', lastUsedAt }, { botId: 'bot-open', lastUsedAt }, { botId: '../bad', lastUsedAt }] }));
+  await until(() => computers.screens('vm-user').some((x) => x.closed));
+  const screens = computers.screens('vm-user');
+  assert.deepEqual(screens.find((x) => x.botId === 'bot-vm-user'), { botId: 'bot-vm-user', screenId: 'browser', lastUsedAt, closed: true });
+  assert.equal(screens.find((x) => x.botId === 'bot-open')?.closed, undefined, 'an open browser is never listed as closed');
+  assert.ok(!screens.some((x) => x.botId === '../bad'));
+  assert.deepEqual(computers.state('vm-user').screens.map((x) => x.botId), ['bot-open'], 'the state lists open browsers only');
+  // Watching the closed browser: the viewer closes and nothing is sent to the VM (no Chrome start).
+  const before = requests.length;
+  let closed: [number, string] | null = null;
+  const client = { readyState: 1, close: (code: number, reason: string) => { closed = [code, reason]; }, once: () => {}, on: () => {}, send: () => {} } as any;
+  await computers.viewer(client, 'vm-user', 'bot-vm-user', 'watch');
+  assert.ok(closed && closed[0] === 4404 && /closed/.test(closed[1]), String(closed));
+  assert.equal(requests.length, before, 'no request reached the VM');
+  // The Bot's own next use reopens it: the server lists it as open again.
+  vmCompanion.ws.send(JSON.stringify({ event: 'browsers', bots: [], closed: [] }));
+  await until(() => !computers.screens('vm-user').length);
+});
+
 test('VM size is capped at VM_MAX_MEMORY_MB (2048) on two shared vCPUs so Fly can suspend it', () => {
   for (let i = 0; i < 3; i++) db.prepare('INSERT INTO bots(id,user_id,name,created_at,updated_at) VALUES (?,?,?,?,?)').run(`extra-${i}`, 'vm-sleep', `extra ${i}`, t0, t0);
   assert.deepEqual(cloud.sizeFor('vm-sleep'), { memoryMb: 2048, cpus: 2 });

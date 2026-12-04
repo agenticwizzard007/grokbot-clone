@@ -48,7 +48,8 @@
 //   --data-dir DIR            where Bot profiles live (default ~/.swarm-companion)
 //   --allow-private-network   let Bots open localhost / LAN addresses
 //   --no-sandbox              pass --no-sandbox to Chrome (only for containers/root)
-//   --idle-minutes N          close a Bot's browser after N idle minutes (default 30)
+//   --idle-minutes N          close a Bot's browser after N idle minutes (default 10 with --multi,
+//                             30 otherwise; 0 = never; or SWARM_BROWSER_IDLE_CLOSE_MIN). Logins are kept.
 //   --viewer-fps N            Linux desktop watching rate, 1–60 (default 20)
 //   --control-fps N           Linux desktop taking-control rate, 1–60 (default 20)
 //   --viewer-width N          live view width, independent of agent screenshots (default 1920)
@@ -67,7 +68,7 @@ import http from 'node:http';
 import https from 'node:https';
 import { randomUUID } from 'node:crypto';
 
-const VERSION = '1.6.3';
+const VERSION = '1.6.4';
 const W = 1280;
 const H = 800;
 
@@ -559,7 +560,13 @@ function defaultDataDir() {
 const DATA_DIR = path.resolve(opt('data-dir', defaultDataDir()));
 const ALLOW_PRIVATE = flag('allow-private-network');
 const NO_SANDBOX = flag('no-sandbox');
-const IDLE_MS = Number(opt('idle-minutes', '30')) * 60_000;
+/** Close a Bot's browser after this long without browser use (0 = never). Its profile, and so its logins, is kept. */
+const IDLE_MS = (() => {
+  const raw = Number(opt('idle-minutes', process.env.SWARM_BROWSER_IDLE_CLOSE_MIN ?? (MULTI ? '10' : '30')));
+  return Number.isFinite(raw) && raw > 0 ? raw * 60_000 : 0;
+})();
+/** How often idle browsers are checked (seconds; tests use a short interval). */
+const IDLE_SWEEP_MS = Math.max(250, Number(process.env.SWARM_BROWSER_IDLE_SWEEP_SEC ?? 60) * 1000 || 60_000);
 /** Set when Swarm's server started this companion ("Use this computer"): exit when that server is gone. */
 const PARENT_PID = Number(opt('parent-pid', '0')) || 0;
 /** --local-device: where the Swarm Mac app reads which Bots are acting (its private folder). */
@@ -2138,20 +2145,32 @@ async function createScreen(botId) {
 
 function screenFor(botId) {
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(String(botId))) throw new Error('bad bot id');
+  // A screen still shutting down holds this Bot's profile: reopen only after it is gone.
+  const shutting = closingScreens.get(botId);
+  if (shutting) return shutting.then(() => screenFor(botId));
   let p = screens.get(botId);
   if (!p) {
-    p = createScreen(botId);
+    // Low on memory: first close the least recently used idle browser of another Bot.
+    p = makeRoomForScreen(botId).catch((e) => log(`Could not free memory: ${e.message}`)).then(() => createScreen(botId));
     screens.set(botId, p);
+    screenUse.set(botId, Date.now());
+    if (closedScreens.delete(botId)) reportBrowsers();
     p.then((s) => { reportBrowsers(); s.warm?.(); }, () => { if (screens.get(botId) === p) screens.delete(botId); });
   }
   return p;
 }
 
-async function closeScreen(botId) {
+function closeScreen(botId) {
   const p = screens.get(botId);
-  if (!p) return;
+  if (!p) return closingScreens.get(botId) ?? Promise.resolve();
   screens.delete(botId);
   reportBrowsers();
+  const done = shutScreen(botId, p).finally(() => { if (closingScreens.get(botId) === done) closingScreens.delete(botId); });
+  closingScreens.set(botId, done);
+  return done;
+}
+
+async function shutScreen(botId, p) {
   const s = await p.catch(() => null);
   if (!s) return;
   s.desktop.stopScreencasts();
@@ -2161,6 +2180,84 @@ async function closeScreen(botId) {
   for (const proc of s.procs.reverse()) { try { proc.kill('SIGTERM'); } catch { /* gone */ } }
   usedDisplays.delete(s.n);
   log(`Closed screen ${s.display} of Bot ${botId} (its browser profile is kept)`);
+}
+
+// ---------- closing idle Bot browsers (--multi) ----------
+//
+// Each Bot's browser (Xvfb, Chrome, Playwright MCP) costs about 400 MB, and a VM has 2 GB. A Bot's screen is
+// closed after IDLE_MS without browser use, and the least recently used idle one is closed first when memory
+// runs low. Never while it is watched, while that Bot has a request in flight, or while it has a running
+// background job; when unsure, it stays open. Chrome shuts down in order (stopProfileChrome), so its profile
+// keeps cookies and logins, and the Bot's next browser or screen call reopens it.
+
+/** botId -> last browser or screen use (ms). */
+const screenUse = new Map();
+/** botId -> requests in flight. */
+const screenBusy = new Map();
+/** botId -> last use, for screens closed while idle: still listed in Settings, with logins kept. */
+const closedScreens = new Map();
+/** botId -> a screen shutting down (its Chrome still holds the profile). */
+const closingScreens = new Map();
+/** Requests that use (or would start) the Bot's browser or screen. */
+const BROWSER_USE = new Set(['browser', 'captcha', 'open', 'click', 'drag', 'type', 'key', 'scroll', 'screenshot']);
+/** Before starting another screen, keep at least this much memory free (MB; 0 = never close for memory). */
+const MIN_FREE_MB = Math.max(0, Number(process.env.SWARM_BROWSER_MIN_FREE_MB ?? 450) || 0);
+const LRU_MIN_IDLE_MS = Math.max(0, Number(process.env.SWARM_BROWSER_LRU_MIN_IDLE_SEC ?? 60) * 1000);
+
+/** Free memory (MB) for new processes: MemAvailable, or less if a cgroup limit is closer. Null if unknown. */
+export function memoryAvailableMb(meminfo = process.env.SWARM_MEMINFO || '/proc/meminfo') {
+  let free = null;
+  try { const kb = Number(fs.readFileSync(meminfo, 'utf8').match(/^MemAvailable:\s+(\d+)/m)?.[1]); if (Number.isFinite(kb)) free = kb / 1024; } catch { /* unknown */ }
+  if (!process.env.SWARM_MEMINFO) {
+    try {
+      const max = fs.readFileSync('/sys/fs/cgroup/memory.max', 'utf8').trim();
+      const cur = Number(fs.readFileSync('/sys/fs/cgroup/memory.current', 'utf8').trim());
+      if (/^\d+$/.test(max) && Number.isFinite(cur)) free = Math.min(free ?? Infinity, (Number(max) - cur) / 1048576);
+    } catch { /* no cgroup limit */ }
+  }
+  return free;
+}
+
+/** May this Bot's screen be closed now? Only if nobody watches it, nothing is in flight and no job runs. */
+async function screenCanClose(botId) {
+  const p = screens.get(botId);
+  if (!p || (screenBusy.get(botId) ?? 0) > 0) return false;
+  const s = await Promise.race([p.catch(() => null), sleep(50).then(() => null)]);
+  if (!s || s.desktop.viewers.size) return false;
+  try {
+    const { jobs } = await jobRunner.list({ botId });
+    if (jobs.some((j) => j.state === 'running' || j.state === 'starting')) return false;
+  } catch { return false; }
+  // Checked again: a request or viewer may have arrived while the jobs were listed.
+  return screens.get(botId) === p && !(screenBusy.get(botId) ?? 0) && !s.desktop.viewers.size;
+}
+
+/** Close a Bot's screen to save memory (logins kept), if it may be closed. */
+async function closeIdleScreen(botId, why) {
+  if (!(await screenCanClose(botId))) return false;
+  const last = screenUse.get(botId) ?? Date.now();
+  log(`Closing Bot ${botId}'s browser (${why}); its logins are kept`);
+  closedScreens.set(botId, last);
+  await closeScreen(botId);
+  reportBrowsers();
+  return true;
+}
+
+async function sweepIdleScreens() {
+  if (!IDLE_MS) return;
+  for (const botId of [...screens.keys()]) {
+    if (Date.now() - (screenUse.get(botId) ?? Date.now()) >= IDLE_MS) await closeIdleScreen(botId, `idle ${Math.round(IDLE_MS / 60_000 * 10) / 10} min`).catch(() => false);
+  }
+}
+
+/** Low on memory before starting a screen: close the least recently used idle screen of another Bot. */
+async function makeRoomForScreen(forBotId) {
+  if (!MIN_FREE_MB) return;
+  const free = memoryAvailableMb();
+  if (free === null || free >= MIN_FREE_MB) return;
+  const candidates = [...screens.keys()].filter((b) => b !== forBotId && Date.now() - (screenUse.get(b) ?? Date.now()) >= LRU_MIN_IDLE_MS)
+    .sort((a, b) => (screenUse.get(a) ?? 0) - (screenUse.get(b) ?? 0));
+  for (const botId of candidates) if (await closeIdleScreen(botId, `low memory: ${Math.round(free)} MB free`)) return;
 }
 
 if (MULTI && process.platform !== 'linux') {
@@ -2191,7 +2288,9 @@ const send = (msg) => {
   }
   socket.send(JSON.stringify(msg));
 };
-const reportBrowsers = () => send({ event: 'browsers', bots: MULTI ? [...screens.keys()] : desktop ? [...desktop.used.keys()] : [...browsers.keys()] });
+const reportBrowsers = () => send({ event: 'browsers', bots: MULTI ? [...screens.keys()] : desktop ? [...desktop.used.keys()] : [...browsers.keys()],
+  // --multi: screens closed while idle stay listed (with when they were last used); their logins are kept.
+  ...(MULTI ? { closed: [...closedScreens].filter(([botId]) => !screens.has(botId)).map(([botId, lastUsedAt]) => ({ botId, lastUsedAt })) } : {}) });
 
 function browserFor(botId) {
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(String(botId))) throw new Error('bad bot id');
@@ -2253,12 +2352,23 @@ const DESKTOP_METHODS = {
 
 async function handleDesktop(msg) {
   const { id, method, params = {} } = msg;
+  let tracked = null;
   try {
     let result;
     if (!/^[A-Za-z0-9_-]{1,64}$/.test(String(params.botId))) throw new Error('bad bot id');
     if (MULTI) {
       // Each Bot has its own screen; nothing is shared between Bots but the shell's machine.
       if (method === 'input') { const sp = screens.get(params.botId); if (sp) (await sp).desktop.input(params); return; }
+      if (method !== 'close' && !method.startsWith('job.')) {
+        // Counted before any await, so an idle close can never race a request that just arrived.
+        tracked = params.botId;
+        screenBusy.set(tracked, (screenBusy.get(tracked) ?? 0) + 1);
+        if (BROWSER_USE.has(method) && !params.peek && !params.viewer) screenUse.set(tracked, Date.now());
+      }
+      // Watching and thumbnails never start a closed (or never opened) browser: only the Bot's own use does.
+      if ((method === 'screencast.start' || params.peek || params.viewer) && !screens.has(params.botId)) {
+        throw new Error("This Bot's browser is closed. It opens again when the Bot uses it; its logins are kept.");
+      }
       if (method.startsWith('job.')) {
         // Background jobs don't need the Bot's screen; they run under its folder as the Bots' user.
         const fn = { 'job.start': jobRunner.start, 'job.status': jobRunner.status, 'job.tail': jobRunner.tail, 'job.cancel': jobRunner.cancel, 'job.list': jobRunner.list }[method];
@@ -2268,8 +2378,12 @@ async function handleDesktop(msg) {
         if (id !== undefined) send({ id, result });
         return;
       }
-      if (method === 'close') result = await closeScreen(params.botId);
-      else if (method === 'captcha') result = { captcha: await (await screenFor(params.botId)).detectCaptcha() };
+      if (method === 'close') {
+        // Reset from Swarm: close it now and forget it (it no longer shows as closed while idle).
+        closedScreens.delete(params.botId);
+        result = await closeScreen(params.botId);
+        reportBrowsers();
+      } else if (method === 'captcha') result = { captcha: await (await screenFor(params.botId)).detectCaptcha() };
       else if (method === 'browser') {
         const tool = String(params.tool ?? '');
         result = await (await screenFor(params.botId)).browser(tool, params.args && typeof params.args === 'object' ? params.args : {});
@@ -2308,6 +2422,10 @@ async function handleDesktop(msg) {
     if (id !== undefined) send({ id, result: result ?? {} });
   } catch (e) {
     if (id !== undefined) send({ id, error: String(e?.message ?? e) });
+  } finally {
+    if (tracked) { const n = (screenBusy.get(tracked) ?? 1) - 1; if (n > 0) screenBusy.set(tracked, n); else screenBusy.delete(tracked); }
+    // A finished request counts as use too, so a long action (a slow page) starts its idle time at its end.
+    if (tracked && BROWSER_USE.has(method) && !params.peek && !params.viewer && screens.has(tracked)) screenUse.set(tracked, Date.now());
   }
 }
 
@@ -2336,9 +2454,10 @@ async function handle(msg) {
   }
 }
 
-// Close browsers nobody has used for a while (keeps this PC light).
-if (IS_MAIN) setInterval(async () => {
-  if (MULTI) return; // screens stay until the server closes them; the whole VM sleeps when idle
+// Close browsers nobody has used for a while (keeps this PC light). 0 = never.
+// Cloud VMs: each idle Bot's whole screen closes (sweepIdleScreens), so more Bots fit in the VM's memory.
+if (IS_MAIN && MULTI && IDLE_MS) setInterval(() => { void sweepIdleScreens().catch((e) => log(`Idle browser check failed: ${e.message}`)); }, Math.min(IDLE_SWEEP_MS, IDLE_MS)).unref();
+if (IS_MAIN && !MULTI && IDLE_MS) setInterval(async () => {
   if (desktop) {
     const before = desktop.used.size;
     for (const [botId, t] of desktop.used) if (!desktop.viewers.has(botId) && Date.now() - t > IDLE_MS) { desktop.used.delete(botId); await localBrowser?.close(botId); }

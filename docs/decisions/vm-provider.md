@@ -61,6 +61,8 @@ So each additional Bot browser costs about 400 MB (Chrome about 280, Playwright 
 
 **Estimate for 2048 MB:** about 1750 MB is left for the companion and Bot browsers. Three Bot browsers (about 1.4 to 1.6 GB with light pages) fit with roughly 300 MB of headroom. A fourth fits only with light pages and no headroom. Five or more open at once would exceed the VM's memory (heavy pages make this worse), so Chrome tabs or processes could be killed. A follow-up could close a Bot's browser after it has been idle for a while (logins are kept in its profile).
 
+**Idle Bot browsers close (companion 1.6.4).** On a cloud VM, a Bot's whole screen (Chrome, its Playwright MCP, Xvfb and window manager, about 400 MB) closes after `SWARM_BROWSER_IDLE_CLOSE_MIN` minutes without browser use (default 10 on cloud VMs, 30 for local companions, `--idle-minutes` on the command line; 0 = never). Chrome shuts down in order (SIGINT), so the profile keeps cookies and logins, and the Bot's next browser or screen call reopens it. A screen is never closed while it is watched, while that Bot has a request in flight, or while it has a running background job. Before a new screen starts with less than `SWARM_BROWSER_MIN_FREE_MB` (default 450) of free memory, the least recently used idle screen of another Bot (unused for at least a minute, same guards) closes first. Settings, Computer keeps closed browsers in Screens in use ("Browser closed · logins kept"); watching one never reopens it. With this, any number of Bots can have a browser on a 2 GB VM as long as about three are in use at the same time.
+
 ## Not yet verified
 
 - **Behaviour under many concurrent sign-ups on Fly.** The worker runs 5 at a time; 50 concurrent sign-ups were only tested with the fake driver.
