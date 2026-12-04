@@ -10,16 +10,16 @@ export function composerModelLabel(label: string, provider: string | null, planM
   return planMode && provider === 'codex-cli' && CODEX_ALIAS.test(label) ? 'Codex · ChatGPT plan' : label;
 }
 
-export type ComposerLabel = { name: string; billing: string; effort: string; compact: boolean };
+/** The chip: model name and its effort label (MP2: no billing pill; billing stays in the title and accessible name). */
+export type ComposerLabel = { name: string; effort: string; compact: boolean };
 
 /** Complete alternatives, in preference order. Never slice a model name to fit. */
 export function composerLabelSteps(label: string, provider: string | null, planMode: boolean, _plan: string | null, effort: string, _hasMark: boolean): ComposerLabel[] {
   const full = /^Codex(?:[ ·]|$)/.test(label) || (planMode && provider === 'codex-cli' && CODEX_ALIAS.test(label)) ? 'Codex' : label;
-  const billing = provider ? planMode ? 'Plan' : 'API' : '';
   const shortName = compactModelName(label, provider);
   return [
-    { name: full, billing, effort, compact: false },
-    { name: shortName, billing: '', effort, compact: true },
+    { name: full, effort, compact: false },
+    { name: shortName, effort, compact: true },
   ];
 }
 

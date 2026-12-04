@@ -95,4 +95,6 @@ At run time the catalog the CLI reports for the connected account always wins. T
 5. **Codex Ultra is a real level** and is added end to end. On the wire, Codex sends `reasoning.effort: "max"` plus a "Proactive multi-agent delegation" developer message (checked against a local mock endpoint with codex-cli 0.167.1 and 0.172.0). It has nothing to do with Swarm's `ultracode` prompt mode, which keeps its own id. Neither is ever relabelled as the other.
 6. **Descriptions only where the CLI provides them** (Codex). Claude's catalog gives none, so Claude options show names only. Nothing is invented.
 7. **Search kept** as one compact row. Codex alone lists 9 to 11 models, and search is the fastest keyboard path.
-8. **Shortcut hints removed** from rows. Alt+1 to 9 still works while the picker is open (documented in the chip's accessible description), but is not drawn.
+8. **Shortcut hints removed** from rows. Alt+1 to 9 still picks the nth model of the agent's provider while the picker is open; it is exposed to assistive technology through `aria-keyshortcuts` on those rows, but not drawn.
+9. **Group order**: the current model's provider comes first, directly under the summary, so the open group is always next to the current model.
+10. **Old bridges**: a computer bridge or isolated runner that does not announce Codex ultra support never offers Ultra, and an `ultra` run on it is refused with an update message (no silent downgrade).

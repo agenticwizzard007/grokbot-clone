@@ -12,7 +12,8 @@ export interface ModelEffortMetadata {
 }
 
 type RealEffort = Exclude<Effort, 'ultracode'>;
-export const EFFORT_ORDER: RealEffort[] = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+// 'ultra' is Codex's level above max. It is only ever offered where a Codex catalog lists it.
+export const EFFORT_ORDER: RealEffort[] = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
 interface EffortProfile { levels: RealEffort[]; defaultEffort: RealEffort | null }
 const profile = (levels: RealEffort[], defaultEffort: RealEffort | null): EffortProfile => ({ levels, defaultEffort });
 
@@ -109,6 +110,9 @@ export function modelDefaultEffort(m: ModelEffortMetadata): Effort | null {
   return value && supportedModelEfforts(m).includes(value) ? value as Effort : null;
 }
 
-export function normalizeModelEfforts<T extends ModelEffortMetadata>(m: T): T {
-  return { ...m, efforts: supportedModelEfforts(m), defaultEffort: m.defaultEffort ?? modelDefaultEffort(m) };
+export function normalizeModelEfforts<T extends ModelEffortMetadata & { effortNotes?: Partial<Record<string, string>> }>(m: T): T {
+  const efforts = supportedModelEfforts(m);
+  // The CLI's own level descriptions, kept only for the levels this model really offers.
+  const notes = m.effortNotes ? Object.fromEntries(Object.entries(m.effortNotes).filter(([level, text]) => efforts.includes(level) && typeof text === 'string')) : undefined;
+  return { ...m, efforts, defaultEffort: m.defaultEffort ?? modelDefaultEffort(m), ...(m.effortNotes ? { effortNotes: notes } : {}) };
 }

@@ -16,7 +16,8 @@ test('Codex catalog: one row per listed model, CLI order, reported efforts, Fast
   for (const m of models) {
     const raw = listed.find((r: any) => `codex/${r.slug}` === m.id);
     assert.equal(m.name, raw.display_name, 'names come from the CLI, never invented');
-    assert.deepEqual(m.efforts, raw.supported_reasoning_levels.map((l: any) => l.effort).filter((e: string) => ['low', 'medium', 'high', 'xhigh', 'max'].includes(e)));
+    // MP2: every level the CLI reports, including Codex's ultra.
+    assert.deepEqual(m.efforts, raw.supported_reasoning_levels.map((l: any) => l.effort));
     assert.equal(m.defaultEffort, raw.default_reasoning_level);
     assert.equal(m.fastTier, raw.service_tiers?.length ? raw.service_tiers[0].id : undefined);
   }
@@ -28,6 +29,7 @@ test('codex args carry the exact model, reasoning effort and advertised Fast tie
   assert.deepEqual(codexSelectionArgs({ model: 'gpt-6-astra', effort: 'max', fast: true, serviceTier: 'priority' }),
     ['--model', 'gpt-6-astra', '-c', 'model_reasoning_effort="max"', '-c', 'service_tier="priority"']);
   assert.deepEqual(codexSelectionArgs({ model: 'gpt-5.5', effort: 'high' }), ['--model', 'gpt-5.5', '-c', 'model_reasoning_effort="high"']);
+  assert.deepEqual(codexSelectionArgs({ model: 'gpt-6-sol', effort: 'ultra' }), ['--model', 'gpt-6-sol', '-c', 'model_reasoning_effort="ultra"']);
   // The execution alias and a Fast request without an advertised tier add nothing.
   assert.deepEqual(codexSelectionArgs({ model: 'default', fast: true }), []);
 });
@@ -40,9 +42,11 @@ test('claude args carry the exact model, effort and fast mode', () => {
 
 test('unsupported model, effort, Fast and tier values are rejected before any CLI starts', async () => {
   const base = { provider: 'codex', prompt: 'x', schema: {}, timeoutMs: 1000 };
-  for (const extra of [{ model: '--model' }, { effort: 'ultra' }, { effort: 'ultracode' }, { fast: 'yes' }, { serviceTier: 'Priority Tier' }, { serviceTier: '"x"' }]) {
+  for (const extra of [{ model: '--model' }, { effort: 'ultracode' }, { effort: 'Ultra' }, { fast: 'yes' }, { serviceTier: 'Priority Tier' }, { serviceTier: '"x"' }]) {
     await assert.rejects(runGeneration({ ...base, ...extra }, { codexPath: '/nonexistent/codex' }), /Invalid CLI/);
   }
+  // Ultra is a Codex level: Claude Code's --effort never receives it.
+  await assert.rejects(runGeneration({ ...base, provider: 'claude', effort: 'ultra' }, { claudePath: '/nonexistent/claude' }), /Invalid CLI effort/);
 });
 
 test('Claude default alias resolves to the exact model the CLI names, never "Default (recommended)"', () => {

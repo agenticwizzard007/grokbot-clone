@@ -8,11 +8,13 @@ import { currentBotId, currentUserId } from '../usage-context.js';
 import { withRun } from '../agent/run-scope.js';
 import { clearUsageObservation, CLI_USAGE_CURRENT_MS, usageObservation, saveUsageObservation, type CliUsageObservation } from './usage-history.js';
 
-const effort = z.enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
+const effort = z.enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
 const schema = z.object({
   models: z.array(z.object({ id: z.string().max(130), name: z.string().max(160), resolvedModel: z.string().max(120).optional(), efforts: z.array(effort), defaultEffort: effort.nullable(), vision: z.boolean(),
     // Fast is only offered when the CLI reports it: Claude's supportsFastMode, Codex's advertised Fast tier.
-    fast: z.boolean().optional(), fastTier: z.string().regex(/^[a-z][a-z0-9_-]{0,39}$/).optional() })).max(1000),
+    fast: z.boolean().optional(), fastTier: z.string().regex(/^[a-z][a-z0-9_-]{0,39}$/).optional(),
+    // The CLI's own one line description per level (Codex), keyed by level id.
+    effortNotes: z.partialRecord(effort, z.string().max(160)).optional() })).max(1000),
   defaultModel: z.string().nullable(), plan: z.string().max(160).nullable(),
   usage: z.object({ available: z.boolean(), checkedAt: z.number().finite(), reason: z.string().max(40).optional(),
     windows: z.array(z.object({ label: z.string().max(700), usedPercent: z.number().finite().min(0), resetsAt: z.number().finite().nullable(), kind: z.enum(['session', 'weekly']).optional() })).max(100) }),

@@ -1,0 +1,111 @@
+{
+  "source": "Claude Code initialize control response, models field. The first five rows were captured from Claude Code 2.1.332 with an empty home (no account; prices removed from descriptions). Opus 4.6, Sonnet 4.6 and Haiku 4.5 are shaped like those rows from the same CLI's built-in model_selector_config (Opus 4.6 and Sonnet 4.6: low, medium, high, max; Haiku 4.5: thinking type none), as an account that lists older models reports them.",
+  "models": [
+    {
+      "value": "default",
+      "displayName": "Default (recommended)",
+      "description": "Use the default model (currently Opus 5.5)",
+      "resolvedModel": "claude-opus-5-5",
+      "supportsEffort": true,
+      "supportedEffortLevels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "supportsFastMode": true
+    },
+    {
+      "value": "opus",
+      "displayName": "Opus",
+      "description": "Opus 5.5 \u00b7 Best for everyday, complex tasks",
+      "resolvedModel": "claude-opus-5-5",
+      "supportsEffort": true,
+      "supportedEffortLevels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "supportsFastMode": true
+    },
+    {
+      "value": "fable",
+      "displayName": "Fable",
+      "description": "Fable 5.2 \u00b7 Most capable for your hardest and longest-running tasks",
+      "resolvedModel": "claude-fable-5-2",
+      "supportsEffort": true,
+      "supportedEffortLevels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "supportsFastMode": true
+    },
+    {
+      "value": "sonnet",
+      "displayName": "Sonnet",
+      "description": "Sonnet 5.5 \u00b7 Efficient for routine tasks",
+      "resolvedModel": "claude-sonnet-5-5",
+      "supportsEffort": true,
+      "supportedEffortLevels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
+    {
+      "value": "haiku",
+      "displayName": "Haiku",
+      "description": "Haiku 5.5 \u00b7 Fastest for quick answers",
+      "resolvedModel": "claude-haiku-5-5",
+      "supportsEffort": true,
+      "supportedEffortLevels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
+    {
+      "value": "claude-opus-4-6",
+      "displayName": "Opus 4.6",
+      "description": "Opus 4.6",
+      "resolvedModel": "claude-opus-4-6",
+      "supportsEffort": true,
+      "supportedEffortLevels": [
+        "low",
+        "medium",
+        "high",
+        "max"
+      ]
+    },
+    {
+      "value": "claude-sonnet-4-6",
+      "displayName": "Sonnet 4.6",
+      "description": "Sonnet 4.6",
+      "resolvedModel": "claude-sonnet-4-6",
+      "supportsEffort": true,
+      "supportedEffortLevels": [
+        "low",
+        "medium",
+        "high",
+        "max"
+      ]
+    },
+    {
+      "value": "claude-haiku-4-5-20251001",
+      "displayName": "Haiku 4.5",
+      "description": "Haiku 4.5",
+      "resolvedModel": "claude-haiku-4-5-20251001",
+      "supportsEffort": false
+    }
+  ]
+}

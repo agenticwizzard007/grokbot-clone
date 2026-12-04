@@ -25,10 +25,9 @@ export function useComposerLabel(trigger: RefObject<HTMLButtonElement>, steps: C
       const available = Math.max(0, width - 102 - (phone ? 0 : 160));
       const gap = parseFloat(style.columnGap) || 4;
       const chosen = fittingComposerLabel(phone ? steps.slice(1) : steps, available, step => {
-        const texts = [step.name, step.billing, step.effort].filter(Boolean);
+        const texts = [step.name, step.effort].filter(Boolean);
         return 16 + 20 + gap * texts.length
           + (step.name ? textWidth(step.name, '.model-pill__name', '600') : 0)
-          + (step.billing ? textWidth(step.billing, '.model-billing', '500') + 16 : 0)
           + (step.effort ? textWidth(step.effort, '.model-pill__effort', '500') : 0)
           + (step.compact ? 0 : 14 + gap)
           + (button.querySelector('.model-pill__fast') ? 16 : 0) + 2;

@@ -7,22 +7,28 @@
    "default_reasoning_level": "low",
    "supported_reasoning_levels": [
     {
-     "effort": "low"
+     "effort": "low",
+     "description": "Fast responses with lighter reasoning"
     },
     {
-     "effort": "medium"
+     "effort": "medium",
+     "description": "Balances speed and reasoning depth for everyday tasks"
     },
     {
-     "effort": "high"
+     "effort": "high",
+     "description": "Greater reasoning depth for complex problems"
     },
     {
-     "effort": "xhigh"
+     "effort": "xhigh",
+     "description": "Extra high reasoning depth for complex problems"
     },
     {
-     "effort": "max"
+     "effort": "max",
+     "description": "Maximum reasoning depth for the hardest problems"
     },
     {
-     "effort": "ultra"
+     "effort": "ultra",
+     "description": "Maximum reasoning with automatic task delegation"
     }
    ],
    "visibility": "list",
@@ -48,22 +54,28 @@
    "default_reasoning_level": "low",
    "supported_reasoning_levels": [
     {
-     "effort": "low"
+     "effort": "low",
+     "description": "Fast responses with lighter reasoning"
     },
     {
-     "effort": "medium"
+     "effort": "medium",
+     "description": "Balances speed and reasoning depth for everyday tasks"
     },
     {
-     "effort": "high"
+     "effort": "high",
+     "description": "Greater reasoning depth for complex problems"
     },
     {
-     "effort": "xhigh"
+     "effort": "xhigh",
+     "description": "Extra high reasoning depth for complex problems"
     },
     {
-     "effort": "max"
+     "effort": "max",
+     "description": "Maximum reasoning depth for the hardest problems"
     },
     {
-     "effort": "ultra"
+     "effort": "ultra",
+     "description": "Maximum reasoning with automatic task delegation"
     }
    ],
    "visibility": "list",
@@ -89,22 +101,28 @@
    "default_reasoning_level": "low",
    "supported_reasoning_levels": [
     {
-     "effort": "low"
+     "effort": "low",
+     "description": "Fast responses with lighter reasoning"
     },
     {
-     "effort": "medium"
+     "effort": "medium",
+     "description": "Balances speed and reasoning depth for everyday tasks"
     },
     {
-     "effort": "high"
+     "effort": "high",
+     "description": "Greater reasoning depth for complex problems"
     },
     {
-     "effort": "xhigh"
+     "effort": "xhigh",
+     "description": "Extra high reasoning depth for complex problems"
     },
     {
-     "effort": "max"
+     "effort": "max",
+     "description": "Maximum reasoning depth for the hardest problems"
     },
     {
-     "effort": "ultra"
+     "effort": "ultra",
+     "description": "Maximum reasoning with automatic task delegation"
     }
    ],
    "visibility": "list",
@@ -130,22 +148,28 @@
    "default_reasoning_level": "medium",
    "supported_reasoning_levels": [
     {
-     "effort": "low"
+     "effort": "low",
+     "description": "Fast responses with lighter reasoning"
     },
     {
-     "effort": "medium"
+     "effort": "medium",
+     "description": "Balances speed and reasoning depth for everyday tasks"
     },
     {
-     "effort": "high"
+     "effort": "high",
+     "description": "Greater reasoning depth for complex problems"
     },
     {
-     "effort": "xhigh"
+     "effort": "xhigh",
+     "description": "Extra high reasoning depth for complex problems"
     },
     {
-     "effort": "max"
+     "effort": "max",
+     "description": "Maximum reasoning depth for the hardest problems"
     },
     {
-     "effort": "ultra"
+     "effort": "ultra",
+     "description": "Maximum reasoning with automatic task delegation"
     }
    ],
    "visibility": "list",
@@ -171,19 +195,24 @@
    "default_reasoning_level": "medium",
    "supported_reasoning_levels": [
     {
-     "effort": "low"
+     "effort": "low",
+     "description": "Fast responses with lighter reasoning"
     },
     {
-     "effort": "medium"
+     "effort": "medium",
+     "description": "Balances speed and reasoning depth for everyday tasks"
     },
     {
-     "effort": "high"
+     "effort": "high",
+     "description": "Greater reasoning depth for complex problems"
     },
     {
-     "effort": "xhigh"
+     "effort": "xhigh",
+     "description": "Extra high reasoning depth for complex problems"
     },
     {
-     "effort": "max"
+     "effort": "max",
+     "description": "Maximum reasoning depth for the hardest problems"
     }
    ],
    "visibility": "list",
@@ -209,22 +238,28 @@
    "default_reasoning_level": "low",
    "supported_reasoning_levels": [
     {
-     "effort": "low"
+     "effort": "low",
+     "description": "Fast responses with lighter reasoning"
     },
     {
-     "effort": "medium"
+     "effort": "medium",
+     "description": "Balances speed and reasoning depth for everyday tasks"
     },
     {
-     "effort": "high"
+     "effort": "high",
+     "description": "Greater reasoning depth for complex problems"
     },
     {
-     "effort": "xhigh"
+     "effort": "xhigh",
+     "description": "Extra high reasoning depth for complex problems"
     },
     {
-     "effort": "max"
+     "effort": "max",
+     "description": "Maximum reasoning depth for the hardest problems"
     },
     {
-     "effort": "ultra"
+     "effort": "ultra",
+     "description": "Maximum reasoning with automatic task delegation"
     }
    ],
    "visibility": "list",
@@ -250,22 +285,28 @@
    "default_reasoning_level": "medium",
    "supported_reasoning_levels": [
     {
-     "effort": "low"
+     "effort": "low",
+     "description": "Fast responses with lighter reasoning"
     },
     {
-     "effort": "medium"
+     "effort": "medium",
+     "description": "Balances speed and reasoning depth for everyday tasks"
     },
     {
-     "effort": "high"
+     "effort": "high",
+     "description": "Greater reasoning depth for complex problems"
     },
     {
-     "effort": "xhigh"
+     "effort": "xhigh",
+     "description": "Extra high reasoning depth for complex problems"
     },
     {
-     "effort": "max"
+     "effort": "max",
+     "description": "Maximum reasoning depth for the hardest problems"
     },
     {
-     "effort": "ultra"
+     "effort": "ultra",
+     "description": "Maximum reasoning with automatic task delegation"
     }
    ],
    "visibility": "list",
@@ -291,19 +332,24 @@
    "default_reasoning_level": "medium",
    "supported_reasoning_levels": [
     {
-     "effort": "low"
+     "effort": "low",
+     "description": "Fast responses with lighter reasoning"
     },
     {
-     "effort": "medium"
+     "effort": "medium",
+     "description": "Balances speed and reasoning depth for everyday tasks"
     },
     {
-     "effort": "high"
+     "effort": "high",
+     "description": "Greater reasoning depth for complex problems"
     },
     {
-     "effort": "xhigh"
+     "effort": "xhigh",
+     "description": "Extra high reasoning depth for complex problems"
     },
     {
-     "effort": "max"
+     "effort": "max",
+     "description": "Maximum reasoning depth for the hardest problems"
     }
    ],
    "visibility": "list",
@@ -329,22 +375,28 @@
    "default_reasoning_level": "low",
    "supported_reasoning_levels": [
     {
-     "effort": "low"
+     "effort": "low",
+     "description": "Fast responses with lighter reasoning"
     },
     {
-     "effort": "medium"
+     "effort": "medium",
+     "description": "Balances speed and reasoning depth for everyday tasks"
     },
     {
-     "effort": "high"
+     "effort": "high",
+     "description": "Greater reasoning depth for complex problems"
     },
     {
-     "effort": "xhigh"
+     "effort": "xhigh",
+     "description": "Extra high reasoning depth for complex problems"
     },
     {
-     "effort": "max"
+     "effort": "max",
+     "description": "Maximum reasoning depth for the hardest problems"
     },
     {
-     "effort": "ultra"
+     "effort": "ultra",
+     "description": "Maximum reasoning with automatic task delegation"
     }
    ],
    "visibility": "hide",
@@ -362,22 +414,28 @@
    "default_reasoning_level": "medium",
    "supported_reasoning_levels": [
     {
-     "effort": "low"
+     "effort": "low",
+     "description": "Fast responses with lighter reasoning"
     },
     {
-     "effort": "medium"
+     "effort": "medium",
+     "description": "Balances speed and reasoning depth for everyday tasks"
     },
     {
-     "effort": "high"
+     "effort": "high",
+     "description": "Greater reasoning depth for complex problems"
     },
     {
-     "effort": "xhigh"
+     "effort": "xhigh",
+     "description": "Extra high reasoning depth for complex problems"
     },
     {
-     "effort": "max"
+     "effort": "max",
+     "description": "Maximum reasoning depth for the hardest problems"
     },
     {
-     "effort": "ultra"
+     "effort": "ultra",
+     "description": "Maximum reasoning with automatic task delegation"
     }
    ],
    "visibility": "hide",
@@ -395,16 +453,20 @@
    "default_reasoning_level": "medium",
    "supported_reasoning_levels": [
     {
-     "effort": "low"
+     "effort": "low",
+     "description": "Fast responses with lighter reasoning"
     },
     {
-     "effort": "medium"
+     "effort": "medium",
+     "description": "Balances speed and reasoning depth for everyday tasks"
     },
     {
-     "effort": "high"
+     "effort": "high",
+     "description": "Greater reasoning depth for complex problems"
     },
     {
-     "effort": "xhigh"
+     "effort": "xhigh",
+     "description": "Extra high reasoning depth for complex problems"
     }
    ],
    "visibility": "list",
@@ -430,19 +492,24 @@
    "default_reasoning_level": "medium",
    "supported_reasoning_levels": [
     {
-     "effort": "low"
+     "effort": "low",
+     "description": "Fast responses with lighter reasoning"
     },
     {
-     "effort": "medium"
+     "effort": "medium",
+     "description": "Balances speed and reasoning depth for everyday tasks"
     },
     {
-     "effort": "high"
+     "effort": "high",
+     "description": "Greater reasoning depth for complex problems"
     },
     {
-     "effort": "xhigh"
+     "effort": "xhigh",
+     "description": "Extra high reasoning depth for complex problems"
     },
     {
-     "effort": "max"
+     "effort": "max",
+     "description": "Maximum reasoning depth for the hardest problems"
     }
    ],
    "visibility": "hide",

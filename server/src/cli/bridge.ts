@@ -7,7 +7,7 @@ import { legacyWorkHeld, withLegacyWork } from '../security/legacy-work.js';
 import { clearCliCatalog, invalidateSignedOutCliCatalogs, noteCliRunFinished } from './catalog.js';
 import { hub } from '../lib/hub.js';
 import { codexDefaultCatalog } from './codex-default.js';
-import { codexModelList } from './codex-models.js';
+import { codexModelList, withoutUltra } from './codex-models.js';
 import type { NativeToolHandler } from './native-tools.js';
 import { hasNativeTools, ToolCallbacks } from './tool-callback.js';
 import { withCliDiagnostics } from './diagnostics.js';
@@ -17,7 +17,7 @@ import { recordCliRun } from './run-diagnostics.js';
 export interface CliAuthStatus { installed: boolean; authenticated: boolean; subscription: boolean; error?: string }
 export type CliProviders = Record<CliProvider, CliAuthStatus>;
 interface Pending { finish: (error?: Error, value?: unknown) => void; toolCall: (call: unknown) => void }
-interface Connection { ws: WebSocket; device: string; nativeMcp: boolean; noGenerationDeadline: boolean; codexExecOnly: boolean; providers: CliProviders; pending: Map<string, Pending> }
+interface Connection { ws: WebSocket; device: string; nativeMcp: boolean; noGenerationDeadline: boolean; codexExecOnly: boolean; codexUltra: boolean; providers: CliProviders; pending: Map<string, Pending> }
 const connections = new Map<string, Connection>();
 const LEGACY_GENERATION_TIMEOUT_MS = 360_000;
 const missing = (): CliProviders => ({
@@ -51,7 +51,9 @@ export function cliRequest(userId: string, method: 'status' | 'generate' | 'cata
     const status = cliRuntime(userId) === 'server'
       ? refreshHosted(userId, signal, 25_000)
       : cliRequest(userId, 'status', {}, timeoutMs, signal);
-    return Promise.all([status, codexModelList()]).then(([providers, bundled]) => codexDefaultCatalog(providers.codex, bundled));
+    // An older computer bridge cannot pass Codex's ultra level, so it is not offered there.
+    const ultra = cliRuntime(userId) !== 'bridge' || connections.get(userId)?.codexUltra === true;
+    return Promise.all([status, codexModelList()]).then(([providers, bundled]) => codexDefaultCatalog(providers.codex, ultra ? bundled : withoutUltra(bundled)));
   }
   const work = () => withLegacyWork(userId, () => admittedRequest(userId, method, params, timeoutMs, signal, onToolCall));
   if (method !== 'generate') return work();
@@ -68,6 +70,8 @@ function admittedRequest(userId: string, method: 'status' | 'generate' | 'catalo
   const c = connections.get(userId);
   if (!c || c.ws.readyState !== WebSocket.OPEN) return Promise.reject(new Error(CLI_OFFLINE));
   if (method === 'generate' && (params as { provider?: unknown })?.provider === 'codex' && !c.codexExecOnly) return Promise.reject(new Error('Update your computer bridge in Models & access before using Codex. No API fallback was used.'));
+  // Older bridges reject Codex's ultra level. Say so instead of failing inside the bridge.
+  if (method === 'generate' && (params as { effort?: unknown })?.effort === 'ultra' && !c.codexUltra) return Promise.reject(new Error('Update your computer bridge in Models & access to use Ultra effort. No API fallback was used.'));
   if (method === 'generate' && timeoutMs === 0 && !c.noGenerationDeadline) {
     // Previously downloaded bridges reject zero. Preserve their original turn
     // deadline and transport grace; only an explicit capability opts out.
@@ -153,7 +157,7 @@ export function attachCliSocket(server: Server) {
           if (!userId || legacyWorkHeld(userId)) return ws.close(4401, 'invalid or expired pairing token');
           clearTimeout(handshake);
           disconnectCli(userId);
-          connection = { ws, device: String(msg.device ?? 'My computer').slice(0, 100), nativeMcp: msg.nativeMcp === true, noGenerationDeadline: msg.noGenerationDeadline === true, codexExecOnly: msg.codexExecOnly === true, providers: missing(), pending: new Map() };
+          connection = { ws, device: String(msg.device ?? 'My computer').slice(0, 100), nativeMcp: msg.nativeMcp === true, noGenerationDeadline: msg.noGenerationDeadline === true, codexExecOnly: msg.codexExecOnly === true, codexUltra: msg.codexUltra === true, providers: missing(), pending: new Map() };
           connections.set(userId, connection);
           ws.send(JSON.stringify({ type: 'welcome' }));
           void refreshCli(userId).catch(() => {});
