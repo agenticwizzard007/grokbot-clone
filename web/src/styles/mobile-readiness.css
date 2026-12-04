@@ -192,7 +192,7 @@
   :root .paper-shell .phone-tabs button span { font-size: 12px; line-height: 16px; }
   /* The count keeps its fixed 24x20 slot, so it takes 12px rather than 13px. */
   :root .phone-drawer .sidebar-island__count { font-size: 12px; }
-  :root .phone-drawer :is(.pinned__tag, .bot-row__preview, .sidebar__section-label, .usage-connection__name, .usage-connection__unavailable, .usage-connection__type, .usage-card__heading span) { font-size: 13px; line-height: 18px; }
+  :root .phone-drawer :is(.pinned__tag, .bot-row__preview, .sidebar__section-label, .usage-connection__name, .usage-connection__unavailable, .usage-connection__label, .usage-connection__sub, .usage-connection__type, .usage-card__heading span) { font-size: 13px; line-height: 18px; }
   :root .paper-shell :is(.setup-review__eyebrow, .coworker-setup__badge) { font-size: 12px; }
   :root .paper-settings :is(.usage-connection__type, .usage-connection__detail, .usage-tile__label, .usage-tile__sub, .usage-report-period, .usage-report-empty) { font-size: 13px; }
   :root .settings-usage-chart small { font-size: 12px; }

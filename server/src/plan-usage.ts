@@ -4,7 +4,8 @@ import { env } from './env.js';
 import { rangeBounds, usageTimezone, type UsageRange } from './usage.js';
 import { reportDay, reportDayStart, shiftDay } from './report-days.js';
 import { selectedCli, type CliProvider } from './cli/store.js';
-import { cachedCliCatalog, CLI_USAGE_MAX_AGE_MS, connectedCliProviders } from './cli/catalog.js';
+import { cachedCliCatalog, cliUsageFailure, cliUsageObservation, connectedCliProviders } from './cli/catalog.js';
+import { CLI_USAGE_CURRENT_MS } from './cli/usage-history.js';
 import { getAccount } from './accounts.js';
 import { isTenant } from './deployment.js';
 import { dailyUsage } from './messaging/signup.js';
@@ -125,15 +126,27 @@ function apiAndFreeConnections(userId: string, at: number, accountPlan: PlanUsag
 
 function subscriptionConnection(userId: string, cli: CliProvider, at: number): PlanUsageConnection {
   const id = `${cli}-cli` as const;
+  // Codex reports plan limits only to authenticated app-server/backend APIs, which hosted services may not use.
+  if (cli === 'codex') return { id, provider: id, name: 'Codex ChatGPT plan', billing: 'plan', state: 'unavailable', checkedAt: null, windows: [], reason: 'not-shared' };
   const catalog = cachedCliCatalog(userId, cli);
-  const usage = catalog?.usage;
-  const checkedAt = usage?.available && usage.windows.length && usage.checkedAt > 0 && usage.checkedAt <= at ? usage.checkedAt : null;
-  const fresh = checkedAt !== null && at - checkedAt < CLI_USAGE_MAX_AGE_MS;
-  const windows = usage?.available && checkedAt !== null ? usage.windows.map(window => ({ label: window.label, resetsAt: window.resetsAt,
-    percentUsed: fresh && (window.resetsAt === null || window.resetsAt > at) ? window.usedPercent : null })) : [];
-  const state = windows.some(window => window.percentUsed !== null) ? 'available' : windows.length ? 'stale' : 'unavailable';
-  return { id, provider: id, name: cli === 'codex' ? 'Codex ChatGPT plan' : subscriptionName(cli, catalog?.plan),
-    billing: 'plan', state, checkedAt, windows };
+  const observation = cliUsageObservation(userId, cli);
+  const name = subscriptionName(cli, catalog?.plan ?? observation?.plan);
+  if (!observation) return { id, provider: id, name, billing: 'plan', state: 'unavailable', checkedAt: null, windows: [], reason: cliUsageFailure(userId, cli) ?? 'checking' };
+  const currentUntil = observation.checkedAt + CLI_USAGE_CURRENT_MS;
+  const current = at < currentUntil;
+  const windows: PlanUsageWindow[] = observation.windows.map(window => ({ label: window.label, ...(window.kind ? { kind: window.kind } : {}),
+    resetsAt: window.resetsAt, percentUsed: current && (window.resetsAt === null || window.resetsAt > at) ? window.usedPercent : null }));
+  const available = windows.some(window => window.percentUsed !== null);
+  return { id, provider: id, name, billing: 'plan', state: available ? 'available' : 'stale', checkedAt: observation.checkedAt, currentUntil, windows,
+    ...(available ? {} : { reason: current ? 'reset' as const : 'expired' as const }) };
+}
+
+/** The model picker's usage details: the same persisted reading and states as the summary row. */
+export function cliPlanUsageReport(userId: string, cli: CliProvider) {
+  if (cli === 'codex') return { available: false, checkedAt: 0, windows: [], reason: 'not-shared' as const };
+  const observation = cliUsageObservation(userId, cli);
+  if (!observation) return { available: false, checkedAt: 0, windows: [], reason: cliUsageFailure(userId, cli) ?? 'checking' as const };
+  return { available: true, checkedAt: observation.checkedAt, currentUntil: observation.checkedAt + CLI_USAGE_CURRENT_MS, windows: observation.windows };
 }
 
 /** Read-only account summary. No provider discovery or key-wide billing requests. */

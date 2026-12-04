@@ -10,7 +10,16 @@ export interface PlanUsageWindow {
   label: string;
   percentUsed: number | null;
   resetsAt: number | null;
+  /** Subscription windows: a rolling session (Claude five_hour) or a weekly limit. */
+  kind?: 'session' | 'weekly';
 }
+/**
+ * Why a connection shows no current percentage:
+ * checking: no reading yet; read-failed: the last read failed and there is no earlier reading;
+ * not-shared: the provider does not share its plan limits with Swarm; expired: the last reading is
+ * older than currentUntil; reset: every reported window has reset since the last reading.
+ */
+export type PlanUsageReason = 'checking' | 'read-failed' | 'not-shared' | 'expired' | 'reset';
 export interface PlanUsageConnection {
   id: 'api-allowance' | 'free-allowance' | 'openrouter' | 'direct' | 'claude-cli' | 'codex-cli';
   provider: 'swarm' | 'openrouter' | 'direct' | 'claude-cli' | 'codex-cli';
@@ -19,6 +28,9 @@ export interface PlanUsageConnection {
   state: 'available' | 'unavailable' | 'stale';
   /** Epoch milliseconds of the provider's observation, when one exists. */
   checkedAt?: number | null;
+  /** Epoch milliseconds after which this reading is no longer current. Older summaries omit it. */
+  currentUntil?: number | null;
+  reason?: PlanUsageReason;
   windows: PlanUsageWindow[];
   usedCents?: number;
   limitCents?: number | null;

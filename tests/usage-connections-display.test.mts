@@ -111,3 +111,53 @@ test('reset labels follow the account time zone and update at the reset boundary
   assert.equal(usageResetLabel(now + 86_400_000, 'UTC', now), 'Resets Dec 1');
   assert.equal(usageResetLabel(now + 86_400_000, 'Asia/Dubai', now), 'Resets Dec 2');
 });
+
+const more = await tsImport('../web/src/lib/usageConnections.ts', { parentURL: import.meta.url, tsconfig: 'web/tsconfig.json' });
+const { reportedPlanUsage } = await tsImport('../web/src/lib/accessPlanUsage.ts', { parentURL: import.meta.url, tsconfig: 'web/tsconfig.json' });
+
+test('reset phrases are relative: days, hours and minutes', () => {
+  const { usageResetPhrase, remainingLabel } = more;
+  assert.equal(usageResetPhrase('Weekly limit', now + 6 * 86_400_000 - 120_000, now), 'Weekly limit resets in 6 days');
+  assert.equal(usageResetPhrase('Weekly limit', now + 30 * 3_600_000, now), 'Weekly limit resets in 1 day');
+  assert.equal(usageResetPhrase('Session limit', now + (3 * 60 + 10) * 60_000, now), 'Session limit resets in 3h 10m');
+  assert.equal(usageResetPhrase('Session limit', now + 2 * 3_600_000, now), 'Session limit resets in 2h');
+  assert.equal(usageResetPhrase('Session limit', now + 44 * 60_000 + 1, now), 'Session limit resets in 45m');
+  assert.equal(usageResetPhrase('Session limit', now, now), 'Session limit has reset · Awaiting update');
+  assert.equal(usageResetPhrase('Weekly limit', null, now), 'Weekly limit');
+  assert.equal(remainingLabel(more.remainingUsage(37)), '63% left');
+});
+
+test('the server’s currentUntil decides when a plan reading stops being current', () => {
+  const current = { ...cli, currentUntil: now + 15 * 60_000 };
+  assert.deepEqual(connectionWindows(current, now + 30_000).map(window => window.percentUsed), [42, 82.5], 'not the legacy 30 seconds');
+  assert.deepEqual(connectionWindows(current, now + 15 * 60_000).map(window => window.percentUsed), [null, null]);
+  assert.equal(limitingWindow(current, now + 15 * 60_000)?.percentUsed, null);
+});
+
+test('without a current reading the specific honest state is shown, never a number', () => {
+  const { connectionUnavailable } = more;
+  const codex: PlanUsageConnection = { id: 'codex-cli', provider: 'codex-cli', name: 'Codex ChatGPT plan', billing: 'plan', state: 'unavailable', checkedAt: null, windows: [], reason: 'not-shared' };
+  assert.deepEqual(connectionUnavailable(codex, now), { short: 'Not shared', detail: 'Codex hasn’t shared its plan limits with Swarm.' });
+  // Older servers without a reason still say why for Codex.
+  assert.equal(connectionUnavailable({ ...codex, reason: undefined }, now).detail, 'Codex hasn’t shared its plan limits with Swarm.');
+  const claude: PlanUsageConnection = { ...cli, state: 'unavailable', checkedAt: null, windows: [] };
+  assert.deepEqual(connectionUnavailable({ ...claude, reason: 'checking' }, now), { short: 'Checking…', detail: 'Checking usage…' });
+  assert.deepEqual(connectionUnavailable({ ...claude, reason: 'read-failed' }, now), { short: 'Retrying', detail: 'Couldn’t read Claude Code usage. Retrying soon.' });
+  assert.deepEqual(connectionUnavailable({ ...claude, reason: 'not-shared' }, now).detail, 'Claude Code hasn’t shared its plan limits with Swarm.');
+  const expired = { ...cli, state: 'stale' as const, reason: 'expired' as const, checkedAt: now - 2 * 3_600_000 };
+  assert.deepEqual(connectionUnavailable(expired, now), { short: 'Awaiting update', detail: 'Last checked 2h ago' });
+  assert.deepEqual(connectionWindows(expired, now).map(window => window.percentUsed), [null, null]);
+  assert.deepEqual(connectionUnavailable({ ...expired, reason: 'reset', checkedAt: now - 5 * 60_000 }, now), { short: 'Awaiting update', detail: 'Limit reset · Last checked 5m ago' });
+  // A client-side expiry of an "available" reading is also labelled, not shown.
+  assert.equal(connectionUnavailable({ ...cli, currentUntil: now }, now + 1).detail, 'Last checked just now');
+});
+
+test('model picker usage honors currentUntil and carries the reason', () => {
+  const usage = { available: true, checkedAt: now, currentUntil: now + 15 * 60_000, windows: [{ label: 'Weekly limit', usedPercent: 40, resetsAt: now + 86_400_000 }] };
+  assert.equal(reportedPlanUsage(usage, now + 60_000).state, 'reported');
+  assert.equal(reportedPlanUsage(usage, now + 15 * 60_000).state, 'stale');
+  assert.deepEqual(reportedPlanUsage(usage, now + 15 * 60_000).windows, []);
+  assert.equal(reportedPlanUsage({ ...usage, currentUntil: undefined }, now + 30_000).state, 'stale', 'older servers keep the 30-second rule');
+  const codex = reportedPlanUsage({ available: false, checkedAt: 0, windows: [], reason: 'not-shared' }, now);
+  assert.deepEqual([codex.state, codex.reason], ['unavailable', 'not-shared']);
+});

@@ -262,7 +262,7 @@ async function controlSession(provider, args, options, cwd, signal, work) {
   const request = (method, params = {}, timeoutMs) => new Promise((resolve, reject) => {
     if (failure) { reject(failure); return; }
     const id = String(++next);
-    const timer = timeoutMs ? setTimeout(() => { pending.delete(id); reject(new RunnerError('CLI account information is unavailable.')); }, timeoutMs) : undefined;
+    const timer = timeoutMs ? setTimeout(() => { pending.delete(id); reject(new RunnerError('CLI account information is unavailable.', 'timeout')); }, timeoutMs) : undefined;
     pending.set(id, { resolve: value => { clearTimeout(timer); resolve(value); }, reject: error => { clearTimeout(timer); reject(error); } });
     send(provider === 'claude' ? { type: 'control_request', request_id: id, request: { subtype: method, ...params } } : { id, method, params });
   });
@@ -274,17 +274,50 @@ const modelId = value => typeof value === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._:
 const EFFORTS = new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
 const effortList = values => Array.isArray(values) ? [...new Set(values.filter(v => EFFORTS.has(v)))] : [];
 const safeLabel = value => typeof value === 'string' ? value.replace(/[\x00-\x1f\x7f]/g, '').slice(0, 160) : '';
-const percent = n => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 100;
-function claudeWindows(result) {
-  if (!result?.rate_limits_available || !result.rate_limits) return [];
+const percent = n => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1000;
+/** ISO strings, or epoch seconds/milliseconds (the raw limits[] array uses seconds). */
+function resetTime(value) {
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) return value < 1e11 ? value * 1000 : value;
+  if (typeof value !== 'string' || !value) return null;
+  const time = Date.parse(value);
+  return Number.isFinite(time) ? time : null;
+}
+// The same windows Claude Code's own /usage screen shows, in the same order. seven_day_oauth_apps is not shown there.
+const CLAUDE_OBJECT_WINDOWS = [
+  ['five_hour', 'Session limit', 'session'], ['seven_day', 'Weekly limit', 'weekly'],
+  ['seven_day_sonnet', 'Weekly limit · Sonnet', 'weekly'], ['seven_day_opus', 'Weekly limit · Opus', 'weekly'],
+];
+function claudeLimitKind(...values) {
+  const text = values.filter(value => typeof value === 'string').join(' ').toLowerCase();
+  return /five_hour|5_?h|session/.test(text) ? 'session' : /seven_day|week/.test(text) ? 'weekly' : null;
+}
+/**
+ * Claude `get_usage` plan windows: { label, usedPercent, resetsAt, kind }. A null utilization is unknown,
+ * never 0. `reason` says why nothing was readable, without any account data.
+ */
+export function claudeUsageWindows(result) {
+  if (!result || typeof result !== 'object') return { windows: [], reason: 'invalid-response' };
+  if (result.rate_limits_available === false) return { windows: [], reason: 'not-available' };
   const limits = result.rate_limits;
-  if (Array.isArray(limits.limits)) return limits.limits.filter(w => percent(w.percent)).map(w => ({
-    label: [w.group, w.scope?.model?.display_name, w.scope?.surface?.display_name, w.kind].filter(Boolean).map(safeLabel).join(' · '), usedPercent: w.percent,
-    resetsAt: Number.isFinite(Date.parse(w.resets_at)) ? Date.parse(w.resets_at) : null,
-  }));
-  return Object.entries(limits).filter(([, w]) => w && percent(w.utilization)).map(([key, w]) => ({
-    label: safeLabel(key.replaceAll('_', ' ')), usedPercent: w.utilization, resetsAt: Number.isFinite(Date.parse(w.resets_at)) ? Date.parse(w.resets_at) : null,
-  }));
+  if (!limits || typeof limits !== 'object' || Array.isArray(limits)) return { windows: [], reason: 'not-reported' };
+  const windows = [];
+  for (const [key, label, kind] of CLAUDE_OBJECT_WINDOWS) {
+    const w = limits[key];
+    if (w && percent(w.utilization)) windows.push({ label, kind, usedPercent: w.utilization, resetsAt: resetTime(w.resets_at) });
+  }
+  if (Array.isArray(limits.model_scoped)) for (const w of limits.model_scoped) {
+    const name = safeLabel(w?.display_name).trim();
+    if (name && percent(w.utilization)) windows.push({ label: `Weekly limit · ${name}`, kind: 'weekly', usedPercent: w.utilization, resetsAt: resetTime(w.resets_at) });
+  }
+  // Raw limits[] entries (percent, epoch-second resets) only when no documented window was reported.
+  if (!windows.length && Array.isArray(limits.limits)) for (const w of limits.limits) {
+    if (!w || typeof w !== 'object' || !percent(w.percent)) continue;
+    const kind = claudeLimitKind(w.kind, w.group);
+    const model = safeLabel(w.scope?.model?.display_name).trim();
+    const base = kind === 'session' ? 'Session limit' : kind === 'weekly' ? 'Weekly limit' : [w.group, w.kind].filter(v => typeof v === 'string').map(v => safeLabel(v).replaceAll('_', ' ')).join(' · ') || 'Plan limit';
+    windows.push({ label: model ? `${base} · ${model}` : base, ...(kind ? { kind } : {}), usedPercent: w.percent, resetsAt: resetTime(w.resets_at) });
+  }
+  return windows.length ? { windows } : { windows, reason: 'no-windows' };
 }
 
 const SERVICE_TIER = /^[a-z][a-z0-9_-]{0,39}$/;
@@ -325,10 +358,11 @@ export function resolveClaudeDefault(raw, models) {
 
 /** Current account's picker and usage. No hardcoded model versions or quota estimates. */
 export const CODEX_EXEC_ONLY = true;
+const CLAUDE_USAGE_TIMEOUT_MS = 18_000;
 export async function readCatalog(params, options = {}) {
   const provider = params?.provider;
   if (!Object.hasOwn(LABEL, provider)) throw new RunnerError('Provider must be codex or claude.');
-  return deadline(options.signal, 20_000, async signal => {
+  return deadline(options.signal, 28_000, async signal => {
     const cwd = await mkdtemp(join(tmpdir(), 'swarm-cli-catalog-'));
     try {
       const status = await providerStatus(provider, options, cwd, signal);
@@ -351,9 +385,16 @@ export async function readCatalog(params, options = {}) {
         models = init.models.filter(m => modelId(m.value)).map(m => ({ id: `claude/${m.value}`, name: safeLabel(m.displayName) || m.value, ...(modelId(m.resolvedModel) ? { resolvedModel: m.resolvedModel } : {}),
           efforts: m.supportsEffort ? effortList(m.supportedEffortLevels) : [], defaultEffort: null, vision: true, ...(m.supportsFastMode === true ? { fast: true } : {}) }));
         ({ models, defaultModel } = resolveClaudeDefault(init.models, models));
-        try { const result = await request('get_usage', { skip_behaviors: true }, 5000); windows = claudeWindows(result); plan = safeLabel(result?.subscription_type) || plan; } catch { /* Older CLIs don't expose plan usage. */ }
+        // Claude's own usage read allows 5s per attempt with retries, so a 5s budget here gave up on slow but
+        // successful reads. Older CLIs reject get_usage; that only leaves usage unreported.
+        let reason;
+        try {
+          const result = await request('get_usage', { skip_behaviors: true }, CLAUDE_USAGE_TIMEOUT_MS);
+          ({ windows, reason } = claudeUsageWindows(result));
+          plan = safeLabel(result?.subscription_type) || plan;
+        } catch (error) { aborted(signal); reason = error?.code === 'timeout' ? 'timeout' : 'request-failed'; }
         aborted(signal);
-        return { models, defaultModel, plan, usage: { windows, available: windows.length > 0, checkedAt: Date.now() } };
+        return { models, defaultModel, plan, usage: { windows, available: windows.length > 0, checkedAt: Date.now(), ...(reason ? { reason } : {}) } };
       });
     } finally { await rm(cwd, { recursive: true, force: true }); }
   });

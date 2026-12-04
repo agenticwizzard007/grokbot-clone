@@ -41,8 +41,15 @@ export function remainingUsage(percentUsed: number | null) {
 
 export const remainingUsageDescription = (remaining: number, softLimit = false) => `${remaining}% remaining${remaining <= 0 ? softLimit ? ', allowance used' : ', limit reached' : remaining <= 20 ? ', running low' : ''}`;
 
+/** The server says how long a reading stays current. Older servers: OpenRouter 60s, plans 30s. */
+export function observationCurrentUntil(connection: PlanUsageConnection) {
+  if (connection.currentUntil != null && Number.isFinite(connection.currentUntil)) return connection.currentUntil;
+  return connection.checkedAt != null ? connection.checkedAt + (connection.provider === 'openrouter' ? 60_000 : 30_000) : null;
+}
+
 function observationExpired(connection: PlanUsageConnection, now: number) {
-  return connection.checkedAt != null && now - connection.checkedAt >= (connection.provider === 'openrouter' ? 60_000 : 30_000);
+  const until = observationCurrentUntil(connection);
+  return until !== null && now >= until;
 }
 
 export function connectionWindows(connection: PlanUsageConnection, now = Date.now()) {
@@ -81,4 +88,46 @@ export function usageResetLabel(resetsAt: number | null, timezone?: string | nul
   if (minutes < 60) return `Resets in ${minutes}m`;
   if (minutes < 24 * 60) return `Resets in ${Math.floor(minutes / 60)}h${minutes % 60 ? ` ${minutes % 60}m` : ''}`;
   return `Resets ${new Date(resetsAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: reportTimezone(timezone) })}`;
+}
+
+/** "6 days", "1 day", "3h 10m", "45m": rounded so a reset is never shown sooner than the hour/minute it is due. */
+export function relativeDuration(ms: number) {
+  const minutes = Math.max(1, Math.ceil(ms / 60_000));
+  if (minutes < 60) return `${minutes}m`;
+  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)}h${minutes % 60 ? ` ${minutes % 60}m` : ''}`;
+  const days = Math.round(minutes / (24 * 60));
+  return `${days} ${days === 1 ? 'day' : 'days'}`;
+}
+
+/** "Weekly limit resets in 6 days", "Session limit resets in 3h 10m". */
+export function usageResetPhrase(label: string, resetsAt: number | null, now = Date.now()) {
+  if (resetsAt === null || !Number.isFinite(resetsAt)) return label;
+  if (resetsAt <= now) return `${label} has reset · Awaiting update`;
+  return `${label} resets in ${relativeDuration(resetsAt - now)}`;
+}
+
+/** "NN% left" with one decimal only where it matters (99.96% used is 0.04% left, not 0%). */
+export const remainingLabel = (remaining: number) => `${remaining}% left`;
+
+const ago = (checkedAt: number, now: number) => now - checkedAt < 60_000 ? 'just now' : `${relativeDuration(now - checkedAt)} ago`;
+
+/**
+ * The most specific honest state for a connection without a current percentage: short (the right-hand
+ * status) and a sentence (the sub-line). Never a number.
+ */
+export function connectionUnavailable(connection: PlanUsageConnection, now = Date.now()): { short: string; detail: string } {
+  const plan = connection.provider === 'codex-cli' ? 'Codex' : connection.provider === 'claude-cli' ? 'Claude Code' : connectionName(connection);
+  const checked = connection.checkedAt != null && Number.isFinite(connection.checkedAt) && connection.checkedAt <= now
+    ? `Last checked ${ago(connection.checkedAt, now)}` : null;
+  switch (connection.reason) {
+    case 'not-shared': return { short: 'Not shared', detail: `${plan} hasn’t shared its plan limits with Swarm.` };
+    case 'checking': return { short: 'Checking…', detail: 'Checking usage…' };
+    case 'read-failed': return { short: 'Retrying', detail: `Couldn’t read ${plan} usage. Retrying soon.` };
+    case 'reset': return { short: 'Awaiting update', detail: `Limit reset${checked ? ` · ${checked}` : ''}` };
+    case 'expired': return { short: 'Awaiting update', detail: checked ?? 'Awaiting update' };
+  }
+  if (connection.provider === 'codex-cli') return { short: 'Not shared', detail: 'Codex hasn’t shared its plan limits with Swarm.' };
+  if (connection.state === 'stale' || connection.state === 'available') return { short: 'Awaiting update', detail: checked ?? 'Awaiting update' };
+  const status = connectionStatus(connection);
+  return { short: status === 'Usage unavailable' ? 'Unavailable' : status, detail: status };
 }

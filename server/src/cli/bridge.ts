@@ -4,7 +4,8 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { authenticateCli, cliRuntime, selectedCli, type CliProvider } from './store.js';
 import { hostedCatalog, hostedGenerate, hostedStatus, refreshHosted, serverLoginAvailable } from './hosted.js';
 import { legacyWorkHeld, withLegacyWork } from '../security/legacy-work.js';
-import { clearCliCatalog, invalidateSignedOutCliCatalogs } from './catalog.js';
+import { clearCliCatalog, invalidateSignedOutCliCatalogs, noteCliRunFinished } from './catalog.js';
+import { hub } from '../lib/hub.js';
 import { codexDefaultCatalog } from './codex-default.js';
 import { codexModelList } from './codex-models.js';
 import type { NativeToolHandler } from './native-tools.js';
@@ -53,7 +54,13 @@ export function cliRequest(userId: string, method: 'status' | 'generate' | 'cata
     return Promise.all([status, codexModelList()]).then(([providers, bundled]) => codexDefaultCatalog(providers.codex, bundled));
   }
   const work = () => withLegacyWork(userId, () => admittedRequest(userId, method, params, timeoutMs, signal, onToolCall));
-  return method === 'generate' ? withCliDiagnostics(params, cliRuntime(userId), work, attribution(), recordCliRun(userId)) : work();
+  if (method !== 'generate') return work();
+  const result = withCliDiagnostics(params, cliRuntime(userId), work, attribution(), recordCliRun(userId));
+  // The plan's usage changed: re-read it in the background (no prompt is sent).
+  const provider = (params as { provider?: unknown })?.provider;
+  if (provider === 'claude') void result.then(finished, finished);
+  function finished() { noteCliRunFinished(userId, 'claude', () => hub.emit(userId, { type: 'usage' })); }
+  return result;
 }
 
 function admittedRequest(userId: string, method: 'status' | 'generate' | 'catalog', params: unknown, timeoutMs: number, signal?: AbortSignal, onToolCall?: NativeToolHandler): Promise<any> {
@@ -162,7 +169,7 @@ export function attachCliSocket(server: Server) {
       ws.on('close', () => {
         clearTimeout(handshake);
         clearInterval(heartbeat);
-        if (userId && connections.get(userId) === connection) { connections.delete(userId); clearCliCatalog(userId); }
+        if (userId && connections.get(userId) === connection) { connections.delete(userId); clearCliCatalog(userId, { keepUsage: true }); }
         if (connection) for (const p of [...connection.pending.values()]) p.finish(new Error(CLI_OFFLINE));
       });
     });

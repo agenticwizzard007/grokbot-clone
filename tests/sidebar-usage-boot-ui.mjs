@@ -181,21 +181,31 @@ const compactWindows = [
 ];
 const allWindows = [...compactWindows, [claude, '5-hour session', 58], [codex, 'Weekly window', 69]];
 
+// Reference row: logo + plan name, "Usage", "<window> resets in …" (relative), "NN% left", blue remaining bar.
+const resetPhrase = label => new RegExp(`^${label} resets in (?:\\d+m|\\d+h(?: \\d+m)?|\\d+ days?)$`);
 async function checkCompact(surface) {
-  await surface.getByText('Usage', { exact: true }).waitFor();
+  await surface.locator('.usage-card__heading').getByText('Usage', { exact: true }).waitFor();
   await surface.getByText('Remaining', { exact: true }).waitFor();
   assert.equal(await surface.locator('.usage-card__heading .lucide-arrow-up-right').count(), 1);
   assert.equal(await surface.locator('[data-connection]').count(), 3);
   for (const [id, label, remaining, level] of compactWindows) {
     const progress = await checkProgress(surface, id, label, remaining, level);
-    await connection(surface, id).getByText(`${remaining}%`, { exact: true }).waitFor();
+    const row = connection(surface, id);
+    await row.getByText(`${remaining}% left`, { exact: true }).waitFor();
+    await row.locator('.usage-connection__label').getByText('Usage', { exact: true }).waitFor();
+    assert.match(await row.locator('.usage-connection__sub').innerText(), resetPhrase(label));
+    assert.equal(await row.locator('.usage-connection__name svg, .usage-connection__name img').count(), 1, 'provider logo');
     assert.ok((await progress.boundingBox()).height <= 6, 'sidebar progress bars are compact');
-    assert.equal(await connection(surface, id).getByRole('progressbar').count(), 1);
+    assert.equal(await row.getByRole('progressbar').count(), 1);
+    if (level !== 'warning') {
+      const color = await progress.evaluate(el => getComputedStyle(el).getPropertyValue('--usage-remaining-color').trim() || getComputedStyle(el.parentElement).getPropertyValue('--usage-remaining-color').trim());
+      assert.match(color, /^#(?:1e6ff2|5b9bff)$/i, 'the remaining share is blue');
+    }
     assert.ok((await surface.getAttribute('aria-label')).includes(`${nameAndQuota(id, remaining)}${level === 'warning' ? ', running low' : ''}`));
   }
   const { height } = await surface.boundingBox();
-  assert.ok(height <= 180, `three-connection card is at most 180px, got ${height}px`);
-  assert.doesNotMatch(await surface.innerText(), /\$|\b(?:Resets|Tokens)\b|Running low|Limit reached|View all usage|(?:Monthly|Weekly|5-hour) (?:allowance|limit|session|window)|Coordinator|Sonnet 4|GPT-4\.1/);
+  assert.ok(height <= 280, `three-connection card is at most 280px, got ${height}px`);
+  assert.doesNotMatch(await surface.innerText(), /\$|\bTokens\b|Running low|Limit reached|View all usage|Coordinator|Sonnet 4|GPT-4\.1/);
   assert.doesNotMatch(await surface.getAttribute('aria-label'), /Coordinator|Sonnet 4|GPT-4\.1/);
   return height;
 }
@@ -223,7 +233,7 @@ async function checkDetails(page) {
     const window = progress.locator('..');
     await window.getByText(label, { exact: true }).waitFor();
     await window.getByText(`${remaining}% left`, { exact: true }).waitFor();
-    await window.getByText(/Resets (?:in )?\w/).waitFor();
+    await window.getByText(new RegExp(`${label} resets in \\d`)).waitFor();
     if (level === 'warning') await window.getByText(/Running low/).waitFor();
   }
   assert.equal(await details.getByRole('progressbar').count(), allWindows.length);
@@ -391,11 +401,34 @@ async function exercise(browser, server, original, width, theme) {
       assert.doesNotMatch(await unknown.innerText(), /\d+(\.\d+)?%/);
       assert.match(await meter.getAttribute('aria-label'), /Claude Code: Usage unavailable/);
       await checkProgress(meter, codex, '5-hour window', 0, 'critical');
-      await connection(meter, codex).getByText('0%', { exact: true }).waitFor();
+      await connection(meter, codex).getByText('0% left', { exact: true }).waitFor();
       assert.ok((await meter.getAttribute('aria-label')).includes(`${nameAndQuota(codex, 0)}, limit reached`));
       assert.doesNotMatch(await meter.innerText(), /Limit reached|Running low/);
       await checkProgress(meter, api, 'Monthly allowance', 75.3);
       await page.screenshot({ path: `${evidence}/sidebar-unknown-exhausted.png` });
+
+      // Specific honest states: an old Claude reading is labelled with its time; Codex says it shares no limits.
+      const exhausted = snapshot;
+      snapshot = structuredClone(stable);
+      Object.assign(snapshot.connections[1], { state: 'stale', reason: 'expired', checkedAt: Date.now() - 2 * 3_600_000 - 60_000 });
+      snapshot.connections[1].windows.forEach(window => { window.percentUsed = null; });
+      Object.assign(snapshot.connections[2], { state: 'unavailable', reason: 'not-shared', checkedAt: null, windows: [] });
+      await refresh();
+      const expired = connection(meter, claude);
+      await expired.getByText('Awaiting update', { exact: true }).waitFor();
+      await expired.getByText('Last checked 2h 1m ago', { exact: true }).waitFor();
+      assert.equal(await expired.getByRole('progressbar').count(), 0);
+      assert.doesNotMatch(await expired.innerText(), /\d+(\.\d+)?%/);
+      const unshared = connection(meter, codex);
+      await unshared.getByText('Codex hasn’t shared its plan limits with Swarm.', { exact: true }).waitFor();
+      await unshared.getByText('Not shared', { exact: true }).waitFor();
+      assert.equal(await unshared.getByRole('progressbar').count(), 0);
+      assert.doesNotMatch(await meter.innerText(), /\bUnavailable\b/);
+      assert.match(await meter.getAttribute('aria-label'), /Codex · ChatGPT: Codex hasn’t shared its plan limits with Swarm/);
+      await page.screenshot({ path: `${evidence}/sidebar-honest-states.png` });
+      snapshot = exhausted;
+      await refresh();
+      await checkProgress(meter, codex, '5-hour window', 0, 'critical');
 
       hold();
       await refresh();

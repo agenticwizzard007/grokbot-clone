@@ -307,7 +307,8 @@ test('CLI summary reads only fresh local quota observations and never invents a 
     summary = planUsageSummary(user);
     assert.equal(summary.plan.name, 'Claude Max plan'); assert.equal(summary.plan.percentUsed, 125); assert.equal(summary.plan.limitCents, null);
     assert.equal(summary.plan.resetsAt, at + 60000); assert.equal(probes, calls);
-    assert.equal(planUsageSummary(user, at + 30000).plan.percentUsed, null);
+    assert.equal(planUsageSummary(user, at + 30000).plan.percentUsed, 125, 'a reading stays current for CLI_USAGE_CURRENT_MS');
+    assert.equal(planUsageSummary(user, at + 60000).plan.percentUsed, null, 'never after its window reset');
     assert.equal(displayUsagePercent(summary.plan.percentUsed), 100);
     selectCli(other, 'claude');
     assert.equal(planUsageSummary(other).plan.percentUsed, null);
