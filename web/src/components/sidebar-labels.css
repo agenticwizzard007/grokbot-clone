@@ -54,7 +54,8 @@
 .paper-shell .sidebar__search > [aria-hidden] { flex: 0 0 18px; }
 .paper-shell .account .menu__label { overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: normal; word-break: normal; }
 .paper-shell .sidebar__footer.is-active { background: var(--color-bg-active); border-radius: 10px; }
-.paper-shell .sidebar-status { align-self: flex-start; border-radius: 999px; padding: 0 6px; background: var(--color-bg-tertiary); font-size: 11px; line-height: 16px; }
+/* Paper v3: Bot subtitles are plain 12/16 tertiary text, not pills. */
+.paper-shell .sidebar-status { align-self: flex-start; padding: 0; border-radius: 0; background: none; font-size: 12px; line-height: 16px; color: var(--color-text-tertiary); }
 .paper-shell .sidebar.is-collapsed .bot-avatar { border-radius: 11px; }
 .paper-shell .sidebar .provider-icon[data-provider='claude'] { color: #D97757; }
 /* Whole rows at the scroll edges stay keyboard reachable and reveal on focus. */

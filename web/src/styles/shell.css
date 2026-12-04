@@ -56,6 +56,11 @@
 .account { position: relative; display: flex; align-items: center; flex: 1 1 0; min-width: 0; }
 .account .menu { max-width: min(280px, calc(100vw - 32px)); max-height: min(320px, var(--account-menu-height, 320px)); }
 .account .menu__header { overflow-wrap: anywhere; }
+/* Paper v3 account menu: 36px rows in a 248px menu (desktop). */
+@media (min-width: 761px) {
+  .account .menu.has-icons { min-width: 248px; }
+  .account .menu.has-icons .menu__item { height: 36px; }
+}
 @media (max-width: 760px) {
   .account .menu { max-height: min(70dvh, 480px, var(--account-menu-height, 480px)); }
 }
