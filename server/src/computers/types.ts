@@ -79,7 +79,8 @@ export interface ComputerProvider {
   peek(userId: string, botId: string): Promise<Shot | null>;
   /** Close everything on the Bot's screen so it starts clean. */
   resetScreen(userId: string, botId: string): Promise<{ ok: true; note?: string; screenId?: string }>;
-  screens(userId: string): { botId: string; screenId: string; lastUsedAt: number }[];
+  /** closed: a cloud VM Bot's browser closed while idle (its logins are kept; it reopens on the Bot's next use). */
+  screens(userId: string): { botId: string; screenId: string; lastUsedAt: number; closed?: boolean }[];
 
   files: {
     /** Save a Library file for the Bot; returns the path to report to the model. `name` may include folders. Strings are UTF-8. */

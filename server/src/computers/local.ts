@@ -91,6 +91,8 @@ interface Companion {
   pending: Map<number, { resolve: (v: any) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>;
   /** botId -> last used (ms) for Bots with an open browser. */
   browsers: Map<string, number>;
+  /** Cloud VM: botId -> last used, for Bots whose browser was closed while idle (logins kept; reopens on use). */
+  closed: Map<string, number>;
   /** botId -> frame listeners (live viewers). */
   viewers: Map<string, Map<(f: Frame) => void, 'watch' | 'control'>>;
   onClose: Set<() => void>;
@@ -214,6 +216,7 @@ function touch(userId: string, botId: string) {
   if (!c) return;
   const had = c.browsers.has(botId);
   c.browsers.set(botId, now());
+  c.closed.delete(botId);
   if (!had) emitState(userId);
 }
 
@@ -322,6 +325,7 @@ function onCompanion(ws: WebSocket) {
         nextId: 0,
         pending: new Map(),
         browsers: new Map(),
+        closed: new Map(),
         viewers: new Map(),
         onClose: new Set(),
       };
@@ -353,6 +357,10 @@ function onCompanion(ws: WebSocket) {
       const open = new Set(msg.bots.filter((b: unknown) => typeof b === 'string'));
       for (const b of [...comp.browsers.keys()]) if (!open.has(b)) comp.browsers.delete(b);
       for (const b of open as Set<string>) if (!comp.browsers.has(b)) comp.browsers.set(b, now());
+      // Companions 1.6.2+: Bots whose browser closed while idle, with when they last used it.
+      comp.closed = new Map((Array.isArray(msg.closed) ? msg.closed : [])
+        .filter((c: any) => c && typeof c.botId === 'string' && safeBotId(c.botId) && !open.has(c.botId) && Number.isFinite(c.lastUsedAt))
+        .map((c: any) => [c.botId, Number(c.lastUsedAt)] as [string, number]));
       emitState(comp.userId);
     }
   });
@@ -491,15 +499,21 @@ async function viewer(client: WebSocket, userId: string, botId: string, mode: 'w
   client.on('close', cleanup);
 
   try {
+    // Watching never opens a Bot's browser (closed while idle, or never opened): only the Bot's own use does.
+    if (comp.multi && !comp.browsers.has(botId)) {
+      try { client.close(4404, "This Bot's browser is closed. It opens again when the Bot uses it."); } catch { /* */ }
+      cleanup();
+      return;
+    }
     // A connected VM can still have a cold desktop. Attach Playwright to its visible Chrome
     // before exposing the screen; listing tabs preserves the user's current page and form state.
     if (comp.multi) {
-      const browser = await call<BrowserResult>(userId, 'browser', { botId, tool: 'browser_tabs', args: { action: 'list' } }, 90_000);
+      const browser = await call<BrowserResult>(userId, 'browser', { botId, tool: 'browser_tabs', args: { action: 'list' }, viewer: true }, 90_000);
       if (browser.isError) throw new ComputerError('Chrome could not get ready. Reconnect to try again.');
     }
     if (closed) return;
     // Open (or reuse) the Bot's browser and grab a first frame before the client asks for one.
-    const first = await call<{ data: string }>(userId, 'screenshot', { botId }, 45_000);
+    const first = await call<{ data: string }>(userId, 'screenshot', { botId, viewer: true }, 45_000);
     if (closed) return;
     touch(userId, botId);
     const data = Buffer.from(first.data, 'base64');
@@ -758,7 +772,11 @@ const localProvider: ComputerProvider = {
 
   screens: (userId) => {
     const c = companions.get(userId);
-    return c ? [...c.browsers].map(([botId, t]) => ({ botId, screenId: 'browser', lastUsedAt: t })).sort((a, b) => b.lastUsedAt - a.lastUsedAt) : [];
+    if (!c) return [];
+    const open = [...c.browsers].map(([botId, t]) => ({ botId, screenId: 'browser', lastUsedAt: t }));
+    // Closed while idle: still listed (logins kept), so the user sees every Bot that has a browser on this computer.
+    const closed = [...c.closed].filter(([botId]) => !c.browsers.has(botId)).map(([botId, t]) => ({ botId, screenId: 'browser', lastUsedAt: t, closed: true }));
+    return [...open, ...closed].sort((a, b) => b.lastUsedAt - a.lastUsedAt);
   },
 
   files: {

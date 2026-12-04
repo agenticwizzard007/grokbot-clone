@@ -25,6 +25,9 @@ await once(companion, 'open');
 const welcome = once(companion, 'message');
 companion.send(JSON.stringify({ type: 'hello', token: createPairing('viewer-user'), mode: 'multi', width: 1920, height: 1080 }));
 await welcome;
+// The Bot's browser is open on the VM (the viewer never opens a closed one).
+companion.send(JSON.stringify({ event: 'browsers', bots: ['viewer-bot'] }));
+await new Promise(resolve => setTimeout(resolve, 50));
 const requests: any[] = [];
 companion.on('message', raw => { requests.push(JSON.parse(raw.toString())); });
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -51,7 +54,7 @@ test('the cloud viewer stays loading until Chrome and Playwright are ready', asy
   await once(viewer, 'open');
   const prepare = await request();
   assert.equal(prepare.method, 'browser');
-  assert.deepEqual(prepare.params, { botId: 'viewer-bot', tool: 'browser_tabs', args: { action: 'list' } });
+  assert.deepEqual(prepare.params, { botId: 'viewer-bot', tool: 'browser_tabs', args: { action: 'list' }, viewer: true });
   await sleep(100);
   assert.equal(messages.length, 0, 'no RFB ready signal while browser startup is pending');
   assert.equal(requests.length, 0, 'no premature desktop screenshot');

@@ -35,7 +35,10 @@ export function ComputerViewer() {
   const [conn, setConn] = useState<Conn>('connecting');
   const [attempt, setAttempt] = useState(0);
   const visible = usePageVisible();
-  const running = computer?.status === 'running';
+  // On a cloud VM each Bot has its own browser, closed while idle to save memory: watching never opens it.
+  const browserOpen = computer?.provider !== 'cloudvm' || !!computer?.screens?.some((s) => s.botId === bot?.id);
+  const awake = computer?.status === 'running';
+  const running = awake && browserOpen;
   const close = () => set({ viewerOpen: false });
   // Watching never wakes the computer: only a Bot using it does (cost guard; see server idle.ts).
 
@@ -125,7 +128,9 @@ export function ComputerViewer() {
               </>
             ) : (
               <>
-                {busy ? <WakeProgress title={wakingTitle} detail={computer?.status === 'creating' ? 'Step 1 of 2 · Setting up the computer' : 'Step 1 of 2 · Starting the computer'} /> : <span>The computer is asleep. It wakes when {bot.name} uses it.</span>}
+                {busy ? <WakeProgress title={wakingTitle} detail={computer?.status === 'creating' ? 'Step 1 of 2 · Setting up the computer' : 'Step 1 of 2 · Starting the computer'} />
+                  : awake ? <span>{bot.name}'s browser is closed to save memory. It opens again when {bot.name} uses it, with its logins kept.</span>
+                  : <span>The computer is asleep. It wakes when {bot.name} uses it.</span>}
               </>
             )}
             {computer?.error && <span className="viewer__err">{computer.error}</span>}

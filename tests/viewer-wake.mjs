@@ -44,6 +44,7 @@ try {
     { provider: 'cloudvm', status: 'running', visibility: true },
     { provider: 'cloudvm', status: 'running', visibility: true, control: true },
     { provider: 'cloudvm', status: 'running', preparing: true },
+    { provider: 'cloudvm', status: 'running', browserClosed: true },
   ]) {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
     page.setDefaultTimeout(10000);
@@ -80,7 +81,8 @@ try {
     desktop.on('connection', connect);
     let requests = 0, screenshots = 0;
     const pending = [];
-    const computer = { provider: scenario.provider, status: scenario.status, screens: [], error: null };
+    // The Bot's own browser is open on the VM, except where it closed while idle.
+    const computer = { provider: scenario.provider, status: scenario.status, screens: scenario.browserClosed ? [] : [{ botId: bot.id, screenId: 'browser' }], error: null };
     await page.route('**/api/**', async route => {
       const path = new URL(route.request().url()).pathname;
       let body = {};
@@ -163,6 +165,12 @@ try {
       await until(() => closed === connectionsBeforeHide + 1);
       assert.equal(screenshots, 0, 'closing the viewer does not start thumbnail capture');
       assert.equal(requests, 0, 'the viewer never wakes the computer');
+    } else if (scenario.browserClosed) {
+      // An awake VM whose Bot browser closed while idle: say so; watching never opens it.
+      await viewer.getByText("Quinn's browser is closed to save memory. It opens again when Quinn uses it, with its logins kept.", { exact: true }).waitFor();
+      await page.waitForTimeout(300);
+      assert.equal(opened, 0, 'no screen connection for a closed browser');
+      assert.equal(requests, 0, 'no wake request');
     } else if (scenario.provider === 'local') {
       await viewer.getByRole('button', { name: 'Connect your PC' }).waitFor();
       assert.equal(requests, 0, 'local companions cannot be woken as cloud VMs');
@@ -192,7 +200,7 @@ try {
     assert.deepEqual(errors, []);
     await page.close();
     desktop.off('connection', connect);
-    console.log(`PASS viewer wake: ${scenario.provider}/${scenario.status}${scenario.intermediate ? ', intermediate status' : ''}${scenario.fail ? ', error shown' : ''}${scenario.visibility ? `, ${scenario.control ? 'control' : 'watch'} hidden-tab pause/resume and no thumbnail polling` : ''}`);
+    console.log(`PASS viewer wake: ${scenario.provider}/${scenario.status}${scenario.intermediate ? ', intermediate status' : ''}${scenario.fail ? ', error shown' : ''}${scenario.browserClosed ? ', browser closed while idle' : ''}${scenario.visibility ? `, ${scenario.control ? 'control' : 'watch'} hidden-tab pause/resume and no thumbnail polling` : ''}`);
   }
 } finally {
   await browser?.close();

@@ -61,7 +61,8 @@ export interface LibraryListing { status: 'ok' | 'asleep' | 'error'; path: strin
 export interface ComputerDetails {
   localComputer?: { enabled: boolean; paired: boolean; connected: boolean; device: { name: string; platform: string } | null; desktop: boolean; browser: boolean; fallback?: 'cloudvm' | 'local' | 'orgo' };
   computer: ComputerState;
-  screens: { botId: string; screenId: string; lastUsedAt: number }[];
+  /** closed: the Bot's browser on the cloud computer closed while idle (logins kept; it reopens when the Bot uses it). */
+  screens: { botId: string; screenId: string; lastUsedAt: number; closed?: boolean }[];
   hibernation: { idleMinutes: number; viewers: number; dryRun: boolean };
   /** Local computers only: whether a PC has been paired. */
   pairing: { paired: boolean; lastSeenAt: number | null } | null;

@@ -374,7 +374,7 @@ function ComputerSection() {
           ) : details.screens.map((s) => {
             const bot = byId.get(s.botId);
             return (
-              <Row key={s.botId}  leading={<SettingIcon icon={Monitor} />} title={<>{bot?.name ?? 'Removed Bot'}</>} subtitle={<><div className="cfg-row__sub">{screenLabel(s.screenId)} · used {relativeShort(s.lastUsedAt) === 'now' ? 'just now' : `${relativeShort(s.lastUsedAt)}${/^\d/.test(relativeShort(s.lastUsedAt)) ? ' ago' : ''}`}</div></>} trailing={<>{bot && <button type="button" className="cfg-btn cfg-btn--secondary" disabled={!running} title={running ? `Watch ${bot.name}'s browser` : 'Available while the computer is awake'} aria-label={`Watch ${bot.name}'s browser`} onClick={() => watch(bot.id)}>Watch</button>}<ConfirmButton
+              <Row key={s.botId}  leading={<SettingIcon icon={Monitor} />} title={<>{bot?.name ?? 'Removed Bot'}</>} subtitle={<><div className="cfg-row__sub">{s.closed ? 'Browser closed · logins kept' : screenLabel(s.screenId)} · used {relativeShort(s.lastUsedAt) === 'now' ? 'just now' : `${relativeShort(s.lastUsedAt)}${/^\d/.test(relativeShort(s.lastUsedAt)) ? ' ago' : ''}`}</div></>} trailing={<>{bot && <button type="button" className="cfg-btn cfg-btn--secondary" disabled={!running || s.closed} title={s.closed ? `Opens again when ${bot.name} uses its browser` : running ? `Watch ${bot.name}'s browser` : 'Available while the computer is awake'} aria-label={`Watch ${bot.name}'s browser`} onClick={() => watch(bot.id)}>Watch</button>}<ConfirmButton
                   className="cfg-btn cfg-btn--secondary"
                   confirmLabel="Reset screen"
                   disabled={!running}
@@ -384,7 +384,7 @@ function ComputerSection() {
                   Reset
                 </ConfirmButton></>} />
             );
-          })}</Card><div className="cfg-field__hint">Reset closes every window on that Bot's screen, so it starts clean next time; its logins are kept. {(computer ?? details?.computer)?.provider === 'cloudvm' ? 'Every Bot has its own screen and its own browser, with its own logins, on this computer.' : 'Up to 4 Bots can have a screen at once.'}</div></Section>
+          })}</Card><div className="cfg-field__hint">Reset closes every window on that Bot's screen, so it starts clean next time; its logins are kept. {(computer ?? details?.computer)?.provider === 'cloudvm' ? "Every Bot has its own screen and its own browser, with its own logins, on this computer. An idle Bot's browser closes to save memory and opens again when the Bot uses it." : 'Up to 4 Bots can have a screen at once.'}</div></Section>
   );
 
   return (
