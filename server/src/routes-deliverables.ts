@@ -6,6 +6,8 @@ import { requireUser, type AuthVars } from './lib/auth.js';
 import { DeliverableError, getRoutineRun, listArtifacts, listDeliveries, listRoutineRuns,
   getArtifact, getDelivery, getDeliveryTarget, requestDelivery, retryDelivery, sendDelivery, prepareDeliveryAction, deliveryDestinationSchema, deliveryByKey, deliveryCommand, recordDeliveryCommand, reconcileDelivery, targetIdentity } from './deliverables/index.js';
 
+import { readArtifact } from './deliverables/artifacts.js';
+import { imageInfo } from './deliverables/images.js';
 import { artifactLibrary, collaborationArtifact, sharedArtifactContent, artifactMembers, setArtifactMember, artifactComments, addArtifactComment } from './deliverables/collaboration.js';
 
 /** Owner-only delivery actions; artifact reads and discussions also honor explicit team access. */
@@ -63,6 +65,30 @@ deliverablesApi.get('/artifacts/:artifactId/download', (c) => {
     'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-store',
     'Content-Security-Policy': "default-src 'none'; sandbox",
   });
+});
+/**
+ * Inline preview of an agent's image output for the chat. Owner only: another account, a shared
+ * viewer or a guessed id gets 404, and no session gets 401. Only png, jpeg, webp, gif and svg
+ * whose bytes match their type are served; everything else stays a download. SVG is shown through
+ * <img>, where scripts never run, and the sandbox policy also blocks them when the URL is opened
+ * directly. Inline styles stay allowed so CSS animation in an svg still plays. Every request is
+ * checked (no-cache), and the content hash lets the browser reuse its copy after that check.
+ */
+deliverablesApi.get('/artifacts/:artifactId/preview', (c) => {
+  const { artifact, content } = readArtifact(c.get('user').id, c.req.param('artifactId'));
+  const image = imageInfo(content, artifact.filename, artifact.mimeType);
+  if (!image) throw new DeliverableError('Not found.', 404);
+  const asciiName = artifact.filename.replace(/[^A-Za-z0-9._-]/g, '_');
+  const etag = `"${artifact.sha256}"`;
+  const headers = {
+    'Content-Type': image.mimeType,
+    'Content-Disposition': `inline; filename="${asciiName}"`,
+    'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-cache', ETag: etag,
+    'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+    'Cross-Origin-Resource-Policy': 'same-origin',
+  };
+  if (c.req.header('If-None-Match')?.split(',').some(tag => tag.trim() === etag)) return c.body(null, 304, headers);
+  return c.body(content, 200, { ...headers, 'Content-Length': String(content.length) });
 });
 const channelSchema=z.enum(['library','imessage','sms','whatsapp']);
 function requestKey(value:string|undefined,required=true) {

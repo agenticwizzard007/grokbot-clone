@@ -17,6 +17,7 @@ import { approvalSteps, withStepApproval, withStepApprovals } from './step-appro
 import { scrubVaultDeep } from './vault/redact.js';
 import { recordToolRow } from './activity/events.js';
 import { noteProgress } from './activity/watchdog.js';
+import { withSavedArtifact } from './deliverables/saved-files.js';
 
 // ---------- bots ----------
 
@@ -128,6 +129,8 @@ function notifyRow(userId: string, row: Row, isNew: boolean) {
 function toRow(r: any): Row {
   let body = JSON.parse(r.body) as RowBody;
   if (body.type === 'event' && body.event === 'voice-call') body = serializeVoiceCall(body, getBotRow(r.bot_id).user_id, false, { botId: r.bot_id, generation: r.generation, seq: r.seq, createdAt: r.created_at });
+  // Older saves lack the artifact id that inline images need; resolve it on read, never rewriting history.
+  if (body.type === 'tool-call' && body.savedFile && !body.savedFile.artifactId) body = withSavedArtifact(getBotRow(r.bot_id)?.user_id, r.bot_id, body);
   return { botId: r.bot_id, generation: r.generation, seq: r.seq, updatedSeq: r.updated_seq, kind: r.kind, audience: body.audience, body, createdAt: r.created_at };
 }
 

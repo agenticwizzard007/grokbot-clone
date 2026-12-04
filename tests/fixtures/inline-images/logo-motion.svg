@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400">
+  <style>
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .arm { transform-origin: 200px 200px; animation: spin 2s linear infinite; }
+  </style>
+  <rect width="400" height="400" rx="72" fill="#0f8f61"/>
+  <g class="arm"><rect x="188" y="60" width="24" height="140" rx="12" fill="#ffffff"/></g>
+  <circle cx="200" cy="200" r="30" fill="#ffffff">
+    <animate attributeName="opacity" values="1;0.3;1" dur="1.2s" repeatCount="indefinite"/>
+  </circle>
+</svg>

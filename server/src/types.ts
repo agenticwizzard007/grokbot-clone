@@ -130,6 +130,13 @@ export interface MessageBody {
 /** A file on a user message. The bytes stay in upload storage; history keeps only this reference. */
 export interface AttachmentRef { id: string; name: string; mimeType: string; size: number; kind: 'image' | 'file' }
 
+/**
+ * A file the agent saved to Artifacts. artifactId and mimeType are present for saves made since
+ * inline images shipped, and resolved on read for older rows when the match is unique. width and
+ * height are the image's intrinsic size when it is an inline image type and the size is known.
+ */
+export interface SavedFile { filename: string; href: string; artifactId?: string; mimeType?: string; width?: number; height?: number }
+
 export interface ToolCallBody {
   type: 'tool-call';
   callId: string;
@@ -144,7 +151,7 @@ export interface ToolCallBody {
   args?: unknown;
   summary?: string;
   /** Successful file save, persisted for provider-independent transcript navigation. */
-  savedFile?: { filename: string; href: string };
+  savedFile?: SavedFile;
   /** Data URL thumbnail for computer actions. */
   screenshot?: string;
 }

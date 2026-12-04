@@ -1,4 +1,4 @@
-import type { Row, ToolCallBody } from '@shared/types';
+import type { Row, SavedFile, ToolCallBody } from '@shared/types';
 import { linkedWork } from './userRoutes';
 
 export function savedFileResult(body: Row['body']): ToolCallBody['savedFile'] {
@@ -7,7 +7,42 @@ export function savedFileResult(body: Row['body']): ToolCallBody['savedFile'] {
   if (route?.tab === 'Reports' && route.botSlug) return body.savedFile;
 }
 
-/** Only suppress repeated links when the corresponding result is loaded in this turn. */
+/** Image types shown inline in the chat. Matches the server's preview route allowlist. */
+export const INLINE_IMAGE_MIME = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/svg+xml']);
+const ARTIFACT_ID = /^[A-Za-z0-9_-]{1,120}$/;
+
+/** A saved file the chat shows as an inline image: it has an artifact id and an inline image type. */
+export function isInlineImage(saved: SavedFile | undefined): saved is SavedFile & { artifactId: string; mimeType: string } {
+  return !!saved?.artifactId && ARTIFACT_ID.test(saved.artifactId) && !!saved.mimeType && INLINE_IMAGE_MIME.has(saved.mimeType);
+}
+
+/** The "Saved X to Artifacts" line, for files that are not already shown inline as an image. */
+export function savedFileLine(body: Row['body']): ToolCallBody['savedFile'] {
+  const saved = savedFileResult(body);
+  return saved && !isInlineImage(saved) ? saved : undefined;
+}
+
+export interface OutputImage { seq: number; artifactId: string; filename: string; mimeType: string; width?: number; height?: number }
+
+/** Images the agent saved in these run rows (save_file and download_file), once per artifact, in run order. */
+export function outputImages(rows: Row[]): OutputImage[] {
+  const seen = new Set<string>(), images: OutputImage[] = [];
+  for (const row of rows) {
+    const body = row.body;
+    if (body.type !== 'tool-call' || (body.name !== 'save_file' && body.name !== 'download_file') || body.status !== 'done') continue;
+    const saved = body.savedFile;
+    if (!isInlineImage(saved) || seen.has(saved.artifactId)) continue;
+    seen.add(saved.artifactId);
+    const sized = Number.isFinite(saved.width) && Number.isFinite(saved.height) && saved.width! > 0 && saved.height! > 0;
+    images.push({ seq: row.seq, artifactId: saved.artifactId, filename: saved.filename, mimeType: saved.mimeType, ...(sized ? { width: saved.width, height: saved.height } : {}) });
+  }
+  return images;
+}
+
+export const artifactPreviewUrl = (id: string) => `/api/deliverables/artifacts/${encodeURIComponent(id)}/preview`;
+export const artifactDownloadUrl = (id: string) => `/api/deliverables/artifacts/${encodeURIComponent(id)}/download`;
+
+/** Only suppress repeated links when the corresponding result line is loaded in this turn (inline images show no line). */
 export function savedFileLinksByMessage(rows: Row[]): Map<number, string[]> {
   const links = new Map<string, Set<string>>();
   const messages = new Map<number, string>();
@@ -16,7 +51,7 @@ export function savedFileLinksByMessage(rows: Row[]): Map<number, string[]> {
     const body = row.body;
     if (body.type === 'message' && body.role === 'user') turn = row.seq;
     const key = `${row.botId}:${row.generation}:${body.jobId ?? `turn-${turn}`}`;
-    const saved = savedFileResult(body);
+    const saved = savedFileLine(body);
     if (saved) {
       if (!links.has(key)) links.set(key, new Set());
       links.get(key)!.add(saved.href);

@@ -69,11 +69,14 @@ test('R12 routine and check-in mutations return plain confirmations with schedul
 test('R13 saved files return a Library link and filename while list_deliverables retains delivery handles', async () => {
   const saved = await run('save_file', { filename: 'fixture report.md', content: '# Fixture report' });
   assert.equal(saved.output, `Saved fixture_report.md to Artifacts. [View Artifacts](#bot/${botSlug(bot)}/reports)`);
-  assert.deepEqual(saved.savedFile, { filename: 'fixture_report.md', href: `#bot/${botSlug(bot)}/reports` });
-  assert.doesNotMatch(String(saved.output), /\/api\/deliverables|\bID\b|revision/);
+  // IMG: the transcript record also carries the artifact id and type (for inline images); the model output does not.
+  const artifactId = saved.savedFile!.artifactId!;
+  assert.deepEqual(saved.savedFile, { filename: 'fixture_report.md', href: `#bot/${botSlug(bot)}/reports`, artifactId, mimeType: 'text/markdown' });
+  assert.doesNotMatch(String(saved.output), /\/api\/deliverables|\bID\b|revision|artifact_/);
   assert.equal(stripInternalIds(String(saved.output)), saved.output);
   assert.equal(redactInternalIds(String(saved.output)), saved.output);
   const artifact = listArtifacts(ctx.userId, bot.id).find(a => a.filename === 'fixture_report.md')!;
+  assert.equal(artifactId, artifact.id);
   assert.equal(readArtifact(ctx.userId, artifact.id).content.toString(), '# Fixture report');
   const listed = JSON.parse(String((await run('list_deliverables', {})).output));
   assert.ok(listed.artifacts.some((a: any) => a.id === artifact.id));
@@ -82,7 +85,7 @@ test('R13 saved files return a Library link and filename while list_deliverables
 test('R14 saved file links resolve to the non-primary saving Bot and survive transcript redaction', async () => {
   const saved = await toolMap.get('save_file')!.impl({ filename: 'perm-r14.txt', content: 'Saved by QA fixture' }, { ...ctx, botId: other.id });
   const link = /\[View Artifacts\]\(([^)]+)\)/.exec(String(saved.output))![1];
-  assert.deepEqual(saved.savedFile, { filename: 'perm-r14.txt', href: link });
+  assert.deepEqual(saved.savedFile, { filename: 'perm-r14.txt', href: link, artifactId: listArtifacts(ctx.userId, other.id).find(a => a.filename === 'perm-r14.txt')!.id, mimeType: 'text/plain' });
   assert.deepEqual(linkedWork(link), { tab: 'Reports', botSlug: botSlug(other) });
   assert.equal(stripInternalIds(String(saved.output)), saved.output);
   assert.equal(redactInternalIds(String(saved.output)), saved.output);

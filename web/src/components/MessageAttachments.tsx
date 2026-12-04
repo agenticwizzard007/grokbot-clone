@@ -6,6 +6,18 @@ import { formatBytes } from '../lib/uploads';
 import { FileName } from './composer/Attachments';
 import './composer/attachments-history.css';
 
+/** Full-size image viewer with Download and Close, shared by message attachments and agent image outputs. */
+export function ImageViewer({ name, src, download, onClose }: { name: string; src: string; download: string; onClose: () => void }) {
+  return <Modal label={`Image ${name}`} className="attach-viewer" onClose={onClose}>
+    <div className="attach-viewer__bar">
+      <span className="attach-viewer__name" title={name}>{name}</span>
+      <a className="attach-viewer__action" href={download} download={name}><Download size={16} aria-hidden /><span>Download</span></a>
+      <button type="button" className="attach-viewer__action" aria-label="Close image" onClick={onClose}><X size={18} aria-hidden /></button>
+    </div>
+    <div className="attach-viewer__stage"><img src={src} alt={name} /></div>
+  </Modal>;
+}
+
 const contentUrl = (a: AttachmentRef, download = false) => `/api/uploads/${encodeURIComponent(a.id)}/content${download ? '?download=1' : ''}`;
 const thumbnailUrl = (a: AttachmentRef) => `/api/uploads/${encodeURIComponent(a.id)}/thumbnail`;
 
@@ -29,14 +41,7 @@ export const MessageAttachments = memo(function MessageAttachments({ attachments
           <Download size={16} aria-hidden className="msg-attachments__download" />
         </a>
       ))}
-      {open && <Modal label={`Image ${open.name}`} className="attach-viewer" onClose={() => setOpen(null)}>
-        <div className="attach-viewer__bar">
-          <span className="attach-viewer__name" title={open.name}>{open.name}</span>
-          <a className="attach-viewer__action" href={contentUrl(open, true)} download={open.name}><Download size={16} aria-hidden /><span>Download</span></a>
-          <button type="button" className="attach-viewer__action" aria-label="Close image" onClick={() => setOpen(null)}><X size={18} aria-hidden /></button>
-        </div>
-        <div className="attach-viewer__stage"><img src={contentUrl(open)} alt={open.name} /></div>
-      </Modal>}
+      {open && <ImageViewer name={open.name} src={contentUrl(open)} download={contentUrl(open, true)} onClose={() => setOpen(null)} />}
     </div>
   );
 });

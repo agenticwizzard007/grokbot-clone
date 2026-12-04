@@ -1,6 +1,7 @@
 import type { ToolDef } from './tools.js';
 import { currentRun } from './run-scope.js';
 import { recordArtifact } from '../deliverables/artifacts.js';
+import { savedFileFor } from '../deliverables/saved-files.js';
 import { getBotRow } from '../store.js';
 import { botSlug, workHash } from '../lib/user-routes.js';
 import { FETCH_LIMITS, FetchRefused, readHtml, safeFetch } from './web-fetch.js';
@@ -56,7 +57,7 @@ export const WEB_FETCH_TOOLS: ToolDef[] = [
         if (extension && !/\.[a-z0-9]{2,5}$/i.test(name)) name += extension;
         const artifact = recordArtifact({ userId: ctx.userId, botId: ctx.botId, jobId: ctx.jobId, filename: name, content: file.body, mimeType: file.contentType });
         const library = workHash({ tab: 'Reports', botSlug: botSlug(getBotRow(ctx.botId)!) });
-        return { output: `Saved ${artifact.filename} (${file.contentType}, ${file.body.length} bytes) from ${file.url} to Artifacts. [View Artifacts](${library})`, summary: `Saved ${artifact.filename}`, savedFile: { filename: artifact.filename, href: library } };
+        return { output: `Saved ${artifact.filename} (${file.contentType}, ${file.body.length} bytes) from ${file.url} to Artifacts. [View Artifacts](${library})`, summary: `Saved ${artifact.filename}`, savedFile: savedFileFor(artifact, file.body, library) };
       } catch (error) { return failed(error); }
     },
   },
