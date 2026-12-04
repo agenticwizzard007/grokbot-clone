@@ -717,7 +717,7 @@ function AccountAppsSection({ accountId }: { accountId: string }) {
     {(connectionsError || appsError) && <p className="cfg-error" role="alert">{connectionsError || appsError}</p>}
     {error && <p className="cfg-error" role="alert">{error}</p>}
     <Card variant="list">
-      <Row className="access-apps-search" title={<label className="access-apps-search__field"><Search size={18} strokeWidth={1.75} aria-hidden /><input type="search" aria-label="Search connected apps" placeholder="Search apps" value={query} onChange={e => setQuery(e.target.value)} /></label>} trailing={<button type="button" className="cfg-btn cfg-btn--primary" onClick={openApps}>Connect</button>} />
+      <Row className="access-apps-search" title={<label className="access-apps-search__field"><Search size={18} strokeWidth={1.75} aria-hidden /><input type="search" aria-label="Search connected apps" placeholder="Search" value={query} onChange={e => setQuery(e.target.value)} /></label>} trailing={<button type="button" className="cfg-btn cfg-btn--primary" onClick={openApps}>Connect</button>} />
       {connections === null ? <Row title="Loading" /> : !visible.length ? <Row title="No connections" /> : visible.filter(c => `${c.toolkit} ${JSON.stringify(c)}`.toLowerCase().includes(query.toLowerCase())).map(c => {
       const status = connectionStatus(c.status, c.isDisabled);
       const name = toolkitDisplayName(c.toolkit, apps?.find(a => a.slug === c.toolkit)?.name);

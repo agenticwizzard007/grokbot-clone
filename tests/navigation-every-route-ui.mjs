@@ -198,7 +198,7 @@ try {
    }
    console.log(`PASS ${width} ${theme}: Back and Forward on all 9 top-level routes without history writes`);
    await cold('#tasks');
-   for (const [label, hash] of [['Team','#team'],['Goals','#goals'],['Files','#reports']]) {
+   for (const [label, hash] of [['Team','#team'],['Goals','#goals'],['Artifacts','#reports']]) {
     await page.getByRole('navigation', { name: 'Work sections' }).getByRole('button', { name: label, exact: true }).click(); await hashIs(hash);
    }
    for (const hash of ['#goals','#team','#tasks']) { await page.goBack(); await hashIs(hash); }
