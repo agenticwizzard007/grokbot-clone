@@ -62,6 +62,8 @@
 .activity-feed { display: flex; flex-direction: column; gap: 8px; margin: 0 0 16px; min-width: 0; }
 .activity-feed__title { margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; }
 .activity-feed__empty { margin: 0; color: var(--color-text-tertiary); font-size: 13px; }
+/* Loading and error lines take the empty line's place without changing the feed height. */
+.activity-feed > p { margin: 0; }
 .activity-run { border: 1px solid var(--color-border-tertiary); border-radius: 10px; padding: 0 10px; min-width: 0; }
 .activity-run > summary { display: flex; align-items: center; gap: 8px; min-height: 40px; cursor: pointer; font-size: 13px; list-style: none; }
 .activity-run > summary::-webkit-details-marker { display: none; }

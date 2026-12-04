@@ -38,6 +38,7 @@ export async function layoutServer({ root = path.resolve(new URL('..', import.me
     await ready(`http://127.0.0.1:${apiPort}/api/health`, start(['--import', preload, '--import', 'tsx', 'server/src/index.ts']));
     const preview = dist ? ['preview', '--outDir', path.resolve(root, dist)] : [];
     await ready(base, start([path.join(root, 'web/node_modules/vite/bin/vite.js'), ...preview, '--host', '127.0.0.1', '--port', String(uiPort), '--strictPort'], path.join(root, 'web'), { SWARM_API: `http://127.0.0.1:${apiPort}` }));
-    return { base, dbPath: env.DB_PATH, fixture: JSON.parse(fs.readFileSync(fixtureFile, 'utf8')), close };
+    // api also serves web/dist directly (the production static handler), when it was built.
+    return { base, api: `http://127.0.0.1:${apiPort}`, dbPath: env.DB_PATH, fixture: JSON.parse(fs.readFileSync(fixtureFile, 'utf8')), close };
   } catch (e) { await close(); throw e; }
 }

@@ -10,6 +10,7 @@ import { startEvents } from './lib/events';
 import { PHONE_QUERY, useStore } from './store';
 import { RosterFeedback } from './components/LoadFeedback';
 import { ChatSkeleton } from './components/ChatSkeleton';
+import { DetailsSkeleton, PageSkeleton } from './components/Skeletons';
 import { Sidebar } from './components/Sidebar';
 import { SignedInAuthFeedback } from './components/SignedInAuthFeedback';
 import { navigation, useConfigUI } from './configStore';
@@ -168,7 +169,7 @@ function Shell() {
         </header>
       <div className={`main-pane${detailsOpen && hasBot && view === 'chat' && !botSettings && modal !== 'create' && modal !== 'group' ? ' has-bot-details' : ''}`} hidden={settingsOpen || routeModal}>
       <div className="chat-pane" data-ui-id="tasks.filters" data-ui-visibility={taskFilters}>
-      <Suspense fallback={view === 'chat' && !botSettings && !modal ? <ChatSkeleton /> : <main className="chat chat--empty" role="status">Loading...</main>}>
+      <Suspense fallback={view === 'chat' && !botSettings && !modal ? <ChatSkeleton /> : <PageSkeleton />}>
         {rosterUnavailable && view !== 'tasks' ? <main className="boot boot--data"><RosterFeedback /></main>
           : ['loops', 'loop', 'handoff', 'output'].includes(screen.kind) ? <HandoffRoutes screen={screen as HandoffScreen} />
           : screen.kind === 'dashboards' ? <DashboardsManager />
@@ -181,7 +182,7 @@ function Shell() {
           : view === 'bots' ? <BotsView /> : <ChatView />}
       </Suspense>
       </div>
-      {detailsOpen && hasBot && view === 'chat' && <div className="bot-details-pane" hidden={!!botSettings || modal === 'create' || modal === 'group'}><Suspense fallback={<div role="status">Loading...</div>}><DetailsPanel key={selectedBotId} /></Suspense></div>}
+      {detailsOpen && hasBot && view === 'chat' && <div className="bot-details-pane" hidden={!!botSettings || modal === 'create' || modal === 'group'}><Suspense fallback={<DetailsSkeleton />}><DetailsPanel key={selectedBotId} /></Suspense></div>}
       </div>
       <Suspense fallback={<div className="toast" role="status">Loading</div>}>
       {modal === 'search' && <SearchModal inline />}

@@ -60,7 +60,7 @@ function RoomCard({ room }: { room: Bot }) {
   }, [room.id]);
   return <Card><button type="button" className="pb-room-card" onClick={() => openConversation(room.id)}>
     <Users size={20} aria-hidden />
-    <span className="pb-room-card__text"><strong>{room.name}</strong>{members !== null && <span className="pb-room-card__members">{members === 1 ? '1 member' : `${members} members`}</span>}</span>
+    <span className="pb-room-card__text"><strong>{room.name}</strong><span className="pb-room-card__members">{members === null ? '\u00a0' : members === 1 ? '1 member' : `${members} members`}</span></span>
     {!!room.unread && <span className="pb-pill pb-pill--primary">{room.unread} new</span>}
   </button></Card>;
 }

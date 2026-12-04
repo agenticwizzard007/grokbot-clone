@@ -22,6 +22,9 @@ function OwnSetup({ bot, userId }: { bot: Bot; userId?: string }) {
   const [data, setData] = useState<AgentSetupView | null>(null);
   const [error, setError] = useState('');
   const [refresh, setRefresh] = useState(0);
+  // The first load holds the empty chat back (chat.css) for at most 3 s.
+  const [patient, setPatient] = useState(true);
+  useEffect(() => { const timer = setTimeout(() => setPatient(false), 3000); return () => clearTimeout(timer); }, []);
   const beganInSetup = useRef(isInSetup(bot));
   const mounted = useRef(false);
   if (isInSetup(bot)) beganInSetup.current = true;
@@ -49,7 +52,7 @@ function OwnSetup({ bot, userId }: { bot: Bot; userId?: string }) {
 
   if (!needed || bot.kind === 'room') return null;
   if (error) return <section className="coworker-setup" aria-label={`${bot.name} setup unavailable`}><p role="alert">Couldn’t load your setup. {error}</p><button type="button" onClick={() => setRefresh(value => value + 1)}>Retry setup</button></section>;
-  if (!data || (data.onboarding.status === 'active' && (bot.onboarding?.revision ?? 0) > data.onboarding.revision)) return <section className="coworker-setup" aria-label={`${bot.name} setup loading`}><p role="status">Loading your agent’s setup…</p></section>;
+  if (!data || (data.onboarding.status === 'active' && (bot.onboarding?.revision ?? 0) > data.onboarding.revision)) return <section className="coworker-setup" data-setup-pending={!data && patient ? '' : undefined} aria-label={`${bot.name} setup loading`}><p role="status">Loading your agent’s setup…</p></section>;
   if (data.onboarding.status === 'active') return <SetupComplete bot={bot} setup={data} />;
   return <div className="coworker-setups"><AgentSetupReviewCard coordinator={bot} setup={{ ...data, botId: bot.id }} isCurrent={isCurrent}
     onRefresh={() => setRefresh(value => value + 1)} onActivated={result => {

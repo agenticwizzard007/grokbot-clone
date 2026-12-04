@@ -6,6 +6,10 @@ Swarm is MIT-licensed (see `LICENSE`). It bundles or depends on the third-party 
 
 Instrument Sans by the Instrument Sans Project Authors is included through `@fontsource-variable/instrument-sans` under the SIL Open Font License 1.1. Its complete copyright and license notice is included with the web app at [instrument-sans-LICENSE.txt](web/public/assets/fonts/instrument-sans-LICENSE.txt). Subscription settings use the shared platform font stack.
 
+## Inter
+
+Inter by The Inter Project Authors (version 4.001) is self-hosted under the SIL Open Font License 1.1, which declares no Reserved Font Name. The web app ships WOFF2 subsets of it (`web/src/assets/fonts`, built by `scripts/fonts/subset-inter.py`). Its complete copyright and license notice is included with the web app at [inter-LICENSE.txt](web/public/assets/fonts/inter-LICENSE.txt).
+
 ## Lucide icons
 
 Swarms includes [Lucide](https://lucide.dev) through the `lucide-react` package (pinned to 1.61.0 in `web/package.json`). The interface also uses the bundled Swarms UI glyphs.

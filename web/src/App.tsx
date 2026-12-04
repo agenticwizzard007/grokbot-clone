@@ -4,6 +4,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { installOverlayScrollbars } from './lib/overlayScrollbars';
 import { useStore } from './store';
 import { SignIn } from './components/SignIn';
+import { BootSkeleton } from './components/Skeletons';
 import { installVoiceEntry } from './voice/entry';
 import { consumeSignedInRedirect } from './lib/signedIn';
 import { navigation, useConfigUI } from './configStore';
@@ -224,5 +225,5 @@ export function App() {
   if (artifactPath) return user
     ? <Suspense fallback={<div className="boot" role="status">Loading artifact…</div>}><ArtifactPage key={`${user.id}:${artifactPath[1]}`} id={artifactPath[1]} /></Suspense>
     : <SignIn />;
-  return user ? <><SafeModeBanner /><PreviewBanner /><AppearanceUndo /><Suspense fallback={<div className="boot" role="status">Loading...</div>}><AuthenticatedApp key={user.id} /></Suspense></> : <SignIn />;
+  return user ? <><SafeModeBanner /><PreviewBanner /><AppearanceUndo /><Suspense fallback={<BootSkeleton />}><AuthenticatedApp key={user.id} /></Suspense></> : <SignIn />;
 }

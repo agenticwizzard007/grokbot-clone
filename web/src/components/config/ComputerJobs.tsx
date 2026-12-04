@@ -25,14 +25,14 @@ function detail(job: ComputerJob) {
 }
 
 /** Background jobs on the Bot's cloud computer (started by the Bot with computer_job_start). Hidden when there are none. */
-export function ComputerJobsSection({ botId }: { botId: string }) {
+export function ComputerJobsSection({ botId, onLoad }: { botId: string; onLoad?: () => void }) {
   const version = useVersion(`computer-jobs:${botId}`);
   const [jobs, setJobs] = useState<ComputerJob[] | null>(null);
   useEffect(() => {
     let current = true;
-    configApi.computerJobs(botId).then(r => { if (current) setJobs(r.jobs); }).catch(() => {});
+    configApi.computerJobs(botId).then(r => { if (current) setJobs(r.jobs); }).catch(() => {}).finally(() => { if (current) onLoad?.(); });
     return () => { current = false; };
-  }, [botId, version]);
+  }, [botId, version, onLoad]);
   // Heartbeat ages move while a job runs, even without a server event.
   const active = !!jobs?.some(j => j.status === 'starting' || j.status === 'running');
   useEffect(() => {

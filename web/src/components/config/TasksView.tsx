@@ -3,7 +3,7 @@ import { openConversation } from '../../configStore';
 import { TaskCount } from './TaskCount';
 import { taskCountState } from '../../lib/taskCount';
 import { Page, Section, Card, ButtonGroup } from '../layout';
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, CircleAlert, ListChecks, Plus, Search, X } from 'lucide-react';
 import { useConfigUI } from '../../configStore';
 import { botSlug, routeBot, workTabLabel, type WorkTab } from '../../lib/userRoutes';
@@ -16,7 +16,8 @@ import { WorkReports } from './WorkReports';
 import { workBotKey } from './workScope';
 import { AgentWorkflowPanel } from '../../flow/AgentWorkflowPanel';
 import { useNeedsYou, useTasks } from './taskData';
-import { TaskLoopsLink, TaskHandoffProvider, AttentionStatus, NeedsYouCard, TaskCard, TaskError, sortTasks, workContext, setWorkContext, type Filter, type WorkContext } from './TaskCards';
+import { TasksBoardSkeleton } from '../Skeletons';
+import { TaskLoopsLink, TaskHandoffProvider, useHandoffSettings, AttentionStatus, NeedsYouCard, TaskCard, TaskError, sortTasks, workContext, setWorkContext, type Filter, type WorkContext } from './TaskCards';
 
 const TABS: WorkTab[] = ['Tasks', 'Team', 'Goals', 'Reports'];
 const FILTERS = [{ key: 'all', label: 'All tasks' }, { key: 'needs_input', label: 'Needs input' }, { key: 'working', label: 'In progress' }, { key: 'done', label: 'Done' }] as const;
@@ -65,6 +66,19 @@ function WorkWorkspace() {
 
   const { tasks, error, retry } = useTasks(botFilter, !rosterUnavailable && !unavailable && tab === 'Tasks');
   const attention = useNeedsYou(botFilter, !rosterUnavailable && !unavailable && tab === 'Tasks');
+  // Until the first task list arrives the board area is one skeleton, so the pending-input
+  // card and toolbar appear together instead of pushing each other down. Later scope or
+  // filter changes keep the toolbar in place and load inline.
+  // The workflow map above the toolbar loads separately; wait for its first answer too (3 s cap).
+  const [workflowSettled, setWorkflowSettled] = useState(false);
+  const markWorkflow = useCallback(() => setWorkflowSettled(true), []);
+  useEffect(() => { const timer = setTimeout(markWorkflow, 3000); return () => clearTimeout(timer); }, [markWorkflow]);
+  const boardShown = useRef(false);
+  if ((tasks !== null || error) && workflowSettled) boardShown.current = true;
+  const firstLoad = !boardShown.current && !unavailable;
+  // The Loops button shares the heading row with Add task; wait for that setting so the
+  // Add task button appears at its final width.
+  const { known: handoffKnown } = useHandoffSettings();
   const byId = useMemo(() => new Map(bots.map((b) => [b.id, b])), [bots]);
   const scoped = useMemo(() => sortTasks((tasks ?? []).filter((t) => !selectedBot || t.botId === selectedBot.id)), [tasks, selectedBot]);
   const waitingItems = attention.items ?? [];
@@ -109,10 +123,10 @@ function WorkWorkspace() {
               <h1 id="tasks-heading" ref={pageHeading} tabIndex={-1}>{title === workTabLabel(tab) ? `${scope}${title}` : title}</h1>
               {tab === 'Tasks' && <p>Keep your team’s work moving.</p>}
             </div>
-            {tab === 'Tasks' && <ButtonGroup className="tasks-heading-actions">
+            {tab === 'Tasks' && (handoffKnown ? <ButtonGroup className="tasks-heading-actions">
               <TaskLoopsLink />
               <button type="button" className="btn btn--primary" onClick={addTask} disabled={!bots.length}><Plus size={16} aria-hidden />Add task</button>
-            </ButtonGroup>}
+            </ButtonGroup> : <div className="layout-button-group tasks-heading-actions tasks-heading-actions--pending" aria-hidden />)}
           </div>
           {!compact && workTabs}
           <RosterFeedback />
@@ -122,12 +136,15 @@ function WorkWorkspace() {
           {!unavailable && tab === 'Goals' && <WorkflowsPanel key={`${userId}:${workBotKey(selectedBot)}`} botId={botFilter} workspace onHeading={setHeading} onTeam={() => updateContext({ tab: 'Team' })} />}
           {!unavailable && tab === 'Reports' && <WorkReports key={`${userId}:${workBotKey(selectedBot)}`} botId={botFilter} location={context.report} onLocation={report => updateContext({ report })} onHeading={setHeading} />}
           {tab === 'Tasks' && <div className="tasks-board-area">
+          {firstLoad && <TasksBoardSkeleton />}
+          {/* Mounted while hidden so the workflow map loads behind the skeleton. */}
+          <div style={{ display: firstLoad ? 'none' : 'contents' }}>
           {needsInput > 0 && <Card tone="warning" className="tasks-needs-input" role="status" data-testid="tasks-needs-input">
             <CircleAlert size={18} aria-hidden /><span>{needsInput} {needsInput === 1 ? 'task needs' : 'tasks need'} your input</span>
             <button type="button" className="link-btn" onClick={review}>Review<ArrowRight size={16} aria-hidden /></button>
           </Card>}
           {selectedBot && <div className="tasks-scope" role="status"><span>Showing tasks for {selectedBot.name}</span><button type="button" className="work-button" aria-label={`Show all Bots: clear the ${selectedBot.name} filter`} onClick={() => updateContext({ botId: undefined })}>Show all Bots</button></div>}
-          {!unavailable && <AgentWorkflowPanel bots={bots} botId={botFilter} />}
+          {!unavailable && <AgentWorkflowPanel bots={bots} botId={botFilter} onSettled={markWorkflow} />}
           <div className="tasks-toolbar">
             {!noTasks && <div className="task-filters" role="group" aria-label="Filter tasks by status">
               {FILTERS.map(({ key, label }) => <button key={key} type="button" aria-pressed={filter === key} className={`task-filter is-${key}${filter === key ? ' is-selected' : ''}`} onClick={() => setFilter(key)}><span>{label}</span>{countLabel(key)}</button>)}
@@ -140,7 +157,7 @@ function WorkWorkspace() {
             </div>
           </div>
           {error && <TaskError retry={retry} stale={tasks !== null} />}
-          {!unavailable && <AttentionStatus attention={attention} />}
+          {!unavailable && attention.error && <AttentionStatus attention={attention} />}
           {unavailable ? <Card role="status">Bot unavailable</Card> : tasks === null ? (!error && <Card role="status">Loading tasks...</Card>) : <>
             {search && <p className="tasks-search-result" role="status">{resultsKnown ? `${matchingCount} matching ${matchingCount === 1 ? 'task' : 'tasks'}` : 'Search results may be incomplete.'}</p>}
             {empty && <div className="tasks-empty" aria-live="polite">{search ? <Search size={24} aria-hidden /> : <ListChecks size={24} aria-hidden />}<h2 className="tasks-empty-title">{search ? 'No matching tasks' : noTasks ? 'No tasks yet' : filter === 'needs_input' ? 'No pending tasks' : filter === 'done' ? 'Nothing finished yet' : filter === 'working' ? 'No tasks in progress' : 'No tasks yet'}</h2><p>{search ? 'Try a different task name or Bot.' : noTasks ? 'Ask a Bot to take on a task to see its progress here.' : filter === 'needs_input' ? 'You’re all caught up. Your team can keep moving.' : 'Ask a Bot to take on a task to see its progress here.'}</p>{search ? <button type="button" className="link-btn" onClick={clearSearch}>Clear search</button>
@@ -153,6 +170,9 @@ function WorkWorkspace() {
               </Section>)}
             </div>}
           </>}
+          {/* Below the board: removing this line when pending input arrives moves nothing. */}
+          {!unavailable && !attention.error && <AttentionStatus attention={attention} />}
+          </div>
           </div>}
           </>}
         </Page>

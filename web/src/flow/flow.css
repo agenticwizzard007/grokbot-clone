@@ -21,11 +21,19 @@
 .flow-empty button, .flow-more { width: 100%; min-height: 44px; color: var(--color-primary); text-align: left; }
 .flow-return { margin-top: var(--space-3); color: var(--color-text-2); }
 .flow-return__line { display: none; width: 100%; height: 36px; fill: none; stroke: var(--color-border); stroke-width: 1.5; }
-.flow-chart--wide .flow-lanes { grid-template-columns: repeat(5,minmax(0,1fr)); gap: var(--space-5); }
-.flow-chart--wide .flow-arrow { position: absolute; top: 42px; right: calc(-1 * var(--space-5)); width: var(--space-5); margin: 0; }
-.flow-chart--wide .flow-return__line { display: block; }
+/* Lanes sit side by side when the chart is at least 800px wide. A container query, not a
+   measured width, so the first paint already has the final layout. */
+.flow-chart { container: flow-chart / inline-size; }
+.flow-arrow__right { display: none; }
 .flow-return .layout-row { justify-content: center; }
-.flow-chart--wide .flow-return .layout-row__text { flex: 0 1 auto; }
+@container flow-chart (min-width: 800px) {
+  .flow-chart .flow-lanes { grid-template-columns: repeat(5,minmax(0,1fr)); gap: var(--space-5); }
+  .flow-chart .flow-arrow { position: absolute; top: 42px; right: calc(-1 * var(--space-5)); width: var(--space-5); margin: 0; }
+  .flow-chart :is(.flow-arrow__down, .flow-return__narrow) { display: none; }
+  .flow-chart .flow-arrow__right { display: block; }
+  .flow-chart .flow-return__line { display: block; }
+  .flow-chart .flow-return .layout-row__text { flex: 0 1 auto; }
+}
 .flow-toolbar { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; }
 .flow-toolbar p { flex: 1 1 160px; margin: 0; color: var(--color-text-2); }
 .flow-toolbar button, .flow-compact button { color: var(--color-primary); min-height: 44px; }
