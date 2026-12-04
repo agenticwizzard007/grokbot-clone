@@ -566,23 +566,28 @@ export const Transcript = memo(function Transcript({ bot, generation, rows, live
             }
           }
         })}
-        {/* Watchdog heartbeat: elapsed time and the last real step while a run works. */}
-        {running && <HeartbeatLine botId={bot.id} live={live} />}
+        {/* One working indicator: a single flock mark, the run's current step and, when a
+            heartbeat is in, the watchdog line under it. Without a visible indicator (for
+            example a run that continues after its first reply) the heartbeat stands alone. */}
+        {running && !processing && !showActivity && <HeartbeatLine botId={bot.id} live={live} />}
         {pendingResponse && (!empty || processing) && (
           <div ref={responseSlot} className={`first-response${empty ? ' first-response--empty' : ''}`} style={{ minHeight: responseHeight.current || undefined }}>
-            {processing && <div className="live-step-row">
+            {processing ? <div className="live-step-row">
               <div className="first-response__mark" role="status" aria-label="Working">
                 <FlockMark size={32} working />
               </div>
-              {!showActivity && <LiveStepLine bot={bot} live={live} />}
-            </div>}
-            {showActivity && live && <ActivityLine bot={bot} live={live} rows={visibleRows} />}
+              <div className="live-step-stack">
+                {showActivity && live ? <ActivityLine bot={bot} live={live} rows={visibleRows} mark={false} /> : <LiveStepLine bot={bot} live={live} />}
+                <HeartbeatLine botId={bot.id} live={live} inline />
+              </div>
+            </div>
+              : showActivity && live && <ActivityLine bot={bot} live={live} rows={visibleRows} secondary={running && <HeartbeatLine botId={bot.id} live={live} inline />} />}
           </div>
         )}
         <PlanFeedback />
         {bot.kind !== 'room' && <AgentSetupCard bot={bot} />}
         {bot.isPrimary && <CoworkerSetupCards key={bot.id} coordinator={bot} />}
-        {!pendingResponse && showActivity && live && <ActivityLine bot={bot} live={live} rows={visibleRows} />}
+        {!pendingResponse && showActivity && live && <ActivityLine bot={bot} live={live} rows={visibleRows} secondary={running && <HeartbeatLine botId={bot.id} live={live} inline />} />}
       </div></Page>
     </div>
       {showJump && (

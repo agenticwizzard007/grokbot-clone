@@ -1,15 +1,19 @@
 /* Live activity: sidebar working state, chat step line, tool call details, Activity tab feed. */
 
 /* ---------- sidebar working state ---------- */
-.sidebar .bot-row__preview.sidebar-status.sidebar-working, .sidebar-working { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; overflow: hidden; white-space: nowrap; }
-.sidebar-working__text {
-  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap !important;
+.sidebar .bot-row__preview.sidebar-status.sidebar-working, .sidebar-working { display: flex; align-items: flex-start; gap: 6px; min-width: 0; max-width: 100%; overflow: hidden; white-space: normal; }
+.sidebar-working .working-glyph { margin-top: 2px; }
+/* The short step label wraps to two lines at most; the label is built to fit, so the clamp is only a guard. */
+.sidebar .sidebar-working__text, .sidebar-working__text {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
+  flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: normal; overflow-wrap: normal; word-break: normal;
   color: transparent;
   background: linear-gradient(90deg, var(--color-text-tertiary) 0%, var(--color-text-tertiary) 35%, var(--color-text-primary) 50%, var(--color-text-tertiary) 65%, var(--color-text-tertiary) 100%);
   background-size: 250% 100%; -webkit-background-clip: text; background-clip: text;
   animation: live-activity-shimmer 1.6s linear infinite;
 }
-.sidebar-working__time { flex: none; color: var(--color-text-tertiary); font-variant-numeric: tabular-nums; }
+.sidebar-working__full { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+.sidebar-working__time { flex: none; white-space: nowrap; color: var(--color-text-tertiary); font-variant-numeric: tabular-nums; }
 .sidebar-working__time::before { content: '·'; margin-right: 6px; }
 
 .working-glyph { display: inline-grid; flex: none; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr); gap: 1px; }
@@ -27,6 +31,11 @@
   animation: live-activity-shimmer 1.4s linear infinite;
 }
 .live-step__time { color: var(--color-text-tertiary); font-size: 12px; font-variant-numeric: tabular-nums; }
+/* One indicator: the flock mark, then the step (primary) and the heartbeat (secondary) stacked beside it. */
+.live-step-stack { display: flex; flex: 1 1 auto; flex-direction: column; gap: 2px; min-width: 0; }
+.live-step-row .activity-line.is-bare { padding: 0; }
+.activity-line__secondary { flex-basis: 100%; min-width: 0; padding-left: 40px; }
+.activity-line__secondary:empty { display: none; }
 
 /* ---------- transcript step additions ---------- */
 .step__app { display: inline-flex; align-items: center; gap: 4px; flex: none; color: var(--color-text-secondary); }
@@ -85,6 +94,8 @@
 .heartbeat-line { display: grid; grid-template-columns: 14px minmax(0, 1fr); align-items: start; gap: 2px 8px; margin: 0; padding: 2px 4px; font-size: 12px; line-height: 16px; color: var(--color-text-tertiary); overflow-wrap: anywhere; }
 .heartbeat-line svg { margin-top: 1px; }
 .heartbeat-line > span { grid-column: 2; }
+.heartbeat-line.is-inline { display: block; padding: 0; }
+.heartbeat-line.is-inline > span { display: block; }
 .heartbeat-line.is-quiet { color: var(--color-warn-text); }
 .heartbeat-line__idle { color: var(--color-warn-text); }
 
