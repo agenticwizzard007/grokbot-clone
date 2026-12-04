@@ -81,12 +81,18 @@
   .activity-event.is-running .activity-event__status svg { animation: none !important; }
 }
 
-/* Bots list status pill: the same glyph before "Working". */
-.pb-pill .working-glyph { margin-right: 6px; vertical-align: -1px; }
-
 /* Watchdog heartbeat line (chat and Activity tab). */
 .heartbeat-line { display: grid; grid-template-columns: 14px minmax(0, 1fr); align-items: start; gap: 2px 8px; margin: 0; padding: 2px 4px; font-size: 12px; line-height: 16px; color: var(--color-text-tertiary); overflow-wrap: anywhere; }
 .heartbeat-line svg { margin-top: 1px; }
 .heartbeat-line > span { grid-column: 2; }
 .heartbeat-line.is-quiet { color: var(--color-warn-text); }
 .heartbeat-line__idle { color: var(--color-warn-text); }
+
+/* Bots list: a working Bot's "Working" pill gets the same pixel grid, drawn in CSS. */
+.pb-bot-card .pb-pill--success::before {
+  content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 6px; vertical-align: -1px;
+  background: radial-gradient(circle, currentColor 0 1.2px, transparent 1.4px) 0 0 / 3.33px 3.33px;
+  animation: live-activity-pill 1s steps(2, jump-none) infinite;
+}
+@keyframes live-activity-pill { 0%, 100% { opacity: 0.45; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .pb-bot-card .pb-pill--success::before { animation: none !important; opacity: 1; } }

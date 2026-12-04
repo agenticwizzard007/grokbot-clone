@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, CheckCircle2, Circle, MessageSquare, ShieldCheck, Target, X } from 'lucide-react';
 import type { AgentSetupView, Bot, CoworkerSetupView } from '@shared/types';
+import { useUntilNextTurn } from '../activity/untilNextTurn';
 import { DEFAULT_AVATAR_SHAPE } from '@shared/avatar-shapes';
 import { BotAvatar } from '../avatar/BotAvatar';
 import { api } from '../lib/api';
@@ -15,7 +16,6 @@ import { refocusComposer } from '../lib/composerFocus';
 import { acknowledgeSetupCorrection, outstandingSetupCorrections, prepareSetupCorrection, readSetupCorrections, saveSetupCorrections, setupCorrectionKey } from '../lib/setupCorrections';
 import { Modal } from './modals/Modal';
 import './coworker-setup.css';
-import { useUntilNextTurn } from '../activity/untilNextTurn';
 
 /** Human review stays in the coordinator conversation; activation pins the visible revision. */
 export function CoworkerSetupCards({ coordinator }: { coordinator: Bot }) {

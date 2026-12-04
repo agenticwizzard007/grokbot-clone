@@ -1,5 +1,4 @@
 import { useComponentVisible } from '../customization';
-import { WorkingGlyph } from '../activity/WorkingGlyph';
 import { RosterFeedback } from './LoadFeedback';
 import { useEffect, useState } from 'react';
 import type { Bot } from '@shared/types';
@@ -37,7 +36,7 @@ export function BotsView() {
         const status = state?.awaiting ? 'Needs you' : state?.isRunning ? 'Working' : setup ? 'Setup' : 'Ready';
         return <Card key={bot.id} className="pb-bot-card">
           <button type="button" className="pb-bot-card__open" onClick={() => openConversation(bot.id)} aria-description="Open conversation">
-            <span className="pb-bot-card__identity"><BotAvatarFor bot={bot} size={44} /><span className="pb-bot-card__name"><span className="pb-bot-card__title"><strong>{displayName(bot)}</strong>{bot.isPrimary && <span className="pb-pill">Primary</span>}</span><span className="pb-bot-card__role">{botRole(bot)}{statusChips === 'hide' && ` · ${status}`}</span></span><span className={`pb-pill pb-pill--${state?.awaiting ? 'warn' : state?.isRunning ? 'success' : 'neutral'}`}>{state?.isRunning && !state.awaiting && <WorkingGlyph size={10} />}{status}</span></span>
+            <span className="pb-bot-card__identity"><BotAvatarFor bot={bot} size={44} /><span className="pb-bot-card__name"><span className="pb-bot-card__title"><strong>{displayName(bot)}</strong>{bot.isPrimary && <span className="pb-pill">Primary</span>}</span><span className="pb-bot-card__role">{botRole(bot)}{statusChips === 'hide' && ` · ${status}`}</span></span><span className={`pb-pill pb-pill--${state?.awaiting ? 'warn' : state?.isRunning ? 'success' : 'neutral'}`}>{status}</span></span>
           </button>
         </Card>;
       })}</div>
