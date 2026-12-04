@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { dashboardRecommendationSchema } from './dashboard-builder.js';
+import { integrationConnectionIdSchema } from './integration-widget.js';
 import { containsWidgetSecret, plainText } from './registry-widgets.js';
 import { dashboardSchema, widgetSchema } from './schema.js';
 
@@ -58,11 +59,20 @@ export const dashboardGuideSubmissionSchema = clarification.extend({
   proposal: dashboardGuideDraftSchema,
 }).strict();
 
+export const dashboardGuideSourcePreferencesSchema = z.object({
+  agentData: z.boolean(),
+  connectionIds: z.array(integrationConnectionIdSchema).max(30)
+    .refine(ids => new Set(ids).size === ids.length, 'Choose each connected account once.'),
+  instructions: z.string().trim().max(1000).optional(),
+}).strict();
+export type DashboardGuideSourcePreferences = z.infer<typeof dashboardGuideSourcePreferencesSchema>;
+
 export const dashboardGuideTurnSchema = dashboardRecommendationSchema.safeExtend({
   messages: z.array(z.object({
     role: z.enum(['user', 'assistant']), content: text(DASHBOARD_GUIDE_LIMITS.message),
   }).strict()).max(DASHBOARD_GUIDE_LIMITS.history),
   proposal: dashboardGuideDraftSchema.optional(),
+  sourcePreferences: dashboardGuideSourcePreferencesSchema.optional(),
 }).refine(input => !!input.goal || input.messages.some(message => message.role === 'user'), {
   path: ['goal'], message: 'Enter a goal or a message to plan a dashboard.',
 });

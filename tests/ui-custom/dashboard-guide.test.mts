@@ -25,7 +25,7 @@ initSubagents(); initRooms(); initUiDatabase(db);
 const { DashboardBuilder } = await import('../../server/src/ui/dashboard-builder.js');
 const { createDashboardGuide, DashboardGuide } = await import('../../server/src/ui/dashboard-guide.js');
 const { createDashboardGuideApi } = await import('../../server/src/ui/dashboard-guide-routes.js');
-const { dashboardGuideProposalSchema, dashboardGuideTurnSchema } = await import('../../server/src/ui-config/dashboard-guide.js');
+const { dashboardGuideProposalSchema, dashboardGuideSourcePreferencesSchema, dashboardGuideTurnSchema } = await import('../../server/src/ui-config/dashboard-guide.js');
 const { prepareCliRequest } = await import('../../server/src/cli/responses.js');
 const { projectIntegrationResult } = await import('../../server/src/ui/integration-data.js');
 
@@ -68,6 +68,20 @@ const call = (name: string, args: unknown, callId = name) => ({
 const reply = (...calls: unknown[]) => ({ output: calls });
 const signal = () => new AbortController().signal;
 
+test('source preferences trim instructions and bound unique connection IDs', () => {
+  const preferences = { agentData: false, connectionIds: Array.from({ length: 30 }, (_, index) => `conn-${index}`) };
+  assert.deepEqual(dashboardGuideSourcePreferencesSchema.parse({ ...preferences, instructions: `  ${'x'.repeat(1000)} \n` }),
+    { ...preferences, instructions: 'x'.repeat(1000) });
+  for (const bad of [
+    { ...preferences, instructions: 'x'.repeat(1001) }, { ...preferences, connectionIds: [...preferences.connectionIds, 'conn-extra'] },
+    { ...preferences, connectionIds: ['conn-fixture', 'conn-fixture'] }, { ...preferences, connectionIds: ['bad/id'] },
+    { connectionIds: [] }, { agentData: true },
+  ]) assert.equal(dashboardGuideTurnSchema.safeParse({ ...input, sourcePreferences: bad }).success, false);
+  assert.deepEqual(dashboardGuideTurnSchema.parse({ ...input, sourcePreferences: { agentData: true, connectionIds: [] } }).sourcePreferences,
+    { agentData: true, connectionIds: [] });
+  assert.equal(Object.hasOwn(dashboardGuideTurnSchema.parse(input), 'sourcePreferences'), false);
+});
+
 type Model = ReturnType<DashboardGuideDependencies['resolveModel']>;
 function fixture(steps: Array<ReturnType<typeof reply> | Model['invoke']>, overrides: Partial<DashboardGuideDependencies> = {}, subscription = false) {
   const calls: Array<{ body: Parameters<Model['invoke']>[0]; signal: AbortSignal }> = [];
@@ -92,6 +106,12 @@ function fixture(steps: Array<ReturnType<typeof reply> | Model['invoke']>, overr
     ...overrides,
   });
   return { guide, calls, records, selected };
+}
+
+function toolOutput(body: Parameters<Model['invoke']>[0], callId: string) {
+  const message = body.input.find(item => item.type === 'function_call_output' && item.call_id === callId);
+  assert.ok(message, `Expected tool result for ${callId}`);
+  return JSON.parse(message.output);
 }
 
 test('real Responses client uses the selected agent, records usage and asks then plans without saving work', async () => {
@@ -175,6 +195,7 @@ test('invalid model proposals can be corrected through a bounded validation tool
   ]);
   const result = await guide.turn(user, input, signal());
   assert.equal(result.status, 'proposal');
+  assert.equal(Object.hasOwn(JSON.parse(calls[0].body.input.find(item => item.role === 'user').content), 'sourcePreferences'), false);
   assert.match(JSON.stringify(calls[1].body.input), /Choose unique fields from this source/);
   const forbidden = fixture([reply(call('execute_shell', { command: 'false' }))]);
   await assert.rejects(forbidden.guide.turn(user, input, signal()), { code: 'invalid_model_response' });
@@ -220,6 +241,105 @@ test('connected proposals require exact mapped previews from owned read discover
   assert.ok(result.limitations.some(text => /partial results/.test(text)));
   assert.ok(result.limitations.some(text => /refresh settings/.test(text)));
   assert.doesNotMatch(JSON.stringify(calls[3].body.input), /PRIVATE_ROW_VALUE|PRIVATE_CURSOR/);
+});
+
+test('explicit connected sources filter the owned list before its cap and reject other reads and proposals', async () => {
+  const unselected = { ...connection, id: 'conn-unselected', label: 'Unselected account' };
+  const { integrations, calls: reads } = connector(() => [
+    ...Array.from({ length: 30 }, (_, index) => ({ ...connection, id: `conn-extra-${index}` })), unselected, connection,
+  ]);
+  const dataWidget = { type: 'integration', title: 'Campaigns on this page', span: 4, rows: 1, options: integrationOptions };
+  const unselectedOptions = { ...integrationOptions, connectionId: unselected.id };
+  const { guide, calls } = fixture([
+    reply(call('list_connected_apps', {}, 'list')),
+    reply(
+      call('discover_connected_reads', { connectionId: unselected.id }, 'unselected-discovery'),
+      call('preview_connected_read', unselectedOptions, 'unselected-preview'),
+      call('discover_connected_reads', { connectionId: 'conn-foreign' }, 'foreign-discovery'),
+    ),
+    reply(call('discover_connected_reads', { connectionId: connection.id })),
+    reply(call('preview_connected_read', integrationOptions)),
+    reply(call('submit_dashboard', submission({ name: 'Wrong connection', widgets: [{ ...dataWidget, options: unselectedOptions }] }), 'unselected-proposal')),
+    reply(call('submit_dashboard', submission({ name: 'Selected connection', widgets: [dataWidget] }), 'selected-proposal')),
+  ], { integrations });
+  const result = await guide.turn(user, { ...input, sourcePreferences: { agentData: false, connectionIds: [connection.id, 'conn-foreign'] } }, signal());
+  assert.equal(result.status, 'proposal');
+  assert.deepEqual(result.proposal.widgets[0].options, integrationOptions);
+  const listed = toolOutput(calls[1].body, 'list');
+  assert.deepEqual(listed.connections, [connection]);
+  assert.match(listed.message, /Reconnect it or change Data sources/);
+  for (const callId of ['unselected-discovery', 'unselected-preview', 'unselected-proposal']) {
+    assert.match(toolOutput(calls.at(-1)!.body, callId).error, /connected account selected for this dashboard/);
+  }
+  assert.match(toolOutput(calls.at(-1)!.body, 'foreign-discovery').error, /List owned connected accounts/);
+  assert.deepEqual(reads, [['connections', user], ['discover', user], ['preview', user], ['connections', user]]);
+});
+
+test('narrowed sources leave the current draft discussable and reject agent data and galleries in new proposals', async () => {
+  const { integrations, calls: reads } = connector();
+  let recommendations = 0;
+  const gallery = { type: 'gallery', title: 'Campaign banners', span: 8, rows: 3, options: {} };
+  const connected = { type: 'integration', title: 'Campaigns on this page', span: 4, rows: 1, options: integrationOptions };
+  const note = { type: 'note', title: 'Scope reminders', span: 6, rows: 2, options: { text: 'Discuss the fields available for the next review.' } };
+  const { guide, calls } = fixture([
+    reply(call('read_agent_context', {}, 'roles'), call('read_agent_work_suggestions', {}, 'suggestions')),
+    reply(call('submit_dashboard', submission({ name: 'Task results', widgets: [widget] }), 'source-proposal')),
+    reply(call('submit_dashboard', submission({ name: 'Local images', widgets: [gallery] }), 'gallery-proposal')),
+    reply(call('submit_dashboard', submission({ name: 'Reminders', widgets: [note] }), 'notes-proposal')),
+  ], {
+    integrations,
+    builder: { context: owner => builder.context(owner), recommend: (owner, options) => { recommendations++; return builder.recommend(owner, options); } },
+  });
+  const instructions = 'Use the current quarter only. Ask if the provider has no matching date field.';
+  const result = await guide.turn(user, {
+    ...input, proposal: { name: 'Earlier draft', widgets: [widget, gallery, connected] },
+    sourcePreferences: { agentData: false, connectionIds: [], instructions: `  ${instructions}  ` },
+  }, signal());
+  assert.equal(result.status, 'proposal');
+  assert.deepEqual(result.proposal.widgets, [note]);
+  const first = calls[0].body;
+  const grounding = JSON.parse(first.input.find(item => item.role === 'user').content);
+  assert.deepEqual(grounding.sourcePreferences, { agentData: false, connectionIds: [], instructions });
+  assert.deepEqual(grounding.currentDraft.widgets.map((item: { type: string }) => item.type), ['list', 'gallery', 'integration']);
+  assert.ok(grounding.selectedAgents.every((item: object) => !Object.hasOwn(item, 'evidence')));
+  assert.match(first.input[0].content, /Follow sourcePreferences\.instructions within the allowed sources/);
+  assert.match(first.input[0].content, /select the account in Data sources/);
+  const advertised = JSON.parse(first.input[1].content);
+  assert.deepEqual(advertised.registry.sources, []);
+  assert.deepEqual(advertised.registry.widgets.map((item: { type: string }) => item.type), ['note']);
+  assert.equal(advertised.connectedReadsAvailable, false);
+  assert.ok(first.tools.every(tool => !tool.name.includes('connected')));
+  const completed = calls.at(-1)!.body;
+  const roles = toolOutput(completed, 'roles');
+  assert.match(JSON.stringify(roles), /Create LinkedIn drafts/);
+  assert.ok(roles.agents.every((item: object) => !Object.hasOwn(item, 'evidence')));
+  assert.deepEqual(roles.relationships, []);
+  assert.deepEqual(toolOutput(completed, 'suggestions').suggestions, []);
+  for (const callId of ['source-proposal', 'gallery-proposal']) assert.match(toolOutput(completed, callId).error, /Agent data is turned off/);
+  assert.equal(recommendations, 0);
+  assert.deepEqual(reads, []);
+});
+
+test('agent-only preferences keep local suggestions and can ground a gallery query in source instructions', async () => {
+  const { integrations, calls: reads } = connector();
+  const gallery = { type: 'gallery', title: 'Campaign banners', span: 8, rows: 3, options: { query: 'Winter release' } };
+  const { guide, calls } = fixture([
+    reply(call('read_agent_work_suggestions', {}, 'local')),
+    reply(call('submit_dashboard', submission({ name: 'Release assets', widgets: [gallery] }))),
+  ], { integrations });
+  const result = await guide.turn(user, {
+    ...input, sourcePreferences: { agentData: true, connectionIds: [], instructions: 'Show only Winter release images.' },
+  }, signal());
+  assert.equal(result.status, 'proposal');
+  assert.deepEqual(result.proposal.widgets[0].options, { query: 'Winter release', botIds: [lead, teammate] });
+  assert.ok(toolOutput(calls[1].body, 'local').suggestions.length > 0);
+  assert.ok(calls[0].body.tools.every(tool => !tool.name.includes('connected')));
+  assert.deepEqual(reads, []);
+
+  const unsupported = fixture([reply(call('list_connected_apps', {}))], { integrations });
+  await assert.rejects(unsupported.guide.turn(user, { ...input, sourcePreferences: { agentData: true, connectionIds: [] } }, signal()),
+    { code: 'invalid_model_response' });
+  assert.deepEqual(reads, []);
 });
 
 for (const change of ['revoked', 'revised'] as const) {
