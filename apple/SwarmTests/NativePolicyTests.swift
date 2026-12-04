@@ -90,4 +90,13 @@ final class NativePolicyTests: XCTestCase {
             "so.swarms.app://auth?code=short&state=\(attempt.state)"
         ] { XCTAssertThrowsError(try attempt.code(from: URL(string: callback)!)) }
     }
+
+    func testAttachmentDispositionDownloadsInsteadOfReplacingThePage() {
+        for value in ["attachment", "ATTACHMENT", " attachment ", "attachment; filename=\"chart.png\"", "Attachment;filename*=UTF-8''report%20final.pdf"] {
+            XCTAssertTrue(DownloadPolicy.isAttachment(value), value)
+        }
+        for value in [nil, "", "inline", "inline; filename=\"attachment.png\"", "attachments", "form-data; name=\"attachment\""] as [String?] {
+            XCTAssertFalse(DownloadPolicy.isAttachment(value), value ?? "nil")
+        }
+    }
 }

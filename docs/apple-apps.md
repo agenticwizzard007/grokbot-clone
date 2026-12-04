@@ -26,6 +26,8 @@ npm run apple:test    # run the native URL/authentication policy tests on Mac
 
 The scripts use unsigned builds so CI needs no developer credentials. For a runnable Mac development build, run through Xcode with local development/ad-hoc signing. The Mac target is unsandboxed with hardened runtime for optional local computer control; iOS remains unchanged. The resulting apps are under `apple/build/Build/Products/Debug/Swarm.app` (Mac) and `Debug-iphonesimulator/Swarm.app` (simulator). Simulator apps cannot be installed on a physical phone.
 
+The `iOS build` workflow (`.github/workflows/ios-build.yml`) runs only by manual dispatch. It runs `npm run apple:ios`, runs the `Swarm-iOSTests` unit tests on an available iPhone simulator, and uploads the unsigned simulator `Swarm.app` as an artifact. It uses no signing secrets.
+
 Automatic native Mac and iPhone CI builds are paused while app work is deferred. The `Shared app checks` workflow still runs the shared web, voice, authentication and companion checks on Linux. Use the local commands above for native development; the separate `Mac direct download` workflow remains available by manual dispatch.
 
 ## Server configuration

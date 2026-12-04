@@ -335,6 +335,7 @@ function ComputerSection() {
   const detailsEpoch = useRef(0);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  const compact = useCompactLayout();
   const load = useCallback(() => {
     const epoch = ++detailsEpoch.current;
     const current = () => detailsEpoch.current === epoch && useStore.getState().user?.id === accountId;
@@ -366,14 +367,8 @@ function ComputerSection() {
     useStore.getState().set({ viewerOpen: true, viewerControl: false });
   };
 
-  return (
-    <>
-      <Section title="Connection"><Card variant="list"><Row leading={<SettingIcon icon={Monitor} />} title={<span className="settings-provider">Cloud computer <span className="cfg-chip">{computerStatusText(computer ?? null)}</span></span>} trailing={<SettingsMenu items={[
-        {label: 'Watch', disabled: !watchBot, onSelect: () => watch()},
-        ...(running ? [{label: 'Sleep', disabled: transitioning || busy, onSelect: () => void sleep()}] : []),
-      ]} />} /><AskBeforeComputerRow /></Card><div className="cfg-field__hint">{details ? `Sleeps ${details.hibernation.idleMinutes} minutes after a Bot stops using it. Wakes on its own when a Bot uses it.` : 'Checking computer status.'}</div>{note && <p role="alert" className="cfg-error">{note}</p>}{computer?.error && <p role="alert" className="cfg-error">{computer.error}</p>}</Section>
-      <details className="settings-disclosure"><summary>Learn more</summary><div className="settings-stack">
-
+  // Phones show each Bot's Watch button right under the Cloud computer card instead of inside the collapsed Learn more.
+  const screensInUse = (
       <Section  title={<>Screens in use</>}><Card variant="list" >{detailsError ? <div className="cfg-error" role="alert">{detailsError} <button type="button" className="cfg-btn cfg-btn--secondary" onClick={load}>Try again</button></div> : !details ? <div className="cfg-empty cfg-empty--flat" role="status">Loading</div> : details.screens.length === 0 ? (
             <div className="cfg-empty cfg-empty--flat">No Bot screens are open.</div>
           ) : details.screens.map((s) => {
@@ -390,6 +385,17 @@ function ComputerSection() {
                 </ConfirmButton></>} />
             );
           })}</Card><div className="cfg-field__hint">Reset closes every window on that Bot's screen, so it starts clean next time; its logins are kept. {(computer ?? details?.computer)?.provider === 'cloudvm' ? 'Every Bot has its own screen and its own browser, with its own logins, on this computer.' : 'Up to 4 Bots can have a screen at once.'}</div></Section>
+  );
+
+  return (
+    <>
+      <Section title="Connection"><Card variant="list"><Row leading={<SettingIcon icon={Monitor} />} title={<span className="settings-provider">Cloud computer <span className="cfg-chip">{computerStatusText(computer ?? null)}</span></span>} trailing={<SettingsMenu items={[
+        {label: 'Watch', disabled: !watchBot, onSelect: () => watch()},
+        ...(running ? [{label: 'Sleep', disabled: transitioning || busy, onSelect: () => void sleep()}] : []),
+      ]} />} /><AskBeforeComputerRow /></Card><div className="cfg-field__hint">{details ? `Sleeps ${details.hibernation.idleMinutes} minutes after a Bot stops using it. Wakes on its own when a Bot uses it.` : 'Checking computer status.'}</div>{note && <p role="alert" className="cfg-error">{note}</p>}{computer?.error && <p role="alert" className="cfg-error">{computer.error}</p>}</Section>
+      {compact && screensInUse}
+      <details className="settings-disclosure"><summary>Learn more</summary><div className="settings-stack">
+      {!compact && screensInUse}
       <DeviceAccessSection />
       </div></details>
     </>

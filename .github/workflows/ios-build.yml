@@ -1,0 +1,53 @@
+name: iOS build
+# Manual only: automatic native CI stays paused to save macOS runner cost.
+# Builds the unsigned iPhone simulator app, runs the iOS unit tests on a
+# simulator and uploads Swarm.app. It needs no signing secrets.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ios-build-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Show Xcode
+        run: xcodebuild -version
+      - name: Build unsigned iOS simulator app
+        # scripts/apple.sh ios: Swarm-iOS, Debug, generic iOS Simulator, CODE_SIGNING_ALLOWED=NO.
+        run: npm run apple:ios
+      - name: Pick an iPhone simulator
+        id: simulator
+        run: |
+          udid=$(xcrun simctl list devices available --json | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          phones = [(runtime, d) for runtime, items in devices.items() if "iOS" in runtime for d in items if d.get("isAvailable") and d["name"].startswith("iPhone")]
+          phones.sort(key=lambda item: item[0])
+          print(phones[-1][1]["udid"] if phones else "")
+          ')
+          if [ -z "$udid" ]; then echo "No available iPhone simulator" >&2; xcrun simctl list devices available; exit 1; fi
+          xcrun simctl list devices available | grep "$udid"
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+      - name: Run iOS unit tests (Swarm-iOSTests)
+        working-directory: apple
+        # The shared Swarm-iOS scheme's test action contains the Swarm-iOSTests bundle.
+        run: |
+          xcodebuild -project Swarm.xcodeproj -scheme Swarm-iOS -only-testing:Swarm-iOSTests \
+            -destination "platform=iOS Simulator,id=${{ steps.simulator.outputs.udid }}" \
+            -derivedDataPath build-tests CODE_SIGNING_ALLOWED=NO test
+      - name: Package simulator app
+        run: |
+          app=apple/build/Build/Products/Debug-iphonesimulator/Swarm.app
+          test -d "$app"
+          ditto -c -k --keepParent "$app" Swarm-iOS-simulator.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Swarm-iOS-simulator-${{ github.sha }}
+          path: Swarm-iOS-simulator.zip
+          if-no-files-found: error
+          retention-days: 14

@@ -67,6 +67,7 @@
     "test:voice-entry": "node --import tsx --test tests/dictation-lifecycle.test.mts tests/voice-results-client.test.mts && node tests/voice-entry-ui.mjs",
     "test:mobile": "node tests/mobile-layout.mjs && node tests/toast-layout.mjs",
     "test:phone-sizes": "node tests/phone-sizes-ui.mjs",
+    "test:mobile-app": "node tests/mobile-app-ui.mjs",
     "test:mobile-readiness": "node --import tsx --test tests/mobile-readiness.test.mts && node --import tsx tests/mobile-geometry-ui.mjs",
     "test:google-auth": "node --import tsx --test tests/google-auth.test.mts tests/google-composio-auth.test.mts tests/d1-google-login.test.mts",
     "test:google-sign-in-ui": "node tests/d1-google-login-ui.mjs && D1_LOGIN_FLOW=composio node tests/d1-google-login-ui.mjs && node tests/d1-gmail-connection-ui.mjs",
