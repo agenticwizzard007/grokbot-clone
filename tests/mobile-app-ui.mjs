@@ -83,10 +83,11 @@ try {
   // M6: Settings > Computer for a cloud computer, mocked: running, two Bot screens.
   for (const width of [390, 1280]) {
     const view = `settings-computer-cloud-${width}`;
-    let bots = [];
+    // The fixture's two Bots, read before the page loads so the mocked screens never race the roster.
+    const roster = await fetch(`${server.api}/api/bots`, { headers: { cookie: 'swarm_session=layout-test-token' } }).then(response => response.json());
+    const bots = (Array.isArray(roster) ? roster : roster.bots ?? []).filter(bot => bot.kind !== 'room').slice(0, 2);
     const { context, page } = await open(width, '#settings/computer', async page => {
       const state = () => ({ status: 'running', orgoId: null, error: null, provider: 'cloudvm', screens: bots.map((bot, i) => ({ botId: bot.id, screenId: `screen-${99 + i}` })) });
-      await page.route('**/api/bots', async route => { const response = await route.fetch(); const body = await response.json(); bots = (Array.isArray(body) ? body : body.bots ?? []).filter(bot => bot.kind !== 'room').slice(0, 2); await route.fulfill({ response, json: body }); });
       await page.route('**/api/computer', route => route.fulfill({ json: { computer: state() } }));
       await page.route('**/api/computer/details', route => route.fulfill({ json: { computer: state(), screens: state().screens.map((screen, i) => ({ ...screen, lastUsedAt: Date.now() - (i + 1) * 120_000 })),
         hibernation: { idleMinutes: 10, viewers: 0, dryRun: false }, pairing: null, thisComputer: null } }));
