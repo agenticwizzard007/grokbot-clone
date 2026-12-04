@@ -294,3 +294,34 @@ test('R2F-002: briefs saved with connected account, request and Bot ids render w
   assert.doesNotMatch(JSON.stringify(coworkers), /\b(ca|req)_[A-Za-z0-9_-]{6,}/);
   assert.equal(coworkers.setups[0].manifest.source.sourceRefs[0].botName, 'Quinn');
 });
+
+test('agent workflow maps survive review, activation, export and scoped updates without starting work', async () => {
+  const { qaWorkflow } = await import('./fixtures/workflow-plan.mjs');
+  const { WORKFLOW_PLAN_TOOLS } = await import('../server/src/agent/workflow-plan-tools.js');
+  const f = fixture();
+  const bot = await created(f);
+  const view = setup.prepareCoworkerSetup(f.userId, f.chief.id, draft(f, bot.id, { workflows: [qaWorkflow] }));
+  assert.deepEqual(view.manifest.brief.workflows[0].graph, qaWorkflow.graph);
+  assert.match(view.files['WORKFLOWS.md'], /source -> check/);
+  assert.equal((await post(f, bot.id, { coordinatorId: f.chief.id, revision: view.onboarding.revision })).status, 200);
+  const before = setup.getSetup(bot.id)!;
+  const jobs = jobCount(bot.id);
+  const graph = structuredClone(qaWorkflow.graph); graph.nodes[2].detail = 'Updated explanation of the same QA checks.';
+  const args = { revision: before.onboarding.revision, workflow_index: 0, graph };
+  assert.throws(() => setup.saveWorkflowPlan(bot.id, f.userId + '-other', args), /Agent not found/);
+  assert.throws(() => setup.saveWorkflowPlan(bot.id, f.userId, { ...args, revision: args.revision - 1 }), /configuration changed/);
+  assert.throws(() => setup.saveWorkflowPlan(bot.id, f.userId, { ...args, workflow_index: 10 }), /existing workflow/);
+  const ctx = { ...f.ctx, botId: bot.id };
+  const read = decode(await WORKFLOW_PLAN_TOOLS[0].impl({}, ctx));
+  assert.equal(read.revision, args.revision);
+  const result = decode(await WORKFLOW_PLAN_TOOLS[1].impl(args, ctx));
+  assert.deepEqual(result, { saved: true, revision: args.revision + 1 });
+  const after = setup.getSetup(bot.id)!;
+  assert.equal(after.onboarding.status, 'active');
+  assert.equal(after.onboarding.confirmedAt, before.onboarding.confirmedAt);
+  assert.deepEqual(after.brief.workflows[0].steps, before.brief.workflows[0].steps);
+  assert.equal(jobCount(bot.id), jobs, 'mapping never admits operational work');
+  assert.deepEqual(JSON.parse(setup.setupFiles(bot.id)['bot-setup.json']).brief.workflows[0].graph, graph);
+  const foreign = await WORKFLOW_PLAN_TOOLS[0].impl({}, { ...ctx, userId: f.userId + '-other' });
+  assert.equal(foreign.isError, true);
+});

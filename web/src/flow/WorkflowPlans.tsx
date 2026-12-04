@@ -1,0 +1,92 @@
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ArrowRight, Database, GitBranch, Play, Send, Sparkles, Workflow } from 'lucide-react';
+import { workflowPlan, type SetupWorkflow, type WorkflowPlan } from '@shared/workflow-plan';
+import { stripInternalIds } from '../lib/stripInternalIds';
+import { layoutPlan } from './plan-layout';
+import './workflow-plans.css';
+
+const kinds = {
+  trigger: { label: 'Starts when', icon: Play }, source: { label: 'Source', icon: Database },
+  action: { label: 'Agent action', icon: Sparkles }, decision: { label: 'Decision', icon: GitBranch },
+  output: { label: 'Delivers to', icon: Send },
+};
+const clean = stripInternalIds;
+
+export function WorkflowPlans({ workflows, onRequest, requestLabel = 'Ask agent to map the workflow' }: {
+  workflows: SetupWorkflow[]; onRequest?: () => void; requestLabel?: string;
+}) {
+  const [index, setIndex] = useState(0);
+  const currentIndex = Math.min(index, Math.max(0, workflows.length - 1));
+  const workflow = workflows[currentIndex];
+  const id = useId();
+  return <section className="workflow-plans" aria-labelledby={`${id}-title`}>
+    <div className="workflow-plans__heading"><div><h3 id={`${id}-title`}><Workflow size={18} aria-hidden="true" />Agent workflow</h3><p>The saved plan. Select a step to explore how information moves.</p></div><span className="workflow-plans__badge">Plan · Not live activity</span></div>
+    {!workflow ? <div className="workflow-plans__empty"><p>The agent hasn’t mapped this workflow yet.</p><p>Ask it to explain where information comes from, each action it takes, and where results go.</p>{onRequest && <button type="button" className="workflow-plans__request" onClick={onRequest}>{requestLabel}<ArrowRight size={16} aria-hidden="true" /></button>}</div> : <>
+      {workflows.length > 1 ? <label className="workflow-plans__picker">Workflow<select aria-label="Workflow" value={currentIndex} onChange={event => setIndex(Number(event.target.value))}>{workflows.map((item, i) => <option key={i} value={i}>{clean(item.name)}</option>)}</select></label> : <h4 className="workflow-plans__name">{clean(workflow.name)}</h4>}
+      <WorkflowDiagram key={JSON.stringify(workflow)} workflow={workflow} />
+      {!workflow.graph && <div className="workflow-plans__legacy"><p>Connected from the saved steps. Separate sources, destinations and decision branches haven’t been mapped yet.</p>{onRequest && <button type="button" className="workflow-plans__request" onClick={onRequest}>{requestLabel}<ArrowRight size={16} aria-hidden="true" /></button>}</div>}
+    </>}
+  </section>;
+}
+
+function WorkflowDiagram({ workflow }: { workflow: SetupWorkflow }) {
+  const graph = useMemo(() => workflowPlan(workflow), [workflow]);
+  const [selected, setSelected] = useState(graph.nodes.find(node => node.kind === 'action')?.id ?? graph.nodes[0].id);
+  const [width, setWidth] = useState(700);
+  const [expanded, setExpanded] = useState(false);
+  const container = useRef<HTMLDivElement>(null);
+  const buttons = useRef(new Map<string, HTMLButtonElement>());
+  const id = useId().replace(/:/g, '');
+  useLayoutEffect(() => {
+    const element = container.current;
+    if (!element) return;
+    const measure = () => { if (element.clientWidth) setWidth(element.clientWidth); };
+    measure();
+    const observer = new ResizeObserver(measure); observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  const layout = useMemo(() => layoutPlan(graph, width), [graph, width]);
+  const node = graph.nodes.find(node => node.id === selected)!;
+  const select = (target: string) => {
+    setSelected(target);
+    buttons.current.get(target)?.focus({ preventScroll: true });
+    buttons.current.get(target)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  };
+  const connected = (edge: WorkflowPlan['edges'][number]) => edge.from === selected || edge.to === selected;
+  return <>
+    <div className="workflow-plans__tools"><span>{graph.nodes.length} steps · {graph.edges.length} connections</span>{layout.height > 460 && <button type="button" onClick={() => setExpanded(value => !value)} aria-expanded={expanded} aria-controls={`${id}-viewport`}>{expanded ? 'Collapse chart' : 'Expand chart'}</button>}</div>
+    <div ref={container} id={`${id}-viewport`} className={`workflow-plan__viewport${expanded ? ' is-expanded' : ''}`} tabIndex={0} role="region" aria-label={`${clean(workflow.name)} flowchart. Scroll to explore all steps.`}>
+      <div className="workflow-plan__canvas" style={{ width: layout.width, height: layout.height }}>
+        <svg className="workflow-plan__connectors" width={layout.width} height={layout.height} aria-hidden="true">
+          <defs><marker id={`${id}-arrow`} className="workflow-plan__arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" /></marker><marker id={`${id}-arrow-selected`} className="workflow-plan__arrow is-connected" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" /></marker></defs>
+          {layout.edges.map((edge, i) => <g key={i} className={`${connected(edge) ? 'is-connected' : ''}${edge.returning ? ' is-return' : ''}`} data-from={edge.from} data-to={edge.to}>
+            <path className="workflow-plan__edge" d={edge.path} markerEnd={`url(#${id}-arrow${connected(edge) ? '-selected' : ''})`} />
+            {edge.label && <foreignObject x={edge.labelX - 43} y={edge.labelY - 22} width="86" height="44"><div className="workflow-plan__edge-label" title={clean(edge.label)}>{clean(edge.label)}</div></foreignObject>}
+          </g>)}
+        </svg>
+        {layout.nodes.map(item => {
+          const { icon: Icon, label } = kinds[item.kind];
+          return <button key={item.id} ref={element => { if (element) buttons.current.set(item.id, element); else buttons.current.delete(item.id); }}
+            type="button" className={`workflow-plan__node is-${item.kind}${selected === item.id ? ' is-selected' : ''}`}
+            style={{ left: item.x, top: item.y, width: item.width, height: item.height }}
+            aria-pressed={selected === item.id} aria-controls={`${id}-detail`}
+            onClick={() => setSelected(item.id)}>
+            <span className="workflow-plan__kind"><Icon size={14} aria-hidden="true" />{label}</span><strong>{clean(item.label)}</strong>
+          </button>;
+        })}
+      </div>
+    </div>
+    <div className="workflow-plan__detail" id={`${id}-detail`} aria-live="polite" aria-atomic="true">
+      <div><span className="workflow-plan__detail-kind">{kinds[node.kind].label}</span><h4>{clean(node.label)}</h4>{node.detail && <p>{clean(node.detail)}</p>}</div>
+      <div className="workflow-plan__connections">{(['from', 'to'] as const).map(direction => {
+        const edges = graph.edges.filter(edge => direction === 'from' ? edge.to === selected : edge.from === selected);
+        if (!edges.length) return null;
+        return <div key={direction}><strong>{direction === 'from' ? 'Receives from' : 'Sends to'}</strong><ul>{edges.map((edge, i) => {
+          const other = graph.nodes.find(item => item.id === edge[direction])!;
+          return <li key={i}><button type="button" onClick={() => select(other.id)}>{edge.label && <span>{clean(edge.label)} → </span>}{clean(other.label)}<ArrowRight size={14} aria-hidden="true" /></button></li>;
+        })}</ul></div>;
+      })}</div>
+    </div>
+    <details className="workflow-plan__text"><summary>Read all steps and connections</summary><ol>{graph.nodes.map(item => <li key={item.id}><strong>{kinds[item.kind].label}: {clean(item.label)}</strong>{item.detail && <p>{clean(item.detail)}</p>}<ul>{graph.edges.filter(edge => edge.from === item.id).map((edge, i) => <li key={i}>{edge.label ? `${clean(edge.label)} → ` : 'Then → '}{clean(graph.nodes.find(other => other.id === edge.to)!.label)}</li>)}</ul></li>)}</ol></details>
+  </>;
+}

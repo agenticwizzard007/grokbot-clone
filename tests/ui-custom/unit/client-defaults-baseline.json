@@ -326,7 +326,7 @@
       ]
     },
     "390-light-bot-tasks": {
-      "reason": "PB-P (Paper v3, AUDIT C-tasks-b1 to b3): the duplicate Tasks section title is removed, the Open, Done, All filter is full width, rows get a status icon slot and a colored chip, Add task is full width at the end.",
+      "reason": "PB-P (Paper v3, AUDIT C-tasks-b1 to b3): the duplicate Tasks section title is removed, the Open, Done, All filter is full width, rows get a status icon slot and a colored chip, Add task is full width at the end. #327: the connected workflow map card (saved plan, not execution) is shown above the task list, so the Page and Tasks section grow and the task rows move down; tokens and row styles are unchanged.",
       "reference": "docs/design/paper/build/pb-p-app/references/bot-tasks-390-light.png",
       "nodes": [
         {
@@ -351,7 +351,7 @@
             0,
             117,
             390,
-            364
+            811.19
           ],
           "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
           "background": "rgba(0, 0, 0, 0)",
@@ -366,7 +366,7 @@
             16,
             133,
             358,
-            332
+            779.19
           ],
           "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
           "background": "rgba(0, 0, 0, 0)",
@@ -379,7 +379,7 @@
           "class": "layout-row pb-task-row",
           "rect": [
             16,
-            201,
+            648.19,
             358,
             127
           ],
@@ -394,7 +394,7 @@
           "class": "layout-row pb-task-row",
           "rect": [
             16,
-            344,
+            791.19,
             358,
             61
           ],
@@ -407,7 +407,7 @@
       ]
     },
     "390-dark-bot-tasks": {
-      "reason": "PB-P (Paper v3, AUDIT C-tasks-b1 to b3): the duplicate Tasks section title is removed, the Open, Done, All filter is full width, rows get a status icon slot and a colored chip, Add task is full width at the end.",
+      "reason": "PB-P (Paper v3, AUDIT C-tasks-b1 to b3): the duplicate Tasks section title is removed, the Open, Done, All filter is full width, rows get a status icon slot and a colored chip, Add task is full width at the end. #327: the connected workflow map card (saved plan, not execution) is shown above the task list, so the Page and Tasks section grow and the task rows move down; tokens and row styles are unchanged.",
       "reference": "docs/design/paper/build/pb-p-app/references/bot-tasks-390-dark.png",
       "nodes": [
         {
@@ -432,7 +432,7 @@
             0,
             117,
             390,
-            364
+            811.19
           ],
           "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
           "background": "rgba(0, 0, 0, 0)",
@@ -447,7 +447,7 @@
             16,
             133,
             358,
-            332
+            779.19
           ],
           "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
           "background": "rgba(0, 0, 0, 0)",
@@ -460,7 +460,7 @@
           "class": "layout-row pb-task-row",
           "rect": [
             16,
-            201,
+            648.19,
             358,
             127
           ],
@@ -475,7 +475,7 @@
           "class": "layout-row pb-task-row",
           "rect": [
             16,
-            344,
+            791.19,
             358,
             61
           ],

@@ -39,7 +39,7 @@ export interface AgentBrief {
   communication_style: string;
   working_principles: string[];
   action_boundaries: string;
-  workflows: { name: string; trigger: string; steps: string[]; output: string }[];
+  workflows: import('./workflow-plan.js').SetupWorkflow[];
   open_questions: string[];
 }
 

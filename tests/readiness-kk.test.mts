@@ -58,6 +58,9 @@ internal.push(...'get_requirements preview_adaptation update_requirements reset_
 internal.push(...'submit_output handoff_to_agent read_handoff list_handoffs submit_verdict start_loop write_flow_summary'.split(' '));
 // Vault tools: listing and the secure form need no approval; fills carry their own per-use vault approval.
 internal.push(...'vault_list vault_fill vault_request_login'.split(' '));
+// Workflow maps: get_workflow_plans is a read-only plan read; save_workflow_plan only saves the explanatory
+// graph (owner-only, revision-pinned, validated) and keeps agreed steps, activation and permissions; it never starts work.
+internal.push(...'get_workflow_plans save_workflow_plan'.split(' '));
 test('R11-2 audit covers every registered native tool', () => {
   const registered = [...toolMap.keys()].sort();
   const audited = [...internal, 'deliver_artifact', 'retry_delivery'].sort();
@@ -89,6 +92,25 @@ test('R11-2 handoff sending follows teammate messaging at both API approval leve
         for (const name of ['handoff_to_agent', 'send_to_bot', 'message_subagent', 'post_to_group']) {
           const policy = await executionPolicyFor(mode, name, {}, bots[mode].id);
           const asks = mode === 'standard' && apiApprovalLevel === 'every_action';
+          assert.equal(policy.decision, asks ? 'ask' : 'allow', `${mode} ${apiApprovalLevel} ${name}`);
+          assert.equal(policy.key, asks ? `api_max:${name}` : name);
+        }
+      }
+    }
+  } finally {
+    for (const mode of ['codex', 'standard']) saveAccountPreferences(mode, { apiApprovalLevel: 'standard' });
+  }
+});
+test('R11-2 workflow map tools match save_agent_setup approval at both API approval levels and on CLI plans', async () => {
+  try {
+    for (const apiApprovalLevel of ['standard', 'every_action'] as const) {
+      for (const mode of ['codex', 'standard']) {
+        saveAccountPreferences(mode, { apiApprovalLevel });
+        const setup = await executionPolicyFor(mode, 'save_agent_setup', {}, bots[mode].id);
+        for (const name of ['get_workflow_plans', 'save_workflow_plan']) {
+          const policy = await executionPolicyFor(mode, name, {}, bots[mode].id);
+          const asks = mode === 'standard' && apiApprovalLevel === 'every_action';
+          assert.equal(policy.decision, setup.decision, `${mode} ${apiApprovalLevel} ${name} matches save_agent_setup`);
           assert.equal(policy.decision, asks ? 'ask' : 'allow', `${mode} ${apiApprovalLevel} ${name}`);
           assert.equal(policy.key, asks ? `api_max:${name}` : name);
         }

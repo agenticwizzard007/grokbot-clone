@@ -36,6 +36,7 @@ import { PROGRAM_TOOLS } from './programs.js';
 import { LEARNING_TOOLS } from './learning-tools.js';
 import { KNOWLEDGE_TOOLS } from './knowledge-tools.js';
 import { WORKFLOW_TOOLS } from './workflow-tools.js';
+import { WORKFLOW_PLAN_TOOLS } from './workflow-plan-tools.js';
 import { DELIVERABLE_TOOLS } from './deliverable-tools.js';
 import { WEB_FETCH_TOOLS } from './web-fetch-tools.js';
 import { recordArtifact } from '../deliverables/index.js';
@@ -141,6 +142,7 @@ export const TOOLS: ToolDef[] = [
     : tool),
   ...LEARNING_TOOLS,
   ...WORKFLOW_TOOLS,
+  ...WORKFLOW_PLAN_TOOLS,
   ...DELIVERABLE_TOOLS,
   // Public pages and files without a computer (see web-fetch.ts for SSRF limits).
   ...WEB_FETCH_TOOLS,
@@ -166,7 +168,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'save_agent_setup',
-    description: 'Save your own agent specification during the setup interview. Incorporate the user’s answers into the brief, working style, workflows and boundaries. Save after each substantive answer. Use stage review only when the specification is complete and open_questions is empty. The user opens Review agent on the setup card in this conversation to review and activate; you cannot activate yourself.',
+    description: 'Save your own agent specification during the setup interview. Incorporate the user’s answers into the brief, working style, workflows and boundaries. Save after each substantive answer. Author each workflow graph with connected starts, sources, actions, decisions and output destinations so the user can visually review the plan. Use stage review only when the specification is complete and open_questions is empty. The user opens Review agent on the setup card in this conversation to review and activate; you cannot activate yourself.',
     parameters: (() => { const { $schema, ...schema } = z.toJSONSchema(setupDraftSchema, { io: 'input' }); return schema; })(),
     activity: 'working', label: 'Updating agent configuration',
     impl: async (a, ctx) => {

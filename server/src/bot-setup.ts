@@ -12,6 +12,7 @@ import { assertLegacyWorkOpen } from './security/legacy-work.js';
 import { redactInternalIds } from './lib/redact.js';
 import { setupOnboarding } from './setup-state.js';
 import { customerSetupText, generatedSetupText } from './customer-setup-text.js';
+import { workflowPlanSchema } from './workflow-plan-schema.js';
 
 db.exec(`CREATE TABLE IF NOT EXISTS coworker_setup_handoffs (
  bot_id TEXT PRIMARY KEY REFERENCES bots(id) ON DELETE CASCADE,
@@ -85,7 +86,10 @@ export const briefSchema = z.object({
   communication_style: z.string().trim().max(2000).transform(cleanBriefText).default('Clear, concise and factual.').describe('Tone, preferred format, and how to explain uncertainty.'),
   working_principles: list.default(['Use evidence; distinguish facts from assumptions.', 'Stay within the agreed responsibilities.']),
   action_boundaries: z.string().trim().max(4000).transform(cleanBriefText).default('').describe('Which actions may be taken autonomously, which need a user decision, and which are excluded. This does not override application permissions.'),
-  workflows: z.array(z.object({ name: text(120), trigger: text(2000), steps: list.min(1), output: text(2000) })).max(20).default([]).describe('Specific functions: what starts each workflow, its ordered steps, and expected deliverable.'),
+  workflows: z.array(z.object({
+    name: text(120), trigger: text(2000), steps: list.min(1), output: text(2000),
+    graph: workflowPlanSchema(text).optional().describe('Author the visual workflow for the user: named trigger and information sources, each agent action, decisions with labeled branches, and outputs naming their destination. Connect every node with edges. Include only steps and access grounded in the brief; keep graph and ordered steps consistent. Optional only for older saved setups.'),
+  })).max(20).default([]).describe('Specific functions, each with a connected visual graph explaining where information comes from, what the agent does, and where results go.'),
   open_questions: list.default([]).describe('Unresolved questions that prevent the role from being fully specified.'),
 });
 export type BotBrief = z.infer<typeof briefSchema>;
@@ -239,7 +243,7 @@ function soulMarkdown(s: BotBrief) {
 }
 
 function workflowMarkdown(s: BotBrief) {
-  return s.workflows.map((w) => `### ${w.name}\nTrigger: ${w.trigger}\n\n${w.steps.map((step, i) => `${i + 1}. ${step}`).join('\n')}\n\nExpected output: ${w.output}`).join('\n\n') || 'Workflows will be defined with the user during setup.';
+  return s.workflows.map((w) => `### ${w.name}\nTrigger: ${w.trigger}\n\n${w.steps.map((step, i) => `${i + 1}. ${step}`).join('\n')}\n\nExpected output: ${w.output}${w.graph ? `\n\nVisual workflow:\n${w.graph.nodes.map(node => `- ${node.id} [${node.kind}]: ${node.label}${node.detail ? ` — ${node.detail}` : ''}`).join('\n')}\n\nConnections:\n${w.graph.edges.map(edge => `- ${edge.from} -> ${edge.to}${edge.label ? `: ${edge.label}` : ''}`).join('\n')}` : ''}`).join('\n\n') || 'Workflows will be defined with the user during setup.';
 }
 
 export function setupManifest(botId: string) {
@@ -280,6 +284,33 @@ export function writeSetupFiles(botId: string) {
 export function saveSetup(botId: string, brief: z.input<typeof briefSchema>, source: SetupSource, status = 'active') {
   db.prepare('INSERT INTO bot_setups(bot_id,brief,source,onboarding_status,updated_at) VALUES (?,?,?,?,?)').run(botId, JSON.stringify(briefSchema.parse(brief)), JSON.stringify(source), status, now());
   writeSetupFiles(botId);
+}
+
+export const saveWorkflowPlanSchema = z.object({
+  revision: z.number().int().positive(),
+  workflow_index: z.number().int().min(0).max(19),
+  graph: workflowPlanSchema(text),
+}).strict();
+
+/** Add the visual explanation without changing the agreed trigger, steps or output. */
+export function saveWorkflowPlan(botId: string, userId: string, input: unknown) {
+  assertLegacyWorkOpen(userId);
+  const bot = getBotRow(botId);
+  if (!bot || bot.user_id !== userId || bot.kind === 'room' || bot.hidden || bot.parent_bot_id) throw new Error('Agent not found.');
+  const args = saveWorkflowPlanSchema.parse(input);
+  const prior = getSetup(botId);
+  if (!prior || prior.onboarding.status !== 'active') throw new Error('Use save_agent_setup to map workflows during setup.');
+  const workflow = prior.brief.workflows[args.workflow_index];
+  if (!workflow) throw new Error('Read get_workflow_plans and choose an existing workflow.');
+  const brief = { ...prior.brief, workflows: prior.brief.workflows.map((item, index) => index === args.workflow_index ? { ...item, graph: args.graph } : item) };
+  db.transaction(() => {
+    const result = db.prepare("UPDATE bot_setups SET brief=?,revision=revision+1,updated_at=? WHERE bot_id=? AND revision=? AND onboarding_status='active'").run(JSON.stringify(brief), now(), botId, args.revision);
+    if (!result.changes) throw new Error('The configuration changed. Read get_workflow_plans and retry with the latest revision.');
+    publishNativeEvent({ userId, botId, kind: 'setup.workflow_mapped', sourceType: 'setup', sourceId: botId, sourceRevision: args.revision + 1, data: { workflowIndex: args.workflow_index } });
+    writeSetupFiles(botId);
+  })();
+  emitSetupStatus(botId);
+  return { saved: true, revision: args.revision + 1 };
 }
 
 export function setupMissing(brief: BotBrief) {
