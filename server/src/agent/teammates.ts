@@ -33,7 +33,7 @@ export const CENTRAL_SETUP_TOOLS: ToolDef[] = [
     impl: async (a, ctx) => ({ output: JSON.stringify(coworkerSetup(ctx.userId, ctx.botId, a.bot_id)) }),
   },
   {
-    name: 'prepare_teammate_setup', description: 'Prepare or revise a permanent coworker centrally from original human answers, including the primary conversation. Preserve unresolved decisions as open_questions; ask only material missing questions in the primary chat. Use the current revision. A complete draft can enter review, but only the human can activate its exact revision using the conversation review card. Does not grant app permissions or run the coworker.',
+    name: 'prepare_teammate_setup', description: 'Prepare or revise a permanent coworker centrally from original human answers, including the primary conversation. Preserve unresolved decisions as open_questions; ask only material missing questions in the primary chat. Use the current revision. Author each workflow graph with connected starts, information sources, agent actions, labeled decisions and output destinations. A complete draft can enter review, but only the human can activate its exact revision using the conversation review card. Does not grant app permissions or run the coworker.',
     parameters: (() => { const { $schema, ...schema } = z.toJSONSchema(centralSetupDraftSchema, { io: 'input' }); return schema; })(),
     activity: 'working', label: 'Preparing coworker setup',
     impl: async (a, ctx) => ({ output: JSON.stringify(prepareCoworkerSetup(ctx.userId, ctx.botId, a)), summary: 'Coworker configuration prepared for human review' }),

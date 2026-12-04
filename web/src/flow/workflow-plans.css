@@ -1,0 +1,69 @@
+.workflow-plans { color: var(--color-text-primary); min-width: 0; }
+.workflow-plans__heading { display: flex; gap: 16px; justify-content: space-between; align-items: flex-start; margin-bottom: 20px; }
+.workflow-plans__heading h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 18px; font-weight: 600; }
+.workflow-plans__heading p { margin: 6px 0 0; color: var(--color-text-secondary); font-size: 14px; line-height: 1.5; }
+.workflow-plans__badge { flex-shrink: 0; padding: 5px 9px; border-radius: 20px; font-size: 12px; background: var(--color-bg-active); color: var(--color-primary); }
+.workflow-plans__name { margin: 0 0 12px; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.workflow-plans__picker { display: flex; align-items: center; gap: 12px; font-size: 13px; margin-bottom: 12px; }
+.workflow-plans__picker select, .agent-workflow__select select { min-width: 0; max-width: 100%; min-height: 40px; color: var(--color-text-primary); background: var(--color-bg-elevated); border: 1px solid var(--color-border-secondary); border-radius: 8px; padding: 6px 28px 6px 10px; font: inherit; }
+.workflow-plans__picker select { flex: 1; }
+.workflow-plans__tools { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--color-text-secondary); margin-bottom: 8px; }
+.workflow-plans__tools button { color: var(--color-primary); min-height: 36px; font: inherit; }
+.workflow-plan__viewport { position: relative; overflow: auto; max-height: 460px; border: 1px solid var(--color-border-secondary); border-radius: 12px; background: var(--color-bg-subtle); scrollbar-width: thin; overscroll-behavior: contain; }
+.workflow-plan__viewport.is-expanded { max-height: none; }
+.workflow-plan__canvas { position: relative; background-image: radial-gradient(var(--color-border-secondary) .7px, transparent .7px); background-size: 16px 16px; }
+.workflow-plan__connectors { position: absolute; inset: 0; pointer-events: none; overflow: visible; color: var(--color-text-tertiary); }
+.workflow-plan__arrow path { fill: var(--color-text-tertiary); }
+.workflow-plan__arrow.is-connected path { fill: var(--color-primary); }
+.workflow-plan__edge { stroke: currentColor; fill: none; stroke-width: 1.5; }
+.workflow-plan__connectors .is-connected { color: var(--color-primary); }
+.workflow-plan__connectors .is-connected .workflow-plan__edge { stroke-width: 2; }
+.workflow-plan__connectors .is-return .workflow-plan__edge { stroke-dasharray: 5 4; }
+.workflow-plan__edge-label { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; width: fit-content; max-width: 100%; margin: 4px auto 0; padding: 2px 4px; border-radius: 4px; background: var(--color-bg-elevated); color: var(--color-text-secondary); font-size: 12px; line-height: 16px; text-align: center; overflow-wrap: anywhere; }
+.workflow-plans .workflow-plan__node { position: absolute; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 8px; padding: 14px 16px; border: 1px solid var(--color-border-primary); border-radius: 10px; background: var(--color-bg-elevated); color: var(--color-text-primary); text-align: left; font: inherit; cursor: pointer; }
+.workflow-plans .workflow-plan__node:hover { border-color: var(--color-primary); }
+.workflow-plan__node.is-selected { outline: 2px solid var(--color-primary); outline-offset: 1px; background: var(--color-bg-active); }
+.workflow-plan__node.is-trigger { border-radius: 28px; }
+.workflow-plan__node.is-source { border-style: dashed; }
+.workflow-plan__node.is-output { border-bottom-width: 3px; }
+.workflow-plan__node strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-size: 14px; line-height: 20px; font-weight: 600; overflow-wrap: anywhere; }
+.workflow-plan__kind { display: flex; gap: 6px; align-items: center; font-size: 12px; line-height: 16px; color: var(--color-text-secondary); }
+.workflow-plan__kind svg { flex-shrink: 0; }
+.workflow-plan__detail { display: grid; grid-template-columns: minmax(0, 1fr) minmax(180px, .8fr); gap: 24px; padding: 20px 0; overflow-wrap: anywhere; }
+.workflow-plan__detail-kind { color: var(--color-primary); font-size: 12px; font-weight: 600; }
+.workflow-plan__detail h4 { margin: 6px 0; font-size: 16px; line-height: 1.4; font-weight: 600; }
+.workflow-plan__detail p, .workflow-plan__text { font-size: 13px; line-height: 1.6; color: var(--color-text-secondary); margin: 0; }
+.workflow-plan__connections { display: flex; flex-direction: column; gap: 12px; }
+.workflow-plan__connections strong { color: var(--color-text-secondary); font-size: 12px; font-weight: 500; }
+.workflow-plan__connections ul { list-style: none; margin: 2px 0 0; padding: 0; }
+.workflow-plan__connections button { min-height: 36px; display: flex; align-items: center; gap: 6px; text-align: left; font-size: 13px; color: var(--color-primary); padding: 4px 0; overflow-wrap: anywhere; }
+.workflow-plan__connections button svg { flex-shrink: 0; }
+.workflow-plan__text { border-top: 1px solid var(--color-border-secondary); padding-top: 12px; }
+.workflow-plan__text summary { cursor: pointer; min-height: 32px; }
+.workflow-plan__text ol { padding-left: 20px; }
+.workflow-plan__text li { margin: 8px 0; overflow-wrap: anywhere; }
+.workflow-plans__legacy, .workflow-plans__empty { border: 1px dashed var(--color-border-primary); border-radius: 10px; padding: 16px; margin-top: 12px; font-size: 13px; line-height: 1.6; color: var(--color-text-secondary); }
+.workflow-plans__empty p, .workflow-plans__legacy p { margin: 0 0 6px; }
+.workflow-plans__request { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; color: var(--color-primary); text-align: left; font-size: 13px; }
+.agent-workflow { padding: 24px; border: 1px solid var(--color-border-secondary); border-radius: 16px; background: var(--color-bg-elevated); }
+.agent-workflow .agent-workflow__select { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 20px; color: var(--color-text-secondary); font-size: 13px; }
+.agent-workflow__select > button { margin-left: auto; font-size: 13px; color: var(--color-primary); min-height: 40px; }
+.agent-workflow__state { margin: 0; font-size: 14px; color: var(--color-text-secondary); }
+.agent-workflow__state button { min-height: 40px; color: var(--color-primary); margin-left: 8px; }
+.workflow-plans :is(button, select, summary, [tabindex]):focus-visible, .agent-workflow :is(button, select):focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
+.setup-review__body .workflow-plans { margin: 24px 0; }
+@media (max-width: 600px) {
+  .workflow-plans__heading { flex-direction: column; gap: 10px; }
+  .workflow-plan__detail { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .agent-workflow { padding: 16px 12px; }
+  .agent-workflow__select { gap: 8px; }
+  .agent-workflow__select select { flex: 1; }
+
+}
+
+.agent-workflow .agent-workflow__select select { width: auto; flex: 0 1 240px; }
+@media (min-width: 900px) {
+  .modal.setup-review:has(.workflow-plans) { width: min(1120px, calc(100vw - 64px)); }
+}
+
+.pb-tasks > .agent-workflow { margin-bottom: 24px; }

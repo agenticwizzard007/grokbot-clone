@@ -14,6 +14,7 @@ import { TeamBoard } from './TeamBoard';
 import { WorkflowsPanel } from './WorkflowsPanel';
 import { WorkReports } from './WorkReports';
 import { workBotKey } from './workScope';
+import { AgentWorkflowPanel } from '../../flow/AgentWorkflowPanel';
 import { useNeedsYou, useTasks } from './taskData';
 import { TaskLoopsLink, TaskHandoffProvider, AttentionStatus, NeedsYouCard, TaskCard, TaskError, sortTasks, workContext, setWorkContext, type Filter, type WorkContext } from './TaskCards';
 
@@ -126,6 +127,7 @@ function WorkWorkspace() {
             <button type="button" className="link-btn" onClick={review}>Review<ArrowRight size={16} aria-hidden /></button>
           </Card>}
           {selectedBot && <div className="tasks-scope" role="status"><span>Showing tasks for {selectedBot.name}</span><button type="button" className="work-button" aria-label={`Show all Bots: clear the ${selectedBot.name} filter`} onClick={() => updateContext({ botId: undefined })}>Show all Bots</button></div>}
+          {!unavailable && <AgentWorkflowPanel bots={bots} botId={botFilter} />}
           <div className="tasks-toolbar">
             {!noTasks && <div className="task-filters" role="group" aria-label="Filter tasks by status">
               {FILTERS.map(({ key, label }) => <button key={key} type="button" aria-pressed={filter === key} className={`task-filter is-${key}${filter === key ? ' is-selected' : ''}`} onClick={() => setFilter(key)}><span>{label}</span>{countLabel(key)}</button>)}

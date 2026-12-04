@@ -18,6 +18,18 @@ The desktop board uses three columns above 880px of available content width. Sma
 
 Loading and unavailable counts remain distinct from zero. Failed refreshes retain previous cards and an actionable retry. Searches do not report a successful empty state while a relevant data source is unavailable. Light and dark themes use the existing semantic color tokens.
 
+## Agent workflow maps
+
+Tasks and each agent’s Tasks page show the saved workflow map. The same map appears in setup’s How it works and Review & activate tabs, pinned to the revision being reviewed. Users can select a workflow, inspect a node’s full explanation, follow its incoming/outgoing connections, expand the chart, read a text equivalent, or hide the map to return to the task list. Phones use a vertical layout; desktop layouts keep branches side by side. Explicit repeat edges route around the nodes.
+
+The agent authors `brief.workflows[].graph` through the existing setup tools. Its nodes describe triggers, named information sources, agent actions, decisions, and outputs/destinations. Edges name the endpoints and optionally the condition or information passed between them. Decisions require labeled branches; the server rejects duplicate ids, missing endpoints, disconnected steps, and paths that cannot reach an output. Graphs are included in setup manifests and WORKFLOWS.md exports. Existing briefs without a graph show only their saved ordered steps, with a notice that sources and branches have not been mapped.
+
+For active agents, `get_workflow_plans` reads the current revision and `save_workflow_plan` updates one existing workflow’s explanatory graph. These tools are bound to the current agent and account, reject stale writes, and do not alter the agreed trigger, steps, output, activation, permissions, or execution. The UI’s mapping action prepares a chat request for the user to send. Setup changes refresh the chart; failed reads show Retry instead of presenting a stale map as current. The map is explicitly labeled as a plan, not live activity or proof of successful execution.
+
+The **Agent workflow · Connected plan** artboard in the Paper file below supplies the visual direction. The example QA workflow in screenshots is fixture data, not a generated plan for a live account.
+
+Verify maps with `node --import tsx --test tests/workflow-plans.test.mts tests/central-setup.test.mts`, `npm run typecheck`, `npm run build -w web`, and `node tests/workflow-plans-ui.mjs`. The browser test covers Tasks, per-agent Tasks, both setup review tabs, node/edge selection, legacy and empty workflows, multiple workflows, retries, 320/390/1280/1440px layouts, both themes and WCAG checks. Screenshots are in `.context/workflow-ui/`.
+
 ## Paper source
 
 Created through Paper Desktop MCP in [Swarms · Design delivery · Start here](https://app.paper.design/file/01M7XRD50KB121YXVPQPK0VG7S/p-3-0):

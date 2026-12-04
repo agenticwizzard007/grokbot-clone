@@ -150,7 +150,7 @@ try {
   await dialog.getByText('The work this agent will own still needs to be defined.').waitFor();
   await dialog.getByText('Add a concrete deliverable so you can tell when the job is done.').waitFor();
   await workflowTab.click();
-  await dialog.getByText(/A workflow hasn’t been defined yet/).waitFor();
+  await dialog.getByRole('tabpanel').getByText('The agent hasn’t mapped this workflow yet.', { exact: true }).waitFor();
   await dialog.getByText('Decide which actions the agent can take and which need your approval.').waitFor();
   await reviewTab.click();
   await dialog.getByRole('heading', { name: 'Let’s fill in the details' }).waitFor();
@@ -184,7 +184,7 @@ try {
   await openReview.click();
   const accessibilityViolations = await auditReview(page, 'Goal, desktop light');
   await dialog.getByRole('button', { name: 'How it works', exact: true }).click();
-  await dialog.getByText('Read the notes', { exact: false }).waitFor();
+  await dialog.getByRole('tabpanel').getByRole('button', { name: 'Agent action Read the notes', exact: true }).waitFor();
   await dialog.getByText(/Slack account; Gmail account/).waitFor();
   accessibilityViolations.push(...await auditReview(page, 'How it works, desktop light'));
   await dialog.getByRole('button', { name: 'Review agent', exact: true }).click();

@@ -36,6 +36,7 @@ import { PROGRAM_TOOLS } from './programs.js';
 import { LEARNING_TOOLS } from './learning-tools.js';
 import { KNOWLEDGE_TOOLS } from './knowledge-tools.js';
 import { WORKFLOW_TOOLS } from './workflow-tools.js';
+import { WORKFLOW_PLAN_TOOLS } from './workflow-plan-tools.js';
 import { DELIVERABLE_TOOLS } from './deliverable-tools.js';
 import { recordArtifact } from '../deliverables/index.js';
 import { accountPreferences } from '../settings.js';
@@ -139,6 +140,7 @@ export const TOOLS: ToolDef[] = [
     : tool),
   ...LEARNING_TOOLS,
   ...WORKFLOW_TOOLS,
+  ...WORKFLOW_PLAN_TOOLS,
   ...DELIVERABLE_TOOLS,
   ...UI_TOOLS,
   ...HANDOFF_TOOLS.map(tool => tool.name === 'start_loop' ? { ...tool, parameters: { ...tool.parameters, examples: [{
@@ -162,7 +164,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'save_agent_setup',
-    description: 'Save your own agent specification during the setup interview. Incorporate the user’s answers into the brief, working style, workflows and boundaries. Save after each substantive answer. Use stage review only when the specification is complete and open_questions is empty. The user opens Review agent on the setup card in this conversation to review and activate; you cannot activate yourself.',
+    description: 'Save your own agent specification during the setup interview. Incorporate the user’s answers into the brief, working style, workflows and boundaries. Save after each substantive answer. Author each workflow graph with connected starts, sources, actions, decisions and output destinations so the user can visually review the plan. Use stage review only when the specification is complete and open_questions is empty. The user opens Review agent on the setup card in this conversation to review and activate; you cannot activate yourself.',
     parameters: (() => { const { $schema, ...schema } = z.toJSONSchema(setupDraftSchema, { io: 'input' }); return schema; })(),
     activity: 'working', label: 'Updating agent configuration',
     impl: async (a, ctx) => {
