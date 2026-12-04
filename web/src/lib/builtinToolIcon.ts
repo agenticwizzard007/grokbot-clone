@@ -7,7 +7,7 @@ export function builtinToolIcon(tool: string) {
   if (/(^|_)routines?($|_|:)|^set_checkins$/.test(name)) return 'routine';
   if (/(^|_)(file|files|artifact|deliverables?)($|_|:)/.test(name)) return 'file';
   if (/(^|_)browser($|_|:)/.test(name)) return 'browser';
-  if (/^computer($|_)|^shell$/.test(name)) return 'computer';
+  if (/^computer($|_)|^shell$|^(open|list)_apps?$/.test(name)) return 'computer';
   if (/^session_search$|(^|_)(chat|chats|search)($|_|:)/.test(name)) return 'search';
   return 'generic';
 }

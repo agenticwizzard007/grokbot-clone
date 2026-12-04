@@ -15,7 +15,7 @@ import { connectionsDetail, toolkitInfo } from '../composio.js';
 import { connectedDate, visibleConnections, connectionStatusLabel, fallbackAccountLabel } from '../connection-details.js';
 import { appName } from '../tool-activity.js';
 import { messagingActionLink, resolveTextApproval } from './actions.js';
-import { computerKindFor, computers } from '../computers/index.js';
+import { computerKindFor, computers, usesMacFor } from '../computers/index.js';
 import { InkboxError } from './inkbox/client.js';
 import { isTenant } from '../deployment.js';
 import { createLoginLink, deleteAccount, getAccount } from '../accounts.js';
@@ -860,6 +860,7 @@ async function command(link: Link, inb: Inbound, raw: string) {
         const st = computers.state(userId);
         return void reply(`Your Bots use a hosted cloud computer (status: ${st.status}). It sleeps when idle and wakes when a Bot uses it. Nothing to set up.`);
       }
+      if (usesMacFor(userId)) return void reply(`Your Bots use your Mac (${computers.state(userId).status === 'running' ? 'connected' : 'offline'}). To stop, use Stop in the Swarm Mac app or press Control+Option+Command+Esc on the Mac. To switch back to the cloud computer, open Swarm > Settings > Computer.`);
       return void reply('Open Swarm > Settings > Computer on your PC to connect its browser.');
     }
 

@@ -59,7 +59,7 @@ export interface ComputerJob {
 export interface LibraryListing { status: 'ok' | 'asleep' | 'error'; path: string; files: LibraryFile[]; error?: string }
 
 export interface ComputerDetails {
-  localComputer?: { enabled: boolean; paired: boolean; connected: boolean; device: { name: string; platform: string } | null; desktop: boolean; browser: boolean };
+  localComputer?: { enabled: boolean; paired: boolean; connected: boolean; device: { name: string; platform: string } | null; desktop: boolean; browser: boolean; fallback?: 'cloudvm' | 'local' | 'orgo' };
   computer: ComputerState;
   screens: { botId: string; screenId: string; lastUsedAt: number }[];
   hibernation: { idleMinutes: number; viewers: number; dryRun: boolean };
@@ -265,6 +265,8 @@ export const configApi = {
   clearKey: (name: SettingKey) => req<KeysResponse>('DELETE', `/settings/keys/${name}`),
   models: (provider?: 'direct' | 'openrouter') => req<{ provider: 'direct' | 'openrouter' | 'codex-cli' | 'claude-cli'; models: ModelInfo[]; error?: string }>('GET', `/settings/models${provider ? `?provider=${provider}` : ''}`),
   unpairPc: () => req<{ ok: true; revoked: number }>('DELETE', '/computer/pair'),
+  /** Stop using the Mac: Bots go back to the account's default (cloud) computer. Same as Disconnect in the Mac app. */
+  useCloudComputer: () => req<{ ok: true; revoked: number }>('DELETE', '/computer/local'),
 
   policies: () => req<{ policies: { tool: string; mode: string }[] }>('GET', '/policies'),
   deletePolicy: (tool: string) => req<{ ok: true }>('DELETE', `/policies/${encodeURIComponent(tool)}`),

@@ -19,12 +19,15 @@ const { attachComputerSockets, computers } = await import('../server/src/compute
 const { createPairing, companionConnected, localProvider, nativeLocal } = await import('../server/src/computers/local.js');
 const { localComputerApi } = await import('../server/src/computers/local-routes.js');
 const { setLive } = await import('../server/src/store.js');
-const { functionSchemas } = await import('../server/src/agent/tools.js');
+const { functionSchemas, policyFor, toolMap } = await import('../server/src/agent/tools.js');
+const { saveAccountPreferences } = await import('../server/src/settings.js');
 
 for (const id of ['a', 'b']) {
   db.prepare('INSERT INTO users(id,email,name,created_at) VALUES (?,?,?,?)').run(id, `${id}@example.test`, id, Date.now());
   db.prepare('INSERT INTO bots(id,user_id,name,created_at,updated_at) VALUES (?,?,?,?,?)').run(`bot-${id}`, id, id, Date.now(), Date.now());
 }
+// A second Bot on account a: every Bot of the account uses the one selected computer.
+db.prepare('INSERT INTO bots(id,user_id,name,created_at,updated_at) VALUES (?,?,?,?,?)').run('bot-a2', 'a', 'Researcher', Date.now(), Date.now());
 const app = new Hono();
 app.get('/session/:id', c => { createSession(c, c.req.param('id')); return c.json({ ok: true }); });
 app.route('/api/computer/local', localComputerApi);
@@ -63,7 +66,9 @@ async function connect(token: string, device = true) {
   c.ws.on('message', raw => {
     const msg = JSON.parse(String(raw));
     requests.push(msg);
-    if (msg.id && answer) c.ws.send(JSON.stringify({ id: msg.id, result: msg.method === 'shell' ? { exit_code: 0, output: device ? 'mac' : 'vm' } : msg.method === 'browser' ? { content: [{ type: 'text', text: device ? 'mac-browser' : 'vm-browser' }], isError: false } : { data: '/9j/2Q==', width: 10, height: 10 } }));
+    if (msg.id && answer) c.ws.send(JSON.stringify({ id: msg.id, result: msg.method === 'shell' ? { exit_code: 0, output: device ? 'mac' : 'vm' } : msg.method === 'browser' ? { content: [{ type: 'text', text: device ? 'mac-browser' : 'vm-browser' }], isError: false }
+      : msg.method === 'open_app' ? { app: msg.params.app } : msg.method === 'list_apps' ? { running: [{ name: 'Finder', active: true }], installed: ['Notes', 'Safari'] }
+      : msg.method === 'file.put' ? { path: `/Users/me/Downloads/Swarm/${msg.params.name}` } : { data: '/9j/2Q==', width: 10, height: 10 } }));
   });
   return { ...c, requests, pause: () => { answer = false; } };
 }
@@ -114,11 +119,11 @@ test('Mac and VM connections coexist; terminal, browser and screenshot RPC go to
   assert.equal((await screen.shell!('pwd', 5)).output, 'mac');
   assert.match(JSON.stringify(await screen.browser!('browser_tabs', { action: 'list' })), /mac-browser/);
   await screen.screenshot();
-  assert.deepEqual(mac.requests.map(m => m.method), ['shell', 'browser', 'screenshot']);
+  assert.deepEqual(mac.requests.filter(m => m.method).map(m => m.method), ['shell', 'browser', 'screenshot']);
   assert.equal(vm.requests.length, 0);
   assert.equal((await (await localProvider.screen('a', 'bot-a')).shell!('pwd', 5)).output, 'vm');
   const status = await (await request('')).json();
-  assert.deepEqual(status, { enabled: true, paired: true, connected: true, device: { name: 'My Mac', platform: 'darwin-arm64' }, desktop: true, browser: true });
+  assert.deepEqual(status, { enabled: true, paired: true, connected: true, device: { name: 'My Mac', platform: 'darwin-arm64' }, desktop: true, browser: true, fallback: 'cloudvm' });
 });
 
 test('token scopes, desktop mode and initial expiration are enforced', async () => {
@@ -215,4 +220,122 @@ test('the full authenticated config router exposes native status without legacy 
   assert.equal(details.pairing, null);
   assert.equal(details.thisComputer, null);
   assert.equal((await mounted.request('/api/computer/pair', { method: 'POST', headers })).status, 409);
+});
+
+const ctx = (botId = 'bot-a') => ({ userId: 'a', botId, depth: 0, enqueueBotMessage() {} }) as any;
+const call = (name: string, args: any, botId = 'bot-a') => withUsage({ userId: 'a', botId }, () => toolMap.get(name)!.impl(args, ctx(botId)));
+
+test('with the Mac selected, every Bot of the account sends computer, app, browser, shell and file RPC to the Mac only', async () => {
+  setLive('bot-a', { isRunning: false });
+  const vm = await connect(createPairing('a', 'vm-a2'), false);
+  const mac = await connect(await pair());
+  for (const botId of ['bot-a', 'bot-a2']) {
+    const screen = await computers.screen('a', botId);
+    assert.equal((await screen.shell!('pwd', 5)).output, 'mac');
+    await screen.click({ x: 1, y: 1 });
+    assert.match(JSON.stringify(await screen.browser!('browser_tabs', { action: 'list' })), /mac-browser/);
+    assert.deepEqual(await screen.openApp!('Notes'), { app: 'Notes' });
+    assert.deepEqual((await screen.listApps!()).installed, ['Notes', 'Safari']);
+  }
+  const rpc = mac.requests.filter(m => m.method);
+  assert.deepEqual([...new Set(rpc.map(m => m.params.botId))].sort(), ['bot-a', 'bot-a2']);
+  assert.deepEqual(rpc.slice(0, 5).map(m => m.method), ['shell', 'click', 'browser', 'open_app', 'list_apps']);
+  assert.equal(vm.requests.filter(m => m.method).length, 0);
+  // Tools offered to the model: Mac app and file tools, Mac wording, never the cloud VM's root shell.
+  await withUsage({ userId: 'a', botId: 'bot-a' }, async () => {
+    const schemas = functionSchemas('bot-a') as any[];
+    for (const name of ['open_app', 'list_apps', 'copy_file_to_mac', 'shell', 'computer_click']) assert.ok(schemas.some(s => s.name === name), name);
+    const shell = schemas.find(s => s.name === 'shell').description;
+    assert.match(shell, /Mac/);
+    assert.doesNotMatch(shell, /Linux|as root/);
+    assert.match(computers.promptFor('a'), /open_app/);
+  });
+  await withUsage({ userId: 'b', botId: 'bot-b' }, async () => {
+    const schemas = functionSchemas('bot-b') as any[];
+    assert.ok(!schemas.some(s => ['open_app', 'list_apps', 'copy_file_to_mac'].includes(s.name)));
+  });
+});
+
+test('agent activity events start with the Bot name and end after its turn ends', async () => {
+  const mac = await connect(await pair());
+  setLive('bot-a2', { isRunning: true });
+  const screen = await computers.screen('a', 'bot-a2');
+  await screen.click({ x: 2, y: 2 });
+  const events = () => mac.requests.filter(m => m.event === 'agent-activity');
+  assert.deepEqual(events()[0], { event: 'agent-activity', botId: 'bot-a2', name: 'Researcher', active: true });
+  // The turn is still running: the Bot stays active between actions.
+  await new Promise(r => setTimeout(r, 3_500));
+  assert.equal(events().filter(e => !e.active).length, 0);
+  setLive('bot-a2', { isRunning: false });
+  const deadline = Date.now() + 3_000;
+  while (!events().some(e => e.active === false) && Date.now() < deadline) await new Promise(r => setTimeout(r, 100));
+  assert.deepEqual(events().at(-1), { event: 'agent-activity', botId: 'bot-a2', name: 'Researcher', active: false });
+});
+
+test('copy_file_to_mac sends a Library file to the Mac and refuses paths outside the Library', async () => {
+  const mac = await connect(await pair());
+  await computers.files.save('a', 'bot-a', 'Uploads/abc123-notes.txt', 'hello mac');
+  const r = await call('copy_file_to_mac', { path: 'Library/Uploads/abc123-notes.txt' });
+  assert.match(String(r.output), /Downloads\/Swarm\/abc123-notes\.txt/);
+  const put = mac.requests.find(m => m.method === 'file.put');
+  assert.equal(put.params.name, 'abc123-notes.txt');
+  assert.equal(Buffer.from(put.params.data, 'base64').toString(), 'hello mac');
+  await assert.rejects(call('copy_file_to_mac', { path: '../bot-b/secret.txt' }), /bad path/);
+  const opened = await call('open_app', { app: 'Notes' });
+  assert.match(JSON.stringify(opened.output), /Opened Notes/);
+});
+
+test('approvals: Mac wording, and Ask before computer use asks for Mac desktop actions exactly as on the web', async () => {
+  await connect(await pair());
+  saveAccountPreferences('a', { askBeforeComputer: false });
+  for (const tool of ['computer_click', 'open_app', 'shell']) assert.equal(policyFor('a', tool, {}, 'bot-a').decision, 'allow', tool);
+  saveAccountPreferences('a', { askBeforeComputer: true });
+  const expected: Record<string, [string, string]> = {
+    computer_click: ['computer', 'Computer: use your Mac'], computer_type: ['computer', 'Computer: use your Mac'], computer_key: ['computer', 'Computer: use your Mac'],
+    open_app: ['computer', 'Computer: use your Mac'], copy_file_to_mac: ['computer', 'Computer: use your Mac'],
+    shell: ['shell', 'Shell: run commands on your Mac'], browser_click: ['browser', 'Browser: use a browser on your Mac'], open_browser: ['browser', 'Browser: use a browser on your Mac'],
+  };
+  for (const [tool, [key, title]] of Object.entries(expected)) assert.deepEqual(policyFor('a', tool, {}, 'bot-a'), { decision: 'ask', key, title }, tool);
+  for (const tool of ['computer_screenshot', 'list_apps']) assert.equal(policyFor('a', tool, {}, 'bot-a').decision, 'allow', tool);
+  // The cloud account keeps the cloud wording.
+  saveAccountPreferences('b', { askBeforeComputer: true });
+  assert.equal(policyFor('b', 'computer_click', {}, 'bot-b').title, 'Computer: use its cloud computer');
+  saveAccountPreferences('a', { askBeforeComputer: false });
+  saveAccountPreferences('b', { askBeforeComputer: false });
+});
+
+test('switching back to the cloud computer from web Settings routes to the cloud, ends Mac tools and strands no stale turn', async () => {
+  const vm = await connect(createPairing('a', 'vm-a3'), false);
+  const mac = await connect(await pair());
+  const stale = await computers.screen('a', 'bot-a');
+  const before = mac.requests.filter(m => m.method).length;
+  assert.equal((await request('', 'DELETE')).status, 200);
+  assert.equal(localAccess('a').enabled, false);
+  assert.equal(computers.state('a').provider, 'cloudvm');
+  await assert.rejects(async () => stale.shell!('after switch', 5), /changed/);
+  // New actions take the cloud VM route (its companion is the default-scope one), never the Mac.
+  await withUsage({ userId: 'a', botId: 'bot-a' }, async () => assert.equal(computers.kind, 'cloudvm'));
+  await assert.rejects(computers.screen('a', 'bot-a'), (e: Error) => !/Mac/.test(e.message));
+  assert.equal((await (await localProvider.screen('a', 'bot-a')).shell!('pwd', 5)).output, 'vm');
+  assert.ok(vm.requests.some(m => m.method === 'shell'));
+  assert.equal(mac.requests.filter(m => m.method).length, before);
+  await withUsage({ userId: 'a', botId: 'bot-a' }, async () => {
+    const schemas = functionSchemas('bot-a') as any[];
+    assert.ok(!schemas.some(s => ['open_app', 'list_apps', 'copy_file_to_mac'].includes(s.name)));
+  });
+  saveAccountPreferences('a', { askBeforeComputer: true });
+  assert.equal(policyFor('a', 'computer_click', {}, 'bot-a').title, 'Computer: use its cloud computer');
+  saveAccountPreferences('a', { askBeforeComputer: false });
+  const status = await (await request('')).json();
+  assert.equal(status.enabled, false);
+  assert.equal(status.paired, false);
+});
+
+test('Mac offline is a clear error with no silent cloud fallback', async () => {
+  const vm = await connect(createPairing('a', 'vm-a4'), false);
+  const mac = await connect(await pair());
+  const closed = once(mac.ws, 'close'); mac.ws.close(); await closed;
+  await assert.rejects(computers.screen('a', 'bot-a2'), /Your Mac is offline/);
+  await assert.rejects(call('open_app', { app: 'Notes' }, 'bot-a2'), /Your Mac is offline/);
+  assert.equal(vm.requests.filter(m => m.method).length, 0);
 });

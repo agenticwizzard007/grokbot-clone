@@ -28,6 +28,11 @@ const providerFor = (userId: string | null = currentUserId()) => {
 };
 /** The kind of computer this account uses ('cloudvm', 'local' for a PC or Mac, or 'orgo'). */
 export const computerKindFor = (userId: string) => providerFor(userId).kind;
+/** The computer this account would use without its Mac: what "Use the cloud computer" switches back to. */
+export const defaultComputerKindFor = (userId: string): ComputerProvider['kind'] =>
+  serverProvider.kind === 'cloudvm' && !vmAllowed(userId) ? 'local' : serverProvider.kind;
+/** Is this account's selected computer the user's own Mac (the Swarm Mac app)? */
+export const usesMacFor = (userId: string) => localAccess(userId).enabled;
 
 function unchanged(userId: string, revision: number) {
   if (localAccess(userId).revision !== revision) throw new ComputerError('Your selected computer changed. Start a new action on the selected computer.', 409);
@@ -68,6 +73,11 @@ export const computers: ComputerProvider = {
     save: (userId, ...args) => providerFor(userId).files.save(userId, ...args),
     list: (userId, ...args) => providerFor(userId).files.list(userId, ...args),
     download: (userId, ...args) => providerFor(userId).files.download(userId, ...args),
+    read: async (userId, ...args) => {
+      const files = providerFor(userId).files;
+      if (!files.read) throw new ComputerError('Library files cannot be read on this computer.', 400);
+      return files.read(userId, ...args);
+    },
   },
   async viewer(client, userId, botId, mode) {
     let clients = viewers.get(userId);
