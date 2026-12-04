@@ -39,12 +39,15 @@ function CompactConnection({ connection, outdated, now }: { connection: PlanUsag
   const description = remaining !== null ? `${detail}. ${remainingUsageDescription(remaining, connection.softLimit)}` : detail;
   return <span className="usage-connection" data-connection={connection.id} data-state={remaining === null ? 'unavailable' : 'available'} title={`${name}. ${description}`}>
     <span className="usage-connection__heading"><ConnectionName connection={connection} /></span>
-    <span className="usage-connection__summary">
-      <span className="usage-connection__label">Usage</span>
-      {remaining !== null ? <strong className="usage-connection__remaining" data-level={level}>{remainingLabel(remaining)}</strong>
-        : <span className="usage-connection__unavailable">{unavailable.short}</span>}
+    {/* "Usage" and the status share one row (two columns); the sub-line has its own full-width row below. */}
+    <span className="usage-connection__body">
+      <span className="usage-connection__summary">
+        <span className="usage-connection__label">Usage</span>
+        {remaining !== null ? <strong className="usage-connection__remaining" data-level={level}>{remainingLabel(remaining)}</strong>
+          : <span className="usage-connection__unavailable">{unavailable.short}</span>}
+      </span>
+      <span className="usage-connection__sub">{detail}</span>
     </span>
-    <span className="usage-connection__sub">{detail}</span>
     {/* No current reading: no bar, so nothing reads as 0% or 100%. */}
     {remaining !== null && <span className="usage-connection__window" data-level={level}>
       <progress max={100} value={remaining} aria-label={`${name} ${window?.label ?? 'usage'} remaining`} aria-valuetext={remainingUsageDescription(remaining, connection.softLimit)} />

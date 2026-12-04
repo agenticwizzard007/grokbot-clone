@@ -15,11 +15,12 @@ export interface PlanUsageWindow {
 }
 /**
  * Why a connection shows no current percentage:
- * checking: no reading yet; read-failed: the last read failed and there is no earlier reading;
+ * checking: no reading yet; read-failed: the last read failed and there is no earlier reading; bridge-outdated: the
+ * computer bridge predates Codex usage reads;
  * not-shared: the provider does not share its plan limits with Swarm; expired: the last reading is
  * older than currentUntil; reset: every reported window has reset since the last reading.
  */
-export type PlanUsageReason = 'checking' | 'read-failed' | 'not-shared' | 'expired' | 'reset';
+export type PlanUsageReason = 'checking' | 'read-failed' | 'bridge-outdated' | 'not-shared' | 'expired' | 'reset';
 export interface PlanUsageConnection {
   id: 'api-allowance' | 'free-allowance' | 'openrouter' | 'direct' | 'claude-cli' | 'codex-cli';
   provider: 'swarm' | 'openrouter' | 'direct' | 'claude-cli' | 'codex-cli';

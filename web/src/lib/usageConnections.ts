@@ -109,7 +109,15 @@ export function usageResetPhrase(label: string, resetsAt: number | null, now = D
 /** "NN% left" with one decimal only where it matters (99.96% used is 0.04% left, not 0%). */
 export const remainingLabel = (remaining: number) => `${remaining}% left`;
 
-const ago = (checkedAt: number, now: number) => now - checkedAt < 60_000 ? 'just now' : `${relativeDuration(now - checkedAt)} ago`;
+/** Elapsed time rounds down ("2h 1m ago" until 2h 2m have passed); resets round up. */
+function elapsed(ms: number) {
+  const minutes = Math.floor(ms / 60_000);
+  if (minutes < 60) return `${minutes}m`;
+  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)}h${minutes % 60 ? ` ${minutes % 60}m` : ''}`;
+  const days = Math.floor(minutes / (24 * 60));
+  return `${days} ${days === 1 ? 'day' : 'days'}`;
+}
+const ago = (checkedAt: number, now: number) => now - checkedAt < 60_000 ? 'just now' : `${elapsed(now - checkedAt)} ago`;
 
 /**
  * The most specific honest state for a connection without a current percentage: short (the right-hand
@@ -121,7 +129,9 @@ export function connectionUnavailable(connection: PlanUsageConnection, now = Dat
     ? `Last checked ${ago(connection.checkedAt, now)}` : null;
   switch (connection.reason) {
     case 'not-shared': return { short: 'Not shared', detail: `${plan} hasn’t shared its plan limits with Swarm.` };
-    case 'checking': return { short: 'Checking…', detail: 'Checking usage…' };
+    // No reading yet: never a number, never 0.
+    case 'checking': return { short: 'Awaiting update', detail: 'Checking usage…' };
+    case 'bridge-outdated': return { short: 'Update needed', detail: `Update the computer bridge to show ${plan} usage.` };
     case 'read-failed': return { short: 'Retrying', detail: `Couldn’t read ${plan} usage. Retrying soon.` };
     case 'reset': return { short: 'Awaiting update', detail: `Limit reset${checked ? ` · ${checked}` : ''}` };
     case 'expired': return { short: 'Awaiting update', detail: checked ?? 'Awaiting update' };

@@ -91,6 +91,7 @@ input.on('line', async line => {
     let result;
     if (message.operation === 'status') result = { ...(await runner.checkProviders(options))[message.provider], ...(message.provider === 'codex' ? { codexExecOnly: runner.CODEX_EXEC_ONLY === true, codexUltra: runner.CODEX_ULTRA === true } : {}) };
     else if (message.operation === 'catalog') result = await runner.readCatalog({ provider: message.provider }, options);
+    else if (message.operation === 'usage') result = await runner.readUsage({ provider: message.provider }, options);
     else if (message.operation === 'generate') {
       if (message.params?.provider !== message.provider) throw new Error('Provider mismatch.');
       generationActive = true;

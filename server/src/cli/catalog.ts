@@ -26,6 +26,8 @@ const usageRetries = new Map<string, number>();
 const usageFailures = new Map<string, { at: number; reason: string }>();
 const runsFinished = new Map<string, number>();
 const usageRefreshes = new Map<string, Promise<void>>();
+/** When this process last read Codex usage (Codex usage is not part of its catalog). */
+const usageReads = new Map<string, number>();
 const runRefreshTimers = new Map<string, ReturnType<typeof setTimeout>>();
 export const CLI_USAGE_MAX_AGE_MS = 30_000;
 /** Background usage reads (summary reads, sidebar refresh) re-read a plan at most this often. */
@@ -150,74 +152,98 @@ export function cliUsageObservation(userId: string, provider: CliProvider): CliU
 }
 
 /** Why no reading exists: the plan does not share limits, or the last read failed. Null while none was attempted. */
-export function cliUsageFailure(userId: string, provider: CliProvider): 'not-shared' | 'read-failed' | null {
+export function cliUsageFailure(userId: string, provider: CliProvider): 'not-shared' | 'read-failed' | 'bridge-outdated' | null {
   const failure = usageFailures.get(`${userId}:${cliRuntime(userId)}:${provider}`);
   if (!failure) return null;
-  return ['not-available', 'not-reported', 'no-windows'].includes(failure.reason) ? 'not-shared' : 'read-failed';
+  return ['not-available', 'not-reported', 'no-windows'].includes(failure.reason) ? 'not-shared' : failure.reason === 'bridge-outdated' ? 'bridge-outdated' : 'read-failed';
 }
 
 /**
  * Sidebars share the account/runtime/provider catalog and its pending request with the model picker.
  * A read is due when none was made by this process (a restart), when the last one is older than
  * CLI_USAGE_REFRESH_MS, when a reported window has reset or the reading stopped being current, or when a run
- * finished after it. Failures back off for CLI_USAGE_MAX_AGE_MS. Codex has no permitted quota source.
+ * finished after it. Failures back off for CLI_USAGE_MAX_AGE_MS. Claude reads through its catalog (`get_usage`);
+ * Codex through its own usage read (`codex app-server` → `account/rateLimits/read`), never through the catalog.
  */
 export function refreshCliUsage(userId: string, reportUpdated: () => void): Promise<void> {
-  // Concurrent callers (summary reads, sidebar refresh, a finished run) share one pass and one update event.
-  let refresh = usageRefreshes.get(userId);
-  if (!refresh) {
-    refresh = readCliUsage(userId, reportUpdated).finally(() => { if (usageRefreshes.get(userId) === refresh) usageRefreshes.delete(userId); });
-    usageRefreshes.set(userId, refresh);
-  }
-  return refresh;
+  return Promise.all(connectedCliProviders(userId).map(provider => {
+    // Concurrent callers share one read per provider; a slow Codex read never holds up Claude's.
+    const key = `${userId}:${cliRuntime(userId)}:${provider}`;
+    let refresh = usageRefreshes.get(key);
+    if (!refresh) {
+      const current = readProviderUsage(userId, provider, reportUpdated).finally(() => { if (usageRefreshes.get(key) === current) usageRefreshes.delete(key); });
+      usageRefreshes.set(key, refresh = current);
+    }
+    return refresh;
+  })).then(() => {});
 }
 
-async function readCliUsage(userId: string, reportUpdated: () => void): Promise<void> {
-  await Promise.all(connectedCliProviders(userId).map(async provider => {
-    // Codex quota is only available from authenticated app-server/backend APIs, which hosted services may not use.
-    // `codex exec --json` reports token counts only. See docs/qa/R3-PLAN-CONNECTIONS-IMPLEMENTATION.md.
-    if (provider === 'codex') return;
-    const runtime = cliRuntime(userId);
-    const key = `${userId}:${runtime}:${provider}`;
-    const revision = revisions.get(key);
-    const at = Date.now();
-    if (at < (usageRetries.get(key) ?? 0)) return;
-    const hit = cache.get(key);
-    const observation = usageObservation(userId, runtime, provider);
-    const boundaries = observation ? [observation.checkedAt + CLI_USAGE_CURRENT_MS, ...observation.windows.map(window => window.resetsAt ?? 0)] : [];
-    const crossed = !!hit && boundaries.some(boundary => hit.at < boundary && boundary <= at);
-    const ranSince = !!hit && (runsFinished.get(key) ?? 0) > hit.at;
-    if (hit && at - hit.at < CLI_USAGE_REFRESH_MS && !crossed && !ranSince) return;
-    try {
-      await loadCatalog(userId, provider, !!hit, undefined, CLI_USAGE_REFRESH_MS);
-      reportUpdated();
-    } catch {
-      if (revisions.get(key) === revision) {
-        if (usageRetries.size >= 200) usageRetries.delete(usageRetries.keys().next().value!);
-        usageRetries.set(key, Date.now() + CLI_USAGE_MAX_AGE_MS);
-        // Only a first failure without any reading changes what is shown ("Checking" becomes "Couldn't read").
-        if (!usageFailures.has(key) && !usageObservation(userId, runtime, provider)) { usageFailures.set(key, { at: Date.now(), reason: 'catalog-failed' }); reportUpdated(); }
+async function readProviderUsage(userId: string, provider: CliProvider, reportUpdated: () => void): Promise<void> {
+  const runtime = cliRuntime(userId);
+  const key = `${userId}:${runtime}:${provider}`;
+  const revision = revisions.get(key);
+  const at = Date.now();
+  if (at < (usageRetries.get(key) ?? 0)) return;
+  // Claude's last read is its catalog; Codex keeps its own read time.
+  const last = provider === 'codex' ? usageReads.get(key) : cache.get(key)?.at;
+  const observation = usageObservation(userId, runtime, provider);
+  const boundaries = observation ? [observation.checkedAt + CLI_USAGE_CURRENT_MS, ...observation.windows.map(window => window.resetsAt ?? 0)] : [];
+  const crossed = last !== undefined && boundaries.some(boundary => last < boundary && boundary <= at);
+  const ranSince = last !== undefined && (runsFinished.get(key) ?? 0) > last;
+  if (last !== undefined && at - last < CLI_USAGE_REFRESH_MS && !crossed && !ranSince) return;
+  try {
+    if (provider === 'codex') await loadCodexUsage(userId, runtime, revision);
+    else await loadCatalog(userId, provider, last !== undefined, undefined, CLI_USAGE_REFRESH_MS);
+    reportUpdated();
+  } catch (error) {
+    if (revisions.get(key) === revision) {
+      if (provider === 'codex') rememberRead(key);
+      if (usageRetries.size >= 200) usageRetries.delete(usageRetries.keys().next().value!);
+      usageRetries.set(key, Date.now() + CLI_USAGE_MAX_AGE_MS);
+      // Only a first failure without any reading changes what is shown ("Awaiting update" becomes "Couldn't read").
+      if (!usageFailures.has(key) && !usageObservation(userId, runtime, provider)) {
+        const reason = (error as { code?: unknown })?.code === 'bridge-outdated' ? 'bridge-outdated' : 'read-failed';
+        usageFailures.set(key, { at: Date.now(), reason });
+        console.warn(`[usage] ${provider} plan usage read failed (${runtime}): ${reason}`);
+        reportUpdated();
       }
     }
-  }));
+  }
+}
+
+const codexUsageSchema = schema.shape.usage.extend({ plan: z.string().max(160).nullable().optional() });
+function rememberRead(key: string) {
+  if (usageReads.size >= 500) usageReads.delete(usageReads.keys().next().value!);
+  usageReads.set(key, Date.now());
+}
+
+/** One Codex usage read through the account's own signed-in CLI. No prompt or turn is sent. */
+async function loadCodexUsage(userId: string, runtime: CliRuntime, revision: number | undefined) {
+  const key = `${userId}:${runtime}:codex`;
+  const raw = await cliRequest(userId, 'usage', { provider: 'codex' }, 30_000);
+  const usage = codexUsageSchema.parse(raw);
+  if (cliRuntime(userId) !== runtime || revisions.get(key) !== revision || !connectedCliProviders(userId).includes('codex')) throw new Error('The model connection changed.');
+  rememberRead(key);
+  usageRetries.delete(key);
+  recordUsage(userId, runtime, 'codex', usage.plan ?? null, usage);
 }
 
 /**
  * A finished generation used the plan, so its usage changed. Re-read in the background once runs settle.
- * The read sends no prompt (Claude `get_usage` control request); Codex has no permitted source.
+ * The read sends no prompt: Claude's `get_usage` control request, Codex's `account/rateLimits/read`.
  */
 export function noteCliRunFinished(userId: string, provider: CliProvider, reportUpdated: () => void) {
-  if (provider === 'codex') return;
   const key = `${userId}:${cliRuntime(userId)}:${provider}`;
   runsFinished.set(key, Date.now());
   if (runsFinished.size > 500) runsFinished.delete(runsFinished.keys().next().value!);
   if (runRefreshTimers.has(key)) return;
-  const last = cache.get(key)?.at ?? 0;
+  const last = (provider === 'codex' ? usageReads.get(key) : cache.get(key)?.at) ?? 0;
   // Outside the run's scope: the run has ended, and its cancellation must not suppress this update.
   withRun(undefined, () => {
     const timer = setTimeout(() => {
       runRefreshTimers.delete(key);
-      void refreshCliUsage(userId, reportUpdated).catch(() => {});
+      // Background only: a failure here (including a closed database at shutdown) must never escape.
+      try { void refreshCliUsage(userId, reportUpdated).catch(() => {}); } catch { /* the next summary read retries */ }
     }, Math.max(2_000, CLI_USAGE_AFTER_RUN_MS - (Date.now() - last)));
     timer.unref?.();
     runRefreshTimers.set(key, timer);
@@ -245,7 +271,8 @@ async function loadCatalog(userId: string, provider: CliProvider, force: boolean
       if (cache.size >= 200) cache.delete(cache.keys().next().value!);
       cache.set(key, { at: Date.now(), value });
       usageRetries.delete(key);
-      recordUsage(userId, runtime, provider, value);
+      // Codex usage is not in its catalog (exec-only); it has its own read.
+      if (provider === 'claude') recordUsage(userId, runtime, provider, value.plan, value.usage);
       return value;
     })().finally(() => {
       next.settled = true;
@@ -277,16 +304,14 @@ function waitForCatalog(entry: PendingCatalog, signal?: AbortSignal) {
 }
 
 /** Only a reading with windows replaces the persisted one. An empty read keeps it and records why. */
-function recordUsage(userId: string, runtime: CliRuntime, provider: CliProvider, value: ReturnType<typeof normalize>) {
-  if (provider === 'codex') return;
+function recordUsage(userId: string, runtime: CliRuntime, provider: CliProvider, plan: string | null, usage: z.infer<typeof schema>['usage']) {
   const key = `${userId}:${runtime}:${provider}`;
-  const { usage } = value;
   if (usage.available && usage.windows.length) {
     usageFailures.delete(key);
     // The bridge's clock may differ; never date a reading later than its arrival.
     const now = Date.now();
     const checkedAt = usage.checkedAt > 0 && usage.checkedAt <= now ? usage.checkedAt : now;
-    saveUsageObservation(userId, runtime, provider, { checkedAt, plan: value.plan, windows: usage.windows });
+    saveUsageObservation(userId, runtime, provider, { checkedAt, plan, windows: usage.windows });
     return;
   }
   const reason = usage.reason ?? 'no-windows';
@@ -298,10 +323,12 @@ function recordUsage(userId: string, runtime: CliRuntime, provider: CliProvider,
 
 function clearCatalogEntry(key: string, keepUsage = false) {
   const request = pending.get(key);
-  if (request || cache.has(key) || usageRetries.has(key)) revisions.set(key, (revisions.get(key) ?? 0) + 1);
+  // A pending Codex usage read must not land after a sign-out either.
+  if (request || cache.has(key) || usageRetries.has(key) || usageReads.has(key) || usageRefreshes.has(key)) revisions.set(key, (revisions.get(key) ?? 0) + 1);
   cache.delete(key);
   usageRetries.delete(key);
   pending.delete(key);
+  usageReads.delete(key);
   if (!keepUsage) {
     const parts = key.split(':');
     const provider = parts.pop() as CliProvider, runtime = parts.pop() as CliRuntime;

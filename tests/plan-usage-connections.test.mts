@@ -59,6 +59,11 @@ async function until(predicate: () => boolean) {
   assert.ok(predicate(), 'the background refresh completed');
 }
 
+async function untilAsync(predicate: () => Promise<boolean>) {
+  for (let i = 0; i < 200; i++) { if (await predicate()) return; await delay(10); }
+  assert.ok(await predicate(), 'the background refresh completed');
+}
+
 const row = (summary: PlanUsageSummary, id: string) => {
   const connection = summary.connections?.find(connection => connection.id === id);
   assert.ok(connection, `missing ${id} connection`);
@@ -109,7 +114,8 @@ test('usage refresh warms independently connected CLI reports and keeps free and
   });
   await once(socket, 'open');
   const welcome = once(socket, 'message');
-  socket.send(JSON.stringify({ type: 'hello', version: 1, codexExecOnly: true, token: createCliPairing(user) }));
+  // Codex usage reads stay pending in this fixture, so only Claude's read reports updates here.
+  socket.send(JSON.stringify({ type: 'hello', version: 1, codexExecOnly: true, codexUsage: true, token: createCliPairing(user) }));
   await welcome;
   await refreshCli(user);
   selectCli(user, 'codex');
@@ -122,7 +128,7 @@ test('usage refresh warms independently connected CLI reports and keeps free and
   assert.equal(row(cold, 'claude-cli').state, 'unavailable');
   assert.equal(row(cold, 'claude-cli').reason, 'checking', 'no reading yet: checking, not a number');
   assert.equal(row(cold, 'codex-cli').state, 'unavailable');
-  assert.equal(row(cold, 'codex-cli').reason, 'not-shared', 'Codex has no permitted quota source');
+  assert.equal(row(cold, 'codex-cli').reason, 'checking', 'no Codex reading yet: awaiting the first one, never a number');
   assert.equal(row(cold, 'codex-cli').checkedAt, null);
   assert.equal(row(cold, 'api-allowance').windows[0].percentUsed, 20);
   assert.equal(row(cold, 'free-allowance').windows[0].percentUsed, 25);
@@ -215,6 +221,17 @@ if (process.argv[2] === 'auth') {
   console.log(JSON.stringify({ loggedIn: fs.existsSync(quotaFile), authMethod: 'claude.ai', subscriptionType: 'max' }));
 } else if (process.argv[2] === 'login') {
   console.log('Logged in using ChatGPT');
+} else if (process.argv[2] === 'app-server') {
+  // Codex app-server JSON-RPC: account and rate limits only (primary 300 min, secondary 10080 min, epoch seconds).
+  require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+    const { id, method } = JSON.parse(line);
+    if (id === undefined) return;
+    const now = Math.floor(Date.now() / 1000);
+    const result = method === 'initialize' ? {} : method === 'account/read' ? { account: { type: 'chatgpt', planType: 'plus' } }
+      : method === 'account/rateLimits/read' ? { rateLimits: { planType: 'plus', primary: { usedPercent: 12, windowDurationMins: 300, resetsAt: now + 3600 },
+        secondary: { usedPercent: 40, windowDurationMins: 10080, resetsAt: now + 5 * 86400 } } } : null;
+    console.log(JSON.stringify(result ? { id, result } : { id, error: { code: -32601, message: 'unexpected method' } }));
+  });
 } else {
   require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
     const { request_id, request } = JSON.parse(line);
@@ -237,7 +254,11 @@ if (process.argv[2] === 'auth') {
   t.after(hub.subscribe(user, event => { if (event.type === 'usage') updated = true; }));
   assert.equal((await client.refresh()).status, 202);
   await until(() => updated);
-  assert.equal(row(await client.get(), 'claude-cli').windows[0].percentUsed, 29);
+  await untilAsync(async () => row(await client.get(), 'claude-cli').windows[0]?.percentUsed === 29);
+  // Codex through the hosted profile's own CLI: windows are named by their length.
+  await untilAsync(async () => row(await client.get(), 'codex-cli').state === 'available');
+  assert.deepEqual(row(await client.get(), 'codex-cli').windows.map(window => [window.label, window.kind, window.percentUsed]),
+    [['Session limit', 'session', 12], ['Weekly limit', 'weekly', 40]]);
 
   fs.rmSync(quotaFile);
   await refreshCli(user);
@@ -248,7 +269,7 @@ if (process.argv[2] === 'auth') {
   updated = false;
   await client.refresh();
   await until(() => updated);
-  assert.equal(row(await client.get(), 'claude-cli').windows[0].percentUsed, 62);
+  await untilAsync(async () => row(await client.get(), 'claude-cli').windows[0]?.percentUsed === 62);
 });
 
 test('free allowance count and reset share the summary and detail observation time across UTC midnight', async t => {
@@ -326,7 +347,7 @@ test('OpenRouter percentages honor credential access and require a finite positi
   assert.equal(row(await client.get(), 'openrouter').state, 'unavailable');
 });
 
-test('a real Claude reading persists across a restart, is labelled once old, refreshes after runs, and Codex is never asked', async t => {
+test('real Claude and Codex readings persist across a restart, are labelled once old, and refresh after runs', async t => {
   const user = createAccount({ email: 'persist@fixture.test' }).id;
   const client = signIn(user);
   const { clearCliCatalog, noteCliRunFinished } = await import('../server/src/cli/catalog.js');
@@ -343,14 +364,19 @@ test('a real Claude reading persists across a restart, is labelled once old, ref
   const socket = new WebSocket(`ws://127.0.0.1:${address.port}/api/cli-bridge`);
   t.after(async () => { socket.terminate(); await new Promise<void>(resolve => server.close(() => resolve())); });
   const requests: string[] = [];
-  let answer = true, session = 30, signedInNow = true;
+  let answer = true, session = 30, codexWeekly = 40, signedInNow = true;
   socket.on('message', raw => {
     const request = JSON.parse(String(raw));
     if (!request.method || request.method === 'cancel') return;
     requests.push(`${request.method}:${request.params?.provider ?? ''}`);
     const respond = (result: unknown) => socket.send(JSON.stringify({ id: request.id, result }));
     if (request.method === 'status') return respond({ claude: signedInNow ? signedIn : { ...signedIn, authenticated: false, subscription: false }, codex: signedIn });
-    if (request.method === 'catalog' && !answer) return socket.send(JSON.stringify({ id: request.id, error: 'fixture usage read failed' }));
+    if ((request.method === 'catalog' || request.method === 'usage') && !answer) return socket.send(JSON.stringify({ id: request.id, error: 'fixture usage read failed' }));
+    // What the bridge's codexUsageWindows produces from account/rateLimits/read.
+    if (request.method === 'usage') return respond({ available: true, checkedAt: now, plan: 'plus', windows: [
+      { label: 'Session limit', kind: 'session', usedPercent: 12, resetsAt: at + 2 * 3_600_000 },
+      { label: 'Weekly limit', kind: 'weekly', usedPercent: codexWeekly, resetsAt: at + 4 * 86_400_000 },
+    ] });
     if (request.method === 'catalog') respond({ models: [], defaultModel: null, plan: 'max', usage: { available: true, checkedAt: now, windows: [
       // An older bridge's raw Claude keys.
       { label: 'five hour', usedPercent: session, resetsAt: at + 3 * 3_600_000 },
@@ -359,63 +385,105 @@ test('a real Claude reading persists across a restart, is labelled once old, ref
   });
   await once(socket, 'open');
   const welcome = once(socket, 'message');
-  socket.send(JSON.stringify({ type: 'hello', version: 1, codexExecOnly: true, token: createCliPairing(user) }));
+  socket.send(JSON.stringify({ type: 'hello', version: 1, codexExecOnly: true, codexUsage: true, token: createCliPairing(user) }));
   await welcome;
   await refreshCli(user);
   selectCli(user, 'claude');
   let events = 0;
   t.after(hub.subscribe(user, event => { if (event.type === 'usage') events++; }));
 
-  await client.get();
-  await until(() => events === 1);
+  const cold = await client.get();
+  assert.deepEqual([row(cold, 'codex-cli').state, row(cold, 'codex-cli').reason, row(cold, 'codex-cli').windows], ['unavailable', 'checking', []], 'awaiting the first Codex reading');
+  await untilAsync(async () => { const summary = await client.get(); return row(summary, 'claude-cli').state === 'available' && row(summary, 'codex-cli').state === 'available'; });
   const fresh = await client.get();
-  const claude = row(fresh, 'claude-cli');
-  assert.equal(claude.state, 'available');
-  assert.deepEqual(claude.windows, [
+  assert.deepEqual(row(fresh, 'claude-cli').windows, [
     { label: 'Session limit', kind: 'session', percentUsed: 30, resetsAt: at + 3 * 3_600_000 },
     { label: 'Weekly limit', kind: 'weekly', percentUsed: 70, resetsAt: at + 6 * 86_400_000 },
   ]);
+  assert.deepEqual(row(fresh, 'codex-cli').windows, [
+    { label: 'Session limit', kind: 'session', percentUsed: 12, resetsAt: at + 2 * 3_600_000 },
+    { label: 'Weekly limit', kind: 'weekly', percentUsed: 40, resetsAt: at + 4 * 86_400_000 },
+  ]);
+  assert.equal(row(fresh, 'codex-cli').currentUntil, at + CLI_USAGE_CURRENT_MS);
   assert.equal(planUsageSummary(user).plan.percentUsed, 70);
-  const codex = row(fresh, 'codex-cli');
-  assert.deepEqual([codex.state, codex.reason, codex.windows], ['unavailable', 'not-shared', []]);
-  assert.ok(!requests.includes('catalog:codex'), 'the Codex bridge is never asked for a catalog or quota');
+  assert.ok(requests.includes('usage:codex'), 'Codex usage is read through the bridge');
+  assert.ok(!requests.includes('catalog:codex'), 'the Codex catalog stays exec-only on the server');
+  assert.ok(events >= 2);
 
-  // Restart: this process's catalog and reading cache are gone; the database keeps the last real reading.
+  // Restart: this process's catalog, read times and reading cache are gone; the database keeps the last real readings.
   answer = false;
   clearCliCatalog(user, { keepUsage: true });
   forgetUsageObservationCache();
   now += 60_000;
-  const restarted = row(await client.get(), 'claude-cli');
+  const restarted = await client.get();
   await delay(50);
-  assert.equal(restarted.state, 'available', 'a restart does not lose the last real reading');
-  assert.deepEqual(row(await client.get(), 'claude-cli').windows.map(window => window.percentUsed), [30, 70], 'a failed read after restart keeps it');
-  assert.equal(restarted.checkedAt, at);
-  assert.deepEqual(restarted.windows.map(window => window.percentUsed), [30, 70]);
+  for (const id of ['claude-cli', 'codex-cli']) assert.equal(row(restarted, id).state, 'available', `${id}: a restart does not lose the last real reading`);
+  const afterFailure = await client.get();
+  assert.deepEqual(row(afterFailure, 'claude-cli').windows.map(window => window.percentUsed), [30, 70], 'a failed read after restart keeps it');
+  assert.deepEqual(row(afterFailure, 'codex-cli').windows.map(window => window.percentUsed), [12, 40]);
+  assert.equal(row(afterFailure, 'codex-cli').checkedAt, at);
 
   // Old: labelled with its time, never presented as current.
   now = at + CLI_USAGE_CURRENT_MS;
-  const old = row(await client.get(), 'claude-cli');
-  assert.deepEqual([old.state, old.reason, old.checkedAt], ['stale', 'expired', at]);
-  assert.deepEqual(old.windows.map(window => window.percentUsed), [null, null]);
+  const old = await client.get();
+  for (const id of ['claude-cli', 'codex-cli']) {
+    assert.deepEqual([row(old, id).state, row(old, id).reason, row(old, id).checkedAt], ['stale', 'expired', at], id);
+    assert.deepEqual(row(old, id).windows.map(window => window.percentUsed), [null, null], id);
+  }
   assert.equal(planUsageSummary(user).plan.percentUsed, null);
 
   // A finished run re-reads usage in the background (no prompt) and announces it.
   answer = true;
   session = 45;
+  codexWeekly = 55;
   await delay(50);
-  now += 31_000; // past the failed read's back-off
-  const before = requests.filter(request => request === 'catalog:claude').length;
+  now += 31_000; // past the failed reads' back-off
+  const before = requests.length;
   events = 0;
   noteCliRunFinished(user, 'claude', () => hub.emit(user, { type: 'usage' }));
+  noteCliRunFinished(user, 'codex', () => hub.emit(user, { type: 'usage' }));
   await delay(2_300);
   await until(() => events >= 1);
-  assert.ok(requests.filter(request => request === 'catalog:claude').length > before);
-  const afterRun = row(await client.get(), 'claude-cli');
-  assert.equal(afterRun.state, 'available');
-  assert.deepEqual(afterRun.windows.map(window => window.percentUsed), [45, 70]);
+  await untilAsync(async () => row(await client.get(), 'codex-cli').windows[1]?.percentUsed === 55);
+  assert.ok(requests.slice(before).includes('catalog:claude') && requests.slice(before).includes('usage:codex'));
+  const afterRun = await client.get();
+  assert.deepEqual(row(afterRun, 'claude-cli').windows.map(window => window.percentUsed), [45, 70]);
+  assert.deepEqual(row(afterRun, 'codex-cli').windows.map(window => window.percentUsed), [12, 55]);
 
-  // Signing out removes the stored reading.
+  // Signing out of Claude removes only Claude's stored reading.
   signedInNow = false;
   await refreshCli(user);
-  assert.equal((db.prepare('SELECT COUNT(*) n FROM cli_usage_history WHERE user_id=?').get(user) as { n: number }).n, 0);
+  assert.equal((db.prepare("SELECT COUNT(*) n FROM cli_usage_history WHERE user_id=? AND provider='claude'").get(user) as { n: number }).n, 0);
+  assert.equal((db.prepare("SELECT COUNT(*) n FROM cli_usage_history WHERE user_id=? AND provider='codex'").get(user) as { n: number }).n, 1);
+});
+
+test('an older computer bridge without Codex usage reads says so, without a number', async t => {
+  const user = createAccount({ email: 'old-bridge@fixture.test' }).id;
+  const client = signIn(user);
+  const server = http.createServer();
+  attachCliSocket(server);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const socket = new WebSocket(`ws://127.0.0.1:${address.port}/api/cli-bridge`);
+  t.after(async () => { socket.terminate(); await new Promise<void>(resolve => server.close(() => resolve())); });
+  const methods: string[] = [];
+  socket.on('message', raw => {
+    const request = JSON.parse(String(raw));
+    if (!request.method) return;
+    methods.push(request.method);
+    if (request.method === 'status') socket.send(JSON.stringify({ id: request.id, result: { claude: { installed: false, authenticated: false, subscription: false }, codex: signedIn } }));
+  });
+  await once(socket, 'open');
+  const welcome = once(socket, 'message');
+  socket.send(JSON.stringify({ type: 'hello', version: 1, codexExecOnly: true, token: createCliPairing(user) }));
+  await welcome;
+  await refreshCli(user);
+  selectCli(user, 'codex');
+  await client.get();
+  await untilAsync(async () => row(await client.get(), 'codex-cli').reason === 'bridge-outdated');
+  const codexRow = row(await client.get(), 'codex-cli');
+  assert.deepEqual([codexRow.state, codexRow.windows], ['unavailable', []]);
+  assert.ok(!methods.includes('usage'), 'an older bridge is never sent a usage request');
 });

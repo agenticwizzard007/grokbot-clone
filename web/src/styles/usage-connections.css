@@ -17,6 +17,9 @@
 .usage-connection__window { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .usage-connection__window + .usage-connection__window { margin-top: 5px; }
 .usage-connection__window-heading { font-size: 13px; line-height: 20px; }
+/* Long window labels wrap before the status; the status column never shrinks under them. */
+.usage-connection__window-heading > span { min-width: 0; overflow-wrap: anywhere; }
+.usage-connection__window-heading > strong { flex-shrink: 0; text-align: right; }
 .usage-connection__window-heading strong { font-weight: 550; font-variant-numeric: tabular-nums; }
 .usage-connection__detail, .usage-connection__type { font-size: 12px; line-height: 17px; color: var(--color-text-secondary); overflow-wrap: anywhere; }
 .usage-connection__type { flex-shrink: 0; padding: 2px 8px; border-radius: 6px; background: var(--color-bg-hover); }
@@ -34,11 +37,14 @@
 .usage-connections.is-compact .usage-connection { gap: 4px; }
 .usage-connections.is-compact .usage-connection + .usage-connection { border: 0; padding-top: 0; }
 .usage-connections.is-compact .usage-connection__name { font-size: 12px; gap: 6px; }
-.usage-connection__unavailable { flex-shrink: 0; color: var(--color-text-secondary); font-size: 11px; line-height: 18px; white-space: nowrap; }
+.usage-connection__unavailable { flex-shrink: 0; color: var(--color-text-secondary); font-size: 11px; line-height: 17px; white-space: nowrap; }
 /* Sidebar row: "Usage" with "NN% left" on the right, the reset phrase across the full width, then the remaining bar. */
-.usage-connection__summary { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; }
-.usage-connection__label { font-size: 12px; line-height: 17px; font-weight: 500; color: var(--color-text-primary); }
-.usage-connection__sub { margin-top: -3px; font-size: 11px; line-height: 15px; color: var(--color-text-secondary); overflow-wrap: anywhere; }
+.usage-connection__body { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+/* Two columns: the status keeps its own column, so it never shares pixels with the label or the sub-line. */
+.usage-connection__summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; column-gap: 8px; min-width: 0; }
+.usage-connection__summary > :last-child { justify-self: end; text-align: right; }
+.usage-connection__label { min-width: 0; font-size: 12px; line-height: 17px; font-weight: 500; color: var(--color-text-primary); }
+.usage-connection__sub { display: block; min-width: 0; font-size: 11px; line-height: 15px; color: var(--color-text-secondary); overflow-wrap: anywhere; }
 .usage-connections.is-compact .usage-connection__remaining { font-size: 12px; line-height: 17px; font-weight: 600; white-space: nowrap; }
 .usage-connections.is-compact .usage-connection__window { margin-top: 1px; }
 .paper-shell .usage-card .usage-connections progress, .usage-connections.is-compact .usage-connection__unknown-bar { height: 4px; }

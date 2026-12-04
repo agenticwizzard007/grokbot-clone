@@ -18,6 +18,8 @@
 .usage-mode__window progress::-webkit-progress-bar { background: var(--usage-tint); border-radius: var(--radius-full); }
 .usage-mode__window progress::-webkit-progress-value { background: var(--usage-bar); border-radius: var(--radius-full); }
 .usage-mode__window progress::-moz-progress-bar { background: var(--usage-bar); border-radius: var(--radius-full); }
+/* Honest states can be a sentence: it wraps inside the panel instead of a one-line badge. */
+.usage-mode__status { margin: 0; min-width: 0; font-size: 13px; line-height: 19px; color: var(--color-text-secondary); overflow-wrap: anywhere; }
 .usage-mode__muted, .usage-mode__scope { color: var(--color-text-secondary); font-size: 12px; line-height: 18px; }
 .usage-mode__api-note { display: flex; flex-direction: column; gap: 8px; padding: 16px; border-radius: 12px; background: var(--color-bg-subtle); }
 .usage-mode__api-note strong { font-weight: 550; }

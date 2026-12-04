@@ -34,3 +34,7 @@ Tests use fake CLI executables and mocked browser endpoints. They verify dispatc
 - Existing model/client/platform-state tests and model-selector, CLI effort, CLI login and usage browser regressions.
 
 The original brief remains unchanged in `R3-PLAN-CONNECTIONS.md`. The Codex discovery limitation above reflects the later instruction to remove reliance on authenticated app-server APIs.
+
+## Update 2026-12-04 (owner decision t209u)
+
+The owner lifted the restriction above for plan **usage** only. Swarm reads Codex rate limits with `codex app-server` (`account/read`, then `account/rateLimits/read`) as the already signed-in user, in the hosted profile, the tenant runner and an updated computer bridge. Generation remains `codex exec` only, the model catalog is unchanged, and no prompt is sent. Details: [CLI subscriptions → Plan usage](../cli-subscriptions.md#plan-usage-sidebar-usage-settings-model-picker).

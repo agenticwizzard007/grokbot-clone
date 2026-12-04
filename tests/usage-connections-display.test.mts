@@ -141,7 +141,12 @@ test('without a current reading the specific honest state is shown, never a numb
   // Older servers without a reason still say why for Codex.
   assert.equal(connectionUnavailable({ ...codex, reason: undefined }, now).detail, 'Codex hasn’t shared its plan limits with Swarm.');
   const claude: PlanUsageConnection = { ...cli, state: 'unavailable', checkedAt: null, windows: [] };
-  assert.deepEqual(connectionUnavailable({ ...claude, reason: 'checking' }, now), { short: 'Checking…', detail: 'Checking usage…' });
+  assert.deepEqual(connectionUnavailable({ ...claude, reason: 'checking' }, now), { short: 'Awaiting update', detail: 'Checking usage…' });
+  assert.deepEqual(connectionUnavailable({ ...codex, reason: 'checking' }, now), { short: 'Awaiting update', detail: 'Checking usage…' }, 'awaiting the first Codex reading');
+  assert.deepEqual(connectionUnavailable({ ...codex, reason: 'read-failed' }, now), { short: 'Retrying', detail: 'Couldn’t read Codex usage. Retrying soon.' });
+  assert.deepEqual(connectionUnavailable({ ...codex, reason: 'bridge-outdated' }, now), { short: 'Update needed', detail: 'Update the computer bridge to show Codex usage.' });
+  // Elapsed time rounds down: 2h 1m 59s is "2h 1m ago".
+  assert.equal(connectionUnavailable({ ...cli, state: 'stale', reason: 'expired', checkedAt: now - (121 * 60 + 59) * 1000 }, now).detail, 'Last checked 2h 1m ago');
   assert.deepEqual(connectionUnavailable({ ...claude, reason: 'read-failed' }, now), { short: 'Retrying', detail: 'Couldn’t read Claude Code usage. Retrying soon.' });
   assert.deepEqual(connectionUnavailable({ ...claude, reason: 'not-shared' }, now).detail, 'Claude Code hasn’t shared its plan limits with Swarm.');
   const expired = { ...cli, state: 'stale' as const, reason: 'expired' as const, checkedAt: now - 2 * 3_600_000 };

@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 import http from 'node:http';
 import { chromium } from 'playwright';
+import { usageTextIssues } from './usage-text-geometry.mjs';
 
 const port = await new Promise(resolve => {
   const server = http.createServer().listen(0, '127.0.0.1', () => {
@@ -113,6 +114,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(e('div',{className:'
     assert.equal(await details.getByRole('progressbar', { name: 'Weekly usage remaining' }).getAttribute('value'), '60.8');
     assert.match(await panel.innerText(), /60.8% left/);
     assert.match(await panel.innerText(), /Weekly usage resets in \d+ days/);
+    assert.deepEqual(await usageTextIssues(page, '.usage-mode__panel > *'), [], 'picker usage text never overlaps or clips');
     assert.equal(await page.locator('.mm-plan-usage').count(), 0);
     await shot('details');
     await back.focus();

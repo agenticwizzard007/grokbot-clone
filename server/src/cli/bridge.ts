@@ -2,7 +2,7 @@ import type { Server } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
 import { authenticateCli, cliRuntime, selectedCli, type CliProvider } from './store.js';
-import { hostedCatalog, hostedGenerate, hostedStatus, refreshHosted, serverLoginAvailable } from './hosted.js';
+import { hostedCatalog, hostedGenerate, hostedStatus, hostedUsage, refreshHosted, serverLoginAvailable } from './hosted.js';
 import { legacyWorkHeld, withLegacyWork } from '../security/legacy-work.js';
 import { clearCliCatalog, invalidateSignedOutCliCatalogs, noteCliRunFinished } from './catalog.js';
 import { hub } from '../lib/hub.js';
@@ -17,7 +17,7 @@ import { recordCliRun } from './run-diagnostics.js';
 export interface CliAuthStatus { installed: boolean; authenticated: boolean; subscription: boolean; error?: string }
 export type CliProviders = Record<CliProvider, CliAuthStatus>;
 interface Pending { finish: (error?: Error, value?: unknown) => void; toolCall: (call: unknown) => void }
-interface Connection { ws: WebSocket; device: string; nativeMcp: boolean; noGenerationDeadline: boolean; codexExecOnly: boolean; codexUltra: boolean; providers: CliProviders; pending: Map<string, Pending> }
+interface Connection { ws: WebSocket; device: string; nativeMcp: boolean; noGenerationDeadline: boolean; codexExecOnly: boolean; codexUltra: boolean; codexUsage: boolean; providers: CliProviders; pending: Map<string, Pending> }
 const connections = new Map<string, Connection>();
 const LEGACY_GENERATION_TIMEOUT_MS = 360_000;
 const missing = (): CliProviders => ({
@@ -43,7 +43,7 @@ export function disconnectCli(userId: string) {
   }
 }
 
-export function cliRequest(userId: string, method: 'status' | 'generate' | 'catalog', params: unknown, timeoutMs: number, signal?: AbortSignal, onToolCall?: NativeToolHandler): Promise<any> {
+export function cliRequest(userId: string, method: 'status' | 'generate' | 'catalog' | 'usage', params: unknown, timeoutMs: number, signal?: AbortSignal, onToolCall?: NativeToolHandler): Promise<any> {
   // Never ask an older computer bridge for a Codex catalog: those versions use
   // authenticated app-server account/model/quota APIs. Only probe official CLI auth.
   if (method === 'catalog' && (params as { provider?: unknown })?.provider === 'codex') {
@@ -60,15 +60,17 @@ export function cliRequest(userId: string, method: 'status' | 'generate' | 'cata
   const result = withCliDiagnostics(params, cliRuntime(userId), work, attribution(), recordCliRun(userId));
   // The plan's usage changed: re-read it in the background (no prompt is sent).
   const provider = (params as { provider?: unknown })?.provider;
-  if (provider === 'claude') void result.then(finished, finished);
-  function finished() { noteCliRunFinished(userId, 'claude', () => hub.emit(userId, { type: 'usage' })); }
+  if (provider === 'claude' || provider === 'codex') void result.then(finished, finished);
+  function finished() { noteCliRunFinished(userId, provider as CliProvider, () => hub.emit(userId, { type: 'usage' })); }
   return result;
 }
 
-function admittedRequest(userId: string, method: 'status' | 'generate' | 'catalog', params: unknown, timeoutMs: number, signal?: AbortSignal, onToolCall?: NativeToolHandler): Promise<any> {
-  if (cliRuntime(userId) === 'server') return method === 'status' ? refreshHosted(userId, signal) : method === 'catalog' ? hostedCatalog(userId, params, signal) : hostedGenerate(userId, params, signal, onToolCall);
+function admittedRequest(userId: string, method: 'status' | 'generate' | 'catalog' | 'usage', params: unknown, timeoutMs: number, signal?: AbortSignal, onToolCall?: NativeToolHandler): Promise<any> {
+  if (cliRuntime(userId) === 'server') return method === 'status' ? refreshHosted(userId, signal) : method === 'catalog' ? hostedCatalog(userId, params, signal)
+    : method === 'usage' ? hostedUsage(userId, params, signal) : hostedGenerate(userId, params, signal, onToolCall);
   const c = connections.get(userId);
   if (!c || c.ws.readyState !== WebSocket.OPEN) return Promise.reject(new Error(CLI_OFFLINE));
+  if (method === 'usage' && !c.codexUsage) return Promise.reject(Object.assign(new Error('Update your computer bridge to show Codex usage.'), { code: 'bridge-outdated' }));
   if (method === 'generate' && (params as { provider?: unknown })?.provider === 'codex' && !c.codexExecOnly) return Promise.reject(new Error('Update your computer bridge in Models & access before using Codex. No API fallback was used.'));
   // Older bridges reject Codex's ultra level. Say so instead of failing inside the bridge.
   if (method === 'generate' && (params as { effort?: unknown })?.effort === 'ultra' && !c.codexUltra) return Promise.reject(new Error('Update your computer bridge in Models & access to use Ultra effort. No API fallback was used.'));
@@ -157,7 +159,7 @@ export function attachCliSocket(server: Server) {
           if (!userId || legacyWorkHeld(userId)) return ws.close(4401, 'invalid or expired pairing token');
           clearTimeout(handshake);
           disconnectCli(userId);
-          connection = { ws, device: String(msg.device ?? 'My computer').slice(0, 100), nativeMcp: msg.nativeMcp === true, noGenerationDeadline: msg.noGenerationDeadline === true, codexExecOnly: msg.codexExecOnly === true, codexUltra: msg.codexUltra === true, providers: missing(), pending: new Map() };
+          connection = { ws, device: String(msg.device ?? 'My computer').slice(0, 100), nativeMcp: msg.nativeMcp === true, noGenerationDeadline: msg.noGenerationDeadline === true, codexExecOnly: msg.codexExecOnly === true, codexUltra: msg.codexUltra === true, codexUsage: msg.codexUsage === true, providers: missing(), pending: new Map() };
           connections.set(userId, connection);
           ws.send(JSON.stringify({ type: 'welcome' }));
           void refreshCli(userId).catch(() => {});
