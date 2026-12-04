@@ -409,6 +409,11 @@ extension AppModel: WKNavigationDelegate, WKUIDelegate {
             loading = false
             failure = "The server returned an error (\(http.statusCode)). Try again, or check your server address."
             decisionHandler(.cancel)
+        } else if response.isForMainFrame, let http = response.response as? HTTPURLResponse,
+                  DownloadPolicy.isAttachment(http.value(forHTTPHeaderField: "Content-Disposition")) {
+            // Image and artifact download routes send an attachment disposition. Save them
+            // (the share sheet on iOS) rather than replacing the app with the file.
+            decisionHandler(.download)
         } else { decisionHandler(response.canShowMIMEType ? .allow : .download) }
     }
 

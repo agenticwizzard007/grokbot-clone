@@ -57,6 +57,10 @@
   .icon-btn { min-width: 40px; min-height: 40px; }
   .menu__item { min-height: 40px; height: auto; }
   .menu { max-width: calc(100vw - 16px); max-height: min(70dvh, 480px); }
+  /* Composer + menu: size to its rows so "Attach files" and "Dictate a message" keep their hints on one line.
+     The narrow + anchor would otherwise squeeze the menu to its 220px minimum, and layout pages let button text wrap. */
+  .composer__plus-anchor .menu.has-icons { width: max-content; max-width: calc(100vw - 32px); }
+  .composer__plus-anchor .menu.has-icons .menu__item { white-space: nowrap; min-height: 44px; }
 
   /* Chat header: back · Bot · details */
   .chat__header { height: calc(56px + var(--safe-top)); padding: var(--safe-top) 8px 0; }
