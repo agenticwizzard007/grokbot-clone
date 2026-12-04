@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-image-test-'));
-Object.assign(process.env, { DB_PATH: path.join(root, 'app.db'), FILES_DIR: path.join(root, 'files'), SESSION_SECRET: 'isolated-image-test', COMPUTER_PROVIDER: 'cloudvm', VM_DRIVER: 'fake', VM_IMAGE: 'test-image:v2', FLY_API_TOKEN: '', COMPOSIO_API_KEY: '' });
+Object.assign(process.env, { DB_PATH: path.join(root, 'app.db'), FILES_DIR: path.join(root, 'files'), SESSION_SECRET: 'isolated-image-test', COMPUTER_PROVIDER: 'cloudvm', VM_DRIVER: 'fake', VM_IMAGE: 'test-image:v2', VM_IMAGE_UPDATE_ON_SLEEP: '1', FLY_API_TOKEN: '', COMPOSIO_API_KEY: '' });
 const { db } = await import('../server/src/db.js');
 const { driver, suspendVm, vmFor } = await import('../server/src/computers/cloudvm.js');
 afterEach(() => mock.restoreAll());

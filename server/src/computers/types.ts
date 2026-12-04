@@ -22,6 +22,11 @@ export interface BotScreen {
   openUrl(url: string): Promise<void>;
   /** Present only when the provider has a shell (capabilities.shell). */
   shell?(command: string, timeoutSec: number): Promise<{ exit_code: number; output: string }>;
+  /**
+   * Present only with background jobs (capabilities.jobs, the cloud VM companion): one job RPC
+   * (start, status, tail, cancel, list) on detached processes under the Bot's folder.
+   */
+  job?(method: 'start' | 'status' | 'tail' | 'cancel' | 'list', params: Record<string, unknown>, timeoutMs?: number): Promise<any>;
   /** Present only with Playwright browser tools (capabilities.browser): run one on the Bot's own Chrome. */
   browser?(tool: string, args: Record<string, unknown>): Promise<BrowserResult>;
   /** With browser tools: the CAPTCHA/human check on the Bot's current page, or null. */
@@ -46,7 +51,7 @@ export class ComputerError extends Error {
 export interface ComputerProvider {
   kind: 'orgo' | 'local' | 'cloudvm';
   /** shell: a command line; browser: Playwright browser tools on the Bot's Chrome (see browser-tools.ts). */
-  capabilities: { shell: boolean; browser?: boolean };
+  capabilities: { shell: boolean; browser?: boolean; jobs?: boolean };
   /** System-prompt line describing the Bot's computer. */
   promptLine: string;
   /** A user-specific prompt line (e.g. naming the connected PC's operating system); falls back to promptLine. */
@@ -55,9 +60,9 @@ export interface ComputerProvider {
   toolDescriptions?: Partial<Record<string, string>>;
 
   state(userId: string): ComputerState;
-  /** Re-check the computer's real status (cheap; used when the UI opens). */
+  /** Re-check the computer's real status (cheap; used when the UI opens). Never wakes a sleeping computer. */
   refresh(userId: string): Promise<ComputerState>;
-  /** Make the computer usable (wake it, or check the PC is connected). Throws ComputerError if it can't. */
+  /** Make the computer usable (wake it, or check the PC is connected). Throws ComputerError if it can't. Only agents and explicit manual actions call this. */
   ensure(userId: string): Promise<void>;
   suspend(userId: string): Promise<void>;
 

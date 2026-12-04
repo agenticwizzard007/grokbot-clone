@@ -1,5 +1,6 @@
 import { db, now } from './db.js';
-import { archiveVm, destroyVm, driver, ensureVm, resizeVm, suspendVm, vmFor } from './computers/cloudvm.js';
+import { archiveVm, backgroundJobsRunning, destroyVm, driver, ensureVm, resizeVm, suspendVm, vmFor } from './computers/cloudvm.js';
+import { vmAllowed } from './computers/vm-access.js';
 import { getLive } from './store.js';
 import { localProvider } from './computers/local.js';
 import { newId } from './lib/ids.js';
@@ -66,6 +67,8 @@ export function enqueueAccountDeletion(userId: string) {
 async function run(job: Job) {
   if (job.kind === 'create') {
     if (!job.user_id || !db.prepare('SELECT 1 FROM users WHERE id=?').get(job.user_id)) return; // account gone meanwhile
+    // Cost guard: the account left VM_ALLOWED_USERS (or was never on it) before this job ran.
+    if (!vmAllowed(job.user_id)) { console.log(`[provision] user=${job.user_id} is not on VM_ALLOWED_USERS; no VM created`); return; }
     await ensureVm(job.user_id);
     // Give every Bot its screen now, so the first task doesn't wait for one.
     const bots = db.prepare("SELECT id FROM bots WHERE user_id=? AND COALESCE(hidden,0)=0 AND COALESCE(kind,'agent')<>'room'").all(job.user_id) as { id: string }[];
@@ -89,6 +92,8 @@ async function run(job: Job) {
     // VM is asleep; the new size applies at its next boot. The new Bot's screen works meanwhile.
     const vm = vmFor(job.user_id)!;
     if (!['suspended', 'stopped'].includes(vm.status)) throw new Defer('the computer is in use; resizing when it sleeps');
+    // Resizing restarts the VM, which would end a background job frozen by a manual sleep.
+    if (backgroundJobsRunning(job.user_id)) throw new Defer('a background job is running; resizing after it ends');
     await resizeVm(job.user_id);
   }
 }
@@ -182,7 +187,7 @@ export function startProvisioning() {
     AND COALESCE(user_id,(SELECT user_id FROM vms WHERE vms.vm_id=provision_jobs.vm_id),'') NOT IN (SELECT value FROM json_each(?))`).run(now(), JSON.stringify(heldLegacyOwners()));
   if (process.env.VM_PROVISION_EXISTING === '1') {
     const missing = db.prepare('SELECT id FROM users WHERE id NOT IN (SELECT user_id FROM vms WHERE user_id IS NOT NULL)').all() as { id: string }[];
-    for (const u of missing) if (!legacyWorkHeld(u.id)) enqueueVmJob('create', { userId: u.id });
+    for (const u of missing) if (!legacyWorkHeld(u.id) && vmAllowed(u.id)) enqueueVmJob('create', { userId: u.id });
     if (missing.length) console.log(`[provision] queued VMs for ${missing.length} existing account(s)`);
   }
   setInterval(tick, 2_000).unref();

@@ -24,7 +24,7 @@ assert.ok(address && typeof address !== 'string');
 const base = `http://127.0.0.1:${address.port}`;
 Object.assign(process.env, {
   NODE_ENV: 'test', SWARM_ROLE: 'standalone', DB_PATH: path.join(temp, 'test.db'), FILES_DIR: path.join(temp, 'files'),
-  SESSION_SECRET: 'manifest-test-only', SERVER_URL: base, APP_URL: base, COMPUTER_PROVIDER: 'cloudvm',
+  SESSION_SECRET: 'manifest-test-only', SERVER_URL: base, APP_URL: base, COMPUTER_PROVIDER: 'cloudvm', VM_ALLOWED_USERS: '*',
   COMPOSIO_API_KEY: 'manifest-unused', ADMIN_EMAILS: '', INKBOX_TUNNEL: '0', SWARM_CLI_SERVER_LOGIN: '1',
   CLI_PROFILES_DIR: path.join(temp, 'profiles'), DIRECT_API_KEY: 'fixture', DIRECT_BASE_URL: `${base}/direct`,
   OPENROUTER_API_KEY: 'fixture', OPENROUTER_BASE_URL: `${base}/openrouter`,

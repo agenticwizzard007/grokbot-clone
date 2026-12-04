@@ -6,6 +6,7 @@ import { legacyWritableRows } from '../platform/legacy-database-fence.js';
 import { publishNativeEvent } from '../native/events.js';
 import { appendRow, getBotRow, getRow, updateRow } from '../store.js';
 import type { NoticeBody, RowBody } from '../types.js';
+import { resumableComputerWait, type ComputerJobRow } from '../computers/job-store.js';
 db.exec(`CREATE TABLE IF NOT EXISTS agent_jobs (
   id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE, trigger TEXT NOT NULL,
@@ -61,7 +62,12 @@ export function recoverJobs() {
     const interrupted = db.prepare(`SELECT id,bot_id,trigger,started_at FROM agent_jobs WHERE state='running' AND json_extract(trigger,'$.type')!='learning-review' AND (${jobs})`).all() as InterruptedJob[];
     const recoveredAt = now();
     db.prepare(`UPDATE tool_dispatches SET state='uncertain',finished_at=? WHERE state='dispatching' AND (${dispatches})`).run(recoveredAt);
-    for (const job of interrupted) recoverChat(job, recoveredAt);
+    for (const job of interrupted) {
+      // A turn waiting on a background computer job resumes: the job kept running on the VM during the restart.
+      const wait = resumableTrigger(job) ? resumableComputerWait(job) : null;
+      if (wait) resumeComputerWait(job, wait, recoveredAt);
+      else recoverChat(job, recoveredAt);
+    }
     // Commit the notice and terminal states together, so another restart cannot lose or duplicate the notice.
     db.prepare(`UPDATE agent_jobs SET state='uncertain',finished_at=? WHERE state='running' AND json_extract(trigger,'$.type')!='learning-review' AND (${jobs})`).run(recoveredAt);
     return db.prepare(`SELECT id,user_id,bot_id,trigger FROM agent_jobs WHERE state='queued' AND json_extract(trigger,'$.type')!='learning-review' AND (${jobs}) ORDER BY created_at,id`).all() as { id: string; user_id: string; bot_id: string; trigger: string }[];
@@ -69,6 +75,46 @@ export function recoverJobs() {
 }
 
 interface InterruptedJob { id: string; bot_id: string; trigger: string; started_at: number }
+
+/** Only chat turns the user watches resume automatically (the same turns that get a recovery notice). */
+function resumableTrigger(job: InterruptedJob) {
+  const trigger = JSON.parse(job.trigger);
+  return ['user', 'system', 'resume'].includes(trigger.type) && trigger.audience !== 'internal'
+    && !trigger.roomId && !trigger.workflowId && !trigger.proactiveSlotKey
+    && !db.prepare("SELECT 1 FROM pending_turns WHERE bot_id=? AND json_extract(state,'$.jobId')=?").get(job.bot_id, job.id);
+}
+
+/**
+ * Continue a turn the restart interrupted while it waited on a background computer job: settle the old run
+ * and queue a continuation that checks the job's result. Nothing is replayed (resumableComputerWait refuses
+ * turns with any other action in flight), so no uncertain external write can repeat.
+ */
+function resumeComputerWait(job: InterruptedJob, wait: ComputerJobRow, recoveredAt: number) {
+  const bot = getBotRow(job.bot_id);
+  if (!bot) return recoverChat(job, recoveredAt);
+  const rows = db.prepare(`SELECT seq,body FROM rows WHERE bot_id=? AND generation=? AND (json_extract(body,'$.jobId')=?
+    OR (json_extract(body,'$.jobId') IS NULL AND created_at>=?)) ORDER BY seq`).all(bot.id, bot.generation, job.id, job.started_at) as { seq: number; body: string }[];
+  for (const row of rows) {
+    const body = JSON.parse(row.body) as RowBody;
+    if (body.type === 'message' && body.role === 'assistant' && body.streaming) updateRow(bot.id, row.seq, { ...body, jobId: job.id, streaming: false, interrupted: true });
+    if (body.type === 'tool-call' && ['queued', 'running'].includes(body.status)) {
+      updateRow(bot.id, row.seq, { ...body, jobId: job.id, status: 'interrupted', completedAt: recoveredAt, summary: 'Interrupted by an app restart; continuing automatically.' });
+    }
+  }
+  db.prepare('UPDATE computer_jobs SET waiter_job_id=NULL WHERE waiter_job_id=?').run(job.id);
+  db.prepare("UPDATE agent_jobs SET state='completed',finished_at=? WHERE id=? AND state='running'").run(recoveredAt, job.id);
+  appendRow(bot.id, 'notice', {
+    type: 'notice', tone: 'info', audience: 'user', jobId: job.id,
+    text: `The app restarted while this Bot was waiting on its background job "${wait.name}". The job kept running on its computer, so the Bot is continuing automatically.`,
+  });
+  const trigger = JSON.parse(job.trigger);
+  acceptJob(bot.id, {
+    type: 'system', parentJobId: job.id, ...(trigger.audience ? { audience: trigger.audience } : {}),
+    ...(trigger.coordinationRequestId ? { coordinationRequestId: trigger.coordinationRequestId } : {}),
+    ...(trigger.taskId ? { taskId: trigger.taskId } : {}), ...(trigger.goalId ? { goalId: trigger.goalId } : {}),
+    text: `Automatic continuation after an app restart. You were waiting on your background computer job "${wait.name}" (job_id ${wait.id}). It kept running on your computer during the restart. Call computer_job_poll with job_id "${wait.id}" to get its status and result, then continue the original task. Do not repeat any other action without checking its outcome first.`,
+  });
+}
 
 function recoverChat(job: InterruptedJob, recoveredAt: number) {
   const trigger = JSON.parse(job.trigger);

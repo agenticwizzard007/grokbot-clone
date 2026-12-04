@@ -4,7 +4,7 @@
 // ImageMagick and Chrome, plus an existing Unix user for the Bots' shells (FAKE_VM_RUN_AS).
 //
 //   node tests/mock-provider.mjs &
-//   COMPUTER_PROVIDER=cloudvm VM_DRIVER=fake FAKE_VM_RUN_AS=agent FAKE_VM_NO_SANDBOX=1 FAKE_VM_DIR=/tmp/vms \
+//   COMPUTER_PROVIDER=cloudvm VM_ALLOWED_USERS='*' VM_DRIVER=fake FAKE_VM_RUN_AS=agent FAKE_VM_NO_SANDBOX=1 FAKE_VM_DIR=/tmp/vms \
 //     VM_RECONCILE_MIN=0.1 DIRECT_API_KEY=mock DIRECT_BASE_URL=http://localhost:8790/v1 DEV_LOGIN=1 \
 //     DB_PATH=/tmp/cloudvm.db node server/dist/index.js
 //   DB_PATH=/tmp/cloudvm.db FAKE_VM_DIR=/tmp/vms node tests/cloudvm-computer.mjs [apiBase=http://localhost:8787]

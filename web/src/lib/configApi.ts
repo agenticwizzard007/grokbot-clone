@@ -48,6 +48,14 @@ export interface BotSettingsBundle {
   memory: { lastConsolidatedAt: number | null; historyChars: number; compactAtChars: number; lastCompaction: { method: string; created_at: number } | null };
 }
 
+/** A background job on a Bot's cloud computer (computer_job_* tools), as Activity shows it. */
+export interface ComputerJob {
+  job_id: string; name: string; command: string;
+  status: 'starting' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'lost';
+  exit_code: number | null; started_at: string | null; finished_at: string | null;
+  last_heartbeat_at: string | null; heartbeat_age_seconds: number | null; heartbeat_stale?: boolean;
+  output_excerpt: string | null; error: string | null;
+}
 export interface LibraryListing { status: 'ok' | 'asleep' | 'error'; path: string; files: LibraryFile[]; error?: string }
 
 export interface ComputerDetails {
@@ -244,6 +252,7 @@ export const configApi = {
   downloadFile: (botId: string, path: string) => req<{ url: string }>('POST', `/bots/${botId}/files/download`, { path }),
 
   computerDetails: () => req<ComputerDetails>('GET', '/computer/details'),
+  computerJobs: (botId: string) => req<{ jobs: ComputerJob[] }>('GET', `/bots/${botId}/computer-jobs`),
   wake: () => req<{ computer: ComputerState }>('POST', '/computer/ensure'),
   sleep: () => req<{ computer: ComputerState }>('POST', '/computer/suspend'),
   resetScreen: (botId: string) => req<{ ok: true }>('POST', `/bots/${botId}/screen/reset`),

@@ -65,7 +65,7 @@ import http from 'node:http';
 import https from 'node:https';
 import { randomUUID } from 'node:crypto';
 
-const VERSION = '1.5.2';
+const VERSION = '1.6.0';
 const W = 1280;
 const H = 800;
 
@@ -1614,6 +1614,129 @@ const localBrowser = DESKTOP && !MULTI ? new DesktopBrowser({
   cli: PLAYWRIGHT_MCP, dataDir: DATA_DIR, chrome: () => findChrome(false), cdp: BROWSER_CDP, noSandbox: NO_SANDBOX, captchaDetector: CAPTCHA_DETECTOR,
 }) : null;
 
+// ---------- background jobs (--multi: long-running commands on a user's cloud VM) ----------
+//
+// job.start / job.status / job.tail / job.cancel / job.list (params.botId, params.jobId). Each job runs
+// detached (its own session, so it outlives this companion and the server's deploys) as the Bots' user,
+// in <agent home>/bots/<botId>/jobs/<jobId>: command, stdout.log, stderr.log, pid, started_at, heartbeat
+// (refreshed every few seconds while it runs), finished_at, exit_code, cancel_requested and boot_id.
+// Older servers never send these methods; older companions answer "Unknown method", which the server reports.
+
+const JOB_LAUNCH = String.raw`set -e
+dir=$1; cwd=$2; hb=$3; cmd=$4; runner=$5
+mkdir -p "$dir"
+if [ -e "$dir/command" ]; then echo "This job already exists." >&2; exit 3; fi
+printf '%s\n' "$cmd" > "$dir/command"
+cat /proc/sys/kernel/random/boot_id > "$dir/boot_id" 2>/dev/null || true
+date +%s%3N > "$dir/started_at"
+date +%s%3N > "$dir/heartbeat"
+cd "$cwd" 2>/dev/null || cd "$HOME" 2>/dev/null || cd /
+setsid bash -c "$runner" swarm-job "$dir" "$hb" </dev/null >/dev/null 2>&1 &
+pid=$!
+echo "$pid" > "$dir/pid"
+echo "$pid"`;
+
+const JOB_RUNNER = String.raw`dir=$1; hb=$2
+ms() { date +%s%3N; }
+bash -l "$dir/command" >"$dir/stdout.log" 2>"$dir/stderr.log" </dev/null &
+child=$!
+( while kill -0 "$child" 2>/dev/null; do ms >"$dir/.heartbeat" && mv -f "$dir/.heartbeat" "$dir/heartbeat"; sleep "$hb"; done ) &
+beat=$!
+wait "$child"; code=$?
+kill "$beat" 2>/dev/null
+ms >"$dir/.finished_at" && mv -f "$dir/.finished_at" "$dir/finished_at"
+echo "$code" >"$dir/.exit_code" && mv -f "$dir/.exit_code" "$dir/exit_code"`;
+
+const JOB_STATUS = String.raw`dir=$1
+if [ ! -f "$dir/command" ]; then echo missing=1; exit 0; fi
+for f in pid started_at heartbeat finished_at exit_code cancel_requested boot_id; do
+  if [ -f "$dir/$f" ]; then printf '%s=%s\n' "$f" "$(head -c 200 "$dir/$f" | tr -d '\n')"; fi
+done
+printf 'now_boot=%s\n' "$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)"
+pid=$(cat "$dir/pid" 2>/dev/null || true)
+if [ -n "$pid" ] && kill -0 -- "-$pid" 2>/dev/null; then echo alive=1; else echo alive=0; fi
+printf 'now=%s\n' "$(date +%s%3N)"`;
+
+const JOB_TAIL = String.raw`dir=$1; n=$2
+for f in stdout stderr; do
+  printf '\036%s\n' "$f"
+  if [ -f "$dir/$f.log" ]; then tail -n "$n" "$dir/$f.log" | tail -c 65536; fi
+done`;
+
+const JOB_CANCEL = String.raw`dir=$1
+pid=$(cat "$dir/pid" 2>/dev/null || true)
+if [ -z "$pid" ] || [ -f "$dir/exit_code" ]; then exit 0; fi
+: > "$dir/cancel_requested"
+kill -TERM -- "-$pid" 2>/dev/null || exit 0
+for i in 1 2 3 4 5 6 7 8 9 10; do kill -0 -- "-$pid" 2>/dev/null || exit 0; sleep 0.5; done
+kill -KILL -- "-$pid" 2>/dev/null || true`;
+
+const JOB_LIST = String.raw`ls -1 "$1" 2>/dev/null || true`;
+
+const JOB_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** Parse job.status output into a state the server stores: running, succeeded, failed, cancelled, lost or missing. */
+export function jobState(text) {
+  const kv = Object.fromEntries(String(text).split('\n').filter((l) => l.includes('=')).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
+  if (kv.missing) return { state: 'missing' };
+  const int = (v) => (v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
+  const exitCode = int(kv.exit_code);
+  const cancelled = 'cancel_requested' in kv;
+  const rebooted = !!kv.boot_id && !!kv.now_boot && kv.boot_id !== kv.now_boot;
+  const state = exitCode !== null ? (cancelled ? 'cancelled' : exitCode === 0 ? 'succeeded' : 'failed')
+    : rebooted ? 'lost'
+    : kv.alive === '1' ? 'running'
+    : cancelled ? 'cancelled' : 'lost';
+  const now = int(kv.now);
+  const heartbeatAt = int(kv.heartbeat);
+  return {
+    state, pid: int(kv.pid), exitCode, startedAt: int(kv.started_at), heartbeatAt, finishedAt: int(kv.finished_at),
+    now, heartbeatAgeMs: now !== null && heartbeatAt !== null ? Math.max(0, now - heartbeatAt) : null,
+  };
+}
+
+/**
+ * Background jobs under <home>/bots/<botId>/jobs/<jobId>, run through asAgent (the Bots' Unix user).
+ * Exported for tests; the --multi companion serves it as the job.* methods.
+ */
+export function createJobRunner({ home, asAgent: as = (cmd, args) => [cmd, args], heartbeatSec = 10 }) {
+  const botDir = (botId) => {
+    if (!JOB_ID.test(String(botId))) throw new Error('bad bot id');
+    return path.join(home, 'bots', String(botId));
+  };
+  const jobDir = (botId, jobId) => {
+    if (!JOB_ID.test(String(jobId))) throw new Error('bad job id');
+    return path.join(botDir(botId), 'jobs', String(jobId));
+  };
+  const sh = (script, args, timeoutMs = 30_000) => { const [c, a] = as('bash', ['-c', script, 'swarm-job', ...args.map(String)]); return exec(c, a, { timeoutMs }); };
+  const status = async ({ botId, jobId }) => ({ jobId, ...jobState((await sh(JOB_STATUS, [jobDir(botId, jobId)])).toString()) });
+  return {
+    async start({ botId, jobId, command }) {
+      if (typeof command !== 'string' || !command.trim()) throw new Error('command is required');
+      if (command.length > 100_000) throw new Error('command is too long');
+      const dir = jobDir(botId, jobId);
+      await sh(JOB_LAUNCH, [dir, botDir(botId), Math.max(1, Math.min(60, Math.round(heartbeatSec))), command, JOB_RUNNER]);
+      return status({ botId, jobId });
+    },
+    status,
+    async tail({ botId, jobId, lines = 50 }) {
+      const n = Math.max(1, Math.min(1000, Math.floor(Number(lines)) || 50));
+      const out = (await sh(JOB_TAIL, [jobDir(botId, jobId), n])).toString();
+      const parts = Object.fromEntries(out.split('\x1e').filter(Boolean).map((p) => [p.slice(0, p.indexOf('\n')), p.slice(p.indexOf('\n') + 1)]));
+      return { jobId, stdout: parts.stdout ?? '', stderr: parts.stderr ?? '' };
+    },
+    async cancel({ botId, jobId }) {
+      await sh(JOB_CANCEL, [jobDir(botId, jobId)], 20_000);
+      return status({ botId, jobId });
+    },
+    async list({ botId }) {
+      const root = path.join(botDir(botId), 'jobs');
+      const ids = (await sh(JOB_LIST, [root])).toString().split('\n').map((l) => l.trim()).filter((id) => JOB_ID.test(id)).slice(-200);
+      return { jobs: await Promise.all(ids.map((jobId) => status({ botId, jobId }).catch((e) => ({ jobId, state: 'missing', error: String(e?.message ?? e) })))) };
+    },
+  };
+}
+
 // ---------- one screen per Bot (--multi: a user's cloud VM) ----------
 
 const SCREEN_W = bounded(opt('screen-width', process.env.SWARM_SCREEN_WIDTH ?? '1920'), 1920, 800, 3840);
@@ -1623,6 +1746,7 @@ const AGENT_HOME = path.resolve(opt('agent-home', RUN_AS ? `/home/${RUN_AS}` : D
 /** A command as the Bots' user (--run-as), so their shells and browsers can't read this process's token. */
 const asAgent = (cmd, args) => (RUN_AS ? ['sudo', ['-n', '-u', RUN_AS, '-H', '--', cmd, ...args]] : [cmd, args]);
 const have = (cmd) => { try { return (spawnSync('sh', ['-c', `command -v ${cmd}`]).status ?? 1) === 0; } catch { return false; } };
+const jobRunner = createJobRunner({ home: AGENT_HOME, asAgent, heartbeatSec: Number(process.env.SWARM_JOB_HEARTBEAT_SEC ?? 10) });
 
 /** Bot id -> its screen: an X display with its own desktop, Chrome profile and shell folder. */
 const screens = new Map();
@@ -1867,6 +1991,15 @@ async function handleDesktop(msg) {
     if (MULTI) {
       // Each Bot has its own screen; nothing is shared between Bots but the shell's machine.
       if (method === 'input') { const sp = screens.get(params.botId); if (sp) (await sp).desktop.input(params); return; }
+      if (method.startsWith('job.')) {
+        // Background jobs don't need the Bot's screen; they run under its folder as the Bots' user.
+        const fn = { 'job.start': jobRunner.start, 'job.status': jobRunner.status, 'job.tail': jobRunner.tail, 'job.cancel': jobRunner.cancel, 'job.list': jobRunner.list }[method];
+        if (!fn) throw new Error(`Unknown method ${method}`);
+        result = await fn(params);
+        if (method === 'job.start' || method === 'job.cancel') log(`${params.botId} ${method} ${params.jobId}${method === 'job.start' ? ` ${String(params.command).slice(0, 80)}` : ''}`);
+        if (id !== undefined) send({ id, result });
+        return;
+      }
       if (method === 'close') result = await closeScreen(params.botId);
       else if (method === 'captcha') result = { captcha: await (await screenFor(params.botId)).detectCaptcha() };
       else if (method === 'browser') {

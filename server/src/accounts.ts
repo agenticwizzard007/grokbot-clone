@@ -1,4 +1,5 @@
 import { legacyWritableRows } from './platform/legacy-database-fence.js';
+import { vmAllowed } from './computers/vm-access.js';
 import crypto from 'node:crypto';
 import { db, now } from './db.js';
 import { deploymentRole } from './deployment.js';
@@ -140,7 +141,8 @@ export function createAccount(input: CreateAccountInput, beforeBotSetup?: (id: s
   beforeBotSetup?.(id);
   createBot(id, { name: 'Quinn', label: 'Chief of Staff', description: 'Your main point of contact. Checks in proactively and coordinates work with your other Bots.', avatarShape: 'blob', avatarColor: 'black', isPrimary: true });
   // Cloud VMs: the new account's computer is created and set up in the background, no manual steps.
-  if (env.computerProvider === 'cloudvm') enqueueVmJob('create', { userId: id });
+  // Cost guard: only for accounts on VM_ALLOWED_USERS; everyone else keeps the PC companion.
+  if (env.computerProvider === 'cloudvm' && vmAllowed(id)) enqueueVmJob('create', { userId: id });
   return { id, isNew: true };
 }
 
