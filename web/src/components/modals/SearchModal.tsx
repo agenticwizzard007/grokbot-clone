@@ -7,7 +7,7 @@ import { FileText, ListTodo, LayoutDashboard } from 'lucide-react';
 import '../../styles/search.css';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { BotAvatarFor } from '../../avatar/BotAvatar';
-import { displayName, useStore } from '../../store';
+import { useStore } from '../../store';
 import { Icon } from '../Icon';
 import { openConversation } from '../../configStore';
 import { api, type ConversationSearchHit } from '../../lib/api';
@@ -44,6 +44,7 @@ export function SearchModal({ inline = false }: { inline?: boolean }) {
   const bots = useStore((s) => s.bots);
   const accountId = useStore((s) => s.user?.id);
   const setModal = useStore((s) => s.setModal);
+  const mobile = useStore((s) => s.mobile);
   const [q, setQ] = useState('');
   const [active, setActive] = useState(0);
   const [work, setWork] = useState<WorkHit[]>([]);
@@ -165,7 +166,9 @@ export function SearchModal({ inline = false }: { inline?: boolean }) {
             else if (e.key === 'Enter' && items[active]) { e.preventDefault(); choose(items[active]); }
           }}
         />
-        <button type="button" className="icon-btn" aria-label="Close search" onClick={close}><Icon name="close" size={20} /></button>
+        {mobile
+          ? <button type="button" className="icon-btn search-modal__close" aria-label="Close search" onClick={close}><Icon name="close" size={20} /></button>
+          : <button type="button" className="search-modal__esc" aria-label="Close search" title="Close search" onClick={close}><kbd aria-hidden="true">Esc</kbd></button>}
       </div>
       <div className="search-modal__results" ref={listRef} role="listbox" aria-label="Search results">
         {botResults > 0 && <div className="search-modal__section">Bots</div>}
@@ -181,10 +184,10 @@ export function SearchModal({ inline = false }: { inline?: boolean }) {
             onMouseMove={() => setActive(i)}
             onClick={() => choose({ kind: 'bot', id: b.id })}
           >
-            <BotAvatarFor bot={b} size={28} />
+            <BotAvatarFor bot={b} size={24} />
             <span className="search-row__text">
-              <SearchText className="search-row__name" text={displayName(b)} fallback="Bot" />
-
+              <SearchText className="search-row__name" text={b.name} fallback="Bot" />
+              <span className="search-row__sub">{b.kind === 'room' ? 'Room' : b.label || (b.isPrimary ? 'Primary' : 'Bot')}</span>
             </span>
           </button>
         ))}
