@@ -158,6 +158,20 @@ Status: FIXED, INTENTIONAL (later owner decision, pinned test or binding rule; r
 
 Counted by row status in the tables above (ranges count each id): 111 gaps found. In scope 86: FIXED 81 (some with a pinned or rule bound part noted inline), INTENTIONAL in full 4 (B-voice-4, C-files-3, C-setup-2, C-tasks-2), NOT DONE 1 (C-files-2 Upload, no server upload endpoint; its header and Refresh part is fixed). OUT OF SCOPE by owner decision 25 (A-landing-1 to 8, A-code-1 to 5, A-fr-1 to 8, D-apps-1 to 4).
 
+## client-defaults pin: ten reviewed phone views
+
+`tests/ui-custom/unit/client-defaults-ui.mjs` compares the exact geometry of 208 route views with a pin of main from Nov 28 (3dce7eb) and stops at the first difference. A non stopping sweep (temporary copy, not committed) showed untouched main differing from the pin in 178 views and this branch in 188. The 10 extra views are the phone screens this PR redesigns. Each was reviewed against the Paper v3 reference and against main. None has a cut label, overflow, misalignment or wrong order. The only differences are the AUDIT items below.
+
+| View | Change | Paper reference |
+|---|---|---|
+| 390-light-bots, 390-dark-bots | C-bots-2, C-bots-5, C-bots-6: role under the name, so cards go from 106 to 78 px; room member count; secondary Create a Bot with a plus icon. | `references/bots-390-<theme>.png` |
+| 390-light-bot-tasks, 390-dark-bot-tasks | C-tasks-b1 to b3: duplicate Tasks title removed; full width Open, Done, All filter; status icon slot and colored chip; Add task full width at the end. | `references/bot-tasks-390-<theme>.png` |
+| 390-light-bot-files, 390-dark-bot-files | C-files-1, C-files-2: Artifacts entry card with icon tile, count and chevron (106 to 78 px); Files section header with a secondary Refresh. | `references/bot-files-390-<theme>.png` |
+| 390-light-bot-setup, 390-dark-bot-setup | C-setup-3 to 5: empty tinted box removed (page 29 px shorter); ink sub tab pills; secondary Refine setup with a plus icon. | `references/bot-setup-390-<theme>.png` |
+| 390-light-bot-setup-responsibilities, 390-dark-bot-setup-responsibilities | Same as bot-setup (same page, Responsibilities sub tab). | `references/bot-setup-390-<theme>.png` |
+
+The pin commit, the token maps and all other 198 views are unchanged; the 178 views that already differ on main are not refreshed. `client-defaults-baseline.json` gains a `reviewedDifferences` entry for each of the ten keys with its reason, Paper reference and exact node list. `client-defaults-compare.mjs` gains that `nodes` review kind: it replaces the pinned node list for that one view, still requires identical tokens and an exact match of every node (box, class, font, color, padding, gap, radius), and cannot be combined with other review kinds. `client-defaults-compare.test.mts` covers it.
+
 ## Tests
 
 See the PR body for the full table with counts versus baseline.
