@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useDisplayText } from '../lib/useDisplayText';
 import type { Bot, LiveState, Row } from '@shared/types';
 import { FlockMark } from './FlockMark';
@@ -29,8 +29,12 @@ function WorkingPhrase({ live, rows }: { live: LiveState; rows: Row[] }) {
   return <span className="activity-line__text shimmer" key={phrase}>{phrase}</span>;
 }
 
-/** Working status animates locally; requests for input stay calm until answered. */
-export function ActivityLine({ bot, live, rows }: { bot: Bot; live: LiveState; rows: Row[] }) {
+/**
+ * Working status animates locally; requests for input stay calm until answered.
+ * `mark={false}` when the caller already shows the flock mark beside it, so a
+ * run never shows two. `secondary` (the watchdog heartbeat) sits under the text.
+ */
+export function ActivityLine({ bot, live, rows, mark = true, secondary }: { bot: Bot; live: LiveState; rows: Row[]; mark?: boolean; secondary?: ReactNode }) {
   const clean = useDisplayText();
   const effort = useModels(catalog => modelSelection(bot, catalog).effort);
   const [mountedAt] = useState(Date.now);
@@ -38,8 +42,8 @@ export function ActivityLine({ bot, live, rows }: { bot: Bot; live: LiveState; r
   const since = live.startedAt ?? live.activity?.since ?? mountedAt;
   const waitingSince = new Date(live.awaiting?.since ?? live.activity?.since ?? since);
   return (
-    <div className={`activity-line effort-motion${waiting ? ' is-waiting' : ''}`} data-effort={waiting ? undefined : effort ?? undefined} role="status" aria-live="polite">
-      <span className="activity-line__mark"><FlockMark size={32} working={!waiting} /></span>
+    <div className={`activity-line effort-motion${waiting ? ' is-waiting' : ''}${mark ? '' : ' is-bare'}`} data-effort={waiting ? undefined : effort ?? undefined} role="status" aria-live="polite">
+      {mark && <span className="activity-line__mark"><FlockMark size={32} working={!waiting} /></span>}
       {waiting ? <>
         <span className="activity-line__text">Needs your input</span>
         <time className="activity-line__time" dateTime={waitingSince.toISOString()} title={waitingSince.toLocaleString([], { dateStyle: 'full', timeStyle: 'long' })}>
@@ -53,6 +57,7 @@ export function ActivityLine({ bot, live, rows }: { bot: Bot; live: LiveState; r
         </span>
       </>}
       {waiting && live.awaiting?.reason && <span className="activity-line__time">{clean(live.awaiting.reason)}</span>}
+      {secondary && <div className="activity-line__secondary">{secondary}</div>}
     </div>
   );
 }

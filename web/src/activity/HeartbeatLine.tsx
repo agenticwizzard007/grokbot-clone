@@ -18,9 +18,11 @@ export function heartbeatText(beat: RunHeartbeat, now = beat.at): string {
 /**
  * Visible watchdog heartbeat while a run works, so a long run is never just a
  * spinner. Shown only for the current run and only while heartbeats keep
- * arriving; a missing heartbeat is not papered over.
+ * arriving; a missing heartbeat is not papered over. `inline` is the secondary
+ * line under the chat's working indicator: no icon of its own, the indicator's
+ * flock mark already stands for the run.
  */
-export function HeartbeatLine({ botId, live }: { botId: string; live: LiveState | undefined }) {
+export function HeartbeatLine({ botId, live, inline = false }: { botId: string; live: LiveState | undefined; inline?: boolean }) {
   const beat = useActivity(state => state.heartbeats[botId]);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -31,8 +33,8 @@ export function HeartbeatLine({ botId, live }: { botId: string; live: LiveState 
   if (live.runId && beat.runId !== live.runId) return null;
   // Three missed 15 s heartbeats: the server stopped reporting. Say so instead of counting on.
   const quiet = now - beat.receivedAt > 45_000;
-  return <p className={`heartbeat-line${quiet ? ' is-quiet' : ''}`} role="status" aria-live="off" data-heartbeat-at={beat.at}>
-    <Activity size={14} aria-hidden />
+  return <p className={`heartbeat-line${inline ? ' is-inline' : ''}${quiet ? ' is-quiet' : ''}`} role="status" aria-live="off" data-heartbeat-at={beat.at}>
+    {!inline && <Activity size={14} aria-hidden />}
     <span>{quiet ? `No update from the run for ${shortElapsed(now - beat.receivedAt)}.` : heartbeatText(beat, now)}</span>
     {beat.idleMs >= 60_000 && !quiet && <span className="heartbeat-line__idle">No new step for {shortElapsed(beat.idleMs)}, ends after {shortElapsed(beat.stallAfterMs)} without progress.</span>}
   </p>;

@@ -222,6 +222,9 @@ try {
     await live();
     await working();
     await panel.locator('.activity-line').waitFor();
+    // One indicator while a tool runs: the tool status sits beside the single 32px flock mark.
+    assert.equal(await panel.locator('.flock-mark').count(), 1, `${label}: one flock mark while a tool runs`);
+    assert.equal(await panel.locator('.activity-line__mark').count(), 0, `${label}: the tool status has no mark of its own`);
     const withTools = await geometry();
     const reserved = (await panel.boundingBox()).height;
     const firstReply = row(4, 'assistant', 'Ready.', true);
