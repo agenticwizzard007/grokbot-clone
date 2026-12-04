@@ -101,9 +101,10 @@ ReactDOM.createRoot(document.getElementById('root')).render(e('div',{className:'
     await shot('composer');
     await openDetails('Plan & usage');
     await heading('Claude Max plan').waitFor();
-    assert.equal(await details.getByRole('progressbar', { name: 'Weekly usage' }).getAttribute('value'), '39.2');
-    assert.match(await panel.innerText(), /39.2% used/);
-    assert.match(await panel.innerText(), /Resets/);
+    // Same wording as the sidebar: remaining share, blue bar for what is left, relative reset phrase.
+    assert.equal(await details.getByRole('progressbar', { name: 'Weekly usage remaining' }).getAttribute('value'), '60.8');
+    assert.match(await panel.innerText(), /60.8% left/);
+    assert.match(await panel.innerText(), /Weekly usage resets in \d+ days/);
     assert.equal(await page.locator('.mm-plan-usage').count(), 0);
     await shot('details');
     await back.focus();
@@ -129,7 +130,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(e('div',{className:'
     await closeDetails('Plan & usage');
     unavailable = false; stale = true;
     await openDetails('Plan & usage');
-    await details.getByText(/Refresh needed/).waitFor();
+    await details.getByText('Awaiting update', { exact: true }).waitFor();
     assert.equal(await details.getByRole('progressbar').count(), 0, 'stale quota has no current meter');
     stale = false;
     const requestsBeforeRefresh = modelRequests;

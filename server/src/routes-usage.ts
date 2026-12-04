@@ -32,6 +32,8 @@ usageApi.get('/summary', async (c) => {
   const hash = personal?.encrypted_key ? personal.key_hash : canManageServer(user) && env.openrouterKey ? sha256(env.openrouterKey) : null;
   const cached = hash ? providerCache.get(hash)?.report : undefined;
   const summary = planUsageSummary(user.id, Date.now(), 'account', cached && { checkedAt: cached.checkedAt, ...cached.body.openrouter });
+  // A missing or due plan reading is fetched in the background; its usage event re-reads this summary.
+  void refreshCliUsage(user.id, () => hub.emit(user.id, { type: 'usage' })).catch(() => {});
   if (isTenant && tenantMeteringEnabled()) {
     try { return c.json(await (await import('./runtime/tenant-meter.js')).tenantAllowanceSummary(summary)); }
     catch { return c.json({ error: 'Monthly allowance is temporarily unavailable.' }, 503); }

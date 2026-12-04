@@ -1,5 +1,6 @@
 import { cachedCliCatalog, cliDisplayCatalog, cliModelCatalog, connectedCliProviders, normalizedPlanModels } from './cli/catalog.js';
 import { codexModelList } from './cli/codex-models.js';
+import { cliPlanUsageReport } from './plan-usage.js';
 import type { CliProvider } from './cli/store.js';
 import { createHash } from 'node:crypto';
 import { MetadataCache } from './lib/metadata-cache.js';
@@ -77,7 +78,7 @@ modelsApi.get('/models', async (c) => {
       const ids = new Set(data.models.map(m => m.id));
       const saved = favouritesOf(user.id)?.filter(id => ids.has(id));
       // Plan models carry their own Fast support; canFast says whether any of them has it.
-      return c.json({ provider, billing: 'plan', canFast: data.models.some(m => (m as { fast?: boolean }).fast), ...data, plans: await otherPlans(user.id, cli), favourites: saved?.length ? saved : data.models.slice(0, 12).map(m => m.id) });
+      return c.json({ provider, billing: 'plan', canFast: data.models.some(m => (m as { fast?: boolean }).fast), ...data, usage: cliPlanUsageReport(user.id, cli), plans: await otherPlans(user.id, cli), favourites: saved?.length ? saved : data.models.slice(0, 12).map(m => m.id) });
     } catch (e) { return c.json({ provider, billing: 'plan', canFast: false, models: [], favourites: [], plans: await otherPlans(user.id, cli).catch(() => []), error: (e as Error).message }); }
   }
   let models: (ModelInfo & { short: string })[] = [];

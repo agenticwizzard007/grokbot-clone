@@ -1,4 +1,5 @@
-.usage-connections { display: flex; flex-direction: column; gap: 20px; min-width: 0; width: 100%; color: var(--color-text-primary); text-align: left; }
+.usage-connections { --usage-remaining-color: var(--usage-remaining-blue); --usage-remaining-blue: #1e6ff2; display: flex; flex-direction: column; gap: 20px; min-width: 0; width: 100%; color: var(--color-text-primary); text-align: left; }
+:root[data-theme='dark'] .usage-connections { --usage-remaining-blue: #5b9bff; }
 .usage-overview__intro { display: flex; align-items: baseline; justify-content: flex-end; flex-wrap: wrap; gap: 8px; padding-bottom: 8px; }
 .usage-overview__intro p { margin: 0; font-size: 13px; line-height: 20px; color: var(--color-text-secondary); }
 .usage-overview__intro button, .usage-overview__footer button { min-height: 44px; font-size: 13px; color: var(--color-primary); }
@@ -21,8 +22,9 @@
 .usage-connection__type { flex-shrink: 0; padding: 2px 8px; border-radius: 6px; background: var(--color-bg-hover); }
 .usage-connections progress { display: block; appearance: none; border: 0; width: 100%; height: 6px; border-radius: 8px; overflow: hidden; background: var(--color-bg-active); }
 .usage-connections progress::-webkit-progress-bar { background: var(--color-bg-active); border-radius: 8px; }
-.usage-connections progress::-webkit-progress-value { background: var(--usage-remaining-color, var(--color-primary)); border-radius: 8px; }
-.usage-connections progress::-moz-progress-bar { background: var(--usage-remaining-color, var(--color-primary)); border-radius: 8px; }
+.usage-connections .usage-connection progress::-webkit-progress-value { background: var(--usage-remaining-color, var(--color-primary)); border-radius: 8px; }
+.usage-connections .usage-connection progress::-moz-progress-bar { background: var(--usage-remaining-color, var(--color-primary)); border-radius: 8px; }
+.usage-connection [data-level='normal'] { --usage-remaining-color: var(--usage-remaining-blue); }
 .usage-connection [data-level='warning'] { --usage-remaining-color: var(--color-warn-text); }
 .usage-connection [data-level='critical'] { --usage-remaining-color: var(--color-danger-text); }
 .usage-connection__warning, .usage-connection__remaining:is([data-level='warning'], [data-level='critical']) { color: var(--usage-remaining-color); }
@@ -32,7 +34,13 @@
 .usage-connections.is-compact .usage-connection { gap: 4px; }
 .usage-connections.is-compact .usage-connection + .usage-connection { border: 0; padding-top: 0; }
 .usage-connections.is-compact .usage-connection__name { font-size: 12px; gap: 6px; }
-.usage-connection__unavailable { color: var(--color-text-secondary); font-size: 11px; line-height: 20px; white-space: nowrap; }
+.usage-connection__unavailable { flex-shrink: 0; color: var(--color-text-secondary); font-size: 11px; line-height: 18px; white-space: nowrap; }
+/* Sidebar row: "Usage" with "NN% left" on the right, the reset phrase across the full width, then the remaining bar. */
+.usage-connection__summary { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; }
+.usage-connection__label { font-size: 12px; line-height: 17px; font-weight: 500; color: var(--color-text-primary); }
+.usage-connection__sub { margin-top: -3px; font-size: 11px; line-height: 15px; color: var(--color-text-secondary); overflow-wrap: anywhere; }
+.usage-connections.is-compact .usage-connection__remaining { font-size: 12px; line-height: 17px; font-weight: 600; white-space: nowrap; }
+.usage-connections.is-compact .usage-connection__window { margin-top: 1px; }
 .paper-shell .usage-card .usage-connections progress, .usage-connections.is-compact .usage-connection__unknown-bar { height: 4px; }
 .paper-shell .sidebar-usage.usage-card { padding: 10px 12px; gap: 9px; min-height: 0; margin: 0; border: 1px solid var(--color-border-secondary); background: var(--color-bg-tertiary); border-radius: 12px; }
 .sidebar-usage.usage-card { width: 100%; min-width: 0; }

@@ -1,9 +1,9 @@
+import { useEffect, useState } from 'react';
 import { Gauge, KeyRound } from 'lucide-react';
 import type { PlanUsageConnection } from '@shared/plan-usage-types';
 import { ProviderMark } from './ProviderMark';
 import { providerBrand } from '../lib/providerBrand';
-import { connectionName, connectionSpend, connectionStatus, connectionWindows, limitingWindow, remainingUsage, remainingUsageDescription, usageResetLabel } from '../lib/usageConnections';
-import { useStore } from '../store';
+import { connectionName, connectionSpend, connectionUnavailable, connectionWindows, limitingWindow, remainingLabel, remainingUsage, remainingUsageDescription, usageResetPhrase } from '../lib/usageConnections';
 import '../styles/usage-connections.css';
 
 function ConnectionName({ connection }: { connection: PlanUsageConnection }) {
@@ -15,36 +15,53 @@ function ConnectionName({ connection }: { connection: PlanUsageConnection }) {
 
 const quotaLevel = (remaining: number | null) => remaining === null ? undefined : remaining <= 0 ? 'critical' : remaining <= 20 ? 'warning' : 'normal';
 
-/** Only the tightest quota and its bar belong in the sidebar. Details live in Usage. */
-function CompactConnection({ connection, outdated }: { connection: PlanUsageConnection; outdated: boolean }) {
+/** Relative reset phrases ("resets in 3h 10m") move with time; re-render each minute while shown. */
+function useMinuteClock() {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  return now;
+}
+
+/**
+ * Sidebar row: logo + plan name, "Usage" with the tightest window's reset phrase, "NN% left", and a bar
+ * for the remaining share. Without a current reading: the most specific honest state, no number, no bar.
+ */
+function CompactConnection({ connection, outdated, now }: { connection: PlanUsageConnection; outdated: boolean; now: number }) {
   const name = connectionName(connection);
-  const window = limitingWindow(connection);
+  const window = limitingWindow(connection, now);
   const remaining = outdated ? null : remainingUsage(window?.percentUsed ?? null);
-  const status = outdated ? 'Update unavailable' : connectionStatus(connection);
   const level = quotaLevel(remaining);
-  const description = remaining === null ? status : `${window?.label}: ${remainingUsageDescription(remaining, connection.softLimit)}`;
-  return <span className="usage-connection" data-connection={connection.id} title={`${name}. ${description}`}>
-    <span className="usage-connection__heading">
-      <ConnectionName connection={connection} />
-      {remaining !== null ? <strong className="usage-connection__remaining" data-level={level}>{remaining}%</strong>
-        : <span className="usage-connection__unavailable">{outdated ? 'Update needed' : connection.state === 'stale' ? 'Updating' : status === 'Usage unavailable' ? 'Unavailable' : status}</span>}
+  const unavailable = outdated ? { short: 'Update needed', detail: 'Usage couldn’t be updated.' } : connectionUnavailable(connection, now);
+  const detail = remaining !== null && window ? usageResetPhrase(window.label, window.resetsAt, now) : unavailable.detail;
+  const description = remaining !== null ? `${detail}. ${remainingUsageDescription(remaining, connection.softLimit)}` : detail;
+  return <span className="usage-connection" data-connection={connection.id} data-state={remaining === null ? 'unavailable' : 'available'} title={`${name}. ${description}`}>
+    <span className="usage-connection__heading"><ConnectionName connection={connection} /></span>
+    <span className="usage-connection__summary">
+      <span className="usage-connection__label">Usage</span>
+      {remaining !== null ? <strong className="usage-connection__remaining" data-level={level}>{remainingLabel(remaining)}</strong>
+        : <span className="usage-connection__unavailable">{unavailable.short}</span>}
     </span>
-    {/* No reported quota: no empty bar, the status text above says why. */}
+    <span className="usage-connection__sub">{detail}</span>
+    {/* No current reading: no bar, so nothing reads as 0% or 100%. */}
     {remaining !== null && <span className="usage-connection__window" data-level={level}>
-      <progress max={100} value={remaining} aria-label={`${name} ${window?.label} remaining`} aria-valuetext={remainingUsageDescription(remaining, connection.softLimit)} />
+      <progress max={100} value={remaining} aria-label={`${name} ${window?.label ?? 'usage'} remaining`} aria-valuetext={remainingUsageDescription(remaining, connection.softLimit)} />
     </span>}
   </span>;
 }
 
 export function UsageConnections({ connections, compact = false, outdated = false }: { connections: PlanUsageConnection[]; compact?: boolean; outdated?: boolean }) {
-  const timezone = useStore(s => (s.user as { timezone?: string | null } | null)?.timezone);
+  const now = useMinuteClock();
   return <span className={`usage-connections${compact ? ' is-compact' : ''}`}>
     {connections.map(connection => {
-      if (compact) return <CompactConnection key={connection.id} connection={connection} outdated={outdated} />;
+      if (compact) return <CompactConnection key={connection.id} connection={connection} outdated={outdated} now={now} />;
       const name = connectionName(connection);
-      const windows = connectionWindows(connection);
-      const spend = outdated ? null : connectionSpend(connection);
-      const status = outdated ? 'Update unavailable' : connectionStatus(connection);
+      const windows = connectionWindows(connection, now);
+      const spend = outdated ? null : connectionSpend(connection, now);
+      const unavailable = outdated ? { short: 'Update unavailable', detail: 'Usage couldn’t be updated.' } : connectionUnavailable(connection, now);
+      const note = unavailable.detail !== unavailable.short && unavailable.detail !== 'Usage unavailable' ? unavailable.detail : null;
       return <span className="usage-connection" key={connection.id} data-connection={connection.id}>
         <span className="usage-connection__heading">
           <ConnectionName connection={connection} />
@@ -52,10 +69,12 @@ export function UsageConnections({ connections, compact = false, outdated = fals
         </span>
         {windows.length ? windows.map((window, index) => {
           const remaining = outdated ? null : remainingUsage(window.percentUsed);
-          const reset = usageResetLabel(window.resetsAt, timezone);
+          // Plans without a current reading explain why; allowances keep their calendar reset.
+          const reset = remaining === null && connection.billing === 'plan' ? index === 0 ? note : null
+            : window.resetsAt !== null && (remaining !== null || window.resetsAt > now) ? usageResetPhrase(window.label, window.resetsAt, now) : null;
           const detail = [spend && index === 0 ? spend : null, reset].filter(Boolean).join(' · ');
           return <span className="usage-connection__window" data-level={quotaLevel(remaining)} key={`${window.label}-${index}`}>
-            <span className="usage-connection__window-heading"><span>{window.label}</span><strong>{remaining === null ? status : `${remaining}% left`}</strong></span>
+            <span className="usage-connection__window-heading"><span>{window.label}</span><strong>{remaining === null ? unavailable.short : remainingLabel(remaining)}</strong></span>
             {remaining !== null
               ? <progress max={100} value={remaining} aria-label={`${name} ${window.label} remaining`} aria-valuetext={remainingUsageDescription(remaining, connection.softLimit)} />
               : <span className="usage-connection__unknown-bar" aria-hidden />}
@@ -63,10 +82,13 @@ export function UsageConnections({ connections, compact = false, outdated = fals
               {remaining !== null && remaining <= 20 && <span className="usage-connection__warning">{remaining <= 0 ? connection.softLimit ? 'Allowance used' : 'Limit reached' : 'Running low'}{detail ? ' · ' : ''}</span>}{detail}
             </span>}
           </span>;
-        }) : <span className="usage-connection__window"><span className="usage-connection__unknown-bar" aria-hidden /><span className="usage-connection__detail">{status}</span></span>}
+        }) : <span className="usage-connection__window">
+          <span className="usage-connection__window-heading"><span>Usage</span><strong>{unavailable.short}</strong></span>
+          <span className="usage-connection__unknown-bar" aria-hidden />
+          {note && <span className="usage-connection__detail">{note}</span>}
+        </span>}
         {spend && !windows.length && <span className="usage-connection__detail">{spend}</span>}
         {connection.softLimit && connection.limitCents != null && <span className="usage-connection__detail">Requests can continue after this allowance is used.</span>}
-        {!outdated && !windows.length && connection.provider === 'codex-cli' && <span className="usage-connection__detail">Codex hasn’t shared its plan limits with Swarm.</span>}
       </span>;
     })}
   </span>;

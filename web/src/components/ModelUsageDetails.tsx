@@ -6,6 +6,7 @@ import { useConfigUI } from '../configStore';
 import { useReportedPlanUsage } from '../lib/accessPlanUsage';
 import '../styles/model-usage.css';
 import { CHECK_FAILED_LABEL, Checking, useCheckTimedOut } from './StatusCheck';
+import { remainingLabel, remainingUsage, remainingUsageDescription, usageResetPhrase } from '../lib/usageConnections';
 
 const dateLabel = (time: number) => new Date(time).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
@@ -18,7 +19,11 @@ export function ModelUsageDetails({ onClose }: { onClose: (afterClose?: () => vo
   const known = !loading && !failed && catalog.billing !== null && catalog.provider !== null;
   const planMode = known && catalog.billing === 'plan';
   const name = known ? catalog.provider === 'openrouter' ? 'OpenRouter' : 'Direct API' : '';
-  const { windows, checkedAt, state: usageState } = useReportedPlanUsage(planMode ? catalog.usage : null);
+  const { windows, checkedAt, state: usageState, reason } = useReportedPlanUsage(planMode ? catalog.usage : null);
+  const planName = catalog.provider === 'codex-cli' ? 'Codex' : 'Claude Code';
+  // The most specific honest state; never a number without a current reading.
+  const unavailable = usageState === 'stale' ? 'Awaiting update' : reason === 'not-shared' ? `${planName} hasn’t shared its plan limits with Swarm.`
+    : reason === 'checking' ? 'Checking usage…' : reason === 'read-failed' ? `Couldn’t read ${planName} usage. Retrying soon.` : 'Usage unavailable';
   const manage = () => onClose(() => useConfigUI.getState().openAppSettings(planMode || !known ? 'subscriptions' : 'keys'));
   return <section className={`usage-mode__panel${planMode ? ' is-plan' : ''}`} aria-label="Connection and usage">
     <header className="usage-mode__heading">
@@ -26,11 +31,14 @@ export function ModelUsageDetails({ onClose }: { onClose: (afterClose?: () => vo
       {!known && <span className="model-billing" role="status">{loading ? timedOut ? CHECK_FAILED_LABEL : <Checking /> : failed ? 'Unavailable' : 'Not connected'}</span>}
     </header>
     {known && (planMode ? <div className="usage-mode__usage">
-      {windows.length ? windows.map((w, i) => <div className="usage-mode__window" key={`${w.label}-${i}`}>
-        <div className="usage-mode__window-title"><span>{w.label}</span><strong>{Number(w.usedPercent.toFixed(1))}% used</strong></div>
-        <progress aria-label={w.label} max={100} value={w.usedPercent} />
-        <span className="usage-mode__muted">{w.resetsAt !== null ? `Resets ${dateLabel(w.resetsAt)}` : 'Reset time unavailable'}</span>
-      </div>) : <span className="model-billing" role="status">{usageState === 'stale' ? 'Refresh needed' : 'Usage unavailable'}</span>}
+      {windows.length ? windows.map((w, i) => {
+        const left = remainingUsage(w.usedPercent) ?? 0;
+        return <div className="usage-mode__window" key={`${w.label}-${i}`}>
+          <div className="usage-mode__window-title"><span>{w.label}</span><strong>{remainingLabel(left)}</strong></div>
+          <progress aria-label={`${w.label} remaining`} aria-valuetext={remainingUsageDescription(left)} max={100} value={left} />
+          <span className="usage-mode__muted">{w.resetsAt !== null ? usageResetPhrase(w.label, w.resetsAt) : 'Reset time not reported'}</span>
+        </div>;
+      }) : <span className="model-billing" role="status">{unavailable}</span>}
       {checkedAt !== null && <p className="usage-mode__muted">Checked {dateLabel(checkedAt)}</p>}
     </div> : <span className="model-billing">Pay per use</span>)}
     <p className="usage-mode__scope">Voice has separate billing.</p>

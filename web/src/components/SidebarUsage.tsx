@@ -1,7 +1,7 @@
 import { ArrowUpRight, Gauge } from 'lucide-react';
 import { useConfigUI } from '../configStore';
 import { usePlanUsage } from '../lib/planUsage';
-import { connectionName, connectionStatus, limitingWindow, remainingUsage, remainingUsageDescription, reportingConnections } from '../lib/usageConnections';
+import { connectionName, connectionUnavailable, limitingWindow, remainingUsage, remainingUsageDescription, reportingConnections, usageResetPhrase } from '../lib/usageConnections';
 import { UsageConnections } from './UsageConnections';
 import '../styles/status-states.css';
 
@@ -11,10 +11,12 @@ export function SidebarUsage({ collapsed, onNavigate }: { collapsed: boolean; on
   const connections = reportingConnections(summary);
   // Nothing connected: say so and send the user to connect, instead of an empty quota bar.
   const notConnected = !!summary && !connections.length;
-  const remaining = connections.map(connection => remainingUsage(limitingWindow(connection)?.percentUsed ?? null));
+  const windows = connections.map(connection => limitingWindow(connection));
+  const remaining = windows.map(window => remainingUsage(window?.percentUsed ?? null));
   const details = connections.map((connection, index) => {
-    const left = remaining[index];
-    return `${connectionName(connection)}: ${error ? 'update unavailable' : left === null ? connectionStatus(connection) : remainingUsageDescription(left, connection.softLimit)}`;
+    const left = remaining[index], window = windows[index];
+    return `${connectionName(connection)}: ${error ? 'update unavailable' : left === null || !window ? connectionUnavailable(connection).detail.replace(/\.$/, '')
+      : `${remainingUsageDescription(left, connection.softLimit)}, ${usageResetPhrase(window.label, window.resetsAt)}`}`;
   }).join('. ');
   const label = notConnected ? 'Usage. Not connected. Connect in Models and access'
     : `Usage. ${summary ? details : error ? 'Usage unavailable' : 'Loading usage'}. View all usage`;

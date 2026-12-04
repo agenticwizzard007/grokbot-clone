@@ -72,8 +72,8 @@ createRoot(document.getElementById('root')).render(React.createElement(Harness))
    assert.equal(await page.locator('.mm-row__name').count(),1);
    assert.equal(await page.locator('.mm-plan-usage').count(),0,'no duplicate Plan quota in the picker');
    await planDetails.click();
-   await details.getByText('39.2% used',{exact:true}).waitFor();
-   assert.equal(await details.getByRole('progressbar',{name:'Weekly account window'}).getAttribute('value'),'39.2');
+   await details.getByText('60.8% left',{exact:true}).waitFor();
+   assert.equal(await details.getByRole('progressbar',{name:'Weekly account window remaining'}).getAttribute('value'),'60.8');
    assert.equal(await picker.count(),0,'the details step replaces the picker');
    await details.getByRole('button',{name:'Back to models',exact:true}).click();
    await planDetails.and(page.locator(':focus')).waitFor();
@@ -96,7 +96,7 @@ createRoot(document.getElementById('root')).render(React.createElement(Harness))
   unavailable=true;await page.locator('.model-pill').click();
   await planDetails.click();
   await details.getByText(/Usage unavailable/).waitFor();
-  assert.doesNotMatch(await details.innerText(),/0% used/);
+  assert.doesNotMatch(await details.innerText(),/\d% (?:used|left)/);
   assert.equal(await details.getByRole('progressbar').count(),0);
   await details.getByRole('button', { name: 'Back to models', exact: true }).click();await planDetails.and(page.locator(':focus')).waitFor();
   await page.keyboard.press('Escape');await pill.and(page.locator(':focus')).waitFor();

@@ -7,7 +7,14 @@ import { readDeadline } from './readDeadline';
 
 /** The composer's model picker: the provider's models, the user's favourites, effort levels. */
 
-export interface PlanUsage { available: boolean; checkedAt: number; windows: { label: string; usedPercent: number; resetsAt: number | null }[] }
+export interface PlanUsage {
+  available: boolean; checkedAt: number;
+  /** Epoch ms after which the reading is no longer current (older servers: checkedAt + 30s). */
+  currentUntil?: number;
+  /** Why there is no reading: see PlanUsageReason. */
+  reason?: 'checking' | 'read-failed' | 'not-shared';
+  windows: { label: string; usedPercent: number; resetsAt: number | null; kind?: 'session' | 'weekly' }[];
+}
 export type ModelProvider = 'openrouter' | 'direct' | 'codex-cli' | 'claude-cli';
 
 export interface PickerModel {
