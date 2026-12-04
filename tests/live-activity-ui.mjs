@@ -74,7 +74,27 @@ try {
   const send = async (context, bot, text) => assert.equal((await context.request.post(`${origin}/api/bots/${bot.id}/messages`, { data: { text } })).status(), 200);
   const rows = async (context, bot) => (await (await context.request.get(`${origin}/api/bots/${bot.id}/rows`)).json()).rows ?? [];
   const finished = async (context, bot, count) => (await rows(context, bot)).filter(r => r.body.type === 'message' && r.body.role === 'assistant' && !r.body.streaming && r.body.text.trim()).length >= count;
+  // Let the drawer finish opening or closing before a screenshot; looping glyphs keep running.
+  const settled = page => page.evaluate(() => Promise.all(document.getAnimations().filter(a => a.effect?.getComputedTiming().iterations !== Infinity).map(a => a.finished.catch(() => {}))));
   const fits = async page => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'no horizontal overflow');
+  // The sidebar step label is never cut mid word: it holds whole words in at most two
+  // lines with nothing hidden by the clamp, and the full step is the hover and accessible text.
+  async function readableLabel(page, full, label) {
+    const status = page.locator('.pinned__tile .sidebar-working');
+    const shown = await status.locator('.sidebar-working__text').evaluate(el => {
+      const style = getComputedStyle(el), lineHeight = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.3;
+      return { text: el.textContent, lines: Math.round(el.getBoundingClientRect().height / lineHeight), clipped: el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1 };
+    });
+    assert.match(shown.text, /list pull requests$/, `${label}: the label keeps the whole action`);
+    assert.doesNotMatch(shown.text, /…|\.\.\./, `${label}: no ellipsis`);
+    assert.ok(shown.lines >= 1 && shown.lines <= 2, `${label}: one or two lines (${shown.lines})`);
+    assert.equal(shown.clipped, false, `${label}: nothing hidden by the clamp`);
+    assert.equal(await status.getAttribute('title'), full, `${label}: full step on hover`);
+    assert.equal(await status.locator('.sidebar-working__full').textContent(), full, `${label}: full step for assistive tech`);
+    assert.match(await page.locator('.pinned__tile').evaluate(el => el.innerText), /Quinn/);
+  }
+  // One working indicator in the chat: a single flock mark next to the step and heartbeat.
+  const oneMark = async (page, label) => assert.equal(await page.locator('.transcript .flock-mark').count(), 1, `${label}: one flock mark`);
 
   if (!before) for (const width of widths) {
     // ---------- sidebar working state, light and dark ----------
@@ -85,15 +105,32 @@ try {
       if (width < 761) await page.getByRole('button', { name: 'Open navigation' }).click();
       const status = page.locator('.pinned__tile .sidebar-status');
       await status.waitFor();
+      await settled(page);
       assert.equal(await page.locator('.sidebar-working').count(), 0, 'idle Bots do not animate');
       await page.screenshot({ path: path.join(shots, `sidebar-idle-${width}-${theme}.png`) });
       await send(context, bot, 'Which pull requests are open in the demo repo?');
       await page.locator('.pinned__tile .sidebar-working .working-glyph').waitFor();
-      // The status follows the run's real current step.
-      await page.locator('.pinned__tile .sidebar-working__text', { hasText: /Calling GitHub: list pull requests/ }).waitFor();
+      // The status follows the run's real current step, as a short label that fits the row.
+      const label = page.locator('.pinned__tile .sidebar-working__text', { hasText: 'GitHub: list pull requests' });
+      await label.waitFor();
       assert.notEqual(await page.locator('.working-glyph__cell').first().evaluate(el => getComputedStyle(el).animationName), 'none', 'the glyph animates');
+      await readableLabel(page, 'Calling GitHub: list pull requests', `${width} ${theme}`);
       await fits(page);
+      await settled(page);
       await page.screenshot({ path: path.join(shots, `sidebar-working-${width}-${theme}.png`) });
+      if (width < 761) {
+        // Behind the drawer is the Bots list; its Working pill draws the pixel grid in CSS.
+        await page.getByRole('button', { name: 'Close navigation' }).click();
+        const pill = page.locator('.pb-bot-card .pb-pill--success', { hasText: 'Working' });
+        await pill.waitFor();
+        assert.notEqual(await pill.evaluate(el => getComputedStyle(el, '::before').backgroundImage), 'none', 'the pill draws the CSS pixel grid');
+        const pillBox = await pill.evaluate(el => ({ fits: el.scrollWidth <= el.clientWidth + 1, text: el.innerText.trim() }));
+        assert.deepEqual(pillBox, { fits: true, text: 'Working' }, 'the pill text is whole and readable');
+        await fits(page);
+        await settled(page);
+        await page.screenshot({ path: path.join(shots, `bots-list-working-${width}-${theme}.png`) });
+        await page.getByRole('button', { name: 'Open navigation' }).click();
+      }
       await until(() => finished(context, bot, 1), 'reply');
       await page.locator('.pinned__tile .sidebar-working').waitFor({ state: 'detached' });
       assert.match(await status.innerText(), /Ready/);
@@ -127,6 +164,10 @@ try {
       await line.first().waitFor();
       await page.locator('.activity-line__text', { hasText: 'Calling GitHub: list pull requests' }).waitFor();
       await page.locator('.step.is-running .step__label', { hasText: 'GitHub: List pull requests' }).waitFor();
+      await oneMark(page, 'step line');
+      assert.equal(await page.locator('.live-step-row .activity-line.is-bare').count(), 1, 'the step sits beside the single mark');
+      await page.locator('.live-step-row .heartbeat-line.is-inline').waitFor();
+      await oneMark(page, 'step line with heartbeat');
       await page.screenshot({ path: path.join(shots, `chat-step-line-${width}.png`) });
       // Running state with the app logo and elapsed time.
       assert.equal(await page.locator('.step.is-running .step__app').count(), 1);
@@ -134,6 +175,7 @@ try {
       await page.locator('.step.is-error .step__label', { hasText: 'Updating a task' }).waitFor();
       await page.locator('.step.is-running .step__label', { hasText: 'Gmail: Fetch emails' }).waitFor();
       await page.locator('.steps__toggle').last().click();
+      await oneMark(page, 'running stream');
       await page.screenshot({ path: path.join(shots, `chat-stream-running-${width}.png`) });
       await until(() => finished(context, bot, 1), 'reply');
       await page.locator('.bubble.is-agent', { hasText: 'Two pull requests are open' }).waitFor();
@@ -200,6 +242,12 @@ try {
       const beat = page.locator('.transcript .heartbeat-line', { hasText: 'Last step: Computer: Browsing a site (failed)' });
       await beat.waitFor();
       assert.match(await beat.innerText(), /^Still working, \d+s\. Last step: Computer: Browsing a site \(failed\)\./);
+      // Merged: the heartbeat is the secondary line of the one indicator, not a second row with its own icon.
+      assert.equal(await page.locator('.transcript .heartbeat-line').count(), 1);
+      assert.equal(await page.locator('.live-step-row .heartbeat-line.is-inline svg').count(), 0, 'no second icon');
+      await page.locator('.live-step-row .live-step__text', { hasText: 'Waiting for model response' }).waitFor();
+      await page.locator('.live-step-row .heartbeat-line', { hasText: 'Last step: Computer: Browsing a site (failed)' }).waitFor();
+      await oneMark(page, 'heartbeat');
       await page.locator('.step.is-error .step__label', { hasText: 'Browsing a site' }).waitFor();
       await fits(page);
       await page.screenshot({ path: path.join(shots, `heartbeat-${width}.png`) });
