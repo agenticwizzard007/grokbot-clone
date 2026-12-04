@@ -4,6 +4,7 @@ import type {PoolClient} from 'pg';
 import {Directory,hashToken,opaqueToken} from './directory.js';
 import type {FlyTenants} from './fly-tenants.js';
 import {HostControl,setHostIntent} from './host-control.js';
+import type {LifecycleScope} from './qualification.js';
 class LifecyclePending extends Error {
   constructor(readonly code:'infrastructure_outcome_uncertain'|'host_readiness_pending'|'provider_cleanup_pending'|'migration_cleanup_pending'){super(code);}
 }
@@ -13,6 +14,10 @@ export interface LifecycleDependencies {
   envelopes:{create(tenant:string):Promise<void>};
   backups:{prune(tenant:string):Promise<void>};
   image:string;region:string;metering?:boolean;
+  /** Evaluated in every claim transaction. startProvisioner always supplies it; 'all'
+   * when omitted. In qualification mode customer jobs are never claimed, so they stay
+   * queued rather than failing until the image is fully qualified. */
+  scope?:(client:PoolClient)=>Promise<LifecycleScope>;
 }
 /** All persisted ownership transitions recheck the same lease and generation.
  * Unknown create responses can be resolved by inspection, never by reissuing a
@@ -23,13 +28,15 @@ export class LifecycleWorker {
   constructor(readonly directory:Directory,private dependencies:LifecycleDependencies){this.hosts=new HostControl(directory);}
   async tick():Promise<'idle'|'completed'|'retry'> {
     const job=await this.directory.transaction(async client=>{
+      const scope=this.dependencies.scope?await this.dependencies.scope(client):'all';
       const candidate=(await client.query(`SELECT j.*,t.generation AS tenant_generation FROM lifecycle_jobs j JOIN tenants t ON t.id=j.tenant_id
         WHERE ((j.state IN ('queued','failed') AND j.retry_at<=clock_timestamp()) OR (j.state='running' AND j.lease_until<clock_timestamp()))
         AND (j.operation='delete' AND t.state='deleting' OR j.operation!='delete' AND t.state NOT IN ('deleting','deleted','failed'))
         AND (j.operation='delete' OR NOT EXISTS(SELECT 1 FROM migration_runs m WHERE m.tenant_id=j.tenant_id AND m.phase!='active'))
         AND (j.operation='delete' OR NOT EXISTS(SELECT 1 FROM environment_operations o WHERE o.tenant_id=j.tenant_id AND o.phase NOT IN ('completed','cancelled')))
         AND NOT EXISTS(SELECT 1 FROM lifecycle_jobs other WHERE other.tenant_id=j.tenant_id AND other.id!=j.id AND other.state='running' AND other.lease_until>clock_timestamp())
-        ORDER BY (j.state='running') DESC,j.created_at FOR UPDATE OF j,t SKIP LOCKED LIMIT 1`)).rows[0];
+        AND ($1::text='all' OR t.purpose='qualification' AND ($1::text='qualification' OR j.operation='delete'))
+        ORDER BY (j.state='running') DESC,j.created_at FOR UPDATE OF j,t SKIP LOCKED LIMIT 1`,[scope])).rows[0];
       if(!candidate)return null;
       const row=(await client.query("UPDATE lifecycle_jobs SET state='running',lease_owner=$2,lease_until=clock_timestamp()+interval '2 minutes',fence=fence+1,attempts=attempts+1 WHERE id=$1 RETURNING *",[candidate.id,this.worker])).rows[0];
       return {...row,generation:String(candidate.tenant_generation)};

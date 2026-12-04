@@ -249,6 +249,19 @@ export class Directory {
           tenant_id text PRIMARY KEY REFERENCES tenants(id),migration_id text NOT NULL UNIQUE REFERENCES migration_runs(id),
           generation bigint NOT NULL,machine_id text,volume_id text NOT NULL,installation_id text NOT NULL,
           image_digest text NOT NULL,run_authorized_at timestamptz,created_at timestamptz NOT NULL DEFAULT now());
+        CREATE TABLE IF NOT EXISTS qualification_bootstraps (
+          id text PRIMARY KEY, image_digest text NOT NULL CHECK(image_digest ~ '^[a-z0-9][a-z0-9./:_-]*@sha256:[a-f0-9]{64}$'),
+          approved_by text NOT NULL CHECK(length(approved_by) BETWEEN 1 AND 120), decision text NOT NULL CHECK(length(decision) BETWEEN 1 AND 64),
+          enabled_at timestamptz NOT NULL, expires_at timestamptz NOT NULL, disabled_at timestamptz, disabled_by text,
+          CHECK(expires_at>enabled_at AND expires_at<=enabled_at+interval '30 days'));
+        CREATE UNIQUE INDEX IF NOT EXISTS qualification_one_enabled ON qualification_bootstraps((true)) WHERE disabled_at IS NULL;
+        ALTER TABLE tenants ADD COLUMN IF NOT EXISTS purpose text NOT NULL DEFAULT 'customer' CHECK(purpose IN ('customer','qualification'));
+        ALTER TABLE tenants ADD COLUMN IF NOT EXISTS qualification_bootstrap text REFERENCES qualification_bootstraps(id);
+        DO $qualification$ BEGIN
+          IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='tenants_qualification_purpose' AND conrelid='tenants'::regclass) THEN
+            ALTER TABLE tenants ADD CONSTRAINT tenants_qualification_purpose CHECK((purpose='qualification')=(qualification_bootstrap IS NOT NULL));
+          END IF;
+        END $qualification$;
         CREATE OR REPLACE FUNCTION swarm_session_revocation() RETURNS trigger LANGUAGE plpgsql AS $$
         BEGIN
           PERFORM pg_notify('swarm_revocations',json_build_object('schema',TG_TABLE_SCHEMA,'tenant',OLD.tenant_id,'session',OLD.hash)::text);

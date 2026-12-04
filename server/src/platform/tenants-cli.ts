@@ -5,8 +5,11 @@ import { fileURLToPath } from 'node:url';
 import { Directory, opaqueToken } from './directory.js';
 import { admissionCounts, signupLock } from './onboarding.js';
 import { signupPolicy, type SignupPolicy } from './signup.js';
+import { isTenant, tenantId } from '../deployment.js';
+import { releaseGateStatus } from './release-gates-cli.js';
+import { bootstrapColumns, bootstrapImage, customerSignupsLocked, latestBootstrap, maxBootstrapDays, maxQualificationTenants, qualificationLock } from './qualification.js';
 
-const tenantColumns = 'id,display_name,state,generation,created_at';
+const tenantColumns = 'id,display_name,state,generation,purpose,created_at';
 const jobColumns = 'id,operation,state,step,attempts,error_code,retry_at,created_at';
 function natural(raw: string | undefined, fallback: number, max: number, min = 1) {
   if (raw === undefined) return fallback;
@@ -125,7 +128,79 @@ export async function tenantsCommand(args: string[], directory: Directory) {
       });
     }
   }
-  throw new Error('Use tenants list/status/suspend/wake/delete, invites create/list/revoke, waitlist list/approve or policy show/set.');
+  if (group === 'qualification') return qualificationCommand(command, options, only, directory);
+  throw new Error('Use tenants list/status/suspend/wake/delete, invites create/list/revoke, waitlist list/approve, policy show/set or qualification enable/disable/create-tenant/status.');
+}
+const printable = (value: string | undefined, max: number, label: string) => {
+  if (value === undefined || !new RegExp(`^[\\x21-\\x7e](?:[\\x20-\\x7e]{0,${max - 2}}[\\x21-\\x7e])?$`).test(value)) throw new Error(`${label} must be 1-${max} printable characters.`);
+  return value;
+};
+/** Owner decision t210u (option A): one bounded bootstrap for one exact host image,
+ * at most two internal qualification tenants, customer signups locked. It never writes
+ * release_gates rows; qualification evidence still goes through release-gates-cli. */
+async function qualificationCommand(command: string | undefined, options: Record<string, string>, only: (allowed: string[]) => void, directory: Directory) {
+  if (isTenant || tenantId) throw new Error('Qualification commands are refused in a tenant process.');
+  if (command === 'enable') {
+    only(['image', 'approved-by', 'days', 'decision']);
+    const image = bootstrapImage(options.image ?? ''), approvedBy = printable(options['approved-by'], 120, 'Approver');
+    if (options.days === undefined) throw new Error(`--days is required (1-${maxBootstrapDays}).`);
+    const days = natural(options.days, 0, maxBootstrapDays), decision = options.decision ?? 't210u';
+    if (!/^[A-Za-z0-9._-]{1,64}$/.test(decision)) throw new Error('Invalid decision reference.');
+    return directory.transaction(async client => {
+      await client.query(qualificationLock);
+      const enabled = (await client.query(`SELECT ${bootstrapColumns} FROM qualification_bootstraps WHERE disabled_at IS NULL FOR UPDATE`)).rows[0];
+      if (enabled) throw new Error(`A qualification bootstrap is already enabled (${enabled.id}, expires ${new Date(enabled.expires_at).toISOString()}). Disable it first.`);
+      const bootstrap = (await client.query(`INSERT INTO qualification_bootstraps(id,image_digest,approved_by,decision,enabled_at,expires_at)
+        SELECT $1,$2,$3,$4,at,at+$5*interval '1 day' FROM (SELECT clock_timestamp() AS at) c RETURNING ${bootstrapColumns}`,
+        [`qb_${randomBytes(12).toString('hex')}`, image, approvedBy, decision, days])).rows[0];
+      return { bootstrap, maxTenants: maxQualificationTenants, customerSignupsLocked: await customerSignupsLocked(client) };
+    });
+  }
+  if (command === 'disable') {
+    only(['by']);
+    const by = options.by === undefined ? null : printable(options.by, 120, 'Operator');
+    return directory.transaction(async client => {
+      await client.query(qualificationLock);
+      const bootstrap = (await client.query(`UPDATE qualification_bootstraps SET disabled_at=clock_timestamp(),disabled_by=$1 WHERE disabled_at IS NULL RETURNING ${bootstrapColumns}`, [by])).rows[0];
+      if (!bootstrap) throw new Error('No qualification bootstrap is enabled.');
+      const remaining = (await client.query(`SELECT ${tenantColumns} FROM tenants WHERE purpose='qualification' AND state!='deleted' ORDER BY created_at`)).rows;
+      return { bootstrap, remainingQualificationTenants: remaining,
+        teardown: remaining.length ? 'Delete each remaining qualification tenant with tenants delete --id <id> --confirm <id>; the running provisioner still processes their deletion.' : 'No qualification tenants remain.' };
+    });
+  }
+  if (command === 'create-tenant') {
+    only(['label']);
+    const label = printable(options.label, 80, 'Label');
+    return directory.transaction(async client => {
+      await client.query(qualificationLock);
+      const bootstrap = (await client.query(`SELECT ${bootstrapColumns} FROM qualification_bootstraps WHERE disabled_at IS NULL AND expires_at>clock_timestamp() FOR UPDATE`)).rows[0];
+      if (!bootstrap) throw new Error('No active qualification bootstrap. Enable one with qualification enable.');
+      // The hard limit counts every qualification tenant that may still hold infrastructure.
+      const existing = Number((await client.query("SELECT count(*) AS n FROM tenants WHERE purpose='qualification' AND state!='deleted'")).rows[0].n);
+      if (existing >= maxQualificationTenants) throw new Error(`At most ${maxQualificationTenants} qualification tenants may exist. Delete one first.`);
+      const tenant = `usr_${randomBytes(16).toString('base64url')}`;
+      await client.query(`INSERT INTO tenants(id,display_name,composio_user_id,purpose,qualification_bootstrap,created_at)
+        VALUES($1,$2,$1,'qualification',$3,clock_timestamp())`, [tenant, label, bootstrap.id]);
+      const job = (await client.query(`INSERT INTO lifecycle_jobs(id,tenant_id,operation) VALUES($1,$2,'create') RETURNING ${jobColumns}`, [opaqueToken(), tenant])).rows[0];
+      return { tenant: (await client.query(`SELECT ${tenantColumns} FROM tenants WHERE id=$1`, [tenant])).rows[0], job, bootstrap: bootstrap.id,
+        remaining: maxQualificationTenants - existing - 1 };
+    });
+  }
+  if (command === 'status') {
+    only(['image']);
+    const latest = await latestBootstrap(directory.pool);
+    const image = options.image !== undefined ? bootstrapImage(options.image) : latest?.image_digest;
+    const tenants = (await directory.pool.query(`SELECT ${tenantColumns},qualification_bootstrap FROM tenants WHERE purpose='qualification' ORDER BY created_at`)).rows;
+    const jobs = (await directory.pool.query(`SELECT j.tenant_id,${jobColumns.split(',').map(c => `j.${c}`).join(',')} FROM lifecycle_jobs j JOIN tenants t ON t.id=j.tenant_id
+      WHERE t.purpose='qualification' ORDER BY j.created_at`)).rows;
+    return {
+      bootstrap: latest, maxTenants: maxQualificationTenants, maxDays: maxBootstrapDays,
+      tenants: tenants.map(tenant => ({ ...tenant, jobs: jobs.filter(job => job.tenant_id === tenant.id).map(({ tenant_id: _owner, ...job }) => job) })),
+      gates: image ? await releaseGateStatus(directory, image) : null,
+      customerSignupsLocked: await customerSignupsLocked(directory.pool),
+    };
+  }
+  throw new Error('Use qualification enable --image <registry/app@sha256:...> --approved-by <name> --days <1-30> [--decision <ref>], qualification disable [--by <name>], qualification create-tenant --label <text> or qualification status [--image <ref>].');
 }
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   let directory: Directory | undefined;

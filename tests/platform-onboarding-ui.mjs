@@ -36,7 +36,7 @@ try {
       assert.equal(screenshot.equals(await fs.readFile(path.join(evidence, `before-${filename}`))), true, `Standalone pixels unchanged at ${width} ${theme}`);
       for (const [value, copy] of [
         ['invite_accepted', 'Invite accepted'], ['invite_needed', 'Swarm is invite only right now'],
-        ['invite_invalid', 'This invite has expired or been used up'], ['at_capacity', 'Swarm is at capacity right now'], ['closed', 'New accounts are paused right now'],
+        ['invite_invalid', 'This invite has expired or been used up'], ['at_capacity', 'Swarm is at capacity right now'], ['closed', 'New accounts are paused right now'], ['not_open', 'Swarm is not open yet'],
       ]) {
         state = value;
         await page.goto(`${server.base}/?invite=0123456789ABCDEF0123456789ABCDEF`);

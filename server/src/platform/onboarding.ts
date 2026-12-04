@@ -1,11 +1,13 @@
 import type { PoolClient } from 'pg';
 import { signupPolicy } from './signup.js';
+import { customerSignupsLocked } from './qualification.js';
 
-export type AdmissionState = 'invite_needed' | 'invite_invalid' | 'at_capacity' | 'closed';
+export type AdmissionState = 'invite_needed' | 'invite_invalid' | 'at_capacity' | 'closed' | 'not_open';
 export class AdmissionError extends Error {
   readonly needInvite: boolean;
   constructor(readonly code: AdmissionState) {
-    super(code === 'invite_invalid' ? 'This invitation is no longer valid. It has expired or been used up.' : 'Swarm is invite only right now.');
+    super(code === 'invite_invalid' ? 'This invitation is no longer valid. It has expired or been used up.'
+      : code === 'not_open' ? 'Swarm is not open for new accounts yet. Setup checks are still running.' : 'Swarm is invite only right now.');
     this.needInvite = code === 'invite_needed' || code === 'invite_invalid';
   }
 }
@@ -27,8 +29,9 @@ export function inviteCode(value: unknown): string | undefined {
 }
 type Query = Pick<PoolClient, 'query'>;
 export async function admissionCounts(client: Query) {
+  // Internal qualification tenants are never customers and never consume customer places.
   const r = (await client.query(`SELECT count(*) FILTER (WHERE state NOT IN ('deleting','deleted','failed')) AS current,
-    count(*) FILTER (WHERE created_at >= date_trunc('day',clock_timestamp() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') AS today FROM tenants`)).rows[0];
+    count(*) FILTER (WHERE created_at >= date_trunc('day',clock_timestamp() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') AS today FROM tenants WHERE purpose='customer'`)).rows[0];
   return { current: Number(r.current), today: Number(r.today), limit: tenantLimit() };
 }
 export async function validWebInvite(client: Query, code: string) {
@@ -38,6 +41,9 @@ export async function validWebInvite(client: Query, code: string) {
  * Identity, invite use and the create job all commit or roll back together. */
 export async function admitNewTenant(client: PoolClient, provider: string, subject: string, supplied?: string) {
   await client.query(signupLock);
+  // Owner decision t210u: no new customer tenant while a qualification run's image lacks
+  // any of the five approved gates. Invitations are not consumed by this refusal.
+  if (await customerSignupsLocked(client)) throw new AdmissionError('not_open');
   const policy = await signupPolicy(client), counts = await admissionCounts(client);
   if (policy.mode === 'closed') throw new AdmissionError('closed');
   if (counts.current >= counts.limit || policy.signupsPerDay > 0 && counts.today >= policy.signupsPerDay) throw new AdmissionError('at_capacity');
