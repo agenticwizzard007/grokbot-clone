@@ -14,10 +14,12 @@
 .output-image__frame img { display: block; width: 100%; height: 100%; object-fit: scale-down; object-position: center; }
 .output-image__frame:focus-visible, .output-image__download:focus-visible, .output-images__more:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 .output-image__caption { display: flex; align-items: center; gap: 4px; min-width: 0; min-height: 44px; padding-top: 2px; }
-/* Generated names differ in the middle (banner-01, banner-02), so wrap to two lines rather than cut the end.
-   Two classes so the layout primitives rule for spans ([data-layout] :is(span)) does not reset word-break. */
+/* Two lines that break only after _ - and . (ImageCaption inserts <wbr> and shortens the middle when
+   needed). flex-basis 0 keeps the width independent of the text being fitted. Two classes so the layout
+   primitives rule for spans ([data-layout] :is(span)) does not reset these; overflow-wrap is only a
+   fallback for a single piece wider than the line. */
 .output-image .output-image__name {
-  flex: 1 1 auto; min-width: 0; font-size: 13px; line-height: 18px; color: var(--color-text-secondary); word-break: break-all;
+  flex: 1 1 0; min-width: 0; font-size: 13px; line-height: 18px; color: var(--color-text-secondary); word-break: normal; overflow-wrap: anywhere;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
 }
 .output-image__download {

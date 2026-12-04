@@ -28,6 +28,7 @@ const { appendRow, listRows, getRow } = await import('../server/src/store.js');
 const { deliverablesApi } = await import('../server/src/routes-deliverables.js');
 const { outputImages, savedFileLine, savedFileLinksByMessage, isInlineImage, artifactDownloadUrl, artifactPreviewUrl } = await import('../web/src/lib/savedFiles.js');
 const { AgentOutputImages, galleryRatio, GALLERY_LIMIT } = await import('../web/src/components/AgentOutputImages.js');
+const { nameTokens, distinguishingToken, captionPieces, fitsLines, ELLIPSIS } = await import('../web/src/lib/captionText.js');
 const { Hono } = await import('hono');
 const app = new Hono(); app.route('/api/deliverables', deliverablesApi);
 type Row = import('../server/src/types.js').Row;
@@ -208,4 +209,35 @@ test('IMG client: several images form a tidy gallery with one frame shape and a 
   assert.equal(many.match(/<figure/g)!.length, GALLERY_LIMIT);
   assert.match(many, /Show all 9 images/);
   assert.equal(renderToStaticMarkup(React.createElement(AgentOutputImages, { images: [] })), '');
+});
+
+test('IMG captions break only after separators and keep the start, the distinguishing part and the extension', () => {
+  const measure = (text: string) => text.length * 7;
+  const names = [1, 2, 3].map(n => `2026-12-04_banner-0${n}_launch_1200x627_v2.png`);
+  assert.deepEqual(nameTokens(names[0]), ['2026-', '12-', '04_', 'banner-', '01_', 'launch_', '1200x627_', 'v2.png']);
+  assert.deepEqual(nameTokens('report.final.webp'), ['report.', 'final.webp'], 'the extension stays with its word');
+  assert.equal(distinguishingToken(names[0], names), 4);
+  assert.equal(distinguishingToken('logo.svg', ['logo.svg']), undefined);
+  // Wide enough: the whole name, in two lines, no word split.
+  const whole = captionPieces(names[0], names, 210, measure)!;
+  assert.deepEqual(whole, nameTokens(names[0]));
+  // 390 gallery cell (about 16 characters a line): shortened in the middle, banner-01 and the extension kept.
+  for (const name of names) {
+    const pieces = captionPieces(name, names, 115, measure)!;
+    const text = pieces.join('');
+    assert.ok(fitsLines(pieces, 115, measure), text);
+    assert.ok(text.startsWith('2026-'), text);
+    assert.ok(text.includes(`banner-0${name[19]}_`), `${text} keeps the distinguishing part`);
+    assert.ok(text.endsWith('v2.png'), text);
+    assert.ok(pieces.includes(ELLIPSIS), text);
+    assert.ok(pieces.every(piece => piece === ELLIPSIS || nameTokens(name).includes(piece)), 'only whole pieces');
+  }
+  // A single image keeps its start and end.
+  const single = captionPieces('a-very-long-generated-file-name-for-the-hero-image.png', [], 100, measure)!;
+  assert.ok(single.join('').startsWith('a-') && single.join('').endsWith('image.png'));
+  // Nothing fits: the stylesheet clamps the full name.
+  assert.equal(captionPieces('averyveryverylongsinglewordname.png', [], 60, measure), undefined);
+  // Server rendering shows the full name with break points after separators only.
+  const html = renderToStaticMarkup(React.createElement(AgentOutputImages, { images: [{ seq: 1, artifactId: 'artifact_w', filename: names[1], mimeType: 'image/png', width: 1200, height: 627 }] }));
+  assert.match(html, /title="2026-12-04_banner-02_launch_1200x627_v2.png">2026-<wbr\/>12-<wbr\/>04_<wbr\/>banner-<wbr\/>02_<wbr\/>launch_<wbr\/>1200x627_<wbr\/>v2.png<\/span>/);
 });

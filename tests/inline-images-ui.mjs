@@ -140,6 +140,14 @@ try {
       const set = banners.slice(-4);
       assert.equal(new Set(set.map(([left]) => left)).size, 2, `${view}: banners use two columns`);
       assert.equal(new Set(set.map(([, w, h]) => `${w}x${h}`)).size, 1, `${view}: banner frames match`);
+      // Captions: at most two lines, the banner number and the extension always visible, no word split.
+      for (const n of [1, 2, 3, 4]) {
+        const caption = page.locator('.output-images.is-gallery .output-image__name').filter({ hasText: `banner-0${n}` });
+        assert.equal(await caption.count(), 1, `${view}: banner-0${n} is visible in its caption`);
+        const text = await caption.textContent();
+        assert.match(text, /\.(png|jpg|webp|svg)$/, `${view}: ${text} keeps its extension`);
+        assert.ok(await caption.evaluate(el => el.scrollHeight <= 37 && [...el.childNodes].filter(node => node.nodeType === 3).every(node => !/\s/.test(node.textContent))), `${view}: ${text} fits two lines`);
+      }
 
       // Other files keep their line exactly; images have no redundant line.
       const lines = page.locator('.saved-file-result');
