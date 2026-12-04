@@ -226,3 +226,5 @@
   .pb-routines__bar { display: none; }
   .pb-new-routine--end { display: inline-flex; width: 100%; }
 }
+/* Paper phone room header: Back, title and actions only; the room tile would force the title to wrap. */
+@media (max-width: 480px) { .pb-room-tile { display: none; } }
