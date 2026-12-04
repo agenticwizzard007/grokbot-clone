@@ -209,11 +209,12 @@ export function isTopEffort(effort: Effort | null, m: PickerModel | undefined): 
 
 /**
  * The name the model's own CLI or provider shows for a level. Stored values and CLI arguments stay the ids.
- * Claude Code's selector calls xhigh "Extra" (model_selector_config); Codex and the API providers use their
- * ids, capitalised: Low, Medium, High, Xhigh, Max, and Codex's Ultra.
+ * Claude Code's selector calls xhigh "Extra" (model_selector_config), so Claude Code plan models use it.
+ * Codex and the API providers (including Claude over an API key) use their ids, capitalised:
+ * Low, Medium, High, Xhigh, Max, and Codex's Ultra (docs/qa/R3-EFFORT-PICKER.md).
  */
-export function levelName(level: string, m: Pick<PickerModel, 'author'> | undefined): string {
-  if (level === 'xhigh' && m?.author === 'anthropic') return 'Extra';
+export function levelName(level: string, m: Pick<PickerModel, 'author' | 'billing'> | undefined): string {
+  if (level === 'xhigh' && m?.author === 'anthropic' && m.billing === 'plan') return 'Extra';
   return level.charAt(0).toUpperCase() + level.slice(1);
 }
 

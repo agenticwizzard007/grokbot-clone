@@ -87,6 +87,8 @@ test('labels follow each CLI: xhigh is Extra for Claude and Xhigh for Codex; ids
   assert.equal(levelName('xhigh', codex), 'Xhigh');
   assert.equal(effortLabel('max', claude), 'Max');
   assert.equal(effortLabel('max', codex), 'Max');
+  // Claude over an API key has no CLI selector: the API id name applies there.
+  assert.equal(levelName('xhigh', { ...claude, billing: 'api' }), 'Xhigh');
 });
 
 test('ultra and ultracode never stand in for each other', () => {
