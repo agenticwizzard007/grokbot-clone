@@ -51,12 +51,19 @@ FROM ${NODE_IMAGE}
 USER root
 ARG DEBIAN_SNAPSHOT
 ARG ZLIB_VERSION
-# Signed Debian snapshot metadata pins package resolution to one archived release.
+ARG OPENSSL_VERSION
+ARG ZSTD_VERSION
+ARG KRB5_VERSION
+# Signed Debian snapshot metadata pins package resolution to one archived release; installed
+# libraries are then upgraded to the exact fixed security versions in images.lock.json.
 RUN test -n "$DEBIAN_SNAPSHOT" \
  && rm -f /etc/apt/sources.list.d/debian.sources \
  && printf 'deb [check-valid-until=no] http://snapshot.debian.org/archive/debian/%s trixie main\ndeb [check-valid-until=no] http://snapshot.debian.org/archive/debian-security/%s trixie-security main\n' "$DEBIAN_SNAPSHOT" "$DEBIAN_SNAPSHOT" > /etc/apt/sources.list \
  && apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates iptables util-linux mount procps "zlib1g=$ZLIB_VERSION" \
+ && apt-get install -y --no-install-recommends --only-upgrade \
+      "libssl3t64=$OPENSSL_VERSION" "openssl=$OPENSSL_VERSION" "openssl-provider-legacy=$OPENSSL_VERSION" "libzstd1=$ZSTD_VERSION" \
+      "libkrb5-3=$KRB5_VERSION" "libgssapi-krb5-2=$KRB5_VERSION" "libk5crypto3=$KRB5_VERSION" "libkrb5support0=$KRB5_VERSION" \
  && rm -rf /var/lib/apt/lists/*
 # Official Docker's static binaries; no Alpine libraries, dind entrypoint or TCP daemon configuration.
 COPY --from=docker /usr/local/bin/docker /usr/local/bin/dockerd /usr/local/bin/docker-init /usr/local/bin/docker-proxy /usr/local/bin/

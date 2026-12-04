@@ -14,8 +14,8 @@ export function validatePipeline(mode,source,app,lock){
   if(!/^v\d+\.\d+\.\d+$/.test(rt?.containerdVersion??'')||!/^[a-f0-9]{40}$/.test(rt?.containerdCommit??'')||!/^v\d+\.\d+\.\d+$/.test(rt?.runcVersion??'')||!/^[a-f0-9]{40}$/.test(rt?.runcCommit??'')||!/^\d+\.\d+\.\d+$/.test(rt?.libpathrsVersion??''))throw Error('Invalid container runtime source pins');
   if(!Array.isArray(rt.goModuleUpgrades)||!rt.goModuleUpgrades.length||!rt.goModuleUpgrades.every(m=>/^[a-z0-9.-]+(\/[A-Za-z0-9._-]+)+@v\d+\.\d+\.\d+$/.test(m)))throw Error('Invalid Go module upgrades');
   if(lock.platform!=='linux/amd64'||!/^\d{8}T\d{6}Z$/.test(lock.debianSnapshot)||!/^\d+\.\d+\.\d+\.\d+-\d+$/.test(lock.chromeVersion)||!/^[a-f0-9]{64}$/.test(lock.chromeSha256))throw Error('Invalid locked platform/package inputs');
-  if(!/^\d+\.\d+\.\d+$/.test(lock.dockerVersion)||!/^[a-f0-9]{64}$/.test(lock.dockerStaticSha256)||!/^\d+\.\d+\.\d+$/.test(lock.npmVersion)||!/^sha512-[A-Za-z0-9+/]{86}==$/.test(lock.npmIntegrity))throw Error('Invalid Docker/npm release checksums');
-  if(!/^[0-9a-zA-Z:.+~-]+$/.test(lock.zlibVersion??''))throw Error('Invalid zlib package version');
+  if(!/^\d+\.\d+\.\d+$/.test(lock.dockerVersion)||!/^[a-f0-9]{64}$/.test(lock.dockerStaticSha256))throw Error('Invalid Docker release checksums');
+  for(const name of ['zlibVersion','opensslVersion','zstdVersion','krb5Version'])if(!/^[0-9a-zA-Z:.+~-]+$/.test(lock[name]??''))throw Error(`Invalid Debian package pin ${name}`);
 }
 export function main(args=process.argv.slice(2),environment=process.env){
   if(args.length!==1)throw Error('Usage: release-images.mjs --dry-run | --publish');
@@ -77,9 +77,10 @@ export function main(args=process.argv.slice(2),environment=process.env){
     }else{
       fs.writeFileSync(platformKey,generateKeyPairSync('ed25519').publicKey.export({type:'spki',format:'pem'}),{mode:0o600});
     }
-    const common={NODE_IMAGE:lock.nodeImage,DEBIAN_SNAPSHOT:lock.debianSnapshot,ZLIB_VERSION:lock.zlibVersion};
+    const common={NODE_IMAGE:lock.nodeImage,DEBIAN_SNAPSHOT:lock.debianSnapshot,ZLIB_VERSION:lock.zlibVersion,
+      OPENSSL_VERSION:lock.opensslVersion,ZSTD_VERSION:lock.zstdVersion,KRB5_VERSION:lock.krb5Version};
     const images={
-      app:build('app','Dockerfile',{...common,NPM_VERSION:lock.npmVersion,NPM_INTEGRITY:lock.npmIntegrity,SWARM_BUILD_REVISION:source}),
+      app:build('app','Dockerfile',{...common,SWARM_BUILD_REVISION:source}),
       hostBase:build('host-base','infra/tenant-host/HostBase.Dockerfile',{...common,DOCKER_IMAGE:lock.dockerImage,DOCKER_VERSION:lock.dockerVersion,DOCKER_STATIC_SHA256:lock.dockerStaticSha256,
         GO_IMAGE:lock.goImage,CONTAINERD_VERSION:lock.runtimeBuild.containerdVersion,CONTAINERD_COMMIT:lock.runtimeBuild.containerdCommit,
         RUNC_VERSION:lock.runtimeBuild.runcVersion,RUNC_COMMIT:lock.runtimeBuild.runcCommit,LIBPATHRS_VERSION:lock.runtimeBuild.libpathrsVersion,

@@ -110,6 +110,10 @@
   "engines": {
     "node": ">=22"
   },
+  "overrides": {
+    "cross-spawn": "7.1.2",
+    "ws": "8.23.1"
+  },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
     "@playwright/mcp": "0.0.85",

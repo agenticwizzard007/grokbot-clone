@@ -25,21 +25,27 @@ RUN SWARM_BUILD_REVISION="$SWARM_BUILD_REVISION" npm run build \
 FROM ${NODE_IMAGE}
 ARG DEBIAN_SNAPSHOT=""
 ARG ZLIB_VERSION=""
+ARG OPENSSL_VERSION=""
+ARG ZSTD_VERSION=""
+ARG KRB5_VERSION=""
 WORKDIR /app
+# Tenant builds (DEBIAN_SNAPSHOT set) upgrade already installed libraries to the fixed security versions in images.lock.json.
 RUN if [ -n "$DEBIAN_SNAPSHOT" ]; then \
       rm -f /etc/apt/sources.list.d/debian.sources \
       && printf 'deb [check-valid-until=no] http://snapshot.debian.org/archive/debian/%s trixie main\ndeb [check-valid-until=no] http://snapshot.debian.org/archive/debian-security/%s trixie-security main\n' "$DEBIAN_SNAPSHOT" "$DEBIAN_SNAPSHOT" > /etc/apt/sources.list; \
     fi \
- && apt-get update && apt-get install -y --no-install-recommends ca-certificates python3 ${ZLIB_VERSION:+"zlib1g=$ZLIB_VERSION"} && rm -rf /var/lib/apt/lists/*
-# The tenant pipeline can replace Node 22's older bundled npm using an exact verified tarball.
-# Empty arguments preserve the existing standalone image build.
-ARG NPM_VERSION=""
-ARG NPM_INTEGRITY=""
-RUN if [ -n "$NPM_VERSION" ]; then \
-      NPM_RELEASE_VERSION="$NPM_VERSION" NPM_RELEASE_INTEGRITY="$NPM_INTEGRITY" node --input-type=module -e \
-        'import {createHash} from "node:crypto"; import fs from "node:fs"; const v=process.env.NPM_RELEASE_VERSION; if(!/^\d+\.\d+\.\d+$/.test(v))throw Error("Invalid npm version"); const r=await fetch(`https://registry.npmjs.org/npm/-/npm-${v}.tgz`); if(!r.ok)throw Error("npm download failed"); const b=Buffer.from(await r.arrayBuffer()); if(`sha512-${createHash("sha512").update(b).digest("base64")}`!==process.env.NPM_RELEASE_INTEGRITY)throw Error("npm integrity mismatch"); fs.writeFileSync("/tmp/npm.tgz",b);' \
-      && npm install --global --ignore-scripts --no-audit --no-fund /tmp/npm.tgz \
-      && rm /tmp/npm.tgz && npm cache clean --force; \
+ && apt-get update && apt-get install -y --no-install-recommends ca-certificates python3 ${ZLIB_VERSION:+"zlib1g=$ZLIB_VERSION"} \
+ && if [ -n "$DEBIAN_SNAPSHOT" ]; then \
+      apt-get install -y --no-install-recommends --only-upgrade \
+      "libssl3t64=$OPENSSL_VERSION" "openssl=$OPENSSL_VERSION" "openssl-provider-legacy=$OPENSSL_VERSION" "libzstd1=$ZSTD_VERSION" \
+      "libkrb5-3=$KRB5_VERSION" "libgssapi-krb5-2=$KRB5_VERSION" "libk5crypto3=$KRB5_VERSION" "libkrb5support0=$KRB5_VERSION"; \
+    fi \
+ && rm -rf /var/lib/apt/lists/*
+# Tenant builds (DEBIAN_SNAPSHOT set) ship no package manager, as in the host and desktop bases: npm's bundled tar
+# has HIGH findings fixed only in tar 8, which no npm release supports. The standalone image keeps Node's npm.
+RUN if [ -n "$DEBIAN_SNAPSHOT" ]; then \
+      rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+      && rm -f /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg; \
     fi
 ENV NODE_ENV=production \
     PORT=8787 \
