@@ -142,6 +142,41 @@ test('non-allowlisted accounts connect a PC companion, never a VM one; sign-up c
   assert.ok(!createJobs.some((j) => j.user_id === allowed.id));
 });
 
+test('companion handshake in cloudvm mode is decided per account', async () => {
+  const open: WebSocket[] = [];
+  try {
+    // A non-allowlisted account's PC companion (no --multi) connects and is used as its computer.
+    const pc = await companion(createPairing('pc-user'), 'browser');
+    open.push(pc.ws);
+    assert.equal(pc.result.type, 'welcome');
+    assert.equal(pc.result.mode, 'browser');
+    assert.equal(computers.state('pc-user').provider, 'local');
+    assert.equal(computers.state('pc-user').status, 'running');
+    const shot = await withUsage({ userId: 'pc-user', botId: 'bot-pc-user' }, async () => (await computers.screen('pc-user', 'bot-pc-user')).screenshot());
+    assert.ok(shot.image, 'the PC companion serves computer tools');
+
+    // An allowlisted account's VM companion (--multi, the VM's own token) connects in multi mode.
+    const vmByToken = await companion(createPairing('vm-sleep', 'vm-vm-sleep'), 'multi');
+    open.push(vmByToken.ws);
+    assert.equal(vmByToken.result.type, 'welcome');
+    assert.equal(vmByToken.result.mode, 'multi');
+    assert.equal(computers.state('vm-sleep').provider, 'cloudvm');
+
+    // Allowlisted by email, even with an account-level token, the VM companion connects in multi mode.
+    const vmByEmail = await companion(createPairing('alice'), 'multi');
+    open.push(vmByEmail.ws);
+    assert.equal(vmByEmail.result.type, 'welcome');
+    assert.equal(vmByEmail.result.mode, 'multi');
+
+    // The cross cases are refused with a clear reason.
+    assert.equal((await companion(createPairing('pc-user'), 'multi')).result.code, 4403, 'no VM companion without the allowlist or a VM token');
+    assert.equal((await companion(createPairing('alice'), 'browser')).result.code, 4403, 'an allowlisted account uses its VM companion');
+  } finally {
+    for (const ws of open) ws.terminate();
+    await until(() => !companionConnected('pc-user') && !companionConnected('vm-sleep') && !companionConnected('alice'));
+  }
+});
+
 test('VM size is capped at VM_MAX_MEMORY_MB (2048) on two shared vCPUs so Fly can suspend it', () => {
   for (let i = 0; i < 3; i++) db.prepare('INSERT INTO bots(id,user_id,name,created_at,updated_at) VALUES (?,?,?,?,?)').run(`extra-${i}`, 'vm-sleep', `extra ${i}`, t0, t0);
   assert.deepEqual(cloud.sizeFor('vm-sleep'), { memoryMb: 2048, cpus: 2 });
