@@ -29,7 +29,9 @@ export function ComputerViewer() {
   const screenRef = useRef<HTMLDivElement>(null);
   const rfbRef = useRef<RFBType | null>(null);
   const [mode, setMode] = useState<Mode>(() => (useStore.getState().viewerControl ? 'control' : 'watch'));
-  useEffect(() => { if (useStore.getState().viewerControl) useStore.setState({ viewerControl: false }); }, []);
+  // Take control requests (a takeover card, or a /?screen= link) also apply when the viewer is already open in Watch.
+  const controlRequested = useStore((s) => s.viewerControl);
+  useEffect(() => { if (controlRequested) { setMode('control'); useStore.setState({ viewerControl: false }); } }, [controlRequested]);
   const [conn, setConn] = useState<Conn>('connecting');
   const [attempt, setAttempt] = useState(0);
   const visible = usePageVisible();

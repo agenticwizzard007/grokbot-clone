@@ -62,6 +62,7 @@ export const api = {
   approve: (approvalId: string, decision: 'allow' | 'always' | 'deny') => req<{ ok: true; status: ApprovalStatus }>('POST', `/approvals/${approvalId}`, { decision }),
   answer: (id: string, seq: number, answer: string) => req<{ ok: true }>('POST', `/bots/${id}/cards/${seq}/answer`, { answer }),
   dismiss: (id: string, seq: number) => req<{ ok: true }>('POST', `/bots/${id}/cards/${seq}/dismiss`),
+  decideMcp: (id: string, seq: number, requestId: string, decision: 'allow' | 'deny' | 'retry') => req<{ ok: true }>('POST', `/bots/${id}/cards/${seq}/mcp`, { requestId, decision }),
 
   routines: (id: string) => req<{ routines: Routine[] }>('GET', `/bots/${id}/routines`),
   setRoutine: (rid: string, enabled: boolean) => req<{ routine: Routine }>('PATCH', `/routines/${rid}`, { enabled }),

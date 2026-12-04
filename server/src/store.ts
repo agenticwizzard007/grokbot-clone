@@ -52,6 +52,8 @@ export function previewFor(b: RowBody): string | null {
   }
   if (b.card === 'question') return b.question;
   if (b.card === 'vault') return b.status === 'pending' ? 'Waiting for you: save a login securely' : b.status === 'saved' ? `Saved ${b.label} to the vault` : 'Secure login form closed';
+  if (b.card === 'takeover') return b.status === 'waiting' ? `Waiting for you: ${b.reason}` : b.status === 'done' ? 'Took over the screen' : 'Screen takeover ended';
+  if (b.card === 'mcp') return b.status === 'pending' ? `Waiting for you: add MCP server ${b.name}` : b.status === 'needs_auth' ? `Connect MCP server ${b.name}` : b.status === 'connected' ? `Connected MCP server ${b.name}` : b.status === 'denied' ? `Not added: ${b.name}` : `MCP server ${b.name}`;
   if (b.card === 'connect') return b.status === 'pending' ? `Connect ${b.toolkitName}` : b.status === 'connected' ? `Connected ${b.toolkitName}` : b.status === 'skipped' ? `Skipped: Connect ${b.toolkitName}` : `Expired: Connect ${b.toolkitName}`;
   return 'Draft';
 }

@@ -1,0 +1,32 @@
+/* ---------- chat fixes (t205u): takeover widget and MCP approval card ---------- */
+.takeover-card, .mcp-card { width: 480px; box-shadow: var(--color-border-tertiary) 0 0 0 1px inset; }
+.takeover-card__icon {
+  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 36px; height: 36px;
+  border-radius: 10px; background: var(--color-bg-tertiary); color: var(--color-text-primary);
+}
+.takeover-panel { display: flex; flex-direction: column; gap: 10px; padding: 10px 16px 16px; }
+.question-card .takeover-panel { padding: 0 16px 12px; }
+.takeover-panel__screen {
+  position: relative; display: block; width: 100%; aspect-ratio: 16 / 9; padding: 0; overflow: hidden; cursor: pointer;
+  border: 1px solid var(--color-border-tertiary); border-radius: 10px; background: var(--color-bg-tertiary); color: var(--color-text-secondary);
+}
+.takeover-panel__screen:focus-visible { outline: 2px solid var(--color-accent, currentColor); outline-offset: 2px; }
+.takeover-panel__screen img { display: block; width: 100%; height: 100%; object-fit: contain; background: #000; }
+.takeover-panel__placeholder {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  font-size: 13px; line-height: 18px; letter-spacing: 0.195px; color: var(--color-text-secondary);
+}
+.takeover-panel__live {
+  position: absolute; top: 8px; left: 8px; padding: 2px 8px; border-radius: var(--radius-full);
+  background: rgba(0, 0, 0, 0.62); color: #fff; font-size: 12px; font-weight: 500; line-height: 16px;
+}
+.takeover-panel__foot { display: flex; align-items: center; gap: 12px; }
+.takeover-panel__reason { flex: 1 1 0; min-width: 0; font-size: 14px; line-height: 20px; color: var(--color-ink); overflow-wrap: anywhere; }
+.takeover-panel__button { flex-shrink: 0; min-height: 44px; padding: 8px 18px; }
+.takeover-card.is-resolved .takeover-panel__live { display: none; }
+.mcp-card__note { color: var(--color-text-secondary); }
+.mcp-card .card__actions .btn { min-height: 44px; }
+@media (max-width: 520px) {
+  .takeover-panel__foot { flex-direction: column; align-items: stretch; }
+  .takeover-panel__button { width: 100%; }
+}

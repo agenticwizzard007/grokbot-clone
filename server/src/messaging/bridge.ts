@@ -10,6 +10,7 @@ import { hub } from '../lib/hub.js';
 import { appendRow, clearConversation, emitBot, getBotRow, getLive, getRow, listBots, onRowChange, updateRow } from '../store.js';
 import { currentTrigger, enqueue, interrupt, isBotBusy, runInBotQueue, type Trigger } from '../agent/loop.js';
 import { dispatchRoomMessage } from '../agent/rooms.js';
+import { screenLink } from '../agent/captcha.js';
 import { activateSetup, getSetup } from '../bot-setup.js';
 import { connectionsDetail, toolkitInfo } from '../composio.js';
 import { connectedDate, visibleConnections, connectionStatusLabel, fallbackAccountLabel } from '../connection-details.js';
@@ -372,6 +373,14 @@ function onRow(userId: string, row: Row, isNew: boolean) {
     const quote = t?.type === 'user' && textOrigin && t.channel === textOrigin ? t.quote : undefined;
     void deliver(userId, { text: replyText(userId, bot, b), quote }, { botId: row.botId, kind: 'reply', slot, channel })
       .then(() => (spoken ? voiceReply(userId, row.botId, redactTextCredentials(b.text), channel) : undefined));
+    return;
+  }
+
+  // A takeover card cannot render in a text channel: a conversation that came in by text gets the screen link there.
+  if (b.type === 'card' && b.card === 'takeover') {
+    if (!isNew || b.status !== 'waiting' || !textOrigin) return;
+    const slot = claimRow(userId, row.botId, row.generation, row.seq, 'reply');
+    if (slot) void deliver(userId, { text: `**${bot.name}** needs you on its screen: ${clip(b.reason, 400)}\nTake over: ${screenLink(b.botId)}` }, { botId: row.botId, kind: 'reply', slot, channel: textOrigin });
     return;
   }
 

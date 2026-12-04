@@ -12,6 +12,8 @@ import { TurnInterruption, interruptionMessage, type InterruptionSource } from '
 import { recordModelUsage, withUsage } from '../usage.js';
 import { selectedCli } from '../cli/store.js';
 import { agentCli } from '../cli/catalog.js';
+import { modelWaitDetail } from './run-status.js';
+import { settleWaitingTakeovers } from './takeover.js';
 import { withNativeTools, type NativeToolHandler } from '../cli/native-tools.js';
 import { llmClient, llmProvider, modelFor, withFast, modelInfo, prepareInput, textOnlyInput, providerFields, serverTools, tagOutput } from '../lib/llm.js';
 import { db, now } from '../db.js';
@@ -154,6 +156,8 @@ export function enqueue(botId: string, trigger: Trigger) {
   }
   const job = acceptJob(botId, trigger);
   afterCommit(() => { void beforeForegroundTurn(job.userId,botId).catch(()=>console.error('[learning] foreground admission fence failed')); });
+  // The user wrote back: a takeover card still waiting in this chat is finished.
+  if (trigger.type === 'user' && !trigger.voiceAssignment) settleWaitingTakeovers(botId);
   if (question?.body.type === 'card' && question.body.card === 'question' && trigger.type === 'user') {
     updateRow(botId, question.seq, { ...question.body, status: 'answered', answer: question.body.answer ?? trigger.text, answerJobId: job.id });
   } else if (question?.body.type === 'card' && question.body.card === 'connect' && trigger.type === 'system') {
@@ -573,7 +577,8 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
         else if (state.outputs.some(value => value.__endTurn)) nativeBoundary = 'end';
         else if (state.replan) nativeBoundary = 'replan';
         else if (nativeCount >= CLI_TOOL_CHECKPOINT_INTERVAL) nativeBoundary = 'checkpoint';
-        if (!nativeBoundary) setLive(botId, { activity: { kind: 'thinking', detail: selectedCli(userId) === 'claude' ? 'Waiting for Claude' : 'Waiting for Codex', since: now() } });
+        // The agent's own plan and model (agentCli), never the account's plan preference.
+        if (!nativeBoundary) setLive(botId, { activity: { kind: 'thinking', detail: modelWaitDetail(agentCli(userId, botId), runModelNames.get(ctx)), since: now() } });
         // Wrappers can finish while their resolved action waits for a decision.
         // Use the persisted admission and tool name, not the wrapper's return label.
         const pending = state.approvalId ? db.prepare("SELECT call_id FROM approvals WHERE id=? AND bot_id=? AND status='pending'").get(state.approvalId, botId) as { call_id: string } | undefined : undefined;
@@ -1029,6 +1034,8 @@ function turnAudience(ctx: Pick<ToolCtx, 'roomId'>): { audience?: 'internal' } {
 
 const imageWarnings = new WeakSet<ToolCtx>();
 const planFallbackNotices = new WeakSet<ToolCtx>();
+/** The display name of the model the current generation runs on, for the live status after native tool results. */
+const runModelNames = new WeakMap<ToolCtx, string>();
 async function callModel(ctx: ToolCtx, toolsPromise: Promise<any[]>, signal: AbortSignal, refreshes=0, setupRetries=0): Promise<{ output: any[] }> {
   const { botId, userId } = ctx;
   const bot = getBotRow(botId);
@@ -1114,8 +1121,8 @@ async function callModel(ctx: ToolCtx, toolsPromise: Promise<any[]>, signal: Abo
   latency('model_prepare', prepareStart, { botId, model });
 
   const modelStart = performance.now();
-  const cli = agentCli(userId, botId);
-  setLive(botId, { activity: { kind: 'thinking', detail: cli === 'claude' ? 'Waiting for Claude' : cli === 'codex' ? 'Waiting for Codex' : 'Waiting for model response', since: now() } });
+  runModelNames.set(ctx, info?.name ?? '');
+  setLive(botId, { activity: { kind: 'thinking', detail: modelWaitDetail(agentCli(userId, botId), info?.name), since: now() } });
   let receivedText = false;
   let stream: any;
   try {

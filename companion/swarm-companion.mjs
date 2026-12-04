@@ -67,7 +67,7 @@ import http from 'node:http';
 import https from 'node:https';
 import { randomUUID } from 'node:crypto';
 
-const VERSION = '1.6.1';
+const VERSION = '1.6.3';
 const W = 1280;
 const H = 800;
 
@@ -1923,6 +1923,83 @@ async function stopProfileChrome(profile, timeoutMs = 10_000) {
   }
 }
 
+/** Chrome's startup output, bounded and redacted: URL queries, fragments and credentials never reach the log. */
+export function redactChromeOutput(text) {
+  return String(text)
+    .replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/@]*@/gi, '$1[redacted]@')
+    .replace(/([?#])[^\s'")]+/g, '$1[redacted]')
+    .replace(/\b(token|key|secret|password|auth)[=:]\s*\S+/gi, '$1=[redacted]');
+}
+
+/**
+ * Starts (or keeps waiting on) one screen's Chrome until its DevTools endpoint answers.
+ * - A Chrome this screen launched that is still alive inside its startup window is waited on, never stopped:
+ *   a slow cold start (first boot of a VM on a shared CPU) is not a failure.
+ * - An early exit fails at once with the exit code or signal and the last line Chrome printed.
+ * - The wait adapts: a cold first start gets up to coldMs (45 s); later starts get twice the last observed
+ *   start time, at least warmMs (20 s) and at most coldMs.
+ * Every outcome is logged with how long CDP took, so a failure carries its reason.
+ */
+export function chromeStarter({ label, cdpUp, launch, stop, log = () => {}, sleep: wait = sleep, clock = Date.now, coldMs = 45_000, warmMs = 20_000, pollMs = 250 }) {
+  let current = null;
+  let lastReadyMs = 0;
+  let everUp = false;
+  let starting = null;
+  const windowMs = () => (everUp ? Math.min(coldMs, Math.max(warmMs, lastReadyMs * 2)) : coldMs);
+  const lastLine = (run) => run.output.split('\n').map((l) => l.trim()).filter(Boolean).at(-1)?.slice(0, 300) ?? '';
+  const tail = (run) => run.output.split('\n').filter(Boolean).slice(-6).join(' | ').slice(-1200);
+  const exitText = (exit) => (exit.signal ? `signal ${exit.signal}` : `code ${exit.code}`);
+  const begin = async () => {
+    if (current && !current.exit) log(`Chrome for ${label} did not answer within ${Math.round((clock() - current.startedAt) / 1000)} s; restarting it.`);
+    await stop();
+    const run = { startedAt: clock(), cold: !everUp, window: windowMs(), exit: null, output: '' };
+    const proc = launch();
+    run.pid = proc.pid;
+    const keep = (chunk) => { run.output = (run.output + redactChromeOutput(chunk)).slice(-8192); };
+    proc.stderr?.on('data', keep);
+    proc.stdout?.on('data', keep);
+    proc.on('error', (e) => { run.exit ??= { code: null, signal: null, error: e.message }; });
+    proc.on('exit', (code, signal) => { run.exit ??= { code, signal }; });
+    current = run;
+    return run;
+  };
+  const attempt = async () => {
+    if (await cdpUp()) { everUp = true; return; }
+    const live = current && !current.exit && clock() - current.startedAt < current.window;
+    const run = live ? current : await begin();
+    if (live) log(`Chrome for ${label} is still starting (${Math.round((clock() - run.startedAt) / 1000)} s); waiting for it instead of restarting it.`);
+    for (;;) {
+      if (await cdpUp()) {
+        lastReadyMs = clock() - run.startedAt;
+        everUp = true;
+        log(`Chrome for ${label} ready in ${lastReadyMs} ms${run.cold ? ' (cold start)' : ''}.`);
+        return;
+      }
+      if (run.exit) {
+        const reason = run.exit.error ? `could not run (${run.exit.error})` : `exited (${exitText(run.exit)})`;
+        log(`Chrome for ${label} ${reason} after ${clock() - run.startedAt} ms. Output: ${tail(run) || '(none)'}`);
+        const line = lastLine(run);
+        throw new Error(`Chrome ${reason}${line ? `: ${line}` : ''}.`);
+      }
+      if (clock() - run.startedAt >= run.window) {
+        log(`Chrome for ${label} is running but DevTools did not answer within ${Math.round(run.window / 1000)} s (pid ${run.pid}). Output: ${tail(run) || '(none)'}`);
+        const line = lastLine(run);
+        throw new Error(`Chrome did not start within ${Math.round(run.window / 1000)} s${line ? `. Last output: ${line}` : ''}.`);
+      }
+      await wait(pollMs);
+    }
+  };
+  return {
+    ensure: () => (starting ??= attempt().finally(() => { starting = null; })),
+    get current() { return current; },
+  };
+}
+
+/** Chrome writes shared memory to /dev/shm; a small one (a container default of 64 MB) crashes heavy pages. */
+function smallDevShm() {
+  try { const s = fs.statfsSync('/dev/shm'); return s.blocks * s.bsize < 512 * 1024 * 1024; } catch { return true; }
+}
+
 function freeDisplay() {
   for (let n = 10; n < 300; n++) {
     if (!usedDisplays.has(n) && !fs.existsSync(`/tmp/.X11-unix/X${n}`) && !fs.existsSync(`/tmp/.X${n}-lock`)) return n;
@@ -1951,26 +2028,32 @@ async function createScreen(botId) {
     // Chrome's DevTools port for Playwright: on loopback only, one per screen.
     const cdpPort = 9200 + n;
     const cdpUp = () => fetch(`http://127.0.0.1:${cdpPort}/json/version`, { signal: AbortSignal.timeout(1500) }).then((r) => r.ok, () => false);
-    let chromeStarting = null;
-    const ensureChrome = () => chromeStarting ??= (async () => {
-      if (await cdpUp()) return;
+    const smallShm = smallDevShm();
+    const chrome = chromeStarter({
+      label: botId, cdpUp, log,
       // A Chrome left behind by an earlier companion (crash or restart) may still hold this profile on another
       // display, and a profile restored on a new machine (an archived VM) keeps a lock naming the old host.
       // Either makes a new Chrome hand off to it or refuse the profile. This profile belongs to this Bot alone.
-      await stopProfileChrome(profile);
-      const [rc, ra] = asAgent('rm', ['-f', ...['SingletonLock', 'SingletonSocket', 'SingletonCookie'].map((f) => path.join(profile, f))]);
-      await exec(rc, ra).catch(() => {});
-      const [c, a] = asAgent('env', [`DISPLAY=${display}`, CHROME, `--user-data-dir=${profile}`, `--remote-debugging-port=${cdpPort}`, '--remote-debugging-address=127.0.0.1',
-        '--no-first-run', '--no-default-browser-check', '--password-store=basic', '--disable-features=Translate,MediaRouter', '--hide-crash-restore-bubble',
-        '--window-position=0,0', `--window-size=${SCREEN_W},${SCREEN_H}`, '--start-maximized', ...(NO_SANDBOX ? ['--no-sandbox'] : []), 'about:blank']);
-      const p = spawn(c, a, { env, stdio: 'ignore' });
-      p.on('error', () => {});
-      for (let i = 0; i < 80 && !(await cdpUp()); i++) await sleep(250);
-      if (!(await cdpUp())) throw new Error('Chrome did not start.');
+      stop: async () => {
+        await stopProfileChrome(profile);
+        const [rc, ra] = asAgent('rm', ['-f', ...['SingletonLock', 'SingletonSocket', 'SingletonCookie'].map((f) => path.join(profile, f))]);
+        await exec(rc, ra).catch(() => {});
+      },
+      launch: () => {
+        const [c, a] = asAgent('env', [`DISPLAY=${display}`, CHROME, `--user-data-dir=${profile}`, `--remote-debugging-port=${cdpPort}`, '--remote-debugging-address=127.0.0.1',
+          '--no-first-run', '--no-default-browser-check', '--password-store=basic', '--disable-features=Translate,MediaRouter', '--hide-crash-restore-bubble',
+          '--window-position=0,0', `--window-size=${SCREEN_W},${SCREEN_H}`, '--start-maximized', ...(smallShm ? ['--disable-dev-shm-usage'] : []), ...(NO_SANDBOX ? ['--no-sandbox'] : []), 'about:blank']);
+        // stderr is kept (bounded, redacted) so a failed start logs why; stdout carries nothing useful.
+        return spawn(c, a, { env, stdio: ['ignore', 'ignore', 'pipe'] });
+      },
+    });
+    const ensureChrome = async () => {
+      if (await cdpUp()) return;
+      await chrome.ensure();
       // Give Chrome the keyboard too: a window manager on a virtual screen doesn't always focus new windows.
       const ids = (await exec('xdotool', ['search', '--onlyvisible', '--class', '[Cc]hrome'], { env }).catch(() => Buffer.from(''))).toString().trim().split('\n').filter(Boolean);
       if (ids.length) await exec('xdotool', ['windowactivate', ids.at(-1)], { env }).catch(() => {});
-    })().finally(() => { chromeStarting = null; });
+    };
     let mcp = null;
     let mcpStarting = null;
     // One Playwright per Bot, even when the warm-up and the first task ask at the same moment.
