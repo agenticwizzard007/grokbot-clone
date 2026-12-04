@@ -46,3 +46,7 @@
 .usage-active-model :is(.layout-row__title, .layout-row__subtitle) {
   overflow-wrap: anywhere;
 }
+
+/* PB-P: the token total is a stat block of the report card at every width, not a card inside it (phones matched in ef38b88). */
+:root .paper-shell .settings-reference .usage-report-card .usage-token-summary .usage-tile { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+:root .paper-shell .usage-report-card .usage-token-summary { padding-block: 12px; }

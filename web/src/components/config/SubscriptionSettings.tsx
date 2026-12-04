@@ -325,7 +325,7 @@ function AccountSubscriptionSettings({ accountId, accountEmail }: { accountId: s
         <button type="button" className={!selected ? 'is-active' : ''} aria-pressed={!!status && !selected} disabled={disabled} onClick={() => void select(null)}>API key</button>
       </ButtonGroup>} /></Card></Section>
     <Section title="Plan usage"><Card>{usageConnected ? <PlanUsageContent summary={planUsage.summary} error={planUsage.error} />
-      : <p className="status-empty" role="status"><strong>Not connected</strong><span>Connect a plan or add an API key to see usage here.</span></p>}</Card></Section>
+      : <p className="status-empty" role="status"><strong>Not connected</strong></p>}</Card></Section>
     <Section title="Plans" footer={statusKnown && !selected ? <p className="status-note">Bots are set to use an API key. To use a connected plan, choose Plan above.</p> : undefined}><Card variant="list">
       {(['claude', 'codex'] as const).map(id => {
         const connection = modelAccessStatus(status, id, stale);

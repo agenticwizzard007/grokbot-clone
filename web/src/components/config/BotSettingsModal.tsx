@@ -28,6 +28,8 @@ import '../../styles/setup-paper.css';
 import { startFreshConversation } from '../../lib/useFreshConversation';
 import { conversationUsagePercent } from '../../lib/conversationUsage';
 import '../../styles/bot-details.css';
+import { Brain, Plus, Search, Sparkles } from 'lucide-react';
+import type { SkillProposal } from '../../lib/configApi';
 
 export function BotSettingsModal({ inline = false }: { inline?: boolean } = {}) {
   const target = useConfigUI((s) => s.botSettings);
@@ -100,7 +102,6 @@ function BotSettingsPage({ bot, tab, inline, userId }: { bot: Bot; tab: BotSetti
     { id: 'learning', label: 'Learning' },
     { id: 'analytics', label: 'Analytics' },
   ];
-  const label = tabs.find(item => item.id === tab)?.label;
   const sourcesOpen = tab === 'memories' && showSources;
   useEffect(() => {
     if (!inline) return;
@@ -127,7 +128,8 @@ function BotSettingsPage({ bot, tab, inline, userId }: { bot: Bot; tab: BotSetti
             <button type="button" className="cfg-btn cfg-btn--danger" onClick={() => { setGeneralDraft(null); useConfigUI.getState().resolveLeaveBotSettings(true); }}>Discard</button>
           </ButtonGroup>
         </div>}
-        <Section title={sourcesOpen ? 'Conversation sources' : label}>
+        {/* The selected tab already names the page; only a nested view gets its own title. */}
+        <Section title={sourcesOpen ? 'Conversation sources' : undefined}>
         <div className="bot-settings-page__content" key={tab}>
           {loadError && ['skills', 'memories', 'routines'].includes(tab) && <div className="cfg-error" role="alert">Could not load settings: {loadError} <button className="cfg-btn cfg-btn--secondary" type="button" onClick={reload}>Retry</button></div>}
           {tab === 'general' && <GeneralTab bot={bot} onClose={discardAndClose} draft={generalDraft} setDraft={setGeneralDraft} />}
@@ -212,9 +214,9 @@ function GeneralTab({ bot, onClose, draft: generalDraft, setDraft }: { bot: Bot;
   return <form id="pb-general-form" className="cfg-page pb-general" onSubmit={event => { event.preventDefault(); if (!saving) void save(); }}>
     <Field label="Name" htmlFor="cfg-name"><input id="cfg-name" className="text-input" value={draft.name} maxLength={60} onChange={e => put('name', e.target.value)} aria-invalid={!nameOk} /></Field>
     <Field label="Role" htmlFor="cfg-label"><input id="cfg-label" className="text-input" value={draft.label} maxLength={40} onChange={e => put('label', e.target.value)} /></Field>
-    <Field label="Model"><BotModelField value={draft.model} onChange={chooseModel} /></Field>
+    <Field label="Model"><BotModelField value={draft.model} onChange={chooseModel} detail={supportedEfforts.length && selectedEffort ? effortLabel(selectedEffort, modelInfo) : ''} /></Field>
     <Field label="Instructions" htmlFor="cfg-instructions"><textarea id="cfg-instructions" className="text-input cfg-textarea" rows={4} value={draft.instructions} maxLength={8000} onChange={e => put('instructions', e.target.value)} /></Field>
-    <Row title="Approvals" trailing={<button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => useConfigUI.getState().openAppSettings('permissions')}>Permissions</button>} />
+    <Row className="pb-approvals-row" title="Approvals" trailing={<button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => useConfigUI.getState().openAppSettings('permissions')}>Permissions</button>} />
     <details className="pb-disclosure"><summary>More</summary>
       <Section title="Appearance"><Row leading={<BotAvatar shape={draft.avatarShape} color={draft.avatarColor} size={32} />} title="Character" trailing={<button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => setPicker(!picker)} aria-expanded={picker}>{picker ? 'Done' : 'Change look'}</button>} />
         {picker && <LookPicker shape={draft.avatarShape} color={draft.avatarColor} onShape={v => put('avatarShape', v)} onColor={v => put('avatarColor', v)} />}
@@ -255,8 +257,24 @@ function LookPicker({ shape, color, onShape, onColor }: { shape: AvatarShape; co
 
 function SkillsTab({ bot, skills, onChange }: { bot: Bot; skills: KnowledgeSkill[] | undefined; onChange: () => void }) {
   const [editing, setEditing] = useState<string | 'new' | null>(null);
+  const version = (skills ?? []).map(s => `${s.id}:${s.revision}`).join(',');
+  const review = useRef<HTMLDetailsElement>(null);
+  // A suggestion opens the existing review list, where Approve and Dismiss live.
+  const openReview = () => {
+    const outer = review.current;
+    if (!outer) return;
+    outer.open = true;
+    requestAnimationFrame(() => {
+      const changes = outer.querySelector<HTMLDetailsElement>('details.knowledge-item');
+      if (changes) changes.open = true;
+      (changes ?? outer).scrollIntoView({ block: 'nearest' });
+      (changes ?? outer).querySelector<HTMLElement>('summary')?.focus({ preventScroll: true });
+    });
+  };
   return (
     <div className="cfg-page">
+      <SuggestedSkill bot={bot} version={version} onReview={openReview} />
+      <Section className="pb-skills" title="Skills" action={editing !== 'new' && <button type="button" className="cfg-btn cfg-btn--secondary pb-add-btn" onClick={() => setEditing('new')}><Plus size={16} aria-hidden />Add skill</button>}>
       {editing === 'new' && <SkillEditor botId={bot.id} onDone={() => { setEditing(null); onChange(); }} />}
       {!skills ? <div className="cfg-empty">Loading...</div> : skills.length === 0 && editing !== 'new' ? (
         <div className="cfg-empty">
@@ -274,10 +292,32 @@ function SkillsTab({ bot, skills, onChange }: { bot: Bot; skills: KnowledgeSkill
           ))}
         </div>
       )}
-      <details className="pb-disclosure"><summary>Review skills</summary><SkillReview botId={bot.id} version={(skills ?? []).map(s => `${s.id}:${s.revision}`).join(',')} onChange={onChange} /></details>
-      {editing !== 'new' && <div className="setup-paper__actions"><button type="button" className="cfg-btn cfg-btn--primary" onClick={() => setEditing('new')}>Add skill</button></div>}
+      </Section>
+      <details className="pb-disclosure" ref={review}><summary>Review skills</summary><SkillReview botId={bot.id} version={version} onChange={onChange} /></details>
     </div>
   );
+}
+
+/** The newest pending skill proposal, shown as a card above the list. Not now hides it until the next visit. */
+function SuggestedSkill({ bot, version, onReview }: { bot: Bot; version: string; onReview: () => void }) {
+  const [proposal, setProposal] = useState<SkillProposal | null>(null);
+  const [hidden, setHidden] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    configApi.skillProposals(bot.id).then(value => {
+      if (active) setProposal(value.proposals.filter(item => item.status === 'pending').sort((a, b) => b.createdAt - a.createdAt)[0] ?? null);
+    }).catch(() => { if (active) setProposal(null); });
+    return () => { active = false; };
+  }, [bot.id, version]);
+  if (!proposal || hidden === proposal.id) return null;
+  return <Card className="pb-suggestion" role="group" aria-label="Suggested skill">
+    <div className="pb-suggestion__head"><span className="pb-entry-card__tile"><Sparkles size={18} aria-hidden /></span>
+      <div className="pb-entry-card__text"><strong>{proposal.baseRevision ? 'Skill update from chat' : 'New skill from chat'}</strong><span>{bot.name} suggested: {proposal.content.name}</span></div></div>
+    <div className="pb-suggestion__actions">
+      <button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => setHidden(proposal.id)}>Not now</button>
+      <button type="button" className="cfg-btn cfg-btn--primary" onClick={onReview}>Review skill</button>
+    </div>
+  </Card>;
 }
 
 function SkillEditor({ botId, skill, onDone }: { botId: string; skill?: KnowledgeSkill; onDone: () => void }) {
@@ -333,18 +373,16 @@ function MemoriesTab({ bot, data, onChange, onSearch }: { bot: Bot; data: BotSet
   return (
     <div className="cfg-page">
       {memoryError && <div className="cfg-error" role="alert">{memoryError}</div>}
-      {(
-        <input className="text-input" placeholder="Search memories" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search memories" />
-      )}
+      <label className="pb-search"><Search size={16} aria-hidden /><input className="text-input" placeholder="Search memories" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search memories" /></label>
       {!data ? <div className="cfg-empty">Loading...</div> : memories.length === 0 ? (
         <div className="cfg-empty">{q ? 'No memories match.' : 'No memories yet.'}</div>
       ) : (
         <div className="cfg-list">
           {memories.map((m) => (
             <Card key={m.id}><details>
-              <summary className="knowledge-item__row"><span><strong>{m.text}</strong><small>{m.target === 'environment' ? 'Environment fact' : 'User preference'}{m.evidenceKind ? ` · ${m.evidenceKind} evidence` : ''}</small></span><span className="knowledge-item__action">Open memory</span></summary>
+              <summary className="knowledge-item__row pb-memory"><Brain size={18} className="pb-memory__icon" aria-hidden /><span><strong>{m.text}</strong><small>{m.source === 'learned' ? 'Learned' : 'Saved in chat'} · {shortDate(m.createdAt)}</small></span><span className="knowledge-item__action">Open memory</span></summary>
               <div className="knowledge-item__details">
-                <p className="native-meta">{m.source === 'learned' ? 'Learned' : 'Saved in chat'} · {shortDate(m.createdAt)} · revision {m.revision}</p>
+                <p className="native-meta">{m.target === 'environment' ? 'Environment fact' : 'User preference'}{m.evidenceKind ? ` · ${m.evidenceKind} evidence` : ''} · revision {m.revision}</p>
                 <MemoryEvidence key={`${m.id}:${m.revision}`} memory={m} onChange={onChange} />
                 <KnowledgeScopeControl kind="memories" item={m} onChange={onChange} />
                 <details className="knowledge-item__confirm"><summary>Forget this memory?</summary><p>It will no longer be used or relearned from these sources. The earlier record remains in history.</p><button type="button" className="cfg-btn cfg-btn--danger" onClick={() => void remove(m)}>Forget memory</button></details>
@@ -353,6 +391,7 @@ function MemoriesTab({ bot, data, onChange, onSearch }: { bot: Bot; data: BotSet
           ))}
         </div>
       )}
+      <button type="button" className="cfg-btn cfg-btn--secondary pb-add-btn pb-add-memory" onClick={() => { prefillComposer(bot.id, 'Please remember: '); openConversation(bot.id); }}><Plus size={16} aria-hidden />Add a memory</button>
       <details className="pb-disclosure"><summary>More</summary>
       <details className="knowledge-item"><summary className="knowledge-item__row"><span><strong>Pending changes</strong></span><span className="knowledge-item__action">Review</span></summary><PendingMemoryChanges botId={bot.id} onChange={onChange} /></details>
       <div className="knowledge-item knowledge-item__row"><div><strong>Conversation sources</strong></div><button type="button" className="cfg-btn cfg-btn--secondary" onClick={onSearch}>Search</button></div>
@@ -368,7 +407,6 @@ function MemoriesTab({ bot, data, onChange, onSearch }: { bot: Bot; data: BotSet
         </details>
       )}
       </details>
-      <button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => { prefillComposer(bot.id, 'Please remember: '); openConversation(bot.id); }}>Add memory</button>
     </div>
   );
 }
@@ -383,8 +421,10 @@ function RoutinesTab({ bot, routines }: { bot: Bot; routines: Routine[] | undefi
     prefillComposer(bot.id, ROUTINE_PROMPT);
     openConversation(bot.id);
   };
+  const newRoutine = (placement: 'bar' | 'end') => <button type="button" className={`cfg-btn cfg-btn--primary pb-add-btn pb-new-routine pb-new-routine--${placement}`} onClick={askInChat}><Plus size={16} aria-hidden />New routine</button>;
   return (
     <div className="cfg-page">
+      <div className="pb-routines__bar">{newRoutine('bar')}</div>
       {flash && <span role="status">{flash}</span>}
       {!routines ? <div className="cfg-empty">Loading...</div> : routines.length === 0 ? (
         <div className="cfg-empty">No routines yet.</div>
@@ -393,7 +433,7 @@ function RoutinesTab({ bot, routines }: { bot: Bot; routines: Routine[] | undefi
           {routines.map((r) => <RoutineItem key={r.id} r={r} onFlash={say} />)}
         </div>
       )}
-      <div className="setup-paper__actions"><button type="button" className="cfg-btn cfg-btn--secondary" onClick={askInChat}>New routine</button></div>
+      {newRoutine('end')}
       <details className="pb-disclosure"><summary>History</summary><RoutineHistory botId={bot.id} /></details>
     </div>
   );

@@ -196,3 +196,20 @@ test('reviewed trailing empty-state nodes require an exact end anchor and full s
   reviews[settingsKey].insertions[0].before = settingsExpected.nodes.at(-1);
   assert.throws(() => compareDefaultView(settingsKey, value, settingsExpected, reviews), /pinned insertion anchor/);
 });
+
+const redesigned = { [key]: { reason: 'Paper v3 redesign of this view.', reference: 'docs/design/paper/build/pb-p-app/references/bot-activity-390-light.png', nodes: changed().nodes } };
+test('a reviewed node snapshot accepts exactly its recorded nodes', () => {
+  assert.equal(compareDefaultView(key, changed(), expected, redesigned), 'reviewed');
+});
+test('a reviewed node snapshot rejects any other node change', () => {
+  const value = changed(); value.nodes[1].font = '16px serif';
+  assert.throws(() => compareDefaultView(key, value, expected, redesigned), /exact reviewed node snapshot/);
+});
+test('a reviewed node snapshot keeps the tokens pinned', () => {
+  const value = changed(); value.tokens['--color-bg-pane'] = '#000000';
+  assert.throws(() => compareDefaultView(key, value, expected, redesigned), /token maps/);
+});
+test('a reviewed node snapshot needs its Paper reference', () => {
+  const review = { [key]: { ...redesigned[key], reference: '' } };
+  assert.throws(() => compareDefaultView(key, changed(), expected, review), /Paper reference/);
+});

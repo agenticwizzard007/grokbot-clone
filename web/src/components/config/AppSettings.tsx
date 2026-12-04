@@ -199,7 +199,7 @@ function GeneralSection() {
   return <div className="settings-general">
     <Section title="Preferences" className="settings-appearance"><Card variant="list"><SettingRow icon={Settings2} title="Theme" sub="System follows your device’s appearance.">
           <Segmented label="Theme" value={theme} onChange={setTheme} options={(['light', 'dark', 'system'] as const).map(t => ({ value: t, label: THEME_LABEL[t] }))} />
-        </SettingRow>{!compact && <SettingRow icon={PanelLeftOpen} title="Show details panel" sub="Open the details panel by default in chats.">
+        </SettingRow>{!compact && <SettingRow icon={PanelLeftOpen} title="Show details panel">
           <Switch label="Show details panel" on={detailsDefault} onChange={v => { writeDetailsDefault(accountId, v); setDetailsDefault(v); }} />
         </SettingRow>}<SettingRow icon={Clock3} title="Time zone" sub={accountTimeZoneLabel((user as (User & { timezone?: string | null }) | null)?.timezone)}>
           <button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => useConfigUI.getState().openAppSettings('account')}>Change</button>
@@ -228,9 +228,7 @@ function KeyCard({ name, title, status, canEdit, onChange }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   return <div className="settings-key-row">
-    {/* Accounts that cannot change server keys get the reason instead of a disabled Add key button. */}
     <Row leading={name === 'direct' ? <KeyRound className="provider-icon provider-icon--generic" size={16} strokeWidth={1.75} aria-hidden /> : <ProviderMark provider={name === 'voice' ? 'xai' : name} />} title={<span className="settings-provider">{title}<span className="cfg-chip">{status.set ? 'Key saved' : 'Not connected'}</span></span>}
-      subtitle={canEdit ? undefined : <span className="cfg-row__sub key-row__reason">Not available on this server. Only the server owner can {status.set ? 'change' : 'add'} this key.</span>}
       trailing={canEdit && <button type="button" className="cfg-btn cfg-btn--secondary" disabled={busy} aria-expanded={editing} onClick={() => setEditing(v => !v)}>{status.set ? 'Replace' : 'Add key'}</button>} />
     {editing && <form className="settings-inline-form" onSubmit={async e => {
       e.preventDefault(); if (!value.trim() || busy) return;
@@ -284,7 +282,8 @@ function ServerKeysSection({ accountId, onReauth }: { accountId: string; onReaut
   if (error) return <p className="cfg-error" role="alert">{error}</p>;
   if (!keys) return <p role="status">Loading</p>;
   if (keys.isolated) return <>
-    <Section title="Providers"><Card variant="list">
+    {/* Accounts that cannot change server keys get the reason once, not on every row. */}
+    <Section title="Providers" footer={keys.canEdit ? undefined : <p className="status-note key-row__reason">Not available on this server. Only the server owner can change these keys.</p>}><Card variant="list">
       <OpenRouterSettings onReauth={onReauth} onChanged={() => refreshPersonal(value => value + 1)} />
       <PrivateKeysSettings accountId={accountId} onReauth={onReauth} />
     </Card></Section>
@@ -293,7 +292,8 @@ function ServerKeysSection({ accountId, onReauth }: { accountId: string; onReaut
   const chosen = keys.provider.chosen ?? keys.provider.value;
   const current = chosen === 'openrouter' ? keys.openrouterModel.value : keys.model.value;
   return <>
-    <Section title="Providers"><Card variant="list">
+    {/* Accounts that cannot change server keys get the reason once, not on every row. */}
+    <Section title="Providers" footer={keys.canEdit ? undefined : <p className="status-note key-row__reason">Not available on this server. Only the server owner can change these keys.</p>}><Card variant="list">
       <OpenRouterSettings onReauth={onReauth} onChanged={() => refreshPersonal(value => value + 1)} />
       <KeyCard name="direct" title="Model API" status={keys.direct} canEdit={keys.canEdit} onChange={changed} />
       <KeyCard name="voice" title="xAI voice" status={keys.voice} canEdit={keys.canEdit} onChange={changed} />
@@ -568,7 +568,7 @@ function PermissionsSection() {
           })}</Card></Section>
       {/* Computer approvals live on the Computer page; a labelled row says what opens there. */}
       <Section><Card variant="list" data-swarm-device-access-link="">
-        <Row leading={<SettingIcon icon={Monitor} />} title="Computer permissions" subtitle={<span className="cfg-row__sub">Ask before Bots use their computer, and device access.</span>}
+        <Row leading={<SettingIcon icon={Monitor} />} title="Computer permissions" subtitle={<span className="cfg-row__sub">Computer use and device access.</span>}
           trailing={<button type="button" className="cfg-btn cfg-btn--secondary" aria-label="Open computer permissions" onClick={() => useConfigUI.getState().openAppSettings('computer')}>Open <ChevronRight size={14} aria-hidden /></button>} />
       </Card></Section>
     </>

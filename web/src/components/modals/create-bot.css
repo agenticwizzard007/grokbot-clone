@@ -4,9 +4,24 @@
 
 .pb-create .pb-create-panel,
 .setup-paper.setup-paper--dialog.create-modal {
-  width: min(584px, 100%);
+  width: min(560px, 100%);
   background: var(--color-bg-elevated);
 }
+
+/* Paper modal: radius 16, padding 24, a 32px close button in the title row. */
+.pb-create .pb-create-panel { border-radius: 16px; }
+.pb-create .pb-create-panel > .create-bot__page { --layout-padding: var(--space-4); }
+.pb-create .pb-create-panel > .create-bot__page .layout-page__header { padding-right: 40px; }
+.pb-create-grabber { display: none; }
+.pb-create .pb-create-close {
+  position: absolute; top: 16px; right: 16px; z-index: 1;
+  display: inline-flex; align-items: center; justify-content: center;
+  /* 44px hit box around the 32px Paper button face. */
+  width: 44px; height: 44px; min-width: 44px; min-height: 44px; padding: 0;
+  border: 6px solid transparent; border-radius: 16px; background: transparent; background-clip: padding-box; color: var(--color-text-primary);
+}
+.pb-create .pb-create-close:hover { background-color: var(--color-bg-hover); }
+.pb-create .pb-create-close:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 2px; }
 
 .pb-create .pb-create-panel {
   border: 1px solid var(--color-border-secondary);
@@ -235,21 +250,43 @@
   padding-top: var(--space-3);
 }
 
+/* Paper button group: Cancel and Create Bot share a 264px group, one width each. */
 .create-bot__page .pb-create-footer > .layout-button-group {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  flex: 0 1 auto;
-  width: auto;
+  display: flex;
+  flex: 0 0 264px;
+  width: 264px;
+  max-width: 100%;
   margin-inline-start: auto;
 }
 
-.create-bot__page .pb-create-footer .cfg-btn {
-  flex: 0 1 auto;
+.create-bot__page .pb-create-footer > .layout-button-group > .cfg-btn {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+/* Equal widths: both buttons carry a 1px border. */
+.create-bot__page .pb-create-footer .cfg-btn--primary {
+  border: 1px solid transparent;
+}
+
+/* Paper secondary: elevated fill with a border, not the active fill. */
+.create-bot__page .pb-create-footer .cfg-btn--secondary {
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-elevated);
+  color: var(--color-text-primary);
+}
+
+.create-bot__page .pb-create-footer .cfg-btn--secondary:hover:not(:disabled) {
+  background: var(--color-bg-hover);
 }
 
 .create-bot__page .pb-create-room {
-  padding-inline: var(--space-2);
-  color: var(--color-text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding-inline: var(--space-3);
+  color: var(--color-text-primary);
 }
 
 .create-bot__page .pb-create-room:hover:not(:disabled) {
@@ -310,16 +347,59 @@
     font-size: max(16px, var(--text-base));
   }
 
+  /* Paper sheet footer: full width, stacked as Create Bot, Cancel, Start a room instead. */
   .create-bot__page .pb-create-footer {
-    flex-direction: row;
+    flex-direction: column;
+    align-items: stretch;
   }
 
   .pb-create .create-bot__page .pb-create-footer {
     flex-shrink: 0;
   }
 
-  .create-bot__page .pb-create-footer .cfg-btn {
-    padding-inline: var(--space-2);
+  .create-bot__page .pb-create-footer > .layout-button-group {
+    flex: none;
+    flex-direction: column-reverse;
+    width: 100%;
+    margin-inline-start: 0;
+  }
+
+  .create-bot__page .pb-create-footer > .layout-button-group > .cfg-btn {
+    flex: none;
+    width: 100%;
+  }
+
+  .create-bot__page .pb-create-footer .pb-create-room {
+    order: 1;
+    width: 100%;
+  }
+
+  /* Paper sheet: top radius 20, a grabber, and a 44px close target. */
+  .pb-create .pb-create-panel {
+    position: relative;
+    border-radius: 20px 20px 0 0;
+    padding-top: var(--space-3);
+  }
+
+  .pb-create .pb-create-panel > .create-bot__page {
+    padding: 36px var(--layout-padding) max(var(--layout-padding), env(safe-area-inset-bottom));
+  }
+
+  .pb-create-grabber {
+    display: block;
+    flex-shrink: 0;
+    width: 36px;
+    height: 4px;
+    margin: 0 auto;
+    border-radius: 2px;
+    background: var(--color-border);
+  }
+
+  .pb-create .pb-create-close {
+    top: 6px;
+    right: 8px;
+    border-width: 4px;
+    border-radius: 14px;
   }
 }
 

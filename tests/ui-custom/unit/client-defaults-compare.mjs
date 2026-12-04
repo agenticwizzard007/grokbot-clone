@@ -14,6 +14,15 @@ export function compareDefaultView(key, actual, expected, reviewedDifferences = 
   // A reviewed view must retain its Page, including when its exact height changes.
   assert.ok(actual.nodes.some(node => node.class.split(' ').includes('layout-page')), `${key}: Page exists`);
   if (review.rectangles !== undefined) return compareReviewedRectangles(key, actual, expected, review);
+  // A reviewed redesign replaces the pinned node list of this one view only. Tokens stay
+  // pinned, and every node (box, class, font, color, padding, gap, radius) must match exactly.
+  if (review.nodes !== undefined) {
+    assert.equal(review.rectangles ?? review.navigation ?? review.insertions, undefined, `${key}: a node snapshot cannot be combined with other review kinds`);
+    assert.ok(Array.isArray(review.nodes) && review.nodes.length, `${key}: explicit reviewed nodes required`);
+    assert.ok(review.reference?.trim(), `${key}: Paper reference for the reviewed nodes`);
+    assert.deepEqual(actual.nodes, review.nodes, `${key}: exact reviewed node snapshot`);
+    return 'reviewed';
+  }
   // Shell-navigation reviews leave every content node and Page box unchanged.
   assert.deepEqual(actual.nodes.filter(node => !navigationNode(node)), expected.nodes.filter(node => !navigationNode(node)), `${key}: content and Page geometry`);
   const navigation = actual.nodes.filter(navigationNode);

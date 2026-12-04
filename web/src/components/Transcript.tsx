@@ -6,7 +6,7 @@ import { Page, Card, ButtonGroup } from './layout';
 import { prefillComposer } from './Composer';
 import { ProviderLabel } from './ProviderMark';
 import { api } from '../lib/api';
-import { LoadFeedback, ConnectionFeedback, PlanFeedback } from './LoadFeedback';
+import { LoadFeedback, PlanFeedback } from './LoadFeedback';
 import { MessageSkeleton } from './ChatSkeleton';
 import { useDisplayText } from '../lib/useDisplayText';
 import { isInternalRow, userFacingLive } from '../lib/audience';
@@ -29,7 +29,7 @@ import { groupExchanges, type ExchangeGroup } from '../lib/agentExchanges';
 import { useAgentExchanges } from '../lib/useAgentExchanges';
 import { FlockMark } from './FlockMark';
 import { CompletedReplyAnnouncer } from './CompletedReplyAnnouncer';
-import { Copy } from 'lucide-react';
+import { CalendarDays, Check, CircleAlert, CircleX, Clock, Copy, FileText, Globe, LoaderCircle, Mail, PenLine, Sparkles, SquareCheck, TriangleAlert, Wrench, type LucideIcon } from 'lucide-react';
 import { toast } from '../lib/toast';
 import { stepApprovalOutcome } from '../lib/stepApproval';
 import { savedFileResult, savedFileLinksByMessage } from '../lib/savedFiles';
@@ -42,11 +42,15 @@ import type { ReactNode } from 'react';
 type Item =
   | { kind: 'exchange'; key: string; group: ExchangeGroup }
   | { kind: 'divider'; key: string; ts: number }
-  | { kind: 'group'; key: string; side: 'left' | 'right'; from?: MessageBody['from']; rows: Row[]; runRows?: Row[] }
+  | { kind: 'group'; key: string; side: 'left' | 'right'; from?: MessageBody['from']; rows: Row[]; runRows?: Row[]; failed?: Row }
+  | { kind: 'failed'; key: string; row: Row }
   | { kind: 'steps'; key: string; rows: Row[] }
   | { kind: 'row'; key: string; row: Row };
 
 const DIVIDER_GAP = 60 * 60 * 1000;
+
+/** A request that failed before any reply: shown on the user's own message, tap to send it again. */
+const isFailedSend = (row: Row) => row.body.type === 'notice' && row.body.tone === 'error' && !!row.body.retry && !row.body.credits && !row.body.recovery;
 const GROUP_GAP = 5 * 60 * 1000;
 
 /** Turns rows into render items: date dividers, grouped bubbles, collapsed tool-call steps, cards, events. */
@@ -75,12 +79,20 @@ function buildItems(rows: Row[], exchanges: ExchangeGroup[], separateReplies: Se
       const lastRow = last?.kind === 'group' ? last.rows[last.rows.length - 1] : null;
       const lastBody = lastRow?.body as MessageBody | undefined;
       const lastSender = lastBody ? (lastBody.from ? `${lastBody.from.kind}:${lastBody.from.id}` : lastBody.role) : null;
-      if (last?.kind === 'group' && lastSender === sender && lastRow?.body.jobId === row.body.jobId && !separateReplies.has(row.seq) && row.createdAt - lastRow!.createdAt < GROUP_GAP) last.rows.push(row);
+      if (last?.kind === 'group' && !last.failed && lastSender === sender && lastRow?.body.jobId === row.body.jobId && !separateReplies.has(row.seq) && row.createdAt - lastRow!.createdAt < GROUP_GAP) last.rows.push(row);
       else {
         const runRows = side === 'left' && last?.kind === 'steps' && last.rows.at(-1)?.body.jobId === b.jobId ? last.rows : undefined;
         if (runRows) items.pop();
         items.push({ kind: 'group', key: `g${row.seq}`, side, from: b.from, rows: [row], runRows });
       }
+      continue;
+    }
+    if (b.type === 'notice' && isFailedSend(row)) {
+      // Mark the user's message when it is still the latest item; otherwise show the request itself.
+      const mine = last?.kind === 'group' && last.side === 'right' && !last.failed ? last : undefined;
+      const lastBody = mine?.rows[mine.rows.length - 1].body;
+      if (mine && lastBody?.type === 'message' && lastBody.text === b.retry?.text) mine.failed = row;
+      else items.push({ kind: 'failed', key: `f${row.seq}`, row });
       continue;
     }
     items.push({ kind: 'row', key: `r${row.seq}`, row });
@@ -95,7 +107,7 @@ function cornerClass(i: number, n: number) {
   return ' is-mid';
 }
 
-const Bubble = memo(function Bubble({ row, side, pos, botName, savedFileLinks }: { row: Row; side: 'left' | 'right'; pos: string; botName: string; savedFileLinks?: string[] }) {
+const Bubble = memo(function Bubble({ row, side, pos, botName, savedFileLinks, failed }: { row: Row; side: 'left' | 'right'; pos: string; botName: string; savedFileLinks?: string[]; failed?: boolean }) {
   const b = row.body as MessageBody;
   const clean = useDisplayText();
   const ref = useRef<HTMLDivElement>(null);
@@ -114,7 +126,7 @@ const Bubble = memo(function Bubble({ row, side, pos, botName, savedFileLinks }:
   }, []);
   return (
     <div ref={ref} className={`bubble-wrap is-${side}`} data-row-seq={row.seq}>
-      <div className={`bubble is-${side === 'right' ? 'user' : 'agent'}${pos}${b.streaming ? ' is-streaming' : ''}`}>
+      <div className={`bubble is-${side === 'right' ? 'user' : 'agent'}${pos}${b.streaming ? ' is-streaming' : ''}${failed ? ' is-failed' : ''}`}>
         <div className="bubble__sender">{side === 'right' ? 'You' : clean(b.from?.name || botName)}</div>
         {side === 'right' ? <div className="bubble__plain">{b.text}</div> : <Markdown text={clean(b.text) || ' '} savedFileLinks={savedFileLinks} />}
         {b.interrupted && <div className="bubble__interrupted">Interrupted reply</div>}
@@ -165,6 +177,20 @@ function SenderLabel({ from }: { from: NonNullable<MessageBody['from']> }) {
   );
 }
 
+/** Paper run log: one 14px icon per step, by outcome first and then by kind of tool. */
+function stepIcon(name: string, status: string): LucideIcon {
+  if (status === 'running') return LoaderCircle;
+  if (status === 'queued' || status === 'awaiting-approval') return Clock;
+  if (status === 'error' || status === 'denied' || status === 'expired') return CircleX;
+  if (status === 'uncertain' || status === 'interrupted') return CircleAlert;
+  if (/mail/i.test(name)) return Mail;
+  if (/search|web|browse|fetch|url/i.test(name)) return Globe;
+  if (/task/i.test(name)) return SquareCheck;
+  if (/skill/i.test(name)) return Sparkles;
+  if (/file|read|write|doc|note|page/i.test(name)) return FileText;
+  return Wrench;
+}
+
 function Steps({ rows, visibility }: { rows: Row[]; visibility: ComponentVisibility }) {
   const clean = useDisplayText();
   const [open, setOpen] = useState(visibility === 'show');
@@ -174,12 +200,16 @@ function Steps({ rows, visibility }: { rows: Row[]; visibility: ComponentVisibil
   const visible = open ? rows : rows.filter(r => stepApprovalOutcome(r.body as ToolCallBody, decisions)
     || ['queued', 'running', 'awaiting-approval', 'uncertain', 'interrupted'].includes((r.body as ToolCallBody).status));
   const n = rows.length;
+  const statuses = rows.map(r => stepApprovalOutcome(r.body as ToolCallBody, decisions)?.status ?? (r.body as ToolCallBody).status);
+  const Summary = statuses.some(s => ['queued', 'running', 'awaiting-approval'].includes(s)) ? LoaderCircle
+    : statuses.some(s => !['done', 'allowed', 'always', 'denied'].includes(s)) ? CircleAlert : Check;
   if (visibility === 'hide') return null;
   return (
     <div className={`steps${open ? ' is-open' : ''}`}>
       <button type="button" className="steps__toggle" onClick={() => setOpen(!open)} aria-expanded={open}>
-        Run log · {n} {n === 1 ? 'step' : 'steps'}
-        <Icon name="chev_down" size={10} opacity={0.66} className="steps__chev" />
+        <Summary size={14} aria-hidden className={`steps__status${Summary === Check ? ' is-done' : ''}`} />
+        <span>Run log · {n} {n === 1 ? 'step' : 'steps'}</span>
+        <Icon name="chev_down" size={14} opacity={0.66} className="steps__chev" />
       </button>
       {rows.map(row => {
         const saved = savedFileResult(row.body);
@@ -193,8 +223,9 @@ function Steps({ rows, visibility }: { rows: Row[]; visibility: ComponentVisibil
           {visible.map((r) => {
             const c = r.body as ToolCallBody;
             const outcome = stepApprovalOutcome(c, decisions);
+            const StepIcon = stepIcon(c.name, outcome?.status ?? c.status);
             return <li key={c.callId} className={`step is-${outcome?.status ?? c.status}`}>
-              <span className="step__dot" />
+              <StepIcon size={14} aria-hidden className="step__icon" />
               <span className="step__label">{clean(appToolLabel(c.name, c.args) ?? c.label)}</span>
               {outcome ? <span className="step__summary">{outcome.label}</span> : <>
               {c.status === 'running' && <span className="step__summary">Running · <ElapsedTimer since={c.startedAt ?? r.createdAt} /></span>}
@@ -216,11 +247,9 @@ function Steps({ rows, visibility }: { rows: Row[]; visibility: ComponentVisibil
   );
 }
 
-const SystemRow = memo(function SystemRow({ row }: { row: Row }) {
-  const clean = useDisplayText();
+/** Sends a failed request again once, with a stable submission id so a double tap cannot send twice. */
+function useNoticeRetry(row: Row) {
   const b = row.body;
-  const receipt = row.kind === 'handoff' ? b as unknown as HandoffRowBody : undefined;
-  const otherBotName = useStore(state => state.bots.find(bot => bot.id === receipt?.otherBotId)?.name);
   const [retrying, setRetrying] = useState(false);
   const [retried, setRetried] = useState(false);
   const [retryError, setRetryError] = useState<string | null>(null);
@@ -237,6 +266,38 @@ const SystemRow = memo(function SystemRow({ row }: { row: Row }) {
     } catch (error) { setRetryError((error as Error).message); }
     finally { setRetrying(false); }
   };
+  return { retry, retrying, retried, retryError, running };
+}
+
+/** Paper error pattern: the caption under a failed message is the retry control. */
+function FailedSendCaption({ notice }: { notice: Row }) {
+  const clean = useDisplayText();
+  const { retry, retrying, retried, retryError, running } = useNoticeRetry(notice);
+  const text = notice.body.type === 'notice' ? clean(notice.body.text) : '';
+  const caption = retrying ? 'Retrying...' : retried ? 'Retried' : /^not sent\b/i.test(text) ? 'Not sent. Tap to retry' : `${text} Tap to retry`;
+  return <div className="failed-send" data-row-seq={notice.seq}>
+    <button type="button" className="failed-send__retry" aria-label={retrying ? 'Retrying...' : retried ? 'Retried' : 'Retry'} disabled={retrying || retried || running} onClick={() => void retry()}>
+      <TriangleAlert size={12} aria-hidden /><span>{caption}</span>
+    </button>
+    {retryError && <div className="failed-send__error" role="alert">{retryError}</div>}
+  </div>;
+}
+
+/** A failed request whose message is not the latest item still shows the text that failed. */
+function FailedSend({ notice }: { notice: Row }) {
+  const text = notice.body.type === 'notice' ? notice.body.retry?.text ?? '' : '';
+  return <div className="group is-right">
+    <div className="bubble-wrap is-right"><div className="bubble is-user is-failed"><div className="bubble__plain">{text}</div></div></div>
+    <FailedSendCaption notice={notice} />
+  </div>;
+}
+
+const SystemRow = memo(function SystemRow({ row }: { row: Row }) {
+  const clean = useDisplayText();
+  const b = row.body;
+  const receipt = row.kind === 'handoff' ? b as unknown as HandoffRowBody : undefined;
+  const otherBotName = useStore(state => state.bots.find(bot => bot.id === receipt?.otherBotId)?.name);
+  const { retry, retrying, retried, retryError, running } = useNoticeRetry(row);
   if (receipt) return <div className="ho-receipt-wrap" data-row-seq={row.seq}><HandoffRow body={receipt} otherBotName={otherBotName} /></div>;
   if (b.type === 'event') return <div className="system-event" data-row-seq={row.seq}><Markdown text={clean(b.text)} />{b.ref?.startsWith('#loop/') && <a href={b.ref.split('?')[0]}>View loop</a>}</div>;
   if (b.type === 'notice') return <Card className={`notice is-${b.tone ?? 'info'}`} data-row-seq={row.seq} data-recovery-job={b.recovery?.jobId}>
@@ -456,7 +517,6 @@ export const Transcript = memo(function Transcript({ bot, generation, rows, live
     <div className="transcript" ref={scrollRef} onScroll={onScroll} data-bot-id={bot.id} data-generation={generation}>
       <Page type="chat" className="transcript-page"><div className="transcript__col">
     {(paging?.error || (loaded && paging?.loading)) && <LoadFeedback label="messages" error={paging?.error} loading={!!paging?.loading || (!loaded && !paging?.error)} stale={loaded || rows.length > 0} onRetry={() => { void useStore.getState().loadRows(bot.id).catch(() => {}); }} />}
-        <ConnectionFeedback />
         {!loaded && !paging?.error && <MessageSkeleton />}
         {paging?.olderCursor != null && <button type="button" className="transcript__older" disabled={paging.loadingOlder} onClick={() => useStore.getState().loadOlderRows(bot.id).catch(() => {})}>{paging.loadingOlder ? 'Loading earlier messages...' : 'Earlier messages'}</button>}
         {paging?.olderError && <p className="transcript__error" role="status">{paging.olderError}</p>}
@@ -478,6 +538,8 @@ export const Transcript = memo(function Transcript({ bot, generation, rows, live
               return <Steps key={it.key} rows={it.rows} visibility={runLog} />;
             case 'row':
               return <SystemRow key={it.key} row={it.row} />;
+            case 'failed':
+              return <FailedSend key={it.key} notice={it.row} />;
             case 'group': {
               const height = Math.max(0, ...it.rows.map(row => Math.max(responseHeights.current.get(row.seq) ?? 0, row.seq === firstReply?.seq ? responseHeight.current : 0)));
               return (
@@ -488,8 +550,9 @@ export const Transcript = memo(function Transcript({ bot, generation, rows, live
                   {it.rows.map((r, i) => (
                     r.body.type === 'message' && r.body.role === 'assistant' && !r.body.streaming && messageActions
                       ? <div className="ho-finished-message" key={r.seq}><Bubble row={r} side={it.side} botName={bot.name} pos={cornerClass(i, it.rows.length)} savedFileLinks={savedFileLinks.get(r.seq)} />{messageActions(r)}</div>
-                      : <Bubble key={r.seq} row={r} side={it.side} botName={bot.name} pos={cornerClass(i, it.rows.length)} savedFileLinks={savedFileLinks.get(r.seq)} />
+                      : <Bubble key={r.seq} row={r} side={it.side} botName={bot.name} pos={cornerClass(i, it.rows.length)} savedFileLinks={savedFileLinks.get(r.seq)} failed={!!it.failed && i === it.rows.length - 1} />
                   ))}
+                  {it.failed && <FailedSendCaption notice={it.failed} />}
                 </div>
               );
             }
@@ -520,13 +583,15 @@ export const Transcript = memo(function Transcript({ bot, generation, rows, live
   );
 });
 
+const SUGGESTIONS: [string, LucideIcon][] = [['Plan my day', CalendarDays], ['Research a topic', Globe], ['Draft a message', PenLine]];
+
 function EmptyChat({ bot }: { bot: Bot }) {
   return <Card className="empty-chat">
     <FlockMark size={56} />
     <h1 className="empty-chat__title">What can I help with?</h1>
     <p className="empty-chat__sub">Give your Bot a task.</p>
     <ButtonGroup stack className="empty-chat__suggestions">
-      {['Plan my day', 'Research a topic', 'Draft a message'].map(prompt => <button key={prompt} type="button" className="btn btn--secondary" onClick={() => prefillComposer(bot.id, prompt)}>{prompt}</button>)}
+      {SUGGESTIONS.map(([prompt, Glyph]) => <button key={prompt} type="button" className="empty-chat__suggestion" onClick={() => prefillComposer(bot.id, prompt)}><Glyph size={18} aria-hidden />{prompt}</button>)}
     </ButtonGroup>
   </Card>;
 }

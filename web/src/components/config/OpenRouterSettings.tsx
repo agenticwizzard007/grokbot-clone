@@ -76,7 +76,7 @@ function AccountOpenRouterSettings({ accountId, onReauth, onChanged, refreshToke
     <Row leading={<ProviderMark provider="openrouter" />} title={<span className="settings-provider">OpenRouter<span className={`cfg-chip ${status?.connected ? 'is-connected' : ''}`} role="status">{status?.connected ? 'Key saved' : 'Not connected'}</span></span>}
       trailing={<>
         {/* One Connect control offers both ways to connect: OpenRouter sign-in or a pasted key. */}
-        {!status?.connected && compact ? <SettingsMenu label="Connect" ariaLabel="Connect OpenRouter" disabled={disabled || busy} items={[
+        {!status?.connected && compact ? <SettingsMenu primary label="Connect" ariaLabel="Connect OpenRouter" disabled={disabled || busy} items={[
           { label: 'Sign in with OpenRouter', onSelect: connect },
           { label: 'Paste an API key', onSelect: () => setEditing(true) },
         ]} /> : compact ? <SettingsMenu label="Manage" ariaLabel="Manage OpenRouter" disabled={disabled || busy} items={[

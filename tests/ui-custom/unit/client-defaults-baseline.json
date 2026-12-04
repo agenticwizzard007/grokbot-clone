@@ -12,8 +12,920 @@
     "dark"
   ],
   "routeViews": 208,
-  "reviewedDifferences": {},
-  "reviewedGeometryViews": [],
-  "reviewNote": "Owner authorized reconciliation of all PRs on 2026-11-28. Repin to the already merged and deployed main revision, incorporating approved Tasks, Artifacts, subscription and MCP layouts. Compare all 208 standalone route views exactly; no integration layout exceptions.",
+  "reviewedDifferences": {
+    "390-light-bots": {
+      "reason": "PB-P (Paper v3, AUDIT C-bots-2, C-bots-5, C-bots-6): Bot cards show the role under the name (106 to 78 px), the room card shows its member count, Create a Bot is a secondary button with a plus icon; sections move up accordingly.",
+      "reference": "docs/design/paper/build/pb-p-app/references/bots-390-light.png",
+      "nodes": [
+        {
+          "tag": "HEADER",
+          "class": "shell-header",
+          "rect": [
+            0,
+            0,
+            390,
+            56
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(255, 255, 255)",
+          "padding": "0px 8px",
+          "gap": "6px",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-page",
+          "rect": [
+            0,
+            56,
+            390,
+            458
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "16px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "SECTION",
+          "class": "layout-section pb-bots__section",
+          "rect": [
+            16,
+            72,
+            358,
+            204
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "8px",
+          "radius": "0px"
+        },
+        {
+          "tag": "H2",
+          "class": "",
+          "rect": [
+            16,
+            75,
+            28.67,
+            18
+          ],
+          "font": "600 13px / 18px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-card pb-bot-card",
+          "rect": [
+            16,
+            104,
+            358,
+            78
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(255, 255, 255)",
+          "padding": "16px",
+          "gap": "normal",
+          "radius": "12px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-card pb-bot-card",
+          "rect": [
+            16,
+            198,
+            358,
+            78
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(255, 255, 255)",
+          "padding": "16px",
+          "gap": "normal",
+          "radius": "12px"
+        },
+        {
+          "tag": "SECTION",
+          "class": "layout-section",
+          "rect": [
+            16,
+            300,
+            358,
+            130
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "8px",
+          "radius": "0px"
+        },
+        {
+          "tag": "H2",
+          "class": "",
+          "rect": [
+            16,
+            313,
+            43.7,
+            18
+          ],
+          "font": "600 13px / 18px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-card",
+          "rect": [
+            16,
+            352,
+            358,
+            78
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(255, 255, 255)",
+          "padding": "16px",
+          "gap": "normal",
+          "radius": "12px"
+        },
+        {
+          "tag": "NAV",
+          "class": "phone-tabs",
+          "rect": [
+            0,
+            787,
+            390,
+            57
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(251, 250, 247)",
+          "padding": "0px 8px",
+          "gap": "normal",
+          "radius": "0px"
+        }
+      ]
+    },
+    "390-dark-bots": {
+      "reason": "PB-P (Paper v3, AUDIT C-bots-2, C-bots-5, C-bots-6): Bot cards show the role under the name (106 to 78 px), the room card shows its member count, Create a Bot is a secondary button with a plus icon; sections move up accordingly.",
+      "reference": "docs/design/paper/build/pb-p-app/references/bots-390-dark.png",
+      "nodes": [
+        {
+          "tag": "HEADER",
+          "class": "shell-header",
+          "rect": [
+            0,
+            0,
+            390,
+            56
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(29, 42, 59)",
+          "padding": "0px 8px",
+          "gap": "6px",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-page",
+          "rect": [
+            0,
+            56,
+            390,
+            458
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "16px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "SECTION",
+          "class": "layout-section pb-bots__section",
+          "rect": [
+            16,
+            72,
+            358,
+            204
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "8px",
+          "radius": "0px"
+        },
+        {
+          "tag": "H2",
+          "class": "",
+          "rect": [
+            16,
+            75,
+            28.67,
+            18
+          ],
+          "font": "600 13px / 18px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-card pb-bot-card",
+          "rect": [
+            16,
+            104,
+            358,
+            78
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(37, 51, 72)",
+          "padding": "16px",
+          "gap": "normal",
+          "radius": "12px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-card pb-bot-card",
+          "rect": [
+            16,
+            198,
+            358,
+            78
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(37, 51, 72)",
+          "padding": "16px",
+          "gap": "normal",
+          "radius": "12px"
+        },
+        {
+          "tag": "SECTION",
+          "class": "layout-section",
+          "rect": [
+            16,
+            300,
+            358,
+            130
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "8px",
+          "radius": "0px"
+        },
+        {
+          "tag": "H2",
+          "class": "",
+          "rect": [
+            16,
+            313,
+            43.7,
+            18
+          ],
+          "font": "600 13px / 18px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-card",
+          "rect": [
+            16,
+            352,
+            358,
+            78
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(37, 51, 72)",
+          "padding": "16px",
+          "gap": "normal",
+          "radius": "12px"
+        },
+        {
+          "tag": "NAV",
+          "class": "phone-tabs",
+          "rect": [
+            0,
+            787,
+            390,
+            57
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(23, 34, 47)",
+          "padding": "0px 8px",
+          "gap": "normal",
+          "radius": "0px"
+        }
+      ]
+    },
+    "390-light-bot-tasks": {
+      "reason": "PB-P (Paper v3, AUDIT C-tasks-b1 to b3): the duplicate Tasks section title is removed, the Open, Done, All filter is full width, rows get a status icon slot and a colored chip, Add task is full width at the end.",
+      "reference": "docs/design/paper/build/pb-p-app/references/bot-tasks-390-light.png",
+      "nodes": [
+        {
+          "tag": "HEADER",
+          "class": "shell-header",
+          "rect": [
+            0,
+            0,
+            390,
+            56
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(255, 255, 255)",
+          "padding": "0px 8px",
+          "gap": "6px",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-page",
+          "rect": [
+            0,
+            117,
+            390,
+            364
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "16px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "SECTION",
+          "class": "layout-section pb-tasks",
+          "rect": [
+            16,
+            133,
+            358,
+            332
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "8px",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-row pb-task-row",
+          "rect": [
+            16,
+            201,
+            358,
+            127
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "8px 0px",
+          "gap": "8px",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-row pb-task-row",
+          "rect": [
+            16,
+            344,
+            358,
+            61
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "8px 0px",
+          "gap": "8px",
+          "radius": "0px"
+        }
+      ]
+    },
+    "390-dark-bot-tasks": {
+      "reason": "PB-P (Paper v3, AUDIT C-tasks-b1 to b3): the duplicate Tasks section title is removed, the Open, Done, All filter is full width, rows get a status icon slot and a colored chip, Add task is full width at the end.",
+      "reference": "docs/design/paper/build/pb-p-app/references/bot-tasks-390-dark.png",
+      "nodes": [
+        {
+          "tag": "HEADER",
+          "class": "shell-header",
+          "rect": [
+            0,
+            0,
+            390,
+            56
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(29, 42, 59)",
+          "padding": "0px 8px",
+          "gap": "6px",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-page",
+          "rect": [
+            0,
+            117,
+            390,
+            364
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "16px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "SECTION",
+          "class": "layout-section pb-tasks",
+          "rect": [
+            16,
+            133,
+            358,
+            332
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "8px",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-row pb-task-row",
+          "rect": [
+            16,
+            201,
+            358,
+            127
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "8px 0px",
+          "gap": "8px",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-row pb-task-row",
+          "rect": [
+            16,
+            344,
+            358,
+            61
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "8px 0px",
+          "gap": "8px",
+          "radius": "0px"
+        }
+      ]
+    },
+    "390-light-bot-files": {
+      "reason": "PB-P (Paper v3, AUDIT C-files-1, C-files-2): the Artifacts entry card has an icon tile, count and chevron (106 to 78 px) and the file list gets its Files section header with a secondary Refresh.",
+      "reference": "docs/design/paper/build/pb-p-app/references/bot-files-390-light.png",
+      "nodes": [
+        {
+          "tag": "HEADER",
+          "class": "shell-header",
+          "rect": [
+            0,
+            0,
+            390,
+            56
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(255, 255, 255)",
+          "padding": "0px 8px",
+          "gap": "6px",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-page",
+          "rect": [
+            0,
+            117,
+            390,
+            302
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "16px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-card pb-entry-card",
+          "rect": [
+            16,
+            133,
+            358,
+            78
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(255, 255, 255)",
+          "padding": "16px",
+          "gap": "normal",
+          "radius": "12px"
+        },
+        {
+          "tag": "SECTION",
+          "class": "layout-section knowledge-files",
+          "rect": [
+            16,
+            303,
+            358,
+            100
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "8px",
+          "radius": "0px"
+        },
+        {
+          "tag": "H2",
+          "class": "",
+          "rect": [
+            16,
+            316,
+            29.98,
+            18
+          ],
+          "font": "600 13px / 18px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "normal",
+          "radius": "0px"
+        }
+      ]
+    },
+    "390-dark-bot-files": {
+      "reason": "PB-P (Paper v3, AUDIT C-files-1, C-files-2): the Artifacts entry card has an icon tile, count and chevron (106 to 78 px) and the file list gets its Files section header with a secondary Refresh.",
+      "reference": "docs/design/paper/build/pb-p-app/references/bot-files-390-dark.png",
+      "nodes": [
+        {
+          "tag": "HEADER",
+          "class": "shell-header",
+          "rect": [
+            0,
+            0,
+            390,
+            56
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(29, 42, 59)",
+          "padding": "0px 8px",
+          "gap": "6px",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-page",
+          "rect": [
+            0,
+            117,
+            390,
+            302
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "16px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-card pb-entry-card",
+          "rect": [
+            16,
+            133,
+            358,
+            78
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(37, 51, 72)",
+          "padding": "16px",
+          "gap": "normal",
+          "radius": "12px"
+        },
+        {
+          "tag": "SECTION",
+          "class": "layout-section knowledge-files",
+          "rect": [
+            16,
+            303,
+            358,
+            100
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "8px",
+          "radius": "0px"
+        },
+        {
+          "tag": "H2",
+          "class": "",
+          "rect": [
+            16,
+            316,
+            29.98,
+            18
+          ],
+          "font": "600 13px / 18px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "normal",
+          "radius": "0px"
+        }
+      ]
+    },
+    "390-light-bot-setup": {
+      "reason": "PB-P (Paper v3, AUDIT C-setup-3 to 5): the empty tinted box above Refine setup is gone (29 px shorter), sub tabs use ink pills and Refine setup is a secondary button with a plus icon.",
+      "reference": "docs/design/paper/build/pb-p-app/references/bot-setup-390-light.png",
+      "nodes": [
+        {
+          "tag": "HEADER",
+          "class": "shell-header",
+          "rect": [
+            0,
+            0,
+            390,
+            56
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(255, 255, 255)",
+          "padding": "0px 8px",
+          "gap": "6px",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-page",
+          "rect": [
+            0,
+            117,
+            390,
+            559
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "16px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-card flow-compact",
+          "rect": [
+            16,
+            133,
+            358,
+            114
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(255, 255, 255)",
+          "padding": "16px",
+          "gap": "normal",
+          "radius": "12px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-row",
+          "rect": [
+            33,
+            150,
+            324,
+            80
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "8px 0px",
+          "gap": "8px",
+          "radius": "0px"
+        }
+      ]
+    },
+    "390-dark-bot-setup": {
+      "reason": "PB-P (Paper v3, AUDIT C-setup-3 to 5): the empty tinted box above Refine setup is gone (29 px shorter), sub tabs use ink pills and Refine setup is a secondary button with a plus icon.",
+      "reference": "docs/design/paper/build/pb-p-app/references/bot-setup-390-dark.png",
+      "nodes": [
+        {
+          "tag": "HEADER",
+          "class": "shell-header",
+          "rect": [
+            0,
+            0,
+            390,
+            56
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(29, 42, 59)",
+          "padding": "0px 8px",
+          "gap": "6px",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-page",
+          "rect": [
+            0,
+            117,
+            390,
+            559
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "16px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-card flow-compact",
+          "rect": [
+            16,
+            133,
+            358,
+            114
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(37, 51, 72)",
+          "padding": "16px",
+          "gap": "normal",
+          "radius": "12px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-row",
+          "rect": [
+            33,
+            150,
+            324,
+            80
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "8px 0px",
+          "gap": "8px",
+          "radius": "0px"
+        }
+      ]
+    },
+    "390-light-bot-setup-responsibilities": {
+      "reason": "PB-P (Paper v3, AUDIT C-setup-3 to 5): the empty tinted box above Refine setup is gone (29 px shorter), sub tabs use ink pills and Refine setup is a secondary button with a plus icon.",
+      "reference": "docs/design/paper/build/pb-p-app/references/bot-setup-390-light.png",
+      "nodes": [
+        {
+          "tag": "HEADER",
+          "class": "shell-header",
+          "rect": [
+            0,
+            0,
+            390,
+            56
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(255, 255, 255)",
+          "padding": "0px 8px",
+          "gap": "6px",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-page",
+          "rect": [
+            0,
+            117,
+            390,
+            559
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "16px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-card flow-compact",
+          "rect": [
+            16,
+            133,
+            358,
+            114
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(255, 255, 255)",
+          "padding": "16px",
+          "gap": "normal",
+          "radius": "12px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-row",
+          "rect": [
+            33,
+            150,
+            324,
+            80
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "8px 0px",
+          "gap": "8px",
+          "radius": "0px"
+        }
+      ]
+    },
+    "390-dark-bot-setup-responsibilities": {
+      "reason": "PB-P (Paper v3, AUDIT C-setup-3 to 5): the empty tinted box above Refine setup is gone (29 px shorter), sub tabs use ink pills and Refine setup is a secondary button with a plus icon.",
+      "reference": "docs/design/paper/build/pb-p-app/references/bot-setup-390-dark.png",
+      "nodes": [
+        {
+          "tag": "HEADER",
+          "class": "shell-header",
+          "rect": [
+            0,
+            0,
+            390,
+            56
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(29, 42, 59)",
+          "padding": "0px 8px",
+          "gap": "6px",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-page",
+          "rect": [
+            0,
+            117,
+            390,
+            559
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "16px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-card flow-compact",
+          "rect": [
+            16,
+            133,
+            358,
+            114
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(37, 51, 72)",
+          "padding": "16px",
+          "gap": "normal",
+          "radius": "12px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-row",
+          "rect": [
+            33,
+            150,
+            324,
+            80
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "8px 0px",
+          "gap": "8px",
+          "radius": "0px"
+        }
+      ]
+    }
+  },
+  "reviewedGeometryViews": [
+    "390-dark-bot-files",
+    "390-dark-bot-setup",
+    "390-dark-bot-setup-responsibilities",
+    "390-dark-bot-tasks",
+    "390-dark-bots",
+    "390-light-bot-files",
+    "390-light-bot-setup",
+    "390-light-bot-setup-responsibilities",
+    "390-light-bot-tasks",
+    "390-light-bots"
+  ],
+  "reviewNote": "Owner authorized reconciliation of all PRs on 2026-11-28. Repin to the already merged and deployed main revision, incorporating approved Tasks, Artifacts, subscription and MCP layouts. Compare all 208 standalone route views exactly; no integration layout exceptions. PB-P (Paper v3 redesign, owner approved): node snapshots for the ten phone views listed in reviewedDifferences replace the pin for those views only; tokens and all other views stay pinned to 3dce7eb.",
   "reviewedFrom": "3dce7eb10f29d8155bb533406e556757616e770b"
 }

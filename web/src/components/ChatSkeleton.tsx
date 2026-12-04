@@ -1,10 +1,15 @@
-import { Page, Card } from './layout';
+import { RefreshCw } from 'lucide-react';
+import { Page } from './layout';
 import { useSelectedBot } from '../store';
 
+/** Paper loading state: skeleton messages anchored to the bottom of the thread. */
 export function MessageSkeleton() {
-  return <Card className="message-skeleton" role="status" aria-label="Loading messages"><p>Loading your chat</p>
-    <span /><span /><span />
-  </Card>;
+  return <div className="message-skeleton" role="status" aria-label="Loading messages">
+    <div className="message-skeleton__msg is-user" aria-hidden><span /><span /></div>
+    <div className="message-skeleton__msg is-bot" aria-hidden><span className="message-skeleton__avatar" /><div><span /><span /><span /></div></div>
+    <div className="message-skeleton__msg is-user" aria-hidden><span /><span /></div>
+    <p className="message-skeleton__caption"><RefreshCw size={14} aria-hidden />Loading your chat</p>
+  </div>;
 }
 
 /** Eager fallback so route chunks never hide the conversation frame. */

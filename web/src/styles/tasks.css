@@ -38,7 +38,7 @@
 .tasks-search:focus-within { outline: 2px solid var(--color-border-focus); outline-offset: 2px; }
 .tasks-search > button { display: grid; place-items: center; min-width: 24px; color: inherit; }
 .tasks-owner { flex: 0 1 180px; min-width: 100px; max-width: 45%; }
-.tasks-view .tasks-owner select { width: 100%; min-height: var(--control-h); padding: 0 28px 0 12px; border: 1px solid var(--color-border-secondary); border-radius: 8px; background-color: var(--color-bg-pane); color: var(--color-text-primary); font: inherit; font-size: var(--text-sm); text-overflow: ellipsis; }
+.tasks-view .tasks-owner select { width: 100%; min-height: var(--control-h); padding: 0 28px 0 12px; border: 1px solid var(--color-border-secondary); border-radius: 8px; background-color: var(--color-bg-pane); color: var(--color-text-primary); font: inherit; font-size: var(--text-sm); }
 .tasks-search-result { margin: 0; color: var(--color-text-secondary); font-size: var(--text-sm); }
 .task-board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; gap: 20px; width: 100%; }
 .task-column { --task-state-color: var(--color-primary); gap: 12px; min-width: 0; padding: 12px; border-radius: 12px; background: var(--color-bg-subtle); }
@@ -106,8 +106,10 @@
   .tasks-needs-input { gap: 8px; padding: 8px 12px; font-size: var(--text-sm); }
   .task-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .task-filters .task-filter { justify-content: space-between; padding-inline: 12px; }
-  .tasks-toolbar__tools { flex-basis: 100%; }
-  .tasks-owner { flex-basis: 120px; }
+  /* Search and the Bot filter take one full row each so the filter shows its whole label. */
+  .tasks-toolbar__tools { flex-basis: 100%; flex-wrap: wrap; }
+  .tasks-search { flex: 1 1 100%; }
+  .tasks-owner { flex: 1 1 100%; max-width: none; }
   .task-column > .layout-section__content, .task-board.is-filtered .layout-section__content { grid-template-columns: minmax(0, 1fr); }
   .tasks-search > button { min-width: 32px; }
   .tasks-view .tasks-search input, .tasks-view .tasks-owner select { font-size: 16px; }

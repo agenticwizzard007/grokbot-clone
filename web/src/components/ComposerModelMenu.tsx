@@ -160,9 +160,11 @@ function ModelMenu({ bot, current, onClose, sheet }: { bot: Bot; current: Picker
       const menuBottom = sheet ? viewportBottom : Math.min(composerTop - 10, viewportBottom - 12);
       ref.current?.style.setProperty('--mm-available-height', `${Math.max(0, menuBottom - viewportTop - 12)}px`);
       ref.current?.style.setProperty('--mm-bottom', `${innerHeight - menuBottom}px`);
-      const left = (anchorBox?.left ?? 4) - 4;
-      const right = Math.min(innerWidth, chat?.getBoundingClientRect().right ?? innerWidth) - 12;
-      ref.current?.style.setProperty('--mm-left', `${Math.max(12, Math.min(left, right - 340))}px`);
+      // Paper: the popover sits directly above the composer, right aligned to its edge.
+      const width = ref.current?.querySelector<HTMLElement>('.model-menu')?.offsetWidth || 340;
+      const edge = composer?.getBoundingClientRect().right ?? (anchorBox?.right ?? innerWidth) + 4;
+      const right = Math.min(edge, Math.min(innerWidth, chat?.getBoundingClientRect().right ?? innerWidth) - 12);
+      ref.current?.style.setProperty('--mm-left', `${Math.max(12, right - width)}px`);
     };
     const observer = new ResizeObserver(measure);
     if (chat) observer.observe(chat);

@@ -55,9 +55,10 @@
 .search-row { display: flex; align-items: center; gap: 16px; height: 56px; padding: 8px 12px; border-radius: 14px; flex-shrink: 0; width: 100%; }
 .search-row.is-active { background: var(--color-bg-active); }
 .search-row__text { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; }
-.search-row__name, .search-row__sub { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.search-row__name { font-size: 14px; line-height: 20px; letter-spacing: 0.14px; color: var(--color-ink); }
-.search-row__sub { font-size: 13px; line-height: 18px; letter-spacing: 0.195px; color: var(--color-text-secondary); }
+/* Labels wrap rather than truncate (Paper rule 0.3). */
+.search-row__name, .search-row__sub { display: block; white-space: normal; overflow-wrap: anywhere; }
+.search-row__name { font-size: 14px; line-height: 20px; font-weight: 500; letter-spacing: 0.14px; color: var(--color-ink); }
+.search-row__sub { font-size: 12px; line-height: 16px; letter-spacing: 0.12px; color: var(--color-text-tertiary); }
 .search-modal__empty { padding: 24px 12px; font-size: 14px; color: var(--color-text-tertiary); }
 
 /* Connect Apps: 900x702 */
