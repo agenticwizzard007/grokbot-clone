@@ -58,7 +58,7 @@ export interface PlatformState extends PlatformSnapshot {
 const observations = new Map<string, { runtime: CliRuntime; selected: CliProvider; providers: CliProviders; facts: CatalogFacts }>();
 const CATALOG_TTL = 30_000;
 const RECENT_EVENTS = 64;
-const EFFORTS = new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
+const EFFORTS = new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
 const PROVIDERS = new Set<LlmProvider>(['direct', 'openrouter', 'codex-cli', 'claude-cli']);
 
 // Public labels and identifiers can still contain untrusted provider/config data.

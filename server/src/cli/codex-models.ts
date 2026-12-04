@@ -17,9 +17,12 @@ export interface CodexCatalogModel {
   vision: boolean;
   /** The service tier id the CLI advertises for Fast mode, when the model has one. */
   fastTier?: string;
+  /** The CLI's own description of each level, keyed by level id (for example ultra: "Maximum reasoning with automatic task delegation"). */
+  effortNotes?: Record<string, string>;
 }
 
-const EFFORTS = new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
+// Every level the app can pass to `codex exec`. 'ultra' is Codex's level above max.
+const EFFORTS = new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
 const SLUG = /^[a-zA-Z0-9][a-zA-Z0-9._:[\]-]{0,119}$/;
 const TIER = /^[a-z][a-z0-9_-]{0,39}$/;
 const label = (value: unknown, fallback: string) => typeof value === 'string' && value.trim() ? value.replace(/[\x00-\x1f\x7f]/g, '').trim().slice(0, 160) : fallback;
@@ -35,12 +38,15 @@ export function parseCodexModels(raw: unknown): { models: CodexCatalogModel[]; d
         ? [...new Set(m.supported_reasoning_levels.map((l: any) => typeof l === 'string' ? l : l?.effort).filter((e: unknown): e is string => typeof e === 'string' && EFFORTS.has(e)))]
         : [];
       const defaultEffort = typeof m.default_reasoning_level === 'string' && efforts.includes(m.default_reasoning_level) ? m.default_reasoning_level : null;
+      const notes = Array.isArray(m.supported_reasoning_levels) ? Object.fromEntries(m.supported_reasoning_levels
+        .filter((l: any) => typeof l?.effort === 'string' && efforts.includes(l.effort) && typeof l.description === 'string' && l.description.trim())
+        .map((l: any) => [l.effort, label(l.description, '')])) : {};
       // Fast is offered only when the CLI advertises a Fast tier for this exact model.
       const tier = Array.isArray(m.service_tiers) ? m.service_tiers.find((t: any) => typeof t?.id === 'string' && TIER.test(t.id) && /fast/i.test(String(t.name ?? t.id))) : undefined;
       const fastTier = tier?.id ?? (Array.isArray(m.additional_speed_tiers) && m.additional_speed_tiers.includes('fast') ? 'fast' : undefined);
       const vision = Array.isArray(m.input_modalities) ? m.input_modalities.includes('image') : true;
       const priority = Number.isFinite(m.priority) ? Number(m.priority) : 1000 + index;
-      return { priority, index, model: { id: `codex/${m.slug}`, name: label(m.display_name, m.slug), efforts, defaultEffort, vision, ...(fastTier ? { fastTier } : {}) } as CodexCatalogModel };
+      return { priority, index, model: { id: `codex/${m.slug}`, name: label(m.display_name, m.slug), efforts, defaultEffort, vision, ...(fastTier ? { fastTier } : {}), ...(Object.keys(notes).length ? { effortNotes: notes } : {}) } as CodexCatalogModel };
     })
     .sort((a, b) => a.priority - b.priority || a.index - b.index);
   const models = rows.map(r => r.model).slice(0, 200);
@@ -83,3 +89,13 @@ export function codexModelList(): Promise<ReturnType<typeof parseCodexModels> | 
 
 /** Tests only: replace the CLI read. */
 export function setCodexModelReader(next: Reader | null) { reader = next ?? readBundled; cached = null; }
+
+/** A bridge or runner that cannot pass Codex's ultra level never offers it. */
+export function withoutUltra<T extends { models: CodexCatalogModel[] }>(list: T | null | undefined): T | null | undefined {
+  if (!list) return list;
+  return { ...list, models: list.models.map(m => {
+    if (!m.efforts.includes('ultra')) return m;
+    const { ultra: _ultra, ...notes } = m.effortNotes ?? {};
+    return { ...m, efforts: m.efforts.filter(e => e !== 'ultra'), defaultEffort: m.defaultEffort === 'ultra' ? null : m.defaultEffort, ...(m.effortNotes ? { effortNotes: notes } : {}) };
+  }) };
+}

@@ -1,7 +1,7 @@
 import type { Effort } from '@shared/types';
 
 /** Weakest to strongest; the keyboard cycle walks this order and wraps (MF-030). */
-export const EFFORT_ASCENDING: Effort[] = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultracode'];
+export const EFFORT_ASCENDING: Effort[] = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'ultracode'];
 /** New Bots are saved with this effort (server/src/bots.ts), so it is the effective default. */
 export const BOT_DEFAULT_EFFORT: Effort = 'medium';
 

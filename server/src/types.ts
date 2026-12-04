@@ -392,10 +392,12 @@ export type ServerEvent = (
   | { type: 'heartbeat'; heartbeat: import('./activity/types.js').RunHeartbeat }) & { runId?: string; runBotId?: string };
 
 /**
- * How hard the model thinks. The OpenRouter levels, plus 'ultracode': the model's highest level,
- * and an instruction to plan and verify. Each model accepts a subset; the
- * server snaps to the nearest one the model supports.
+ * How hard the model thinks. The OpenRouter levels; 'ultra', Codex's level above max (max reasoning
+ * plus the CLI's automatic task delegation, offered only where the Codex catalog lists it); and
+ * 'ultracode': a Swarm prompt mode (the model's max level plus an instruction to plan and verify).
+ * 'ultra' and 'ultracode' are unrelated. Each model accepts a subset; the server snaps to the
+ * nearest one the model supports.
  */
-export type Effort = 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultracode';
-export const EFFORTS: readonly Effort[] = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultracode'];
+export type Effort = 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra' | 'ultracode';
+export const EFFORTS: readonly Effort[] = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'ultracode'];
 export const isEffort = (v: unknown): v is Effort => typeof v === 'string' && (EFFORTS as readonly string[]).includes(v);

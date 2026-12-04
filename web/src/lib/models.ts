@@ -33,6 +33,8 @@ export interface PickerModel {
   context: number;
   /** Plan models: the connected CLI reports Fast mode for this exact model. */
   fast?: boolean;
+  /** The CLI's own description of each level, when it gives one (Codex). */
+  effortNotes?: Partial<Record<string, string>>;
 }
 
 /** Another connected plan, listed under its own heading. Its models come from what the server already knows. */
@@ -183,7 +185,8 @@ export function effortsFor(m: PickerModel | undefined): Effort[] {
 export function effectiveEffort(effort: Effort, m: PickerModel | undefined): Effort {
   const supported = effortsFor(m);
   if (!supported.length) return effort;
-  if (effort === 'ultracode') return supported[0];
+  // Ultracode (a Swarm prompt mode) runs on the model's max level, never on Codex's separate ultra level.
+  if (effort === 'ultracode') return supported.includes('max') ? 'max' : supported.find(e => e !== 'ultra' && e !== 'none') ?? supported[0];
   if (supported.includes(effort)) return effort;
   const at = ORDER.indexOf(effort);
   return [...supported].sort((a, b) => {
@@ -204,12 +207,38 @@ export function isTopEffort(effort: Effort | null, m: PickerModel | undefined): 
   return !!effort && !!top && effectiveEffort(effort, m) === top;
 }
 
+/**
+ * The name the model's own CLI or provider shows for a level. Stored values and CLI arguments stay the ids.
+ * Claude Code's selector calls xhigh "Extra" (model_selector_config), so Claude Code plan models use it.
+ * Codex and the API providers (including Claude over an API key) use their ids, capitalised:
+ * Low, Medium, High, Xhigh, Max, and Codex's Ultra (docs/qa/R3-EFFORT-PICKER.md).
+ */
+export function levelName(level: string, m: Pick<PickerModel, 'author' | 'billing'> | undefined): string {
+  if (level === 'xhigh' && m?.author === 'anthropic' && m.billing === 'plan') return 'Extra';
+  return level.charAt(0).toUpperCase() + level.slice(1);
+}
+
 export function effortLabel(effort: Effort, m: PickerModel | undefined): string {
   const value = effectiveEffort(effort, m);
   if (value === 'ultracode' && !m?.efforts?.includes('ultracode')) return 'Default';
-  // Provider ids are the names: None, Minimal, Low, Medium, High, Xhigh, Max.
-  // Fallback for other catalog authors uses the same readable spelling of their ids.
-  return value.charAt(0).toUpperCase() + value.slice(1);
+  return levelName(value, m);
+}
+
+/** The CLI's own one line description of a level, when it reports one. Nothing is invented. */
+export function effortNote(effort: Effort, m: PickerModel | undefined): string | null {
+  return m?.effortNotes?.[effort] ?? null;
+}
+
+/**
+ * Exact versioned name for the picker rows and summary. Claude Code lists aliases by family ("Fable")
+ * and reports the model behind each one (resolvedModel "claude-fable-5-2"), so the row reads "Fable 5.2".
+ */
+export function exactModelName(m: PickerModel): string {
+  const name = fallbackShort(m.id, m.short);
+  const resolved = m.resolvedModel?.replace(/^claude-/, '');
+  if (!resolved || /\d/.test(name) || !resolved.toLowerCase().startsWith(name.toLowerCase())) return name;
+  const exact = fallbackShort(resolved);
+  return /\d/.test(exact) ? exact : name;
 }
 
 export function effortDescription(effort: Effort, m: PickerModel | undefined): string {

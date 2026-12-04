@@ -271,7 +271,9 @@ async function controlSession(provider, args, options, cwd, signal, work) {
 }
 
 const modelId = value => typeof value === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._:[\]-]{0,119}$/.test(value);
-const EFFORTS = new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
+const EFFORTS = new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
+/** This bridge passes Codex's 'ultra' level (`-c model_reasoning_effort="ultra"`). The server checks this before sending it. */
+export const CODEX_ULTRA = true;
 const effortList = values => Array.isArray(values) ? [...new Set(values.filter(v => EFFORTS.has(v)))] : [];
 const safeLabel = value => typeof value === 'string' ? value.replace(/[\x00-\x1f\x7f]/g, '').slice(0, 160) : '';
 const percent = n => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1000;
@@ -356,6 +358,15 @@ export function resolveClaudeDefault(raw, models) {
   return { models: models.map(m => m === alias ? { ...m, name } : m), defaultModel: alias.id };
 }
 
+/**
+ * Claude's initialize catalog to picker rows: each model's own effort levels (supportsEffort and
+ * supportedEffortLevels, never Codex's ultra), and Fast only where Claude reports supportsFastMode.
+ */
+export function claudeCatalogModels(raw) {
+  return raw.filter(m => modelId(m?.value)).map(m => ({ id: `claude/${m.value}`, name: safeLabel(m.displayName) || m.value, ...(modelId(m.resolvedModel) ? { resolvedModel: m.resolvedModel } : {}),
+    efforts: m.supportsEffort ? effortList(m.supportedEffortLevels).filter(e => e !== 'ultra') : [], defaultEffort: null, vision: true, ...(m.supportsFastMode === true ? { fast: true } : {}) }));
+}
+
 /** Current account's picker and usage. No hardcoded model versions or quota estimates. */
 export const CODEX_EXEC_ONLY = true;
 const CLAUDE_USAGE_TIMEOUT_MS = 18_000;
@@ -382,8 +393,7 @@ export async function readCatalog(params, options = {}) {
         if (!claudeCatalogPlan(init?.account?.subscriptionType) || (init.account.apiProvider && init.account.apiProvider !== 'firstParty') || init.account.tokenSource === 'none') throw new RunnerError('Claude subscription authentication changed. Sign in again.', 'auth');
         if (!Array.isArray(init?.models)) throw new RunnerError('Claude returned an invalid model catalog.');
         plan = safeLabel(init.account?.subscriptionType) || null;
-        models = init.models.filter(m => modelId(m.value)).map(m => ({ id: `claude/${m.value}`, name: safeLabel(m.displayName) || m.value, ...(modelId(m.resolvedModel) ? { resolvedModel: m.resolvedModel } : {}),
-          efforts: m.supportsEffort ? effortList(m.supportedEffortLevels) : [], defaultEffort: null, vision: true, ...(m.supportsFastMode === true ? { fast: true } : {}) }));
+        models = claudeCatalogModels(init.models);
         ({ models, defaultModel } = resolveClaudeDefault(init.models, models));
         // Claude's own usage read allows 5s per attempt with retries, so a 5s budget here gave up on slow but
         // successful reads. Older CLIs reject get_usage; that only leaves usage unreported.
@@ -407,6 +417,8 @@ function validateParams(params) {
   if (!Number.isSafeInteger(params.timeoutMs) || params.timeoutMs < 0 || params.timeoutMs > MAX_TIMEOUT_MS) throw new RunnerError('timeoutMs must be 0 (no generation deadline) or an integer from 1 to 900000.');
   if (params.model !== undefined && !modelId(params.model)) throw new RunnerError('Invalid CLI model.');
   if (params.effort !== undefined && !EFFORTS.has(params.effort)) throw new RunnerError('Invalid CLI effort.');
+  // Ultra is a Codex level. Claude Code's --effort has no such value.
+  if (params.effort === 'ultra' && params.provider !== 'codex') throw new RunnerError('Invalid CLI effort.');
   if (params.fast !== undefined && typeof params.fast !== 'boolean') throw new RunnerError('Invalid CLI fast mode.');
   if (params.serviceTier !== undefined && (typeof params.serviceTier !== 'string' || !SERVICE_TIER.test(params.serviceTier))) throw new RunnerError('Invalid CLI service tier.');
   if (params.actionNames !== undefined && (!Array.isArray(params.actionNames) || params.actionNames.some(name => typeof name !== 'string' || !/^[A-Za-z0-9_-]{1,256}$/.test(name)))) throw new RunnerError('Invalid Swarm action manifest.');
@@ -1235,7 +1247,7 @@ async function connection(url, options) {
     socket.addEventListener('open', () => {
       if (closed) { try { socket.close(); } catch {} return; }
       clearTimeout(handshake); openedAt = Date.now();
-      send({ type: 'hello', token: options.token, version: 1, device: hostname(), nativeMcp: true, noGenerationDeadline: true, codexExecOnly: CODEX_EXEC_ONLY });
+      send({ type: 'hello', token: options.token, version: 1, device: hostname(), nativeMcp: true, noGenerationDeadline: true, codexExecOnly: CODEX_EXEC_ONLY, codexUltra: CODEX_ULTRA });
     });
     socket.addEventListener('message', receive);
     socket.addEventListener('close', (event) => {

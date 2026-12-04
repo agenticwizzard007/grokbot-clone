@@ -912,9 +912,2191 @@
           "radius": "0px"
         }
       ]
+    },
+    "1280-light-chat": {
+      "reason": "MP2 model picker v2: the composer chip drops its Plan pill (model name and effort label only), so at 1280 the composer field (composer__input) is wider by the freed width (451.09 to 493 px). Every other node and the tokens are unchanged. Phones already hid the pill. Note: this view already differed from the pin on main for earlier, unrelated changes; the snapshot is the branch view, compared with main view by view.",
+      "reference": "docs/design/model-picker-v2/built/chip-1280-light.png",
+      "nodes": [
+        {
+          "tag": "ASIDE",
+          "class": "sidebar",
+          "rect": [
+            0,
+            0,
+            272,
+            900
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(251, 250, 247)",
+          "padding": "12px",
+          "gap": "12px",
+          "radius": "0px"
+        },
+        {
+          "tag": "HEADER",
+          "class": "shell-header",
+          "rect": [
+            272,
+            0,
+            1008,
+            64
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(255, 255, 255)",
+          "padding": "0px 32px",
+          "gap": "16px",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-page transcript-page",
+          "rect": [
+            364,
+            64,
+            824,
+            728
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "32px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-card empty-chat",
+          "rect": [
+            396,
+            157.75,
+            760,
+            210
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "16px",
+          "radius": "12px"
+        },
+        {
+          "tag": "H1",
+          "class": "empty-chat__title",
+          "rect": [
+            640.23,
+            229.75,
+            271.53,
+            36
+          ],
+          "font": "700 28px / 36px \"Instrument Sans\", Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-button-group layout-button-group--stack empty-chat__suggestions",
+          "rect": [
+            396,
+            321.75,
+            760,
+            46
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "8px",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-page chat-dock",
+          "rect": [
+            364,
+            792,
+            824,
+            108
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px 32px 32px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "composer",
+          "rect": [
+            396,
+            792,
+            760,
+            52
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(255, 255, 255)",
+          "padding": "7px 8px",
+          "gap": "4px",
+          "radius": "24px"
+        },
+        {
+          "tag": "TEXTAREA",
+          "class": "composer__input",
+          "rect": [
+            445,
+            806,
+            493,
+            24
+          ],
+          "font": "15px / 24px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "normal",
+          "radius": "0px"
+        }
+      ]
+    },
+    "1280-light-chat-approval": {
+      "reason": "MP2 model picker v2: the composer chip drops its Plan pill (model name and effort label only), so at 1280 the composer field (composer__input) is wider by the freed width (451.09 to 493 px). Every other node and the tokens are unchanged. Phones already hid the pill. Note: this view already differed from the pin on main for earlier, unrelated changes; the snapshot is the branch view, compared with main view by view.",
+      "reference": "docs/design/model-picker-v2/built/chip-1280-light.png",
+      "nodes": [
+        {
+          "tag": "ASIDE",
+          "class": "sidebar",
+          "rect": [
+            0,
+            0,
+            272,
+            900
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(251, 250, 247)",
+          "padding": "12px",
+          "gap": "12px",
+          "radius": "0px"
+        },
+        {
+          "tag": "HEADER",
+          "class": "shell-header",
+          "rect": [
+            272,
+            0,
+            1008,
+            64
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(255, 255, 255)",
+          "padding": "0px 32px",
+          "gap": "16px",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-page transcript-page",
+          "rect": [
+            364,
+            64,
+            824,
+            964.52
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "32px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-card card approval-card",
+          "rect": [
+            396,
+            380,
+            760,
+            286
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(255, 255, 255)",
+          "padding": "16px",
+          "gap": "normal",
+          "radius": "16px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-button-group layout-button-group--stack card__actions",
+          "rect": [
+            413,
+            605,
+            726,
+            44
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "8px",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-page chat-dock",
+          "rect": [
+            364,
+            792,
+            824,
+            108
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px 32px 32px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "composer",
+          "rect": [
+            396,
+            792,
+            760,
+            52
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(255, 255, 255)",
+          "padding": "7px 8px",
+          "gap": "4px",
+          "radius": "24px"
+        },
+        {
+          "tag": "TEXTAREA",
+          "class": "composer__input",
+          "rect": [
+            445,
+            806,
+            493,
+            24
+          ],
+          "font": "15px / 24px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "normal",
+          "radius": "0px"
+        }
+      ]
+    },
+    "1280-light-chat-declined": {
+      "reason": "MP2 model picker v2: the composer chip drops its Plan pill (model name and effort label only), so at 1280 the composer field (composer__input) is wider by the freed width (451.09 to 493 px). Every other node and the tokens are unchanged. Phones already hid the pill. Note: this view already differed from the pin on main for earlier, unrelated changes; the snapshot is the branch view, compared with main view by view.",
+      "reference": "docs/design/model-picker-v2/built/chip-1280-light.png",
+      "nodes": [
+        {
+          "tag": "ASIDE",
+          "class": "sidebar",
+          "rect": [
+            0,
+            0,
+            272,
+            900
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(251, 250, 247)",
+          "padding": "12px",
+          "gap": "12px",
+          "radius": "0px"
+        },
+        {
+          "tag": "HEADER",
+          "class": "shell-header",
+          "rect": [
+            272,
+            0,
+            1008,
+            64
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(255, 255, 255)",
+          "padding": "0px 32px",
+          "gap": "16px",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-page transcript-page",
+          "rect": [
+            364,
+            64,
+            824,
+            920.52
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "32px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-card card approval-card is-resolved",
+          "rect": [
+            396,
+            350,
+            760,
+            272
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(255, 255, 255)",
+          "padding": "16px",
+          "gap": "normal",
+          "radius": "16px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-page chat-dock",
+          "rect": [
+            364,
+            792,
+            824,
+            108
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px 32px 32px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "composer",
+          "rect": [
+            396,
+            792,
+            760,
+            52
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(255, 255, 255)",
+          "padding": "7px 8px",
+          "gap": "4px",
+          "radius": "24px"
+        },
+        {
+          "tag": "TEXTAREA",
+          "class": "composer__input",
+          "rect": [
+            445,
+            806,
+            493,
+            24
+          ],
+          "font": "15px / 24px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "normal",
+          "radius": "0px"
+        }
+      ]
+    },
+    "1280-light-chat-empty": {
+      "reason": "MP2 model picker v2: the composer chip drops its Plan pill (model name and effort label only), so at 1280 the composer field (composer__input) is wider by the freed width (451.09 to 493 px). Every other node and the tokens are unchanged. Phones already hid the pill. Note: this view already differed from the pin on main for earlier, unrelated changes; the snapshot is the branch view, compared with main view by view.",
+      "reference": "docs/design/model-picker-v2/built/chip-1280-light.png",
+      "nodes": [
+        {
+          "tag": "ASIDE",
+          "class": "sidebar",
+          "rect": [
+            0,
+            0,
+            272,
+            900
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(251, 250, 247)",
+          "padding": "12px",
+          "gap": "12px",
+          "radius": "0px"
+        },
+        {
+          "tag": "HEADER",
+          "class": "shell-header",
+          "rect": [
+            272,
+            0,
+            1008,
+            64
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(255, 255, 255)",
+          "padding": "0px 32px",
+          "gap": "16px",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-page transcript-page",
+          "rect": [
+            364,
+            64,
+            824,
+            728
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "32px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-card empty-chat",
+          "rect": [
+            396,
+            157.75,
+            760,
+            210
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "16px",
+          "radius": "12px"
+        },
+        {
+          "tag": "H1",
+          "class": "empty-chat__title",
+          "rect": [
+            640.23,
+            229.75,
+            271.53,
+            36
+          ],
+          "font": "700 28px / 36px \"Instrument Sans\", Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-button-group layout-button-group--stack empty-chat__suggestions",
+          "rect": [
+            396,
+            321.75,
+            760,
+            46
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "8px",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-page chat-dock",
+          "rect": [
+            364,
+            792,
+            824,
+            108
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px 32px 32px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "composer",
+          "rect": [
+            396,
+            792,
+            760,
+            52
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(255, 255, 255)",
+          "padding": "7px 8px",
+          "gap": "4px",
+          "radius": "24px"
+        },
+        {
+          "tag": "TEXTAREA",
+          "class": "composer__input",
+          "rect": [
+            445,
+            806,
+            493,
+            24
+          ],
+          "font": "15px / 24px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "normal",
+          "radius": "0px"
+        }
+      ]
+    },
+    "1280-light-chat-error": {
+      "reason": "MP2 model picker v2: the composer chip drops its Plan pill (model name and effort label only), so at 1280 the composer field (composer__input) is wider by the freed width (451.09 to 493 px). Every other node and the tokens are unchanged. Phones already hid the pill. Note: this view already differed from the pin on main for earlier, unrelated changes; the snapshot is the branch view, compared with main view by view.",
+      "reference": "docs/design/model-picker-v2/built/chip-1280-light.png",
+      "nodes": [
+        {
+          "tag": "ASIDE",
+          "class": "sidebar",
+          "rect": [
+            0,
+            0,
+            272,
+            900
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(251, 250, 247)",
+          "padding": "12px",
+          "gap": "12px",
+          "radius": "0px"
+        },
+        {
+          "tag": "HEADER",
+          "class": "shell-header",
+          "rect": [
+            272,
+            0,
+            1008,
+            64
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(255, 255, 255)",
+          "padding": "0px 32px",
+          "gap": "16px",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-page connection-page",
+          "rect": [
+            364,
+            64,
+            824,
+            84
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "16px 32px 0px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-card connection-feedback",
+          "rect": [
+            396,
+            80,
+            760,
+            68
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(252, 237, 238)",
+          "padding": "12px 14px",
+          "gap": "10px",
+          "radius": "12px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-page transcript-page",
+          "rect": [
+            364,
+            148,
+            824,
+            698.52
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "32px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-card plan-feedback",
+          "rect": [
+            396,
+            346,
+            760,
+            138
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(255, 255, 255)",
+          "padding": "16px",
+          "gap": "16px",
+          "radius": "12px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-row",
+          "rect": [
+            413,
+            363,
+            726,
+            44
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "8px 0px",
+          "gap": "8px",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-button-group layout-button-group--stack",
+          "rect": [
+            413,
+            423,
+            726,
+            44
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "8px",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-page chat-dock",
+          "rect": [
+            364,
+            792,
+            824,
+            108
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px 32px 32px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "composer",
+          "rect": [
+            396,
+            792,
+            760,
+            52
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(255, 255, 255)",
+          "padding": "7px 8px",
+          "gap": "4px",
+          "radius": "24px"
+        },
+        {
+          "tag": "TEXTAREA",
+          "class": "composer__input",
+          "rect": [
+            445,
+            806,
+            493,
+            24
+          ],
+          "font": "15px / 24px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "normal",
+          "radius": "0px"
+        }
+      ]
+    },
+    "1280-light-chat-loading": {
+      "reason": "MP2 model picker v2: the composer chip drops its Plan pill (model name and effort label only), so at 1280 the composer field (composer__input) is wider by the freed width (451.09 to 493 px). Every other node and the tokens are unchanged. Phones already hid the pill. Note: this view already differed from the pin on main for earlier, unrelated changes; the snapshot is the branch view, compared with main view by view.",
+      "reference": "docs/design/model-picker-v2/built/chip-1280-light.png",
+      "nodes": [
+        {
+          "tag": "ASIDE",
+          "class": "sidebar",
+          "rect": [
+            0,
+            0,
+            272,
+            900
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(251, 250, 247)",
+          "padding": "12px",
+          "gap": "12px",
+          "radius": "0px"
+        },
+        {
+          "tag": "HEADER",
+          "class": "shell-header",
+          "rect": [
+            272,
+            0,
+            1008,
+            64
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(255, 255, 255)",
+          "padding": "0px 32px",
+          "gap": "16px",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-page transcript-page",
+          "rect": [
+            364,
+            64,
+            824,
+            752
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "32px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-page chat-dock",
+          "rect": [
+            364,
+            816,
+            824,
+            84
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px 32px 32px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "composer",
+          "rect": [
+            396,
+            816,
+            760,
+            52
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(255, 255, 255)",
+          "padding": "7px 8px",
+          "gap": "4px",
+          "radius": "24px"
+        },
+        {
+          "tag": "TEXTAREA",
+          "class": "composer__input",
+          "rect": [
+            445,
+            830,
+            493,
+            24
+          ],
+          "font": "15px / 24px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "normal",
+          "radius": "0px"
+        }
+      ]
+    },
+    "1280-light-chat-voice": {
+      "reason": "MP2 model picker v2: the composer chip drops its Plan pill (model name and effort label only), so at 1280 the composer field (composer__input) is wider by the freed width (451.09 to 493 px). Every other node and the tokens are unchanged. Phones already hid the pill. Note: this view already differed from the pin on main for earlier, unrelated changes; the snapshot is the branch view, compared with main view by view.",
+      "reference": "docs/design/model-picker-v2/built/chip-1280-light.png",
+      "nodes": [
+        {
+          "tag": "ASIDE",
+          "class": "sidebar",
+          "rect": [
+            0,
+            0,
+            272,
+            900
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(251, 250, 247)",
+          "padding": "12px",
+          "gap": "12px",
+          "radius": "0px"
+        },
+        {
+          "tag": "HEADER",
+          "class": "shell-header",
+          "rect": [
+            272,
+            0,
+            1008,
+            64
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(255, 255, 255)",
+          "padding": "0px 32px",
+          "gap": "16px",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-page transcript-page",
+          "rect": [
+            364,
+            64,
+            824,
+            620
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "32px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-card empty-chat",
+          "rect": [
+            396,
+            103.75,
+            760,
+            210
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "16px",
+          "radius": "12px"
+        },
+        {
+          "tag": "H1",
+          "class": "empty-chat__title",
+          "rect": [
+            640.23,
+            175.75,
+            271.53,
+            36
+          ],
+          "font": "700 28px / 36px \"Instrument Sans\", Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-button-group layout-button-group--stack empty-chat__suggestions",
+          "rect": [
+            396,
+            267.75,
+            760,
+            46
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "8px",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-page chat-dock",
+          "rect": [
+            364,
+            684,
+            824,
+            216
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px 32px 32px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-card vcall is-live is-listening",
+          "rect": [
+            396,
+            684,
+            760,
+            100
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "4px",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "composer",
+          "rect": [
+            396,
+            792,
+            760,
+            52
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(255, 255, 255)",
+          "padding": "7px 8px",
+          "gap": "4px",
+          "radius": "24px"
+        },
+        {
+          "tag": "TEXTAREA",
+          "class": "composer__input",
+          "rect": [
+            445,
+            806,
+            493,
+            24
+          ],
+          "font": "15px / 24px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "normal",
+          "radius": "0px"
+        }
+      ]
+    },
+    "1280-light-room": {
+      "reason": "MP2 model picker v2: the composer chip drops its Plan pill (model name and effort label only), so at 1280 the composer field (composer__input) is wider by the freed width (451.09 to 493 px). Every other node and the tokens are unchanged. Phones already hid the pill. Note: this view already differed from the pin on main for earlier, unrelated changes; the snapshot is the branch view, compared with main view by view.",
+      "reference": "docs/design/model-picker-v2/built/chip-1280-light.png",
+      "nodes": [
+        {
+          "tag": "ASIDE",
+          "class": "sidebar",
+          "rect": [
+            0,
+            0,
+            272,
+            900
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(251, 250, 247)",
+          "padding": "12px",
+          "gap": "12px",
+          "radius": "0px"
+        },
+        {
+          "tag": "HEADER",
+          "class": "shell-header",
+          "rect": [
+            272,
+            0,
+            1008,
+            64
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(255, 255, 255)",
+          "padding": "0px 32px",
+          "gap": "16px",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-page transcript-page",
+          "rect": [
+            364,
+            64,
+            824,
+            728
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "32px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-card empty-chat",
+          "rect": [
+            396,
+            323,
+            760,
+            210
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "16px",
+          "radius": "12px"
+        },
+        {
+          "tag": "H1",
+          "class": "empty-chat__title",
+          "rect": [
+            640.23,
+            395,
+            271.53,
+            36
+          ],
+          "font": "700 28px / 36px \"Instrument Sans\", Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-button-group layout-button-group--stack empty-chat__suggestions",
+          "rect": [
+            396,
+            487,
+            760,
+            46
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "8px",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-page chat-dock",
+          "rect": [
+            364,
+            792,
+            824,
+            108
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px 32px 32px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "composer",
+          "rect": [
+            396,
+            792,
+            760,
+            52
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(255, 255, 255)",
+          "padding": "7px 8px",
+          "gap": "4px",
+          "radius": "24px"
+        },
+        {
+          "tag": "TEXTAREA",
+          "class": "composer__input",
+          "rect": [
+            445,
+            806,
+            493,
+            24
+          ],
+          "font": "15px / 24px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "normal",
+          "radius": "0px"
+        }
+      ]
+    },
+    "1280-dark-chat": {
+      "reason": "MP2 model picker v2: the composer chip drops its Plan pill (model name and effort label only), so at 1280 the composer field (composer__input) is wider by the freed width (451.09 to 493 px). Every other node and the tokens are unchanged. Phones already hid the pill. Note: this view already differed from the pin on main for earlier, unrelated changes; the snapshot is the branch view, compared with main view by view.",
+      "reference": "docs/design/model-picker-v2/built/chip-1280-dark.png",
+      "nodes": [
+        {
+          "tag": "ASIDE",
+          "class": "sidebar",
+          "rect": [
+            0,
+            0,
+            272,
+            900
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(23, 34, 47)",
+          "padding": "12px",
+          "gap": "12px",
+          "radius": "0px"
+        },
+        {
+          "tag": "HEADER",
+          "class": "shell-header",
+          "rect": [
+            272,
+            0,
+            1008,
+            64
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(29, 42, 59)",
+          "padding": "0px 32px",
+          "gap": "16px",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-page transcript-page",
+          "rect": [
+            364,
+            64,
+            824,
+            728
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "32px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-card empty-chat",
+          "rect": [
+            396,
+            157.75,
+            760,
+            210
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "16px",
+          "radius": "12px"
+        },
+        {
+          "tag": "H1",
+          "class": "empty-chat__title",
+          "rect": [
+            640.23,
+            229.75,
+            271.53,
+            36
+          ],
+          "font": "700 28px / 36px \"Instrument Sans\", Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-button-group layout-button-group--stack empty-chat__suggestions",
+          "rect": [
+            396,
+            321.75,
+            760,
+            46
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "8px",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-page chat-dock",
+          "rect": [
+            364,
+            792,
+            824,
+            108
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px 32px 32px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "composer",
+          "rect": [
+            396,
+            792,
+            760,
+            52
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(37, 51, 72)",
+          "padding": "7px 8px",
+          "gap": "4px",
+          "radius": "24px"
+        },
+        {
+          "tag": "TEXTAREA",
+          "class": "composer__input",
+          "rect": [
+            445,
+            806,
+            493,
+            24
+          ],
+          "font": "15px / 24px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "normal",
+          "radius": "0px"
+        }
+      ]
+    },
+    "1280-dark-chat-approval": {
+      "reason": "MP2 model picker v2: the composer chip drops its Plan pill (model name and effort label only), so at 1280 the composer field (composer__input) is wider by the freed width (451.09 to 493 px). Every other node and the tokens are unchanged. Phones already hid the pill. Note: this view already differed from the pin on main for earlier, unrelated changes; the snapshot is the branch view, compared with main view by view.",
+      "reference": "docs/design/model-picker-v2/built/chip-1280-dark.png",
+      "nodes": [
+        {
+          "tag": "ASIDE",
+          "class": "sidebar",
+          "rect": [
+            0,
+            0,
+            272,
+            900
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(23, 34, 47)",
+          "padding": "12px",
+          "gap": "12px",
+          "radius": "0px"
+        },
+        {
+          "tag": "HEADER",
+          "class": "shell-header",
+          "rect": [
+            272,
+            0,
+            1008,
+            64
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(29, 42, 59)",
+          "padding": "0px 32px",
+          "gap": "16px",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-page transcript-page",
+          "rect": [
+            364,
+            64,
+            824,
+            964.52
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "32px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-card card approval-card",
+          "rect": [
+            396,
+            380,
+            760,
+            286
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(37, 51, 72)",
+          "padding": "16px",
+          "gap": "normal",
+          "radius": "16px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-button-group layout-button-group--stack card__actions",
+          "rect": [
+            413,
+            605,
+            726,
+            44
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "8px",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-page chat-dock",
+          "rect": [
+            364,
+            792,
+            824,
+            108
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px 32px 32px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "composer",
+          "rect": [
+            396,
+            792,
+            760,
+            52
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(37, 51, 72)",
+          "padding": "7px 8px",
+          "gap": "4px",
+          "radius": "24px"
+        },
+        {
+          "tag": "TEXTAREA",
+          "class": "composer__input",
+          "rect": [
+            445,
+            806,
+            493,
+            24
+          ],
+          "font": "15px / 24px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "normal",
+          "radius": "0px"
+        }
+      ]
+    },
+    "1280-dark-chat-declined": {
+      "reason": "MP2 model picker v2: the composer chip drops its Plan pill (model name and effort label only), so at 1280 the composer field (composer__input) is wider by the freed width (451.09 to 493 px). Every other node and the tokens are unchanged. Phones already hid the pill. Note: this view already differed from the pin on main for earlier, unrelated changes; the snapshot is the branch view, compared with main view by view.",
+      "reference": "docs/design/model-picker-v2/built/chip-1280-dark.png",
+      "nodes": [
+        {
+          "tag": "ASIDE",
+          "class": "sidebar",
+          "rect": [
+            0,
+            0,
+            272,
+            900
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(23, 34, 47)",
+          "padding": "12px",
+          "gap": "12px",
+          "radius": "0px"
+        },
+        {
+          "tag": "HEADER",
+          "class": "shell-header",
+          "rect": [
+            272,
+            0,
+            1008,
+            64
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(29, 42, 59)",
+          "padding": "0px 32px",
+          "gap": "16px",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-page transcript-page",
+          "rect": [
+            364,
+            64,
+            824,
+            920.52
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "32px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-card card approval-card is-resolved",
+          "rect": [
+            396,
+            350,
+            760,
+            272
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(37, 51, 72)",
+          "padding": "16px",
+          "gap": "normal",
+          "radius": "16px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-page chat-dock",
+          "rect": [
+            364,
+            792,
+            824,
+            108
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px 32px 32px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "composer",
+          "rect": [
+            396,
+            792,
+            760,
+            52
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(37, 51, 72)",
+          "padding": "7px 8px",
+          "gap": "4px",
+          "radius": "24px"
+        },
+        {
+          "tag": "TEXTAREA",
+          "class": "composer__input",
+          "rect": [
+            445,
+            806,
+            493,
+            24
+          ],
+          "font": "15px / 24px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "normal",
+          "radius": "0px"
+        }
+      ]
+    },
+    "1280-dark-chat-empty": {
+      "reason": "MP2 model picker v2: the composer chip drops its Plan pill (model name and effort label only), so at 1280 the composer field (composer__input) is wider by the freed width (451.09 to 493 px). Every other node and the tokens are unchanged. Phones already hid the pill. Note: this view already differed from the pin on main for earlier, unrelated changes; the snapshot is the branch view, compared with main view by view.",
+      "reference": "docs/design/model-picker-v2/built/chip-1280-dark.png",
+      "nodes": [
+        {
+          "tag": "ASIDE",
+          "class": "sidebar",
+          "rect": [
+            0,
+            0,
+            272,
+            900
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(23, 34, 47)",
+          "padding": "12px",
+          "gap": "12px",
+          "radius": "0px"
+        },
+        {
+          "tag": "HEADER",
+          "class": "shell-header",
+          "rect": [
+            272,
+            0,
+            1008,
+            64
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(29, 42, 59)",
+          "padding": "0px 32px",
+          "gap": "16px",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-page transcript-page",
+          "rect": [
+            364,
+            64,
+            824,
+            728
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "32px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-card empty-chat",
+          "rect": [
+            396,
+            157.75,
+            760,
+            210
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "16px",
+          "radius": "12px"
+        },
+        {
+          "tag": "H1",
+          "class": "empty-chat__title",
+          "rect": [
+            640.23,
+            229.75,
+            271.53,
+            36
+          ],
+          "font": "700 28px / 36px \"Instrument Sans\", Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-button-group layout-button-group--stack empty-chat__suggestions",
+          "rect": [
+            396,
+            321.75,
+            760,
+            46
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "8px",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-page chat-dock",
+          "rect": [
+            364,
+            792,
+            824,
+            108
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px 32px 32px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "composer",
+          "rect": [
+            396,
+            792,
+            760,
+            52
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(37, 51, 72)",
+          "padding": "7px 8px",
+          "gap": "4px",
+          "radius": "24px"
+        },
+        {
+          "tag": "TEXTAREA",
+          "class": "composer__input",
+          "rect": [
+            445,
+            806,
+            493,
+            24
+          ],
+          "font": "15px / 24px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "normal",
+          "radius": "0px"
+        }
+      ]
+    },
+    "1280-dark-chat-error": {
+      "reason": "MP2 model picker v2: the composer chip drops its Plan pill (model name and effort label only), so at 1280 the composer field (composer__input) is wider by the freed width (451.09 to 493 px). Every other node and the tokens are unchanged. Phones already hid the pill. Note: this view already differed from the pin on main for earlier, unrelated changes; the snapshot is the branch view, compared with main view by view.",
+      "reference": "docs/design/model-picker-v2/built/chip-1280-dark.png",
+      "nodes": [
+        {
+          "tag": "ASIDE",
+          "class": "sidebar",
+          "rect": [
+            0,
+            0,
+            272,
+            900
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(23, 34, 47)",
+          "padding": "12px",
+          "gap": "12px",
+          "radius": "0px"
+        },
+        {
+          "tag": "HEADER",
+          "class": "shell-header",
+          "rect": [
+            272,
+            0,
+            1008,
+            64
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(29, 42, 59)",
+          "padding": "0px 32px",
+          "gap": "16px",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-page connection-page",
+          "rect": [
+            364,
+            64,
+            824,
+            84
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "16px 32px 0px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-card connection-feedback",
+          "rect": [
+            396,
+            80,
+            760,
+            68
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(61, 34, 41)",
+          "padding": "12px 14px",
+          "gap": "10px",
+          "radius": "12px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-page transcript-page",
+          "rect": [
+            364,
+            148,
+            824,
+            698.52
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "32px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-card plan-feedback",
+          "rect": [
+            396,
+            346,
+            760,
+            138
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(37, 51, 72)",
+          "padding": "16px",
+          "gap": "16px",
+          "radius": "12px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-row",
+          "rect": [
+            413,
+            363,
+            726,
+            44
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "8px 0px",
+          "gap": "8px",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-button-group layout-button-group--stack",
+          "rect": [
+            413,
+            423,
+            726,
+            44
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "8px",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-page chat-dock",
+          "rect": [
+            364,
+            792,
+            824,
+            108
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px 32px 32px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "composer",
+          "rect": [
+            396,
+            792,
+            760,
+            52
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(37, 51, 72)",
+          "padding": "7px 8px",
+          "gap": "4px",
+          "radius": "24px"
+        },
+        {
+          "tag": "TEXTAREA",
+          "class": "composer__input",
+          "rect": [
+            445,
+            806,
+            493,
+            24
+          ],
+          "font": "15px / 24px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "normal",
+          "radius": "0px"
+        }
+      ]
+    },
+    "1280-dark-chat-loading": {
+      "reason": "MP2 model picker v2: the composer chip drops its Plan pill (model name and effort label only), so at 1280 the composer field (composer__input) is wider by the freed width (451.09 to 493 px). Every other node and the tokens are unchanged. Phones already hid the pill. Note: this view already differed from the pin on main for earlier, unrelated changes; the snapshot is the branch view, compared with main view by view.",
+      "reference": "docs/design/model-picker-v2/built/chip-1280-dark.png",
+      "nodes": [
+        {
+          "tag": "ASIDE",
+          "class": "sidebar",
+          "rect": [
+            0,
+            0,
+            272,
+            900
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(23, 34, 47)",
+          "padding": "12px",
+          "gap": "12px",
+          "radius": "0px"
+        },
+        {
+          "tag": "HEADER",
+          "class": "shell-header",
+          "rect": [
+            272,
+            0,
+            1008,
+            64
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(29, 42, 59)",
+          "padding": "0px 32px",
+          "gap": "16px",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-page transcript-page",
+          "rect": [
+            364,
+            64,
+            824,
+            752
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "32px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-page chat-dock",
+          "rect": [
+            364,
+            816,
+            824,
+            84
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px 32px 32px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "composer",
+          "rect": [
+            396,
+            816,
+            760,
+            52
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(37, 51, 72)",
+          "padding": "7px 8px",
+          "gap": "4px",
+          "radius": "24px"
+        },
+        {
+          "tag": "TEXTAREA",
+          "class": "composer__input",
+          "rect": [
+            445,
+            830,
+            493,
+            24
+          ],
+          "font": "15px / 24px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "normal",
+          "radius": "0px"
+        }
+      ]
+    },
+    "1280-dark-chat-voice": {
+      "reason": "MP2 model picker v2: the composer chip drops its Plan pill (model name and effort label only), so at 1280 the composer field (composer__input) is wider by the freed width (451.09 to 493 px). Every other node and the tokens are unchanged. Phones already hid the pill. Note: this view already differed from the pin on main for earlier, unrelated changes; the snapshot is the branch view, compared with main view by view.",
+      "reference": "docs/design/model-picker-v2/built/chip-1280-dark.png",
+      "nodes": [
+        {
+          "tag": "ASIDE",
+          "class": "sidebar",
+          "rect": [
+            0,
+            0,
+            272,
+            900
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(23, 34, 47)",
+          "padding": "12px",
+          "gap": "12px",
+          "radius": "0px"
+        },
+        {
+          "tag": "HEADER",
+          "class": "shell-header",
+          "rect": [
+            272,
+            0,
+            1008,
+            64
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(29, 42, 59)",
+          "padding": "0px 32px",
+          "gap": "16px",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-page transcript-page",
+          "rect": [
+            364,
+            64,
+            824,
+            620
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "32px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-card empty-chat",
+          "rect": [
+            396,
+            103.75,
+            760,
+            210
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "16px",
+          "radius": "12px"
+        },
+        {
+          "tag": "H1",
+          "class": "empty-chat__title",
+          "rect": [
+            640.23,
+            175.75,
+            271.53,
+            36
+          ],
+          "font": "700 28px / 36px \"Instrument Sans\", Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-button-group layout-button-group--stack empty-chat__suggestions",
+          "rect": [
+            396,
+            267.75,
+            760,
+            46
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "8px",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-page chat-dock",
+          "rect": [
+            364,
+            684,
+            824,
+            216
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px 32px 32px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-card vcall is-live is-listening",
+          "rect": [
+            396,
+            684,
+            760,
+            100
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "4px",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "composer",
+          "rect": [
+            396,
+            792,
+            760,
+            52
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(37, 51, 72)",
+          "padding": "7px 8px",
+          "gap": "4px",
+          "radius": "24px"
+        },
+        {
+          "tag": "TEXTAREA",
+          "class": "composer__input",
+          "rect": [
+            445,
+            806,
+            493,
+            24
+          ],
+          "font": "15px / 24px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "normal",
+          "radius": "0px"
+        }
+      ]
+    },
+    "1280-dark-room": {
+      "reason": "MP2 model picker v2: the composer chip drops its Plan pill (model name and effort label only), so at 1280 the composer field (composer__input) is wider by the freed width (451.09 to 493 px). Every other node and the tokens are unchanged. Phones already hid the pill. Note: this view already differed from the pin on main for earlier, unrelated changes; the snapshot is the branch view, compared with main view by view.",
+      "reference": "docs/design/model-picker-v2/built/chip-1280-dark.png",
+      "nodes": [
+        {
+          "tag": "ASIDE",
+          "class": "sidebar",
+          "rect": [
+            0,
+            0,
+            272,
+            900
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(23, 34, 47)",
+          "padding": "12px",
+          "gap": "12px",
+          "radius": "0px"
+        },
+        {
+          "tag": "HEADER",
+          "class": "shell-header",
+          "rect": [
+            272,
+            0,
+            1008,
+            64
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(29, 42, 59)",
+          "padding": "0px 32px",
+          "gap": "16px",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-page transcript-page",
+          "rect": [
+            364,
+            64,
+            824,
+            728
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "32px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-card empty-chat",
+          "rect": [
+            396,
+            323,
+            760,
+            210
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "16px",
+          "radius": "12px"
+        },
+        {
+          "tag": "H1",
+          "class": "empty-chat__title",
+          "rect": [
+            640.23,
+            395,
+            271.53,
+            36
+          ],
+          "font": "700 28px / 36px \"Instrument Sans\", Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-button-group layout-button-group--stack empty-chat__suggestions",
+          "rect": [
+            396,
+            487,
+            760,
+            46
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "8px",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "layout-page chat-dock",
+          "rect": [
+            364,
+            792,
+            824,
+            108
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px 32px 32px",
+          "gap": "normal",
+          "radius": "0px"
+        },
+        {
+          "tag": "DIV",
+          "class": "composer",
+          "rect": [
+            396,
+            792,
+            760,
+            52
+          ],
+          "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgb(37, 51, 72)",
+          "padding": "7px 8px",
+          "gap": "4px",
+          "radius": "24px"
+        },
+        {
+          "tag": "TEXTAREA",
+          "class": "composer__input",
+          "rect": [
+            445,
+            806,
+            493,
+            24
+          ],
+          "font": "15px / 24px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
+          "background": "rgba(0, 0, 0, 0)",
+          "padding": "0px",
+          "gap": "normal",
+          "radius": "0px"
+        }
+      ]
     }
   },
   "reviewedGeometryViews": [
+    "1280-dark-chat",
+    "1280-dark-chat-approval",
+    "1280-dark-chat-declined",
+    "1280-dark-chat-empty",
+    "1280-dark-chat-error",
+    "1280-dark-chat-loading",
+    "1280-dark-chat-voice",
+    "1280-dark-room",
+    "1280-light-chat",
+    "1280-light-chat-approval",
+    "1280-light-chat-declined",
+    "1280-light-chat-empty",
+    "1280-light-chat-error",
+    "1280-light-chat-loading",
+    "1280-light-chat-voice",
+    "1280-light-room",
     "390-dark-bot-files",
     "390-dark-bot-setup",
     "390-dark-bot-setup-responsibilities",
@@ -926,6 +3108,6 @@
     "390-light-bot-tasks",
     "390-light-bots"
   ],
-  "reviewNote": "Owner authorized reconciliation of all PRs on 2026-11-28. Repin to the already merged and deployed main revision, incorporating approved Tasks, Artifacts, subscription and MCP layouts. Compare all 208 standalone route views exactly; no integration layout exceptions. PB-P (Paper v3 redesign, owner approved): node snapshots for the ten phone views listed in reviewedDifferences replace the pin for those views only; tokens and all other views stay pinned to 3dce7eb.",
+  "reviewNote": "Owner authorized reconciliation of all PRs on 2026-11-28. Repin to the already merged and deployed main revision, incorporating approved Tasks, Artifacts, subscription and MCP layouts. Compare all 208 standalone route views exactly; no integration layout exceptions. PB-P (Paper v3 redesign, owner approved): node snapshots for the ten phone views listed in reviewedDifferences replace the pin for those views only; tokens and all other views stay pinned to 3dce7eb. MP2 (model picker v2): node snapshots for the sixteen 1280 chat and room views, where the composer chip drops its Plan pill and the composer field widens; compared with main view by view, nothing else changes.",
   "reviewedFrom": "3dce7eb10f29d8155bb533406e556757616e770b"
 }

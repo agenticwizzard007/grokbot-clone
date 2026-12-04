@@ -4,7 +4,7 @@ import type { RunnerOptions, LoginHandle } from '../cli/hosted.js';
 import type { CliProvider } from '../cli/store.js';
 import { hasNativeTools, ToolCallbacks } from '../cli/tool-callback.js';
 import { codexDefaultCatalog } from '../cli/codex-default.js';
-import { codexModelList } from '../cli/codex-models.js';
+import { codexModelList, withoutUltra } from '../cli/codex-models.js';
 
 function connect(options: RunnerOptions, message: Record<string, unknown>) {
   if (!isTenant || !options.tenantUserId || !process.env.SWARM_RUNNER_SOCKET?.startsWith('/run/swarm/')) throw new Error('Isolated subscription runner unavailable.');
@@ -76,14 +76,22 @@ export const isolatedRunner = {
   async readCatalog(params: unknown, options: RunnerOptions) {
     const provider = (params as { provider?: string })?.provider;
     if (provider !== 'codex' && provider !== 'claude') throw new Error('Select a subscription provider.');
-    if (provider === 'codex') { const [status, bundled] = await Promise.all([requireCodexExecOnly(options), codexModelList()]); return codexDefaultCatalog(status, bundled); }
+    if (provider === 'codex') {
+      const [status, bundled] = await Promise.all([requireCodexExecOnly(options), codexModelList()]);
+      // A pinned older worker cannot pass Codex's ultra level, so it is not offered there.
+      return codexDefaultCatalog(status, status?.codexUltra === true ? bundled : withoutUltra(bundled));
+    }
     return connect(options, { operation: 'catalog', provider }).done;
   },
   async runGeneration(params: unknown, options: RunnerOptions) {
     const provider = (params as { provider?: string })?.provider;
     if (provider !== 'codex' && provider !== 'claude') throw new Error('Select a subscription provider.');
     if (hasNativeTools(params) && !options.onToolCall) throw new Error('Native CLI tool callback is unavailable.');
-    if (provider === 'codex') await requireCodexExecOnly(options);
+    if (provider === 'codex') {
+      const status = await requireCodexExecOnly(options);
+      // A pinned older worker rejects Codex's ultra level: say so before any CLI starts.
+      if ((params as { effort?: unknown })?.effort === 'ultra' && status?.codexUltra !== true) throw new Error('Update the isolated CLI runner before using Ultra effort. No API fallback was used.');
+    }
     return connect(options, { operation: 'generate', provider, params }).done;
   },
   async startLogin(provider: CliProvider, options: RunnerOptions): Promise<LoginHandle> {

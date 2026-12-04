@@ -72,7 +72,15 @@ ReactDOM.createRoot(document.getElementById('root')).render(e('div',{className:'
     const heading = name => details.getByRole('heading', { name, exact: true });
     const entry = name => picker.getByRole('button', { name, exact: true });
     const focus = locator => locator.and(page.locator(':focus')).waitFor();
-    const badge = name => pill.locator('.model-billing').getByText(name, { exact: true });
+    // MP2: the chip no longer draws a Plan or API pill. Billing stays in its accessible name and title.
+    const badge = name => ({ waitFor: async () => {
+      for (let i = 0; i < 300; i++) {
+        const label = await pill.getAttribute('aria-label').catch(() => '') ?? '';
+        if ((name === 'Plan' ? /Uses your /.test(label) : /Uses API billing/.test(label)) && !(await pill.locator('.model-billing').count())) return;
+        await page.waitForTimeout(100);
+      }
+      assert.fail(`chip billing ${name}`);
+    } });
     const modelName = name => pill.locator('.model-pill__name').getByText(name, { exact: true });
     const shot = name => page.screenshot({ path: `${evidence}/${name}-${width}-${theme}.png`, animations: 'disabled' });
     const openDetails = async name => {

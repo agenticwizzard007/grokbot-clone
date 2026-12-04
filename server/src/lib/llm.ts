@@ -139,7 +139,7 @@ export function textOnlyInput(items: any[]): { input: any[]; omitted: number } {
   return { input: items.map((item, index) => visit(item, lastUser >= 0 && index < lastUser)), omitted };
 }
 
-const EFFORT_ORDER = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
+const EFFORT_ORDER = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const;
 
 /**
  * The effort to send for a model: Ultracode asks for the model's top level; anything else snaps to the
@@ -153,7 +153,8 @@ export function effortFor(effort: string, supported: string[] | null | undefined
   const at = EFFORT_ORDER.indexOf(want as (typeof EFFORT_ORDER)[number]);
   const ranked = supported
     .map((s) => ({ s, i: EFFORT_ORDER.indexOf(s as (typeof EFFORT_ORDER)[number]) }))
-    .filter((x) => x.i >= 0 && (effort !== 'ultracode' || x.s !== 'none'))
+    // Ultracode is a prompt mode on the model's max level: never Codex's separate ultra level.
+    .filter((x) => x.i >= 0 && (effort !== 'ultracode' || (x.s !== 'none' && x.s !== 'ultra')))
     .sort((a, b) => (effort === 'ultracode' ? b.i - a.i : Math.abs(a.i - at) - Math.abs(b.i - at) || a.i - b.i));
   return ranked[0]?.s;
 }
@@ -167,7 +168,7 @@ export function providerFields(opts: { effort: string; reasoning: boolean; effor
   }
   if (llmProvider() === 'direct') {
     // A compatible direct provider takes low | medium | high | xhigh.
-    const direct = opts.effort === 'none' || opts.effort === 'minimal' ? 'low' : opts.effort === 'max' || opts.effort === 'ultracode' ? 'xhigh' : opts.effort;
+    const direct = opts.effort === 'none' || opts.effort === 'minimal' ? 'low' : opts.effort === 'max' || opts.effort === 'ultra' || opts.effort === 'ultracode' ? 'xhigh' : opts.effort;
     return {
       reasoning: { effort: direct },
       include: ['reasoning.encrypted_content'],

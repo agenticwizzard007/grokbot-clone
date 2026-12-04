@@ -169,15 +169,15 @@ class FakeBridge {
     this.respond(rpc.id, reply);
   }
   get generations() { return this.requests.filter(request => request.method === 'generate'); }
-  async hello(secret: string, noGenerationDeadline: boolean | 'omit' = true, codexExecOnly = true) {
+  async hello(secret: string, noGenerationDeadline: boolean | 'omit' = true, codexExecOnly = true, codexUltra = true) {
     await once(this.ws, 'open');
-    this.ws.send(JSON.stringify({ type: 'hello', version: 1, nativeMcp: true, codexExecOnly, ...(noGenerationDeadline === 'omit' ? {} : { noGenerationDeadline }), token: secret, device: `Computer of ${this.userId}` }));
+    this.ws.send(JSON.stringify({ type: 'hello', version: 1, nativeMcp: true, codexExecOnly, codexUltra, ...(noGenerationDeadline === 'omit' ? {} : { noGenerationDeadline }), token: secret, device: `Computer of ${this.userId}` }));
   }
 }
 
-async function connect(userId: string, secret = createCliPairing(userId), noGenerationDeadline: boolean | 'omit' = true, codexExecOnly = true) {
+async function connect(userId: string, secret = createCliPairing(userId), noGenerationDeadline: boolean | 'omit' = true, codexExecOnly = true, codexUltra = true) {
   const bridge = new FakeBridge(userId);
-  await bridge.hello(secret, noGenerationDeadline, codexExecOnly);
+  await bridge.hello(secret, noGenerationDeadline, codexExecOnly, codexUltra);
   await until(() => bridge.welcome, 'bridge handshake should finish');
   await refreshCli(userId);
   return bridge;
@@ -1167,7 +1167,9 @@ test('MP: Codex picker lists the exact models the CLI reports, and model, effort
     assert.ok(!data.models.some((m: any) => /daybreak|auto-review/.test(m.id)), 'hidden CLI models stay hidden');
     assert.equal(data.defaultModel, expected.defaultModel);
     const astra = data.models.find((m: any) => m.id === 'codex/gpt-6-astra');
-    assert.deepEqual(astra.efforts, ['low', 'medium', 'high', 'xhigh', 'max'], 'only levels the CLI reports (ultra has no app level)');
+    assert.deepEqual(astra.efforts, ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'], 'exactly the levels the CLI reports, including Codex ultra (MP2)');
+    assert.equal(astra.effortNotes.ultra, 'Maximum reasoning with automatic task delegation', 'the CLI\'s own level description');
+    assert.equal(data.models.find((m: any) => m.id === 'codex/gpt-6-luna').efforts.includes('ultra'), false, 'Luna has no ultra');
     assert.equal(astra.fast, true); assert.equal(data.canFast, true);
     assert.equal(data.models.find((m: any) => m.id === 'codex/gpt-5.5').efforts.includes('max'), false);
 
@@ -1175,6 +1177,10 @@ test('MP: Codex picker lists the exact models the CLI reports, and model, effort
     // Exact model, effort and Fast tier as advertised by the CLI.
     let params = await run({ model: 'codex/gpt-6-astra', reasoning: { effort: 'max' }, service_tier: 'priority' });
     assert.equal(params.model, 'gpt-6-astra'); assert.equal(params.effort, 'max'); assert.equal(params.fast, true); assert.equal(params.serviceTier, 'priority');
+    // MP2: Codex's ultra level reaches the CLI as is (the bridge passes -c model_reasoning_effort="ultra").
+    params = await run({ model: 'codex/gpt-6-astra', reasoning: { effort: 'ultra' } });
+    assert.equal(params.effort, 'ultra');
+    await assert.rejects(run({ model: 'codex/gpt-6-luna', reasoning: { effort: 'ultra' } }), /effort is not supported/);
     // The implicit plan default runs the exact default model the picker shows.
     params = await run({ model: 'codex/default' });
     assert.equal(params.model, expected.defaultModel!.slice('codex/'.length)); assert.equal(params.effort, undefined); assert.equal(params.fast, undefined);
@@ -1231,6 +1237,30 @@ test('MP (t183u): two agents keep their own plan model and effort, and each CLI 
     // The built command lines differ per agent.
     assert.deepEqual(codexSelectionArgs(first), ['--model', 'gpt-6-astra', '-c', 'model_reasoning_effort="high"']);
     assert.deepEqual(claudeSelectionArgs(second), ['--model', 'sonnet', '--effort', 'low']);
+    // MP2: a third agent on Codex's ultra level keeps it per agent, and its run passes ultra to codex only.
+    const c = createBot(alice, { name: 'Third agent', model: 'api/custom-model' }); bots.add(c.id);
+    assert.equal((await patch(c.id, { model: 'codex/gpt-6-sol', effort: 'ultra', fast: false })).status, 200);
+    assert.deepEqual(row(c.id), { model: 'codex/gpt-6-sol', effort: 'ultra', fast: 0 });
+    assert.deepEqual(row(a.id), { model: 'codex/gpt-6-astra', effort: 'high', fast: 0 }, 'the others are unchanged');
+    assert.deepEqual(row(b.id), { model: 'claude/sonnet', effort: 'low', fast: 0 });
+    const third = await runFor(c);
+    assert.deepEqual([third.provider, third.model, third.effort], ['codex', 'gpt-6-sol', 'ultra']);
+    assert.deepEqual(codexSelectionArgs(third), ['--model', 'gpt-6-sol', '-c', 'model_reasoning_effort="ultra"']);
+    assert.deepEqual([(await runFor(a)).effort, (await runFor(b)).effort], ['high', 'low']);
+  } finally { setCodexModelReader(() => Promise.reject(new Error('Fixture: no bundled Codex model list'))); clearCliCatalog(alice); }
+});
+
+test('MP2: a bridge without Codex ultra support never offers Ultra and rejects it with an update message', async () => {
+  setCodexModelReader(async () => bundledCodex);
+  try {
+    const bridge = await connect(alice, undefined, true, true, false); await choose(alice, 'codex');
+    const data = await (await app.request('/api/models', { headers: { cookie: `swarm_session=${alice}` } })).json();
+    const astra = data.models.find((m: any) => m.id === 'codex/gpt-6-astra');
+    assert.deepEqual(astra.efforts, ['low', 'medium', 'high', 'xhigh', 'max'], 'Ultra is not offered on this bridge');
+    assert.equal(astra.effortNotes?.ultra, undefined);
+    const count = bridge.generations.length;
+    await assert.rejects(cliRequest(alice, 'generate', { provider: 'codex', prompt: 'x', schema: {}, model: 'gpt-6-astra', effort: 'ultra', timeoutMs: 1000 }, 2000), /Update your computer bridge in Models & access to use Ultra effort/);
+    assert.equal(bridge.generations.length, count, 'no generation reached the old bridge');
   } finally { setCodexModelReader(() => Promise.reject(new Error('Fixture: no bundled Codex model list'))); clearCliCatalog(alice); }
 });
 
