@@ -6,8 +6,8 @@ import { useConfigUI } from '../configStore';
 import '../styles/signin-brand.css';
 
 const options = [
-  { provider: 'claude', title: 'Claude plan', detail: 'Pro or Max plan', next: 'Next: sign in with Claude' },
-  { provider: 'openai', title: 'ChatGPT plan', detail: 'Plus or Pro plan', next: 'Next: sign in with ChatGPT' },
+  { provider: 'claude', title: 'Claude plan', detail: 'Pro or Max', next: 'Next: sign in' },
+  { provider: 'openai', title: 'ChatGPT plan', detail: 'Plus or Pro', next: 'Next: sign in' },
   { provider: 'openrouter', title: 'OpenRouter key', detail: 'Pay per use', next: 'Next: add your key' },
 ] as const;
 
