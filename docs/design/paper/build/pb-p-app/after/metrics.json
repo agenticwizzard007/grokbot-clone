@@ -1,0 +1,4270 @@
+[
+  {
+    "name": "landing-320-light",
+    "page": {
+      "type": "form",
+      "width": 320,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 288
+    },
+    "h1": [
+      "Welcome"
+    ],
+    "sections": [],
+    "back": [],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "signin-code-320-light",
+    "page": {
+      "type": "form",
+      "width": 320,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 288
+    },
+    "h1": [
+      "Welcome"
+    ],
+    "sections": [],
+    "back": [],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "first-run-320-light",
+    "page": {
+      "type": "form",
+      "width": 320,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 288
+    },
+    "h1": [
+      "Connect a model"
+    ],
+    "sections": [
+      "Step 2 of 3"
+    ],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "chat-rest-320-light",
+    "page": {
+      "type": "chat",
+      "width": 320,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 288
+    },
+    "h1": [
+      "What can I help with?"
+    ],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "chat-typing-320-light",
+    "page": {
+      "type": "chat",
+      "width": 320,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 288
+    },
+    "h1": [
+      "What can I help with?"
+    ],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "chat-multiline-320-light",
+    "page": {
+      "type": "chat",
+      "width": 320,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 288
+    },
+    "h1": [
+      "What can I help with?"
+    ],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "chat-picker-320-light",
+    "page": {
+      "type": "chat",
+      "width": 320,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 288
+    },
+    "h1": [
+      "What can I help with?"
+    ],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "chat-run-320-light",
+    "page": {
+      "type": "chat",
+      "width": 320,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 288
+    },
+    "h1": [],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "chat-voice-320-light",
+    "page": {
+      "type": "chat",
+      "width": 320,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 288
+    },
+    "h1": [
+      "What can I help with?"
+    ],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "room-320-light",
+    "page": {
+      "type": "chat",
+      "width": 320,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 288
+    },
+    "h1": [
+      "What can I help with?"
+    ],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "bots-320-light",
+    "page": {
+      "type": "list",
+      "width": 320,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 288
+    },
+    "h1": [],
+    "sections": [
+      "Bots",
+      "Rooms"
+    ],
+    "back": [],
+    "tabs": true,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "create-bot-320-light",
+    "page": {
+      "type": "list",
+      "width": 0,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 0
+    },
+    "h1": [
+      "Create a Bot"
+    ],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "bot-activity-320-light",
+    "page": {
+      "type": "chat",
+      "width": 0,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [
+      "Flow",
+      "1Triggers",
+      "2Inputs",
+      "3Steps",
+      "4Outputs",
+      "5Handoffs"
+    ],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [
+      "flow-sr: Agent flow",
+      "flow-sr: Flow: 1 triggers, 0 inputs, 0 steps, 3 o"
+    ],
+    "dashes": []
+  },
+  {
+    "name": "bot-tasks-320-light",
+    "page": {
+      "type": "chat",
+      "width": 0,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "bot-files-320-light",
+    "page": {
+      "type": "chat",
+      "width": 0,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [
+      "Files"
+    ],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "bot-setup-320-light",
+    "page": {
+      "type": "chat",
+      "width": 0,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "bs-general-320-light",
+    "page": {
+      "type": "form",
+      "width": 320,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 288
+    },
+    "h1": [],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "bs-skills-320-light",
+    "page": {
+      "type": "form",
+      "width": 320,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 288
+    },
+    "h1": [],
+    "sections": [
+      "Skills"
+    ],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "bs-memory-320-light",
+    "page": {
+      "type": "form",
+      "width": 320,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 288
+    },
+    "h1": [],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "bs-routines-320-light",
+    "page": {
+      "type": "form",
+      "width": 320,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 288
+    },
+    "h1": [],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "settings-320-light",
+    "page": {
+      "type": "list",
+      "width": 0,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [
+      "Workspace",
+      "Connections"
+    ],
+    "back": [],
+    "tabs": true,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "models-320-light",
+    "page": {
+      "type": "list",
+      "width": 0,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [
+      "Billing",
+      "Plan usage",
+      "Plans",
+      "Pay per use"
+    ],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "keys-320-light",
+    "page": {
+      "type": "list",
+      "width": 0,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [
+      "Providers",
+      "Model preference"
+    ],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "usage-320-light",
+    "page": {
+      "type": "list",
+      "width": 0,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [
+      "Connected usage",
+      "Usage report",
+      "Active model",
+      "By Bot"
+    ],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "permissions-320-light",
+    "page": {
+      "type": "list",
+      "width": 0,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [
+      "Approval level",
+      "Always allowed"
+    ],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "apps-320-light",
+    "page": {
+      "type": "list",
+      "width": 0,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [
+      "Connections"
+    ],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "tasks-320-light",
+    "page": {
+      "type": "list",
+      "width": 320,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 288
+    },
+    "h1": [
+      "Tasks"
+    ],
+    "sections": [
+      "Needs input\n1",
+      "In progress\n1",
+      "Done\n0"
+    ],
+    "back": [],
+    "tabs": true,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "search-320-light",
+    "page": {
+      "type": "list",
+      "width": 0,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [],
+    "back": [],
+    "tabs": true,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "empty-320-light",
+    "page": {
+      "type": "chat",
+      "width": 320,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 288
+    },
+    "h1": [
+      "What can I help with?"
+    ],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "loading-320-light",
+    "page": {
+      "type": "chat",
+      "width": 320,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 288
+    },
+    "h1": [],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "error-320-light",
+    "page": {
+      "type": "chat",
+      "width": 320,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 288
+    },
+    "h1": [],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "nav-320-light",
+    "page": {
+      "type": "chat",
+      "width": 320,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 288
+    },
+    "h1": [
+      "What can I help with?"
+    ],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "landing-320-dark",
+    "page": {
+      "type": "form",
+      "width": 320,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 288
+    },
+    "h1": [
+      "Welcome"
+    ],
+    "sections": [],
+    "back": [],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "signin-code-320-dark",
+    "page": {
+      "type": "form",
+      "width": 320,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 288
+    },
+    "h1": [
+      "Welcome"
+    ],
+    "sections": [],
+    "back": [],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "first-run-320-dark",
+    "page": {
+      "type": "form",
+      "width": 320,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 288
+    },
+    "h1": [
+      "Connect a model"
+    ],
+    "sections": [
+      "Step 2 of 3"
+    ],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "chat-rest-320-dark",
+    "page": {
+      "type": "chat",
+      "width": 320,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 288
+    },
+    "h1": [
+      "What can I help with?"
+    ],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "chat-typing-320-dark",
+    "page": {
+      "type": "chat",
+      "width": 320,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 288
+    },
+    "h1": [
+      "What can I help with?"
+    ],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "chat-multiline-320-dark",
+    "page": {
+      "type": "chat",
+      "width": 320,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 288
+    },
+    "h1": [
+      "What can I help with?"
+    ],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "chat-picker-320-dark",
+    "page": {
+      "type": "chat",
+      "width": 320,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 288
+    },
+    "h1": [
+      "What can I help with?"
+    ],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "chat-run-320-dark",
+    "page": {
+      "type": "chat",
+      "width": 320,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 288
+    },
+    "h1": [],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "chat-voice-320-dark",
+    "page": {
+      "type": "chat",
+      "width": 320,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 288
+    },
+    "h1": [
+      "What can I help with?"
+    ],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "room-320-dark",
+    "page": {
+      "type": "chat",
+      "width": 320,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 288
+    },
+    "h1": [
+      "What can I help with?"
+    ],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "bots-320-dark",
+    "page": {
+      "type": "list",
+      "width": 320,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 288
+    },
+    "h1": [],
+    "sections": [
+      "Bots",
+      "Rooms"
+    ],
+    "back": [],
+    "tabs": true,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "create-bot-320-dark",
+    "page": {
+      "type": "list",
+      "width": 0,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 0
+    },
+    "h1": [
+      "Create a Bot"
+    ],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "bot-activity-320-dark",
+    "page": {
+      "type": "chat",
+      "width": 0,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [
+      "Flow",
+      "1Triggers",
+      "2Inputs",
+      "3Steps",
+      "4Outputs",
+      "5Handoffs"
+    ],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [
+      "flow-sr: Agent flow",
+      "flow-sr: Flow: 1 triggers, 0 inputs, 0 steps, 3 o"
+    ],
+    "dashes": []
+  },
+  {
+    "name": "bot-tasks-320-dark",
+    "page": {
+      "type": "chat",
+      "width": 0,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "bot-files-320-dark",
+    "page": {
+      "type": "chat",
+      "width": 0,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [
+      "Files"
+    ],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "bot-setup-320-dark",
+    "page": {
+      "type": "chat",
+      "width": 0,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "bs-general-320-dark",
+    "page": {
+      "type": "form",
+      "width": 320,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 288
+    },
+    "h1": [],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "bs-skills-320-dark",
+    "page": {
+      "type": "form",
+      "width": 320,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 288
+    },
+    "h1": [],
+    "sections": [
+      "Skills"
+    ],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "bs-memory-320-dark",
+    "page": {
+      "type": "form",
+      "width": 320,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 288
+    },
+    "h1": [],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "bs-routines-320-dark",
+    "page": {
+      "type": "form",
+      "width": 320,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 288
+    },
+    "h1": [],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "settings-320-dark",
+    "page": {
+      "type": "list",
+      "width": 0,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [
+      "Workspace",
+      "Connections"
+    ],
+    "back": [],
+    "tabs": true,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "models-320-dark",
+    "page": {
+      "type": "list",
+      "width": 0,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [
+      "Billing",
+      "Plan usage",
+      "Plans",
+      "Pay per use"
+    ],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "keys-320-dark",
+    "page": {
+      "type": "list",
+      "width": 0,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [
+      "Providers",
+      "Model preference"
+    ],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "usage-320-dark",
+    "page": {
+      "type": "list",
+      "width": 0,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [
+      "Connected usage",
+      "Usage report",
+      "Active model",
+      "By Bot"
+    ],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "permissions-320-dark",
+    "page": {
+      "type": "list",
+      "width": 0,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [
+      "Approval level",
+      "Always allowed"
+    ],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "apps-320-dark",
+    "page": {
+      "type": "list",
+      "width": 0,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [
+      "Connections"
+    ],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "tasks-320-dark",
+    "page": {
+      "type": "list",
+      "width": 320,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 288
+    },
+    "h1": [
+      "Tasks"
+    ],
+    "sections": [
+      "Needs input\n1",
+      "In progress\n1",
+      "Done\n0"
+    ],
+    "back": [],
+    "tabs": true,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "search-320-dark",
+    "page": {
+      "type": "list",
+      "width": 0,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [],
+    "back": [],
+    "tabs": true,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "empty-320-dark",
+    "page": {
+      "type": "chat",
+      "width": 320,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 288
+    },
+    "h1": [
+      "What can I help with?"
+    ],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "loading-320-dark",
+    "page": {
+      "type": "chat",
+      "width": 320,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 288
+    },
+    "h1": [],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "error-320-dark",
+    "page": {
+      "type": "chat",
+      "width": 320,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 288
+    },
+    "h1": [],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "nav-320-dark",
+    "page": {
+      "type": "chat",
+      "width": 320,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 288
+    },
+    "h1": [
+      "What can I help with?"
+    ],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "landing-390-light",
+    "page": {
+      "type": "form",
+      "width": 390,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 358
+    },
+    "h1": [
+      "Welcome"
+    ],
+    "sections": [],
+    "back": [],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "signin-code-390-light",
+    "page": {
+      "type": "form",
+      "width": 390,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 358
+    },
+    "h1": [
+      "Welcome"
+    ],
+    "sections": [],
+    "back": [],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "first-run-390-light",
+    "page": {
+      "type": "form",
+      "width": 390,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 358
+    },
+    "h1": [
+      "Connect a model"
+    ],
+    "sections": [
+      "Step 2 of 3"
+    ],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "chat-rest-390-light",
+    "page": {
+      "type": "chat",
+      "width": 390,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 358
+    },
+    "h1": [
+      "What can I help with?"
+    ],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "chat-typing-390-light",
+    "page": {
+      "type": "chat",
+      "width": 390,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 358
+    },
+    "h1": [
+      "What can I help with?"
+    ],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "chat-multiline-390-light",
+    "page": {
+      "type": "chat",
+      "width": 390,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 358
+    },
+    "h1": [
+      "What can I help with?"
+    ],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "chat-picker-390-light",
+    "page": {
+      "type": "chat",
+      "width": 390,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 358
+    },
+    "h1": [
+      "What can I help with?"
+    ],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "chat-run-390-light",
+    "page": {
+      "type": "chat",
+      "width": 390,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 358
+    },
+    "h1": [],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "chat-voice-390-light",
+    "page": {
+      "type": "chat",
+      "width": 390,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 358
+    },
+    "h1": [
+      "What can I help with?"
+    ],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "room-390-light",
+    "page": {
+      "type": "chat",
+      "width": 390,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 358
+    },
+    "h1": [
+      "What can I help with?"
+    ],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "bots-390-light",
+    "page": {
+      "type": "list",
+      "width": 390,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 358
+    },
+    "h1": [],
+    "sections": [
+      "Bots",
+      "Rooms"
+    ],
+    "back": [],
+    "tabs": true,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "create-bot-390-light",
+    "page": {
+      "type": "list",
+      "width": 0,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 0
+    },
+    "h1": [
+      "Create a Bot"
+    ],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "bot-activity-390-light",
+    "page": {
+      "type": "chat",
+      "width": 0,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [
+      "Flow",
+      "1Triggers",
+      "2Inputs",
+      "3Steps",
+      "4Outputs",
+      "5Handoffs"
+    ],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [
+      "flow-sr: Agent flow",
+      "flow-sr: Flow: 1 triggers, 0 inputs, 0 steps, 3 o"
+    ],
+    "dashes": []
+  },
+  {
+    "name": "bot-tasks-390-light",
+    "page": {
+      "type": "chat",
+      "width": 0,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "bot-files-390-light",
+    "page": {
+      "type": "chat",
+      "width": 0,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [
+      "Files"
+    ],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "bot-setup-390-light",
+    "page": {
+      "type": "chat",
+      "width": 0,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "bs-general-390-light",
+    "page": {
+      "type": "form",
+      "width": 390,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 358
+    },
+    "h1": [],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "bs-skills-390-light",
+    "page": {
+      "type": "form",
+      "width": 390,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 358
+    },
+    "h1": [],
+    "sections": [
+      "Skills"
+    ],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "bs-memory-390-light",
+    "page": {
+      "type": "form",
+      "width": 390,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 358
+    },
+    "h1": [],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "bs-routines-390-light",
+    "page": {
+      "type": "form",
+      "width": 390,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 358
+    },
+    "h1": [],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "settings-390-light",
+    "page": {
+      "type": "list",
+      "width": 0,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [
+      "Workspace",
+      "Connections"
+    ],
+    "back": [],
+    "tabs": true,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "models-390-light",
+    "page": {
+      "type": "list",
+      "width": 0,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [
+      "Billing",
+      "Plan usage",
+      "Plans",
+      "Pay per use"
+    ],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "keys-390-light",
+    "page": {
+      "type": "list",
+      "width": 0,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [
+      "Providers",
+      "Model preference"
+    ],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "usage-390-light",
+    "page": {
+      "type": "list",
+      "width": 0,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [
+      "Connected usage",
+      "Usage report",
+      "Active model",
+      "By Bot"
+    ],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "permissions-390-light",
+    "page": {
+      "type": "list",
+      "width": 0,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [
+      "Approval level",
+      "Always allowed"
+    ],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "apps-390-light",
+    "page": {
+      "type": "list",
+      "width": 0,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [
+      "Connections"
+    ],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "tasks-390-light",
+    "page": {
+      "type": "list",
+      "width": 390,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 358
+    },
+    "h1": [
+      "Tasks"
+    ],
+    "sections": [
+      "Needs input\n1",
+      "In progress\n1",
+      "Done\n0"
+    ],
+    "back": [],
+    "tabs": true,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "search-390-light",
+    "page": {
+      "type": "list",
+      "width": 0,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [],
+    "back": [],
+    "tabs": true,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "empty-390-light",
+    "page": {
+      "type": "chat",
+      "width": 390,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 358
+    },
+    "h1": [
+      "What can I help with?"
+    ],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "loading-390-light",
+    "page": {
+      "type": "chat",
+      "width": 390,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 358
+    },
+    "h1": [],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "error-390-light",
+    "page": {
+      "type": "chat",
+      "width": 390,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 358
+    },
+    "h1": [],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "nav-390-light",
+    "page": {
+      "type": "chat",
+      "width": 390,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 358
+    },
+    "h1": [
+      "What can I help with?"
+    ],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "landing-390-dark",
+    "page": {
+      "type": "form",
+      "width": 390,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 358
+    },
+    "h1": [
+      "Welcome"
+    ],
+    "sections": [],
+    "back": [],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "signin-code-390-dark",
+    "page": {
+      "type": "form",
+      "width": 390,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 358
+    },
+    "h1": [
+      "Welcome"
+    ],
+    "sections": [],
+    "back": [],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "first-run-390-dark",
+    "page": {
+      "type": "form",
+      "width": 390,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 358
+    },
+    "h1": [
+      "Connect a model"
+    ],
+    "sections": [
+      "Step 2 of 3"
+    ],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "chat-rest-390-dark",
+    "page": {
+      "type": "chat",
+      "width": 390,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 358
+    },
+    "h1": [
+      "What can I help with?"
+    ],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "chat-typing-390-dark",
+    "page": {
+      "type": "chat",
+      "width": 390,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 358
+    },
+    "h1": [
+      "What can I help with?"
+    ],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "chat-multiline-390-dark",
+    "page": {
+      "type": "chat",
+      "width": 390,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 358
+    },
+    "h1": [
+      "What can I help with?"
+    ],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "chat-picker-390-dark",
+    "page": {
+      "type": "chat",
+      "width": 390,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 358
+    },
+    "h1": [
+      "What can I help with?"
+    ],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "chat-run-390-dark",
+    "page": {
+      "type": "chat",
+      "width": 390,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 358
+    },
+    "h1": [],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "chat-voice-390-dark",
+    "page": {
+      "type": "chat",
+      "width": 390,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 358
+    },
+    "h1": [
+      "What can I help with?"
+    ],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "room-390-dark",
+    "page": {
+      "type": "chat",
+      "width": 390,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 358
+    },
+    "h1": [
+      "What can I help with?"
+    ],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "bots-390-dark",
+    "page": {
+      "type": "list",
+      "width": 390,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 358
+    },
+    "h1": [],
+    "sections": [
+      "Bots",
+      "Rooms"
+    ],
+    "back": [],
+    "tabs": true,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "create-bot-390-dark",
+    "page": {
+      "type": "list",
+      "width": 0,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 0
+    },
+    "h1": [
+      "Create a Bot"
+    ],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "bot-activity-390-dark",
+    "page": {
+      "type": "chat",
+      "width": 0,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [
+      "Flow",
+      "1Triggers",
+      "2Inputs",
+      "3Steps",
+      "4Outputs",
+      "5Handoffs"
+    ],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [
+      "flow-sr: Agent flow",
+      "flow-sr: Flow: 1 triggers, 0 inputs, 0 steps, 3 o"
+    ],
+    "dashes": []
+  },
+  {
+    "name": "bot-tasks-390-dark",
+    "page": {
+      "type": "chat",
+      "width": 0,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "bot-files-390-dark",
+    "page": {
+      "type": "chat",
+      "width": 0,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [
+      "Files"
+    ],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "bot-setup-390-dark",
+    "page": {
+      "type": "chat",
+      "width": 0,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "bs-general-390-dark",
+    "page": {
+      "type": "form",
+      "width": 390,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 358
+    },
+    "h1": [],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "bs-skills-390-dark",
+    "page": {
+      "type": "form",
+      "width": 390,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 358
+    },
+    "h1": [],
+    "sections": [
+      "Skills"
+    ],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "bs-memory-390-dark",
+    "page": {
+      "type": "form",
+      "width": 390,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 358
+    },
+    "h1": [],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "bs-routines-390-dark",
+    "page": {
+      "type": "form",
+      "width": 390,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 358
+    },
+    "h1": [],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "settings-390-dark",
+    "page": {
+      "type": "list",
+      "width": 0,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [
+      "Workspace",
+      "Connections"
+    ],
+    "back": [],
+    "tabs": true,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "models-390-dark",
+    "page": {
+      "type": "list",
+      "width": 0,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [
+      "Billing",
+      "Plan usage",
+      "Plans",
+      "Pay per use"
+    ],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "keys-390-dark",
+    "page": {
+      "type": "list",
+      "width": 0,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [
+      "Providers",
+      "Model preference"
+    ],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "usage-390-dark",
+    "page": {
+      "type": "list",
+      "width": 0,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [
+      "Connected usage",
+      "Usage report",
+      "Active model",
+      "By Bot"
+    ],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "permissions-390-dark",
+    "page": {
+      "type": "list",
+      "width": 0,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [
+      "Approval level",
+      "Always allowed"
+    ],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "apps-390-dark",
+    "page": {
+      "type": "list",
+      "width": 0,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [
+      "Connections"
+    ],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "tasks-390-dark",
+    "page": {
+      "type": "list",
+      "width": 390,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 358
+    },
+    "h1": [
+      "Tasks"
+    ],
+    "sections": [
+      "Needs input\n1",
+      "In progress\n1",
+      "Done\n0"
+    ],
+    "back": [],
+    "tabs": true,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "search-390-dark",
+    "page": {
+      "type": "list",
+      "width": 0,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [],
+    "back": [],
+    "tabs": true,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "empty-390-dark",
+    "page": {
+      "type": "chat",
+      "width": 390,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 358
+    },
+    "h1": [
+      "What can I help with?"
+    ],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "loading-390-dark",
+    "page": {
+      "type": "chat",
+      "width": 390,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 358
+    },
+    "h1": [],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "error-390-dark",
+    "page": {
+      "type": "chat",
+      "width": 390,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 358
+    },
+    "h1": [],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "nav-390-dark",
+    "page": {
+      "type": "chat",
+      "width": 390,
+      "padL": "16px",
+      "padR": "16px",
+      "content": 358
+    },
+    "h1": [
+      "What can I help with?"
+    ],
+    "sections": [],
+    "back": [
+      "Back"
+    ],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "landing-1280-light",
+    "page": {
+      "type": "form",
+      "width": 464,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 400
+    },
+    "h1": [
+      "Welcome"
+    ],
+    "sections": [],
+    "back": [],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "signin-code-1280-light",
+    "page": {
+      "type": "form",
+      "width": 464,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 400
+    },
+    "h1": [
+      "Welcome"
+    ],
+    "sections": [],
+    "back": [],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "first-run-1280-light",
+    "page": {
+      "type": "form",
+      "width": 704,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 640
+    },
+    "h1": [
+      "Connect a model"
+    ],
+    "sections": [
+      "Step 2 of 3"
+    ],
+    "back": [
+      "Back to Bots"
+    ],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "chat-rest-1280-light",
+    "page": {
+      "type": "chat",
+      "width": 824,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 760
+    },
+    "h1": [
+      "What can I help with?"
+    ],
+    "sections": [],
+    "back": [
+      "Back to Bots"
+    ],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "chat-typing-1280-light",
+    "page": {
+      "type": "chat",
+      "width": 824,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 760
+    },
+    "h1": [
+      "What can I help with?"
+    ],
+    "sections": [],
+    "back": [
+      "Back to Bots"
+    ],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "chat-multiline-1280-light",
+    "page": {
+      "type": "chat",
+      "width": 824,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 760
+    },
+    "h1": [
+      "What can I help with?"
+    ],
+    "sections": [],
+    "back": [
+      "Back to Bots"
+    ],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "chat-picker-1280-light",
+    "page": {
+      "type": "chat",
+      "width": 824,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 760
+    },
+    "h1": [
+      "What can I help with?"
+    ],
+    "sections": [],
+    "back": [
+      "Back to Bots"
+    ],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "chat-run-1280-light",
+    "page": {
+      "type": "chat",
+      "width": 824,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 760
+    },
+    "h1": [],
+    "sections": [],
+    "back": [
+      "Back to Bots"
+    ],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "chat-voice-1280-light",
+    "page": {
+      "type": "chat",
+      "width": 824,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 760
+    },
+    "h1": [
+      "What can I help with?"
+    ],
+    "sections": [],
+    "back": [
+      "Back to Bots"
+    ],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "room-1280-light",
+    "page": {
+      "type": "chat",
+      "width": 824,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 760
+    },
+    "h1": [
+      "What can I help with?"
+    ],
+    "sections": [],
+    "back": [
+      "Back to Bots"
+    ],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "bots-1280-light",
+    "page": {
+      "type": "list",
+      "width": 944,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 880
+    },
+    "h1": [
+      "Your Bots"
+    ],
+    "sections": [
+      "Rooms"
+    ],
+    "back": [],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "create-bot-1280-light",
+    "page": {
+      "type": "list",
+      "width": 944,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 880
+    },
+    "h1": [
+      "Your Bots",
+      "Create a Bot"
+    ],
+    "sections": [
+      "Rooms"
+    ],
+    "back": [
+      "Back to Bots"
+    ],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "bot-activity-1280-light",
+    "page": {
+      "type": "chat",
+      "width": 0,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [
+      "Flow",
+      "1Triggers",
+      "2Inputs",
+      "3Steps",
+      "4Outputs",
+      "5Handoffs"
+    ],
+    "back": [
+      "Back to chat"
+    ],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [
+      "flow-sr: Agent flow",
+      "flow-sr: Flow: 1 triggers, 0 inputs, 0 steps, 3 o"
+    ],
+    "dashes": []
+  },
+  {
+    "name": "bot-tasks-1280-light",
+    "page": {
+      "type": "chat",
+      "width": 0,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [],
+    "back": [
+      "Back to chat"
+    ],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "bot-files-1280-light",
+    "page": {
+      "type": "chat",
+      "width": 0,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [
+      "Files"
+    ],
+    "back": [
+      "Back to chat"
+    ],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "bot-setup-1280-light",
+    "page": {
+      "type": "chat",
+      "width": 0,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [],
+    "back": [
+      "Back to chat"
+    ],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "bs-general-1280-light",
+    "page": {
+      "type": "form",
+      "width": 704,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 640
+    },
+    "h1": [],
+    "sections": [],
+    "back": [
+      "Back to chat"
+    ],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "bs-skills-1280-light",
+    "page": {
+      "type": "form",
+      "width": 704,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 640
+    },
+    "h1": [],
+    "sections": [
+      "Skills"
+    ],
+    "back": [
+      "Back to chat"
+    ],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "bs-memory-1280-light",
+    "page": {
+      "type": "form",
+      "width": 704,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 640
+    },
+    "h1": [],
+    "sections": [],
+    "back": [
+      "Back to chat"
+    ],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "bs-routines-1280-light",
+    "page": {
+      "type": "form",
+      "width": 704,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 640
+    },
+    "h1": [],
+    "sections": [],
+    "back": [
+      "Back to chat"
+    ],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "settings-1280-light",
+    "page": {
+      "type": "list",
+      "width": 0,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 0
+    },
+    "h1": [
+      "General"
+    ],
+    "sections": [
+      "Settings",
+      "Workspace",
+      "Connections",
+      "Preferences",
+      "Keyboard"
+    ],
+    "back": [
+      "Back to chat"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "models-1280-light",
+    "page": {
+      "type": "list",
+      "width": 0,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 0
+    },
+    "h1": [
+      "Models & access"
+    ],
+    "sections": [
+      "Settings",
+      "Workspace",
+      "Connections",
+      "Billing",
+      "Plan usage",
+      "Plans",
+      "Pay per use"
+    ],
+    "back": [
+      "Back to chat"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "keys-1280-light",
+    "page": {
+      "type": "list",
+      "width": 0,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 0
+    },
+    "h1": [
+      "API keys"
+    ],
+    "sections": [
+      "Settings",
+      "Workspace",
+      "Connections",
+      "Providers",
+      "Model preference"
+    ],
+    "back": [
+      "Back to chat"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "usage-1280-light",
+    "page": {
+      "type": "list",
+      "width": 0,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 0
+    },
+    "h1": [
+      "Usage"
+    ],
+    "sections": [
+      "Settings",
+      "Workspace",
+      "Connections",
+      "Connected usage",
+      "Usage report",
+      "Active model",
+      "By Bot"
+    ],
+    "back": [
+      "Back to chat"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "permissions-1280-light",
+    "page": {
+      "type": "list",
+      "width": 0,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 0
+    },
+    "h1": [
+      "Permissions"
+    ],
+    "sections": [
+      "Settings",
+      "Workspace",
+      "Connections",
+      "Approval level",
+      "Always allowed"
+    ],
+    "back": [
+      "Back to chat"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "apps-1280-light",
+    "page": {
+      "type": "list",
+      "width": 0,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 0
+    },
+    "h1": [
+      "Connected apps"
+    ],
+    "sections": [
+      "Settings",
+      "Workspace",
+      "Connections",
+      "Connections"
+    ],
+    "back": [
+      "Back to chat"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "tasks-1280-light",
+    "page": {
+      "type": "list",
+      "width": 944,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 880
+    },
+    "h1": [
+      "Tasks"
+    ],
+    "sections": [
+      "Needs input\n1",
+      "In progress\n1",
+      "Done\n0"
+    ],
+    "back": [
+      "Back to Bots"
+    ],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "search-1280-light",
+    "page": {
+      "type": "list",
+      "width": 0,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [],
+    "back": [
+      "Back to Bots"
+    ],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "empty-1280-light",
+    "page": {
+      "type": "chat",
+      "width": 824,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 760
+    },
+    "h1": [
+      "What can I help with?"
+    ],
+    "sections": [],
+    "back": [
+      "Back to Bots"
+    ],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "loading-1280-light",
+    "page": {
+      "type": "chat",
+      "width": 824,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 760
+    },
+    "h1": [],
+    "sections": [],
+    "back": [
+      "Back to Bots"
+    ],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "error-1280-light",
+    "page": {
+      "type": "chat",
+      "width": 824,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 760
+    },
+    "h1": [],
+    "sections": [],
+    "back": [
+      "Back to Bots"
+    ],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "nav-1280-light",
+    "page": {
+      "type": "chat",
+      "width": 824,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 760
+    },
+    "h1": [
+      "What can I help with?"
+    ],
+    "sections": [],
+    "back": [
+      "Back to Bots"
+    ],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "landing-1280-dark",
+    "page": {
+      "type": "form",
+      "width": 464,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 400
+    },
+    "h1": [
+      "Welcome"
+    ],
+    "sections": [],
+    "back": [],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "signin-code-1280-dark",
+    "page": {
+      "type": "form",
+      "width": 464,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 400
+    },
+    "h1": [
+      "Welcome"
+    ],
+    "sections": [],
+    "back": [],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "first-run-1280-dark",
+    "page": {
+      "type": "form",
+      "width": 704,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 640
+    },
+    "h1": [
+      "Connect a model"
+    ],
+    "sections": [
+      "Step 2 of 3"
+    ],
+    "back": [
+      "Back to Bots"
+    ],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "chat-rest-1280-dark",
+    "page": {
+      "type": "chat",
+      "width": 824,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 760
+    },
+    "h1": [
+      "What can I help with?"
+    ],
+    "sections": [],
+    "back": [
+      "Back to Bots"
+    ],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "chat-typing-1280-dark",
+    "page": {
+      "type": "chat",
+      "width": 824,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 760
+    },
+    "h1": [
+      "What can I help with?"
+    ],
+    "sections": [],
+    "back": [
+      "Back to Bots"
+    ],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "chat-multiline-1280-dark",
+    "page": {
+      "type": "chat",
+      "width": 824,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 760
+    },
+    "h1": [
+      "What can I help with?"
+    ],
+    "sections": [],
+    "back": [
+      "Back to Bots"
+    ],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "chat-picker-1280-dark",
+    "page": {
+      "type": "chat",
+      "width": 824,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 760
+    },
+    "h1": [
+      "What can I help with?"
+    ],
+    "sections": [],
+    "back": [
+      "Back to Bots"
+    ],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "chat-run-1280-dark",
+    "page": {
+      "type": "chat",
+      "width": 824,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 760
+    },
+    "h1": [],
+    "sections": [],
+    "back": [
+      "Back to Bots"
+    ],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "chat-voice-1280-dark",
+    "page": {
+      "type": "chat",
+      "width": 824,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 760
+    },
+    "h1": [
+      "What can I help with?"
+    ],
+    "sections": [],
+    "back": [
+      "Back to Bots"
+    ],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "room-1280-dark",
+    "page": {
+      "type": "chat",
+      "width": 824,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 760
+    },
+    "h1": [
+      "What can I help with?"
+    ],
+    "sections": [],
+    "back": [
+      "Back to Bots"
+    ],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "bots-1280-dark",
+    "page": {
+      "type": "list",
+      "width": 944,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 880
+    },
+    "h1": [
+      "Your Bots"
+    ],
+    "sections": [
+      "Rooms"
+    ],
+    "back": [],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "create-bot-1280-dark",
+    "page": {
+      "type": "list",
+      "width": 944,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 880
+    },
+    "h1": [
+      "Your Bots",
+      "Create a Bot"
+    ],
+    "sections": [
+      "Rooms"
+    ],
+    "back": [
+      "Back to Bots"
+    ],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "bot-activity-1280-dark",
+    "page": {
+      "type": "chat",
+      "width": 0,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [
+      "Flow",
+      "1Triggers",
+      "2Inputs",
+      "3Steps",
+      "4Outputs",
+      "5Handoffs"
+    ],
+    "back": [
+      "Back to chat"
+    ],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [
+      "flow-sr: Agent flow",
+      "flow-sr: Flow: 1 triggers, 0 inputs, 0 steps, 3 o"
+    ],
+    "dashes": []
+  },
+  {
+    "name": "bot-tasks-1280-dark",
+    "page": {
+      "type": "chat",
+      "width": 0,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [],
+    "back": [
+      "Back to chat"
+    ],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "bot-files-1280-dark",
+    "page": {
+      "type": "chat",
+      "width": 0,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [
+      "Files"
+    ],
+    "back": [
+      "Back to chat"
+    ],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "bot-setup-1280-dark",
+    "page": {
+      "type": "chat",
+      "width": 0,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [],
+    "back": [
+      "Back to chat"
+    ],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "bs-general-1280-dark",
+    "page": {
+      "type": "form",
+      "width": 704,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 640
+    },
+    "h1": [],
+    "sections": [],
+    "back": [
+      "Back to chat"
+    ],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "bs-skills-1280-dark",
+    "page": {
+      "type": "form",
+      "width": 704,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 640
+    },
+    "h1": [],
+    "sections": [
+      "Skills"
+    ],
+    "back": [
+      "Back to chat"
+    ],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "bs-memory-1280-dark",
+    "page": {
+      "type": "form",
+      "width": 704,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 640
+    },
+    "h1": [],
+    "sections": [],
+    "back": [
+      "Back to chat"
+    ],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "bs-routines-1280-dark",
+    "page": {
+      "type": "form",
+      "width": 704,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 640
+    },
+    "h1": [],
+    "sections": [],
+    "back": [
+      "Back to chat"
+    ],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "settings-1280-dark",
+    "page": {
+      "type": "list",
+      "width": 0,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 0
+    },
+    "h1": [
+      "General"
+    ],
+    "sections": [
+      "Settings",
+      "Workspace",
+      "Connections",
+      "Preferences",
+      "Keyboard"
+    ],
+    "back": [
+      "Back to chat"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "models-1280-dark",
+    "page": {
+      "type": "list",
+      "width": 0,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 0
+    },
+    "h1": [
+      "Models & access"
+    ],
+    "sections": [
+      "Settings",
+      "Workspace",
+      "Connections",
+      "Billing",
+      "Plan usage",
+      "Plans",
+      "Pay per use"
+    ],
+    "back": [
+      "Back to chat"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "keys-1280-dark",
+    "page": {
+      "type": "list",
+      "width": 0,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 0
+    },
+    "h1": [
+      "API keys"
+    ],
+    "sections": [
+      "Settings",
+      "Workspace",
+      "Connections",
+      "Providers",
+      "Model preference"
+    ],
+    "back": [
+      "Back to chat"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "usage-1280-dark",
+    "page": {
+      "type": "list",
+      "width": 0,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 0
+    },
+    "h1": [
+      "Usage"
+    ],
+    "sections": [
+      "Settings",
+      "Workspace",
+      "Connections",
+      "Connected usage",
+      "Usage report",
+      "Active model",
+      "By Bot"
+    ],
+    "back": [
+      "Back to chat"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "permissions-1280-dark",
+    "page": {
+      "type": "list",
+      "width": 0,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 0
+    },
+    "h1": [
+      "Permissions"
+    ],
+    "sections": [
+      "Settings",
+      "Workspace",
+      "Connections",
+      "Approval level",
+      "Always allowed"
+    ],
+    "back": [
+      "Back to chat"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "apps-1280-dark",
+    "page": {
+      "type": "list",
+      "width": 0,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 0
+    },
+    "h1": [
+      "Connected apps"
+    ],
+    "sections": [
+      "Settings",
+      "Workspace",
+      "Connections",
+      "Connections"
+    ],
+    "back": [
+      "Back to chat"
+    ],
+    "tabs": false,
+    "sidebar": false,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "tasks-1280-dark",
+    "page": {
+      "type": "list",
+      "width": 944,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 880
+    },
+    "h1": [
+      "Tasks"
+    ],
+    "sections": [
+      "Needs input\n1",
+      "In progress\n1",
+      "Done\n0"
+    ],
+    "back": [
+      "Back to Bots"
+    ],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "search-1280-dark",
+    "page": {
+      "type": "list",
+      "width": 0,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 0
+    },
+    "h1": [],
+    "sections": [],
+    "back": [
+      "Back to Bots"
+    ],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "empty-1280-dark",
+    "page": {
+      "type": "chat",
+      "width": 824,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 760
+    },
+    "h1": [
+      "What can I help with?"
+    ],
+    "sections": [],
+    "back": [
+      "Back to Bots"
+    ],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "loading-1280-dark",
+    "page": {
+      "type": "chat",
+      "width": 824,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 760
+    },
+    "h1": [],
+    "sections": [],
+    "back": [
+      "Back to Bots"
+    ],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "error-1280-dark",
+    "page": {
+      "type": "chat",
+      "width": 824,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 760
+    },
+    "h1": [],
+    "sections": [],
+    "back": [
+      "Back to Bots"
+    ],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  },
+  {
+    "name": "nav-1280-dark",
+    "page": {
+      "type": "chat",
+      "width": 824,
+      "padL": "32px",
+      "padR": "32px",
+      "content": 760
+    },
+    "h1": [
+      "What can I help with?"
+    ],
+    "sections": [],
+    "back": [
+      "Back to Bots"
+    ],
+    "tabs": false,
+    "sidebar": true,
+    "hscroll": false,
+    "truncated": [],
+    "dashes": []
+  }
+]
