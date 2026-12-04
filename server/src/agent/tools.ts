@@ -55,6 +55,7 @@ import { handoffService } from '../handoffs/handoff-service.js';
 import { enabled as handoffsEnabled } from '../handoffs/db.js';
 import { flowStore } from '../flow/summary.js';
 import { VAULT_TOOLS, maybeVaultFill, vaultPolicy } from '../vault/fill.js';
+import { COMPUTER_JOB_TOOLS, COMPUTER_JOB_TOOL_NAMES } from './computer-job-tools.js';
 
 configureHandoffTools(handoffService);
 configureFlowTools(flowStore, handoffService);
@@ -288,6 +289,7 @@ export const TOOLS: ToolDef[] = [
       return { output: JSON.stringify({ exit_code: r.exit_code, output: out }), summary: `exit ${r.exit_code}` };
     },
   },
+  ...COMPUTER_JOB_TOOLS,
   {
     name: 'create_routine',
     description: 'Create a recurring routine you will run on a schedule. `schedule` is a 5-field cron expression (minute hour day-of-month month day-of-week), e.g. "0 8 * * 1-5" for weekdays at 8:00. `prompt` is the instruction you will follow each time it runs.',
@@ -750,7 +752,7 @@ export function functionSchemas(botId?: string, ctx?: Pick<ToolCtx, 'userId' | '
   const handoffsAvailable = !!bot && bot.kind !== 'room' && (!ctx?.userId || ctx.userId === bot.user_id) && handoffsEnabled(bot.user_id);
   return TOOLS.filter(t => !handoffToolNames.has(t.name) || handoffsAvailable).filter((t) => (!UI_TOOL_NAMES.has(t.name) || uiAvailable) && (!botId || allowedDuringSetup(botId, t.name)) && (t.name !== 'save_agent_setup' || !!botId && isConfiguring(botId)))
     .filter(t => !REQUIREMENTS_TOOL_NAMES.has(t.name) || uiAvailable && !!bot && uiAdaptEnabled(db, bot.user_id))
-    .filter((t) => (!['create_bot', 'replicate_bot', 'retry_bot_setup', 'update_profile', 'inspect_teammate_setup', 'prepare_teammate_setup', 'get_team_state', 'get_team_records', 'read_team_source', 'read_team_job'].includes(t.name) || canCreate)).filter((t) => t.name !== 'shell' || computers.capabilities.shell).filter((t) => !t.name.startsWith('browser_') || computers.capabilities.browser).map((t) => ({
+    .filter((t) => (!['create_bot', 'replicate_bot', 'retry_bot_setup', 'update_profile', 'inspect_teammate_setup', 'prepare_teammate_setup', 'get_team_state', 'get_team_records', 'read_team_source', 'read_team_job'].includes(t.name) || canCreate)).filter((t) => t.name !== 'shell' || computers.capabilities.shell).filter((t) => !COMPUTER_JOB_TOOL_NAMES.has(t.name) || computers.capabilities.jobs === true).filter((t) => !t.name.startsWith('browser_') || computers.capabilities.browser).map((t) => ({
     type: 'function',
     name: t.name,
     description: computers.toolDescriptions?.[t.name] ?? t.description,
@@ -764,10 +766,10 @@ export function functionSchemas(botId?: string, ctx?: Pick<ToolCtx, 'userId' | '
 export const COMPUTER_POLICY_TITLES = { computer: 'Computer: use its cloud computer', browser: 'Browser: use its browser', shell: 'Shell: run commands on its computer' } as const;
 export type ComputerPolicyKey = keyof typeof COMPUTER_POLICY_TITLES;
 /** Observation-only tools never change anything, so they do not ask. */
-const COMPUTER_READ_TOOLS = new Set(['computer_screenshot', 'browser_snapshot', 'browser_take_screenshot', 'browser_find', 'browser_console_messages', 'browser_wait_for', 'wait_for_browser_access']);
+const COMPUTER_READ_TOOLS = new Set(['computer_screenshot', 'browser_snapshot', 'browser_take_screenshot', 'browser_find', 'browser_console_messages', 'browser_wait_for', 'wait_for_browser_access', 'computer_job_poll', 'computer_job_tail', 'computer_job_list']);
 export function computerFamily(toolName: string): ComputerPolicyKey | null {
   if (COMPUTER_READ_TOOLS.has(toolName)) return null;
-  if (toolName === 'shell') return 'shell';
+  if (toolName === 'shell' || toolName === 'computer_job_start' || toolName === 'computer_job_cancel') return 'shell';
   if (toolName.startsWith('computer_')) return 'computer';
   if (toolName === 'open_browser' || toolName.startsWith('browser_')) return 'browser';
   return null;

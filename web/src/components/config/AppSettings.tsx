@@ -333,7 +333,7 @@ function ComputerSection() {
   const [details, setDetails] = useState<ComputerDetails | null>(null);
   const [detailsError, setDetailsError] = useState('');
   const detailsEpoch = useRef(0);
-  const [busy, setBusy] = useState<'wake' | 'sleep' | null>(null);
+  const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const load = useCallback(() => {
     const epoch = ++detailsEpoch.current;
@@ -346,11 +346,12 @@ function ComputerSection() {
   const status = computer?.status;
   const running = status === 'running';
   const transitioning = status === 'starting' || status === 'resuming' || status === 'creating' || status === 'suspending';
-  const act = async (kind: 'wake' | 'sleep') => {
-    setBusy(kind); setNote(null);
-    try { kind === 'wake' ? await configApi.wake() : await configApi.sleep(); }
+  // Only Bots wake the cloud computer (a computer tool call or a background job); Settings can only put it to sleep.
+  const sleep = async () => {
+    setBusy(true); setNote(null);
+    try { await configApi.sleep(); }
     catch (e) { setNote((e as Error).message); }
-    finally { setBusy(null); }
+    finally { setBusy(false); }
   };
   const byId = new Map(bots.map((b) => [b.id, b]));
 
@@ -368,9 +369,9 @@ function ComputerSection() {
     <>
       <Section title="Connection"><Card variant="list"><Row leading={<SettingIcon icon={Monitor} />} title={<span className="settings-provider">Cloud computer <span className="cfg-chip">{computerStatusText(computer ?? null)}</span></span>} trailing={<SettingsMenu items={[
         {label: 'Watch', disabled: !watchBot, onSelect: watch},
-        {label: running ? 'Sleep' : 'Wake', disabled: transitioning || !!busy, onSelect: () => void act(running ? 'sleep' : 'wake')},
-      ]} />} /><AskBeforeComputerRow /></Card>{note && <p role="alert" className="cfg-error">{note}</p>}{computer?.error && <p role="alert" className="cfg-error">{computer.error}</p>}</Section>
-      <details className="settings-disclosure"><summary>Learn more</summary><div className="settings-stack"><p>{details ? `Sleeps after ${details.hibernation.idleMinutes} idle minutes. Wakes when a Bot needs it.` : 'Checking computer status.'}</p>
+        ...(running ? [{label: 'Sleep', disabled: transitioning || busy, onSelect: () => void sleep()}] : []),
+      ]} />} /><AskBeforeComputerRow /></Card><div className="cfg-field__hint">{details ? `Sleeps ${details.hibernation.idleMinutes} minutes after a Bot stops using it. Wakes on its own when a Bot uses it.` : 'Checking computer status.'}</div>{note && <p role="alert" className="cfg-error">{note}</p>}{computer?.error && <p role="alert" className="cfg-error">{computer.error}</p>}</Section>
+      <details className="settings-disclosure"><summary>Learn more</summary><div className="settings-stack">
 
       <Section  title={<>Screens in use</>}><Card variant="list" >{detailsError ? <div className="cfg-error" role="alert">{detailsError} <button type="button" className="cfg-btn cfg-btn--secondary" onClick={load}>Try again</button></div> : !details ? <div className="cfg-empty cfg-empty--flat" role="status">Loading</div> : details.screens.length === 0 ? (
             <div className="cfg-empty cfg-empty--flat">No Bot screens are open.</div>
@@ -381,7 +382,7 @@ function ComputerSection() {
                   className="cfg-btn cfg-btn--secondary"
                   confirmLabel="Reset screen"
                   disabled={!running}
-                  title={running ? 'Closes everything open on this screen' : 'Wake the computer first'}
+                  title={running ? 'Closes everything open on this screen' : 'Available while the computer is awake'}
                   onConfirm={async () => { try { await configApi.resetScreen(s.botId); setNote(null); load(); } catch (e) { setNote((e as Error).message); } }}
                 >
                   Reset

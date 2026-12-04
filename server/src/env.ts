@@ -111,6 +111,14 @@ export const env = {
   vmScreenMemoryMb: Number(process.env.VM_SCREEN_MEMORY_MB ?? 768),
   vmCpus: Number(process.env.VM_CPUS ?? 2),
   vmVolumeGb: Number(process.env.VM_VOLUME_GB ?? 10),
+  /**
+   * cloudvm: optional restriction on who gets a hosted cloud VM. Unset, empty or "*" means everyone (the default).
+   * A comma-separated list of user ids and/or emails limits VMs to those accounts; "none" means nobody.
+   * Accounts not on a list keep the local PC companion.
+   */
+  vmAllowedUsers: (process.env.VM_ALLOWED_USERS ?? '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean),
+  /** cloudvm: upper bound for a VM's memory (MB). Fly suspends machines of 2 GB or less, so 2048 keeps idle suspend working. */
+  vmMaxMemoryMb: Number(process.env.VM_MAX_MEMORY_MB ?? 2048),
   flyApiToken: process.env.FLY_API_TOKEN ?? '',
   flyApp: process.env.FLY_VM_APP ?? '',
   flyApiBase: (process.env.FLY_API_BASE || 'https://api.machines.dev').replace(/\/$/, ''),

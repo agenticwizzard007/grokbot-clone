@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type RFBType from '@novnc/novnc';
 import { BotAvatarFor } from '../avatar/BotAvatar';
-import { api } from '../lib/api';
 import { usePageVisible } from '../lib/usePageVisible';
 import { botVars } from '../lib/colors';
 import { useSelectedBot, useStore } from '../store';
@@ -33,34 +32,10 @@ export function ComputerViewer() {
   useEffect(() => { if (useStore.getState().viewerControl) useStore.setState({ viewerControl: false }); }, []);
   const [conn, setConn] = useState<Conn>('connecting');
   const [attempt, setAttempt] = useState(0);
-  const [wakeError, setWakeError] = useState<string | null>(null);
-  const [waking, setWaking] = useState(false);
-  const wakeRequested = useRef<string | null>(null);
-  const wakeInFlight = useRef(false);
-  const mounted = useRef(false);
   const visible = usePageVisible();
   const running = computer?.status === 'running';
   const close = () => set({ viewerOpen: false });
-
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-
-  const wake = useCallback(() => {
-    if (!bot || wakeInFlight.current) return;
-    wakeRequested.current = bot.id;
-    wakeInFlight.current = true;
-    setWaking(true);
-    setWakeError(null);
-    api.ensureComputer().then(({ computer }) => { if (mounted.current) set({ computer }); })
-      .catch(e => { if (mounted.current) setWakeError(e.message); })
-      .finally(() => { wakeInFlight.current = false; if (mounted.current) setWaking(false); });
-  }, [bot?.id, set]);
-
-  useEffect(() => {
-    if (!visible) { wakeRequested.current = null; return; }
-    if (!bot || computer?.provider === 'local' || !computer || !['suspended', 'stopped', 'absent'].includes(computer.status) || wakeRequested.current === bot.id) return;
-    // Opening the computer is an explicit request to use it; overlap wake-up with viewer loading.
-    wake();
-  }, [visible, bot?.id, computer?.provider, computer?.status, wake]);
+  // Watching never wakes the computer: only a Bot using it does (cost guard; see server idle.ts).
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
@@ -102,9 +77,9 @@ export function ComputerViewer() {
   }, [visible, bot?.id, running, mode, attempt]);
 
   if (!bot) return null;
-  const busy = waking || computer?.status === 'starting' || computer?.status === 'resuming' || computer?.status === 'creating';
+  const busy = computer?.status === 'starting' || computer?.status === 'resuming' || computer?.status === 'creating';
   const preparing = busy || (running && conn === 'connecting');
-  // MF-036: opening a sleeping computer wakes it; say so instead of a generic loading state.
+  // A Bot is waking it: say so instead of a generic loading state.
   const wakingFromSleep = busy && !running && computer?.provider !== 'local';
   const wakingTitle = `Waking ${bot.name}'s computer...`;
   const lost = running && (conn === 'error' || conn === 'disconnected');
@@ -148,11 +123,10 @@ export function ComputerViewer() {
               </>
             ) : (
               <>
-                {busy ? <WakeProgress title={wakingTitle} detail={computer?.status === 'creating' ? 'Step 1 of 2 · Setting up the computer' : 'Step 1 of 2 · Starting the computer'} /> : <span>The computer is asleep.</span>}
-                {!busy && <button type="button" className="btn btn--light" onClick={wake}>Wake computer</button>}
+                {busy ? <WakeProgress title={wakingTitle} detail={computer?.status === 'creating' ? 'Step 1 of 2 · Setting up the computer' : 'Step 1 of 2 · Starting the computer'} /> : <span>The computer is asleep. It wakes when {bot.name} uses it.</span>}
               </>
             )}
-            {(wakeError || computer?.error) && <span className="viewer__err">{wakeError || computer?.error}</span>}
+            {computer?.error && <span className="viewer__err">{computer.error}</span>}
           </div>
         )}
       </div>

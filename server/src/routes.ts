@@ -13,7 +13,7 @@ import { hub } from './lib/hub.js';
 import { activeSessionPredicate, activeSessionBounds, clearSessionCookies, createSession, destroySession, requireUser, requireRecentAuth, recentlyAuthenticated, userFromCookieHeader, revokeSession, sessionHash, sessionFromCookie, type AuthVars } from './lib/auth.js';
 import { appendRow, clearConversation, emitBot, getBot, getBotRow, getLive, getRow, listBots, listRoutines, listRows, listRowChanges, listTasks, toRoutine, updateRow } from './store.js';
 import { enqueue, interrupt, resolveApproval, runInBotQueue } from './agent/loop.js';
-import { computers } from './computers/index.js';
+import { computerKindFor, computers } from './computers/index.js';
 import { catalog, connectedToolkits, connectionsDetail, manageConnection, removeExpiredConnection, ExpiredConnectionRemovalError, disconnect, invalidateComposioSession } from './composio.js';
 import { ConnectionCardChanged, pendingConnectionCards, reconcileConnectionCards, startCardConnect } from './agent/connection-cards.js';
 import { runRoutine, scheduleRoutine, unscheduleRoutine } from './routines.js';
@@ -789,10 +789,12 @@ export async function wakeComputer(userId: string): Promise<void> {
 
 api.get('/computer', async (c) => c.json({ computer: computerView(c.get('user').id, await computers.refresh(c.get('user').id)) }));
 
+// Hosted cloud VMs are only woken by agents (a computer tool call or a background job): this route returns
+// their current state without starting, resuming or creating anything. Other providers keep the explicit wake.
 api.post('/computer/ensure', (c) => {
   const userId = c.get('user').id;
-  void wakeComputer(userId);
-  return c.json({ computer: computers.state(userId) });
+  if (computerKindFor(userId) !== 'cloudvm') void wakeComputer(userId);
+  return c.json({ computer: computerView(userId) });
 });
 
 api.post('/computer/suspend', async (c) => {

@@ -228,3 +228,6 @@
 }
 /* Paper phone room header: Back, title and actions only; the room tile would force the title to wrap. */
 @media (max-width: 480px) { .pb-room-tile { display: none; } }
+
+/* Background computer jobs in Activity: a short, redacted output excerpt. */
+.computer-job__excerpt { margin: 4px 0 0; max-height: 6.5em; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono-stack); font-size: 12px; }

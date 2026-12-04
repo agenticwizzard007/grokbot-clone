@@ -1,25 +1,29 @@
 import { plural } from './lib/plural.js';
 import { db, now as dbNow } from './db.js';
+import { env } from './env.js';
 import { getLive } from './store.js';
 import { suspendComputer } from './computers/orgo-box.js';
 import { isBotBusy } from './agent/loop.js';
 
 /**
- * Computer hibernation: suspend a user's Orgo box when no bot turn is running and no
- * viewer WebSocket is connected for SWARM_IDLE_SUSPEND_MIN minutes (default 20).
- * The next computer tool call wakes it again through ensureComputer().
+ * Computer hibernation.
+ *   Cloud VMs (COMPUTER_PROVIDER=cloudvm): suspend a user's VM SWARM_IDLE_SUSPEND_MIN minutes (default 3)
+ *   after the last AGENT activity on it, unless a background computer job is running or an agent turn
+ *   that used the computer is still running. Viewers and page views neither wake nor keep a VM awake.
+ *   Orgo boxes: suspend when no bot turn runs and no viewer is connected for the idle window (default 20).
+ * The next agent computer tool call wakes it again.
  */
 
 const num = (v: string | undefined, d: number) => (v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Number(v) : d);
 
 export const idleConfig = {
-  idleMin: num(process.env.SWARM_IDLE_SUSPEND_MIN, 20),
-  sweepSec: num(process.env.SWARM_IDLE_SWEEP_SEC, 60),
+  idleMin: num(process.env.SWARM_IDLE_SUSPEND_MIN, env.computerProvider === 'cloudvm' ? 3 : 20),
+  sweepSec: num(process.env.SWARM_IDLE_SWEEP_SEC, env.computerProvider === 'cloudvm' ? 30 : 60),
   /** Log decisions but never call suspend (for test servers sharing a real VM). */
   dryRun: process.env.SWARM_IDLE_DRY_RUN === '1',
 };
 
-// ---------- viewer tracking (called from vnc.ts) ----------
+// ---------- viewer tracking (called from local.ts; shown in Settings, keeps only Orgo boxes awake) ----------
 
 const viewers = new Map<string, number>();
 const lastBusy = new Map<string, number>();
@@ -45,10 +49,9 @@ export interface IdleDeps {
   now(): number;
   /** Computers we might suspend. */
   computers(): { userId: string; status: string }[];
-  /** Is any bot of this user mid-turn (queued or running)? */
-  anyTurnRunning(userId: string): boolean;
-  viewers(userId: string): number;
-  /** Latest activity timestamp from storage (bot rows, computer status changes). */
+  /** Why this account's computer must stay awake now (a background job, a turn using it), or null. */
+  busy(userId: string): string | null;
+  /** Latest agent activity on the computer (or when it last woke). */
   lastActivity(userId: string): number;
   suspend(userId: string): Promise<void>;
   log(msg: string): void;
@@ -63,14 +66,13 @@ export function createIdleWatcher(deps: IdleDeps, opts: { idleMs: number; dryRun
   const inFlight = new Set<string>();
 
   function decide(userId: string): IdleDecision {
-    const turns = deps.anyTurnRunning(userId);
-    const v = deps.viewers(userId);
-    if (turns || v > 0) {
+    const reason = deps.busy(userId);
+    if (reason) {
       busyAt.set(userId, deps.now());
       announced.delete(userId);
-      return { action: 'busy', reason: turns ? 'turn running' : plural(v, 'viewer') };
+      return { action: 'busy', reason };
     }
-    const last = Math.max(busyAt.get(userId) ?? startedAt, lastBusy.get(userId) ?? 0, deps.lastActivity(userId));
+    const last = Math.max(busyAt.get(userId) ?? startedAt, deps.lastActivity(userId));
     const idleMs = deps.now() - last;
     return idleMs >= opts.idleMs ? { action: 'suspend', idleMs } : { action: 'wait', idleMs };
   }
@@ -89,7 +91,7 @@ export function createIdleWatcher(deps: IdleDeps, opts: { idleMs: number; dryRun
         continue;
       }
       inFlight.add(c.userId);
-      deps.log(`[idle] suspending computer for user=${c.userId}: no turns or viewers for ${mins} min`);
+      deps.log(`[idle] suspending computer for user=${c.userId}: no agent activity for ${mins} min`);
       try {
         await deps.suspend(c.userId);
       } catch (e: any) {
@@ -111,21 +113,25 @@ export function createIdleWatcher(deps: IdleDeps, opts: { idleMs: number; dryRun
 export interface IdleSource {
   computers(): { userId: string; status: string }[];
   suspend(userId: string): Promise<void>;
+  /** Replaces the default "a turn is running or a viewer is open" check. */
+  busy?(userId: string): string | null;
+  /** Replaces the default activity time (bot and computer rows). */
   lastActivity?(userId: string): number;
 }
+
+const anyTurnRunning = (userId: string) => (db.prepare('SELECT id FROM bots WHERE user_id=?').all(userId) as any[]).some((b) => isBotBusy(b.id) || getLive(b.id).isRunning);
 
 export function startIdleWatcher(source?: IdleSource) {
   const watcher = createIdleWatcher(
     {
       now: dbNow,
       computers: source?.computers ?? (() => (db.prepare("SELECT user_id, status FROM computers WHERE orgo_id IS NOT NULL").all() as any[]).map((r) => ({ userId: r.user_id, status: r.status }))),
-      anyTurnRunning: (userId) => (db.prepare('SELECT id FROM bots WHERE user_id=?').all(userId) as any[]).some((b) => isBotBusy(b.id) || getLive(b.id).isRunning),
-      viewers: viewerCount,
-      lastActivity: (userId) => {
+      busy: source?.busy ?? ((userId) => anyTurnRunning(userId) ? 'turn running' : viewerCount(userId) ? plural(viewerCount(userId), 'viewer') : null),
+      lastActivity: source?.lastActivity ?? ((userId) => {
         const b = db.prepare('SELECT MAX(updated_at) t FROM bots WHERE user_id=?').get(userId) as any;
         const c = db.prepare('SELECT updated_at t FROM computers WHERE user_id=?').get(userId) as any;
-        return Math.max(b?.t ?? 0, c?.t ?? 0, source?.lastActivity?.(userId) ?? 0);
-      },
+        return Math.max(b?.t ?? 0, c?.t ?? 0, lastBusy.get(userId) ?? 0);
+      }),
       suspend: source?.suspend ?? ((userId) => suspendComputer(userId, 'idle')),
       log: (m) => console.log(m),
     },
@@ -133,6 +139,6 @@ export function startIdleWatcher(source?: IdleSource) {
   );
   const timer = setInterval(() => { watcher.sweep().catch((e) => console.warn('[idle] sweep failed', e)); }, idleConfig.sweepSec * 1000);
   timer.unref?.();
-  console.log(`[idle] hibernation after ${idleConfig.idleMin} min without turns or viewers${idleConfig.dryRun ? ' (dry run)' : ''}`);
+  console.log(`[idle] hibernation after ${idleConfig.idleMin} min without ${source?.busy ? 'agent activity' : 'turns or viewers'}${idleConfig.dryRun ? ' (dry run)' : ''}`);
   return { watcher, stop: () => clearInterval(timer) };
 }

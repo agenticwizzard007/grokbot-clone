@@ -9,6 +9,7 @@ import { MembersCard } from '../MembersCard';
 import { VoiceSettings } from '../VoiceSettings';
 import { fmtHours } from './BotAnalyticsTab';
 import { HandoffList } from '../../handoffs/HandoffList';
+import { ComputerJobsSection } from './ComputerJobs';
 import { Check, CircleAlert, CircleDot, ClipboardCheck, MessageCircleQuestion, Plug, ShieldAlert } from 'lucide-react';
 import type { NeedsYouItem } from '../../lib/api';
 import { feedTime } from '../../lib/time';
@@ -54,6 +55,7 @@ export function BotActivity({ bot }: { bot: Bot }) {
       {!tasks.error && !attention.error && (tasks.tasks === null || attention.items === null) && <p role="status">Loading activity...</p>}
       {!tasks.error && !attention.error && tasks.tasks !== null && attention.items !== null && !tasks.tasks.length && !attention.items.length && <p>No tasks or approvals yet.</p>}
     </Section>
+    {bot.kind !== 'room' && <ComputerJobsSection botId={bot.id} />}
     {bot.kind !== 'room' && <HandoffList key={bot.id} botId={bot.id} />}
     {bot.kind === 'room' ? <Section title="Members"><MembersCard room={bot} /></Section> : <details className="pb-disclosure"><summary>More</summary>
       <Row title="Routines" trailing={<button className="cfg-btn cfg-btn--secondary" onClick={() => useConfigUI.getState().openBotSettings(bot.id, 'routines')}>Manage routines</button>} />

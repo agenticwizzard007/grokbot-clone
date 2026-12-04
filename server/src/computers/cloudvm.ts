@@ -10,6 +10,7 @@ import { ComputerError, type ComputerProvider } from './types.js';
 import type { VmDriver } from './vm/driver.js';
 import { fakeDriver } from './vm/fake.js';
 import { flyDriver } from './vm/fly.js';
+import { computerTurnRunning, lastAgentComputerUse, noteAgentComputerUse } from './agent-use.js';
 
 /**
  * Cloud VMs (COMPUTER_PROVIDER=cloudvm): every user gets exactly one VM, created automatically
@@ -20,6 +21,12 @@ import { flyDriver } from './vm/fly.js';
  * The companion connects out to this server with a token bound to the VM, so the transport,
  * live viewer and tools are the ones in local.ts. This module owns the VM lifecycle:
  * create → boot → (idle) suspend → resume → destroy, and sizing (memory grows with the Bot count).
+ *
+ * Only agents create or wake a VM: an agent computer tool call (screenshot, click, type, key, scroll, drag,
+ * open_browser, browser_*, shell) or a background computer job tool (computers/jobs.ts), both through
+ * screen() below. A VM is created lazily on the first such call. Sign-up, Bot setup, deploys, Settings, the
+ * /api/computer/ensure route, the live viewer and page views never create, start or resume one, and viewers
+ * don't keep one awake (idle.ts). Accounts left out by VM_ALLOWED_USERS never get a VM (vm-access.ts, index.ts).
  */
 
 export const driver: VmDriver = env.vmDriver === 'fake' ? fakeDriver : flyDriver;
@@ -49,11 +56,30 @@ export interface VmRow {
 export const vmFor = (userId: string) => db.prepare('SELECT * FROM vms WHERE user_id=?').get(userId) as VmRow | undefined;
 
 const BOOT_TIMEOUT_MS = Number(process.env.VM_BOOT_TIMEOUT_SEC ?? 240) * 1000;
+const IMAGE_UPDATE_ON_SLEEP = process.env.VM_IMAGE_UPDATE_ON_SLEEP === '1';
 
-/** Memory and CPUs for a user's VM: a base plus one screen per Bot (Fly allows 2 GB per shared vCPU). */
+/** Running background computer jobs keep the VM awake (set by computers/jobs.ts; avoids an import cycle). */
+let jobsRunning: (userId: string) => number = () => 0;
+export function setBackgroundJobSource(fn: (userId: string) => number) { jobsRunning = fn; }
+export const backgroundJobsRunning = (userId: string) => jobsRunning(userId) > 0;
+
+/** Why this VM must stay awake now, or null (idle suspend; see idle.ts). Viewers don't count. */
+export function vmBusy(userId: string): string | null {
+  const jobs = jobsRunning(userId);
+  if (jobs) return `${jobs} background job${jobs === 1 ? '' : 's'} running`;
+  if (computerTurnRunning(userId)) return 'an agent turn using the computer is running';
+  return null;
+}
+
+/** Last agent activity on the VM, or when it last changed state (woke up): the idle clock starts there. */
+export const vmLastActivity = (userId: string) => Math.max(lastAgentComputerUse(userId), vmFor(userId)?.updated_at ?? 0);
+
+/** Memory and CPUs for a user's VM: a base plus one screen per Bot, up to VM_MAX_MEMORY_MB (Fly allows 2 GB per shared vCPU). */
 export function sizeFor(userId: string): { memoryMb: number; cpus: number } {
   const bots = (db.prepare("SELECT COUNT(*) n FROM bots WHERE user_id=? AND COALESCE(hidden,0)=0 AND COALESCE(kind,'agent')<>'room'").get(userId) as { n: number }).n;
   let memoryMb = Math.ceil((env.vmBaseMemoryMb + Math.max(1, bots) * env.vmScreenMemoryMb) / 256) * 256;
+  // Capped (VM_MAX_MEMORY_MB, default 2048): Fly only suspends machines of 2 GB or less, and idle suspend must work.
+  if (env.vmMaxMemoryMb > 0) memoryMb = Math.max(256, Math.min(memoryMb, Math.floor(env.vmMaxMemoryMb / 256) * 256));
   // Shared vCPUs come in 1, 2, 4 or 8, each allowing up to 2 GB.
   const cpus = [1, 2, 4, 8].find((c) => c >= env.vmCpus && c * 2048 >= memoryMb) ?? 8;
   memoryMb = Math.min(memoryMb, cpus * 2048);
@@ -165,9 +191,10 @@ export async function suspendVm(userId: string, reason = 'manual') {
 async function suspendVmOpen(userId: string, reason = 'manual') {
   const vm = vmFor(userId);
   if (!vm?.ext_id || !['running', 'starting', 'resuming'].includes(vm.status)) return;
-  // On an outdated image: stop and move it to the current image instead of pausing it, so its next
-  // wake is one fresh boot (a few seconds longer) with the new image; later wakes are quick again.
-  if (vm.image && vm.image !== env.vmImage) {
+  // Sleeping always suspends (memory and running processes kept). Opt in with VM_IMAGE_UPDATE_ON_SLEEP=1 to
+  // instead stop a VM on an outdated image and move it to the current one; otherwise it moves to the new
+  // image when it is archived after a long sleep (a fresh VM boots from the current image on its disk).
+  if (IMAGE_UPDATE_ON_SLEEP && vm.image && vm.image !== env.vmImage && !backgroundJobsRunning(userId)) {
     console.log(`[cloudvm] stopping VM for user=${userId} to update its image (${vm.image} → ${env.vmImage}; ${reason})`);
     setStatus(vm.vm_id, 'suspending');
     try {
@@ -186,7 +213,18 @@ async function suspendVmOpen(userId: string, reason = 'manual') {
   console.log(`[cloudvm] suspending VM for user=${userId} (${reason})`);
   setStatus(vm.vm_id, 'suspending');
   try {
-    await driver.suspend(vm.ext_id);
+    try {
+      await driver.suspend(vm.ext_id);
+    } catch (e: any) {
+      // Last resort: a VM the provider refuses to suspend must not stay on forever. Stop it instead (its disk
+      // is kept; running programs and open windows are lost), but never while a background job runs.
+      if (backgroundJobsRunning(userId)) throw e;
+      console.error(`[cloudvm] SUSPEND FAILED for user=${userId} (${vm.memory_mb ?? '?'} MB); falling back to stop, disk kept: ${String(e?.message ?? e).slice(0, 300)}`);
+      await driver.stop(vm.ext_id);
+      dropCompanion(userId, 'computer stopped');
+      setStatus(vm.vm_id, 'stopped');
+      return;
+    }
     // The frozen companion can't say goodbye; drop its connection so nobody waits on it.
     dropCompanion(userId, 'computer suspended');
     setStatus(vm.vm_id, 'suspended');
@@ -249,15 +287,16 @@ async function resizeVmOpen(userId: string) {
 
 // ---------- the provider ----------
 
-const PROMPT =
-  "You have your own computer in the cloud: a Linux desktop screen that only you use, with Google Chrome (your own logged-in profile) and a bash shell. Your teammates (the user's other Bots) each have their own screen on the same machine. " +
+export const PROMPT =
+  "You have your own hosted cloud computer: a Linux desktop with Google Chrome (your own logged-in profile) and a bash shell, run by Swarm for you. It sleeps when idle and wakes on its own when you use it, so just use your tools; never ask the user to connect, start or wake a computer, and never suggest outside browser services. Your teammates (the user's other Bots) each have their own screen on the same machine. " +
   "Do all web work with the browser_* tools, which drive your Chrome through Playwright: browser_navigate to open a page, browser_snapshot to read it (every element has a ref, e.g. e12), then browser_click, browser_type, browser_fill_form, browser_select_option and browser_press_key on those refs; browser_tabs for tabs, browser_wait_for to wait for text, browser_file_upload for files on your computer, browser_take_screenshot to see the page. browser_navigate and the other actions (click, type, …) return the loaded page with its elements: work from that result. Don't call browser_wait_for, browser_snapshot or browser_navigate again unless the returned page is clearly still loading or is the wrong page. Keep tasks to as few steps as possible. " +
   "Use the computer_* tools only for things outside the browser (other apps, system dialogs) or to look at your whole screen, and shell for commands and files (your folder is your shell's starting folder; files there persist). " +
+  "For anything that runs longer than a minute or two (builds, downloads, data processing, test suites), start a background job with computer_job_start: it keeps running on your computer while you do other work and survives app restarts. Check it with computer_job_poll (status, exit code, last heartbeat; wait_seconds waits for it), read its output with computer_job_tail, list jobs with computer_job_list and stop one with computer_job_cancel. " +
   "CAPTCHAs and 'verify you are human' checks: never try to solve or get around them. When one appears, the system automatically asks the user to solve it on your screen and waits; you'll then be told to continue (or that it's still waiting, in which case tell the user and stop that step). Save finished deliverables (reports, notes, data) with save_file so they appear in the user's Library.";
 
 export const cloudvmProvider: ComputerProvider = {
   kind: 'cloudvm',
-  capabilities: { shell: true, browser: true },
+  capabilities: { shell: true, browser: true, jobs: true },
   promptLine: PROMPT,
   toolDescriptions: {
     computer_screenshot: 'Take a screenshot of your screen. Use this before acting on it.',
@@ -281,11 +320,20 @@ export const cloudvmProvider: ComputerProvider = {
     }
     return state(userId);
   },
-  ensure: async (userId) => { await ensureVm(userId); },
+  // Never wakes or creates a VM: only agents do, through screen() below (and background jobs, which use it).
+  // A UI or route asking to "ensure" the computer gets a clear answer instead.
+  ensure: async (userId) => {
+    const vm = vmFor(userId);
+    if (vm?.status === 'running' && companionConnected(userId)) return;
+    throw new ComputerError('The computer wakes on its own when a Bot uses it.', 409);
+  },
   suspend: (userId) => suspendVm(userId),
 
+  // Agent computer tools: the one path that wakes a sleeping VM, and agent activity for idle suspend.
   async screen(userId, botId) {
+    noteAgentComputerUse(userId);
     await ensureVm(userId);
+    noteAgentComputerUse(userId);
     return localProvider.screen(userId, botId);
   },
   peek: (userId, botId) => (companionConnected(userId) ? localProvider.peek(userId, botId) : Promise.resolve(null)),
@@ -293,8 +341,13 @@ export const cloudvmProvider: ComputerProvider = {
   screens: (userId) => localProvider.screens(userId),
   files: localProvider.files,
 
+  // Watching never wakes the VM: an asleep VM closes the viewer (the UI says it wakes when an agent uses it).
   async viewer(client, userId, botId, mode) {
-    try { await ensureVm(userId); } catch (e: any) { try { client.close(1011, String(e?.message ?? e).slice(0, 120)); } catch { /* */ } return; }
+    const vm = vmFor(userId);
+    if (!vm || vm.status !== 'running' || !companionConnected(userId)) {
+      try { client.close(4404, 'The computer is asleep. It wakes when an agent uses it.'); } catch { /* */ }
+      return;
+    }
     return localProvider.viewer(client, userId, botId, mode);
   },
 
@@ -304,8 +357,10 @@ export const cloudvmProvider: ComputerProvider = {
       computers: () => (db.prepare("SELECT user_id FROM vms WHERE user_id IS NOT NULL AND ext_id IS NOT NULL AND status='running'").all() as { user_id: string }[])
         .map((r) => ({ userId: r.user_id, status: 'running' })),
       suspend: (userId) => suspendVm(userId, 'idle'),
-      lastActivity: (userId) => vmFor(userId)?.updated_at ?? 0,
+      busy: vmBusy,
+      lastActivity: vmLastActivity,
     }));
+    void import('./jobs.js').then(({ startComputerJobMonitor }) => startComputerJobMonitor());
     void import('../provisioning.js').then(({ startProvisioning }) => startProvisioning());
   },
 };

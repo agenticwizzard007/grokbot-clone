@@ -1,0 +1,544 @@
+// Hosted cloud computers (COMPUTER_PROVIDER=cloudvm): everyone by default with an optional VM_ALLOWED_USERS
+// restriction (exercised here), lazy creation on the first agent computer tool call, agent-only wake, idle suspend,
+// background computer jobs (start, poll, tail, cancel, restart reconcile, stale heartbeat, auto-resume)
+// and the agent's computer prompt. No VM provider is used: the driver is mocked and a fake VM companion
+// connects over the real companion socket, running jobs with the real companion job runner.
+import assert from 'node:assert/strict';
+import { after, afterEach, mock, test } from 'node:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import http from 'node:http';
+import { once } from 'node:events';
+import { WebSocket } from 'ws';
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-cloud-computer-'));
+Object.assign(process.env, {
+  DB_PATH: path.join(root, 'test.db'), FILES_DIR: path.join(root, 'files'), SESSION_SECRET: 'cloud-computer-test',
+  COMPUTER_PROVIDER: 'cloudvm', VM_DRIVER: 'fake', VM_IMAGE: 'test-image:v1', SERVER_URL: 'https://swarm.test', APP_URL: 'https://swarm.test',
+  // The optional restriction, so both cloud and PC accounts can be tested; unset or empty means everyone.
+  VM_ALLOWED_USERS: 'vm-user, vm-sleep ,Alice@Example.com,lazy-user', VM_BASE_MEMORY_MB: '2048', VM_SCREEN_MEMORY_MB: '512', VM_BOOT_TIMEOUT_SEC: '5',
+  SWARM_NO_SCHEDULER: '1', COMPOSIO_API_KEY: '',
+});
+delete process.env.SWARM_IDLE_SUSPEND_MIN;
+const { db } = await import('../server/src/db.js');
+const { env } = await import('../server/src/env.js');
+const { vmAllowed } = await import('../server/src/computers/vm-access.js');
+const { attachComputerSockets, computers, computerKindFor } = await import('../server/src/computers/index.js');
+const { createPairing, companionConnected } = await import('../server/src/computers/local.js');
+const { setLocalAccess } = await import('../server/src/computers/local-access.js');
+const cloud = await import('../server/src/computers/cloudvm.js');
+const jobs = await import('../server/src/computers/jobs.js');
+const { resetAgentComputerUse, noteAgentComputerUse } = await import('../server/src/computers/agent-use.js');
+const { createIdleWatcher, idleConfig, viewerOpened, viewerClosed } = await import('../server/src/idle.js');
+const { withUsage } = await import('../server/src/usage-context.js');
+const { functionSchemas } = await import('../server/src/agent/tools.js');
+const { recoverJobs } = await import('../server/src/agent/jobs.js');
+const { createAccount } = await import('../server/src/accounts.js');
+const { createJobRunner } = await import('../companion/swarm-companion.mjs');
+const { api: appApi } = await import('../server/src/routes.js');
+const { createBot } = await import('../server/src/bots.js');
+const { Hono } = await import('hono');
+(await import('../server/src/agent/subagents.js')).initSubagents();
+(await import('../server/src/agent/rooms.js')).initRooms();
+
+const t0 = Date.now();
+function user(id: string, email = `${id}@example.test`) {
+  db.prepare('INSERT INTO users(id,email,name,created_at) VALUES (?,?,?,?)').run(id, email, id, t0);
+  db.prepare('INSERT INTO bots(id,user_id,name,created_at,updated_at) VALUES (?,?,?,?,?)').run(`bot-${id}`, id, id, t0, t0);
+}
+function vm(userId: string, status: string) {
+  db.prepare('INSERT INTO vms(vm_id,user_id,driver,ext_id,volume_id,status,image,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)')
+    .run(`vm-${userId}`, userId, 'fake', `machine-${userId}`, `disk-${userId}`, status, 'test-image:v1', t0, t0);
+}
+for (const id of ['vm-user', 'vm-sleep', 'pc-user']) user(id);
+user('alice', 'alice@example.com');
+vm('vm-user', 'running');
+vm('vm-sleep', 'suspended');
+
+// ---------- a fake VM companion: the real job runner, other methods answered minimally ----------
+const server = http.createServer();
+attachComputerSockets(server);
+await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+const origin = `ws://127.0.0.1:${(server.address() as { port: number }).port}`;
+const home = path.join(root, 'agent-home');
+const runner = createJobRunner({ home, heartbeatSec: 1 });
+const sockets = new Set<WebSocket>();
+const requests: string[] = [];
+async function companion(token: string, mode: 'multi' | 'browser' = 'multi') {
+  const ws = new WebSocket(`${origin}/api/companion`);
+  sockets.add(ws);
+  await once(ws, 'open');
+  // Answer requests from the start: the server may send one right after its welcome.
+  let first!: (v: any) => void;
+  const hello = new Promise<any>((resolve) => { first = resolve; });
+  ws.once('close', (code) => first({ code }));
+  ws.on('message', async (raw) => {
+    const msg = JSON.parse(String(raw));
+    if (msg.type === 'welcome') { first(msg); ws.send(JSON.stringify({ event: 'browsers', bots: [] })); return; }
+    if (msg.id === undefined) return;
+    requests.push(msg.method);
+    try {
+      const fn = ({ 'job.start': runner.start, 'job.status': runner.status, 'job.tail': runner.tail, 'job.cancel': runner.cancel, 'job.list': runner.list } as any)[msg.method];
+      const result = fn ? await fn(msg.params) : msg.method === 'screenshot' ? { data: Buffer.from([255, 216, 255, 217]).toString('base64') } : {};
+      ws.send(JSON.stringify({ id: msg.id, result }));
+    } catch (e: any) { ws.send(JSON.stringify({ id: msg.id, error: e.message })); }
+  });
+  ws.send(JSON.stringify({ type: 'hello', token, name: 'VM', platform: 'linux', mode, capabilities: { browser: true, shell: true } }));
+  const result = await hello;
+  return { ws, result };
+}
+const vmCompanion = await companion(createPairing('vm-user', 'vm-vm-user'));
+assert.equal(vmCompanion.result.type, 'welcome');
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const ctx = { userId: 'vm-user', botId: 'bot-vm-user' };
+const inTurn = <T>(fn: () => Promise<T>, jobId?: string) => withUsage({ userId: 'vm-user', botId: 'bot-vm-user', jobId: jobId ?? null }, fn);
+
+afterEach(() => mock.restoreAll());
+after(async () => {
+  for (const ws of sockets) ws.terminate();
+  await new Promise<void>((r) => server.close(() => r()));
+  // Stop any job process still running in the temp folder.
+  for (const dir of fs.existsSync(path.join(home, 'bots')) ? fs.readdirSync(path.join(home, 'bots')) : []) {
+    for (const job of fs.existsSync(path.join(home, 'bots', dir, 'jobs')) ? fs.readdirSync(path.join(home, 'bots', dir, 'jobs')) : []) {
+      try { process.kill(-Number(fs.readFileSync(path.join(home, 'bots', dir, 'jobs', job, 'pid'), 'utf8')), 'SIGKILL'); } catch { /* done */ }
+    }
+  }
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+// ---------- allowlist ----------
+
+test('VM_ALLOWED_USERS: unset, empty or "*" is everyone; a list of ids or emails restricts; "none" is nobody', () => {
+  assert.deepEqual(env.vmAllowedUsers, ['vm-user', 'vm-sleep', 'alice@example.com', 'lazy-user']);
+  assert.equal(vmAllowed('vm-user'), true);
+  assert.equal(vmAllowed('alice'), true, 'matched by email, case-insensitive');
+  assert.equal(vmAllowed('pc-user'), false);
+  assert.equal(vmAllowed('pc-user', ['*']), true);
+  assert.equal(vmAllowed('pc-user', []), true, 'unset or empty means everyone (the default)');
+  assert.equal(vmAllowed('pc-user', ['none']), false, '"none" means nobody');
+  assert.equal(vmAllowed(null, ['*']), false);
+});
+
+test('accounts on the list use the cloud VM; others keep the local PC; Mac Control takes precedence', () => {
+  assert.equal(computerKindFor('vm-user'), 'cloudvm');
+  assert.equal(computerKindFor('alice'), 'cloudvm');
+  assert.equal(computerKindFor('pc-user'), 'local');
+  assert.equal(computers.state('pc-user').provider, 'local');
+  setLocalAccess('vm-user', true);
+  try { assert.equal(computerKindFor('vm-user'), 'local', 'the per-account "use my own computer" choice wins'); }
+  finally { setLocalAccess('vm-user', false); }
+  assert.equal(computerKindFor('vm-user'), 'cloudvm');
+});
+
+test('non-allowlisted accounts connect a PC companion, never a VM one; sign-up creates no VM for them', async () => {
+  const pc = await companion(createPairing('pc-user'), 'browser');
+  assert.equal(pc.result.type, 'welcome');
+  assert.equal(pc.result.mode, 'browser');
+  assert.equal(companionConnected('pc-user'), true);
+  await assert.rejects(withUsage({ userId: 'pc-user', botId: 'bot-pc-user' }, async () => (await computers.screen('pc-user', 'bot-pc-user')).job!('list', {})), /not a function|Cannot read/);
+  pc.ws.close();
+  const vmOnPc = await companion(createPairing('pc-user'), 'multi');
+  assert.equal(vmOnPc.result.code, 4403);
+  const pcOnVm = await companion(createPairing('vm-sleep'), 'browser');
+  assert.equal(pcOnVm.result.code, 4403, 'an allowlisted account uses its VM companion');
+
+  const created = createAccount({ email: 'someone@example.test', name: 'Someone' } as any);
+  const allowed = createAccount({ email: 'Alice2@example.com', name: 'Alice' } as any);
+  const createJobs = db.prepare("SELECT user_id FROM provision_jobs WHERE kind='create'").all() as { user_id: string }[];
+  assert.ok(!createJobs.some((j) => j.user_id === created.id), 'no VM job for an account that is not allowlisted');
+  assert.ok(!createJobs.some((j) => j.user_id === allowed.id));
+});
+
+// ---------- lazy creation and no UI wake ----------
+
+const routes = new Hono();
+routes.route('/api', appApi);
+db.prepare('INSERT INTO users(id,email,name,created_at) VALUES (?,?,?,?)').run('lazy-user', 'lazy@example.test', 'Lazy', t0);
+const lazySession = 'cloud-computer-lazy-session';
+db.prepare('INSERT INTO auth_sessions(token,user_id,created_at,expires_at) VALUES (session_hash(?),?,?,?)').run(lazySession, 'lazy-user', t0, t0 + 3_600_000);
+const lazyRequest = (method: string, url: string) => routes.request(url, { method, headers: { cookie: `swarm_session=${lazySession}` } });
+
+test('lazy creation: sign-up, Bot creation, Settings, the ensure route and the viewer create no VM; the first agent tool call does', async () => {
+  const create = mock.method(cloud.driver, 'create', async () => { throw new Error('must not create'); });
+  const start = mock.method(cloud.driver, 'start', async () => { throw new Error('must not start'); });
+  // Sign-up of an account that gets a VM: nothing is queued or created.
+  const signedUp = createAccount({ email: 'Lazy2@example.test', name: 'Lazy two' } as any);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM provision_jobs WHERE user_id IN (?,?)').get(signedUp.id, 'lazy-user').n, 0);
+  // Bots: a primary and a second Bot never create a VM (resize only applies to an existing one).
+  const primary = createBot('lazy-user', { name: 'Lazy primary', isPrimary: true });
+  createBot('lazy-user', { name: 'Lazy helper' });
+  await sleep(200);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM provision_jobs WHERE user_id='lazy-user'").get().n, 0, 'no resize without a VM');
+  // Settings and the old Wake route: state only.
+  for (const [method, url] of [['GET', '/api/computer'], ['POST', '/api/computer/ensure'], ['POST', '/api/computer/ensure']] as const) {
+    const res = await lazyRequest(method, url);
+    assert.equal(res.status, 200, url);
+    assert.equal((await res.json()).computer.status, 'absent');
+  }
+  await assert.rejects(computers.ensure('lazy-user'), /wakes on its own when a Bot uses it/);
+  let closed = 0;
+  await computers.viewer({ close: () => { closed++; }, once: () => {}, on: () => {} } as any, 'lazy-user', primary.id, 'watch');
+  assert.equal(closed, 1);
+  assert.equal(cloud.vmFor('lazy-user'), undefined, 'no VM row');
+  assert.equal(create.mock.callCount() + start.mock.callCount(), 0);
+  mock.restoreAll();
+
+  // The agent's first computer tool call creates the VM and waits for its companion.
+  mock.method(cloud.driver, 'list', async () => []);
+  const created = mock.method(cloud.driver, 'create', async (spec: any) => {
+    assert.equal(spec.userId, 'lazy-user');
+    assert.equal(spec.memoryMb, 2048);
+    void companion(spec.token, 'multi');
+    return { id: 'machine-lazy', volumeId: 'disk-lazy' };
+  });
+  const shot = await withUsage({ userId: 'lazy-user', botId: primary.id }, async () => (await computers.screen('lazy-user', primary.id)).screenshot());
+  assert.ok(shot.image);
+  assert.equal(created.mock.callCount(), 1);
+  assert.equal(cloud.vmFor('lazy-user')?.status, 'running');
+  assert.equal(cloud.vmFor('lazy-user')?.ext_id, 'machine-lazy');
+  // With a VM, a new Bot queues a resize (never a create).
+  createBot('lazy-user', { name: 'Lazy third' });
+  await until(() => (db.prepare("SELECT COUNT(*) n FROM provision_jobs WHERE user_id='lazy-user'").get() as { n: number }).n > 0);
+  assert.deepEqual((db.prepare("SELECT kind FROM provision_jobs WHERE user_id='lazy-user'").all() as { kind: string }[]).map((j) => j.kind), ['resize']);
+});
+
+test('the ensure route never wakes a suspended cloud VM', async () => {
+  db.prepare("UPDATE vms SET status='suspended' WHERE user_id='lazy-user'").run();
+  const start = mock.method(cloud.driver, 'start', async () => { throw new Error('must not start'); });
+  const res = await lazyRequest('POST', '/api/computer/ensure');
+  assert.equal((await res.json()).computer.status, 'suspended');
+  await sleep(50);
+  assert.equal(start.mock.callCount(), 0);
+  assert.equal(cloud.vmFor('lazy-user')?.status, 'suspended');
+  db.prepare("UPDATE vms SET status='running' WHERE user_id='lazy-user'").run();
+});
+
+test('companion handshake in cloudvm mode is decided per account', async () => {
+  const open: WebSocket[] = [];
+  try {
+    // A non-allowlisted account's PC companion (no --multi) connects and is used as its computer.
+    const pc = await companion(createPairing('pc-user'), 'browser');
+    open.push(pc.ws);
+    assert.equal(pc.result.type, 'welcome');
+    assert.equal(pc.result.mode, 'browser');
+    assert.equal(computers.state('pc-user').provider, 'local');
+    assert.equal(computers.state('pc-user').status, 'running');
+    const shot = await withUsage({ userId: 'pc-user', botId: 'bot-pc-user' }, async () => (await computers.screen('pc-user', 'bot-pc-user')).screenshot());
+    assert.ok(shot.image, 'the PC companion serves computer tools');
+
+    // An allowlisted account's VM companion (--multi, the VM's own token) connects in multi mode.
+    const vmByToken = await companion(createPairing('vm-sleep', 'vm-vm-sleep'), 'multi');
+    open.push(vmByToken.ws);
+    assert.equal(vmByToken.result.type, 'welcome');
+    assert.equal(vmByToken.result.mode, 'multi');
+    assert.equal(computers.state('vm-sleep').provider, 'cloudvm');
+
+    // Allowlisted by email, even with an account-level token, the VM companion connects in multi mode.
+    const vmByEmail = await companion(createPairing('alice'), 'multi');
+    open.push(vmByEmail.ws);
+    assert.equal(vmByEmail.result.type, 'welcome');
+    assert.equal(vmByEmail.result.mode, 'multi');
+
+    // The cross cases are refused with a clear reason.
+    assert.equal((await companion(createPairing('pc-user'), 'multi')).result.code, 4403, 'no VM companion without the allowlist or a VM token');
+    assert.equal((await companion(createPairing('alice'), 'browser')).result.code, 4403, 'an allowlisted account uses its VM companion');
+  } finally {
+    for (const ws of open) ws.terminate();
+    await until(() => !companionConnected('pc-user') && !companionConnected('vm-sleep') && !companionConnected('alice'));
+  }
+});
+
+test('VM size is capped at VM_MAX_MEMORY_MB (2048) on two shared vCPUs so Fly can suspend it', () => {
+  for (let i = 0; i < 3; i++) db.prepare('INSERT INTO bots(id,user_id,name,created_at,updated_at) VALUES (?,?,?,?,?)').run(`extra-${i}`, 'vm-sleep', `extra ${i}`, t0, t0);
+  assert.deepEqual(cloud.sizeFor('vm-sleep'), { memoryMb: 2048, cpus: 2 });
+  assert.equal(env.vmMaxMemoryMb, 2048);
+});
+
+// ---------- agent-only wake ----------
+
+test('the live viewer and page views never wake a suspended VM', async () => {
+  const start = mock.method(cloud.driver, 'start', async () => { throw new Error('must not wake'); });
+  const get = mock.method(cloud.driver, 'get', async () => ({ id: 'machine-vm-sleep', state: 'suspended' as const }));
+  let closed: [number, string] | null = null;
+  const client = { close: (code: number, reason: string) => { closed = [code, reason]; }, once: () => {}, on: () => {} } as any;
+  await computers.viewer(client, 'vm-sleep', 'bot-vm-sleep', 'watch');
+  assert.ok(closed && closed[0] === 4404 && /asleep/.test(closed[1]), 'the viewer closes with an asleep reason');
+  assert.equal((await computers.refresh('vm-sleep')).status, 'suspended');
+  assert.equal(computers.state('vm-sleep').status, 'suspended');
+  assert.equal(await computers.peek('vm-sleep', 'bot-vm-sleep'), null);
+  assert.equal(start.mock.callCount(), 0);
+  assert.ok(get.mock.callCount() <= 1);
+});
+
+test('an agent computer tool call wakes (resumes) the suspended VM', async () => {
+  let socket: WebSocket | null = null;
+  const start = mock.method(cloud.driver, 'start', async (id: string) => {
+    assert.equal(id, 'machine-vm-sleep');
+    socket = (await companion(createPairing('vm-sleep', 'vm-vm-sleep'))).ws;
+  });
+  mock.method(cloud.driver, 'get', async () => ({ id: 'machine-vm-sleep', state: 'suspended' as const }));
+  const screen = await withUsage({ userId: 'vm-sleep', botId: 'bot-vm-sleep' }, () => computers.screen('vm-sleep', 'bot-vm-sleep'));
+  assert.equal(start.mock.callCount(), 1, 'resume uses start');
+  assert.equal(cloud.vmFor('vm-sleep')?.status, 'running');
+  assert.ok((await screen.screenshot()).image);
+  socket!.terminate();
+});
+
+// ---------- idle suspend ----------
+
+test('idle suspend: 3 minutes after the last agent activity by default', async () => {
+  assert.equal(idleConfig.idleMin, 3);
+  let clock = 1_000_000;
+  const suspended: string[] = [];
+  let busy: string | null = null;
+  let last = clock;
+  const w = createIdleWatcher({ now: () => clock, computers: () => [{ userId: 'u', status: 'running' }], busy: () => busy, lastActivity: () => last,
+    suspend: async (u) => { suspended.push(u); }, log: () => {} }, { idleMs: 3 * 60_000 });
+  clock += 2 * 60_000;
+  assert.equal((await w.sweep()).u.action, 'wait');
+  clock += 61_000;
+  assert.equal((await w.sweep()).u.action, 'suspend');
+  assert.deepEqual(suspended, ['u']);
+
+  // A running background job keeps it awake past the window, and the window restarts when it ends.
+  busy = '1 background job running';
+  clock += 10 * 60_000;
+  assert.equal((await w.sweep()).u.action, 'busy');
+  busy = null;
+  clock += 60_000;
+  assert.equal((await w.sweep()).u.action, 'wait');
+  clock += 2 * 60_000;
+  assert.equal((await w.sweep()).u.action, 'suspend');
+});
+
+test('viewers do not keep a VM awake; agent activity and computer-using turns do', () => {
+  resetAgentComputerUse();
+  db.prepare("UPDATE vms SET updated_at=? WHERE user_id='vm-user'").run(t0);
+  viewerOpened('vm-user');
+  try {
+    assert.equal(cloud.vmBusy('vm-user'), null, 'an open viewer is not activity');
+    assert.equal(cloud.vmLastActivity('vm-user'), t0);
+  } finally { viewerClosed('vm-user'); }
+  noteAgentComputerUse('vm-user', t0 + 5000, null);
+  assert.equal(cloud.vmLastActivity('vm-user'), t0 + 5000);
+  db.prepare("INSERT INTO agent_jobs(id,user_id,bot_id,trigger,state,created_at,started_at) VALUES ('job_turn_running','vm-user','bot-vm-user','{\"type\":\"user\",\"text\":\"x\"}','running',?,?)").run(t0, t0);
+  noteAgentComputerUse('vm-user', t0 + 6000, 'job_turn_running');
+  assert.match(cloud.vmBusy('vm-user') ?? '', /agent turn/);
+  db.prepare("UPDATE agent_jobs SET state='completed' WHERE id='job_turn_running'").run();
+  assert.equal(cloud.vmBusy('vm-user'), null);
+});
+
+test('suspend is used for idle; stop is only a logged last resort when suspend fails', async () => {
+  vm('alice', 'running');
+  const suspend = mock.method(cloud.driver, 'suspend', async () => {});
+  const stop = mock.method(cloud.driver, 'stop', async () => {});
+  await cloud.suspendVm('alice', 'idle');
+  assert.equal(suspend.mock.callCount(), 1);
+  assert.equal(stop.mock.callCount(), 0);
+  assert.equal(cloud.vmFor('alice')?.status, 'suspended');
+
+  db.prepare("UPDATE vms SET status='running' WHERE user_id='alice'").run();
+  mock.restoreAll();
+  mock.method(cloud.driver, 'suspend', async () => { throw new Error('machine is too large to suspend'); });
+  const stop2 = mock.method(cloud.driver, 'stop', async () => {});
+  const logged = mock.method(console, 'error', () => {});
+  await cloud.suspendVm('alice', 'idle');
+  assert.equal(stop2.mock.callCount(), 1);
+  assert.match(String(logged.mock.calls[0]?.arguments[0]), /SUSPEND FAILED/);
+  assert.equal(cloud.vmFor('alice')?.status, 'stopped');
+});
+
+// ---------- background jobs ----------
+
+async function until<T>(fn: () => T | Promise<T>, ms = 10_000): Promise<T> {
+  const end = Date.now() + ms;
+  for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) throw new Error('timed out'); await sleep(100); }
+}
+
+test('background jobs: start, poll (waiting), tail with redaction, Activity rows, and they keep the VM awake', async () => {
+  const row = await inTurn(() => jobs.startComputerJob(ctx, { name: 'Count', command: 'echo "api_key=supersecretvalue123456"; for i in 1 2 3; do echo line $i; sleep 0.4; done; echo oops >&2; exit 2' }));
+  assert.equal(row.status, 'running');
+  assert.match(cloud.vmBusy('vm-user') ?? '', /background job/, 'a running job keeps the VM awake');
+  const seen = await inTurn(() => jobs.pollComputerJob(ctx, row.id, 20));
+  assert.equal(seen.status, 'failed');
+  assert.equal(seen.exit_code, 2);
+  assert.ok(seen.heartbeat_at && seen.finished_at);
+  assert.equal(cloud.vmBusy('vm-user'), null);
+  const { stdout, stderr } = await inTurn(() => jobs.tailComputerJob(ctx, row.id, 10));
+  assert.match(stdout, /line 3/);
+  assert.doesNotMatch(stdout, /supersecretvalue/);
+  assert.match(stdout, /\[redacted\]/);
+  assert.match(stderr, /oops/);
+  const view = jobs.botComputerJobs('vm-user', 'bot-vm-user')[0];
+  assert.equal(view.status, 'failed');
+  assert.doesNotMatch(JSON.stringify(view), /supersecretvalue/);
+  const events = (db.prepare("SELECT body FROM rows WHERE bot_id='bot-vm-user' AND kind='event'").all() as { body: string }[]).map((r) => JSON.parse(r.body).text);
+  assert.ok(events.includes('Background job started: Count'));
+  assert.ok(events.includes('Background job failed: Count (exit code 2)'));
+});
+
+test('background jobs: cancel and list', async () => {
+  const row = await inTurn(() => jobs.startComputerJob(ctx, { command: 'sleep 60' }));
+  const listed = await inTurn(() => jobs.listComputerJobs(ctx));
+  assert.ok(listed.some((r) => r.id === row.id && r.status === 'running'));
+  const cancelled = await inTurn(() => jobs.cancelComputerJob(ctx, row.id));
+  assert.equal(cancelled.status, 'cancelled');
+  await assert.rejects(inTurn(() => jobs.pollComputerJob({ userId: 'vm-user', botId: 'other-bot' }, row.id)), /No background job/);
+});
+
+test('restart reconcile: running jobs are refreshed from the VM; jobs whose process vanished are marked lost', async () => {
+  // A job the server recorded before a restart, still running on the VM.
+  await runner.start({ botId: 'bot-vm-user', jobId: 'job_restartSurvive1', command: 'sleep 1; echo survived' });
+  db.prepare("INSERT INTO computer_jobs(id,user_id,bot_id,name,command,status,created_at,updated_at) VALUES ('job_restartSurvive1','vm-user','bot-vm-user','Survivor','sleep','running',?,?)").run(t0, t0);
+  // A job whose process died without an exit code (stale heartbeat, process gone).
+  const lost = await runner.start({ botId: 'bot-vm-user', jobId: 'job_processGone01', command: 'sleep 60' });
+  process.kill(-lost.pid!, 'SIGKILL');
+  db.prepare("INSERT INTO computer_jobs(id,user_id,bot_id,name,command,status,heartbeat_at,created_at,updated_at) VALUES ('job_processGone01','vm-user','bot-vm-user','Gone','sleep','running',?,?,?)").run(t0, t0, t0);
+  // A start that never reached the VM, long ago.
+  db.prepare("INSERT INTO computer_jobs(id,user_id,bot_id,name,command,status,created_at,updated_at) VALUES ('job_neverStarted1','vm-user','bot-vm-user','Never','true','starting',?,?)").run(t0 - 600_000, t0);
+  await jobs.reconcileComputerJobs();
+  assert.equal(jobs.botComputerJobs('vm-user', 'bot-vm-user').find((j) => j.job_id === 'job_restartSurvive1')?.status, 'running');
+  assert.equal(jobs.botComputerJobs('vm-user', 'bot-vm-user').find((j) => j.job_id === 'job_processGone01')?.status, 'lost');
+  assert.equal(jobs.botComputerJobs('vm-user', 'bot-vm-user').find((j) => j.job_id === 'job_neverStarted1')?.status, 'lost');
+  await sleep(1500);
+  await jobs.reconcileComputerJobs();
+  const done = jobs.botComputerJobs('vm-user', 'bot-vm-user').find((j) => j.job_id === 'job_restartSurvive1')!;
+  assert.equal(done.status, 'succeeded');
+  assert.match(done.output_excerpt ?? '', /survived/);
+});
+
+test('restart reconcile: jobs on a stopped or archived VM are lost; a suspended VM is left alone and not woken', async () => {
+  db.prepare("INSERT INTO computer_jobs(id,user_id,bot_id,name,command,status,created_at,updated_at) VALUES ('job_onStoppedVm01','alice','bot-alice','Stopped','x','running',?,?)").run(t0, t0);
+  db.prepare("UPDATE vms SET status='stopped' WHERE user_id='alice'").run();
+  db.prepare("INSERT INTO computer_jobs(id,user_id,bot_id,name,command,status,created_at,updated_at) VALUES ('job_onSuspended1','vm-sleep','bot-vm-sleep','Frozen','x','running',?,?)").run(t0, t0);
+  db.prepare("UPDATE vms SET status='suspended' WHERE user_id='vm-sleep'").run();
+  const start = mock.method(cloud.driver, 'start', async () => { throw new Error('must not wake'); });
+  await jobs.reconcileComputerJobs();
+  assert.equal(jobs.botComputerJobs('alice', 'bot-alice')[0].status, 'lost');
+  assert.equal(jobs.botComputerJobs('vm-sleep', 'bot-vm-sleep')[0].status, 'running');
+  assert.equal(start.mock.callCount(), 0);
+  db.prepare("UPDATE computer_jobs SET status='cancelled' WHERE id='job_onSuspended1'").run();
+});
+
+test('a turn waiting on a background job resumes after a restart; a turn with an uncertain action does not', () => {
+  const trigger = JSON.stringify({ type: 'user', text: 'build it' });
+  db.prepare("INSERT INTO agent_jobs(id,user_id,bot_id,trigger,state,created_at,started_at) VALUES ('job_waitingTurn1','vm-user','bot-vm-user',?,'running',?,?)").run(trigger, t0, t0);
+  db.prepare("INSERT INTO computer_jobs(id,user_id,bot_id,agent_job_id,waiter_job_id,name,command,status,created_at,updated_at) VALUES ('job_buildWaited1','vm-user','bot-vm-user','job_waitingTurn1','job_waitingTurn1','Build','make','running',?,?)").run(t0, t0);
+  db.prepare("INSERT INTO tool_dispatches(bot_id,call_id,tool,arguments_hash,state,created_at) VALUES ('bot-vm-user','call-poll','computer_job_poll','h','dispatching',?)").run(t0 + 1);
+
+  db.prepare("INSERT INTO agent_jobs(id,user_id,bot_id,trigger,state,created_at,started_at) VALUES ('job_uncertain01','alice','bot-alice',?,'running',?,?)").run(trigger, t0, t0);
+  db.prepare("INSERT INTO computer_jobs(id,user_id,bot_id,agent_job_id,waiter_job_id,name,command,status,created_at,updated_at) VALUES ('job_aliceWait01','alice','bot-alice','job_uncertain01','job_uncertain01','Deploy','x','running',?,?)").run(t0, t0);
+  db.prepare("INSERT INTO tool_dispatches(bot_id,call_id,tool,arguments_hash,state,created_at) VALUES ('bot-alice','call-send','SWARM_APPS_EXECUTE','h','dispatching',?)").run(t0 + 1);
+
+  const queued = recoverJobs();
+  const state = (id: string) => (db.prepare('SELECT state FROM agent_jobs WHERE id=?').get(id) as { state: string }).state;
+  assert.equal(state('job_waitingTurn1'), 'completed');
+  const next = queued.find((j) => JSON.parse(j.trigger).parentJobId === 'job_waitingTurn1');
+  assert.ok(next, 'a continuation is queued');
+  const t = JSON.parse(next!.trigger);
+  assert.equal(t.type, 'system');
+  assert.match(t.text, /computer_job_poll/);
+  assert.match(t.text, /job_buildWaited1/);
+  assert.equal(state('job_uncertain01'), 'uncertain', 'an uncertain external write is never resumed or replayed');
+  assert.ok(!queued.some((j) => JSON.parse(j.trigger).parentJobId === 'job_uncertain01'));
+  const notices = (db.prepare("SELECT body FROM rows WHERE bot_id='bot-vm-user' AND kind='notice'").all() as { body: string }[]).map((r) => JSON.parse(r.body).text);
+  assert.ok(notices.some((n) => /continuing automatically/.test(n)));
+  db.prepare("UPDATE agent_jobs SET state='cancelled' WHERE state='queued'").run();
+});
+
+// ---------- prompt and tools ----------
+
+test('the computer prompt describes the hosted cloud computer and never asks to connect a PC', () => {
+  const line = computers.promptFor('vm-user');
+  assert.match(line, /hosted cloud computer/);
+  assert.match(line, /Linux desktop/);
+  assert.match(line, /browser|Chrome/);
+  assert.match(line, /shell/);
+  assert.match(line, /sleeps when idle and wakes/);
+  assert.doesNotMatch(line, /connect (your|their|the user's) (PC|computer)|Settings → Computer|run the connect command/i);
+  assert.doesNotMatch(line, /browserbase|browserless|steel\.dev|third[- ]party browser/i);
+  assert.doesNotMatch(line, /[–—]/, 'no em or en dashes');
+});
+
+test('background job tools are offered on the cloud VM and not on a PC browser', () => {
+  const names = (userId: string, botId: string) => withUsage({ userId, botId }, () => functionSchemas(botId).map((t: any) => t.name));
+  const vmTools = names('vm-user', 'bot-vm-user');
+  for (const t of ['computer_job_start', 'computer_job_poll', 'computer_job_tail', 'computer_job_cancel', 'computer_job_list']) assert.ok(vmTools.includes(t), t);
+  const pcTools = names('pc-user', 'bot-pc-user');
+  assert.ok(!pcTools.includes('computer_job_start'));
+  assert.ok(!pcTools.includes('shell'));
+});
+
+// ---------- run watchdog and computer failure hints ----------
+
+test('run watchdog: a turn waiting on a live background job is not a stall; without one it stalls as before', async () => {
+  const { checkRuns, watchRun, unwatchRun, STALL_MS } = await import('../server/src/activity/watchdog.js');
+  const { setLive } = await import('../server/src/store.js');
+  assert.equal(STALL_MS, 300_000);
+  db.prepare("UPDATE vms SET status='running' WHERE user_id='vm-user'").run();
+  const bot = 'bot-vm-user';
+  const run = (name: string) => {
+    const aborted: Error[] = [];
+    watchRun({ userId: 'vm-user', botId: bot, runId: name, abort: (e) => aborted.push(e) });
+    setLive(bot, { isRunning: true, activity: { kind: 'waiting_on_command', since: Date.now() }, awaiting: null, startedAt: Date.now(), runId: name } as any);
+    return aborted;
+  };
+  db.prepare("UPDATE computer_jobs SET status='cancelled' WHERE bot_id=? AND status IN ('starting','running')").run(bot);
+  try {
+    // A long job with a fresh VM heartbeat: 6, then 60 minutes without other progress, no stall.
+    const start = Date.now();
+    db.prepare("INSERT INTO computer_jobs(id,user_id,bot_id,name,command,status,heartbeat_at,created_at,updated_at) VALUES ('job_longRunning01','vm-user',?,'Train','x','running',?,?,?)").run(bot, start, start, start);
+    let aborted = run('run_waiting');
+    for (const minutes of [6, 60]) {
+      const at = start + minutes * 60_000;
+      db.prepare("UPDATE computer_jobs SET heartbeat_at=? WHERE id='job_longRunning01'").run(at - 10_000);
+      checkRuns(at);
+    }
+    assert.equal(aborted.length, 0, 'a turn waiting on a running job is never stalled');
+
+    // Frozen on a suspended VM (no heartbeat while it sleeps): still alive.
+    db.prepare("UPDATE vms SET status='suspended' WHERE user_id='vm-user'").run();
+    checkRuns(start + 70 * 60_000);
+    assert.equal(aborted.length, 0, 'a job frozen with its suspended VM keeps the turn');
+    db.prepare("UPDATE vms SET status='running' WHERE user_id='vm-user'").run();
+
+    // Stale heartbeat on an awake VM (process gone): the turn stalls normally.
+    checkRuns(start + 80 * 60_000);
+    assert.equal(aborted.length, 1, 'a stale job does not keep the turn alive');
+    assert.match(aborted[0].message, /no progress/);
+    // The job record itself is untouched by the watchdog (only the turn ends).
+    assert.equal((db.prepare("SELECT status FROM computer_jobs WHERE id='job_longRunning01'").get() as any).status, 'running');
+    unwatchRun(bot, 'run_waiting');
+
+    // No background job: a stall after 5 minutes, exactly as on main.
+    db.prepare("UPDATE computer_jobs SET status='succeeded' WHERE id='job_longRunning01'").run();
+    aborted = run('run_plain');
+    checkRuns(Date.now() + 4 * 60_000);
+    assert.equal(aborted.length, 0);
+    checkRuns(Date.now() + 5 * 60_000 + 1000);
+    assert.equal(aborted.length, 1);
+    unwatchRun(bot, 'run_plain');
+  } finally {
+    setLive(bot, { isRunning: false, activity: null, awaiting: null, startedAt: null } as any);
+  }
+});
+
+test('computer failure hints: "connect a computer" only for local companions; the cloud VM gets a retry hint', async () => {
+  const { computerFailureHint, COMPUTER_FALLBACK_HINT, CLOUD_COMPUTER_RETRY_HINT } = await import('../server/src/agent/web-fetch-tools.js');
+  const pcOffline = "Your PC isn't connected. Open Settings → Computer, then run the connect command on your PC.";
+  assert.equal(computerFailureHint('computer_screenshot', pcOffline, 'local'), COMPUTER_FALLBACK_HINT);
+  assert.equal(computerFailureHint('computer_screenshot', pcOffline, computerKindFor('pc-user')), COMPUTER_FALLBACK_HINT);
+  assert.equal(computerKindFor('vm-user'), 'cloudvm');
+  for (const message of ["Your Bots' computer isn't running yet. It starts on its own; try again in a moment.",
+    "Your Bots' computer couldn't start: The computer started but did not come online in time."]) {
+    const hint = computerFailureHint('browser_navigate', message, computerKindFor('vm-user'));
+    assert.equal(hint, CLOUD_COMPUTER_RETRY_HINT);
+    assert.doesNotMatch(hint!, /Ask the user to connect|connect command|Settings → Computer/);
+    assert.doesNotMatch(hint!, /[–—]/);
+  }
+  assert.equal(computerFailureHint('computer_click', pcOffline, 'cloudvm'), null, 'never the PC hint for a cloud VM account');
+  assert.equal(computerFailureHint('shell', "Your PC isn't connected.", 'local'), null, 'only computer tools');
+  assert.match(CLOUD_COMPUTER_RETRY_HINT, /Never ask the user to connect/);
+});

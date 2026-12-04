@@ -1,15 +1,14 @@
 import { db, now } from './db.js';
-import { archiveVm, destroyVm, driver, ensureVm, resizeVm, suspendVm, vmFor } from './computers/cloudvm.js';
-import { getLive } from './store.js';
-import { localProvider } from './computers/local.js';
+import { archiveVm, backgroundJobsRunning, destroyVm, driver, resizeVm, vmFor } from './computers/cloudvm.js';
 import { newId } from './lib/ids.js';
 import { assertLegacyWorkOpen, heldLegacyOwners, legacyWorkHeld, withLegacyWork } from './security/legacy-work.js';
 
 /**
- * Automatic computer setup for cloud VMs (COMPUTER_PROVIDER=cloudvm), with no manual steps:
- *   - a new account gets a 'create' job: its VM is created and booted, and every Bot gets its screen;
+ * Background VM upkeep for cloud VMs (COMPUTER_PROVIDER=cloudvm), with no manual steps:
+ *   - VMs are created lazily by an agent's first computer tool call (never here, at sign-up or on deploy);
  *   - a deleted account gets a 'destroy' job for its VM and disk;
- *   - a new Bot gets a 'resize' job when the VM needs more memory for another screen.
+ *   - a new Bot gets a 'resize' job when an existing VM needs more memory for another screen;
+ *   - VMs asleep for a long time get an 'archive' job (machine deleted, disk kept).
  * Jobs live in the database and are retried with backoff, so a crash or provider hiccup never
  * loses one. A reconcile loop removes VMs the provider has that no account owns.
  * (When we run our own Firecracker hosts, this is the part that moves into Temporal workflows.)
@@ -32,8 +31,6 @@ CREATE INDEX IF NOT EXISTS provision_jobs_due ON provision_jobs(status, next_at)
 
 type Kind = 'create' | 'destroy' | 'resize' | 'archive';
 
-/** Put a new VM to sleep as soon as it's set up (waking takes ~2 s), instead of after the idle timeout. */
-const SLEEP_AFTER_SETUP = process.env.VM_SLEEP_AFTER_SETUP !== '0';
 /** Archive VMs asleep this long: delete the VM, keep the disk (0 = never). Default 7 days. */
 const ARCHIVE_AFTER_MS = Number(process.env.VM_ARCHIVE_AFTER_HOURS ?? 168) * 3600_000;
 const ARCHIVE_SWEEP_MS = Number(process.env.VM_ARCHIVE_SWEEP_SEC ?? 3600) * 1000;
@@ -65,19 +62,9 @@ export function enqueueAccountDeletion(userId: string) {
 
 async function run(job: Job) {
   if (job.kind === 'create') {
-    if (!job.user_id || !db.prepare('SELECT 1 FROM users WHERE id=?').get(job.user_id)) return; // account gone meanwhile
-    await ensureVm(job.user_id);
-    // Give every Bot its screen now, so the first task doesn't wait for one.
-    const bots = db.prepare("SELECT id FROM bots WHERE user_id=? AND COALESCE(hidden,0)=0 AND COALESCE(kind,'agent')<>'room'").all(job.user_id) as { id: string }[];
-    for (const b of bots) {
-      const screen = await localProvider.screen(job.user_id, b.id);
-      await screen.screenshot();
-      // Start the Bot's Chrome and Playwright now, before the VM sleeps: waking restores them ready,
-      // so the user's first web task doesn't wait ~15 s for a cold browser start.
-      await screen.browser?.('browser_tabs', { action: 'list' }).catch((e) => console.warn(`[provision] browser warm-up for ${b.id}: ${e?.message ?? e}`));
-    }
-    console.log(`[provision] user=${job.user_id} is ready: VM up, ${bots.length} screen(s)`);
-    if (SLEEP_AFTER_SETUP && !(await anyBotBusy(job.user_id))) await suspendVm(job.user_id, 'set up; sleeping until needed');
+    // Lazy creation: a VM is only ever created by an agent's first computer tool call (computers/cloudvm.ts).
+    // Old 'create' jobs (queued before this change) finish without creating anything.
+    console.log(`[provision] skipping legacy create job for user=${job.user_id ?? 'none'}: VMs are created on first agent use`);
   } else if (job.kind === 'destroy') {
     if (job.vm_id) await destroyVm(job.vm_id);
   } else if (job.kind === 'archive') {
@@ -89,6 +76,8 @@ async function run(job: Job) {
     // VM is asleep; the new size applies at its next boot. The new Bot's screen works meanwhile.
     const vm = vmFor(job.user_id)!;
     if (!['suspended', 'stopped'].includes(vm.status)) throw new Defer('the computer is in use; resizing when it sleeps');
+    // Resizing restarts the VM, which would end a background job frozen by a manual sleep.
+    if (backgroundJobsRunning(job.user_id)) throw new Defer('a background job is running; resizing after it ends');
     await resizeVm(job.user_id);
   }
 }
@@ -138,12 +127,6 @@ export function tick() {
   }
 }
 
-async function anyBotBusy(userId: string) {
-  const { isBotBusy } = await import('./agent/loop.js');
-  const bots = db.prepare('SELECT id FROM bots WHERE user_id=?').all(userId) as { id: string }[];
-  return bots.some((b) => isBotBusy(b.id) || getLive(b.id).isRunning);
-}
-
 /** Queue archiving for VMs that have been asleep longer than VM_ARCHIVE_AFTER_HOURS. */
 export function sweepLongSleepers() {
   if (!ARCHIVE_AFTER_MS) return 0;
@@ -180,11 +163,8 @@ export function startProvisioning() {
   // Jobs that were mid-flight when the server stopped run again (each step is idempotent).
   db.prepare(`UPDATE provision_jobs SET status='pending', next_at=? WHERE status='running'
     AND COALESCE(user_id,(SELECT user_id FROM vms WHERE vms.vm_id=provision_jobs.vm_id),'') NOT IN (SELECT value FROM json_each(?))`).run(now(), JSON.stringify(heldLegacyOwners()));
-  if (process.env.VM_PROVISION_EXISTING === '1') {
-    const missing = db.prepare('SELECT id FROM users WHERE id NOT IN (SELECT user_id FROM vms WHERE user_id IS NOT NULL)').all() as { id: string }[];
-    for (const u of missing) if (!legacyWorkHeld(u.id)) enqueueVmJob('create', { userId: u.id });
-    if (missing.length) console.log(`[provision] queued VMs for ${missing.length} existing account(s)`);
-  }
+  // No VM is created here (or by VM_PROVISION_EXISTING, which is no longer read): VMs are created lazily on an
+  // agent's first computer tool call, so starting or deploying the server never creates or wakes one.
   setInterval(tick, 2_000).unref();
   if (ARCHIVE_AFTER_MS) {
     setInterval(() => { const n = sweepLongSleepers(); if (n) console.log(`[provision] archiving ${n} long-idle VM(s)`); }, ARCHIVE_SWEEP_MS).unref();

@@ -15,7 +15,7 @@ import { connectionsDetail, toolkitInfo } from '../composio.js';
 import { connectedDate, visibleConnections, connectionStatusLabel, fallbackAccountLabel } from '../connection-details.js';
 import { appName } from '../tool-activity.js';
 import { messagingActionLink, resolveTextApproval } from './actions.js';
-import { computers } from '../computers/index.js';
+import { computerKindFor, computers } from '../computers/index.js';
 import { InkboxError } from './inkbox/client.js';
 import { isTenant } from '../deployment.js';
 import { createLoginLink, deleteAccount, getAccount } from '../accounts.js';
@@ -856,9 +856,9 @@ async function command(link: Link, inb: Inbound, raw: string) {
     }
 
     case 'computer': case 'pc': {
-      if (computers.kind !== 'local') {
+      if (computerKindFor(userId) !== 'local') {
         const st = computers.state(userId);
-        return void reply(`Your Bots use a cloud computer (status: ${st.status}). Nothing to set up.`);
+        return void reply(`Your Bots use a hosted cloud computer (status: ${st.status}). It sleeps when idle and wakes when a Bot uses it. Nothing to set up.`);
       }
       return void reply('Open Swarm > Settings > Computer on your PC to connect its browser.');
     }
