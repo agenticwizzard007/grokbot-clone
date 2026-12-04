@@ -8,6 +8,7 @@ import {createHash,generateKeyPairSync} from 'node:crypto';
 import {validateInputs,publicKey} from '../infra/tenant-host/release-inputs.mjs';
 import {validatePipeline} from '../infra/tenant-host/release-images.mjs';
 import {evaluateScan,validateExceptions,imageScope,MAX_EXCEPTION_DAYS} from '../infra/tenant-host/scan-gate.mjs';
+import {buildExceptions,withPolicy,DECISION} from '../infra/tenant-host/generate-scan-exceptions.mjs';
 import {assertChromeSandbox} from '../infra/tenant-host/sandbox-evidence.mjs';
 import {assertBootableRelease} from '../infra/tenant-host/validate-release.mjs';
 const source='a'.repeat(40),digest='b'.repeat(64),image=`registry.fly.io/test@sha256:${digest}`;
@@ -175,6 +176,20 @@ test('exceptions are bounded, explained and attributable',()=>{
   assert.throws(()=>validateExceptions({exceptions:[exception(),exception()]}),/Duplicate/);
   assert.throws(()=>validateExceptions({exceptions:[exception({id:'*'})]}),/id/);
   validateExceptions(JSON.parse(fs.readFileSync(new URL('../infra/tenant-host/scan-exceptions.json',import.meta.url))));
+});
+test('exception generator covers only reviewed no-fix findings and never a fixable one',()=>{
+  const empty=report(),reports=extra=>({app:empty,hostBase:empty,desktopBase:empty,desktop:empty,host:empty,...extra});
+  const r=buildExceptions(reports({desktop:report(finding('CVE-2026-6653','libxml2','CRITICAL'),finding('CVE-2026-6653','libxml2','CRITICAL'),finding('CVE-2025-1001','libtinfo6','HIGH')),
+    app:report(finding('CVE-2025-1002','python3.13','HIGH'),finding('CVE-2025-1003','zlib1g','HIGH','1.3'))}));
+  assert.deepEqual(r.fixable.map(f=>`${f.image}/${f.package}`),['app/zlib1g']);
+  assert.deepEqual(r.exceptions.map(e=>`${e.image}/${e.package}/${e.severity}`),['app/python3.13/HIGH','desktop/libtinfo6/HIGH','desktop/libxml2/CRITICAL']);
+  for(const e of r.exceptions){assert.match(e.reachability,/No upstream fix is available\. Owner approved a reviewed 30-day exception \(t210u\)\.$/);assert.equal(e.approvedBy,DECISION.approvedBy);}
+  validateExceptions({exceptions:r.exceptions});
+  const unreviewed=buildExceptions(reports({app:report(finding('CVE-2025-1004','libxml2','HIGH'),finding('CVE-2025-1005','unknown-pkg','HIGH'))}));
+  assert.deepEqual(unreviewed.unknown.map(f=>f.package),['libxml2','unknown-pkg'],'desktop-only family outside desktop images and unknown packages are refused');
+  assert.equal(unreviewed.exceptions.length,0);
+  assert.throws(()=>buildExceptions({app:empty}),/Missing scan report/);
+  assert.equal(withPolicy(withPolicy('Base.')),'Base.'+DECISION.policySuffix);
 });
 test('a fixable finding fails the dry pipeline for every image without publishing',t=>{
   const f=fixture(t),output=path.join(f.root,'output'),scan=path.join(f.root,'scan.json');

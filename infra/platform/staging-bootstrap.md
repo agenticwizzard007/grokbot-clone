@@ -301,9 +301,12 @@ Use the [Tenant host images workflow](../../.github/workflows/tenant-images.yml)
 1. Dispatch with the exact reviewed 40-character `source_sha` and `dry_run=true` on suitable disposable build capacity.
    Dry mode builds and scans without signing/registry credentials; failures keep the job failing. Its host cannot boot
    workloads and cannot be used for release gates. No image build should consume the shared development disk.
-2. Resolve **every HIGH/CRITICAL finding**, including unfixed findings, and complete the required production-policy
-   image smoke. The current workflow has no vulnerability exceptions or ignore-unfixed path. Historical scan reports
-   are not current scan clearance; this revision neither refreshes those reports nor approves publication.
+2. Resolve **every HIGH/CRITICAL finding that has a fix**, and complete the required production-policy image smoke.
+   Findings without a fix pass only through a reviewed D2 exception in `infra/tenant-host/scan-exceptions.json` for
+   the exact CVE, package and image. The owner approved these exceptions on 2026-12-04 (t210u) for the listed no-fix
+   findings, valid until 2027-01-03; after that they block again unless renewed by a new review. There is no
+   ignore-unfixed path. Historical scan reports are not current scan clearance; this revision neither refreshes those
+   reports nor approves publication.
 3. Only after publication authorization and required inputs exist, dispatch from main with `dry_run=false`, a reviewed
    `source_sha` on main, and an existing `registry_app`. Configure the protected `tenant-image-release` environment as
    the release guide specifies: registry push token, cosign signing key/password and the public platform verification
