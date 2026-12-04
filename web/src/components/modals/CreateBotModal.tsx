@@ -1,6 +1,6 @@
 import { ChevronDown, MessageSquare, SlidersHorizontal, Users, X } from 'lucide-react';
 import { create } from 'zustand';
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { memo, useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import type { AvatarColor, AvatarShape, Bot } from '@shared/types';
 import { DEFAULT_AVATAR_SHAPE } from '@shared/avatar-shapes';
 import { BirdPicker } from '../../avatar/BirdPicker';
@@ -245,8 +245,9 @@ function CreateBotForm({ inline, userId }: { inline: boolean; userId: string | u
                   onChange={event => { lastInputAt.current = performance.now(); setName(event.target.value); }}
                   onCompositionEnd={event => setName(event.currentTarget.value)} aria-describedby={!name.trim() ? `${goalId}-name-hint` : undefined} />
               </label>
-              {/* The disabled Create Bot button needs a visible reason next to the field that unlocks it. */}
-              {!name.trim() && <p className="create-bot__name-hint" id={`${goalId}-name-hint`}>Add a name to continue.</p>}
+              {/* The disabled Create Bot button needs a visible reason next to the field that unlocks it.
+                  It keeps its line once a name is typed, so the form below does not jump up. */}
+              <p className="create-bot__name-hint" id={`${goalId}-name-hint`} aria-hidden={name.trim() ? true : undefined} style={name.trim() ? { visibility: 'hidden' } : undefined}>Add a name to continue.</p>
               <fieldset className="pb-role-picker create-bot__roles">
                 <legend><span className="create-bot__label">Role <span>Optional</span></span></legend>
                 <div>
@@ -332,10 +333,17 @@ function CreateBotForm({ inline, userId }: { inline: boolean; userId: string | u
       </form>}
     </Page>
   );
-  return inline ? <main className="setup-paper setup-create pb-create" aria-label={title}><div className="pb-create-backdrop" aria-hidden="true" ref={el => { if (el) el.inert = true; }}><BotsView /></div><div className="pb-create-panel" role="dialog" aria-label={title}>
+  return inline ? <main className="setup-paper setup-create pb-create" aria-label={title}><CreateBackdrop /><div className="pb-create-panel" role="dialog" aria-label={title}>
       <span className="pb-create-grabber" aria-hidden="true" />
       <button type="button" className="icon-btn pb-create-close" aria-label="Close" title="Close" onClick={close}><X size={18} aria-hidden="true" /></button>
       {content}
     </div></main>
     : <Modal onClose={close} className="setup-paper setup-paper--dialog setup-create create-modal" label={title}>{content}</Modal>;
 }
+
+const makeInert = (element: HTMLDivElement | null) => { if (element) element.inert = true; };
+/** The Bots page behind the inline sheet. Memoized with a stable ref, so typing in the
+ * form neither re-renders the whole Bots page nor re-sets its inert attribute. */
+const CreateBackdrop = memo(function CreateBackdrop() {
+  return <div className="pb-create-backdrop" aria-hidden="true" ref={makeInert}><BotsView /></div>;
+});

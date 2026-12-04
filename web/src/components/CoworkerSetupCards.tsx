@@ -33,6 +33,8 @@ function ScopedCoworkerSetups({ coordinator, userId }: { coordinator: Bot; userI
   const [error, setError] = useState<string | null>(null);
   // One-off: hidden once the user sends the next message, so it never reads as a later reply.
   const [confirmation, setConfirmation] = useUntilNextTurn(coordinator.id);
+  // The first answer decides whether setup cards sit under the empty chat (see chat.css).
+  const [settled, setSettled] = useState(false);
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
@@ -44,7 +46,8 @@ function ScopedCoworkerSetups({ coordinator, userId }: { coordinator: Bot; userI
   };
   useEffect(() => {
     let current = true;
-    configApi.coworkerSetups(coordinator.id).then(data => { if (current && isCurrent()) { setSetups(data.setups); setError(null); } }).catch(e => { if (current && isCurrent()) setError(e.message); });
+    configApi.coworkerSetups(coordinator.id).then(data => { if (current && isCurrent()) { setSetups(data.setups); setError(null); } }).catch(e => { if (current && isCurrent()) setError(e.message); })
+      .finally(() => { if (current) setSettled(true); });
     return () => { current = false; };
   }, [coordinator.id, coordinator.generation, userId, version, rosterSetups, refresh]);
   useEffect(() => {
@@ -55,6 +58,9 @@ function ScopedCoworkerSetups({ coordinator, userId }: { coordinator: Bot; userI
     window.addEventListener('swarm:event', update);
     return () => window.removeEventListener('swarm:event', update);
   }, []);
+  // A slow answer must not hold the empty state back for long.
+  useEffect(() => { const timer = setTimeout(() => setSettled(true), 3000); return () => clearTimeout(timer); }, []);
+  if (!settled) return <span hidden data-setup-pending />;
   if (!setups.length && !error && !confirmation) return null;
   return <section className="coworker-setups" aria-label="Coworker setup reviews">
     {confirmation && <p role="status">{confirmation}</p>}

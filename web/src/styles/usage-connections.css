@@ -42,6 +42,9 @@
 .usage-card__heading > span { display: inline-flex; align-items: center; gap: 6px; color: var(--color-text-secondary); font-size: 11px; }
 .paper-shell .usage-card .usage-connection__remaining { font-size: 12px; }
 .usage-card__empty { color: var(--color-text-secondary); font-size: 12px; line-height: 18px; }
+/* Loading holds the height of the two-line "Not connected" state (one connection is about the
+   same), so the card does not grow upward when usage arrives. */
+.usage-card__empty[role='status'] { min-height: 38px; }
 .paper-shell .sidebar.is-collapsed .sidebar-usage.usage-card { position: relative; width: 40px; height: 40px; min-height: 40px; border: 0; background: transparent; padding: 10px; }
 .paper-shell .sidebar.is-collapsed .sidebar-usage.usage-card::before { content: ''; position: absolute; inset: -2px; }
 /* Keep every connection reachable while leaving room for navigation on short screens. */

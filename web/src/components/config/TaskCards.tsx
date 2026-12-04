@@ -17,16 +17,19 @@ import { openWorkChat } from './workScope';
 import { useNeedsYou, useTasks } from './taskData';
 import './ui';
 import './workArea.css';
-import '@fontsource-variable/instrument-sans/wght.css';
 import '../../styles/tasks.css';
 
 /** Optional task response enrichment supplied by the handoff service. */
 export type HandoffTask = Task & { handoff?: { loopId?: string; handoffId?: string; kind: 'loop' | 'gate' | 'receiver' } };
-const HandoffEnabled = createContext<{ enabled: boolean; links: Record<string, NonNullable<HandoffTask['handoff']>> }>({ enabled: false, links: {} });
+const HandoffEnabled = createContext<{ enabled: boolean; known: boolean; links: Record<string, NonNullable<HandoffTask['handoff']>> }>({ enabled: false, known: true, links: {} });
+
+/** Whether Loops are enabled, and whether that is known yet (the Tasks heading waits for it). */
+export function useHandoffSettings() { return useContext(HandoffEnabled); }
 
 export function TaskHandoffProvider({ children }: { children: ReactNode }) {
   const userId = useStore(s => s.user?.id);
   const [enabledFor, setEnabledFor] = useState<string>();
+  const [knownFor, setKnownFor] = useState<string>();
   const [linkSnapshot, setLinkSnapshot] = useState<{ userId: string; links: Record<string, NonNullable<HandoffTask['handoff']>> }>();
   const version = useVersion('tasks');
   const connected = useStore(s => s.sseConnected);
@@ -38,7 +41,7 @@ export function TaskHandoffProvider({ children }: { children: ReactNode }) {
       .then(async result => {
         if (controller.signal.aborted) return;
         const enabled = (result?.settings ?? result)?.enabled === true;
-        setEnabledFor(enabled ? userId : undefined);
+        setEnabledFor(enabled ? userId : undefined); setKnownFor(userId);
         if (!enabled) { setLinkSnapshot(undefined); return; }
         const response = await fetch('/api/handoff-task-links', { credentials: 'include', signal: controller.signal });
         if (response.ok) {
@@ -46,10 +49,10 @@ export function TaskHandoffProvider({ children }: { children: ReactNode }) {
           if (!controller.signal.aborted) setLinkSnapshot({ userId, links: data.links ?? {} });
         }
       })
-      .catch(() => {});
+      .catch(() => { if (!controller.signal.aborted) setKnownFor(userId); });
     return () => controller.abort();
   }, [userId, version, connected]);
-  return <HandoffEnabled.Provider value={{ enabled: !!userId && enabledFor === userId, links: linkSnapshot && enabledFor === userId && linkSnapshot.userId === userId ? linkSnapshot.links : {} }}>{children}</HandoffEnabled.Provider>;
+  return <HandoffEnabled.Provider value={{ enabled: !!userId && enabledFor === userId, known: !!userId && knownFor === userId, links: linkSnapshot && enabledFor === userId && linkSnapshot.userId === userId ? linkSnapshot.links : {} }}>{children}</HandoffEnabled.Provider>;
 }
 
 export function TaskLoopsLink() {

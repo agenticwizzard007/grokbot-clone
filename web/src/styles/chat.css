@@ -307,6 +307,12 @@
 .app.paper-shell .steps__toggle { min-height: var(--control-h); padding: 0; margin: 0; }
 .app.paper-shell .steps { width: 100%; margin: 0; }
 .app.paper-shell .empty-chat { border: 0; background: transparent; padding: 0; gap: var(--space-3); width: 100%; margin-block: auto; }
+/* The empty state is centred above any setup cards, and whether there are cards is a
+   request. Keep the empty state out of the layout until that answer (data-setup-pending),
+   so it is placed once instead of jumping up when a card arrives. While the transcript
+   itself loads, the cards wait too, so the skeleton swap cannot move them. */
+.transcript__col:has([data-setup-pending]) .empty-chat { display: none; }
+.transcript__col:has(.message-skeleton) :is(.coworker-setups, .coworker-setup) { display: none; }
 /* Paper empty state: heading 28/36 bold (24/32 on phones), 15/24 helper and
    bordered suggestion cards with a leading 18px icon. */
 .app.paper-shell .empty-chat__title { margin: 0; font: 700 28px/36px var(--font-heading); letter-spacing: -0.02em; }

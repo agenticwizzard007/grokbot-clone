@@ -92,9 +92,11 @@
 .bots-view__item strong { font-weight: 500; overflow-wrap: anywhere; }
 .bots-view__item small { color: var(--color-text-secondary); font-size: 13px; overflow-wrap: anywhere; }
 
-/* The selected conversation stays alongside its details on a wide workspace. */
+/* Bot details replace the conversation at every width. This structural rule ships with the
+   shell, not with the lazy details chunk, so the first paint already has the final geometry. */
 .app .chat-pane { display: flex; flex: 1 1 0; min-width: 0; min-height: 0; height: 100%; }
-.app .bot-details-pane { display: flex; flex: 0 0 clamp(360px, 29vw, 420px); min-width: 0; min-height: 0; border-left: 1px solid var(--color-border-secondary); }
+.app .has-bot-details > .chat-pane { display: none; }
+.app .bot-details-pane { display: flex; flex: 1 1 0; width: 100%; max-width: none; min-width: 0; min-height: 0; border: 0; }
 .app .bot-details-pane[hidden] { display: none; }
 .app .chat__bot-details { display: inline-flex; align-items: center; justify-content: center; width: 44px; min-width: 44px; height: 44px; border-radius: 12px; }
 .app .chat__bot-details:hover { background: var(--color-bg-hover); }
@@ -102,10 +104,6 @@
 
 /* Keep Settings visible and dismissible while its lazy bundle loads. */
 
-/* Keep compact details flexible even when its lazy CSS loaded before the shell. */
-@media (max-width: 1100px) {
-  .app .bot-details-pane { flex: 1 1 0; width: 100%; max-width: 100%; border: 0; }
-}
 
 /* Shared route chrome stays outside lazy pages and loading or empty states. */
 .paper-shell .shell-content { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }

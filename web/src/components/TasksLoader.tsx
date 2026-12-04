@@ -1,6 +1,7 @@
 import { Page, Card } from './layout';
 import { useEffect, useState, type ComponentType } from 'react';
 import { retryImport } from '../lib/retryImport';
+import { TasksSkeleton } from './Skeletons';
 
 type Module = typeof import('./config/TasksView');
 let pending: Promise<Module> | undefined;
@@ -20,8 +21,9 @@ export function TasksLoader() {
     return () => { active = false; };
   }, [attempt]);
   if (View) return <View />;
+  if (!error) return <TasksSkeleton />;
   return <main className="chat chat--empty" aria-label="Tasks">
-    <Page type="list"><Card><p role={error ? 'alert' : 'status'}>{error ? 'Tasks unavailable.' : 'Loading Tasks...'}</p>
-    {error && <button type="button" className="btn btn--secondary" onClick={() => setAttempt(n => n + 1)}>Retry Tasks</button>}
+    <Page type="list"><Card><p role="alert">Tasks unavailable.</p>
+    <button type="button" className="btn btn--secondary" onClick={() => setAttempt(n => n + 1)}>Retry Tasks</button>
   </Card></Page></main>;
 }

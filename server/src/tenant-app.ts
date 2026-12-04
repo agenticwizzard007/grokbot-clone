@@ -133,9 +133,9 @@ if (fs.existsSync(webDist)) {
   });
   app.use('/assets/*', async (c, next) => {
     await next();
-    // Only Vite's fingerprinted bundles are immutable (not icons with stable names).
+    // Only Vite's fingerprinted bundles and fonts are immutable (not icons with stable names).
     const type = c.res.headers.get('Content-Type') ?? '';
-    if (c.res.status === 200 && /javascript|text\/css/.test(type) && /-[\w-]{8,}\.(js|css)$/.test(c.req.path)) c.header('Cache-Control', 'public, max-age=31536000, immutable');
+    if (c.res.status === 200 && /javascript|text\/css|font\/woff2/.test(type) && /-[\w-]{8,}\.(js|css|woff2)$/.test(c.req.path)) c.header('Cache-Control', 'public, max-age=31536000, immutable');
   });
   app.use('/*', serveStatic({ root: path.relative(process.cwd(), webDist) }));
   app.get('*', spaFallback(() => fs.readFileSync(path.join(webDist, 'index.html'), 'utf8')));

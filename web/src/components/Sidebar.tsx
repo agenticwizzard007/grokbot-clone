@@ -81,6 +81,9 @@ export function Sidebar({ onClose }: { onClose?: () => void }) {
   const settingsOpen = useConfigUI(s => !!s.appSettings);
   const workTab = useConfigUI(s => s.workRoute.tab);
   const bots = useStore((s) => s.bots);
+  // Create a Bot follows the roster; keep it invisible until the roster is in so it is
+  // shown once at its final place instead of jumping down when the Bots arrive.
+  const rosterPending = useStore(s => !s.botsLoaded && !s.botsError);
   const live = useStore((s) => s.live);
   const storeSelectedBotId = useStore((s) => s.selectedBotId);
   const modal = useStore((s) => s.modal);
@@ -182,7 +185,7 @@ export function Sidebar({ onClose }: { onClose?: () => void }) {
           })}
         </div>
 </>,
-    createBot: <>        <button type="button" className="sidebar__create" onClick={createBot} aria-label="Create a Bot" title={`Create a Bot (${shortcutLabel('new-bot')})`}>
+    createBot: <>        <button type="button" className="sidebar__create" style={rosterPending ? { visibility: 'hidden' } : undefined} onClick={createBot} aria-label="Create a Bot" title={`Create a Bot (${shortcutLabel('new-bot')})`}>
           <Icon name="plus" size={20} opacity={0.66} />{!collapsed && <span>Create a Bot</span>}
         </button></>,
     usage: usageVisibility !== 'hide' ? <div data-ui-id="sidebar.usage" className="sidebar__usage"><SidebarUsage collapsed={collapsed} onNavigate={onClose} /></div> : null,
