@@ -288,6 +288,11 @@ try {
       check(calls.some(x => x.p === '/link/exchange' && x.body?.token === 'sml_abcdefghijklmnopqrstuvwxyz'), `${view}: exchange not sent with the token`);
       console.log(`${view}: checked`);
     } finally { await context.close(); }
+    // The native scanner's pills open the steps directly.
+    for (const [hash, label] of [['#enter', 'Code from your Mac'], ['#paste', 'Link from your Mac']]) {
+      const step = await open({ state: baseState(), path: `/link${hash}`, wait: '.link-page' });
+      try { check(await step.page.getByLabel(label).count() === 1, `link${hash}: step not opened`); } finally { await step.context.close(); }
+    }
     // A scanned or tapped link opens /link#t=...: it asks to confirm, and the token leaves the address bar.
     const linked = await open({ state: baseState(), path: '/link#t=sml_scannedtokenabcdefghijk', wait: '.link-page' });
     try {

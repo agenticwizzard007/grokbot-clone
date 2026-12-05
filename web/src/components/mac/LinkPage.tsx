@@ -19,6 +19,9 @@ function fromLocation(): Step {
   const token = params.get('t'), code = params.get('c');
   if (token && /^sml_[A-Za-z0-9_-]{16,200}$/.test(token)) return { kind: 'confirm', token };
   if (code && cleanCode(code).length === 8) return { kind: 'confirm', code: cleanCode(code) };
+  // The iPhone scanner's "Enter a code" and "Paste a link" open these steps directly.
+  if (location.hash === '#enter') return { kind: 'code' };
+  if (location.hash === '#paste') return { kind: 'paste' };
   return { kind: 'menu' };
 }
 
