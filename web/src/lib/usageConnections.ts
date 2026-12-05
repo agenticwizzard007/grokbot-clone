@@ -120,6 +120,16 @@ function elapsed(ms: number) {
 const ago = (checkedAt: number, now: number) => now - checkedAt < 60_000 ? 'just now' : `${elapsed(now - checkedAt)} ago`;
 
 /**
+ * A plan reading past its fresh period still shows its real figures; this says how old they are ("Last checked 40m
+ * ago"). Null while the reading is fresh, or when the server does not say (older servers hide old figures instead).
+ */
+export function readingAge(connection: PlanUsageConnection, now = Date.now()) {
+  const fresh = connection.freshUntil, checkedAt = connection.checkedAt;
+  if (fresh == null || !Number.isFinite(fresh) || now < fresh || checkedAt == null || !Number.isFinite(checkedAt) || checkedAt > now) return null;
+  return `Last checked ${ago(checkedAt, now)}`;
+}
+
+/**
  * The most specific honest state for a connection without a current percentage: short (the right-hand
  * status) and a sentence (the sub-line). Never a number.
  */

@@ -23,7 +23,7 @@ const { hub } = await import('../server/src/lib/hub.js');
 const { createCliPairing, selectCli } = await import('../server/src/cli/store.js');
 const { attachCliSocket, refreshCli } = await import('../server/src/cli/bridge.js');
 const { cachedCliCatalog, cliCatalog } = await import('../server/src/cli/catalog.js');
-const { CLI_USAGE_CURRENT_MS } = await import('../server/src/cli/usage-history.js');
+const { CLI_USAGE_CURRENT_MS, CLI_USAGE_HOLD_MS } = await import('../server/src/cli/usage-history.js');
 const { savePlanStatus } = await import('../server/src/cli/status-history.js');
 const { saveOpenRouterKey } = await import('../server/src/providers/openrouter.js');
 const signedIn = { installed: true, authenticated: true, subscription: true };
@@ -32,7 +32,7 @@ const app = new Hono().route('/api/usage', usageApi);
 function signIn(userId: string) {
   const token = `connection-fixture-${userId}`;
   db.prepare('INSERT INTO auth_sessions(token,user_id,created_at,expires_at) VALUES(session_hash(?),?,?,?)')
-    .run(token, userId, Date.now(), Date.now() + 3_600_000);
+    .run(token, userId, Date.now(), Date.now() + 30 * 86_400_000); // outlives the tests' mocked clocks (a reading is checked a day later)
   const headers = { cookie: `swarm_session=${token}` };
   return {
     get: async () => {
@@ -195,11 +195,18 @@ test('usage refresh warms independently connected CLI reports and keeps free and
   const kept = row(await client.get(), 'claude-cli');
   assert.equal(kept.state, 'available', 'a failed read keeps the last real reading while it is current');
   assert.equal(kept.checkedAt, at);
-  assert.equal(kept.currentUntil, at + CLI_USAGE_CURRENT_MS);
+  assert.equal(kept.currentUntil, at + CLI_USAGE_HOLD_MS);
+  assert.equal(kept.freshUntil, at + CLI_USAGE_CURRENT_MS);
   assert.deepEqual(kept.windows.map(window => window.percentUsed), [null, 37]);
   assert.equal(events, 2, 'a failed read over an existing reading changes nothing shown');
 
+  // Past its fresh period the reading's figures would stay with their age (FIX-H), but both windows have reset
+  // since: the reset state, never the old figures.
   now = at + CLI_USAGE_CURRENT_MS;
+  const aged = row(await client.get(), 'claude-cli');
+  assert.deepEqual([aged.state, aged.reason, aged.checkedAt, aged.windows.map(window => window.percentUsed)], ['stale', 'reset', at, [null, null]]);
+
+  now = at + CLI_USAGE_HOLD_MS;
   const stale = row(await client.get(), 'claude-cli');
   assert.equal(stale.state, 'stale');
   assert.equal(stale.reason, 'expired', 'an old reading is labelled, never shown as current');
@@ -404,7 +411,8 @@ test('real Claude and Codex readings persist across a restart, are labelled once
     { label: 'Session limit', kind: 'session', percentUsed: 12, resetsAt: at + 2 * 3_600_000 },
     { label: 'Weekly limit', kind: 'weekly', percentUsed: 40, resetsAt: at + 4 * 86_400_000 },
   ]);
-  assert.equal(row(fresh, 'codex-cli').currentUntil, at + CLI_USAGE_CURRENT_MS);
+  assert.equal(row(fresh, 'codex-cli').currentUntil, at + CLI_USAGE_HOLD_MS);
+  assert.equal(row(fresh, 'codex-cli').freshUntil, at + CLI_USAGE_CURRENT_MS);
   assert.equal(planUsageSummary(user).plan.percentUsed, 70);
   assert.ok(requests.includes('usage:codex'), 'Codex usage is read through the bridge');
   assert.ok(!requests.includes('catalog:codex'), 'the Codex catalog stays exec-only on the server');
@@ -423,14 +431,11 @@ test('real Claude and Codex readings persist across a restart, are labelled once
   assert.deepEqual(row(afterFailure, 'codex-cli').windows.map(window => window.percentUsed), [12, 40]);
   assert.equal(row(afterFailure, 'codex-cli').checkedAt, at);
 
-  // Old: labelled with its time, never presented as current.
+  // Past its fresh period: the same real figures, shown with their age (FIX-H).
   now = at + CLI_USAGE_CURRENT_MS;
-  const old = await client.get();
-  for (const id of ['claude-cli', 'codex-cli']) {
-    assert.deepEqual([row(old, id).state, row(old, id).reason, row(old, id).checkedAt], ['stale', 'expired', at], id);
-    assert.deepEqual(row(old, id).windows.map(window => window.percentUsed), [null, null], id);
-  }
-  assert.equal(planUsageSummary(user).plan.percentUsed, null);
+  const aged = await client.get();
+  for (const id of ['claude-cli', 'codex-cli']) assert.equal(row(aged, id).state, 'available', id);
+  assert.equal(planUsageSummary(user).plan.percentUsed, 70);
 
   // A finished run re-reads usage in the background (no prompt) and announces it.
   answer = true;
@@ -449,6 +454,17 @@ test('real Claude and Codex readings persist across a restart, are labelled once
   const afterRun = await client.get();
   assert.deepEqual(row(afterRun, 'claude-cli').windows.map(window => window.percentUsed), [45, 70]);
   assert.deepEqual(row(afterRun, 'codex-cli').windows.map(window => window.percentUsed), [12, 55]);
+
+  // Old (past the hold, nothing newer): labelled with its time, never presented as current.
+  answer = false;
+  const checked = row(afterRun, 'codex-cli').checkedAt!;
+  now = checked + CLI_USAGE_HOLD_MS;
+  const old = planUsageSummary(user); // read directly: a day later the fixture's browser session is idle-expired
+  for (const id of ['claude-cli', 'codex-cli']) {
+    assert.deepEqual([row(old, id).state, row(old, id).reason], ['stale', 'expired'], id);
+    assert.deepEqual(row(old, id).windows.map(window => window.percentUsed), [null, null], id);
+  }
+  assert.equal(planUsageSummary(user).plan.percentUsed, null);
 
   // Signing out of Claude removes only Claude's stored reading.
   signedInNow = false;

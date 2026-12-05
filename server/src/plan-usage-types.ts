@@ -31,6 +31,8 @@ export interface PlanUsageConnection {
   checkedAt?: number | null;
   /** Epoch milliseconds after which this reading is no longer current. Older summaries omit it. */
   currentUntil?: number | null;
+  /** Plans: until then the reading is fresh; afterwards its figures stay (until currentUntil) and the row shows its age. */
+  freshUntil?: number | null;
   reason?: PlanUsageReason;
   windows: PlanUsageWindow[];
   usedCents?: number;

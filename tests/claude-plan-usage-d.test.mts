@@ -25,9 +25,9 @@ const { usageApi } = await import('../server/src/routes-usage.js');
 const { createCliPairing, selectCli } = await import('../server/src/cli/store.js');
 const { attachCliSocket, refreshCli, cliRequest } = await import('../server/src/cli/bridge.js');
 const { usageFailureState } = await import('../server/src/cli/catalog.js');
-const { CLI_USAGE_CURRENT_MS } = await import('../server/src/cli/usage-history.js');
+const { CLI_USAGE_CURRENT_MS, CLI_USAGE_HOLD_MS } = await import('../server/src/cli/usage-history.js');
 const { claudeUsageWindows, claudeRateLimitWindows, observedClaudeRateLimits } = await import('../companion/cli-bridge.mjs');
-const { connectionUnavailable, connectionWindows, limitingWindow, remainingUsage } =
+const { connectionUnavailable, connectionWindows, limitingWindow, readingAge, remainingUsage } =
   await tsImport('../web/src/lib/usageConnections.ts', { parentURL: import.meta.url, tsconfig: 'web/tsconfig.json' });
 
 const fixtures = path.join(import.meta.dirname, 'fixtures', 'claude-usage');
@@ -54,7 +54,7 @@ const app = new Hono().route('/api/usage', usageApi);
 function summaryClient(userId: string) {
   const token = `claude-usage-fixture-${userId}`;
   db.prepare('INSERT INTO auth_sessions(token,user_id,created_at,expires_at) VALUES(session_hash(?),?,?,?)')
-    .run(token, userId, Date.now(), Date.now() + 3_600_000);
+    .run(token, userId, Date.now(), Date.now() + 30 * 86_400_000); // outlives the mocked clock (a reading is checked a day later)
   return async () => {
     const response = await app.request('/api/usage/summary', { headers: { cookie: `swarm_session=${token}` } });
     assert.equal(response.status, 200);
@@ -132,7 +132,7 @@ test('a real reading parses into windows with percent and reset time', () => {
   assert.equal(usageFailureState('request-failed'), 'read-failed');
 });
 
-test('no reading yet is Awaiting update, a turn reading shows real numbers, and a reading older than 15 minutes is Awaiting update', async t => {
+test('no reading yet is Awaiting update, a turn reading shows real numbers, an older one keeps them with its age, and a day-old one is Awaiting update', async t => {
   const user = createAccount({ email: 'claude-usage@fixture.test' }).id;
   const at = Date.parse('2026-12-05T10:00:00Z');
   let now = at;
@@ -168,7 +168,9 @@ test('no reading yet is Awaiting update, a turn reading shows real numbers, and 
   await untilAsync(async () => (await get()).state === 'available');
   const fresh = await get();
   assert.equal(fresh.checkedAt, now);
-  assert.equal(fresh.currentUntil, now + CLI_USAGE_CURRENT_MS);
+  assert.equal(fresh.currentUntil, now + CLI_USAGE_HOLD_MS);
+  assert.equal(fresh.freshUntil, now + CLI_USAGE_CURRENT_MS);
+  assert.equal(readingAge(fresh as PlanUsageConnection, now), null);
   assert.equal(fresh.reason, undefined);
   assert.deepEqual(fresh.windows, [
     { label: 'Session limit', kind: 'session', percentUsed: 37, resetsAt: SESSION_RESET },
@@ -183,14 +185,21 @@ test('no reading yet is Awaiting update, a turn reading shows real numbers, and 
   await delay(50);
   assert.equal((await get()).state, 'available');
 
-  // Older than 15 minutes: Awaiting update with the time it was checked, never a number.
+  // Older than 15 minutes, nothing newer and no window reset: the same real figures with their age (FIX-H).
   const checkedAt = fresh.checkedAt!;
   now = checkedAt + CLI_USAGE_CURRENT_MS + 1;
+  const aged = await get();
+  assert.deepEqual([aged.state, aged.reason, aged.checkedAt], ['available', undefined, checkedAt]);
+  assert.deepEqual(connectionWindows(aged, now).map(window => window.percentUsed), [37, 58]);
+  assert.equal(readingAge(aged, now), 'Last checked 15m ago');
+
+  // A day old: Awaiting update with the time it was checked, never a number.
+  now = checkedAt + CLI_USAGE_HOLD_MS + 1;
   const old = await get();
   assert.deepEqual([old.state, old.reason, old.checkedAt], ['stale', 'expired', checkedAt]);
   assert.deepEqual(old.windows.map(window => window.percentUsed), [null, null]);
   assert.equal(connectionUnavailable(old, now).short, 'Awaiting update');
-  assert.equal(connectionUnavailable(old, now).detail, 'Last checked 15m ago');
+  assert.equal(connectionUnavailable(old, now).detail, 'Last checked 1 day ago');
   assert.deepEqual(connectionWindows(old, now).map(window => window.percentUsed), [null, null]);
 });
 

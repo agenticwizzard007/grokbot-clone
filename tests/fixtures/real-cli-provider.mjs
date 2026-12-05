@@ -14,7 +14,19 @@ export function officialExecutable(provider) {
   return path.resolve(path.dirname(manifest), require(manifest).bin[provider]);
 }
 
-export async function mockCliProvider(directory, choose) {
+/** anthropic-ratelimit-unified-* response headers for plan windows: utilization is a fraction, resets in epoch seconds. */
+export function claudeRateLimitHeaders({ session = 0.1, weekly = 0.24, sessionReset = Math.floor(Date.now() / 1000) + 3600, weeklyReset = Math.floor(Date.now() / 1000) + 5 * 86400 } = {}) {
+  return { 'anthropic-ratelimit-unified-status': 'allowed', 'anthropic-ratelimit-unified-representative-claim': 'seven_day', 'anthropic-ratelimit-unified-reset': String(weeklyReset),
+    'anthropic-ratelimit-unified-fallback': 'available',
+    'anthropic-ratelimit-unified-5h-utilization': String(session), 'anthropic-ratelimit-unified-5h-reset': String(sessionReset), 'anthropic-ratelimit-unified-5h-status': 'allowed',
+    'anthropic-ratelimit-unified-7d-utilization': String(weekly), 'anthropic-ratelimit-unified-7d-reset': String(weeklyReset), 'anthropic-ratelimit-unified-7d-status': 'allowed' };
+}
+
+/**
+ * rateLimitHeaders: called per Claude response; its headers make the real CLI report plan windows (rate_limit_event).
+ * They only apply to a subscription login, so pair it with install('claude', { subscription: true }).
+ */
+export async function mockCliProvider(directory, choose, { rateLimitHeaders } = {}) {
   const requests = [], errors = [];
   let serial = 0;
   const server = createServer(async (req, res) => {
@@ -31,7 +43,8 @@ export async function mockCliProvider(directory, choose) {
       const action = req.url.includes('/aux/') ? { text: 'Fixture auxiliary response.' } : await choose(provider, body);
       const n = ++serial;
       const text = JSON.stringify({ text: action.text ?? 'Fixture complete.', tool_calls: [] });
-      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      // A subscription account's plan windows, as the API reports them on each response (see installClaudeSubscription).
+      res.writeHead(200, { 'Content-Type': 'text/event-stream', ...(provider === 'claude' ? rateLimitHeaders?.() : {}) });
       const emit = (type, value) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
       if (provider === 'codex') {
         const item = action.code !== undefined ? { type: 'custom_tool_call', id: `ct_${n}`, call_id: `call_${n}`, name: 'exec', namespace: 'functions', input: action.code }
@@ -78,7 +91,12 @@ export async function mockCliProvider(directory, choose) {
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const url = `http://127.0.0.1:${server.address().port}`;
-  function install(provider, { codexConfig = [], codexModel = 'gpt-5.4', denyLandlock = false } = {}) {
+  /**
+   * subscription: the Claude CLI signs in with a fixture claude.ai login (an OAuth credentials file in its HOME) instead of
+   * an API token, so it treats the account as a plan subscriber and reports plan windows. The token is fake and only
+   * ever sent to this local endpoint.
+   */
+  function install(provider, { codexConfig = [], codexModel = 'gpt-5.4', denyLandlock = false, subscription = false } = {}) {
     const filename = path.join(directory, `${provider}-real.mjs`);
     const auditFile = path.join(directory, `${provider}-events.jsonl`);
     const argsFile = path.join(directory, `${provider}-args.jsonl`);
@@ -89,6 +107,9 @@ import fs from 'node:fs';
 import readline from 'node:readline';
 const args = process.argv.slice(2), provider = ${JSON.stringify(provider)};
 if (args[0] === 'login' || args[0] === 'auth') {
+  // A slow status check (a busy machine): milliseconds in $HOME/fixture-status-delay-ms (per hosted profile).
+  const delayFile = (process.env.HOME ?? '') + '/fixture-status-delay-ms';
+  if (process.env.HOME && fs.existsSync(delayFile)) await new Promise(resolve => setTimeout(resolve, Number(fs.readFileSync(delayFile, 'utf8')) || 0));
   console.log(provider === 'codex' ? 'Logged in using ChatGPT' : JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', subscriptionType: 'max' }));
   process.exit(0);
 }
@@ -97,8 +118,11 @@ if (args[0] === 'login' || args[0] === 'auth') {
 if (provider === 'claude' && !args.includes('--json-schema')) {
   for await (const line of readline.createInterface({ input: process.stdin })) {
     const request = JSON.parse(line);
+    // get_usage answers with $HOME/fixture-get-usage.json when present (Claude Code's own shape), else without limits.
+    const usageFile = (process.env.HOME ?? '') + '/fixture-get-usage.json';
     const response = request.request.subtype === 'initialize'
-      ? { account: { subscriptionType: 'max', apiProvider: 'firstParty' }, models: [{ value: 'default', displayName: 'Fixture', supportsEffort: false }] } : {};
+      ? { account: { subscriptionType: 'max', apiProvider: 'firstParty' }, models: [{ value: 'default', displayName: 'Fixture', supportsEffort: false }] }
+      : request.request.subtype === 'get_usage' && process.env.HOME && fs.existsSync(usageFile) ? JSON.parse(fs.readFileSync(usageFile, 'utf8')) : {};
     console.log(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: request.request_id, response } }));
   }
   process.exit(0);
@@ -112,6 +136,13 @@ fs.appendFileSync(${JSON.stringify(envFile)}, JSON.stringify(Object.fromEntries(
 const env = { ...process.env };
 const modelUrl = ${JSON.stringify(url)} + (args.some(arg => arg.startsWith('mcp_servers={swarm=')) ? '/v1' : '/aux/v1');
 if (provider === 'codex') args.splice(args.length - 1, 0, '-c', 'model_providers.fixture={name="Local fixture",base_url=' + JSON.stringify(modelUrl) + ',wire_api="responses",requires_openai_auth=false,supports_websockets=false}', '-c', 'model_provider="fixture"', ...${JSON.stringify(codexModel ? ['-c', `model=${JSON.stringify(codexModel)}`] : [])}, ...${JSON.stringify(codexConfig.flatMap(c => ['-c', c]))});
+else if (${JSON.stringify(subscription)}) {
+  const dir = (env.HOME ?? '') + '/.claude';
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(dir + '/.credentials.json', JSON.stringify({ claudeAiOauth: { accessToken: 'sk-ant-oat01-offline-fixture', refreshToken: 'sk-ant-ort01-offline-fixture', expiresAt: Date.now() + 86400000,
+    scopes: ['user:inference', 'user:profile', 'user:sessions:claude_code'], subscriptionType: 'max', rateLimitTier: 'default_claude_max_20x' } }), { mode: 0o600 });
+  Object.assign(env, { ANTHROPIC_BASE_URL: ${JSON.stringify(url)}, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' });
+}
 else Object.assign(env, { ANTHROPIC_BASE_URL: ${JSON.stringify(url)}, ANTHROPIC_AUTH_TOKEN: 'offline-fixture', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' });
 const child = ${denyLandlock
   ? `spawn('python3', [${JSON.stringify(new URL('./without-landlock.py', import.meta.url).pathname)}, ${JSON.stringify(officialExecutable(provider))}, ...args], { env, stdio: ['pipe', 'pipe', 'pipe'] })`
