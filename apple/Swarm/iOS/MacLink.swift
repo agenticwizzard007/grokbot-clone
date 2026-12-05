@@ -44,5 +44,15 @@ enum MacLink {
         else { parts.fragment = nil }
         return parts.url
     }
+
+    /// Already on /link (for example the scanner was opened from it), WebKit would treat /link#t=... as an in-page
+    /// jump, and the web app's router rewrites fragments that name no screen before the page reads them. A one-off
+    /// query makes it a real page load, so the page reads the token or step when it starts.
+    static func freshLoad(_ target: URL, from current: URL?, now: Date = Date()) -> URL {
+        guard let current, target.path == "/link", current.path == "/link", current.host == target.host, current.port == target.port,
+              var parts = URLComponents(url: target, resolvingAgainstBaseURL: false) else { return target }
+        parts.queryItems = [URLQueryItem(name: "open", value: String(UInt64(now.timeIntervalSince1970 * 1000)))]
+        return parts.url ?? target
+    }
 }
 #endif

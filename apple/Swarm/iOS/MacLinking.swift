@@ -145,7 +145,7 @@ final class MacLinkCenter: NSObject, ObservableObject, WKScriptMessageHandler {
     private func load(_ target: URL, in model: AppModel) {
         model.showingSettings = false
         model.failure = nil
-        model.webView.load(URLRequest(url: target))
+        model.webView.load(URLRequest(url: MacLink.freshLoad(target, from: model.webView.url)))
     }
 
     /// The linked Mac, read with this app's own Swarm session (only while a Swarm page is open).

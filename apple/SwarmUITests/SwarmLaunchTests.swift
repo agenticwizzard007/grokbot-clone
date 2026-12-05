@@ -178,7 +178,11 @@ final class SwarmLaunchTests: XCTestCase {
 
         // An app link opens the confirmation on this server (the token itself is never used without a confirm).
         app = launch(route: "bots")
+        // Wait for the launch page first, so the app link is not replaced by the test launch's own first load.
+        _ = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", "Coordinator")).firstMatch.waitForExistence(timeout: 40)
         if let url = URL(string: "so.swarms.app://link?t=sml_uitestdemotokenabcdefgh") { app.open(url) }
+        let confirmOpen = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Open"]
+        if confirmOpen.waitForExistence(timeout: 3) { confirmOpen.tap() }
         expect(app, "Link to your Mac?", "link-4-app-link-confirm")
         app.terminate()
 
