@@ -37,7 +37,7 @@ import { openPopup, api, needsReauth } from '../../lib/api';
 import { verifyAccessAccount } from '../../lib/accessApi';
 import { ConnectAppsCatalog } from '../modals/ConnectAppsModal';
 import { isNativeApp } from '../../lib/native';
-import { DeviceAccessSection } from './DeviceAccessSection';
+import { DeviceAccessSection, MacAppDownload } from './DeviceAccessSection';
 import { readDetailsDefault, writeDetailsDefault } from '../../lib/detailsDefault';
 import { toast } from '../../lib/toast';
 import { signOut } from '../../lib/signOut';
@@ -395,7 +395,7 @@ function ComputerSection() {
       <Section title="Connection"><Card variant="list"><Row leading={<SettingIcon icon={Monitor} />} title={<span className="settings-provider">Cloud computer <span className="cfg-chip">{computerStatusText(computer ?? null)}</span></span>} trailing={<SettingsMenu items={[
         {label: 'Watch', disabled: !watchBot, onSelect: () => watch()},
         ...(running ? [{label: 'Sleep', disabled: transitioning || busy, onSelect: () => void sleep()}] : []),
-      ]} />} /><AskBeforeComputerRow /></Card><div className="cfg-field__hint">{details ? `Sleeps ${details.hibernation.idleMinutes} minutes after a Bot stops using it. Wakes on its own when a Bot uses it.` : 'Checking computer status.'}</div>{note && <p role="alert" className="cfg-error">{note}</p>}{computer?.error && <p role="alert" className="cfg-error">{computer.error}</p>}</Section>
+      ]} />} /><AskBeforeComputerRow /></Card><div className="cfg-field__hint">{details ? `Sleeps ${details.hibernation.idleMinutes} minutes after a Bot stops using it. Wakes on its own when a Bot uses it.` : 'Checking computer status.'}</div>{note && <p role="alert" className="cfg-error">{note}</p>}{computer?.error && <p role="alert" className="cfg-error">{computer.error}</p>}<MacAppDownload /></Section>
       {compact && screensInUse}
       <details className="settings-disclosure"><summary>Learn more</summary><div className="settings-stack">
       {!compact && screensInUse}

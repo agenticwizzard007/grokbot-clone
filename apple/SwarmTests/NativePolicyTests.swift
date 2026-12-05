@@ -99,4 +99,43 @@ final class NativePolicyTests: XCTestCase {
             XCTAssertFalse(DownloadPolicy.isAttachment(value), value ?? "nil")
         }
     }
+
+    func testStartupLogShowsOnlyTheServerOrigin() {
+        XCTAssertEqual(AppLog.connecting(to: URL(string: "https://swarm-team-app.fly.dev")!), "Connecting to https://swarm-team-app.fly.dev")
+        XCTAssertEqual(AppLog.origin(of: URL(string: "https://Example.COM/")!), "https://example.com")
+        XCTAssertEqual(AppLog.origin(of: URL(string: "http://localhost:3000/app?token=secret#x")!), "http://localhost:3000")
+        XCTAssertEqual(AppLog.origin(of: URL(string: "https://user:pass@example.com/private/path")!), "https://example.com")
+        XCTAssertEqual(AppLog.origin(of: URL(string: "file:///tmp/x")!), "unknown server")
+        XCTAssertEqual(AppLog.line("a\nb", at: Date(timeIntervalSince1970: 0)), "1970-01-01T00:00:00Z a b\n")
+    }
+
+    func testStartupLogFileAppendsAndStartsOverWhenLarge() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("swarm-log-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("Logs/Swarm/Swarm.log")
+        AppLog.append("one\n", to: file, limit: 8)
+        AppLog.append("two\n", to: file, limit: 8)
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "one\ntwo\n")
+        AppLog.append("three\n", to: file, limit: 7)
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "three\n")
+    }
+
+    #if os(macOS)
+    func testMacBundleDeclaresEveryPermissionPromptAndNoRestrictedAdHocEntitlement() throws {
+        let configuration = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Configuration")
+        let info = try XCTUnwrap(NSDictionary(contentsOf: configuration.appendingPathComponent("macOS-Info.plist")) as? [String: Any])
+        for key in ["NSScreenCaptureUsageDescription", "NSAppleEventsUsageDescription", "NSMicrophoneUsageDescription"] {
+            let text = try XCTUnwrap(info[key] as? String, key)
+            XCTAssertTrue(text.contains("Swarm"), key)
+            XCTAssertFalse(text.contains("\u{2014}") || text.contains("\u{2013}"), key)
+        }
+        let entitlements = try XCTUnwrap(NSDictionary(contentsOf: configuration.appendingPathComponent("Swarm.entitlements")) as? [String: Any])
+        XCTAssertEqual(entitlements["com.apple.security.automation.apple-events"] as? Bool, true)
+        XCTAssertNil(entitlements["com.apple.security.app-sandbox"])
+        let adHoc = try XCTUnwrap(NSDictionary(contentsOf: configuration.appendingPathComponent("Swarm-adhoc.entitlements")) as? [String: Any])
+        XCTAssertEqual(Set(adHoc.keys), Set(entitlements.keys).subtracting(["com.apple.developer.applesignin"]))
+        XCTAssertEqual(adHoc["com.apple.security.automation.apple-events"] as? Bool, true)
+        XCTAssertFalse(adHoc.keys.contains { $0.hasPrefix("com.apple.developer.") }, "Ad-hoc builds cannot carry restricted entitlements")
+    }
+    #endif
 }

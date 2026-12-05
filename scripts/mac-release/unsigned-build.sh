@@ -1,0 +1,167 @@
+#!/usr/bin/env bash
+# Unsigned (ad-hoc signed) Swarm for Mac test builds. No Apple Developer ID, no secrets.
+# Run after `scripts/package-apple-mac.sh build universal` has produced Swarm.app.
+#
+#   unsigned-build.sh sign
+#   unsigned-build.sh verify <version> <build>
+#   unsigned-build.sh smoke
+#   unsigned-build.sh package <version> <build> <output-dir>
+set -euo pipefail
+repo="$(cd "$(dirname "$0")/../.." && pwd)"
+app="${SWARM_APP:-$repo/apple/build-distribution/Build/Products/Release/Swarm.app}"
+payload="$app/Contents/Resources/MacControl"
+origin="${SWARM_EXPECTED_ORIGIN:-https://swarm-team-app.fly.dev}"
+fail() { echo "::error::$*" >&2; exit 1; }
+[[ "$(uname -s)" == Darwin ]] || fail 'Unsigned Mac builds need macOS.'
+[[ -f "$app/Contents/MacOS/Swarm" ]] || fail "No built app at $app. Run scripts/package-apple-mac.sh build universal first."
+
+is_macho() { file -b "$1" | grep -q 'Mach-O'; }
+
+sign() {
+  local signed=0
+  # Inside out: every nested Mach-O first (Node with its JIT entitlements), then the app.
+  while IFS= read -r -d '' item; do
+    is_macho "$item" || continue
+    if [[ "$(basename "$item")" == node ]]; then
+      codesign --force --sign - --identifier so.swarms.app.macos.node --timestamp=none --options runtime --entitlements "$repo/apple/Configuration/Node.entitlements" "$item"
+    elif [[ "$(basename "$item")" == control-host ]]; then
+      codesign --force --sign - --identifier so.swarms.app.macos.control-host --timestamp=none --options runtime "$item"
+    else
+      codesign --force --sign - --timestamp=none --options runtime "$item"
+    fi
+    signed=$((signed + 1))
+  done < <(find "$payload" -type f -print0)
+  echo "Signed $signed nested executables."
+  codesign --force --sign - --timestamp=none --options runtime --entitlements "$repo/apple/Configuration/Swarm-adhoc.entitlements" "$app"
+  echo "Signed $app (ad-hoc, hardened runtime)."
+}
+
+verify() {
+  local version="${1:?version}" build="${2:?build}" info="$app/Contents/Info.plist" details
+  echo '== codesign -dv --verbose=4 Swarm.app'
+  details="$(codesign -dv --verbose=4 "$app" 2>&1)"; echo "$details"
+  grep -q '^Signature=adhoc' <<<"$details" || fail 'Swarm.app is not ad-hoc signed.'
+  grep -Eq '^CodeDirectory .*flags=0x[0-9a-f]+\(.*runtime' <<<"$details" || fail 'Swarm.app lacks the hardened runtime.'
+  for arch in arm64 x64; do
+    echo "== codesign -dv --verbose=4 MacControl/$arch/node"
+    details="$(codesign -dv --verbose=4 "$payload/$arch/node" 2>&1)"; echo "$details"
+    grep -q '^Signature=adhoc' <<<"$details" || fail "$arch node is not ad-hoc signed."
+    grep -Eq 'flags=0x[0-9a-f]+\(.*runtime' <<<"$details" || fail "$arch node lacks the hardened runtime."
+  done
+  echo '== codesign --verify --deep --strict'
+  codesign --verify --deep --strict --verbose=2 "$app"
+  echo '== lipo -archs'
+  local main_archs; main_archs="$(lipo -archs "$app/Contents/MacOS/Swarm")"
+  echo "Contents/MacOS/Swarm: $main_archs"
+  [[ " $main_archs " == *" arm64 "* && " $main_archs " == *" x86_64 "* ]] || fail 'Swarm is not universal (arm64 + x86_64).'
+  echo "MacControl/arm64/node: $(lipo -archs "$payload/arm64/node")"
+  echo "MacControl/x64/node: $(lipo -archs "$payload/x64/node")"
+  echo "MacControl/arm64/control-host: $(lipo -archs "$payload/arm64/control-host")"
+  echo "MacControl/x64/control-host: $(lipo -archs "$payload/x64/control-host")"
+  [[ "$(lipo -archs "$payload/arm64/node")" == arm64 && "$(lipo -archs "$payload/x64/node")" == x86_64 ]] || fail 'Bundled Node runtimes have the wrong architectures.'
+  echo '== plutil -p Info.plist'
+  plutil -p "$info"
+  for key in NSScreenCaptureUsageDescription NSAppleEventsUsageDescription NSMicrophoneUsageDescription; do
+    plutil -extract "$key" raw -o - "$info" >/dev/null || fail "Info.plist lacks $key."
+    echo "$key: $(plutil -extract "$key" raw -o - "$info")"
+  done
+  [[ "$(plutil -extract CFBundleShortVersionString raw -o - "$info")" == "$version" ]] || fail "CFBundleShortVersionString is not $version."
+  [[ "$(plutil -extract CFBundleVersion raw -o - "$info")" == "$build" ]] || fail "CFBundleVersion is not $build."
+  echo "Version: $version ($build)"
+  echo '== effective entitlements: Swarm.app'
+  local entitlements; entitlements="$(codesign -d --entitlements - --xml "$app" 2>/dev/null | plutil -convert xml1 -o - -)"
+  echo "$entitlements"
+  grep -q 'com.apple.security.automation.apple-events' <<<"$entitlements" || fail 'apple-events entitlement missing.'
+  if grep -q 'com.apple.developer\.' <<<"$entitlements"; then fail 'Ad-hoc build carries a restricted com.apple.developer entitlement.'; fi
+  echo '== effective entitlements: node'
+  codesign -d --entitlements - --xml "$payload/arm64/node" 2>/dev/null | plutil -convert xml1 -o - -
+  echo '== Gatekeeper (expected to reject an unsigned test build)'
+  spctl --assess --type execute --verbose=2 "$app" 2>&1 || true
+}
+
+smoke() {
+  local native=x64 log="$HOME/Library/Logs/Swarm/Swarm.log" out stamp pid
+  [[ "$(uname -m)" == arm64 ]] && native=arm64
+  echo "== Bundled runtime ($native) through control-host"
+  "$payload/$native/control-host" "$payload/$native/node" --version
+  "$payload/$native/control-host" "$payload/$native/node" "$payload/companion/swarm-companion.mjs" --help >/dev/null
+  "$payload/$native/control-host" "$payload/$native/node" "$payload/playwright/node_modules/@playwright/mcp/cli.js" --help >/dev/null
+  echo 'Companion and Playwright MCP start under the bundled Node.'
+  if [[ "$native" == arm64 ]] && arch -x86_64 /usr/bin/true 2>/dev/null; then
+    echo "x64 node under Rosetta: $("$payload/x64/node" --version)"
+  fi
+  echo '== Launch smoke (20 s)'
+  rm -f "$log"
+  out="$(mktemp -t swarm-smoke)"
+  stamp="$(mktemp -t swarm-smoke-start)"
+  "$app/Contents/MacOS/Swarm" >"$out" 2>&1 &
+  pid=$!
+  local waited=0
+  while (( waited < 20 )); do
+    kill -0 "$pid" 2>/dev/null || break
+    sleep 1; waited=$((waited + 1))
+  done
+  local alive=no
+  kill -0 "$pid" 2>/dev/null && alive=yes
+  echo "Process $pid alive after ${waited}s: $alive"
+  if [[ "$alive" == yes ]]; then
+    # Informational: give the first page up to 25 s more to finish loading, then capture the screen.
+    local extra=0
+    while (( extra < 25 )) && ! grep -q '^[^ ]* Loaded ' "$log" 2>/dev/null && kill -0 "$pid" 2>/dev/null; do sleep 1; extra=$((extra + 1)); done
+    if grep -q '^[^ ]* Loaded ' "$log" 2>/dev/null; then echo "First page loaded within $((waited + extra)) s."; else echo "First page did not report loaded within $((waited + extra)) s (informational)."; fi
+    if [[ -n "${SWARM_SMOKE_SCREENSHOT:-}" ]]; then
+      screencapture -x "$SWARM_SMOKE_SCREENSHOT" 2>/dev/null && echo "Screenshot: $SWARM_SMOKE_SCREENSHOT" || echo 'Screenshot unavailable on this runner.'
+    fi
+    kill -0 "$pid" 2>/dev/null || alive=no
+  fi
+  echo '-- Swarm.log'
+  cat "$log" 2>/dev/null || echo '(no log file)'
+  echo '-- unified log (so.swarms.app)'
+  log show --style compact --last 2m --predicate 'subsystem == "so.swarms.app"' 2>/dev/null | tail -n 20 || true
+  echo '-- stdout/stderr (last 40 lines)'
+  tail -n 40 "$out" || true
+  if [[ "$alive" == yes ]]; then kill "$pid" 2>/dev/null || true; fi
+  wait "$pid" 2>/dev/null || true
+  local reports
+  reports="$(find "$HOME/Library/Logs/DiagnosticReports" /Library/Logs/DiagnosticReports -maxdepth 1 -name 'Swarm*' -newer "$stamp" 2>/dev/null || true)"
+  if [[ -n "$reports" ]]; then
+    while IFS= read -r report; do echo "== Crash report: $report"; head -n 120 "$report"; done <<<"$reports"
+    fail 'Swarm crashed during the launch smoke.'
+  fi
+  [[ "$alive" == yes ]] || fail 'Swarm exited before 20 seconds.'
+  grep -q "Connecting to $origin" "$log" 2>/dev/null || fail "No connection attempt to $origin in $log."
+  echo "Launch smoke passed: alive after 20 s, log shows: $(grep -m1 "Connecting to" "$log")"
+}
+
+package() {
+  local version="${1:?version}" build="${2:?build}" output="${3:?output dir}"
+  local name="Swarm-$version-$build-macOS-universal-unsigned" staging
+  mkdir -p "$output"
+  output="$(cd "$output" && pwd)"
+  staging="$(mktemp -d -t swarm-dmg)"
+  ditto "$app" "$staging/Swarm.app"
+  ln -s /Applications "$staging/Applications"
+  cat > "$staging/How to open Swarm.txt" <<TEXT
+Swarm for Mac $version ($build), unsigned test build
+
+1. Drag Swarm into Applications.
+2. In Applications, Control-click (or right-click) Swarm and choose Open, then Open again.
+   On macOS 15 or later: if macOS says it cannot verify Swarm, open System Settings,
+   go to Privacy & Security, scroll down and click Open Anyway next to Swarm.
+3. Sign in with Google. Then open Settings, Computer, to connect this Mac.
+TEXT
+  hdiutil create -volname "Swarm $version" -srcfolder "$staging" -fs HFS+ -format UDZO -ov "$output/$name.dmg"
+  ditto -c -k --sequesterRsrc --keepParent "$app" "$output/$name.zip"
+  rm -rf "$staging"
+  (cd "$output" && shasum -a 256 "$name.dmg" "$name.zip" > SHA256SUMS && cat SHA256SUMS)
+  hdiutil verify "$output/$name.dmg" >/dev/null && echo "DMG verified: $output/$name.dmg"
+  ls -l "$output"
+}
+
+case "${1:-}" in
+  sign) sign ;;
+  verify) shift; verify "$@" ;;
+  smoke) smoke ;;
+  package) shift; package "$@" ;;
+  *) echo 'Usage: unsigned-build.sh sign | verify <version> <build> | smoke | package <version> <build> <dir>' >&2; exit 2 ;;
+esac

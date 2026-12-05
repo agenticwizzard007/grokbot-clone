@@ -1,0 +1,206 @@
+name: Mac build
+
+# Unsigned (ad-hoc signed) Swarm for Mac test builds. No Apple Developer ID and no
+# secrets: pull requests build, test, verify and upload an artifact; pushes to main
+# (and manual runs with publish) also refresh the mac-latest prerelease.
+on:
+  pull_request:
+    paths:
+      - 'apple/**'
+      - 'companion/**'
+      - 'scripts/apple.sh'
+      - 'scripts/package-apple-mac.sh'
+      - 'scripts/mac-release/**'
+      - '.github/workflows/mac-build.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'apple/**'
+      - 'companion/**'
+      - 'scripts/apple.sh'
+      - 'scripts/package-apple-mac.sh'
+      - 'scripts/mac-release/**'
+      - '.github/workflows/mac-build.yml'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Marketing version (CFBundleShortVersionString)'
+        type: string
+        default: '1.0.0'
+      publish:
+        description: 'Publish to the mac-latest prerelease'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-build-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Build, test and package (unsigned)
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      SWARM_VERSION: ${{ inputs.version || '1.0.0' }}
+      SWARM_BUILD: ${{ github.run_number }}
+    outputs:
+      version: ${{ steps.names.outputs.version }}
+      build: ${{ steps.names.outputs.build }}
+      name: ${{ steps.names.outputs.name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Names
+        id: names
+        run: |
+          if ! [[ "$SWARM_VERSION" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]]; then echo "::error::version must look like 1.0.0"; exit 1; fi
+          echo "version=$SWARM_VERSION" >> "$GITHUB_OUTPUT"
+          echo "build=$SWARM_BUILD" >> "$GITHUB_OUTPUT"
+          echo "name=Swarm-$SWARM_VERSION-$SWARM_BUILD-macOS-universal-unsigned" >> "$GITHUB_OUTPUT"
+          sw_vers; uname -m; xcodebuild -version
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate the Xcode project
+        run: cd apple && xcodegen generate
+
+      - name: Unit tests (Swarm-macOSTests)
+        run: |
+          cd apple
+          xcodebuild -project Swarm.xcodeproj -scheme Swarm-macOS -destination 'platform=macOS' \
+            -derivedDataPath build-tests CODE_SIGNING_ALLOWED=NO test
+
+      - name: Cache pinned Node runtimes
+        uses: actions/cache@v4
+        with:
+          path: apple/build/runtime-cache
+          key: mac-runtime-${{ hashFiles('apple/MacControl/node-runtimes.json', 'apple/MacControl/package-lock.json') }}
+
+      - name: Stage pinned Node and the companion
+        run: scripts/package-apple-mac.sh stage --arch universal
+
+      - name: Release build (universal arm64 + x86_64)
+        run: scripts/package-apple-mac.sh build universal
+
+      - name: Ad-hoc sign (nested executables, then the app)
+        run: scripts/mac-release/unsigned-build.sh sign
+
+      - name: Verify signature, architectures, Info.plist and entitlements
+        run: scripts/mac-release/unsigned-build.sh verify "$SWARM_VERSION" "$SWARM_BUILD"
+
+      - name: Launch smoke
+        env:
+          SWARM_SMOKE_SCREENSHOT: ${{ runner.temp }}/smoke/launch.png
+        run: |
+          mkdir -p "$RUNNER_TEMP/smoke"
+          scripts/mac-release/unsigned-build.sh smoke
+
+      - name: Upload launch screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: launch-smoke-${{ github.run_number }}
+          path: ${{ runner.temp }}/smoke/
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Package DMG and zip
+        run: scripts/mac-release/unsigned-build.sh package "$SWARM_VERSION" "$SWARM_BUILD" dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.names.outputs.name }}
+          path: dist/*
+          retention-days: 30
+          if-no-files-found: error
+
+  publish:
+    name: Publish mac-latest prerelease
+    needs: build
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    concurrency:
+      group: mac-latest-publish
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.build.outputs.version }}
+      BUILD: ${{ needs.build.outputs.build }}
+      NAME: ${{ needs.build.outputs.name }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build.outputs.name }}
+          path: dist
+
+      - name: Stable copies and checksums
+        run: |
+          cd dist
+          cp "$NAME.dmg" Swarm-macOS.dmg
+          cp "$NAME.zip" Swarm-macOS.zip
+          sha256sum "$NAME.dmg" "$NAME.zip" Swarm-macOS.dmg Swarm-macOS.zip > SHA256SUMS
+          cat SHA256SUMS
+          ls -l
+
+      - name: Release notes
+        run: |
+          cat > notes.md <<NOTES
+          Unsigned test build of Swarm for Mac, version $VERSION (build $BUILD), from commit $GITHUB_SHA.
+          It runs on Apple silicon and Intel Macs with macOS 14 or later.
+
+          This build is not signed with an Apple Developer ID or notarized, so macOS asks you to confirm the first time you open it.
+
+          ## Install
+
+          1. Download [Swarm-macOS.dmg](https://github.com/$GITHUB_REPOSITORY/releases/download/mac-latest/Swarm-macOS.dmg) and open it.
+          2. Drag Swarm into Applications.
+          3. In Applications, Control-click (or right-click) Swarm, choose Open, then choose Open again.
+          4. On macOS 15 or later, if macOS says it cannot verify Swarm: open System Settings, go to Privacy & Security, scroll down and click Open Anyway next to Swarm, then confirm.
+          5. Sign in with Google. To let your Bots use this Mac, open Settings, Computer, and choose Connect this Mac. Swarm asks for Screen Recording and Accessibility; allow both for Swarm in System Settings.
+
+          Stop Mac control at any time with Control+Option+Command+Esc or from the Swarm menu bar icon.
+
+          ## Known limits of an unsigned build
+
+          - Sign in with Apple is not available (it needs an Apple Developer ID). Use Google.
+          - After installing a newer build, macOS may ask again for Screen Recording and Accessibility, because unsigned builds do not keep a stable identity.
+          - There are no automatic updates. Download the newest build from this page.
+
+          Verify a download with SHA256SUMS: \`shasum -a 256 -c SHA256SUMS --ignore-missing\`
+          NOTES
+          cat notes.md
+
+      - name: Publish
+        run: |
+          title="Swarm for Mac $VERSION ($BUILD), unsigned test build"
+          if gh release view mac-latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit mac-latest --repo "$GITHUB_REPOSITORY" --title "$title" --notes-file notes.md --prerelease --target "$GITHUB_SHA"
+          else
+            gh release create mac-latest --repo "$GITHUB_REPOSITORY" --title "$title" --notes-file notes.md --prerelease --target "$GITHUB_SHA"
+          fi
+          # Move the tag to this commit so the release always describes what it ships.
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/mac-latest" -f sha="$GITHUB_SHA" -F force=true >/dev/null
+          gh release upload mac-latest --repo "$GITHUB_REPOSITORY" --clobber \
+            "dist/$NAME.dmg" "dist/$NAME.zip" dist/Swarm-macOS.dmg dist/Swarm-macOS.zip dist/SHA256SUMS
+          # Keep only the newest versioned build next to the stable names.
+          gh release view mac-latest --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | while read -r asset; do
+            case "$asset" in
+              Swarm-macOS.dmg|Swarm-macOS.zip|SHA256SUMS|"$NAME.dmg"|"$NAME.zip") ;;
+              *) gh release delete-asset mac-latest "$asset" --repo "$GITHUB_REPOSITORY" --yes ;;
+            esac
+          done
+          gh release view mac-latest --repo "$GITHUB_REPOSITORY" --json url,name,tagName,isPrerelease,assets --jq '{url, name, tagName, isPrerelease, assets: [.assets[] | {name, size}]}'

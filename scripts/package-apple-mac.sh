@@ -22,9 +22,13 @@ case "$mode" in
     payload="$repo/apple/build/MacControlPayload"
     node "$repo/scripts/stage-apple-mac.mjs" --check --arch "$arch"
     if command -v xcodegen >/dev/null; then (cd "$repo/apple" && xcodegen generate); fi
+    # Optional: SWARM_VERSION / SWARM_BUILD stamp CFBundleShortVersionString / CFBundleVersion.
+    version_settings=()
+    if [[ -n "${SWARM_VERSION:-}" ]]; then version_settings+=("MARKETING_VERSION=$SWARM_VERSION"); fi
+    if [[ -n "${SWARM_BUILD:-}" ]]; then version_settings+=("CURRENT_PROJECT_VERSION=$SWARM_BUILD"); fi
     xcodebuild -project "$repo/apple/Swarm.xcodeproj" -scheme Swarm-macOS -configuration Release \
       -derivedDataPath "$repo/apple/build-distribution" -destination 'generic/platform=macOS' \
-      "ARCHS=$xcode_archs" ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build
+      "ARCHS=$xcode_archs" ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO ${version_settings[@]+"${version_settings[@]}"} build
     app="$repo/apple/build-distribution/Build/Products/Release/Swarm.app"
     target="$app/Contents/Resources/MacControl"
     # Only a generated build product is replaced here. Source and website data are untouched.
