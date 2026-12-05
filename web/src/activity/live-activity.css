@@ -52,6 +52,8 @@
 .tool-detail > summary:hover { color: var(--color-text-primary); }
 .tool-detail__body { display: flex; flex-direction: column; gap: 4px; padding: 6px 0 4px 12px; border-left: 1px solid var(--color-border-tertiary); }
 .tool-detail__body h4 { margin: 4px 0 0; font-size: 11px; line-height: 16px; font-weight: 600; letter-spacing: 0.2px; text-transform: uppercase; color: var(--color-text-tertiary); }
+.tool-detail__image { display: block; width: min(100%, 240px); padding: 0; border: 1px solid var(--color-border-tertiary); border-radius: 6px; overflow: hidden; background: var(--color-bg-tertiary, rgba(127, 127, 127, 0.08)); cursor: zoom-in; }
+.tool-detail__image img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .tool-detail__meta { margin: 0; color: var(--color-text-tertiary); }
 .tool-detail__pre { margin: 0; max-width: 100%; max-height: 320px; overflow: auto; padding: 8px; border-radius: 6px; background: var(--color-bg-tertiary, rgba(127, 127, 127, 0.08)); font: 12px/16px var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--color-text-primary); }
 .tool-detail__more { align-self: flex-start; min-height: 24px; padding: 0; color: var(--color-text-secondary); text-decoration: underline; text-underline-offset: 2px; }

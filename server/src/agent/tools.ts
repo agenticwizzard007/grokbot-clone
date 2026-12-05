@@ -61,6 +61,7 @@ import { enabled as handoffsEnabled } from '../handoffs/db.js';
 import { flowStore } from '../flow/summary.js';
 import { VAULT_TOOLS, maybeVaultFill, vaultPolicy } from '../vault/fill.js';
 import { COMPUTER_JOB_TOOLS, COMPUTER_JOB_TOOL_NAMES } from './computer-job-tools.js';
+import { SHOW_FILE_TOOLS, saveScreenshot } from './show-file-tools.js';
 
 configureHandoffTools(handoffService);
 configureFlowTools(flowStore, handoffService);
@@ -115,17 +116,20 @@ const obj = (properties: Record<string, unknown>, required: string[] = []) => ({
 const configuredSettle = Number(process.env.COMPUTER_SETTLE_MS ?? 150);
 const settleMs = Number.isFinite(configuredSettle) ? Math.max(0, Math.min(2000, configuredSettle)) : 150;
 
-async function shot(ctx: ToolCtx, caption: string, actedScreen?: BotScreen): Promise<ToolResult> {
+async function shot(ctx: ToolCtx, caption: string, actedScreen?: BotScreen, show = false): Promise<ToolResult> {
   // Reuse the screen lease after an action. A read-only screenshot needs no delay.
   const screen = actedScreen ?? await computers.screen(ctx.userId, ctx.botId);
   if (actedScreen && settleMs) await new Promise((r) => setTimeout(r, settleMs));
   const s = await screen.screenshot();
+  // An explicit screenshot is also shown in the chat (fix 1205-b); the screenshots that follow actions stay model input only.
+  const savedFile = show ? saveScreenshot(ctx, s) : undefined;
   return {
     output: [
-      { type: 'input_text', text: `${caption} Screen is ${s.width}x${s.height}px.` },
+      { type: 'input_text', text: `${caption} Screen is ${s.width}x${s.height}px.${savedFile ? ' This screenshot is shown inline in the chat.' : ''}` },
       { type: 'input_image', image_url: `data:${s.mime};base64,${s.image}`, detail: 'high' },
     ],
     summary: caption,
+    ...(savedFile ? { savedFile } : {}),
   };
 }
 
@@ -164,6 +168,8 @@ export const TOOLS: ToolDef[] = [
   // Chat fixes (t205u): MCP servers from chat (approval card) and the takeover card.
   ...MCP_CHAT_TOOLS,
   ...TAKEOVER_TOOLS,
+  // Images and files from the Bot's computer, shown in the chat (fix 1205-b).
+  ...SHOW_FILE_TOOLS,
   {
     name: 'get_platform_state',
     description: 'Read authoritative Swarm configuration: this agent’s text model and provider, separate voice model, subscription CLI connection, recorded usage and optionally the model catalog or fresh connected-service status (include_connections). Use this for questions about this app; never browse Swarm or ask for a browser login to inspect its own configuration. Unknown subscription tiers or remaining provider allowance must not be guessed.',
@@ -190,7 +196,7 @@ export const TOOLS: ToolDef[] = [
     parameters: obj({}),
     activity: 'on_its_computer',
     label: 'Looking at the screen',
-    impl: async (_a, ctx) => shot(ctx, 'Current screen.'),
+    impl: async (_a, ctx) => shot(ctx, 'Current screen.', undefined, true),
   },
   {
     name: 'computer_click',
@@ -805,7 +811,10 @@ export const TOOLS: ToolDef[] = [
           ? [{ type: 'input_text', text: text || 'Screenshot:' }, ...images.map((i) => ({ type: 'input_image', image_url: `data:${i.mimeType};base64,${i.data}`, detail: 'high' }))]
           : text || '(no output)';
         const what = b.name === 'browser_navigate' ? `Opened ${String(a?.url ?? '')}` : b.name.replace(/^browser_/, '').replace(/_/g, ' ');
-        return { output, isError: r.isError === true, summary: r.isError ? `${what} failed` : what, replan: handedOff || recoveryResult.replan, endTurn: captchaStopped };
+        // An explicit page screenshot is also shown in the chat (fix 1205-b); the model still receives the image.
+        const savedFile = b.name === 'browser_take_screenshot' && r.isError !== true && images[0] ? saveScreenshot(ctx, { image: images[0].data, mime: images[0].mimeType }) : undefined;
+        if (savedFile && Array.isArray(output) && output[0] && 'text' in output[0]) output[0] = { ...output[0], text: `${output[0].text}\nThis screenshot is shown inline in the chat.` };
+        return { output, isError: r.isError === true, summary: r.isError ? `${what} failed` : what, replan: handedOff || recoveryResult.replan, endTurn: captchaStopped, ...(savedFile ? { savedFile } : {}) };
       },
     });
   }

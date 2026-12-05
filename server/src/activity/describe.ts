@@ -81,7 +81,7 @@ export function describeTool(name: string, rawArgs: unknown, label: string): Too
 }
 
 /** Tool output as redacted text, truncated for storage. */
-export function resultText(output: unknown, max = 16000): { text: string | null; truncated: boolean } {
+export function resultText(output: unknown, max = 16000, imageNote = '[Screenshot: sent to the Bot as an image]'): { text: string | null; truncated: boolean } {
   if (output === undefined || output === null) return { text: null, truncated: false };
   let text: string;
   if (typeof output === 'string') {
@@ -91,7 +91,7 @@ export function resultText(output: unknown, max = 16000): { text: string | null;
   } else if (Array.isArray(output)) {
     // Responses API content parts: keep the text, describe images.
     text = output.map(part => part && typeof part === 'object' && 'text' in part ? String((part as { text: unknown }).text)
-      : part && typeof part === 'object' && (part as { type?: string }).type === 'input_image' ? '[image]' : JSON.stringify(part)).join('\n');
+      : part && typeof part === 'object' && (part as { type?: string }).type === 'input_image' ? imageNote : JSON.stringify(part)).join('\n');
     text = redactText(text);
   } else text = JSON.stringify(redactValue(output), null, 2);
   if (!text) return { text: null, truncated: false };

@@ -35,6 +35,7 @@ import { MessageAttachments } from './MessageAttachments';
 import { stepApprovalOutcome } from '../lib/stepApproval';
 import { savedFileLine, savedFileLinksByMessage, outputImages } from '../lib/savedFiles';
 import { AgentOutputImages } from './AgentOutputImages';
+import { ComputerLiveControl, StepComputerControl, isComputerStep } from './ComputerLiveControl';
 import { handoffTurnFinished } from '../handoffs/presentation';
 import { HandoffRow, type HandoffRowBody } from '../handoffs/HandoffRow';
 import { groupReceipts } from '../handoffs/groupReceipts';
@@ -198,7 +199,7 @@ function stepIcon(name: string, status: string): LucideIcon {
   return Wrench;
 }
 
-function Steps({ rows, visibility }: { rows: Row[]; visibility: ComponentVisibility }) {
+function Steps({ rows, visibility, computerSeq }: { rows: Row[]; visibility: ComponentVisibility; computerSeq?: number }) {
   const clean = useDisplayText();
   const [open, setOpen] = useState(visibility === 'show');
   useEffect(() => { setOpen(visibility === 'show'); }, [visibility]);
@@ -248,6 +249,7 @@ function Steps({ rows, visibility }: { rows: Row[]; visibility: ComponentVisibil
               {c.status === 'interrupted' && <span className="step__summary">Interrupted</span>}
               </>}
               {c.screenshot && <img className="step__shot" src={c.screenshot} alt="" />}
+              {r.seq === computerSeq && <StepComputerControl botId={r.botId} />}
               <StepDetail botId={r.botId} generation={r.generation} seq={r.seq} />
             </li>;
           })}
@@ -386,6 +388,11 @@ export const Transcript = memo(function Transcript({ bot, generation, rows, live
   const exchanges = useAgentExchanges(bot.id, generation, loaded && bot.kind !== 'room', connected);
   const previewDecisions = useCustomization(s => s.previewDecisions);
   const visibleRows = useMemo(() => previewMessageRows(rows.filter(r => !isInternalRow(r)), previewDecisions), [rows, previewDecisions]);
+  // The latest browser or screen step in this chat carries Watch and Take over (fix 1205-b).
+  const computerSeq = useMemo(() => {
+    for (let i = visibleRows.length - 1; i >= 0; i--) { const body = visibleRows[i].body; if (body.type === 'tool-call' && isComputerStep(body.name)) return visibleRows[i].seq; }
+    return undefined;
+  }, [visibleRows]);
   const savedFileLinks = useMemo(() => savedFileLinksByMessage(visibleRows), [visibleRows]);
   const groups = useMemo(() => groupExchanges(exchanges.exchanges, visibleRows), [exchanges.exchanges, visibleRows]);
   live = userFacingLive(live);
@@ -570,6 +577,7 @@ export const Transcript = memo(function Transcript({ bot, generation, rows, live
   return (
     <div className="transcript-wrap" data-ui-id="chat.runLog" data-ui-visibility={runLog}>
     <CompletedReplyAnnouncer key={`${bot.id}:${generation}`} rows={visibleRows} loaded={loaded} botName={bot.name} />
+    <ComputerLiveControl bot={bot} />
 
     <div className="transcript" ref={scrollRef} onScroll={onScroll} data-bot-id={bot.id} data-generation={generation}>
       <Page type="chat" className="transcript-page"><div className={`transcript__col${loaded && !settled ? ' is-settling' : ''}`} aria-busy={loaded && !settled ? true : undefined}>
@@ -592,7 +600,7 @@ export const Transcript = memo(function Transcript({ bot, generation, rows, live
             case 'divider':
               return <div key={it.key} className="divider">{dividerLabel(it.ts)}</div>;
             case 'steps':
-              return <Fragment key={it.key}><Steps rows={it.rows} visibility={runLog} /><RunImages rows={it.rows} /></Fragment>;
+              return <Fragment key={it.key}><Steps rows={it.rows} visibility={runLog} computerSeq={computerSeq} /><RunImages rows={it.rows} /></Fragment>;
             case 'row':
               return <SystemRow key={it.key} row={it.row} />;
             case 'failed':
@@ -602,7 +610,7 @@ export const Transcript = memo(function Transcript({ bot, generation, rows, live
               return (
                 <div key={it.key} className={`group is-${it.side}`} style={height ? { minHeight: height } : undefined}>
                   {it.side === 'left' && <AgentMessageHeading bot={bot} from={it.from} />}
-                  {it.runRows && <Steps rows={it.runRows} visibility={runLog} />}
+                  {it.runRows && <Steps rows={it.runRows} visibility={runLog} computerSeq={computerSeq} />}
                   {it.runRows && <RunImages rows={it.runRows} />}
                   {it.from && it.from.kind !== 'bot' && <SenderLabel from={it.from} />}
                   {it.rows.map((r, i) => (

@@ -954,7 +954,7 @@ async function processCalls(ctx: ToolCtx, st: PendingState, options: { nested?: 
     // Central redaction: no decrypted vault value leaves a tool result for history, transcripts, SSE or the model.
     res = scrubToolResult(res, botId);
     // Live activity keeps the redacted output for the expandable result.
-    recordToolResult(userId, botId, getBotRow(botId)?.generation ?? -1, c.rowSeq, res.output);
+    recordToolResult(userId, botId, getBotRow(botId)?.generation ?? -1, c.rowSeq, res.output, res.isError === true ? undefined : res.savedFile);
     if (['SWARM_APPS_SEARCH', 'SWARM_APPS_EXECUTE'].includes(c.name) && (res.isError || res.summary === 'failed')) {
       failure = res.summary && res.summary !== 'failed' ? res.summary : 'The connected app operation failed. Check the connection in Settings, then retry. Review activity before repeating any external action.';
       res.endTurn = true;
