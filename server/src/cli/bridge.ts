@@ -60,8 +60,9 @@ export function cliRequest(userId: string, method: 'status' | 'generate' | 'cata
   const result = withCliDiagnostics(params, cliRuntime(userId), work, attribution(), recordCliRun(userId));
   // The plan's usage changed: re-read it in the background (no prompt is sent).
   const provider = (params as { provider?: unknown })?.provider;
-  if (provider === 'claude' || provider === 'codex') void result.then(finished, finished);
-  function finished() { noteCliRunFinished(userId, provider as CliProvider, () => hub.emit(userId, { type: 'usage' })); }
+  // A Claude turn also reports its plan windows (planUsage, from its rate_limit_event); that reading is kept at once.
+  if (provider === 'claude' || provider === 'codex') void result.then(value => finished((value as { planUsage?: unknown } | null)?.planUsage), () => finished());
+  function finished(planUsage?: unknown) { noteCliRunFinished(userId, provider as CliProvider, () => hub.emit(userId, { type: 'usage' }), planUsage); }
   return result;
 }
 

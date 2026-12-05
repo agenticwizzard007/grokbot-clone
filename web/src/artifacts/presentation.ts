@@ -10,3 +10,11 @@ export function artifactKind(filename: string) {
 }
 export const artifactTitle = (filename: string) => filename.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ');
 export const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase() || '?';
+const PREVIEW_IMAGE_MIME = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/svg+xml']);
+/**
+ * Whether the preview route can show this artifact as an image: png, jpeg, gif, webp and svg by
+ * name or stored type. A .svg name wins over a legacy application/octet-stream type. Callers show
+ * it only through <img>, never by putting svg markup into the page.
+ */
+export const isPreviewableImage = (filename: string, mimeType?: string) =>
+  /\.(png|jpe?g|gif|webp|svg)$/i.test(filename) || PREVIEW_IMAGE_MIME.has((mimeType ?? '').toLowerCase());

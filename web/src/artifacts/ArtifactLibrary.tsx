@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUpRight, Boxes, Search, LayoutGrid, List, RefreshCw, Share2, MessageSquare, Users, Lock, X } from 'lucide-react';
 import { artifactApi, type CollaborativeArtifact } from './api';
-import { artifactKind, artifactTitle, initials } from './presentation';
+import { artifactKind, artifactTitle, initials, isPreviewableImage } from './presentation';
+import { artifactPreviewUrl } from '../lib/savedFiles';
 import { ArtifactDialog } from './ArtifactViewer';
 import { relativeShort } from '../lib/time';
 import { formatBytes } from '../components/config/ui';
@@ -65,7 +66,7 @@ export function ArtifactLibrary({ botId }: { botId?: string }) {
         const type = artifactKind(file.filename), Icon = type.Icon;
         return <article className="artifact-card" key={file.id}>
           <button type="button" className={`artifact-card__preview artifact-tone-${type.key}`} aria-label={`Preview ${file.filename}`} onClick={() => setSelected({ id: file.id, tab: 'preview' })}>
-            <span className="artifact-card__type">{type.extension || 'FILE'}</span><Icon size={38} strokeWidth={1.3} aria-hidden /><span className="artifact-card__preview-label">{type.label}</span><ArrowUpRight size={17} className="artifact-card__open" aria-hidden />
+            <span className="artifact-card__type">{type.extension || 'FILE'}</span>{isPreviewableImage(file.filename, file.mimeType) && <ArtifactThumbnail key={`${file.id}:${file.sha256}`} id={file.id} />}<Icon size={38} strokeWidth={1.3} aria-hidden /><span className="artifact-card__preview-label">{type.label}</span><ArrowUpRight size={17} className="artifact-card__open" aria-hidden />
           </button>
           <div className="artifact-card__body"><div className="artifact-card__title-row"><button type="button" className="artifact-card__title" onClick={() => setSelected({ id: file.id, tab: 'preview' })} title={file.filename}>{artifactTitle(file.filename)}</button></div>
             <p className="artifact-card__filename" title={file.filename}>{file.filename}</p>
@@ -80,4 +81,16 @@ export function ArtifactLibrary({ botId }: { botId?: string }) {
     </div>}
     {selected && <ArtifactDialog id={selected.id} initialTab={selected.tab} onClose={() => { setSelected(undefined); void load(); }} />}
   </section>;
+}
+
+/**
+ * An image artifact's picture inside its card, svg included, loaded only as <img> from the preview
+ * route so svg markup never enters the page. It covers the fixed-size preview box, so loading it
+ * never moves the layout, and the type icon underneath stays when it is slow or fails.
+ */
+function ArtifactThumbnail({ id }: { id: string }) {
+  const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');
+  if (state === 'failed') return null;
+  return <img className={`artifact-card__thumb${state === 'ready' ? ' is-ready' : ''}`} src={artifactPreviewUrl(id)} alt="" loading="lazy" decoding="async"
+    onLoad={event => setState(event.currentTarget.naturalWidth > 0 ? 'ready' : 'failed')} onError={() => setState('failed')} />;
 }

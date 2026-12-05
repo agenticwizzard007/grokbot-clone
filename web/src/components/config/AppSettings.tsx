@@ -1,4 +1,5 @@
 import { SettingsMenu } from './SettingsControls';
+import { useSettledReveal } from '../../lib/useSettledReveal';
 import { AgentsInfoTip } from '../../handoffs/AgentsInfoTip';
 import { Section, Card, Row, ButtonGroup } from '../layout';
 import { ProviderMark } from '../ProviderMark';
@@ -117,7 +118,9 @@ export function AgentsSection() {
   const state = (resource: { loading: boolean; error?: string; retry: () => void }) => resource.error
     ? <Row role="alert" title={<span className="settings-inline"><span className="cfg-chip">Unavailable</span><AgentsInfoTip label="Load error">{resource.error}</AgentsInfoTip></span>} trailing={<button type="button" className="cfg-btn cfg-btn--secondary" onClick={resource.retry}>Retry</button>} />
     : resource.loading ? <Row title={<span role="status">Loading</span>} /> : null;
-  return <div className="agents-settings settings-stack" aria-busy={busy || policy.loading || links.loading}>
+  // The policy and the sender's links arrive separately; show the page once both have answered.
+  const reveal = useSettledReveal(!!(policy.data || policy.error) && (!sender || !settings?.enabled || !links.loading));
+  return <div className="agents-settings settings-stack" style={reveal.style} aria-busy={busy || policy.loading || links.loading}>
     <Section title="Handoffs" action={<AgentsInfoTip label="About handoffs">Send finished work to another agent. Team allows any available teammate; Links only follows standing links; Off stops agent sends. You can still send work yourself. Limits: 20 per agent per hour, 100 per account per day.</AgentsInfoTip>}>
       {!settings && <Card variant="list">{state(policy)}</Card>}
       {settings && <Card variant="list">

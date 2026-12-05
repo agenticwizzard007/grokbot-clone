@@ -41,6 +41,9 @@
 .artifact-library .artifact-grid .artifact-card__preview { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; width: 100%; height: 124px; min-height: 124px; background: var(--artifact-tint); color: var(--artifact-ink, var(--artifact-tone)); border-bottom: 1px solid color-mix(in srgb, var(--artifact-tone) 8%, transparent); }
 .artifact-card__preview > svg:not(.artifact-card__open) { width: 58px; height: 58px; padding: 12px; border-radius: 13px; background: color-mix(in srgb, var(--color-bg-pane) 75%, transparent); box-shadow: 0 2px 4px rgb(0 0 0 / 3%); }
 .artifact-card__type { position: absolute; left: 14px; top: 12px; font-size: 10px; letter-spacing: 1px; font-weight: 600; }
+.artifact-card__thumb { position: absolute; inset: 30px 14px 10px; width: calc(100% - 28px); height: calc(100% - 40px); object-fit: contain; opacity: 0; pointer-events: none; }
+.artifact-card__thumb.is-ready { opacity: 1; }
+.artifact-card__preview:has(.artifact-card__thumb.is-ready) > :is(svg:not(.artifact-card__open), .artifact-card__preview-label) { visibility: hidden; }
 .artifact-card__preview-label { font-size: 11px; }
 .artifact-card__open { position: absolute; right: 13px; top: 12px; opacity: .55; }
 .artifact-card__body { padding: 17px 16px 12px; min-width: 0; }
@@ -62,6 +65,7 @@
 .artifact-library .artifact-grid.is-list .artifact-card__preview { height: 76px; min-height: 76px; border-radius: 9px; border: none; }
 .artifact-grid.is-list .artifact-card__preview > svg:not(.artifact-card__open) { width: 46px; height: 46px; padding: 10px; }
 .artifact-grid.is-list :is(.artifact-card__type,.artifact-card__preview-label,.artifact-card__open) { display: none; }
+.artifact-grid.is-list .artifact-card__thumb { inset: 6px; width: calc(100% - 12px); height: calc(100% - 12px); }
 .artifact-grid.is-list .artifact-card__body { padding: 0; }
 .artifact-grid.is-list .artifact-card__filename { margin-bottom: 5px; }
 .artifact-grid.is-list .artifact-card__creator { max-width: 260px; }

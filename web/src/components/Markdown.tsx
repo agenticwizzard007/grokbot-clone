@@ -1,6 +1,9 @@
 import { lazy, memo, Suspense, useEffect, useRef, useState } from 'react';
 
-const Renderer = lazy(() => import('./MarkdownRenderer').then(m => ({ default: m.Markdown })));
+let rendererModule: Promise<typeof import('./MarkdownRenderer')> | undefined;
+/** Load the parser chunk once. The transcript waits for it before showing history, so parsed messages never resize after first paint. */
+export const preloadMarkdown = () => (rendererModule ??= import('./MarkdownRenderer'));
+const Renderer = lazy(() => preloadMarkdown().then(m => ({ default: m.Markdown })));
 
 /** Assistant message markdown: paragraphs, lists, blockquotes, inline code, code blocks (screen 02), tables. */
 export const Markdown = memo(function Markdown({ text, savedFileLinks }: { text: string; savedFileLinks?: string[] }) {

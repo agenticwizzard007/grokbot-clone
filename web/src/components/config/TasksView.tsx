@@ -137,8 +137,9 @@ function WorkWorkspace() {
           {!unavailable && tab === 'Reports' && <WorkReports key={`${userId}:${workBotKey(selectedBot)}`} botId={botFilter} location={context.report} onLocation={report => updateContext({ report })} onHeading={setHeading} />}
           {tab === 'Tasks' && <div className="tasks-board-area">
           {firstLoad && <TasksBoardSkeleton />}
-          {/* Mounted while hidden so the workflow map loads behind the skeleton. */}
-          <div style={{ display: firstLoad ? 'none' : 'contents' }}>
+          {/* Mounted while hidden so the workflow map loads behind the skeleton. Hidden, not display: none,
+              so the map measures its real width and is already laid out when the board appears. */}
+          <div style={{ display: 'contents', visibility: firstLoad ? 'hidden' : undefined }} aria-hidden={firstLoad || undefined}>
           {needsInput > 0 && <Card tone="warning" className="tasks-needs-input" role="status" data-testid="tasks-needs-input">
             <CircleAlert size={18} aria-hidden /><span>{needsInput} {needsInput === 1 ? 'task needs' : 'tasks need'} your input</span>
             <button type="button" className="link-btn" onClick={review}>Review<ArrowRight size={16} aria-hidden /></button>

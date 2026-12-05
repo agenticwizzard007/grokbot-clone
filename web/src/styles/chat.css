@@ -50,6 +50,9 @@
 .transcript { position: relative; flex: 1 1 0; min-height: 0; contain: strict; overflow-y: auto; overflow-x: hidden; padding: 60px 16px 16px; overflow-anchor: none; }
 .transcript__col { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; max-width: 960px; margin: 0 auto; min-height: 100%; justify-content: flex-end; }
 .transcript__col > * { max-width: 100%; }
+/* First layout runs hidden (laid out, measured and scrolled, not painted) so history appears in its final place. */
+.transcript__col.is-settling > :not(.message-skeleton) { visibility: hidden; }
+.transcript__col.is-settling > .message-skeleton { position: sticky; bottom: 0; }
 .transcript__older, .transcript__error { align-self: center; font-size: var(--text-xs); color: var(--color-text-secondary); }
 .transcript__older { padding: 8px 12px; border-radius: 6px; }
 .transcript__older:hover { color: var(--color-ink); }
@@ -348,7 +351,8 @@
 @media (hover: hover) and (pointer: fine) {
   .app.paper-shell .bubble-wrap.is-left .bubble__copy { position: absolute; right: 0; bottom: 0; background: var(--color-bg-pane); }
 }
-.app.paper-shell .chat:has(.message-skeleton) .composer__note { display: none; }
+/* Keep the note's line while history loads, so the composer does not move up when it appears. */
+.app.paper-shell .chat:has(.message-skeleton) .composer__note { visibility: hidden; }
 
 .app.paper-shell .jump-btn { min-height: var(--control-h); height: auto; }
 
@@ -375,6 +379,9 @@
 .app.paper-shell #shell-chat-header .chat__pill-anchor { gap: 0; margin-left: 6px; }
 .app.paper-shell #shell-chat-header .chat__pill { gap: 4px; }
 .app.paper-shell #shell-chat-header .chat__pill-name { font-size: 15px; line-height: 22px; font-weight: 600; letter-spacing: 0; }
+/* The Bot name stays on one line ("Brand Banner Studio" wrapped at 768); a long name ends in an
+   ellipsis and keeps the full name in its title. */
+.app.paper-shell #shell-chat-header .chat__pill-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .app.paper-shell #shell-chat-header .chat__subtitle { font-size: 12px; line-height: 16px; color: var(--color-text-tertiary); }
 .app.paper-shell #shell-chat-header .chat__header-right { gap: 8px; }
 .app.paper-shell #shell-chat-header .chat__voice { width: 44px; height: 44px; min-width: 44px; min-height: 44px; border: 0; border-radius: 10px; background: transparent; color: var(--color-text-primary); }

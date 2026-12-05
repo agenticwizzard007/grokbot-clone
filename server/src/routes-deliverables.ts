@@ -6,7 +6,6 @@ import { requireUser, type AuthVars } from './lib/auth.js';
 import { DeliverableError, getRoutineRun, listArtifacts, listDeliveries, listRoutineRuns,
   getArtifact, getDelivery, getDeliveryTarget, requestDelivery, retryDelivery, sendDelivery, prepareDeliveryAction, deliveryDestinationSchema, deliveryByKey, deliveryCommand, recordDeliveryCommand, reconcileDelivery, targetIdentity } from './deliverables/index.js';
 
-import { readArtifact } from './deliverables/artifacts.js';
 import { imageInfo } from './deliverables/images.js';
 import { artifactLibrary, collaborationArtifact, sharedArtifactContent, artifactMembers, setArtifactMember, artifactComments, addArtifactComment } from './deliverables/collaboration.js';
 
@@ -67,15 +66,18 @@ deliverablesApi.get('/artifacts/:artifactId/download', (c) => {
   });
 });
 /**
- * Inline preview of an agent's image output for the chat. Owner only: another account, a shared
- * viewer or a guessed id gets 404, and no session gets 401. Only png, jpeg, webp, gif and svg
- * whose bytes match their type are served; everything else stays a download. SVG is shown through
- * <img>, where scripts never run, and the sandbox policy also blocks them when the URL is opened
- * directly. Inline styles stay allowed so CSS animation in an svg still plays. Every request is
- * checked (no-cache), and the content hash lets the browser reuse its copy after that check.
+ * Inline preview of an agent's image output for the chat and the artifact library. The owner and
+ * accounts the owner explicitly shared the artifact with (who may already download it) get the
+ * image; another account or a guessed id gets 404, and no session gets 401. Only png, jpeg, webp,
+ * gif and svg whose bytes match their type are served; everything else stays a download. SVG is
+ * always served as image/svg+xml (also for rows stored as application/octet-stream) and the UI
+ * shows it only through <img>, where scripts never run; the policy below also blocks scripts and
+ * other loads when the URL is opened directly. Inline styles stay allowed so CSS animation in an
+ * svg still plays. Every request is checked (no-cache), and the content hash lets the browser
+ * reuse its copy after that check.
  */
 deliverablesApi.get('/artifacts/:artifactId/preview', (c) => {
-  const { artifact, content } = readArtifact(c.get('user').id, c.req.param('artifactId'));
+  const { artifact, content } = sharedArtifactContent(c.get('user').id, c.req.param('artifactId'));
   const image = imageInfo(content, artifact.filename, artifact.mimeType);
   if (!image) throw new DeliverableError('Not found.', 404);
   const asciiName = artifact.filename.replace(/[^A-Za-z0-9._-]/g, '_');

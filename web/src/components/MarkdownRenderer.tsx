@@ -3,10 +3,20 @@ import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkBreaks from 'remark-breaks';
 import { inAppHash } from '../lib/savedFiles';
+import { INTERNAL_ID_PATTERN } from '../lib/stripInternalIds';
 
-function MarkdownLink({ node: _n, ...props }: React.ComponentProps<'a'> & { node?: unknown }) {
+/**
+ * A bare URL keeps its exact target (internal ids included, or the link would break). Its visible
+ * text is the URL itself, so when that would show an internal id, show the site name instead.
+ */
+function linkLabel(children: React.ReactNode, href: string | undefined): React.ReactNode {
+  if (typeof children !== 'string' || !href || children !== href || !INTERNAL_ID_PATTERN.test(children)) return children;
+  try { return new URL(href).hostname || children; } catch { return children; }
+}
+
+function MarkdownLink({ node: _n, children, ...props }: React.ComponentProps<'a'> & { node?: unknown }) {
   // Hash navigation keeps the transcript and its Back history in this tab.
-  return <a {...props} target={inAppHash(props.href) ? undefined : '_blank'} rel="noreferrer noopener" />;
+  return <a {...props} target={inAppHash(props.href) ? undefined : '_blank'} rel="noreferrer noopener">{linkLabel(children, props.href)}</a>;
 }
 
 const components: Components = {
