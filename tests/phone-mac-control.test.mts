@@ -1,0 +1,443 @@
+// Phone control of the Mac, relayed through the server: linking, authorization, relay, Stop, limits, audit,
+// the Mac's own CLI plans and the offline choice. Real routes and sockets; the Mac companion is a stub.
+import assert from 'node:assert/strict';
+import { after, beforeEach, test } from 'node:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import http from 'node:http';
+import { once } from 'node:events';
+import { WebSocket } from 'ws';
+import { Hono } from 'hono';
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-phone-mac-'));
+Object.assign(process.env, { DB_PATH: path.join(root, 'test.db'), FILES_DIR: root, SESSION_SECRET: 'phone-mac-test', COMPUTER_PROVIDER: 'cloudvm', VM_ALLOWED_USERS: '*', VM_DRIVER: 'fake', SERVER_URL: 'https://swarm.test', APP_URL: 'https://swarm.test', MAC_OFFLINE_WAIT_MS: '300' });
+const { db } = await import('../server/src/db.js');
+const { createSession } = await import('../server/src/lib/auth.js');
+const { attachComputerSockets, computers } = await import('../server/src/computers/index.js');
+const { nativeLocal } = await import('../server/src/computers/local.js');
+const { localComputerApi } = await import('../server/src/computers/local-routes.js');
+const { macControlApi, mapInput, safeUrl } = await import('../server/src/mac-control/routes.js');
+const { resetMacRateLimits, MAC_LIMITS, CODE_ATTEMPTS, codeLockout, codeFailed } = await import('../server/src/mac-control/rate-limit.js');
+const { normalizeCode, randomCode, CODE_ALPHABET, setMacPreferences } = await import('../server/src/mac-control/store.js');
+const { setLive, getLive } = await import('../server/src/store.js');
+const { attachCliSocket, cliRequest } = await import('../server/src/cli/bridge.js');
+const { withUsage } = await import('../server/src/usage-context.js');
+
+for (const id of ['a', 'b']) {
+  db.prepare('INSERT INTO users(id,email,name,created_at) VALUES (?,?,?,?)').run(id, `${id}@example.test`, id, Date.now());
+  db.prepare('INSERT INTO bots(id,user_id,name,created_at,updated_at) VALUES (?,?,?,?,?)').run(`bot-${id}`, id, `Bot ${id}`, Date.now(), Date.now());
+}
+const app = new Hono();
+app.get('/session/:id', c => { createSession(c, c.req.param('id')); return c.json({ ok: true }); });
+app.route('/api/computer/local', localComputerApi);
+app.route('/api/mac', macControlApi);
+
+const cookieOf = (res: Response, name: string) => res.headers.getSetCookie().find(v => v.startsWith(`${name}=`) && !v.startsWith(`${name}=;`))?.split(';')[0] ?? null;
+async function sessionFor(id: string) { return cookieOf(await app.request(`/session/${id}`), 'swarm_session')!; }
+const jar = (...parts: (string | null | undefined)[]) => parts.filter(Boolean).join('; ');
+const call = (url: string, cookie: string | null, method = 'GET', body?: unknown, headers: Record<string, string> = {}) => app.request(`/api/mac${url}`, {
+  method, headers: { ...(cookie ? { cookie } : {}), 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.9', ...headers }, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+});
+
+const server = http.createServer();
+attachComputerSockets(server);
+attachCliSocket(server);
+await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
+const wsOrigin = `ws://127.0.0.1:${(server.address() as { port: number }).port}`;
+const sockets = new Set<WebSocket>();
+
+const sessionA = await sessionFor('a');
+const sessionB = await sessionFor('b');
+
+/** Pair account a's Mac and connect a stub companion that records every message and answers requests. */
+async function connectMac(userCookie = sessionA, extra: Record<string, unknown> = {}) {
+  const r = await app.request('/api/computer/local/pair', { method: 'POST', headers: { cookie: userCookie, 'content-type': 'application/json' }, body: JSON.stringify({ desktop: true }) });
+  assert.equal(r.status, 200);
+  const { token } = await r.json();
+  return startCompanion(token, extra);
+}
+async function startCompanion(token: string, extra: Record<string, unknown> = {}) {
+  const ws = new WebSocket(`${wsOrigin}/api/companion/local`);
+  sockets.add(ws);
+  await once(ws, 'open');
+  const messages: any[] = [];
+  let welcomed: (msg: any) => void;
+  const welcome = new Promise<any>(resolve => { welcomed = resolve; });
+  // One listener from the start, so messages sent right after the welcome are never missed.
+  ws.on('message', raw => {
+    const msg = JSON.parse(String(raw));
+    if (msg.type === 'welcome' || msg.type === 'error') return welcomed(msg);
+    messages.push(msg);
+    if (typeof msg.id === 'number') {
+      const result = msg.method === 'list_apps' ? { running: ['Finder'], installed: ['Notes', 'Safari'] }
+        : msg.method === 'cli.status' ? { claude: { installed: true, version: '2.1.3', signedIn: true, subscription: true, plan: 'Claude Max' }, codex: { installed: false } }
+        : msg.method === 'screenshot' ? { data: '/9j/2Q==', width: 1000, height: 600 } : {};
+      ws.send(JSON.stringify({ id: msg.id, result }));
+    }
+  });
+  ws.send(JSON.stringify({ type: 'hello', token, name: 'Studio Mac', platform: 'darwin-arm64', desktop: true, mode: 'desktop', width: 1000, height: 600, capabilities: { browser: true, shell: true, halt: true, cli: true }, resume: true, ...extra }));
+  assert.equal((await welcome).type, 'welcome');
+  return { ws, token, messages };
+}
+const waitFor = async (check: () => boolean, ms = 2000) => { const end = Date.now() + ms; while (!check()) { if (Date.now() > end) throw new Error('timed out'); await new Promise(r => setTimeout(r, 10)); } };
+
+/** Create a link on the Mac (account a) and exchange it from a fresh, signed-out phone. */
+async function linkPhone(name = 'Alex iPhone') {
+  const created = await call('/link', sessionA, 'POST');
+  assert.equal(created.status, 200);
+  const link = await created.json();
+  const token = new URL(link.link).hash.replace('#t=', '');
+  const res = await call('/link/exchange', null, 'POST', { token, name, kind: 'phone' });
+  assert.equal(res.status, 200, await res.clone().text());
+  return { link, token, device: (await res.json()).device, session: cookieOf(res, 'swarm_session')!, deviceCookie: cookieOf(res, 'swarm_device')! };
+}
+const auditRows = (userId: string) => db.prepare('SELECT * FROM mac_control_audit WHERE user_id=? ORDER BY id').all(userId) as any[];
+
+beforeEach(() => { resetMacRateLimits(); });
+after(async () => {
+  await Promise.all([...sockets].filter(ws => ws.readyState !== WebSocket.CLOSED).map(async ws => { const closed = once(ws, 'close'); ws.terminate(); await closed; }));
+  await new Promise(r => setTimeout(r, 30));
+  await new Promise<void>(r => server.close(() => r()));
+  db.close(); fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('short codes use a readable alphabet and accept common spellings', () => {
+  for (let i = 0; i < 200; i++) { const code = randomCode(); assert.equal(code.length, 8); assert.ok([...code].every(ch => CODE_ALPHABET.includes(ch))); }
+  assert.equal(normalizeCode('abcd-efgh'), 'ABCDEFGH');
+  assert.equal(normalizeCode(' ABCD EFGH '), 'ABCDEFGH');
+  for (const bad of ['ABCD-EFG', 'ABCD-EFG0', 'ABCDEFGHI', 'ABCD-EFGO', '', null, 42]) assert.equal(normalizeCode(bad), null);
+});
+
+test('a link needs the Mac online; it is single use, bound to the account and the Mac, and signs a signed-out phone in', async () => {
+  assert.equal((await call('/link', sessionA, 'POST')).status, 409, 'no Mac connected yet');
+  const mac = await connectMac();
+  const created = await call('/link', sessionA, 'POST');
+  assert.equal(created.status, 200);
+  const link = await created.json();
+  assert.match(link.code, /^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+  assert.match(link.link, /^https:\/\/swarm\.test\/link#t=sml_/);
+  assert.match(link.appLink, /^so\.swarms\.app:\/\/link\?t=sml_/);
+  assert.match(link.qrSvg, /^<svg/);
+  assert.ok(link.expiresAt - Date.now() <= 5 * 60_000 && link.expiresAt - Date.now() > 4 * 60_000);
+  // Only hashes are stored.
+  const row = db.prepare('SELECT * FROM mac_link_codes WHERE user_id=?').get('a') as any;
+  assert.ok(!JSON.stringify(row).includes(link.code.replace('-', '')) && !JSON.stringify(row).includes(new URL(link.link).hash.slice(3)));
+  assert.equal(row.mac_token_hash, nativeLocal.pairingHashOf('a'));
+
+  const res = await call('/link/exchange', null, 'POST', { code: link.code.toLowerCase(), name: 'Alex iPhone', kind: 'phone' });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.signedIn, true);
+  assert.equal(body.device.name, 'Alex iPhone');
+  const phoneSession = cookieOf(res, 'swarm_session')!, deviceCookie = cookieOf(res, 'swarm_device')!;
+  assert.ok(phoneSession && deviceCookie);
+  assert.match(res.headers.getSetCookie().find(v => v.startsWith('swarm_device='))!, /HttpOnly/i);
+  const status = await (await call('/status', jar(phoneSession, deviceCookie))).json();
+  assert.equal(status.linked, true);
+  assert.equal(status.mac.online, true);
+  assert.equal(status.mac.name, 'Studio Mac');
+
+  const again = await call('/link/exchange', null, 'POST', { code: link.code });
+  assert.equal(again.status, 400, 'single use');
+  assert.equal((await again.json()).code, 'link_used');
+  mac.ws.close();
+  await waitFor(() => !nativeLocal.companionConnected('a'));
+});
+
+test('expired links, other accounts and a disconnected Mac are refused and audited', async () => {
+  const mac = await connectMac();
+  // Expired.
+  let created = await (await call('/link', sessionA, 'POST')).json();
+  db.prepare('UPDATE mac_link_codes SET expires_at=? WHERE user_id=?').run(Date.now() - 1, 'a');
+  let res = await call('/link/exchange', null, 'POST', { code: created.code });
+  assert.equal(res.status, 400);
+  assert.equal((await res.json()).code, 'link_expired');
+  // Signed in to another account: refused, consumed, and recorded for both accounts.
+  created = await (await call('/link', sessionA, 'POST')).json();
+  res = await call('/link/exchange', sessionB, 'POST', { code: created.code });
+  assert.equal(res.status, 403);
+  assert.equal((await res.json()).code, 'wrong_account');
+  assert.ok(auditRows('a').some(r => r.action === 'cross_account' && r.result === 'denied'));
+  assert.ok(auditRows('b').some(r => r.action === 'cross_account' && r.result === 'denied'));
+  assert.equal((await call('/link/exchange', null, 'POST', { code: created.code })).status, 400, 'never left usable');
+  // The Mac that made the code was disconnected (its pairing revoked).
+  created = await (await call('/link', sessionA, 'POST')).json();
+  await app.request('/api/computer/local', { method: 'DELETE', headers: { cookie: sessionA } });
+  res = await call('/link/exchange', null, 'POST', { code: created.code });
+  assert.equal(res.status, 409);
+  assert.equal((await res.json()).code, 'mac_unpaired');
+  await waitFor(() => mac.ws.readyState === WebSocket.CLOSED);
+});
+
+test('wrong short codes are limited per source, then locked out', async () => {
+  for (let i = 0; i < CODE_ATTEMPTS.perSource; i++) {
+    const res = await call('/link/exchange', null, 'POST', { code: 'ZZZZ-ZZZZ' });
+    assert.equal(res.status, 400);
+  }
+  const locked = await call('/link/exchange', null, 'POST', { code: 'ZZZZ-ZZZZ' });
+  assert.equal(locked.status, 429);
+  const body = await locked.json();
+  assert.equal(body.code, 'rate_limited');
+  assert.ok(body.retryAfter > 60 && locked.headers.get('retry-after'));
+  // Another source is not locked out by this one, but the global budget stops a distributed guess.
+  assert.equal(codeLockout(['ip:198.51.100.7']), 0);
+  resetMacRateLimits();
+  for (let i = 0; i < CODE_ATTEMPTS.global; i++) codeFailed([`ip:10.0.${i >> 8}.${i & 255}`]);
+  assert.ok(codeLockout(['ip:198.51.100.7']) > 60);
+});
+
+test('only the account\'s own, unrevoked devices may use the relay; revocation applies mid-session', async () => {
+  const mac = await connectMac();
+  const phone = await linkPhone();
+  const own = jar(phone.session, phone.deviceCookie);
+  assert.equal((await call('/apps', sessionA)).status, 403, 'a session alone is not a linked device');
+  assert.equal((await call('/apps', own)).status, 200);
+  assert.deepEqual((await (await call('/apps', own)).json()).installed, ['Notes', 'Safari']);
+  // The device credential presented with another account's session.
+  const cross = await call('/apps', jar(sessionB, phone.deviceCookie));
+  assert.equal(cross.status, 403);
+  assert.equal((await cross.json()).code, 'wrong_account');
+
+  // A live full-desktop control session for this device.
+  const viewer = new WebSocket(`${wsOrigin}/api/bots/__desktop/screen?mode=control`, ['binary'], { headers: { cookie: own } });
+  sockets.add(viewer);
+  await once(viewer, 'open');
+  await waitFor(() => (mac.messages.some(m => m.event === 'controller' && m.active === true && m.name === 'Alex iPhone')));
+  // Other accounts and unlinked browsers cannot open it.
+  for (const cookie of [sessionA, jar(sessionB, phone.deviceCookie)]) {
+    const refused = new WebSocket(`${wsOrigin}/api/bots/__desktop/screen?mode=watch`, ['binary'], { headers: { cookie } });
+    sockets.add(refused);
+    const [error] = await once(refused, 'error');
+    assert.match(String(error.message), /403/);
+  }
+
+  // Revoke from the Mac's session: the live socket ends at once, and HTTP is refused.
+  const closed = once(viewer, 'close');
+  const revoked = await call(`/devices/${phone.device.id}`, sessionA, 'DELETE');
+  assert.equal(revoked.status, 200);
+  const [code] = await closed;
+  assert.equal(code, 4403);
+  const after = await call('/apps', own);
+  assert.equal(after.status, 401, 'the session issued by the link ends with the device');
+  await waitFor(() => (mac.messages.some(m => m.event === 'controller' && m.active === false)));
+  mac.ws.close();
+  await waitFor(() => !nativeLocal.companionConnected('a'));
+});
+
+test('input is mapped from normalized phone coordinates to the Mac picture and relayed', async () => {
+  assert.deepEqual(mapInput({ kind: 'tap', x: 0.5, y: 1 }, { width: 1001, height: 601 }), { method: 'click', params: { x: 500, y: 600, button: 'left', double: false } });
+  assert.deepEqual(mapInput({ kind: 'tap', x: 0, y: 0, button: 'right', double: true }, { width: 100, height: 100 })?.params, { x: 0, y: 0, button: 'right', double: true });
+  assert.deepEqual(mapInput({ kind: 'drag', from: { x: 0, y: 0 }, to: { x: 1, y: 0.5 } }, { width: 101, height: 51 })?.params, { start_x: 0, start_y: 0, end_x: 100, end_y: 25 });
+  assert.deepEqual(mapInput({ kind: 'scroll', x: 0.5, y: 0.5, dy: -3.4 }, { width: 11, height: 11 })?.params, { x: 5, y: 5, direction: 'up', amount: 3 });
+  assert.deepEqual(mapInput({ kind: 'key', keys: 'cmd+option+Escape' }, { width: 1, height: 1 }), { method: 'key', params: { keys: 'cmd+alt+Escape' } });
+  assert.deepEqual(mapInput({ kind: 'text', text: 'hello' }, { width: 1, height: 1 }), { method: 'type', params: { text: 'hello' } });
+  for (const bad of [null, {}, { kind: 'tap', x: 2, y: 0 }, { kind: 'tap', x: -0.1, y: 0 }, { kind: 'key', keys: 'rm -rf' }, { kind: 'key', keys: 'cmd+hello' }, { kind: 'text', text: '' }, { kind: 'text', text: 'x'.repeat(2001) }, { kind: 'scroll', x: 0, y: 0, dy: 0 }, { kind: 'shell' }]) {
+    assert.equal(mapInput(bad, { width: 10, height: 10 }), null, JSON.stringify(bad));
+  }
+  assert.equal(safeUrl('example.com/path?q=1')?.host, 'example.com');
+  for (const bad of ['javascript:alert(1)', 'file:///etc/passwd', 'https://user:pw@example.com', '']) assert.equal(safeUrl(bad), null);
+
+  const mac = await connectMac();
+  const phone = await linkPhone();
+  const own = jar(phone.session, phone.deviceCookie);
+  const res = await call('/input', own, 'POST', { kind: 'tap', x: 0.25, y: 0.5 });
+  assert.equal(res.status, 200);
+  const click = mac.messages.find(m => m.method === 'click');
+  assert.deepEqual(click.params, { botId: '__desktop', x: 250, y: 300, button: 'left', double: false });
+  assert.equal((await call('/open-app', own, 'POST', { app: 'Notes' })).status, 200);
+  assert.equal(mac.messages.find(m => m.method === 'open_app').params.app, 'Notes');
+  assert.equal((await call('/open-url', own, 'POST', { url: 'https://example.com/private?token=abc' })).status, 200);
+  assert.equal(mac.messages.find(m => m.method === 'open').params.url, 'https://example.com/private?token=abc');
+  assert.equal((await call('/open-app', own, 'POST', { app: 'Notes; rm -rf /' })).status, 400);
+  assert.equal((await call('/input', own, 'POST', { kind: 'shell', command: 'ls' })).status, 400);
+  // The phone's own Bot runs: started and stopped through the relay.
+  const started = await call('/runs', own, 'POST', { botId: 'bot-a', text: 'Open Notes and write a list' });
+  assert.equal(started.status, 200);
+  assert.equal((await call('/runs', own, 'POST', { botId: 'bot-b', text: 'not my Bot' })).status, 404);
+  assert.equal((await call('/runs/bot-a/stop', own, 'POST')).status, 200);
+  mac.ws.close();
+  await waitFor(() => !nativeLocal.companionConnected('a'));
+});
+
+test('Stop from the phone halts everything, and a local Stop on the Mac always wins', async () => {
+  let mac = await connectMac();
+  const phone = await linkPhone();
+  const own = jar(phone.session, phone.deviceCookie);
+  setLive('bot-a', { isRunning: true });
+  const viewer = new WebSocket(`${wsOrigin}/api/bots/__desktop/screen?mode=control`, ['binary'], { headers: { cookie: own } });
+  sockets.add(viewer);
+  await once(viewer, 'open');
+  const closed = once(viewer, 'close');
+  const stop = await call('/stop', own, 'POST');
+  assert.equal(stop.status, 200);
+  assert.equal((await closed)[0], 4403);
+  assert.ok(mac.messages.some(m => m.event === 'halt' && m.by === 'phone'));
+  const input = await call('/input', own, 'POST', { kind: 'tap', x: 0.1, y: 0.1 });
+  assert.equal(input.status, 409);
+  assert.equal((await input.json()).code, 'mac_stopped');
+  // Bots cannot act on the Mac either until the user connects again on the Mac.
+  await assert.rejects(nativeLocal.deviceCall('a', 'screenshot', { botId: 'bot-a' }), /stopped/i);
+  setLive('bot-a', { isRunning: false });
+  // An automatic relaunch (resume:false) does not lift the Stop; the user's own Connect (resume:true) does.
+  mac.ws.close();
+  await waitFor(() => !nativeLocal.companionConnected('a'));
+  mac = await startCompanion(mac.token, { resume: false });
+  assert.ok(nativeLocal.haltState('a'));
+  assert.equal((await call('/input', own, 'POST', { kind: 'tap', x: 0.1, y: 0.1 })).status, 409);
+  mac.ws.close();
+  await waitFor(() => !nativeLocal.companionConnected('a'));
+  mac = await startCompanion(mac.token, { resume: true });
+  assert.equal(nativeLocal.haltState('a'), null);
+  assert.equal((await call('/input', own, 'POST', { kind: 'tap', x: 0.1, y: 0.1 })).status, 200);
+
+  // Local Stop: the companion reports it; phone sessions end and input is refused, even while still connected.
+  const viewer2 = new WebSocket(`${wsOrigin}/api/bots/__desktop/screen?mode=control`, ['binary'], { headers: { cookie: own } });
+  sockets.add(viewer2);
+  await once(viewer2, 'open');
+  const closed2 = once(viewer2, 'close');
+  mac.ws.send(JSON.stringify({ event: 'stopped', reason: 'local' }));
+  assert.equal((await closed2)[0], 4403);
+  assert.equal(nativeLocal.haltState('a')?.by, 'mac');
+  const refused = await call('/input', own, 'POST', { kind: 'tap', x: 0.1, y: 0.1 });
+  assert.equal(refused.status, 409);
+  assert.match((await refused.json()).error, /stopped on your Mac/);
+  // Phone Stop is always accepted (never rate limited), even now.
+  assert.equal((await call('/stop', own, 'POST')).status, 200);
+  assert.ok(auditRows('a').some(r => r.action === 'local_stop'));
+  assert.ok(auditRows('a').some(r => r.action === 'stop' && r.device_name === 'Alex iPhone'));
+  mac.ws.close();
+  await waitFor(() => !nativeLocal.companionConnected('a'));
+  nativeLocal.clearHalt('a');
+});
+
+test('input, opening and session starts are rate limited per device with clear 429 errors', async () => {
+  const mac = await connectMac();
+  const phone = await linkPhone();
+  const own = jar(phone.session, phone.deviceCookie);
+  for (let i = 0; i < MAC_LIMITS.open.device; i++) assert.equal((await call('/open-app', own, 'POST', { app: 'Notes' })).status, 200);
+  const limited = await call('/open-app', own, 'POST', { app: 'Notes' });
+  assert.equal(limited.status, 429);
+  const body = await limited.json();
+  assert.equal(body.code, 'rate_limited');
+  assert.match(body.error, /Too many apps or pages opened\. Try again in \d+ seconds?\./);
+  assert.ok(auditRows('a').some(r => r.action === 'open_app' && r.result === 'limited'));
+  resetMacRateLimits();
+  let last = 200;
+  for (let i = 0; i <= MAC_LIMITS.input.device && last === 200; i++) last = (await call('/input', own, 'POST', { kind: 'scroll', x: 0.5, y: 0.5, dy: 1 })).status;
+  assert.equal(last, 429);
+  mac.ws.close();
+  await waitFor(() => !nativeLocal.companionConnected('a'));
+});
+
+test('audit rows name the device and action, never typed text, URLs paths, codes or tokens', async () => {
+  db.prepare('DELETE FROM mac_control_audit').run();
+  const mac = await connectMac();
+  const phone = await linkPhone('Work iPhone');
+  const own = jar(phone.session, phone.deviceCookie);
+  await call('/input', own, 'POST', { kind: 'text', text: 'my secret password 12345' });
+  await call('/input', own, 'POST', { kind: 'key', keys: 'cmd+v' });
+  await call('/open-url', own, 'POST', { url: 'https://bank.example.com/account?session=topsecret' });
+  const rows = auditRows('a');
+  const dump = JSON.stringify(rows);
+  for (const secret of ['my secret password', '12345', 'cmd+v', 'topsecret', '/account', phone.token, phone.link.code, phone.link.code.replace('-', ''), phone.deviceCookie.split('=')[1], phone.session.split('=')[1]]) {
+    assert.ok(!dump.includes(secret), `audit must not contain ${secret}`);
+  }
+  assert.ok(rows.some(r => r.action === 'link_create'));
+  assert.ok(rows.some(r => r.action === 'link_exchange' && r.result === 'ok' && r.device_name === 'Work iPhone'));
+  assert.ok(rows.some(r => r.action === 'input' && r.detail === 'remote input'));
+  assert.ok(rows.some(r => r.action === 'open_url' && r.detail === 'bank.example.com'));
+  const shown = await (await call('/audit', sessionA)).json();
+  assert.ok(shown.entries.length >= 4 && shown.entries.every((e: any) => !('user_id' in e)));
+  mac.ws.close();
+  await waitFor(() => !nativeLocal.companionConnected('a'));
+});
+
+test('the Mac runs Claude Code or Codex for Swarm over a bridge it gets through its own connection; runs stream back', async () => {
+  const mac = await connectMac();
+  const phone = await linkPhone();
+  const own = jar(phone.session, phone.deviceCookie);
+  const cli = await (await call('/cli', own)).json();
+  assert.equal(cli.mac.claude.plan, 'Claude Max');
+  assert.equal((await call('/cli/login', own, 'POST', { provider: 'claude' })).status, 200);
+  assert.equal(mac.messages.find(m => m.method === 'cli.login').params.provider, 'claude');
+  assert.equal((await call('/cli/login', own, 'POST', { provider: 'bash' })).status, 400);
+
+  assert.equal((await call('/cli', own, 'POST', { enabled: true })).status, 200);
+  await waitFor(() => mac.messages.some(m => m.event === 'cli-bridge' && typeof m.token === 'string'));
+  const offer = mac.messages.find(m => m.event === 'cli-bridge' && typeof m.token === 'string');
+  assert.equal(offer.server, 'https://swarm.test');
+  // Stand in for the bridge the companion starts in-process.
+  const bridge = new WebSocket(`${wsOrigin}/api/cli-bridge`);
+  sockets.add(bridge);
+  await once(bridge, 'open');
+  bridge.send(JSON.stringify({ type: 'hello', version: 1, token: offer.token, device: 'Studio Mac', nativeMcp: true, noGenerationDeadline: true, codexExecOnly: true }));
+  bridge.on('message', raw => {
+    const msg = JSON.parse(String(raw));
+    if (msg.method === 'status') bridge.send(JSON.stringify({ id: msg.id, type: 'result', result: { claude: { installed: true, authenticated: true, subscription: true }, codex: { installed: false, authenticated: false, subscription: false } } }));
+    if (msg.method === 'generate') {
+      bridge.send(JSON.stringify({ id: msg.id, type: 'delta', text: 'Opening Notes' }));
+      bridge.send(JSON.stringify({ id: msg.id, type: 'delta', text: 'Opening Notes on your Mac' }));
+      bridge.send(JSON.stringify({ id: msg.id, type: 'result', result: { text: 'Done on your Mac.' } }));
+    }
+  });
+  await waitFor(() => (db.prepare('SELECT expires_at FROM cli_pairings WHERE user_id=?').get('a') as any)?.expires_at === null);
+  const deltas: string[] = [];
+  const result = await withUsage({ userId: 'a', botId: 'bot-a' }, () => cliRequest('a', 'generate', { provider: 'claude', prompt: 'hi' }, 0, undefined, undefined, e => { if (e.type === 'delta') deltas.push(e.text); }));
+  assert.deepEqual(deltas, ['Opening Notes', 'Opening Notes on your Mac']);
+  assert.equal(result.text, 'Done on your Mac.');
+  const status = await (await call('/status', own)).json();
+  assert.equal(status.cli.onMac, true);
+  assert.equal(status.cli.connected, true);
+
+  // Reconnecting the Mac hands it a fresh pairing automatically.
+  mac.messages.length = 0;
+  mac.ws.close();
+  await waitFor(() => !nativeLocal.companionConnected('a'));
+  const again = await startCompanion(mac.token);
+  await waitFor(() => again.messages.some(m => m.event === 'cli-bridge' && typeof m.token === 'string'));
+  assert.equal((await call('/cli', own, 'POST', { enabled: false })).status, 200);
+  await waitFor(() => again.messages.some(m => m.event === 'cli-bridge' && m.stop === true));
+  assert.equal(db.prepare('SELECT 1 FROM cli_pairings WHERE user_id=?').get('a'), undefined);
+  again.ws.close();
+  await waitFor(() => !nativeLocal.companionConnected('a'));
+});
+
+test('offline Mac: actions wait briefly then fail clearly, or use the cloud computer if the user chose that', async () => {
+  const mac = await connectMac();
+  mac.ws.close();
+  await waitFor(() => !nativeLocal.companionConnected('a'));
+  setMacPreferences('a', { offlinePolicy: 'wait' });
+  const started = Date.now();
+  await assert.rejects(withUsage({ userId: 'a', botId: 'bot-a' }, async () => (await computers.screen('a', 'bot-a')).screenshot()), /Mac is offline/);
+  const waited = Date.now() - started;
+  assert.ok(waited >= 250 && waited < 5000, `bounded wait (${waited} ms), nothing hangs`);
+  const phone = await (await call('/status', sessionA)).json();
+  assert.equal(phone.mac.online, false);
+  assert.equal(phone.offlinePolicy, 'wait');
+  setMacPreferences('a', { offlinePolicy: 'cloud' });
+  assert.equal(withUsage({ userId: 'a', botId: 'bot-a' }, () => computers.kind), 'cloudvm', 'actions use the cloud computer while the Mac is offline');
+  assert.equal(computers.state('a').provider, 'local', 'status still shows the Mac');
+  const set = await call('/preferences', sessionA, 'PUT', { offlinePolicy: 'nope' });
+  assert.equal(set.status, 400);
+  assert.equal((await call('/preferences', sessionA, 'PUT', { offlinePolicy: 'wait' })).status, 200);
+  assert.equal(getLive('bot-a').isRunning, false);
+});
+
+test('through the real app router, only the code exchange is reachable signed out; everything else needs a session', async () => {
+  const { api } = await import('../server/src/routes.js');
+  const full = new Hono().route('/api', api);
+  const post = (url: string, body: unknown, cookie?: string) => full.request(url, { method: 'POST', headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) }, body: JSON.stringify(body) });
+  const mac = await connectMac();
+  const created = await (await call('/link', sessionA, 'POST')).json();
+  for (const url of ['/api/mac/status', '/api/mac/devices', '/api/mac/audit', '/api/mac/apps']) assert.equal((await full.request(url)).status, 401, url);
+  assert.equal((await post('/api/mac/link', {})).status, 401);
+  const res = await post('/api/mac/link/exchange', { code: created.code, name: 'Router iPhone', kind: 'phone' });
+  assert.equal(res.status, 200, await res.clone().text());
+  const session = cookieOf(res, 'swarm_session')!, device = cookieOf(res, 'swarm_device')!;
+  assert.equal((await full.request('/api/mac/status', { headers: { cookie: jar(session, device) } })).status, 200);
+  // The session issued by a link is a normal session for the same account (the phone then runs the whole app).
+  assert.equal((await (await full.request('/api/auth/me', { headers: { cookie: session } })).json()).user?.id ?? null, 'a');
+  mac.ws.close();
+  await waitFor(() => !nativeLocal.companionConnected('a'));
+});

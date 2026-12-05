@@ -13,15 +13,24 @@ import { ComputerError, type BotScreen, type ComputerProvider } from './types.js
 import { currentUserId, currentComputerRevision } from '../usage-context.js';
 import { localAccess } from './local-access.js';
 import { vmAllowed } from './vm-access.js';
+import { macPreferences } from '../mac-control/store.js';
+import { runSignal } from '../agent/run-scope.js';
 
 export { ComputerError } from './types.js';
 export type { BotScreen, ComputerProvider, Shot } from './types.js';
 
 const serverProvider = env.computerProvider === 'local' ? localProvider : env.computerProvider === 'cloudvm' ? cloudvmProvider : orgoProvider;
-const providerFor = (userId: string | null = currentUserId()) => {
+/**
+ * With actions = true (the default), an offline Mac whose owner chose "Use the cloud computer while my Mac
+ * is offline" hands actions to the account's default computer. Status (state) always shows the Mac.
+ */
+const providerFor = (userId: string | null = currentUserId(), actions = true) => {
   const revision = currentComputerRevision();
   if (userId && revision !== undefined && userId === currentUserId()) unchanged(userId, revision);
-  if (userId && localAccess(userId).enabled) return nativeLocal.localProvider;
+  if (userId && localAccess(userId).enabled) {
+    if (!actions || nativeLocal.companionConnected(userId) || macPreferences(userId).offlinePolicy !== 'cloud') return nativeLocal.localProvider;
+    return serverProvider.kind === 'cloudvm' && !vmAllowed(userId) ? localProvider : serverProvider;
+  }
   // Cost guard: cloud VMs only for accounts on VM_ALLOWED_USERS; everyone else keeps the PC companion.
   if (serverProvider.kind === 'cloudvm' && userId && !vmAllowed(userId)) return localProvider;
   return serverProvider;
@@ -34,6 +43,18 @@ export const defaultComputerKindFor = (userId: string): ComputerProvider['kind']
 /** Is this account's selected computer the user's own Mac (the Swarm Mac app)? */
 export const usesMacFor = (userId: string) => localAccess(userId).enabled;
 
+/** How long an action waits for an offline Mac (policy "wait") before failing with the offline message. */
+const MAC_WAIT_MS = Number(process.env.MAC_OFFLINE_WAIT_MS ?? 30_000);
+async function waitForMac(userId: string) {
+  if (!localAccess(userId).enabled || nativeLocal.companionConnected(userId) || macPreferences(userId).offlinePolicy !== 'wait' || MAC_WAIT_MS <= 0) return;
+  const signal = runSignal();
+  await Promise.race([
+    nativeLocal.waitForCompanion(userId, MAC_WAIT_MS),
+    ...(signal ? [new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }))] : []),
+  ]);
+  signal?.throwIfAborted();
+}
+
 function unchanged(userId: string, revision: number) {
   if (localAccess(userId).revision !== revision) throw new ComputerError('Your selected computer changed. Start a new action on the selected computer.', 409);
 }
@@ -45,15 +66,17 @@ export const computers: ComputerProvider = {
   get promptLine() { return providerFor().promptLine; },
   get toolDescriptions() { return providerFor().toolDescriptions; },
   promptFor: (userId) => { const p = providerFor(userId); return p.promptFor?.(userId) ?? p.promptLine; },
-  state: (userId) => providerFor(userId).state(userId),
+  state: (userId) => providerFor(userId, false).state(userId),
   refresh: (userId) => providerFor(userId).refresh(userId),
   ensure: async (userId) => {
+    await waitForMac(userId);
     const revision = localAccess(userId).revision;
     await providerFor(userId).ensure(userId);
     unchanged(userId, revision);
   },
   suspend: (userId) => providerFor(userId).suspend(userId),
   async screen(userId, botId) {
+    await waitForMac(userId);
     const revision = localAccess(userId).revision;
     const screen = await providerFor(userId).screen(userId, botId);
     unchanged(userId, revision);
@@ -90,6 +113,10 @@ export const computers: ComputerProvider = {
 };
 
 const viewers = new Map<string, Set<import('ws').WebSocket>>();
+type DesktopViewerHandler = (req: IncomingMessage, socket: Duplex, head: Buffer, userId: string, mode: 'watch' | 'control', wss: WebSocketServer) => void;
+let desktopViewerHandler: DesktopViewerHandler | null = null;
+/** server/src/mac-control registers the full-desktop viewer (/api/bots/__desktop/screen). */
+export function setDesktopViewerHandler(handler: DesktopViewerHandler) { desktopViewerHandler = handler; }
 export function closeComputerViewers(userId: string) {
   for (const client of viewers.get(userId) ?? []) client.close(1012, 'Selected computer changed');
   viewers.delete(userId);
@@ -110,6 +137,12 @@ export function attachComputerSockets(server: Server) {
     if (!m) return; // not ours
     if ((req.headers.origin && !allowedBrowserOrigin(req.headers.origin)) || req.headers['sec-fetch-site'] === 'cross-site') { socket.destroy(); return; }
     const user = userFromCookieHeader(req.headers.cookie);
+    if (m[1] === nativeLocal.MAC_DESKTOP) {
+      // The whole Mac screen, for a linked phone or browser of this account (server/src/mac-control).
+      if (!user || !desktopViewerHandler) { socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n'); socket.destroy(); return; }
+      desktopViewerHandler(req, socket, head, user.id, url.searchParams.get('mode') === 'control' ? 'control' : 'watch', wss);
+      return;
+    }
     const bot = user ? (db.prepare('SELECT * FROM bots WHERE id=? AND user_id=?').get(m[1], user.id) as any) : null;
     if (!user || !bot) {
       socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');

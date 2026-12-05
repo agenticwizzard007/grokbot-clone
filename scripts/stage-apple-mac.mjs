@@ -25,9 +25,11 @@ const digest = (data) => createHash('sha256').update(data).digest('hex');
 const readJSON = async (file) => JSON.parse(await fs.readFile(file, 'utf8'));
 const source = path.join(repo, 'apple/MacControl');
 const pins = await readJSON(path.join(source, 'node-runtimes.json'));
-const companion = path.join(repo, 'companion/swarm-companion.mjs');
+// The Mac companion, Swarm's CLI bridge (run in the same process) and its Mac CLI helpers.
+const COMPANION_FILES = ['swarm-companion.mjs', 'cli-bridge.mjs', 'mac-cli.mjs'];
+const companionDigest = async (folder) => digest(Buffer.concat(await Promise.all(COMPANION_FILES.map(async (name) => Buffer.concat([Buffer.from(`${name}\0`), await fs.readFile(path.join(folder, name))])))));
 const lockHash = digest(await fs.readFile(path.join(source, 'package-lock.json')));
-const companionHash = digest(await fs.readFile(companion));
+const companionHash = await companionDigest(path.join(repo, 'companion'));
 
 function run(command, args, cwd) {
   const result = spawnSync(command, args, { cwd, stdio: 'inherit', env: { ...process.env, PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1', npm_config_audit: 'false', npm_config_fund: 'false' } });
@@ -41,7 +43,7 @@ async function check() {
     const nodeHash = digest(await fs.readFile(path.join(output, arch, 'node')));
     if (nodeHash !== manifest.architectures[arch].nodeSHA256) throw new Error(`The staged ${arch} Node runtime was modified. Stage again before building.`);
   }
-  if (digest(await fs.readFile(path.join(output, 'companion/swarm-companion.mjs'))) !== companionHash) throw new Error('The staged companion was modified. Stage it again.');
+  if (await companionDigest(path.join(output, 'companion')) !== companionHash) throw new Error('The staged companion was modified. Stage it again.');
   await fs.access(path.join(output, 'playwright/node_modules/@playwright/mcp/cli.js'));
   const installed = await readJSON(path.join(output, 'playwright/node_modules/@playwright/mcp/package.json'));
   const expected = await readJSON(path.join(source, 'package.json'));
@@ -94,7 +96,7 @@ try {
       await fs.copyFile(path.join(source, 'package-lock.json'), path.join(dependencies, 'package-lock.json'));
       run('npm', ['ci', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund', ...(offline ? ['--offline'] : [])], dependencies);
       await fs.mkdir(path.join(temporary, 'companion'));
-      await fs.copyFile(companion, path.join(temporary, 'companion/swarm-companion.mjs'));
+      for (const name of COMPANION_FILES) await fs.copyFile(path.join(repo, 'companion', name), path.join(temporary, 'companion', name));
       await fs.copyFile(path.join(repo, 'LICENSE'), path.join(temporary, 'SWARM-LICENSE'));
       await fs.writeFile(path.join(temporary, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
       // Never overwrite an arbitrary directory supplied by the caller.

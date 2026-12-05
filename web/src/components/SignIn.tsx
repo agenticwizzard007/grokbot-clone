@@ -93,6 +93,8 @@ export function SignIn() {
             {googleLogin && !codeStep && <button type="button" className="phone-auth__link" onClick={() => document.getElementById(phoneInputId)?.focus()}>Started by text? Continue with your phone</button>}
             {appleLogin && <AppleSignIn invite={invite} />}
             <OpenRouterSignIn invite={invite} label="Continue with OpenRouter" />
+            {/* The iPhone app can also sign in by linking to the user's Mac (a one-time code shown on the Mac). */}
+            {iosApp && <a className="btn btn--secondary signin__link-mac" href="/link">Link to your Mac</a>}
           </div>
           <details className="signin__info"><summary>Learn more</summary><p>OpenRouter uses your model credits. Google may request Gmail access through Composio to verify your email.</p></details>
         </section>}
@@ -108,6 +110,8 @@ export function SignIn() {
     </main>
   );
 }
+
+const iosApp = /SwarmNative\/[^ ]* \(iOS\)/.test(navigator.userAgent);
 
 export function GoogleG() {
   return (

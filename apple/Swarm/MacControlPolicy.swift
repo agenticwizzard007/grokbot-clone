@@ -63,11 +63,13 @@ enum MacControlPolicy {
         return url.absoluteString
     }
 
-    static func arguments(companion: URL, tokenFile: URL, address: ServerAddress, parentPID: Int32, playwright: URL, statusFile: URL? = nil, browserCDP: String? = nil) -> [String] {
+    static func arguments(companion: URL, tokenFile: URL, address: ServerAddress, parentPID: Int32, playwright: URL, statusFile: URL? = nil, browserCDP: String? = nil, restarted: Bool = false) -> [String] {
         var args = [companion.path, "--desktop", "--local-device", "--token-file", tokenFile.path,
          "--server", address.url.absoluteString, "--parent-pid", String(parentPID), "--playwright-mcp", playwright.path]
         if let statusFile { args += ["--status-file", statusFile.path] }
         if let browserCDP { args += ["--browser-cdp", browserCDP] }
+        // An automatic restart never lifts a Stop (from this Mac or a linked phone); only the user's own Connect does.
+        if restarted { args.append("--restarted") }
         return args
     }
 
@@ -85,10 +87,27 @@ struct MacAgentStatus: Equatable {
     }
     let connected: Bool
     let active: [Bot]
-    /// Set when the companion stopped for good ("rejected", "refused", "replaced"): never restart it.
+    /// Set when the companion stopped for good ("rejected", "refused", "replaced", or "halted" by Stop
+    /// from a linked phone): never restart it.
     let reason: String?
+    /// The linked phone (or browser) controlling this Mac right now.
+    let controller: String?
+
+    init(connected: Bool, active: [Bot], reason: String?, controller: String? = nil) {
+        self.connected = connected
+        self.active = active
+        self.reason = reason
+        self.controller = controller
+    }
 
     static let idle = MacAgentStatus(connected: false, active: [], reason: nil)
+    static let stopReasons: Set<String> = ["rejected", "refused", "replaced", "halted"]
+
+    /// One line, bounded, without control characters (names come from the server).
+    static func cleanName(_ raw: String, limit: Int) -> String {
+        String(raw.unicodeScalars.map { CharacterSet.controlCharacters.contains($0) ? " " : Character($0) }.prefix(limit))
+            .trimmingCharacters(in: .whitespaces)
+    }
 
     static func parse(_ data: Data) -> MacAgentStatus? {
         guard data.count <= 64 * 1024,
@@ -103,12 +122,14 @@ struct MacAgentStatus: Equatable {
                 .trimmingCharacters(in: .whitespaces)
             return Bot(id: id, name: cleaned.isEmpty ? "A Bot" : cleaned)
         }
-        let reason = (object["reason"] as? String).flatMap { ["rejected", "refused", "replaced"].contains($0) ? $0 : nil }
-        return MacAgentStatus(connected: object["connected"] as? Bool == true, active: bots, reason: reason)
+        let reason = (object["reason"] as? String).flatMap { stopReasons.contains($0) ? $0 : nil }
+        let controller = (object["controller"] as? String).map { cleanName($0, limit: 60) }.flatMap { $0.isEmpty ? nil : $0 }
+        return MacAgentStatus(connected: object["connected"] as? Bool == true, active: bots, reason: reason, controller: controller)
     }
 
-    /// The indicator's text: one Bot by name, or how many.
+    /// The indicator's text: the controlling phone, else one Bot by name, or how many.
     var label: String? {
+        if let controller { return "Controlled from \(controller)" }
         switch active.count {
         case 0: return nil
         case 1: return "\(active[0].name) is using your Mac"

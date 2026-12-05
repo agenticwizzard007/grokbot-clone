@@ -109,6 +109,25 @@ final class MacControlPolicyTests: XCTestCase {
         XCTAssertNil(MacAgentStatus.parse(Data(#"{"v":1,"connected":false,"active":[],"reason":"other"}"#.utf8))?.reason)
     }
 
+    func testPhoneControllerShowsOnTheIndicatorAndPhoneStopIsNeverRestarted() throws {
+        let json = #"{"v":1,"connected":true,"active":[{"botId":"bot-1","name":"Researcher"}],"controller":"Alex\u0007s iPhone","reason":null}"#
+        let status = try XCTUnwrap(MacAgentStatus.parse(Data(json.utf8)))
+        XCTAssertEqual(status.controller, "Alex s iPhone")
+        XCTAssertEqual(status.label, "Controlled from Alex s iPhone")
+        XCTAssertNil(MacAgentStatus.parse(Data(#"{"v":1,"connected":true,"active":[],"controller":"   "}"#.utf8))?.controller)
+        let halted = try XCTUnwrap(MacAgentStatus.parse(Data(#"{"v":1,"connected":false,"active":[],"reason":"halted"}"#.utf8)))
+        XCTAssertEqual(halted.reason, "halted")
+        XCTAssertNil(MacControlRestartPolicy.delay(attempt: 0, sessionApproved: true, consentComplete: true, savedGrant: true, configurationError: false, reason: halted.reason))
+    }
+
+    func testAutomaticRestartsTellTheCompanionSoAStopIsNotLifted() throws {
+        let address = try ServerAddress("https://swarm.example.com")
+        let base = MacControlPolicy.arguments(companion: URL(fileURLWithPath: "/c.mjs"), tokenFile: URL(fileURLWithPath: "/t"), address: address, parentPID: 1, playwright: URL(fileURLWithPath: "/p.js"))
+        XCTAssertFalse(base.contains("--restarted"))
+        let restarted = MacControlPolicy.arguments(companion: URL(fileURLWithPath: "/c.mjs"), tokenFile: URL(fileURLWithPath: "/t"), address: address, parentPID: 1, playwright: URL(fileURLWithPath: "/p.js"), restarted: true)
+        XCTAssertEqual(restarted.last, "--restarted")
+    }
+
     func testStatusFolderIsPrivateAndRemoved() throws {
         let file = try MacControlStatusFile()
         let folder = try FileManager.default.attributesOfItem(atPath: file.directory.path)

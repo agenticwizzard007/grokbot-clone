@@ -3,7 +3,7 @@ import { useUiConfig } from '../../customization';
 import { Page, Section, Card } from '../layout';
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
-import { NAV, matches, SettingsNavButton } from './settingsNavigation';
+import { NAV, deviceNavFilter, matches, SettingsNavButton } from './settingsNavigation';
 import { navigation, useConfigUI, type AppSection } from '../../configStore';
 import { useStore } from '../../store';
 import { useCompactLayout } from '../../lib/useCompactLayout';
@@ -42,7 +42,7 @@ function restoreSettingsFocus(caller: HTMLElement | null) {
 /** Settings fills the shell with its own section navigation. */
 export function AppSettings({ onBackToChat }: { onBackToChat: () => void }) {
   const { status: appearanceStatus } = useUiConfig();
-  const availableNav = appearanceStatus === 'disabled' ? NAV.map(group => ({ ...group, items: group.items.filter(item => item.id !== 'appearance') })) : NAV;
+  const availableNav = NAV.map(group => ({ ...group, items: group.items.filter(item => deviceNavFilter(item) && (appearanceStatus !== 'disabled' || item.id !== 'appearance')) }));
   const section = useConfigUI((s) => s.appSettings);
   const currentScreen = navigation.screen;
   const aboutUse = currentScreen?.kind === 'settings' && currentScreen.use;

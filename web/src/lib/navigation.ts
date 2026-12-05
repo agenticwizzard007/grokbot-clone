@@ -1,10 +1,10 @@
 import { botSlug, routeBot, linkedWork, workHash, workTabLabel, type WorkRoute } from './userRoutes';
 
-export const APP_SECTIONS = ['general', 'appearance', 'agents', 'keys', 'usage', 'computer', 'messaging', 'permissions', 'apps', 'mcp', 'account', 'subscriptions', 'learning', 'vault'] as const;
+export const APP_SECTIONS = ['general', 'appearance', 'agents', 'keys', 'usage', 'computer', 'messaging', 'permissions', 'apps', 'mcp', 'account', 'subscriptions', 'learning', 'vault', 'mac', 'phone'] as const;
 export const SETTINGS_LABELS: Record<AppSection, string> = {
   general: 'General', appearance: 'Layout', keys: 'API keys', usage: 'Usage', computer: 'Computer', messaging: 'Messaging',
   permissions: 'Permissions', apps: 'Connected apps', mcp: 'MCP servers', account: 'Account',
-  subscriptions: 'Models & access', learning: 'Learning', agents: 'Agents', vault: 'Vault',
+  subscriptions: 'Models & access', learning: 'Learning', agents: 'Agents', vault: 'Vault', mac: 'Your Mac', phone: 'Phone',
 };
 export const BOT_TABS = ['general', 'skills', 'memories', 'routines', 'learning', 'analytics'] as const;
 export type AppSection = typeof APP_SECTIONS[number];
