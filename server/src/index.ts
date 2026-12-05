@@ -8,3 +8,5 @@ switch (deploymentRole) {
   case 'provisioner': await (await import('./platform/provisioner.js')).startProvisioner(); break;
 }
 if (deploymentRole === 'standalone' || deploymentRole === 'tenant') (await import('./handoffs/reconcile.js')).recoverHandoffs();
+// PAR-35: log why this process started. Extra servers sharing a database (SWARM_NO_SCHEDULER=1) leave the heartbeat alone.
+if ((deploymentRole === 'standalone' || deploymentRole === 'tenant') && process.env.SWARM_NO_SCHEDULER !== '1') (await import('./lib/boot-reason.js')).recordBoot();

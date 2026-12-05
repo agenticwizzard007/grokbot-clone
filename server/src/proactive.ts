@@ -1,6 +1,8 @@
 import { legacyWorkHeld, assertLegacyWorkOpen } from './security/legacy-work.js';
 import { db, now } from './db.js';
 import { newId } from './lib/ids.js';
+import { maybePruneObservations } from './lib/flags.js';
+import { bootHeartbeat } from './lib/boot-reason.js';
 import { assertTenant } from './deployment.js';
 import { botOccupied } from './coordination/requests.js';
 import { dailySynopsisContext, bindReportIntent, createSynopsis, materializeSynopsis, dispatchSynopsis, resumeSynopses } from './coordination/reports.js';
@@ -117,6 +119,8 @@ function runSynopsis(userId:string,id:string,time:number) {
 /** Durable missed-slot discovery is independent of agent queue admission. */
 export function tickProactive(time=now()) {
  if(!db.open)return;schema();
+ try{maybePruneObservations(time);}catch(e){console.warn('[flags] prune',(e as Error).message);}
+ try{bootHeartbeat(time);}catch(e){console.warn('[boot] heartbeat',(e as Error).message);}
  for(const r of db.prepare('SELECT * FROM proactivity WHERE enabled=1').all() as any[]){
   if(legacyWorkHeld(r.user_id))continue;
   try{
