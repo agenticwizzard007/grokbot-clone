@@ -79,5 +79,5 @@ longChat(coordinator, 18);
 longChat(qa, 14);
 longChat(studio, 4);
 
-fs.writeFileSync(process.env.PHONE_QA_FIXTURE_FILE!, JSON.stringify({ userId, coordinator, qa, studio, workflow }));
+fs.writeFileSync(process.env.PHONE_QA_FIXTURE_FILE!, JSON.stringify({ userId, coordinator, qa, studio, workflow, slugs: Object.fromEntries([coordinator, qa, studio].map(bot => [bot.id, botSlug(bot)])) }));
 db.close();
