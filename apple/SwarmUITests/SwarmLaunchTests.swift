@@ -80,6 +80,14 @@ final class SwarmLaunchTests: XCTestCase {
             Screen(name: "09-usage", route: "settings/usage", signedOut: false, expected: "Usage"),
         ]
         var missing: [String] = []
+        // Warm-up, not captured: on a freshly booted simulator WebKit's content and GPU processes can take about
+        // 30 seconds to start (seen in CI), which would eat the first screen's wait. Start them once, signed out
+        // (this also clears website data), then terminate so every capture below starts from a clean launch.
+        let warmUp = XCUIApplication()
+        warmUp.launchArguments += ["-serverAddress", server, "-SwarmUITestSignedOut", "YES"]
+        warmUp.launch()
+        _ = warmUp.webViews.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", "Continue with")).firstMatch.waitForExistence(timeout: 80)
+        warmUp.terminate()
         for screen in screens {
             let name = screen.name
             let app = XCUIApplication()
@@ -115,7 +123,7 @@ final class SwarmLaunchTests: XCTestCase {
                     let request = folder.appendingPathComponent(".request-\(device)-\(name)")
                     let done = folder.appendingPathComponent(".done-\(device)-\(name)")
                     try Data().write(to: request)
-                    let deadline = Date().addingTimeInterval(30)
+                    let deadline = Date().addingTimeInterval(60)
                     while !FileManager.default.fileExists(atPath: done.path) && Date() < deadline { Thread.sleep(forTimeInterval: 0.25) }
                     if !FileManager.default.fileExists(atPath: file.path) { missing.append("\(name): native capture") }
                 } else {
@@ -124,6 +132,74 @@ final class SwarmLaunchTests: XCTestCase {
             }
             app.terminate()
         }
+        missing += try capturePhoneMacControl(server: server, session: session, folder: folder, device: device)
         XCTAssertTrue(missing.isEmpty, "Screens without their expected text: \(missing.joined(separator: ", "))")
+    }
+
+    /// Phone control of the Mac (docs/phone-mac-control.md), outside the App Store set: the "Link a Mac" menu item,
+    /// the Link another computer page, the camera scanner, an so.swarms.app://link link, and Your Mac.
+    /// Saved under phone-mac-control/ so the App Store screenshot count is unchanged.
+    private func capturePhoneMacControl(server: String, session: String, folder: URL?, device: String) throws -> [String] {
+        var missing: [String] = []
+        let out = folder?.appendingPathComponent("phone-mac-control", isDirectory: true)
+        if let out { try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true) }
+        func launch(route: String? = nil) -> XCUIApplication {
+            let app = XCUIApplication()
+            app.launchArguments += ["-serverAddress", server, "-SwarmUITestSession", session]
+            if let route { app.launchArguments += ["-SwarmUITestFragment", route] }
+            app.launch()
+            XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30))
+            return app
+        }
+        func expect(_ app: XCUIApplication, _ text: String, _ name: String) {
+            let found = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", text)).firstMatch
+            if !found.waitForExistence(timeout: 40) { missing.append("\(name): \(text)") }
+            Thread.sleep(forTimeInterval: 2)
+            let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            attachment.name = "\(device)-\(name)"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+            if let out { try? XCUIScreen.main.screenshot().pngRepresentation.write(to: out.appendingPathComponent("\(device)-\(name).png")) }
+        }
+
+        // The app menu's "Link a Mac" opens Link another computer, with the native scanner offered.
+        var app = launch(route: "bots")
+        let controls = app.buttons["App controls"]
+        if controls.waitForExistence(timeout: 30) {
+            tapCenter(of: controls)
+            let link = app.buttons["Link a Mac"].firstMatch
+            if link.waitForExistence(timeout: 10) { tapCenter(of: link) } else { missing.append("menu: Link a Mac") }
+            expect(app, "Link another computer", "link-1-menu")
+            if !app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", "Scan a QR code")).firstMatch.exists {
+                missing.append("link page: Scan a QR code (native scanner)")
+            }
+            // The scanner: title, close, torch (or the camera access prompt on a simulator), and the pills.
+            let scan = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", "Scan a QR code")).firstMatch
+            if scan.exists { tapCenter(of: scan) }
+            expect(app, "Scan the code on your computer", "link-2-scanner")
+            if !app.buttons["Enter a code"].exists || !app.buttons["Paste a link"].exists || !app.buttons["Close"].exists { missing.append("scanner: pills or close") }
+            let enter = app.buttons["Enter a code"].firstMatch
+            if enter.exists { tapCenter(of: enter) }
+            expect(app, "Code from your Mac", "link-3-enter-code")
+        } else { missing.append("App controls menu") }
+        app.terminate()
+
+        // An app link opens the confirmation on this server (the token itself is never used without a confirm).
+        app = launch(route: "bots")
+        // Wait for the launch page first, so the app link is not replaced by the test launch's own first load.
+        _ = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", "Coordinator")).firstMatch.waitForExistence(timeout: 40)
+        // Opened by the system, as when the Camera app scans the QR code or a link is tapped (XCUIApplication.open
+        // relaunches the app through XCTest instead). iOS may ask "Open in Swarm?" first.
+        if let url = URL(string: "so.swarms.app://link?t=sml_uitestdemotokenabcdefgh") { XCUIDevice.shared.system.open(url) }
+        let confirmOpen = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Open"]
+        if confirmOpen.waitForExistence(timeout: 5) { confirmOpen.tap() }
+        expect(app, "Link to your Mac?", "link-4-app-link-confirm")
+        app.terminate()
+
+        // Your Mac (not linked yet in the demo account).
+        app = launch(route: "settings/mac")
+        expect(app, "Link this device", "mac-1-your-mac")
+        app.terminate()
+        return missing
     }
 }
