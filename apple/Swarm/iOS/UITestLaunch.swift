@@ -29,6 +29,8 @@ enum UITestLaunch {
                   let cookie = HTTPCookie(properties: [.name: "swarm_session", .value: session, .domain: host, .path: "/"]) {
             await store.httpCookieStore.setCookie(cookie)
         }
+        // An app link that launched the app has already opened its page; keep it (the cookie is set for later pages).
+        if MacLinkCenter.shared.openedLinkPage { return }
         var components = URLComponents(url: url, resolvingAgainstBaseURL: false)!
         if let fragment, !fragment.isEmpty { components.fragment = fragment }
         model.failure = nil
