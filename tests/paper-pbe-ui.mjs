@@ -107,7 +107,7 @@ for(const width of widths)for(const theme of themes) {
       await page.waitForURL(/\/#bot\/coordinator~[^/]+\/tasks$/); await page.waitForFunction(() => document.querySelector('.tasks-bot-filter')?.value === 'coordinator');
     }
     if(name==='empty') { await page.getByRole('button',{name:'Plan my day',exact:true}).click(); assert.equal(await page.locator('.composer__input').inputValue(),'Plan my day'); }
-    if(name==='error') { await page.getByRole('button',{name:'Retry',exact:true}).click(); await page.getByRole('button',{name:'Retried',exact:true}).waitFor(); assert.ok(state.retry); }
+    if(name==='error') { await page.getByRole('button',{name:'Retry',exact:true}).click(); await page.getByRole('button',{name:'Retried',exact:true}).waitFor(); assert.ok(state.retry); assert.ok(!state.sentAgain, 'Retry never sends a new message'); }
     if(name==='first-run') { await page.getByRole('button',{name:/ChatGPT plan/}).click(); await page.getByRole('button',{name:'Continue',exact:true}).click(); await page.waitForURL('**/#settings/subscriptions'); }
   }
  }

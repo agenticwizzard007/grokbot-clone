@@ -305,6 +305,10 @@ export interface NoticeBody {
   /** Terminal runs must not retain an empty pending reply. Retry starts a fresh user request. */
   terminal?: boolean;
   retry?: { text: string };
+  /** Set once Retry re-ran this request on its original message; a second Retry returns the same job. */
+  retriedJobId?: string;
+  /** Owner-fixable state shown as a connect prompt (see lib/model-access.ts). Never carries retry. */
+  code?: 'needs-model-access';
   credits?: { provider: string; billingUrl?: string; details: string };
   /** A durable snapshot keeps the affected activity available after transcript paging. */
   recovery?: { jobId: string; activity: Pick<ToolCallBody, 'label' | 'status' | 'summary'>[] };

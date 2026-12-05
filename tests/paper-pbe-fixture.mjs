@@ -23,7 +23,9 @@ export async function pbeFixture(browser, width, theme) {
       return {json:{generation:1,rows,hasMore:false}};
     }
     if(path==='/api/approvals/fixture-approval' && method==='POST') {state.decision=request.postDataJSON().decision;state.denied=state.decision==='deny'; return {json:{ok:true}};}
-    if(path==='/api/bots/coordinator/messages' && method==='POST') {state.retry=true;return {json:{row:row(3,{type:'message',role:'user',text:'Summarize the launch plan.'}),jobIds:[],submissionId:request.postDataJSON().submissionId}};}
+    // Retry re-runs the failed request on its original message (no new message row).
+    if(path==='/api/bots/coordinator/rows/2/retry' && method==='POST') {state.retry=true;return {json:{jobIds:['fixture-retry'],replayed:false}};}
+    if(path==='/api/bots/coordinator/messages' && method==='POST') {state.sentAgain=true;return {json:{row:row(3,{type:'message',role:'user',text:'Summarize the launch plan.'}),jobIds:[],submissionId:request.postDataJSON().submissionId}};}
     if(path.endsWith('/tasks')) return {json:{tasks:[
       {id:'t1',botId:'coordinator',title:'Draft launch note',state:'working',note:'',updatedAt:now},
       {id:'t2',botId:'research-bot',title:'Review launch plan',state:'needs_input',note:'',updatedAt:now},

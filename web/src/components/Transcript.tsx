@@ -5,7 +5,11 @@ import type { ComponentVisibility } from '@shared/ui-config/registry-components'
 import { Page, Card, ButtonGroup } from './layout';
 import { prefillComposer } from './Composer';
 import { ProviderLabel } from './ProviderMark';
-import { api } from '../lib/api';
+import { api, ApiError } from '../lib/api';
+import { isFailedSendNotice, isModelAccessNotice, isRetriedNotice } from '../lib/noticeKinds';
+import { NEEDS_MODEL_ACCESS } from '@shared/lib/model-access';
+import { useModels } from '../lib/models';
+import { ModelAccessPrompt, useModelAccessDockSpace } from './ModelAccessPrompt';
 import { LoadFeedback, PlanFeedback } from './LoadFeedback';
 import { MessageSkeleton } from './ChatSkeleton';
 import { useDisplayText } from '../lib/useDisplayText';
@@ -58,8 +62,7 @@ const DIVIDER_GAP = 60 * 60 * 1000;
 /** Row key of the live reply preview; above any real seq. */
 const DRAFT_SEQ = 2 ** 52;
 
-/** A request that failed before any reply: shown on the user's own message, tap to send it again. */
-const isFailedSend = (row: Row) => row.body.type === 'notice' && row.body.tone === 'error' && !!row.body.retry && !row.body.credits && !row.body.recovery;
+const isFailedSend = (row: Row) => isFailedSendNotice(row.body);
 const GROUP_GAP = 5 * 60 * 1000;
 
 /** Turns rows into render items: date dividers, grouped bubbles, collapsed tool-call steps, cards, events. */
@@ -110,6 +113,8 @@ function buildItems(rows: Row[], exchanges: ExchangeGroup[], separateReplies: Se
       }
       continue;
     }
+    // A retried failure re-ran on the same message: the bubble stays single and loses its failure.
+    if (b.type === 'notice' && isFailedSend(row) && isRetriedNotice(b)) continue;
     if (b.type === 'notice' && isFailedSend(row)) {
       // Mark the user's message when it is still the latest item; otherwise show the request itself.
       const mine = last?.kind === 'group' && last.side === 'right' && !last.failed ? last : undefined;
@@ -346,23 +351,29 @@ const RunImages = memo(function RunImages({ rows }: { rows: Row[] }) {
   return images.length ? <AgentOutputImages images={images} /> : null;
 });
 
-/** Sends a failed request again once, with a stable submission id so a double tap cannot send twice. */
+/**
+ * Runs a failed request again on its original message: the server keys the retry by this notice,
+ * so it never adds a second user bubble and a double tap starts one run. Only the owner's tap retries.
+ */
 function useNoticeRetry(row: Row) {
   const b = row.body;
   const [retrying, setRetrying] = useState(false);
-  const [retried, setRetried] = useState(false);
+  const [tapped, setTapped] = useState(false);
   const [retryError, setRetryError] = useState<string | null>(null);
-  const submissionId = useRef<string>();
+  const retried = tapped || isRetriedNotice(b);
   const running = useStore(s => s.live[row.botId]?.isRunning);
   const retry = async () => {
-    if (b.type !== 'notice' || !b.retry || retrying) return;
+    if (b.type !== 'notice' || !b.retry || retrying || retried) return;
     setRetrying(true); setRetryError(null);
-    submissionId.current ??= crypto.randomUUID();
     try {
-      await api.send(row.botId, b.retry.text, submissionId.current);
-      setRetried(true);
+      await api.retryRow(row.botId, row.seq);
+      setTapped(true);
       await useStore.getState().loadRows(row.botId, { resync: true });
-    } catch (error) { setRetryError((error as Error).message); }
+    } catch (error) {
+      // No plan or key now: show the connect prompt above the composer instead of an error.
+      if (error instanceof ApiError && error.code === NEEDS_MODEL_ACCESS) useModels.setState({ access: 'none' });
+      else setRetryError((error as Error).message);
+    }
     finally { setRetrying(false); }
   };
   return { retry, retrying, retried, retryError, running };
@@ -396,8 +407,10 @@ const SystemRow = memo(function SystemRow({ row }: { row: Row }) {
   const b = row.body;
   const receipt = row.kind === 'handoff' ? b as unknown as HandoffRowBody : undefined;
   const otherBotName = useStore(state => state.bots.find(bot => bot.id === receipt?.otherBotId)?.name);
+  const botName = useStore(state => state.bots.find(bot => bot.id === row.botId)?.name);
   const { retry, retrying, retried, retryError, running } = useNoticeRetry(row);
   if (receipt) return <div className="ho-receipt-wrap" data-row-seq={row.seq}><HandoffRow body={receipt} otherBotName={otherBotName} /></div>;
+  if (isModelAccessNotice(b)) return <ModelAccessPrompt variant="notice" seq={row.seq} botName={botName} />;
   if (b.type === 'event') return <div className="system-event" data-row-seq={row.seq}><Markdown text={clean(b.text)} />{b.ref?.startsWith('#loop/') && <a href={b.ref.split('?')[0]}>View loop</a>}</div>;
   if (b.type === 'notice') return <Card className={`notice is-${b.tone ?? 'info'}`} data-row-seq={row.seq} data-recovery-job={b.recovery?.jobId}>
     <NoticeText text={b.text === 'Stopped.' ? 'Request interrupted. Send again to retry.' : clean(redactText(b.text))} />
@@ -453,6 +466,7 @@ export const Transcript = memo(function Transcript({ bot, generation, rows, live
   const scrollRef = useRef<HTMLDivElement>(null);
   const readingPosition = useRef<{ seq: string; top: number } | null>(null);
   const transcript = useStore(s => s.transcripts[bot.id]);
+  const dockSpace = useModelAccessDockSpace(bot.id);
   const paging = transcript?.generation === generation ? transcript : undefined;
   const responseSlot = useRef<HTMLDivElement>(null);
   const responseHeight = useRef(0);
@@ -768,6 +782,7 @@ export const Transcript = memo(function Transcript({ bot, generation, rows, live
         {!pendingResponse && showActivity && live && <ActivityLine bot={bot} live={live} rows={visibleRows} secondary={running && <HeartbeatLine botId={bot.id} live={live} inline />} />}
         {loaded && !settled && !paging?.error && <MessageSkeleton />}
       </div></Page>
+      {dockSpace > 0 && <div className="transcript__dock-space" style={{ height: dockSpace }} aria-hidden />}
     </div>
       {showJump && (
         <div className="transcript__jump">
