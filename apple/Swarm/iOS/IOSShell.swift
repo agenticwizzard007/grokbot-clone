@@ -17,7 +17,9 @@ struct IOSShell: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onAppear { WebViewRefresh.install(on: model) }
+            // Link this phone to a Mac: the camera scanner, and so.swarms.app://link links (MacLinking.swift).
             .modifier(MacLinking(model: model))
+            .onOpenURL { url in if url.host?.lowercased() == "link" { MacLinkCenter.shared.open(url, model: model) } }
             // When the connection comes back while the reconnect screen is showing,
             // try again without waiting for a tap.
             .onChange(of: network.isOnline) { _, online in
@@ -107,9 +109,10 @@ struct IOSAppMenuItems: View {
     @ObservedObject var model: AppModel
 
     var body: some View {
-        // Placeholder: no iOS-only entries yet. Example:
-        // Button("Link a Mac", systemImage: "laptopcomputer.and.iphone") { ... }
-        EmptyView()
+        // Link another computer: scan the QR code on the Mac, type its code or paste its link.
+        Button("Link a Mac", systemImage: "laptopcomputer.and.iphone") { MacLinkCenter.shared.openPage(model: model) }
+        // The linked Mac: live screen, take over, apps, agents and Stop.
+        Button("Your Mac", systemImage: "laptopcomputer") { MacLinkCenter.shared.openYourMac(model: model) }
     }
 }
 
@@ -118,6 +121,7 @@ struct IOSAppMenuItems: View {
 /// Extension point: a "Linked Mac" section (status, unlink) belongs here.
 struct IOSSettingsSections: View {
     var body: some View {
+        LinkedMacSection()
         Section {
             LabeledContent("Version", value: AppVersion.display)
                 .accessibilityIdentifier("app-version")

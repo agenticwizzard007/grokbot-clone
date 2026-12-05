@@ -1,3 +1,4 @@
+#if os(iOS)
 import Foundation
 
 /// Links that open "Link another computer" for linking this phone to a Mac: the QR code and the copied link
@@ -44,3 +45,4 @@ enum MacLink {
         return parts.url
     }
 }
+#endif

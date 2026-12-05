@@ -69,6 +69,8 @@ lists what needed native support and its state after this change.
 
 ### Extension point: Link a Mac
 
+Implemented: see `docs/phone-mac-control.md` (iPhone app entry points) and `apple/Swarm/iOS/MacLinking.swift`.
+
 The phone control effort adds native iOS screens to link the phone to a Mac (scan the QR code
 the Mac shows, or type its code) and to control the linked Mac. Hooks prepared for it:
 

@@ -1,3 +1,4 @@
+#if os(iOS)
 import XCTest
 
 final class MacLinkTests: XCTestCase {
@@ -26,3 +27,4 @@ final class MacLinkTests: XCTestCase {
         XCTAssertEqual(MacLink.page(server: server, step: "evil")?.absoluteString, "https://swarm.example.com/link")
     }
 }
+#endif

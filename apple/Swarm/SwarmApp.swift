@@ -58,10 +58,6 @@ struct SwarmApp: App {
             .onOpenURL { url in
                 // Only the browser authentication session may exchange sign-in credentials.
                 if url.scheme == SignInAttempt.callbackScheme && url.host == "connected" { model.resume() }
-                #if os(iOS)
-                // so.swarms.app://link?t=...: Link another computer on this server, which asks to confirm.
-                if url.host == "link" { MacLinkCenter.shared.open(url, model: model) }
-                #endif
             }
     }
 }

@@ -78,8 +78,6 @@ final class SwarmLaunchTests: XCTestCase {
             Screen(name: "07-connected-apps", route: "settings/apps", signedOut: false, expected: "Connected apps"),
             Screen(name: "08-settings", route: "settings", signedOut: false, expected: "Alex Demo"),
             Screen(name: "09-usage", route: "settings/usage", signedOut: false, expected: "Usage"),
-            // Control your Mac from the phone (Settings > Your Mac, shown in the iPhone app).
-            Screen(name: "10-your-mac", route: "settings/mac", signedOut: false, expected: "Link this device"),
         ]
         var missing: [String] = []
         for screen in screens {
@@ -126,6 +124,68 @@ final class SwarmLaunchTests: XCTestCase {
             }
             app.terminate()
         }
+        missing += try capturePhoneMacControl(server: server, session: session, folder: folder, device: device)
         XCTAssertTrue(missing.isEmpty, "Screens without their expected text: \(missing.joined(separator: ", "))")
+    }
+
+    /// Phone control of the Mac (docs/phone-mac-control.md), outside the App Store set: the "Link a Mac" menu item,
+    /// the Link another computer page, the camera scanner, an so.swarms.app://link link, and Your Mac.
+    /// Saved under phone-mac-control/ so the App Store screenshot count is unchanged.
+    private func capturePhoneMacControl(server: String, session: String, folder: URL?, device: String) throws -> [String] {
+        var missing: [String] = []
+        let out = folder?.appendingPathComponent("phone-mac-control", isDirectory: true)
+        if let out { try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true) }
+        func launch(route: String? = nil) -> XCUIApplication {
+            let app = XCUIApplication()
+            app.launchArguments += ["-serverAddress", server, "-SwarmUITestSession", session]
+            if let route { app.launchArguments += ["-SwarmUITestFragment", route] }
+            app.launch()
+            XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30))
+            return app
+        }
+        func expect(_ app: XCUIApplication, _ text: String, _ name: String) {
+            let found = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", text)).firstMatch
+            if !found.waitForExistence(timeout: 40) { missing.append("\(name): \(text)") }
+            Thread.sleep(forTimeInterval: 2)
+            let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            attachment.name = "\(device)-\(name)"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+            if let out { try? XCUIScreen.main.screenshot().pngRepresentation.write(to: out.appendingPathComponent("\(device)-\(name).png")) }
+        }
+
+        // The app menu's "Link a Mac" opens Link another computer, with the native scanner offered.
+        var app = launch(route: "bots")
+        let controls = app.buttons["App controls"]
+        if controls.waitForExistence(timeout: 30) {
+            tapCenter(of: controls)
+            let link = app.buttons["Link a Mac"].firstMatch
+            if link.waitForExistence(timeout: 10) { tapCenter(of: link) } else { missing.append("menu: Link a Mac") }
+            expect(app, "Link another computer", "link-1-menu")
+            if !app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", "Scan a QR code")).firstMatch.exists {
+                missing.append("link page: Scan a QR code (native scanner)")
+            }
+            // The scanner: title, close, torch (or the camera access prompt on a simulator), and the pills.
+            let scan = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", "Scan a QR code")).firstMatch
+            if scan.exists { tapCenter(of: scan) }
+            expect(app, "Scan the code on your computer", "link-2-scanner")
+            if !app.buttons["Enter a code"].exists || !app.buttons["Paste a link"].exists || !app.buttons["Close"].exists { missing.append("scanner: pills or close") }
+            let enter = app.buttons["Enter a code"].firstMatch
+            if enter.exists { tapCenter(of: enter) }
+            expect(app, "Code from your Mac", "link-3-enter-code")
+        } else { missing.append("App controls menu") }
+        app.terminate()
+
+        // An app link opens the confirmation on this server (the token itself is never used without a confirm).
+        app = launch(route: "bots")
+        if let url = URL(string: "so.swarms.app://link?t=sml_uitestdemotokenabcdefgh") { app.open(url) }
+        expect(app, "Link to your Mac?", "link-4-app-link-confirm")
+        app.terminate()
+
+        // Your Mac (not linked yet in the demo account).
+        app = launch(route: "settings/mac")
+        expect(app, "Link this device", "mac-1-your-mac")
+        app.terminate()
+        return missing
     }
 }

@@ -41,6 +41,15 @@ Exchanging a link code on a phone that is not signed in creates a normal Swarm s
 3. On the iPhone: open Swarm and choose Link another computer (also on the sign-in screen as Link to your Mac). Scan the QR code, enter the code, or paste the link (`https://<server>/link#t=...` or `so.swarms.app://link?t=...`). Confirm, and the phone is linked and signed in.
 4. Already signed in on the phone with the same account? Your Mac > Use this device without a code pairs it after an explicit confirmation.
 
+## iPhone app entry points
+
+All native iOS code for this is in `apple/Swarm/iOS/` (see `docs/ios-testflight.md`, Extension point: Link a Mac):
+
+- App menu (the ellipsis): **Link a Mac** opens Link another computer; **Your Mac** opens the Mac section (`IOSAppMenuItems`).
+- Server settings: a **Mac and phone** section with the linked Mac, its status, Control your Mac and Unlink this phone (`IOSSettingsSections`).
+- `so.swarms.app://link?t=...` links are handled in `IOSShell` and open the server's /link page, which asks to confirm.
+- The camera scanner (`LinkScannerView.swift`, AVFoundation) opens from "Scan a QR code" on /link through one narrow message (`swarmScanner`) accepted only from the server's own /link page in the main frame. Scanned codes for another server are ignored.
+
 ## Your Mac on the phone
 
 Status (online or offline, who is in control, which agents are working), the live screen with Take over, the keyboard, Open app (from the Mac's app list) and Open URL, agents with Start and Stop, the Mac's CLI plans, recent activity, and a large Stop that stays on screen. Works at 390 px, portrait and landscape, light and dark.
