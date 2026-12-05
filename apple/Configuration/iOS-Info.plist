@@ -33,6 +33,12 @@
 	</array>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Swarm uses your microphone for voice calls and dictation when you choose to speak with a bot.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Swarm uses your camera when you choose to take a photo or video to attach to a chat, or to scan a code that links your Mac.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Swarm opens your photo library when you choose photos or videos to attach to a chat.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Swarm saves an image or file you download to your photo library only when you choose Save in the share sheet.</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>
@@ -41,7 +47,14 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UILaunchScreen</key>
-	<dict/>
+	<dict>
+		<key>UIColorName</key>
+		<string>LaunchBackground</string>
+		<key>UIImageName</key>
+		<string>LaunchLogo</string>
+		<key>UIImageRespectsSafeAreaInsets</key>
+		<true/>
+	</dict>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
