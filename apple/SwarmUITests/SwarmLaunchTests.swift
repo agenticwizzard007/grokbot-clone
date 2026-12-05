@@ -78,6 +78,8 @@ final class SwarmLaunchTests: XCTestCase {
             Screen(name: "07-connected-apps", route: "settings/apps", signedOut: false, expected: "Connected apps"),
             Screen(name: "08-settings", route: "settings", signedOut: false, expected: "Alex Demo"),
             Screen(name: "09-usage", route: "settings/usage", signedOut: false, expected: "Usage"),
+            // Control your Mac from the phone (Settings > Your Mac, shown in the iPhone app).
+            Screen(name: "10-your-mac", route: "settings/mac", signedOut: false, expected: "Link this device"),
         ]
         var missing: [String] = []
         for screen in screens {

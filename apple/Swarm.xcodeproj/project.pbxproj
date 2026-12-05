@@ -10,6 +10,7 @@
 		01D4A8B09BC4ADBC580D9296 /* IOSReadinessTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A65C6E27DA43F2CD4A773F91 /* IOSReadinessTests.swift */; };
 		021CF09B72D9FCECDADF43AD /* NativePolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C5E22C3FAB43C810CFD467F /* NativePolicyTests.swift */; };
 		06C83C634F48C85213D4FBE7 /* VoiceShortcut.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5389F0EC76B309CAE73B9EC8 /* VoiceShortcut.swift */; };
+		0AF103DB0DF9525C6ED21746 /* MacLinking.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C760D355949D375971FD44D /* MacLinking.swift */; };
 		15E8DF962FE6007B1E9F4DE3 /* SignInAttempt.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9F3AAEA9C99649B483F6CB2 /* SignInAttempt.swift */; };
 		1DEC83C2BCBDCDE580561C8D /* MacControlPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = F18E10FA5CB85F89F1B2F3D8 /* MacControlPolicy.swift */; };
 		21C8A545CD42B22145B4849D /* InstrumentSans-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = 30AA6CBED1068F1D91A7FCE7 /* InstrumentSans-LICENSE.txt */; };
@@ -18,6 +19,8 @@
 		333C36B2682479ACC4133693 /* VoiceShortcutIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 580B2700704EA7F01E073C9F /* VoiceShortcutIntent.swift */; };
 		345F85A777318B3FA969FFB0 /* IOSReadinessTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A65C6E27DA43F2CD4A773F91 /* IOSReadinessTests.swift */; };
 		37D025E9AD9E81071717ECF6 /* ServerAddress.swift in Sources */ = {isa = PBXBuildFile; fileRef = B99DAAFC4229215C47379899 /* ServerAddress.swift */; };
+		396A5EA6C2BDE564BF91F298 /* MacLinking.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C760D355949D375971FD44D /* MacLinking.swift */; };
+		3E5E1DCD12535B2CFBC0EE9F /* MacLinkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0FEC7D708D8BA23FC60047D /* MacLinkTests.swift */; };
 		4466E89EA3BCEF39F792DCD4 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 69CC32614EC30D470A2EF27A /* Assets.xcassets */; };
 		467DE7BF5A070F32D07120A2 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DC347F48E500BC45A83C157 /* AppModel.swift */; };
 		479E7EA3B0AFF531B0AAF6C2 /* MacControlController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E623BADC71FB50257A60EE39 /* MacControlController.swift */; };
@@ -31,6 +34,7 @@
 		63BD8DDF0C671445A83F9355 /* MacControlAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8A05113937E1AE54D711ABA /* MacControlAPI.swift */; };
 		66EEB62ECF570A5E9100D54B /* MacControlProcessLifecycle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85BAB373A576335675FBE89C /* MacControlProcessLifecycle.swift */; };
 		6CBC7BE74E4B0720F444EA49 /* VoiceShortcutIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 580B2700704EA7F01E073C9F /* VoiceShortcutIntent.swift */; };
+		6D87ABED59ABFBC71F71C2E0 /* MacLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = E52A014892B7E252FDD7EB10 /* MacLink.swift */; };
 		6F97D0FF2CEF06423A3316BB /* ServerAddress.swift in Sources */ = {isa = PBXBuildFile; fileRef = B99DAAFC4229215C47379899 /* ServerAddress.swift */; };
 		777D62F8E06606768202D83D /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 9D16FCC75A1B4D9F39DC9088 /* PrivacyInfo.xcprivacy */; };
 		7AA61B5743EB254603C73260 /* SwarmLaunchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01E763C87AE72CC4FE50AC70 /* SwarmLaunchTests.swift */; };
@@ -42,10 +46,13 @@
 		8B46A80855A2120D4A0ED8E0 /* MacControlAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8A05113937E1AE54D711ABA /* MacControlAPI.swift */; };
 		8BA02A8EA165C2E94DB2A47A /* AppLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9A636163D7F1C84A8F9AB3D /* AppLog.swift */; };
 		8CCA3824924EEAB8FEA5AC7F /* SwarmApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8727D5DEE07585958E02F4C3 /* SwarmApp.swift */; };
+		8F386A277EAED78397D639D7 /* LinkScannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2C133F1948FBD0A43631EA2 /* LinkScannerView.swift */; };
 		91000747C3D2E19E0AF4C2DB /* MacControlView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11D7829AA4949C1F9F2584C5 /* MacControlView.swift */; };
 		9198A7FA1DF721C057D2B768 /* IOSShell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 761C5E18AB1F37EA8A5BBBCC /* IOSShell.swift */; };
+		9360FEABAFE3B1260DAC2329 /* MacLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = E52A014892B7E252FDD7EB10 /* MacLink.swift */; };
 		9470B7F0A8F9DAAEE359CA40 /* MacControlPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77C5847D62F0F77C0E61F06B /* MacControlPolicyTests.swift */; };
 		98C667B20A6457FB9C3B685E /* ServerAddress.swift in Sources */ = {isa = PBXBuildFile; fileRef = B99DAAFC4229215C47379899 /* ServerAddress.swift */; };
+		9999138499644786DB3C9FA2 /* MacLinkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0FEC7D708D8BA23FC60047D /* MacLinkTests.swift */; };
 		9B537ECB7DB735A961C107BD /* SignInAttempt.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9F3AAEA9C99649B483F6CB2 /* SignInAttempt.swift */; };
 		9D744FFA1E45BF2D5B4A922F /* MacControlLifecycleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 304519805F3069D51967AF7A /* MacControlLifecycleTests.swift */; };
 		9DF8850FFD284234090E4570 /* DownloadPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC79274BCCC912839B097A67 /* DownloadPolicy.swift */; };
@@ -54,9 +61,11 @@
 		A7F13E5DE3BBC8A338687B83 /* MacControlPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77C5847D62F0F77C0E61F06B /* MacControlPolicyTests.swift */; };
 		B18E328A4D354631EC2BA2FA /* MacControlView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11D7829AA4949C1F9F2584C5 /* MacControlView.swift */; };
 		B8C9A0444B32360D4B93AC8E /* MacControlPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = F18E10FA5CB85F89F1B2F3D8 /* MacControlPolicy.swift */; };
+		BECC8CFCCB4AC84FCCE3F4BB /* LinkScannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2C133F1948FBD0A43631EA2 /* LinkScannerView.swift */; };
 		CEFE8843447DEABBE80D029E /* AppLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9A636163D7F1C84A8F9AB3D /* AppLog.swift */; };
 		D4511DCED054A049D040871A /* ServerAddress.swift in Sources */ = {isa = PBXBuildFile; fileRef = B99DAAFC4229215C47379899 /* ServerAddress.swift */; };
 		D590DB9BA85EBBFFA0D872FA /* AppleAuthorization.swift in Sources */ = {isa = PBXBuildFile; fileRef = E228259B68A8DFAAE8596305 /* AppleAuthorization.swift */; };
+		DEEC27EF01AA2BB98521543C /* MacLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = E52A014892B7E252FDD7EB10 /* MacLink.swift */; };
 		E18EB05DAE525F0C5DFEDA57 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DC347F48E500BC45A83C157 /* AppModel.swift */; };
 		E5B8550F0B53EE0FAE0C7CED /* MacControlPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = F18E10FA5CB85F89F1B2F3D8 /* MacControlPolicy.swift */; };
 		E5C15A38DCBAEDBB09C28F65 /* VoiceShortcut.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5389F0EC76B309CAE73B9EC8 /* VoiceShortcut.swift */; };
@@ -64,6 +73,7 @@
 		E9ACDB36470BE0913C4E0C0E /* SignInAttempt.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9F3AAEA9C99649B483F6CB2 /* SignInAttempt.swift */; };
 		ECD6A3FDEC2EBB7054A0DF85 /* InstrumentSans-550.ttf in Resources */ = {isa = PBXBuildFile; fileRef = FC7B421DA45D7E14C75500B6 /* InstrumentSans-550.ttf */; };
 		EEC72DAEF0043931F6EE9765 /* AppLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9A636163D7F1C84A8F9AB3D /* AppLog.swift */; };
+		F1CC2D53550FBAAF57D4A472 /* MacLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = E52A014892B7E252FDD7EB10 /* MacLink.swift */; };
 		F289F9D127F60B32B7DAD566 /* AppleAuthorization.swift in Sources */ = {isa = PBXBuildFile; fileRef = E228259B68A8DFAAE8596305 /* AppleAuthorization.swift */; };
 		F34D3456CFB62E9AA91BF74D /* UITestLaunch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 016AD18BB1359B39AE00EF6F /* UITestLaunch.swift */; };
 		F3B22EC69FE51C4049A5BE20 /* DownloadPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC79274BCCC912839B097A67 /* DownloadPolicy.swift */; };
@@ -89,6 +99,7 @@
 		01E763C87AE72CC4FE50AC70 /* SwarmLaunchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwarmLaunchTests.swift; sourceTree = "<group>"; };
 		0DC347F48E500BC45A83C157 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
 		11D7829AA4949C1F9F2584C5 /* MacControlView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacControlView.swift; sourceTree = "<group>"; };
+		2C760D355949D375971FD44D /* MacLinking.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacLinking.swift; sourceTree = "<group>"; };
 		304519805F3069D51967AF7A /* MacControlLifecycleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacControlLifecycleTests.swift; sourceTree = "<group>"; };
 		30AA6CBED1068F1D91A7FCE7 /* InstrumentSans-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "InstrumentSans-LICENSE.txt"; sourceTree = "<group>"; };
 		44E1A600C3A7FE55337370CA /* Swarm-iOSUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = "Swarm-iOSUITests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -111,10 +122,13 @@
 		C3F5AA7A49B7B9EA42E8797E /* Swarm-iOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = "Swarm-iOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		C9F3AAEA9C99649B483F6CB2 /* SignInAttempt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignInAttempt.swift; sourceTree = "<group>"; };
 		CC79274BCCC912839B097A67 /* DownloadPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadPolicy.swift; sourceTree = "<group>"; };
+		D0FEC7D708D8BA23FC60047D /* MacLinkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacLinkTests.swift; sourceTree = "<group>"; };
 		E228259B68A8DFAAE8596305 /* AppleAuthorization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleAuthorization.swift; sourceTree = "<group>"; };
+		E52A014892B7E252FDD7EB10 /* MacLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacLink.swift; sourceTree = "<group>"; };
 		E623BADC71FB50257A60EE39 /* MacControlController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacControlController.swift; sourceTree = "<group>"; };
 		E8A05113937E1AE54D711ABA /* MacControlAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacControlAPI.swift; sourceTree = "<group>"; };
 		F18E10FA5CB85F89F1B2F3D8 /* MacControlPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacControlPolicy.swift; sourceTree = "<group>"; };
+		F2C133F1948FBD0A43631EA2 /* LinkScannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinkScannerView.swift; sourceTree = "<group>"; };
 		FC7B421DA45D7E14C75500B6 /* InstrumentSans-550.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "InstrumentSans-550.ttf"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -142,6 +156,8 @@
 			isa = PBXGroup;
 			children = (
 				761C5E18AB1F37EA8A5BBBCC /* IOSShell.swift */,
+				F2C133F1948FBD0A43631EA2 /* LinkScannerView.swift */,
+				2C760D355949D375971FD44D /* MacLinking.swift */,
 				016AD18BB1359B39AE00EF6F /* UITestLaunch.swift */,
 			);
 			path = iOS;
@@ -173,6 +189,7 @@
 				85BAB373A576335675FBE89C /* MacControlProcessLifecycle.swift */,
 				7BE34550350BB15A453659FA /* MacControlTokenStore.swift */,
 				11D7829AA4949C1F9F2584C5 /* MacControlView.swift */,
+				E52A014892B7E252FDD7EB10 /* MacLink.swift */,
 				9D16FCC75A1B4D9F39DC9088 /* PrivacyInfo.xcprivacy */,
 				B99DAAFC4229215C47379899 /* ServerAddress.swift */,
 				C9F3AAEA9C99649B483F6CB2 /* SignInAttempt.swift */,
@@ -199,6 +216,7 @@
 				A65C6E27DA43F2CD4A773F91 /* IOSReadinessTests.swift */,
 				304519805F3069D51967AF7A /* MacControlLifecycleTests.swift */,
 				77C5847D62F0F77C0E61F06B /* MacControlPolicyTests.swift */,
+				D0FEC7D708D8BA23FC60047D /* MacLinkTests.swift */,
 				7C5E22C3FAB43C810CFD467F /* NativePolicyTests.swift */,
 			);
 			path = SwarmTests;
@@ -409,12 +427,15 @@
 				D590DB9BA85EBBFFA0D872FA /* AppleAuthorization.swift in Sources */,
 				F3B22EC69FE51C4049A5BE20 /* DownloadPolicy.swift in Sources */,
 				9198A7FA1DF721C057D2B768 /* IOSShell.swift in Sources */,
+				8F386A277EAED78397D639D7 /* LinkScannerView.swift in Sources */,
 				63BD8DDF0C671445A83F9355 /* MacControlAPI.swift in Sources */,
 				FA5BA6ED26EE324D0BEC19A3 /* MacControlController.swift in Sources */,
 				B8C9A0444B32360D4B93AC8E /* MacControlPolicy.swift in Sources */,
 				E6B3F8C6331B7D104E0C3201 /* MacControlProcessLifecycle.swift in Sources */,
 				FA3247B8D8A511AE76A51D13 /* MacControlTokenStore.swift in Sources */,
 				B18E328A4D354631EC2BA2FA /* MacControlView.swift in Sources */,
+				9360FEABAFE3B1260DAC2329 /* MacLink.swift in Sources */,
+				0AF103DB0DF9525C6ED21746 /* MacLinking.swift in Sources */,
 				37D025E9AD9E81071717ECF6 /* ServerAddress.swift in Sources */,
 				9B537ECB7DB735A961C107BD /* SignInAttempt.swift in Sources */,
 				22BABADCF8348475614A708B /* SwarmApp.swift in Sources */,
@@ -436,6 +457,8 @@
 				A7F13E5DE3BBC8A338687B83 /* MacControlPolicyTests.swift in Sources */,
 				5AE7584B50EC5C43C7B96FC0 /* MacControlProcessLifecycle.swift in Sources */,
 				F566C567A6C47F419977E6A0 /* MacControlTokenStore.swift in Sources */,
+				F1CC2D53550FBAAF57D4A472 /* MacLink.swift in Sources */,
+				9999138499644786DB3C9FA2 /* MacLinkTests.swift in Sources */,
 				8588C39E304087DE5C156710 /* NativePolicyTests.swift in Sources */,
 				D4511DCED054A049D040871A /* ServerAddress.swift in Sources */,
 				4F7C2F04469DE50C9252FDB8 /* SignInAttempt.swift in Sources */,
@@ -452,6 +475,8 @@
 				01D4A8B09BC4ADBC580D9296 /* IOSReadinessTests.swift in Sources */,
 				F6C07C442ED08F45B8C4BD58 /* MacControlLifecycleTests.swift in Sources */,
 				9470B7F0A8F9DAAEE359CA40 /* MacControlPolicyTests.swift in Sources */,
+				6D87ABED59ABFBC71F71C2E0 /* MacLink.swift in Sources */,
+				3E5E1DCD12535B2CFBC0EE9F /* MacLinkTests.swift in Sources */,
 				021CF09B72D9FCECDADF43AD /* NativePolicyTests.swift in Sources */,
 				6F97D0FF2CEF06423A3316BB /* ServerAddress.swift in Sources */,
 				15E8DF962FE6007B1E9F4DE3 /* SignInAttempt.swift in Sources */,
@@ -477,12 +502,15 @@
 				F289F9D127F60B32B7DAD566 /* AppleAuthorization.swift in Sources */,
 				9DF8850FFD284234090E4570 /* DownloadPolicy.swift in Sources */,
 				5683179C63B8818AD1879B62 /* IOSShell.swift in Sources */,
+				BECC8CFCCB4AC84FCCE3F4BB /* LinkScannerView.swift in Sources */,
 				8B46A80855A2120D4A0ED8E0 /* MacControlAPI.swift in Sources */,
 				479E7EA3B0AFF531B0AAF6C2 /* MacControlController.swift in Sources */,
 				E5B8550F0B53EE0FAE0C7CED /* MacControlPolicy.swift in Sources */,
 				66EEB62ECF570A5E9100D54B /* MacControlProcessLifecycle.swift in Sources */,
 				5DB4D1F552DC08D5DE086A15 /* MacControlTokenStore.swift in Sources */,
 				91000747C3D2E19E0AF4C2DB /* MacControlView.swift in Sources */,
+				DEEC27EF01AA2BB98521543C /* MacLink.swift in Sources */,
+				396A5EA6C2BDE564BF91F298 /* MacLinking.swift in Sources */,
 				98C667B20A6457FB9C3B685E /* ServerAddress.swift in Sources */,
 				E9ACDB36470BE0913C4E0C0E /* SignInAttempt.swift in Sources */,
 				8CCA3824924EEAB8FEA5AC7F /* SwarmApp.swift in Sources */,
