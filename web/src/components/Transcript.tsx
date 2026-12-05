@@ -142,10 +142,18 @@ const Bubble = memo(function Bubble({ row, side, pos, botName, savedFileLinks, f
     const observer = new ResizeObserver(([entry]) => {
       if (!entry || entry.contentRect.height <= 0) return;
       element.style.containIntrinsicHeight = `auto ${entry.contentRect.height}px`;
-      element.style.contentVisibility = 'auto';
     });
     observer.observe(element);
-    return () => observer.disconnect();
+    // Skip rendering only once the bubble has left the view. Turning it on for a bubble on screen
+    // hid its content for a frame, and the content then counted as moving in from 0,0 (layout shift).
+    const away = new IntersectionObserver(entries => {
+      if (entries.some(entry => !entry.isIntersecting) && element.style.containIntrinsicHeight) {
+        element.style.contentVisibility = 'auto';
+        away.disconnect();
+      }
+    }, { root: element.closest('.transcript') });
+    away.observe(element);
+    return () => { observer.disconnect(); away.disconnect(); };
   }, []);
   return (
     <div ref={ref} className={`bubble-wrap is-${side}`} data-row-seq={row.seq}>
@@ -164,7 +172,9 @@ const Bubble = memo(function Bubble({ row, side, pos, botName, savedFileLinks, f
           </div>
         )}
       </div>
-      {!b.streaming && <button type="button" className="bubble__copy" aria-label="Copy message" title="Copy message" onClick={async () => {
+      {/* While a reply streams, the copy button keeps its space (hidden), so finishing never moves the reply. */}
+      {b.streaming ? <span className="bubble__copy bubble__copy--reserved" aria-hidden="true" style={{ visibility: 'hidden' }}><Copy size={16} aria-hidden /></span>
+        : <button type="button" className="bubble__copy" aria-label="Copy message" title="Copy message" onClick={async () => {
         try { await navigator.clipboard.writeText(side === 'right' ? b.text : clean(b.text)); toast('Copied'); }
         catch { toast('Could not copy. Select the text and copy it.', { tone: 'error' }); }
       }}><Copy size={16} aria-hidden /></button>}
@@ -230,10 +240,6 @@ function Steps({ rows, visibility, computerSeq }: { rows: Row[]; visibility: Com
   const runId = rows.at(-1)?.body.jobId;
   const runActive = useStore(s => { const live = s.live[rows[0]?.botId ?? '']; return !!runId && !!live?.isRunning && live.runId === runId; });
   const active = runActive || statuses.some(s => ['queued', 'running', 'awaiting-approval'].includes(s));
-  // A run watched live keeps its tail in place when it ends: collapsing it then would pull the
-  // reply below it up. Runs loaded from history start collapsed.
-  const [watched, setWatched] = useState(active);
-  if (active && !watched) setWatched(true);
   const Summary = active ? LoaderCircle
     : statuses.some(s => !['done', 'allowed', 'always', 'denied'].includes(s)) ? CircleAlert : Check;
   if (visibility === 'hide') return null;
@@ -252,7 +258,7 @@ function Steps({ rows, visibility, computerSeq }: { rows: Row[]; visibility: Com
           <a href={saved.href}>View Artifacts</a>
         </div>;
       })}
-      {!open && (active || watched) ? <LiveStepsTail rows={rows} /> : visible.length > 0 && (
+      {!open && active ? <LiveStepsTail rows={rows} /> : visible.length > 0 && (
         <ul className="steps__list">
           {visible.map((r) => {
             const c = r.body as ToolCallBody;
@@ -702,9 +708,10 @@ export const Transcript = memo(function Transcript({ bot, generation, rows, live
                   {it.rows.map((r, i) => {
                     // Agent bubbles keep their position key so the validated reply reuses the preview's bubble.
                     const key = it.side === 'left' ? `i${i}` : r.seq;
-                    // A streaming reply sits in the same wrapper as the finished one, so the bubble is kept (not remounted) when the saved reply replaces the preview.
+                    // A streaming reply sits in the same wrapper as the finished one, with its actions laid out but hidden,
+                    // so the bubble is kept (not remounted) and nothing moves when the saved reply replaces the preview.
                     return r.body.type === 'message' && r.body.role === 'assistant' && messageActions
-                      ? <div className="ho-finished-message" key={key}><Bubble row={r} side={it.side} botName={bot.name} pos={cornerClass(i, it.rows.length)} savedFileLinks={savedFileLinks.get(r.seq)} />{!r.body.streaming && messageActions(r)}</div>
+                      ? <div className={`ho-finished-message${r.body.streaming ? ' is-streaming' : ''}`} key={key} aria-busy={r.body.streaming || undefined}><Bubble row={r} side={it.side} botName={bot.name} pos={cornerClass(i, it.rows.length)} savedFileLinks={savedFileLinks.get(r.seq)} />{messageActions(r)}</div>
                       : <Bubble key={key} row={r} side={it.side} botName={bot.name} pos={cornerClass(i, it.rows.length)} savedFileLinks={savedFileLinks.get(r.seq)} failed={!!it.failed && i === it.rows.length - 1} />;
                   })}
                   {it.failed && <FailedSendCaption notice={it.failed} />}

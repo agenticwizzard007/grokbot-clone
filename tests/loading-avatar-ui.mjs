@@ -192,7 +192,7 @@ try {
       assert.equal(await bird.evaluate(el => el.getAnimations().length), 0);
       await page.emulateMedia({ reducedMotion: 'no-preference' });
       releaseReply();
-      // Configured Bots buffer deltas until the full reply passes validation.
+      // Blank deltas never replace the working mark with an empty bubble.
       // Synchronize with the mock stream, not a blank SQLite or store row.
       await until(() => replyStage === 'blank-text' && Boolean(releaseReply), 'held blank text');
       await page.waitForFunction(async botId => {
@@ -204,7 +204,10 @@ try {
       assert.equal(await bird.evaluate(el => getComputedStyle(el).color), fill, 'blank stream preserves the Bot color');
       releaseReply();
       await until(() => replyStage === 'buffered-text' && Boolean(releaseReply), 'held buffered text');
-      await assertFlock();
+      // Replies stream (FIX-A bug 4): the text so far shows as the streaming reply and replaces the
+      // working mark; the validated row replaces it in place when the reply is saved.
+      await page.locator('.bubble.is-agent.is-streaming', { hasText: /\S/ }).waitFor();
+      await mark.waitFor({ state: 'hidden' });
       releaseReply();
       await page.locator('.bubble.is-agent').getByText(`Local avatar check complete for ${turn} reply.`, { exact: true }).waitFor();
       await mark.waitFor({ state: 'hidden' });
