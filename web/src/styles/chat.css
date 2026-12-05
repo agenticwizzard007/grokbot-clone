@@ -117,10 +117,8 @@
 .bubble.is-user.is-first { border-bottom-right-radius: 6px; }
 .bubble.is-user.is-mid { border-top-right-radius: 6px; border-bottom-right-radius: 6px; }
 .bubble.is-user.is-last { border-top-right-radius: 6px; }
-.bubble.is-streaming .md > :last-child::after {
-  content: ''; display: inline-block; width: 7px; height: 7px; margin-left: 4px; border-radius: 50%;
-  background: currentColor; opacity: 0.4; vertical-align: middle; animation: breathe 1s ease-in-out infinite;
-}
+/* A streaming reply has no trailing dot: an inline dot after the last word moved with every delta
+   and jumped across the bubble on each line wrap (a layout shift). The growing text shows progress. */
 .bubble__cites { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
 .cite-chip {
   font-size: 12px; line-height: 16px; letter-spacing: 0.12px; color: var(--color-text-secondary); text-decoration: none;

@@ -16,7 +16,24 @@ import { recordCliRun } from './run-diagnostics.js';
 
 export interface CliAuthStatus { installed: boolean; authenticated: boolean; subscription: boolean; error?: string }
 export type CliProviders = Record<CliProvider, CliAuthStatus>;
-interface Pending { finish: (error?: Error, value?: unknown) => void; toolCall: (call: unknown) => void }
+interface Pending { finish: (error?: Error, value?: unknown) => void; toolCall: (call: unknown) => void; stream?: CliStreamHandler }
+/** Live output of one generation: the reply text so far, or progress from a runner that cannot stream text. */
+export type CliStreamEvent = { type: 'delta'; text: string } | { type: 'progress'; status: string };
+export type CliStreamHandler = (event: CliStreamEvent) => void;
+const PROGRESS_TEXT: Record<string, string> = { reasoning: 'Thinking through the reply', writing: 'Writing the reply' };
+/** Drops malformed runner values; progress is shown only as fixed product text. */
+function validatedStream(onEvent: CliStreamHandler): CliStreamHandler {
+  return event => {
+    if (event.type === 'delta') { if (typeof event.text === 'string' && event.text.length <= 2_000_000) onEvent({ type: 'delta', text: event.text }); }
+    else if (typeof event.status === 'string' && Object.hasOwn(PROGRESS_TEXT, event.status)) onEvent({ type: 'progress', status: PROGRESS_TEXT[event.status] });
+  };
+}
+/** Runner options for a stream handler (the in-process hosted runner). */
+export function streamOptions(onEvent?: CliStreamHandler): { onTextDelta?: (text: string) => void; onProgress?: (status: string) => void } {
+  if (!onEvent) return {};
+  const stream = validatedStream(onEvent);
+  return { onTextDelta: text => stream({ type: 'delta', text }), onProgress: status => stream({ type: 'progress', status }) };
+}
 interface Connection { ws: WebSocket; device: string; nativeMcp: boolean; noGenerationDeadline: boolean; codexExecOnly: boolean; codexUltra: boolean; codexUsage: boolean; providers: CliProviders; pending: Map<string, Pending> }
 const connections = new Map<string, Connection>();
 const LEGACY_GENERATION_TIMEOUT_MS = 360_000;
@@ -43,7 +60,7 @@ export function disconnectCli(userId: string) {
   }
 }
 
-export function cliRequest(userId: string, method: 'status' | 'generate' | 'catalog' | 'usage', params: unknown, timeoutMs: number, signal?: AbortSignal, onToolCall?: NativeToolHandler): Promise<any> {
+export function cliRequest(userId: string, method: 'status' | 'generate' | 'catalog' | 'usage', params: unknown, timeoutMs: number, signal?: AbortSignal, onToolCall?: NativeToolHandler, onEvent?: CliStreamHandler): Promise<any> {
   // Never ask an older computer bridge for a Codex catalog: those versions use
   // authenticated app-server account/model/quota APIs. Only probe official CLI auth.
   if (method === 'catalog' && (params as { provider?: unknown })?.provider === 'codex') {
@@ -55,7 +72,7 @@ export function cliRequest(userId: string, method: 'status' | 'generate' | 'cata
     const ultra = cliRuntime(userId) !== 'bridge' || connections.get(userId)?.codexUltra === true;
     return Promise.all([status, codexModelList()]).then(([providers, bundled]) => codexDefaultCatalog(providers.codex, ultra ? bundled : withoutUltra(bundled)));
   }
-  const work = () => withLegacyWork(userId, () => admittedRequest(userId, method, params, timeoutMs, signal, onToolCall));
+  const work = () => withLegacyWork(userId, () => admittedRequest(userId, method, params, timeoutMs, signal, onToolCall, method === 'generate' ? onEvent : undefined));
   if (method !== 'generate') return work();
   const result = withCliDiagnostics(params, cliRuntime(userId), work, attribution(), recordCliRun(userId));
   // The plan's usage changed: re-read it in the background (no prompt is sent).
@@ -66,9 +83,9 @@ export function cliRequest(userId: string, method: 'status' | 'generate' | 'cata
   return result;
 }
 
-function admittedRequest(userId: string, method: 'status' | 'generate' | 'catalog' | 'usage', params: unknown, timeoutMs: number, signal?: AbortSignal, onToolCall?: NativeToolHandler): Promise<any> {
+function admittedRequest(userId: string, method: 'status' | 'generate' | 'catalog' | 'usage', params: unknown, timeoutMs: number, signal?: AbortSignal, onToolCall?: NativeToolHandler, onEvent?: CliStreamHandler): Promise<any> {
   if (cliRuntime(userId) === 'server') return method === 'status' ? refreshHosted(userId, signal) : method === 'catalog' ? hostedCatalog(userId, params, signal)
-    : method === 'usage' ? hostedUsage(userId, params, signal) : hostedGenerate(userId, params, signal, onToolCall);
+    : method === 'usage' ? hostedUsage(userId, params, signal) : hostedGenerate(userId, params, signal, onToolCall, onEvent);
   const c = connections.get(userId);
   if (!c || c.ws.readyState !== WebSocket.OPEN) return Promise.reject(new Error(CLI_OFFLINE));
   if (method === 'usage' && !c.codexUsage) return Promise.reject(Object.assign(new Error('Update your computer bridge to show Codex usage.'), { code: 'bridge-outdated' }));
@@ -112,7 +129,8 @@ function admittedRequest(userId: string, method: 'status' | 'generate' | 'catalo
       try { void callbacks.run(call).then(result => reply({ result }), error => reply({ error: error instanceof Error ? error.message.slice(0, 1000) : 'Native CLI tool call failed.' })); }
       catch (error) { fail(error); }
     };
-    c.pending.set(id, { finish, toolCall });
+    // Bridges that stream send the reply text so far ({type:'delta'}) or progress ({type:'progress'}).
+    c.pending.set(id, { finish, toolCall, ...(onEvent ? { stream: validatedStream(onEvent) } : {}) });
     signal?.addEventListener('abort', abort, { once: true });
     try { c.ws.send(JSON.stringify({ id, method, params }), (error) => { if (error) finish(new Error(CLI_OFFLINE)); }); }
     catch { finish(new Error(CLI_OFFLINE)); }
@@ -170,6 +188,8 @@ export function attachCliSocket(server: Server) {
         const pending = connection.pending.get(msg.id);
         if (!pending) return;
         if (msg.type === 'tool_call') { pending.toolCall(msg.call); return; }
+        if (msg.type === 'delta') { if (typeof msg.text === 'string') pending.stream?.({ type: 'delta', text: msg.text }); return; }
+        if (msg.type === 'progress') { if (typeof msg.status === 'string') pending.stream?.({ type: 'progress', status: msg.status }); return; }
         if (msg.type !== undefined && msg.type !== 'result' && msg.type !== 'error') return;
         pending.finish(typeof msg.error === 'string' ? new Error(msg.error.slice(0, 1000)) : undefined, msg.result);
       });

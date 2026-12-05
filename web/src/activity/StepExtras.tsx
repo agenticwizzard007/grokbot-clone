@@ -9,13 +9,13 @@ export function useBotActivityHistory(botId: string) {
   useEffect(() => { void loadBotActivity(botId); }, [botId]);
 }
 
-/** App icon for a transcript step. Connected app labels already start with the app name. */
+/** App icon for a transcript step. Connected app and MCP labels already start with the app or server name. */
 export function StepApp({ botId, generation, seq }: { botId: string; generation: number; seq: number }) {
   const event = useActivity(state => state.byKey[activityKey(botId, generation, seq)]);
   if (!event) return null;
   return <span className="step__app" title={event.app}>
     <ActivityIcon event={event} size={16} />
-    {event.source !== 'composio' && <span className="step__app-name">{event.app}</span>}
+    {event.source !== 'composio' && event.source !== 'mcp' && <span className="step__app-name">{event.app}</span>}
   </span>;
 }
 

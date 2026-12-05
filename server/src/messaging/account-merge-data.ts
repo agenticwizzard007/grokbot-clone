@@ -128,6 +128,7 @@ const ownershipRules: Readonly<Record<string, Rule>> = Object.freeze({
   native_job_completions: move,
   native_login_attempts: { ...discard, columns: ['user_id', 'link_user_id'] },
   native_workflows: move,
+  noauth_toolkits: keepTarget('toolkit'),
   openrouter_identities: move,
   openrouter_login_attempts: { ...discard, columns: ['link_user_id'] },
   output_artifacts: move,

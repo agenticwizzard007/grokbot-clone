@@ -396,7 +396,7 @@ test('background jobs: start, poll (waiting), tail with redaction, Activity rows
   assert.equal(view.status, 'failed');
   assert.doesNotMatch(JSON.stringify(view), /supersecretvalue/);
   const events = (db.prepare("SELECT body FROM rows WHERE bot_id='bot-vm-user' AND kind='event'").all() as { body: string }[]).map((r) => JSON.parse(r.body).text);
-  assert.ok(events.includes('Background job started: Count'));
+  assert.ok(events.includes(`Background job started: Count (${row.id})`));
   assert.ok(events.includes('Background job failed: Count (exit code 2)'));
 });
 

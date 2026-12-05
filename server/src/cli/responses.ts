@@ -1,7 +1,7 @@
 import { catalogModelId, cliModelCatalog } from './catalog.js';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { cliRequest } from './bridge.js';
+import { cliRequest, type CliStreamHandler } from './bridge.js';
 import type { CliProvider } from './store.js';
 import { nativeToolHandler, nativeToolSession } from './native-tools.js';
 
@@ -106,70 +106,101 @@ export function cliResponsesClient(userId: string, provider: CliProvider, timeou
           if (fallback && fallback !== 'codex/default' && catalog.models.some(m => m.id === fallback)) selectedModel = fallback.slice(provider.length + 1);
         }
 
-        const session = request.nativeTools && handler ? nativeToolSession(request.nativeTools.map((tool: any) => tool.name), handler, options?.signal) : undefined;
-        let result: any;
-        try {
-          result = await cliRequest(userId, 'generate', { provider, ...request, model: selectedModel, ...(effort ? { effort } : {}), ...(fast ?? {}), timeoutMs }, timeoutMs === 0 ? 0 : timeoutMs + 1000, options?.signal, session?.call);
-        } finally { session?.close(); await session?.drain(); }
-        if (result?.stopped && !session?.stopped) throw new Error('The CLI stopped without a Swarm turn boundary.');
-        if (session?.stopped) result = { ...result, text: JSON.stringify({ text: '', tool_calls: [] }) };
-        if (typeof result?.text !== 'string' || !result.text.trim()) throw new Error('The CLI returned an empty response.');
-        let output: any[];
-        let text: string;
-        if (body.text?.format?.schema) {
-          try { JSON.parse(result.text); } catch { throw new Error('The CLI returned invalid structured output.'); }
-          text = result.text;
-          output = [message(text)];
-        } else {
-          let parsed;
-          try { parsed = envelope.parse(JSON.parse(result.text)); } catch { throw new Error('The CLI returned an invalid Swarm response. Update the CLI and try again.'); }
-          if (session && parsed.tool_calls.length) throw new Error('The CLI returned JSON actions instead of using its registered Swarm MCP tools. No actions were replayed.');
-          const allowed = new Set((body.tools ?? []).filter((t: any) => t.type === 'function').map((t: any) => t.name));
-          text = parsed.text;
-          output = text ? [message(text)] : [];
-          for (const call of parsed.tool_calls) {
-            if (!allowed.has(call.name)) throw new Error(`CLI requested an unavailable tool: ${call.name}`);
-            let args;
-            try { args = JSON.parse(call.arguments); } catch { throw new Error(`CLI returned invalid arguments for ${call.name}.`); }
-            if (!args || typeof args !== 'object' || Array.isArray(args)) throw new Error('CLI tool arguments must be a JSON object.');
-            output.push({ type: 'function_call', call_id: `cli_${randomUUID()}`, name: call.name, arguments: call.arguments });
+        const finish = (result: any, session: ReturnType<typeof nativeToolSession> | undefined) => {
+          if (result?.stopped && !session?.stopped) throw new Error('The CLI stopped without a Swarm turn boundary.');
+          if (session?.stopped) result = { ...result, text: JSON.stringify({ text: '', tool_calls: [] }) };
+          if (typeof result?.text !== 'string' || !result.text.trim()) throw new Error('The CLI returned an empty response.');
+          let output: any[];
+          let text: string;
+          if (body.text?.format?.schema) {
+            try { JSON.parse(result.text); } catch { throw new Error('The CLI returned invalid structured output.'); }
+            text = result.text;
+            output = [message(text)];
+          } else {
+            let parsed;
+            try { parsed = envelope.parse(JSON.parse(result.text)); } catch { throw new Error('The CLI returned an invalid Swarm response. Update the CLI and try again.'); }
+            if (session && parsed.tool_calls.length) throw new Error('The CLI returned JSON actions instead of using its registered Swarm MCP tools. No actions were replayed.');
+            const allowed = new Set((body.tools ?? []).filter((t: any) => t.type === 'function').map((t: any) => t.name));
+            text = parsed.text;
+            output = text ? [message(text)] : [];
+            for (const call of parsed.tool_calls) {
+              if (!allowed.has(call.name)) throw new Error(`CLI requested an unavailable tool: ${call.name}`);
+              let args;
+              try { args = JSON.parse(call.arguments); } catch { throw new Error(`CLI returned invalid arguments for ${call.name}.`); }
+              if (!args || typeof args !== 'object' || Array.isArray(args)) throw new Error('CLI tool arguments must be a JSON object.');
+              output.push({ type: 'function_call', call_id: `cli_${randomUUID()}`, name: call.name, arguments: call.arguments });
+            }
+            if (!output.length && !session?.stopped) throw new Error('The CLI returned neither a reply nor an action.');
           }
-          if (!output.length && !session?.stopped) throw new Error('The CLI returned neither a reply nor an action.');
-        }
-        // A stop boundary can precede final provider usage. Missing counters are
-        // unknown, not measured zero; retain observed counters without estimates.
-        const count = (n: unknown) => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 ? n : undefined;
-        const input = count(result.usage?.input_tokens), outputTokens = count(result.usage?.output_tokens);
-        const cached = count(result.usage?.input_tokens_details?.cached_tokens);
-        const reasoning = count(result.usage?.output_tokens_details?.reasoning_tokens);
-        const observed = [input, outputTokens, cached, reasoning].some(value => value !== undefined);
-        const usageStatus = result.usage_status === 'unavailable' || !observed ? 'unavailable'
-          : result.usage_status === 'partial' || result.stopped || session?.stopped || input === undefined || outputTokens === undefined ? 'partial' : 'complete';
-        const usage = usageStatus === 'unavailable' ? undefined : {
-          ...(input === undefined ? {} : { input_tokens: input }),
-          ...(outputTokens === undefined ? {} : { output_tokens: outputTokens }),
-          ...(cached === undefined ? {} : { input_tokens_details: { cached_tokens: cached } }),
-          ...(reasoning === undefined ? {} : { output_tokens_details: { reasoning_tokens: reasoning } }),
+          // A stop boundary can precede final provider usage. Missing counters are
+          // unknown, not measured zero; retain observed counters without estimates.
+          const count = (n: unknown) => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 ? n : undefined;
+          const input = count(result.usage?.input_tokens), outputTokens = count(result.usage?.output_tokens);
+          const cached = count(result.usage?.input_tokens_details?.cached_tokens);
+          const reasoning = count(result.usage?.output_tokens_details?.reasoning_tokens);
+          const observed = [input, outputTokens, cached, reasoning].some(value => value !== undefined);
+          const usageStatus = result.usage_status === 'unavailable' || !observed ? 'unavailable'
+            : result.usage_status === 'partial' || result.stopped || session?.stopped || input === undefined || outputTokens === undefined ? 'partial' : 'complete';
+          const usage = usageStatus === 'unavailable' ? undefined : {
+            ...(input === undefined ? {} : { input_tokens: input }),
+            ...(outputTokens === undefined ? {} : { output_tokens: outputTokens }),
+            ...(cached === undefined ? {} : { input_tokens_details: { cached_tokens: cached } }),
+            ...(reasoning === undefined ? {} : { output_tokens_details: { reasoning_tokens: reasoning } }),
+          };
+          const response = {
+            id: `cli_${randomUUID()}`, output, output_text: text, model: `${provider}/${typeof result.model === 'string' ? result.model : selectedModel}`,
+            billing: 'subscription', provider: `${provider}-cli`,
+            usage_status: usageStatus, ...(usage ? { usage } : {}),
+          };
+          return response;
         };
-        const response = {
-          id: `cli_${randomUUID()}`, output, output_text: text, model: `${provider}/${typeof result.model === 'string' ? result.model : selectedModel}`,
-          billing: 'subscription', provider: `${provider}-cli`,
-          usage_status: usageStatus, ...(usage ? { usage } : {}),
+        const generate = async (onEvent?: CliStreamHandler) => {
+          const session = request.nativeTools && handler ? nativeToolSession(request.nativeTools.map((tool: any) => tool.name), handler, options?.signal) : undefined;
+          let result: any;
+          try {
+            result = await cliRequest(userId, 'generate', { provider, ...request, model: selectedModel, ...(effort ? { effort } : {}), ...(fast ?? {}), timeoutMs }, timeoutMs === 0 ? 0 : timeoutMs + 1000, options?.signal, session?.call, onEvent);
+          } finally { session?.close(); await session?.drain(); }
+          return finish(result, session);
         };
-        if (!body.stream) return response;
-        // MCP actions have already passed Swarm's execution/approval checks;
-        // final user text is published only after structured output validation.
+        if (!body.stream) return generate();
+        // Streaming callers get the reply text so far as swarm.preview events while the CLI writes
+        // it (and progress as swarm.status). These are previews only: the validated reply below is
+        // still the only text published as output, after structured output validation.
+        const queue: any[] = [];
+        let wake: (() => void) | undefined, settled = false, started!: () => void;
+        const firstEvent = new Promise<void>(resolve => { started = resolve; });
+        const push = (event: any) => { queue.push(event); started(); wake?.(); };
+        const run = generate(event => push(event.type === 'delta' ? { type: 'swarm.preview', text: event.text } : { type: 'swarm.status', text: event.status }))
+          .finally(() => { settled = true; wake?.(); });
+        run.catch(() => {});
+        // A reply that fails before anything streamed rejects here, as it did before streaming;
+        // once previews flow, a later failure surfaces while the stream is read.
+        await Promise.race([firstEvent, run]);
         return (async function* () {
-          for (const item of output) {
-            yield { type: 'response.output_item.added', item };
-            if (item.type === 'message') yield { type: 'response.output_text.delta', delta: text };
-            yield { type: 'response.output_item.done', item };
+          while (!settled || queue.length) {
+            if (!queue.length) { await new Promise<void>(resolve => { wake = resolve; }); wake = undefined; continue; }
+            // Only the newest text matters when previews arrive faster than they are read.
+            const next = queue.shift();
+            if (next.type === 'swarm.preview' && queue.some(event => event.type === 'swarm.preview')) continue;
+            yield next;
           }
-          yield { type: 'response.completed', response };
+          const response = await run;
+          yield* events(response, response.output, response.output_text);
         })();
       },
     },
   };
+}
+
+// MCP actions have already passed Swarm's execution/approval checks;
+// final user text is published only after structured output validation.
+function* events(response: any, output: any[], text: string) {
+  for (const item of output) {
+    yield { type: 'response.output_item.added', item };
+    if (item.type === 'message') yield { type: 'response.output_text.delta', delta: text };
+    yield { type: 'response.output_item.done', item };
+  }
+  yield { type: 'response.completed', response };
 }
 
 function message(text: string) {

@@ -236,6 +236,8 @@ export type CardBody =
       connectedAccountId?: string;
       accountDetails?: ConnectionDetails;
       connectionAttempt?: string;
+      /** The toolkit needs no login; Connect enables it without a sign-in window. */
+      noAuth?: boolean;
       status: 'pending' | 'connected' | 'skipped' | 'expired';
     }
   | {
@@ -267,6 +269,8 @@ export interface EventBody {
   event: 'routine-created' | 'routine-updated' | 'routine-run' | 'task-changed' | 'bot-message' | 'conversation-cleared' | 'computer' | 'computer-job' | 'voice-call' | 'setup-saved';
   text: string;
   ref?: string;
+  /** computer-job only: how the job's state changed, so a pill can be styled without reading its text. */
+  outcome?: 'started' | 'succeeded' | 'failed' | 'timed_out' | 'cancelled' | 'lost' | 'running' | 'starting';
   /** voice-call only: the call record (set on the end-of-call row). */
   call?: VoiceCallRecord;
 }
@@ -372,6 +376,11 @@ export type ServerEvent = (
   | { type: 'rows'; botId: string; generation: number; rows: Row[] }
   | { type: 'cleared'; botId: string; generation: number }
   | { type: 'live'; state: LiveState }
+  /**
+   * Live reply preview for the running turn: the reply text so far (not durable, no row). An empty
+   * text withdraws it. The validated message row replaces it when the model finishes.
+   */
+  | { type: 'draft'; botId: string; text: string }
   | { type: 'roster' }
   | { type: 'bot'; bot: Bot }
   | { type: 'computer'; state: ComputerState }

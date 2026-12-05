@@ -5,6 +5,7 @@ import { getLive, setLive } from '../store.js';
 import { describeTool, resultText } from './describe.js';
 import { redactText } from './redact.js';
 import type { ActivityEvent } from './types.js';
+import { nudgeHeartbeat } from './watchdog.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS activity_events (
@@ -59,7 +60,7 @@ export function recordToolRow(userId: string, row: Row) {
     if (row.body.type !== 'tool-call') return;
     const body = row.body as ToolCallBody & { jobId?: string; audience?: 'user' | 'internal' };
     const before = prior(row.botId, row.generation, row.seq);
-    const described = describeTool(body.name, body.args, body.label);
+    const described = describeTool(body.name, body.args, body.label, userId);
     const startedAt = body.startedAt ?? before?.startedAt ?? null;
     const completedAt = ACTIVE.has(body.status) ? null : body.completedAt ?? before?.completedAt ?? (startedAt !== null ? now() : null);
     const event = save(userId, {
@@ -81,6 +82,7 @@ export function recordToolRow(userId: string, row: Row) {
     const live = getLive(row.botId);
     if (body.status === 'running') setLive(row.botId, { step: { callId: body.callId, app: event.app, text: event.stepText, since: startedAt ?? now() } });
     else if (live.step?.callId === body.callId) setLive(row.botId, { step: null });
+    nudgeHeartbeat(row.botId);
   } catch (error) {
     console.warn('[activity] could not record a tool call', (error as Error).message);
   }

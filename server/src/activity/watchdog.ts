@@ -5,6 +5,7 @@ import { TurnInterruption } from '../agent/interruption.js';
 import { getLive } from '../store.js';
 import { redactText } from './redact.js';
 import type { ActivityEvent, RunHeartbeat } from './types.js';
+import { pickLastStep } from './last-step.js';
 import { backgroundJobKeepsTurnAlive } from '../computers/job-store.js';
 
 /**
@@ -47,12 +48,15 @@ export function noteProgress(botId: string) {
   if (run) run.lastProgressAt = Date.now();
 }
 
-const latest = db.prepare("SELECT data FROM activity_events WHERE bot_id=? AND json_extract(data,'$.runId')=? ORDER BY created_at DESC, seq DESC LIMIT 1");
+// Every state change of a call stores a new snapshot with a larger id, so id order is update order.
+// Prepared on first use: activity/events.ts creates the table and imports this module.
+let recentStatement: ReturnType<typeof db.prepare> | undefined;
+const recent = () => recentStatement ??= db.prepare('SELECT data FROM activity_events WHERE bot_id=? AND created_at>=? ORDER BY id DESC LIMIT 200');
 
 function lastStep(run: Watched): RunHeartbeat['lastStep'] {
-  const row = latest.get(run.botId, run.runId) as { data: string } | undefined;
-  if (!row) return null;
-  const event = JSON.parse(row.data) as ActivityEvent;
+  const events = (recent().all(run.botId, run.startedAt - 86_400_000) as { data: string }[]).map(row => JSON.parse(row.data) as ActivityEvent);
+  const event = pickLastStep(events, run.runId, run.startedAt);
+  if (!event) return null;
   return { label: `${event.app}: ${event.action}`, status: event.status, summary: event.summary ? redactText(event.summary).slice(0, 200).replace(/[.\s]+$/, '') : null, timeoutSeconds: timeoutOf(event) };
 }
 
@@ -63,9 +67,10 @@ function timeoutOf(event: ActivityEvent): number | null {
 
 const minutes = (ms: number) => ms >= 120_000 ? `${Math.round(ms / 60_000)} minutes` : ms >= 60_000 ? '1 minute' : `${Math.round(ms / 1000)} seconds`;
 
-/** One watchdog pass; exported for tests. */
-export function checkRuns(at = Date.now()) {
+/** One watchdog pass; exported for tests. With a botId, only that run, and never a stall check. */
+export function checkRuns(at = Date.now(), only?: string) {
   for (const run of [...runs.values()]) {
+    if (only && run.botId !== only) continue;
     const live = getLive(run.botId);
     if (!live.isRunning && !live.awaiting) continue;
     const step = lastStep(run);
@@ -77,7 +82,7 @@ export function checkRuns(at = Date.now()) {
     const allowance = Math.max(STALL_MS, step?.timeoutSeconds ? step.timeoutSeconds * 1000 + 60_000 : 0);
     const idle = at - run.lastProgressAt;
     const heartbeat: RunHeartbeat = { botId: run.botId, runId: run.runId, at, startedAt: run.startedAt, elapsedMs: at - run.startedAt, idleMs: idle, stallAfterMs: allowance, lastStep: step, stalled: false };
-    if (!run.stalled && !waiting && idle >= allowance) {
+    if (!only && !run.stalled && !waiting && idle >= allowance) {
       run.stalled = true;
       heartbeat.stalled = true;
       const last = step ? ` Last step: ${step.label}${step.status === 'error' ? ' (failed' + (step.summary ? `: ${step.summary}` : '') + ')' : step.status === 'running' ? ' (still running)' : ''}.` : '';
@@ -85,6 +90,21 @@ export function checkRuns(at = Date.now()) {
     }
     withRun(undefined, () => hub.emit(run.userId, { type: 'heartbeat', heartbeat }));
   }
+}
+
+/**
+ * A step started or finished: send a fresh heartbeat soon (at most one per second per Bot) so the
+ * status line names the new step without waiting for the next interval.
+ */
+const nudges = new Map<string, ReturnType<typeof setTimeout>>();
+export function nudgeHeartbeat(botId: string) {
+  if (!runs.has(botId) || nudges.has(botId)) return;
+  const timer = setTimeout(() => {
+    nudges.delete(botId);
+    try { checkRuns(Date.now(), botId); } catch (error) { console.warn('[watchdog] heartbeat failed', (error as Error).message); }
+  }, Math.min(1000, HEARTBEAT_MS));
+  timer.unref?.();
+  nudges.set(botId, timer);
 }
 
 setInterval(() => { try { checkRuns(); } catch (error) { console.warn('[watchdog] check failed', (error as Error).message); } }, HEARTBEAT_MS).unref();

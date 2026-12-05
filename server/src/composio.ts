@@ -227,6 +227,57 @@ export async function sessionFor(userId: string): Promise<Session> {
   }
 }
 
+// ---------- toolkits that need no sign-in ----------
+// Composio has no connected account for a no-auth toolkit (for example hackernews). Enabling one is a
+// per-user choice recorded only after the catalog flag or Composio itself said the toolkit needs no login.
+db.exec(`CREATE TABLE IF NOT EXISTS noauth_toolkits (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  toolkit TEXT NOT NULL,
+  enabled_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, toolkit)
+)`);
+const NOAUTH_ID = /^noauth_([a-z0-9_]{1,100})$/;
+/** The synthetic connection ID the standalone adapter uses for an enabled no-auth toolkit. */
+export const noAuthConnectionId = (toolkit: string) => `noauth_${toolkit}`;
+/** The toolkit named by a synthetic no-auth connection ID, if it is one. */
+export function noAuthToolkitOf(connectionId: unknown): string | undefined {
+  return typeof connectionId === 'string' ? NOAUTH_ID.exec(connectionId)?.[1] : undefined;
+}
+export function enableNoAuthToolkit(userId: string, toolkit: string) {
+  assertTenant(userId);
+  if (!/^[a-z0-9_]{1,100}$/.test(toolkit)) throw new Error('Invalid toolkit.');
+  db.prepare('INSERT OR IGNORE INTO noauth_toolkits(user_id, toolkit, enabled_at) VALUES (?,?,?)').run(userId, toolkit, Date.now());
+}
+export function enabledNoAuthToolkits(userId: string): Set<string> {
+  return new Set((db.prepare('SELECT toolkit FROM noauth_toolkits WHERE user_id=?').all(userId) as { toolkit: string }[]).map(r => r.toolkit));
+}
+
+/** Composio's authorize answer for a toolkit that needs no login (slug ToolRouterV2_ToolkitsIsNoAuth, code 4326).
+ * The SDK error body may be flat or nested under `error`, and its message embeds the raw body. */
+export function isToolkitNoAuthError(error: unknown): boolean {
+  const seen = new Set<unknown>();
+  const visit = (value: any, depth: number): boolean => {
+    if (!value || depth > 4 || seen.has(value)) return false;
+    if (typeof value === 'string') return /ToolkitsIsNoAuth|does not require authentication/i.test(value);
+    if (typeof value !== 'object') return false;
+    seen.add(value);
+    if (typeof value.slug === 'string' && /ToolkitsIsNoAuth$/i.test(value.slug)) return true;
+    if (value.code === 4326 || value.code === '4326') return true;
+    if (typeof value.message === 'string' && /ToolkitsIsNoAuth|does not require authentication/i.test(value.message)) return true;
+    return [value.error, value.cause, value.body].some(next => visit(next, depth + 1));
+  };
+  return visit(error, 0);
+}
+
+/** HTTP status for a failed connect start. Provider bodies never reach the client. */
+export function connectFailureStatus(error: unknown): 422 | 429 | 502 {
+  const e = error as any;
+  const status = Number(e?.status ?? e?.cause?.status);
+  if (status === 429) return 429;
+  if (status >= 400 && status < 500) return 422;
+  return 502;
+}
+
 /** Start a connect flow; returns the hosted Connect Link URL. */
 export async function startConnect(userId: string, toolkit: string, callbackUrl: string): Promise<{ redirectUrl: string; connectedAccountId?: string }> {
   if (isTenant) return gatewayRequest(userId, 'connect', { toolkit, native: new URL(callbackUrl).searchParams.get('native') === '1' });
@@ -262,27 +313,44 @@ export async function executeComposio(userId: string, name: string, args: Record
   assertCurrentKey(key);
   if (name === 'SWARM_APPS_SEARCH') {
     const choices = accounts.filter(c => c.toolkit === args.toolkit && (!args.connectionId || c.id === args.connectionId));
-    if (choices.length !== 1) throw new Error('Choose a specific connected account.');
+    // An enabled no-auth toolkit has no account; it is addressed by its synthetic connection ID.
+    const noAuth = typeof args.toolkit === 'string' && !choices.length
+      && (!args.connectionId || args.connectionId === noAuthConnectionId(args.toolkit))
+      && enabledNoAuthToolkits(userId).has(args.toolkit) ? args.toolkit : undefined;
+    if (choices.length !== 1 && !noAuth) throw new Error('Choose a specific connected account.');
+    const toolkit = noAuth ?? choices[0].toolkit;
     // Composio's server-side query filter returns alphabetical matches (GitHub alone has 900+ tools), so fetch the
     // toolkit's metadata once and rank locally. Ranking orders provider metadata only; it never grants access.
     const fingerprint = createHash('sha256').update(key).digest('hex').slice(0, 16);
-    const all = await toolkitMetadata.get(`${fingerprint}:${choices[0].toolkit}`, () => client.tools.getRawComposioTools({ toolkits: [choices[0].toolkit], limit: 5000 }, undefined, requestOptions));
+    const all = await toolkitMetadata.get(`${fingerprint}:${toolkit}`, () => client.tools.getRawComposioTools({ toolkits: [toolkit], limit: 5000 }, undefined, requestOptions));
     assertCurrentKey(key);
     const tools = rankAppTools(all, String(args.query ?? ''), { limit: 20, preferReadOnly: options.readOnly === true });
+    if (noAuth) {
+      if (!enabledNoAuthToolkits(userId).has(noAuth)) throw new Error('Connection not found.');
+      return { data: { connectionId: noAuthConnectionId(noAuth), revision: 1, tools: publicAppTools(tools, noAuth) } };
+    }
     const current = (await connectionsDetail(userId, requestOptions)).find(c => c.id === choices[0].id && c.toolkit === choices[0].toolkit && c.status === 'ACTIVE' && !c.isDisabled);
     assertCurrentKey(key);
     if (!current) throw new Error('Connection not found.');
     return { data: { connectionId: choices[0].id, revision: 1, tools: publicAppTools(tools, choices[0].toolkit) } };
   }
-  const account = accounts.find(c => c.id === args.connectionId);
+  const noAuth = noAuthToolkitOf(args.connectionId);
+  const account = noAuth ? undefined : accounts.find(c => c.id === args.connectionId);
+  const toolkit = account?.toolkit ?? (noAuth && enabledNoAuthToolkits(userId).has(noAuth) ? noAuth : undefined);
   const slug = String(args.tool_slug ?? '');
-  if (!account || !/^[A-Z][A-Z0-9_]{2,199}$/.test(slug) || slug.startsWith('COMPOSIO_') || args.revision !== 1) throw new Error('Connection not found.');
+  if (!toolkit || !/^[A-Z][A-Z0-9_]{2,199}$/.test(slug) || slug.startsWith('COMPOSIO_') || args.revision !== 1) throw new Error('Connection not found.');
   appArguments(args.arguments, slug);
   const tool = await client.tools.getRawComposioToolBySlug(slug, undefined, requestOptions);
   assertCurrentKey(key);
-  if (tool.toolkit?.slug !== account.toolkit || !tool.version || tool.version === 'latest') throw new Error('Invalid tool selection.');
+  if (tool.toolkit?.slug !== toolkit || !tool.version || tool.version === 'latest') throw new Error('Invalid tool selection.');
   if (tool.slug !== undefined && tool.slug !== slug) throw new Error('Invalid tool selection.');
   if (options.readOnly && !trustedReadOnly(tool)) throw new Error('Setup requires a provider-verified read-only app tool. Write or unknown tool metadata is refused.');
+  if (!account) {
+    if (!enabledNoAuthToolkits(userId).has(toolkit)) throw new Error('Connection not found.');
+    requestOptions.signal.throwIfAborted();
+    // No-auth toolkits execute for the user without a connected account.
+    return client.tools.execute(slug, { userId, version: tool.version, arguments: args.arguments }, requestOptions);
+  }
   const current = (await connectionsDetail(userId, requestOptions)).find(c => c.id === account.id && c.toolkit === account.toolkit && c.status === 'ACTIVE' && !c.isDisabled);
   assertCurrentKey(key);
   if (!current) throw new Error('Connection not found.');

@@ -14,7 +14,7 @@ import { activeSessionPredicate, activeSessionBounds, clearSessionCookies, creat
 import { appendRow, clearConversation, emitBot, getBot, getBotRow, getLive, getRow, listBots, listRoutines, listRows, listRowChanges, listTasks, toRoutine, updateRow } from './store.js';
 import { enqueue, interrupt, resolveApproval, runInBotQueue } from './agent/loop.js';
 import { computerKindFor, computers } from './computers/index.js';
-import { catalog, connectedToolkits, connectionsDetail, manageConnection, removeExpiredConnection, ExpiredConnectionRemovalError, disconnect, invalidateComposioSession } from './composio.js';
+import { catalog, connectedToolkits, connectionsDetail, manageConnection, removeExpiredConnection, ExpiredConnectionRemovalError, disconnect, invalidateComposioSession, connectFailureStatus, toolkitInfo } from './composio.js';
 import { ConnectionCardChanged, pendingConnectionCards, reconcileConnectionCards, startCardConnect } from './agent/connection-cards.js';
 import { runRoutine, scheduleRoutine, unscheduleRoutine } from './routines.js';
 import { deleteEventTrigger, isEventSchedule } from './triggers.js';
@@ -916,7 +916,11 @@ api.post('/apps/:slug/connect', async (c) => {
   try { return c.json(await startCardConnect(user.id, slug, cb, botId, seq)); }
   catch (e) {
     if (e instanceof ConnectionCardChanged) return c.json({ error: e.message }, 409);
-    throw e;
+    // Provider errors carry raw payloads; return only a status class and a plain message.
+    const status = connectFailureStatus(e);
+    console.warn('[apps-connect]', { toolkit: /^[a-z0-9_]{1,100}$/.test(slug) ? slug : 'invalid', status });
+    const name = /^[a-z0-9_]{1,100}$/.test(slug) ? await toolkitInfo(slug).then(t => t?.name).catch(() => undefined) : undefined;
+    return c.json({ error: `Could not start connecting ${name || 'this app'}. Try again.` }, status);
   }
 });
 

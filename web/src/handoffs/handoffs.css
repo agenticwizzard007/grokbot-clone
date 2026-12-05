@@ -68,6 +68,8 @@
 .ho-message-handoff { position: relative; }
 .app.paper-shell .ho-finished-message:has(> .ho-message-footer) > .bubble-wrap { width: 100%; }
 .app.paper-shell .ho-finished-message:has(> .ho-message-footer) .bubble__copy { position: static; margin-top: 0; opacity: 1; }
+/* A streaming reply keeps its action row's space; the actions show when the reply is saved. */
+.ho-finished-message.is-streaming > .ho { visibility: hidden; }
 .app.paper-shell .ho-finished-message > .ho-message-footer { position: absolute; bottom: 0; left: 52px; width: 44px; }
 .ho-message-footer .menu { left: -52px; }
 .app.paper-shell .transcript__col > .group:has(> .ho-finished-message:last-child > .ho-message-footer) + * { margin-top: calc(8px - var(--space-4)); }

@@ -72,7 +72,12 @@ export const api = {
 
   apps: (search = '', category = '', offset = 0, signal?: AbortSignal) => req<AppsResponse>('GET', `/apps?search=${encodeURIComponent(search)}&category=${encodeURIComponent(category)}&offset=${offset}`, undefined, signal),
   suggestedApps: (botId: string, draft: { description: string; instructions: string }, signal?: AbortSignal) => req<{ suggestions: SuggestedToolkit[]; hasContext?: boolean; filterVersion: string }>('POST', `/bots/${encodeURIComponent(botId)}/suggested-apps`, draft, signal),
-  connect: (slug: string, botId?: string, seq?: number) => req<{ redirectUrl: string }>('POST', `/apps/${slug}/connect`, { botId, seq }),
+  // A connect card's toolkit may need no login: the server resolves the card and returns `connected` instead of a URL.
+  // Connects without a card always return a sign-in URL.
+  connect: ((slug: string, botId?: string, seq?: number) => req<{ redirectUrl?: string; connected?: boolean }>('POST', `/apps/${slug}/connect`, { botId, seq })) as {
+    (slug: string): Promise<{ redirectUrl: string }>;
+    (slug: string, botId: string, seq: number): Promise<{ redirectUrl?: string; connected?: boolean }>;
+  },
   disconnect: (slug: string) => req<{ ok: true }>('DELETE', `/apps/${slug}`),
 
   roomMembers: (id: string) => req<{ members: RoomMember[] }>('GET', `/rooms/${id}/members`),

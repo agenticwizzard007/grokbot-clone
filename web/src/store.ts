@@ -48,6 +48,8 @@ interface State {
   botsLoading: boolean;
   botsError: string | null;
   live: Record<string, LiveState>;
+  /** Live reply preview per Bot for the running turn (SSE `draft`, never stored). The message row replaces it. */
+  drafts: Record<string, { text: string; runId?: string }>;
   selectedBotId: string | null;
   transcripts: Record<string, Transcript>;
   approvalDecisions: ApprovalDecisions;
@@ -116,6 +118,7 @@ export const useStore = create<State>((set, get) => ({
   botsLoading: false,
   botsError: null,
   live: {},
+  drafts: {},
   selectedBotId: lsGet(LS_SELECTED),
   transcripts: {},
   approvalDecisions: {},
@@ -416,6 +419,12 @@ export const useStore = create<State>((set, get) => ({
       case 'rows':
         noteRowsEvent(ev.botId);
         s.upsertRows(ev.botId, ev.generation, ev.rows);
+        // The validated reply row replaces the live preview in the same task, so it never shows twice.
+        if (s.drafts[ev.botId] && ev.rows.some(row => row.body.type === 'message' && row.body.role === 'assistant' && !row.body.streaming && row.body.text.trim())) clearDraft(ev.botId);
+        return;
+      case 'draft':
+        if (ev.text) set(st => ({ drafts: { ...st.drafts, [ev.botId]: { text: ev.text, runId: ev.runId } } }));
+        else clearDraft(ev.botId);
         return;
       case 'cleared':
         set((st) => {
@@ -426,6 +435,8 @@ export const useStore = create<State>((set, get) => ({
         return;
       case 'live':
         set((st) => ({ live: { ...st.live, [ev.state.botId]: ev.state } }));
+        // A finished or stopped run has no preview left to show.
+        if (!ev.state.isRunning) clearDraft(ev.state.botId);
         return;
       case 'roster':
         s.loadBots().catch(console.error);
@@ -475,6 +486,11 @@ export const useStore = create<State>((set, get) => ({
   },
 }));
 
+function clearDraft(botId: string) {
+  if (!useStore.getState().drafts[botId]) return;
+  useStore.setState(st => { const drafts = { ...st.drafts }; delete drafts[botId]; return { drafts }; });
+}
+
 // Invalidate reads even when an account is left and then opened again before they settle.
 useStore.subscribe((state, previous) => {
   if (state.authChecked && !previous.authChecked && !state.user) suggestionCache.scope(undefined);
@@ -488,6 +504,7 @@ useStore.subscribe((state, previous) => {
     ...(state.bots === previous.bots ? { bots: [], botsLoaded: false } : {}),
     ...(state.transcripts === previous.transcripts ? { transcripts: {} } : {}),
     ...(state.live === previous.live ? { live: {} } : {}),
+    drafts: {},
   });
 });
 

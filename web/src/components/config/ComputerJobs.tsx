@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CircleAlert, CircleDot, Check, CircleSlash } from 'lucide-react';
+import { CircleAlert, CircleDot, Check, CircleSlash, TimerOff } from 'lucide-react';
 import { Row, Section } from '../layout';
 import { configApi, type ComputerJob } from '../../lib/configApi';
 import { useVersion } from '../../configStore';
@@ -10,6 +10,7 @@ const STATUS: Record<ComputerJob['status'], { label: string; icon: typeof Check;
   running: { label: 'Running', icon: CircleDot, tone: 'primary' },
   succeeded: { label: 'Finished', icon: Check, tone: 'success' },
   failed: { label: 'Failed', icon: CircleAlert, tone: 'danger' },
+  timed_out: { label: 'Stopped at time limit', icon: TimerOff, tone: 'neutral' },
   cancelled: { label: 'Cancelled', icon: CircleSlash, tone: 'warn' },
   lost: { label: 'Stopped unexpectedly', icon: CircleAlert, tone: 'danger' },
 };
@@ -21,6 +22,8 @@ function detail(job: ComputerJob) {
       : job.heartbeat_age_seconds < 60 ? `last heartbeat ${job.heartbeat_age_seconds} s ago` : `last heartbeat ${Math.round(job.heartbeat_age_seconds / 60)} min ago`;
     return `${STATUS[job.status].label} · ${beat}`;
   }
+  // Reaching its own limit is how such a job ends: no exit code or error.
+  if (job.status === 'timed_out') return `${STATUS.timed_out.label}${job.time_limit_minutes ? ` · ${job.time_limit_minutes} min limit` : ''}`;
   return `${STATUS[job.status].label}${job.exit_code !== null ? ` · exit code ${job.exit_code}` : ''}${job.error && job.status !== 'succeeded' ? ` · ${job.error}` : ''}`;
 }
 

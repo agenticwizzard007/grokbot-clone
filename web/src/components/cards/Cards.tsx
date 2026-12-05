@@ -155,9 +155,13 @@ export function ConnectCard({ row, body }: { row: Row; body: Card<'connect'> }) 
   useEffect(() => { setWaiting(false); }, [connectionsVersion, body.status]);
 
   const connect = () => run('connect', async () => {
-    const popup = openPopup('about:blank');
+    // A toolkit that needs no login never opens a sign-in window.
+    const popup = body.noAuth ? null : openPopup('about:blank');
     try {
-      const { redirectUrl } = await api.connect(body.toolkit, row.botId, row.seq);
+      const { redirectUrl, connected } = await api.connect(body.toolkit, row.botId, row.seq);
+      // The row update flips the card to connected.
+      if (connected) { popup?.close(); return; }
+      if (!redirectUrl) throw new Error(`Could not start connecting ${body.toolkitName}. Try again.`);
       if (popup) popup.location.href = redirectUrl; else window.open(redirectUrl, '_blank');
       setWaiting(true);
     } catch (e) { popup?.close(); throw e; }
@@ -169,7 +173,9 @@ export function ConnectCard({ row, body }: { row: Row; body: Card<'connect'> }) 
         <ToolkitLogo slug={body.toolkit} name={clean(body.toolkitName)} logo={body.logo} size={44} />
         <div className="card__titles">
           <div className="card__title">{body.status === 'connected' ? '' : 'Connect '}{clean(body.toolkitName)}</div>
-          {(body.status === 'connected' || body.status === 'expired' && body.connectedAccountId) && <ConnectedAccountDetails account={account ?? { id: body.connectedAccountId ?? 'unavailable', status: body.status === 'expired' ? 'EXPIRED' : 'ACTIVE', ...body.accountDetails }} />}
+          {/* A no-login app has no account to describe. */}
+          {body.status === 'connected' && body.noAuth && <div className="card__sub">No login needed</div>}
+          {(body.status === 'connected' && !body.noAuth || body.status === 'expired' && body.connectedAccountId) && <ConnectedAccountDetails account={account ?? { id: body.connectedAccountId ?? 'unavailable', status: body.status === 'expired' ? 'EXPIRED' : 'ACTIVE', ...body.accountDetails }} />}
           <div className="card__sub">{clean(body.reason)}</div>
         </div>
       </div>
@@ -177,9 +183,9 @@ export function ConnectCard({ row, body }: { row: Row; body: Card<'connect'> }) 
         <>
           <div className="card__actions">
             <button type="button" className="btn btn--secondary" disabled={!!busy} onClick={() => run('skip', () => api.dismiss(row.botId, row.seq))}>Skip</button>
-            <button type="button" className="btn btn--primary" disabled={!!busy} onClick={connect}>{waiting ? 'Waiting for sign-in…' : 'Connect'}</button>
+            <button type="button" className="btn btn--primary" disabled={!!busy} onClick={connect}>{error ? 'Retry' : waiting ? 'Waiting for sign-in…' : 'Connect'}</button>
           </div>
-          {error && <div className="card__error">{clean(error)}</div>}
+          {error && <div className="card__error" role="alert">{clean(error)}</div>}
         </>
       ) : (
         <div className={`card__outcome is-${body.status}`}>

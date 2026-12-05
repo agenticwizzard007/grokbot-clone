@@ -1,19 +1,22 @@
-import { connectionsDetail, startConnect, type AppConnection } from '../composio.js';
+import { connectionsDetail, enableNoAuthToolkit, isToolkitNoAuthError, startConnect, toolkitInfo, type AppConnection } from '../composio.js';
 import { db } from '../db.js';
 import { env } from '../env.js';
 import { getBotRow, getRow, updateRow } from '../store.js';
 import type { CardBody } from '../types.js';
 import { newId } from '../lib/ids.js';
+import { hub } from '../lib/hub.js';
 
 type ConnectBody = Extract<CardBody, { card: 'connect' }>;
 export class ConnectionCardChanged extends Error {
   constructor() { super('This connection request changed. Start again from the current conversation.'); }
 }
-const starting = new Map<string, Promise<Awaited<ReturnType<typeof startConnect>>>>();
+/** A redirect for sign-in, or `connected` when the toolkit needs no login and the card resolved at once. */
+export type CardConnectResult = Awaited<ReturnType<typeof startConnect>> | { connected: true };
+const starting = new Map<string, Promise<CardConnectResult>>();
 
 /** Bind new browser or messaging authorizations to the exact card and generation.
  * OAuth URLs remain out of chat rows, native snapshots and model prompts. */
-export async function startCardConnect(userId: string, toolkit: string, callback: URL, botId?: string, seq?: number) {
+export async function startCardConnect(userId: string, toolkit: string, callback: URL, botId?: string, seq?: number): Promise<CardConnectResult> {
   if (botId === undefined && seq === undefined) return startConnect(userId, toolkit, callback.href);
   const bot = botId ? getBotRow(botId) : null;
   const row = bot && bot.user_id === userId && Number.isSafeInteger(seq) && seq! > 0 ? getRow(bot.id, seq!) : null;
@@ -25,8 +28,15 @@ export async function startCardConnect(userId: string, toolkit: string, callback
   callback.searchParams.set('generation', String(row.generation));
   callback.searchParams.set('attempt', attempt);
   updateRow(bot.id, row.seq, { ...row.body, connectedAccountId: undefined, connectionAttempt: attempt });
-  const promise = (async () => {
-    const result = await startConnect(userId, toolkit, callback.href);
+  const promise = (async (): Promise<CardConnectResult> => {
+    // A toolkit that needs no login has nothing to authorize; never start a sign-in for it.
+    if ((await toolkitInfo(toolkit).catch(() => undefined))?.noAuth) return connectNoAuthCard(userId, bot.id, row.seq, row.generation, attempt);
+    let result: Awaited<ReturnType<typeof startConnect>>;
+    try { result = await startConnect(userId, toolkit, callback.href); }
+    catch (error) {
+      if (!isToolkitNoAuthError(error)) throw error;
+      return connectNoAuthCard(userId, bot.id, row.seq, row.generation, attempt);
+    }
     const currentBot = getBotRow(bot.id);
     const current = currentBot?.user_id === userId && currentBot.generation === row.generation ? getRow(bot.id, row.seq) : null;
     if (!current || current.body.type !== 'card' || current.body.card !== 'connect' || current.body.status !== 'pending' || current.body.connectionAttempt !== attempt) throw new ConnectionCardChanged();
@@ -37,6 +47,26 @@ export async function startCardConnect(userId: string, toolkit: string, callback
   try { return await promise; }
   finally { if (starting.get(key) === promise) starting.delete(key); }
 }
+/** Resolve a no-auth card exactly like a confirmed OAuth callback: enable the toolkit, mark the card
+ * connected, refresh connections and queue the continuation once. Same ownership, generation and attempt guards. */
+async function connectNoAuthCard(userId: string, botId: string, seq: number, generation: number, attempt: string): Promise<CardConnectResult> {
+  // Loaded lazily: this module is imported early (voice, messaging) and the loop must not be evaluated first.
+  const { enqueue } = await import('./loop.js');
+  const bot = getBotRow(botId);
+  const current = bot?.user_id === userId && bot.generation === generation ? getRow(botId, seq) : null;
+  if (!current || current.body.type !== 'card' || current.body.card !== 'connect' || current.body.status !== 'pending' || current.body.connectionAttempt !== attempt) throw new ConnectionCardChanged();
+  const body = current.body;
+  enableNoAuthToolkit(userId, body.toolkit);
+  updateRow(botId, seq, { ...body, status: 'connected', noAuth: true, connectedAccountId: undefined });
+  hub.emit(userId, { type: 'connections' });
+  if (!body.answerJobId) {
+    const answerJobId = enqueue(botId, { type: 'system', connectionCardSeq: seq, text: `The user connected ${body.toolkitName}. Continue with what you were doing.` });
+    const resolved = getRow(botId, seq);
+    if (resolved?.body.type === 'card' && resolved.body.card === 'connect') updateRow(botId, seq, { ...resolved.body, answerJobId });
+  }
+  return { connected: true };
+}
+
 export interface PendingConnectionCard {
   botId: string; generation: number; seq: number; createdAt: number; body: ConnectBody;
 }

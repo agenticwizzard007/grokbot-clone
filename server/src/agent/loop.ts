@@ -23,16 +23,17 @@ import { hub } from '../lib/hub.js';
 import { withAttachments } from '../uploads/model-input.js';
 import { appendHistory, appendRow, emitBot, getBotRow, getLive, getRow, loadHistory, setLive, updateRow } from '../store.js';
 import type { ApprovalStatus, RowBody, ToolCallBody } from '../types.js';
-import { composioTools, connectionsDetail } from '../composio.js';
+import { composioTools, connectionsDetail, enabledNoAuthToolkits, noAuthToolkitOf } from '../composio.js';
+import { isTenant } from '../deployment.js';
 import { appName } from '../tool-activity.js';
 import { recordToolResult } from '../activity/events.js';
 import { redactText } from '../activity/redact.js';
-import { RunStalled, unwatchRun, watchRun } from '../activity/watchdog.js';
+import { noteProgress, RunStalled, unwatchRun, watchRun } from '../activity/watchdog.js';
 import { computerFailureHint } from './web-fetch-tools.js';
 import { computerKindFor } from '../computers/index.js';
 import { systemPrompt } from './prompt.js';
 import { requestAppConnection, connectionRequiredMessage } from './app-connections.js';
-import { isSetupRefusal, messageText, operationalHistory } from './setup-reply.js';
+import { isSetupRefusal, mayBeSetupRefusal, messageText, operationalHistory } from './setup-reply.js';
 import { deduplicateBrowserSnapshots, repairHistory } from './history.js';
 import { maybeCompact, noteUsage } from './memory.js';
 import { activityFor, allowedDuringSetup, allowedInGroupTurn, COMPUTER_POLICY_TITLES, policyFor, executionPolicyFor, functionSchemas, humanizeSlug, runComposioTool, toolMap, type ToolCtx, type ToolResult } from './tools.js';
@@ -1150,6 +1151,37 @@ async function callModel(ctx: ToolCtx, toolsPromise: Promise<any[]>, signal: Abo
   let flushTimer: ReturnType<typeof setTimeout> | undefined;
   let flushError: unknown;
   let final: any = null;
+  // Live reply preview. An operational reply is validated as a whole before its row is written (an
+  // obsolete setup refusal is discarded and retried), so its partial text streams to the client as
+  // an ephemeral draft over SSE instead. The validated message row replaces the draft. Internal
+  // (group) turns never preview. CLI runners send their own preview events (swarm.preview).
+  let draftOff = !operational || (ctx.roomId ? 'internal' : executionAudience(botId)) === 'internal';
+  let draftText = '', draftSent = '', drafted = false, draftDone = '', draftCurrent = '';
+  let draftTimer: ReturnType<typeof setTimeout> | undefined;
+  const sendDraft = () => {
+    clearTimeout(draftTimer);
+    draftTimer = undefined;
+    if (draftOff || signal.aborted || draftText === draftSent) return;
+    draftSent = draftText;
+    drafted = true;
+    hub.emit(userId, { type: 'draft', botId, text: draftText });
+  };
+  const draft = (value: string) => {
+    if (draftOff || !value) return;
+    if (isSetupRefusal(value)) { draftOff = true; clearDraft(); return; }
+    draftText = value;
+    // A reply that opens like the obsolete setup refusal waits until it clearly is something else.
+    if (mayBeSetupRefusal(value)) return;
+    noteProgress(botId);
+    // The first words go out at once, then at most one update every 75 ms.
+    if (!draftTimer) draftTimer = setTimeout(sendDraft, draftSent ? 75 : 0);
+  };
+  const clearDraft = () => {
+    clearTimeout(draftTimer);
+    draftTimer = undefined;
+    if (drafted) hub.emit(userId, { type: 'draft', botId, text: '' });
+    drafted = false; draftSent = ''; draftText = '';
+  };
   const flush = (streaming: boolean) => {
     if (signal.aborted) return;
     clearTimeout(flushTimer);
@@ -1174,6 +1206,7 @@ async function callModel(ctx: ToolCtx, toolsPromise: Promise<any[]>, signal: Abo
         case 'response.output_text.delta':
           if (!receivedText) { latency('model_first_text', modelStart, { botId, model }); receivedText = true; }
           text += ev.delta;
+          if (operational && typeof ev.delta === 'string') { draftCurrent += ev.delta; draft(draftDone + draftCurrent); }
           if (msgSeq === null || Date.now() - lastFlush >= 75) flush(true);
           else if (!flushTimer) flushTimer = setTimeout(() => {
             try { flush(true); } catch (e) { flushError = e; stream.controller?.abort(); }
@@ -1184,7 +1217,17 @@ async function callModel(ctx: ToolCtx, toolsPromise: Promise<any[]>, signal: Abo
           if (ev.item?.type === 'x_search_call') setLive(botId, { activity: { kind: 'searching_web', detail: 'X', since: now() } });
           if (ev.item?.type === 'message') setLive(botId, { activity: { kind: 'working', since: now() } });
           break;
+        case 'swarm.preview':
+          // The CLI runner's reply text so far, parsed from the model's partial structured output.
+          if (typeof ev.text === 'string') draft(ev.text);
+          break;
+        case 'swarm.status':
+          // A runner that cannot stream text reports progress instead (for example Codex writing its reply).
+          if (typeof ev.text === 'string' && ev.text && !getLive(botId).step) setLive(botId, { activity: { kind: 'thinking', detail: ev.text.slice(0, 120), since: now() } });
+          break;
         case 'response.output_item.done':
+          // Separate the preview of consecutive messages in one response, like their rows.
+          if (ev.item?.type === 'message' && operational && draftCurrent) { draftDone += `${draftCurrent}\n\n`; draftCurrent = ''; }
           if (ev.item?.type === 'message' && msgSeq !== null) {
             clearTimeout(flushTimer);
             flushTimer = undefined;
@@ -1209,6 +1252,10 @@ async function callModel(ctx: ToolCtx, toolsPromise: Promise<any[]>, signal: Abo
     signal.removeEventListener('abort', abortStream);
     clearTimeout(flushTimer);
     if (msgSeq !== null) flush(false);
+    clearTimeout(draftTimer);
+    draftTimer = undefined;
+    // A failed or stopped generation leaves no message row: withdraw its preview.
+    if (!final) clearDraft();
   }
   if (flushError) throw flushError;
   if (!final) throw new Error('model stream ended without a response');
@@ -1218,10 +1265,13 @@ async function callModel(ctx: ToolCtx, toolsPromise: Promise<any[]>, signal: Abo
   signal.throwIfAborted();
   if (operational !== !isConfiguring(botId) || (!isConfiguring(botId) &&
       (isSetupRefusal(text) || (final.output ?? []).some((item: any) => isSetupRefusal(messageText(item)))))) {
+    clearDraft();
     if (setupRetries >= 2) throw new Error('The model repeatedly returned an obsolete setup response. Please retry your request.');
     return callModel(ctx, toolsPromise, signal, refreshes, setupRetries + 1);
   }
   if (operational) {
+    // No message to replace the preview with (for example only tool calls): withdraw it.
+    if (!(final.output ?? []).some((item: any) => item.type === 'message' && messageText(item))) clearDraft();
     for (const item of final.output ?? []) {
       if (item.type !== 'message' || !messageText(item)) continue;
       const citations = (item.content ?? []).flatMap((part: any) => (part.annotations ?? []).filter((a: any) => a.url).map((a: any) => ({ url: a.url, title: a.title })));
@@ -1247,6 +1297,10 @@ const toolkitMatches = (toolkit: string, slug: string) => {
 export async function activeAppAccount(userId: string, args: any): Promise<{ ok: true; label: string } | { ok: false; message: string; toolkit?: string }> {
   const slug = typeof args?.tool_slug === 'string' ? args.tool_slug : '';
   const app = appName(slug.split('_')[0]) ?? 'app';
+  // An enabled toolkit that needs no login has no account; the standalone adapter addresses it by a synthetic ID.
+  // The tenant gateway cannot execute without an account, so tenants keep the account check.
+  const noAuth = isTenant ? undefined : noAuthToolkitOf(args?.connectionId);
+  if (noAuth && toolkitMatches(noAuth, slug) && enabledNoAuthToolkits(userId).has(noAuth)) return { ok: true, label: `${app} · No sign-in needed` };
   let accounts: Awaited<ReturnType<typeof connectionsDetail>>;
   try { accounts = visibleConnections(await connectionsDetail(userId, { details: true, signal: AbortSignal.timeout(15_000) })); }
   catch { return { ok: false, message: `The ${app} connection could not be confirmed because the app provider did not return its status. Open Connected apps to check the account, then ask again. Nothing was done.` }; }

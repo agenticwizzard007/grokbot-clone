@@ -1,10 +1,11 @@
 import './live-activity.css';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Activity } from 'lucide-react';
 import type { LiveState } from '@shared/types';
 import type { RunHeartbeat } from '@shared/activity/types';
 import { useActivity } from './store';
 import { shortElapsed } from './liveStep';
+import { withLiveStep } from './heartbeatStep';
 
 const STEP_STATE: Partial<Record<string, string>> = { error: 'failed', denied: 'not allowed', running: 'running', uncertain: 'result unknown', interrupted: 'interrupted', 'awaiting-approval': 'waiting for approval' };
 
@@ -23,7 +24,9 @@ export function heartbeatText(beat: RunHeartbeat, now = beat.at): string {
  * flock mark already stands for the run.
  */
 export function HeartbeatLine({ botId, live, inline = false }: { botId: string; live: LiveState | undefined; inline?: boolean }) {
-  const beat = useActivity(state => state.heartbeats[botId]);
+  const raw = useActivity(state => state.heartbeats[botId]);
+  const byKey = useActivity(state => state.byKey);
+  const beat = useMemo(() => raw && withLiveStep(raw, Object.values(byKey)), [raw, byKey]);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
