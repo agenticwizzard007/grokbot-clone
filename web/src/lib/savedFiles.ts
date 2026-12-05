@@ -24,12 +24,18 @@ export function savedFileLine(body: Row['body']): ToolCallBody['savedFile'] {
 
 export interface OutputImage { seq: number; artifactId: string; filename: string; mimeType: string; width?: number; height?: number }
 
-/** Images the agent saved in these run rows (save_file and download_file), once per artifact, in run order. */
+/**
+ * Tools whose saved images show inline: saves, downloads, show_image and attach_file, and explicit screenshots
+ * (fix 1205-b). Wrapped calls (tool_call) record the resolved tool's own row, which carries the image.
+ */
+export const INLINE_IMAGE_TOOLS: ReadonlySet<string> = new Set(['save_file', 'download_file', 'show_image', 'attach_file', 'computer_screenshot', 'browser_take_screenshot']);
+
+/** Images the agent saved or showed in these run rows, once per artifact, in run order. */
 export function outputImages(rows: Row[]): OutputImage[] {
   const seen = new Set<string>(), images: OutputImage[] = [];
   for (const row of rows) {
     const body = row.body;
-    if (body.type !== 'tool-call' || (body.name !== 'save_file' && body.name !== 'download_file') || body.status !== 'done') continue;
+    if (body.type !== 'tool-call' || !INLINE_IMAGE_TOOLS.has(body.name) || body.status !== 'done') continue;
     const saved = body.savedFile;
     if (!isInlineImage(saved) || seen.has(saved.artifactId)) continue;
     seen.add(saved.artifactId);

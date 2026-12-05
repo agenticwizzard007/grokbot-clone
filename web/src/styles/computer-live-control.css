@@ -1,0 +1,28 @@
+/* Watch / Take over while a Bot's browser is in use (fix 1205-b). Positioned over the chat, never in its flow. */
+.computer-live {
+  position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 6;
+  display: inline-flex; align-items: center; gap: 4px; max-width: calc(100% - 24px);
+  padding: 4px 4px 4px 12px; border-radius: 999px;
+  background: var(--color-bg-pane); border: 0.5px solid var(--color-border-secondary); box-shadow: var(--shadow-composer, 0 2px 8px rgb(0 0 0 / 12%));
+  font-size: 13px; line-height: 18px; color: var(--color-text-primary); white-space: nowrap;
+}
+.computer-live__status { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; padding-right: 4px; color: var(--color-text-secondary); }
+.computer-live__dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #28C840; }
+.computer-live__btn {
+  display: inline-flex; align-items: center; gap: 4px; flex: none; min-height: 32px; padding: 0 10px; border: 0; border-radius: 999px;
+  background: var(--color-bg-tertiary); color: var(--color-text-primary); font: inherit; font-weight: 500; cursor: pointer;
+}
+.computer-live__btn:hover { background: var(--color-bg-hover); }
+.computer-live__btn--primary { background: var(--color-primary); color: var(--color-on-primary, #fff); }
+.computer-live__btn--primary:hover { background: var(--color-bg-primary-hover, var(--color-primary)); }
+.computer-live__btn:focus-visible { outline: 2px solid var(--color-border-focus, currentColor); outline-offset: 2px; }
+
+/* The run log's latest browser step: its space is always kept, shown only while the browser is in use. */
+.step__computer { display: inline-flex; gap: 4px; visibility: hidden; }
+.step__computer[data-active='true'] { visibility: visible; }
+.step__computer-btn {
+  min-height: 24px; padding: 0 8px; border: 0.5px solid var(--color-border-secondary); border-radius: 999px;
+  background: transparent; color: var(--color-text-primary); font: inherit; font-size: 12px; line-height: 18px; cursor: pointer;
+}
+.step__computer-btn:hover { background: var(--color-bg-hover); }
+.step__computer-btn:focus-visible { outline: 2px solid var(--color-border-focus, currentColor); outline-offset: 1px; }

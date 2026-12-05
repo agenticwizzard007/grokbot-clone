@@ -47,6 +47,8 @@ export interface ActivityEvent {
   summary: string | null;
   /** Redacted, truncated tool output. */
   result: string | null;
+  /** An image the step saved and the chat shows inline (a screenshot, show_image), for the step's thumbnail. */
+  image?: { artifactId: string; filename: string; mimeType: string; width?: number; height?: number } | null;
   resultTruncated: boolean;
   createdAt: number;
   updatedAt: number;

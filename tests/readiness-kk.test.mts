@@ -58,6 +58,8 @@ internal.push(...'get_requirements preview_adaptation update_requirements reset_
 internal.push(...'submit_output handoff_to_agent read_handoff list_handoffs submit_verdict start_loop write_flow_summary'.split(' '));
 // Vault tools: listing and the secure form need no approval; fills carry their own per-use vault approval.
 internal.push(...'vault_list vault_fill vault_request_login'.split(' '));
+// Showing a file from the Bot's own computer in the owner's chat (fix 1205-b): internal, like a screenshot.
+internal.push(...'show_image attach_file'.split(' '));
 // Workflow maps: get_workflow_plans is a read-only plan read; save_workflow_plan only saves the explanatory
 // graph (owner-only, revision-pinned, validated) and keeps agreed steps, activation and permissions; it never starts work.
 internal.push(...'get_workflow_plans save_workflow_plan'.split(' '));

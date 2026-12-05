@@ -1,6 +1,6 @@
 import { db, now } from '../db.js';
 import { hub } from '../lib/hub.js';
-import type { Row, ToolCallBody } from '../types.js';
+import type { Row, SavedFile, ToolCallBody } from '../types.js';
 import { getLive, setLive } from '../store.js';
 import { describeTool, resultText } from './describe.js';
 import { redactText } from './redact.js';
@@ -87,13 +87,16 @@ export function recordToolRow(userId: string, row: Row) {
 }
 
 /** Attaches the tool output once the loop has it (already scrubbed of vault values). */
-export function recordToolResult(userId: string, botId: string, generation: number, seq: number, output: unknown) {
+export function recordToolResult(userId: string, botId: string, generation: number, seq: number, output: unknown, saved?: SavedFile) {
   try {
     const before = prior(botId, generation, seq);
     if (!before) return;
-    const { text, truncated } = resultText(output);
-    if (text === before.result) return;
-    const event = save(userId, { ...before, result: text, resultTruncated: truncated, updatedAt: now() });
+    // A screenshot or image the step saved shows as a thumbnail in the step's details, not as a placeholder.
+    const image = saved?.artifactId && saved.mimeType?.startsWith('image/')
+      ? { artifactId: saved.artifactId, filename: saved.filename, mimeType: saved.mimeType, ...(saved.width && saved.height ? { width: saved.width, height: saved.height } : {}) } : null;
+    const { text, truncated } = resultText(output, undefined, image ? '[Screenshot: shown above]' : undefined);
+    if (text === before.result && (before.image?.artifactId ?? null) === (image?.artifactId ?? null)) return;
+    const event = save(userId, { ...before, result: text, resultTruncated: truncated, ...(image ? { image } : {}), updatedAt: now() });
     hub.emit(userId, { type: 'activity', event });
   } catch (error) {
     console.warn('[activity] could not record a tool result', (error as Error).message);
