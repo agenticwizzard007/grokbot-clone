@@ -150,6 +150,8 @@ How it signs in without a real account:
    accept localhost), the seeded demo session and a hash route per screen.
 3. The UI test `testCaptureScreenshots` waits for each screen's expected text, then saves a
    full resolution screenshot with a clean status bar (9:41, full battery).
+   XCUITest captures the iPhone 16 one pixel narrow (1178 wide), so the job stretches those
+   to the App Store size of 1179 x 2556.
 
 It never touches the live app or its database. The connected apps screen shows "No
 connections" because no Composio account is used.

@@ -163,6 +163,11 @@ jobs:
             xcrun simctl shutdown "$udid" || true
           done
           echo "| File | Size |" >> "$GITHUB_STEP_SUMMARY"; echo "| --- | --- |" >> "$GITHUB_STEP_SUMMARY"
+          # XCUITest captures the iPhone 16 (393 x 852 pt at 3x) one pixel narrow (1178 wide).
+          # App Store Connect accepts 1179 x 2556 for 6.1 inch, so stretch those by one pixel.
+          for f in "$out"/iphone-16/*.png; do
+            [ "$(sips -g pixelWidth "$f" | awk '/pixelWidth/{print $2}')" = 1178 ] && sips -z 2556 1179 "$f" >/dev/null
+          done
           for f in "$out"/*/*.png; do
             w=$(sips -g pixelWidth "$f" | awk '/pixelWidth/{print $2}'); h=$(sips -g pixelHeight "$f" | awk '/pixelHeight/{print $2}')
             echo "| ${f#$out/} | ${w}x${h} |" >> "$GITHUB_STEP_SUMMARY"
