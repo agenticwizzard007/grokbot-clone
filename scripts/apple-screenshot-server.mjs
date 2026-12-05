@@ -6,10 +6,11 @@
 // non-local host is answered with an empty JSON body, and the Google and Apple values below are
 // placeholders that only make the sign-in buttons visible (they are never sent anywhere).
 //
-//   npm run build -w web && node scripts/apple-screenshot-server.mjs [--port 8787] [--info .context/ios-demo.json]
+//   npm run build -w web && node scripts/apple-screenshot-server.mjs [--port 8787] [--info .context/ios-demo.json] [--scenario <name>]
 //
 // Writes { base, session, chat, toolChat } to the --info file once the server answers, then keeps running
-// until it receives SIGINT or SIGTERM.
+// until it receives SIGINT or SIGTERM. With --scenario <name> it seeds the parity scenario
+// tests/fixtures/parity-scenarios/<name>.mts instead and writes { base, session, scenario, fragment, expect }.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -22,6 +23,11 @@ const option = (name, fallback) => { const i = args.indexOf(name); return i >= 0
 const root = path.resolve(import.meta.dirname, '..');
 const port = Number(option('--port', '8787'));
 const info = path.resolve(option('--info', path.join(root, '.context/ios-demo.json')));
+const scenario = option('--scenario', null);
+if (scenario !== null) {
+  assert.match(String(scenario), /^[a-z0-9][a-z0-9-]{0,62}$/, '--scenario takes a scenario name such as smoke');
+  assert.ok(fs.existsSync(path.join(root, 'tests/fixtures/parity-scenarios', `${scenario}.mts`)), `No parity scenario tests/fixtures/parity-scenarios/${scenario}.mts`);
+}
 assert.ok(fs.existsSync(path.join(root, 'web/dist/index.html')), 'Build the web app first: npm run build -w web');
 
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-ios-demo-'));
@@ -51,7 +57,9 @@ const stop = () => { for (const c of children) c.kill(); fs.rmSync(temp, { recur
 process.on('SIGINT', () => { stop(); process.exit(0); });
 process.on('SIGTERM', () => { stop(); process.exit(0); });
 
-const seeding = start(['--import', 'tsx', 'tests/fixtures/ios-screenshots.seed.mts']);
+const seeding = start(scenario === null
+  ? ['--import', 'tsx', 'tests/fixtures/ios-screenshots.seed.mts']
+  : ['--import', 'tsx', 'tests/fixtures/parity-scenarios/seed.mts', scenario]);
 assert.equal((await once(seeding, 'exit'))[0], 0, logs.join(''));
 const server = start(['--import', preload, '--import', 'tsx', 'server/src/index.ts']);
 let ok = false;
@@ -63,5 +71,10 @@ for (let i = 0; i < 600 && !ok; i++) {
 if (!ok) { stop(); throw new Error(`Demo server did not start: ${logs.join('')}`); }
 const fixture = JSON.parse(fs.readFileSync(fixtureFile, 'utf8'));
 fs.mkdirSync(path.dirname(info), { recursive: true });
-fs.writeFileSync(info, JSON.stringify({ base, session: fixture.session, chat: fixture.chat, toolChat: fixture.toolChat }, null, 2) + '\n');
+const written = scenario === null
+  ? { base, session: fixture.session, chat: fixture.chat, toolChat: fixture.toolChat }
+  : { base, session: fixture.session, scenario: fixture.scenario, fragment: fixture.fragment, expect: fixture.expect };
+// Written to a temporary name first, so a reader polling for the file never sees half of it.
+fs.writeFileSync(`${info}.tmp`, JSON.stringify(written, null, 2) + '\n');
+fs.renameSync(`${info}.tmp`, info);
 console.log(`Demo server ready at ${base} (info: ${path.relative(root, info)})`);

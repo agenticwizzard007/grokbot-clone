@@ -2,6 +2,8 @@ name: iOS CI
 # iPhone app checks: project in sync with project.yml, simulator build, unit tests,
 # UI launch test, and an unsigned Release device build. No signing secrets are used.
 # The screenshots job runs on manual dispatch, or on a pull request labeled ios-screenshots.
+# The parity job (PAR-60, tests/fixtures/parity-scenarios) runs on pull requests in the paths
+# below, when the parity-platforms label is added, nightly on main and on manual dispatch.
 on:
   pull_request:
     types: [opened, synchronize, reopened, labeled]
@@ -9,17 +11,24 @@ on:
       - 'apple/**'
       - '.github/workflows/ios-ci.yml'
       - 'scripts/apple*'
+      - 'tests/fixtures/parity-scenarios/**'
+  schedule:
+    - cron: '23 6 * * *'
   workflow_dispatch:
     inputs:
       screenshots:
         description: Capture App Store screenshots (iPhone 16 Plus and iPhone 16) from a local demo server
         type: boolean
         default: true
+      parity:
+        description: Run the parity scenarios on the web and the iPhone simulator
+        type: boolean
+        default: true
 permissions:
   contents: read
 concurrency:
-  # Adding the ios-screenshots label must not cancel the build run for the same commit.
-  group: ios-ci-${{ github.ref }}-${{ github.event.action == 'labeled' && 'label' || 'build' }}
+  # Adding a label must not cancel the build run for the same commit, or a run for another label.
+  group: ios-ci-${{ github.ref }}-${{ github.event.action == 'labeled' && format('label-{0}', github.event.label.name) || 'build' }}
   cancel-in-progress: true
 defaults:
   run:
@@ -27,8 +36,8 @@ defaults:
 jobs:
   project:
     name: Xcode project matches project.yml
-    # A label event only needs to start the screenshots job.
-    if: github.event.action != 'labeled'
+    # A label event only needs to start the screenshots or parity job; the nightly run is parity only.
+    if: github.event.action != 'labeled' && github.event_name != 'schedule'
     runs-on: macos-15
     timeout-minutes: 10
     steps:
@@ -45,7 +54,7 @@ jobs:
 
   build-test:
     name: Build, unit tests and UI launch test
-    if: github.event.action != 'labeled'
+    if: github.event.action != 'labeled' && github.event_name != 'schedule'
     runs-on: macos-15
     timeout-minutes: 45
     steps:
@@ -94,7 +103,7 @@ jobs:
           if /usr/libexec/PlistBuddy -c "Print :NSAppTransportSecurity" "$plist" 2>/dev/null; then
             echo "::error::The Release Info.plist still has an ATS exception"; exit 1
           fi
-          if strings build-release/Build/Products/Release-iphoneos/Swarm.app/Swarm | grep -q SwarmUITest; then
+          if strings build-release/Build/Products/Release-iphoneos/Swarm.app/Swarm | grep -qE 'SwarmUITest|SwarmParity'; then
             echo "::error::Debug-only UI test hooks are in the Release binary"; exit 1
           fi
       - name: Upload test results
@@ -207,3 +216,80 @@ jobs:
             ${{ runner.temp }}/results
             ${{ runner.temp }}/*.log
           retention-days: 7
+
+  parity:
+    name: Parity scenarios (web and iPhone simulator)
+    if: >-
+      github.event_name == 'schedule' ||
+      (github.event_name == 'workflow_dispatch' && inputs.parity) ||
+      (github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name == 'parity-platforms'))
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install and build the web app
+        run: npm ci && npm run build -w web
+      - name: Harness tests and web check (390 and 1280 wide, light and dark)
+        run: |
+          npx playwright install chromium
+          export CHROME_PATH="$(node --input-type=module -e "import { chromium } from 'playwright'; process.stdout.write(chromium.executablePath())")"
+          node --import tsx --test --test-concurrency=1 tests/parity-platform.test.mts
+          node --import tsx tests/parity-platform-web.mjs
+      - name: Generate the Xcode project
+        run: scripts/apple-xcodegen.sh
+      - name: Pick the iPhone 16 simulator
+        id: sim
+        run: |
+          udid=$(scripts/apple-simulator.sh "iPhone 16")
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+      - name: Build for testing (Debug, simulator)
+        working-directory: apple
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing -project Swarm.xcodeproj -scheme Swarm-iOS -configuration Debug \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath build-parity CODE_SIGNING_ALLOWED=NO | tee "$RUNNER_TEMP/build.log" | grep -E "error:|BUILD|\*\*" || true
+          grep -q "TEST BUILD SUCCEEDED" "$RUNNER_TEMP/build.log"
+      - name: Scenario UI tests (every ParityUITestCase subclass, one demo server per scenario)
+        working-directory: apple
+        run: |
+          set -uo pipefail
+          status=0
+          out="$RUNNER_TEMP/parity"
+          mkdir -p "$out"
+          for name in $(cd .. && node --import tsx tests/fixtures/parity-scenarios/seed.mts --list ios); do
+            info="$out/$name.json"
+            (cd .. && exec node scripts/apple-screenshot-server.mjs --port 8787 --info "$info" --scenario "$name") > "$out/$name-server.log" 2>&1 &
+            server=$!
+            for i in $(seq 1 120); do [ -f "$info" ] && break; sleep 1; done
+            if [ ! -f "$info" ]; then cat "$out/$name-server.log"; echo "::error::$name: demo server did not start"; status=1; kill "$server" || true; continue; fi
+            read_info() { python3 -c 'import json,sys; v=json.load(open(sys.argv[1]))[sys.argv[2]]; print(v if isinstance(v,str) else json.dumps(v))' "$info" "$1"; }
+            TEST_RUNNER_SWARM_UITEST_SERVER="$(read_info base)" TEST_RUNNER_SWARM_UITEST_SESSION="$(read_info session)" \
+            TEST_RUNNER_SWARM_UITEST_SCENARIO="$name" TEST_RUNNER_SWARM_UITEST_FRAGMENT="$(read_info fragment)" \
+            TEST_RUNNER_SWARM_UITEST_EXPECT="$(read_info expect)" \
+            xcodebuild test-without-building -project Swarm.xcodeproj -scheme Swarm-iOS \
+              -only-testing:Swarm-iOSUITests -skip-testing:Swarm-iOSUITests/SwarmLaunchTests \
+              -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" -derivedDataPath build-parity \
+              -resultBundlePath "$RUNNER_TEMP/results/parity-$name.xcresult" > "$out/$name-test.log" 2>&1 || status=1
+            grep -iE "Test case .*(passed|failed|skipped)|error:|Executed" "$out/$name-test.log" || true
+            passed=$(grep -ciE "Test case .* passed" "$out/$name-test.log" || true)
+            if [ "${passed:-0}" = 0 ]; then echo "::error::$name: no ParityUITestCase subclass passed for this scenario (add one, or leave ios out of its platforms)"; status=1; fi
+            kill "$server" 2>/dev/null || true; wait "$server" 2>/dev/null || true
+          done
+          exit $status
+      - name: Upload screenshots, results and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: parity-platforms-ios-${{ github.run_attempt }}
+          path: |
+            .context/parity-platform-web
+            ${{ runner.temp }}/parity
+            ${{ runner.temp }}/results
+            ${{ runner.temp }}/*.log
+          if-no-files-found: warn
+          retention-days: 14

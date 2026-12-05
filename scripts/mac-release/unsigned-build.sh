@@ -6,6 +6,15 @@
 #   unsigned-build.sh verify <version> <build>
 #   unsigned-build.sh smoke
 #   unsigned-build.sh package <version> <build> <output-dir>
+#   unsigned-build.sh parity-absent
+#   unsigned-build.sh parity-smoke [scenario ...]
+#
+# parity-smoke (PAR-60) needs no Release app: it builds the Debug app (or uses SWARM_PARITY_APP),
+# serves each parity scenario (tests/fixtures/parity-scenarios, default: every scenario for mac)
+# from scripts/apple-screenshot-server.mjs --scenario, runs the app with the Debug-only hook in
+# apple/Swarm/MacParityLaunch.swift and fails when an expected text is missing. Results and
+# screenshots go to SWARM_PARITY_OUT (default .context/mac-parity). Build the web app first.
+# parity-absent checks the Release app has none of the hook's strings.
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
 app="${SWARM_APP:-$repo/apple/build-distribution/Build/Products/Release/Swarm.app}"
@@ -13,7 +22,9 @@ payload="$app/Contents/Resources/MacControl"
 origin="${SWARM_EXPECTED_ORIGIN:-https://swarm-team-app.fly.dev}"
 fail() { echo "::error::$*" >&2; exit 1; }
 [[ "$(uname -s)" == Darwin ]] || fail 'Unsigned Mac builds need macOS.'
-[[ -f "$app/Contents/MacOS/Swarm" ]] || fail "No built app at $app. Run scripts/package-apple-mac.sh build universal first."
+if [[ "${1:-}" != parity-smoke ]]; then
+  [[ -f "$app/Contents/MacOS/Swarm" ]] || fail "No built app at $app. Run scripts/package-apple-mac.sh build universal first."
+fi
 
 is_macho() { file -b "$1" | grep -q 'Mach-O'; }
 
@@ -158,10 +169,69 @@ TEXT
   ls -l "$output"
 }
 
+parity_absent() {
+  # The parity launch hook is Debug only (#if DEBUG && os(macOS)); none of its strings may ship.
+  if strings -a "$app/Contents/MacOS/Swarm" | grep -E 'MacParityLaunch|parity-server|parity-result|SwarmParity'; then
+    fail 'The Debug-only parity launch hook is in the Release binary.'
+  fi
+  echo 'Release binary has no parity launch hook.'
+}
+
+parity_smoke() {
+  local debug_app="${SWARM_PARITY_APP:-}" out="${SWARM_PARITY_OUT:-$repo/.context/mac-parity}" port="${SWARM_PARITY_PORT:-8797}"
+  local names name dir info base server pid code waited failed=()
+  [[ -f "$repo/web/dist/index.html" ]] || fail 'Build the web app first: npm run build -w web'
+  if [[ -z "$debug_app" ]]; then
+    echo '== Debug build (Swarm-macOS, with the parity hook)'
+    (cd "$repo/apple" && xcodebuild build -project Swarm.xcodeproj -scheme Swarm-macOS -configuration Debug -destination 'platform=macOS' \
+      -derivedDataPath build-parity CODE_SIGNING_ALLOWED=NO > "${TMPDIR:-/tmp}/swarm-parity-build.log" 2>&1) \
+      || { grep -E 'error:' "${TMPDIR:-/tmp}/swarm-parity-build.log" | head -n 40; fail 'Debug build failed.'; }
+    debug_app="$repo/apple/build-parity/Build/Products/Debug/Swarm.app"
+  fi
+  [[ -f "$debug_app/Contents/MacOS/Swarm" ]] || fail "No Debug app at $debug_app."
+  if (( $# )); then names="$*"; else names="$(cd "$repo" && node --import tsx tests/fixtures/parity-scenarios/seed.mts --list mac)"; fi
+  [[ -n "$names" ]] || fail 'No parity scenarios for mac.'
+  for name in $names; do
+    [[ "$name" =~ ^[a-z0-9][a-z0-9-]*$ ]] || fail "Bad scenario name: $name"
+    dir="$out/$name"; info="$dir/info.json"
+    rm -rf "$dir"; mkdir -p "$dir"
+    echo "== Parity smoke: $name"
+    (cd "$repo" && exec node scripts/apple-screenshot-server.mjs --port "$port" --info "$info" --scenario "$name") > "$dir/server.log" 2>&1 &
+    server=$!
+    waited=0
+    while [[ ! -f "$info" ]] && kill -0 "$server" 2>/dev/null && (( waited < 240 )); do sleep 0.5; waited=$((waited + 1)); done
+    if [[ ! -f "$info" ]]; then
+      tail -n 60 "$dir/server.log"; kill "$server" 2>/dev/null || true
+      failed+=("$name (demo server did not start)"); continue
+    fi
+    base="$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).base)' "$info")"
+    # -serverAddress is read through the argument domain (not saved), so the first load is local too.
+    "$debug_app/Contents/MacOS/Swarm" -serverAddress "$base" --parity-server "$base" --parity-scenario "$name" \
+      --parity-info "$info" --parity-out "$dir" --parity-timeout 120 > "$dir/app.log" 2>&1 &
+    pid=$!
+    waited=0
+    while kill -0 "$pid" 2>/dev/null && (( waited < 180 )); do sleep 1; waited=$((waited + 1)); done
+    if kill -0 "$pid" 2>/dev/null; then kill "$pid" 2>/dev/null || true; echo "The app did not finish within 180 s."; fi
+    code=0; wait "$pid" 2>/dev/null || code=$?
+    kill "$server" 2>/dev/null || true; wait "$server" 2>/dev/null || true
+    echo "-- parity-result.json (exit $code)"
+    cat "$dir/parity-result.json" 2>/dev/null || { echo '(none)'; tail -n 40 "$dir/app.log"; }
+    if [[ "$code" == 0 ]] && node -e 'process.exit(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).ok === true ? 0 : 1)' "$dir/parity-result.json" 2>/dev/null; then
+      echo "Parity smoke $name passed."
+    else
+      failed+=("$name (exit $code)")
+    fi
+  done
+  (( ${#failed[@]} == 0 )) || fail "Parity smoke failed: ${failed[*]}. Results: $out"
+  echo "Parity smoke passed: $names"
+}
+
 case "${1:-}" in
   sign) sign ;;
   verify) shift; verify "$@" ;;
   smoke) smoke ;;
   package) shift; package "$@" ;;
-  *) echo 'Usage: unsigned-build.sh sign | verify <version> <build> | smoke | package <version> <build> <dir>' >&2; exit 2 ;;
+  parity-absent) parity_absent ;;
+  parity-smoke) shift; parity_smoke "$@" ;;
+  *) echo 'Usage: unsigned-build.sh sign | verify <version> <build> | smoke | package <version> <build> <dir> | parity-absent | parity-smoke [scenario ...]' >&2; exit 2 ;;
 esac

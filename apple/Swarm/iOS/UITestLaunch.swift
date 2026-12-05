@@ -12,16 +12,27 @@ import WebKit
 ///   -SwarmUITestSession <token>               seeded demo session for that local server
 ///   -SwarmUITestFragment settings/usage       hash route to open after launch
 ///   -SwarmUITestSignedOut YES                 start from the sign-in screen
+///   -SwarmParityScenario smoke                parity scenario the local server was seeded with
+///                                             (tests/fixtures/parity-scenarios, ParityUITestCase)
 enum UITestLaunch {
+    /// The parity scenario named at launch, if it is a valid scenario name. Debug builds only.
+    static var parityScenario: String? {
+        guard let name = UserDefaults.standard.string(forKey: "SwarmParityScenario"),
+              name.range(of: "^[a-z0-9][a-z0-9-]{0,62}$", options: .regularExpression) != nil else { return nil }
+        return name
+    }
+
     @MainActor
     static func apply(to model: AppModel) async {
         let defaults = UserDefaults.standard
         let session = defaults.string(forKey: "SwarmUITestSession")
         let fragment = defaults.string(forKey: "SwarmUITestFragment")
         let signedOut = defaults.bool(forKey: "SwarmUITestSignedOut")
-        guard session != nil || fragment != nil || signedOut else { return }
+        let scenario = parityScenario
+        guard session != nil || fragment != nil || signedOut || scenario != nil else { return }
         let url = model.server.url
         guard url.scheme == "http", let host = url.host, ["127.0.0.1", "localhost"].contains(host) else { return }
+        if let scenario { AppLog.write("Parity scenario \(scenario) on \(AppLog.origin(of: url))") }
         let store = model.webView.configuration.websiteDataStore
         if signedOut {
             await store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
