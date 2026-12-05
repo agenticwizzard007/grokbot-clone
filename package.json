@@ -106,7 +106,7 @@
     "test:readiness-ddd": "node --import tsx --test tests/builtin-tool-icon.test.mts tests/task-count.test.mts tests/provider-brand.test.mts && npm run build -w web && node tests/approval-icons-ui.mjs && node tests/tasks-attention-ui.mjs && node tests/provider-logos-ui.mjs",
     "test:navigation": "npm run build -w web && node --import tsx tests/navigation-every-route-ui.mjs",
     "test:uploads": "node --import tsx --test --test-concurrency=1 tests/uploads.test.mts && node tests/uploads-ui.mjs",
-    "test:phone-mac": "node --import tsx --test --test-concurrency=1 tests/phone-mac-control.test.mts && node --test --test-concurrency=1 companion/tests/phone-control.test.mjs && node tests/phone-mac-control-ui.mjs",
+    "test:phone-mac": "node --import tsx --test --test-concurrency=1 tests/phone-mac-control.test.mts tests/mac-start-run-client.test.mts && node --test --test-concurrency=1 companion/tests/phone-control.test.mjs && node tests/phone-mac-control-ui.mjs",
     "test:texting": "node --import tsx --test tests/texting-*.test.mts && node tests/texting-settings-ui.mjs"
   },
   "engines": {
