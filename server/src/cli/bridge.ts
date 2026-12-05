@@ -34,7 +34,7 @@ export function streamOptions(onEvent?: CliStreamHandler): { onTextDelta?: (text
   const stream = validatedStream(onEvent);
   return { onTextDelta: text => stream({ type: 'delta', text }), onProgress: status => stream({ type: 'progress', status }) };
 }
-interface Connection { ws: WebSocket; device: string; nativeMcp: boolean; noGenerationDeadline: boolean; codexExecOnly: boolean; codexUltra: boolean; codexUsage: boolean; providers: CliProviders; pending: Map<string, Pending> }
+interface Connection { ws: WebSocket; device: string; nativeMcp: boolean; noGenerationDeadline: boolean; codexExecOnly: boolean; codexUltra: boolean; codexUsage: boolean; claudeLivePreview: boolean; providers: CliProviders; pending: Map<string, Pending> }
 const connections = new Map<string, Connection>();
 const LEGACY_GENERATION_TIMEOUT_MS = 360_000;
 const missing = (): CliProviders => ({
@@ -47,7 +47,9 @@ export function cliStatus(userId: string) {
   const runtime = cliRuntime(userId);
   if (runtime === 'server') return { selected: selectedCli(userId), runtime, serverLoginAvailable: serverLoginAvailable(), device: 'Swarm server', ...hostedStatus(userId) };
   const c = connections.get(userId);
-  return { selected: selectedCli(userId), runtime, serverLoginAvailable: serverLoginAvailable(), connected: !!c, device: c?.device ?? null, providers: c?.providers ?? missing() };
+  return { selected: selectedCli(userId), runtime, serverLoginAvailable: serverLoginAvailable(), connected: !!c, device: c?.device ?? null, providers: c?.providers ?? missing(),
+    // A bridge downloaded before Claude live previews still works, but its Claude replies arrive at the end.
+    ...(c && !c.claudeLivePreview ? { bridgeUpdate: true } : {}) };
 }
 
 export function disconnectCli(userId: string) {
@@ -178,7 +180,7 @@ export function attachCliSocket(server: Server) {
           if (!userId || legacyWorkHeld(userId)) return ws.close(4401, 'invalid or expired pairing token');
           clearTimeout(handshake);
           disconnectCli(userId);
-          connection = { ws, device: String(msg.device ?? 'My computer').slice(0, 100), nativeMcp: msg.nativeMcp === true, noGenerationDeadline: msg.noGenerationDeadline === true, codexExecOnly: msg.codexExecOnly === true, codexUltra: msg.codexUltra === true, codexUsage: msg.codexUsage === true, providers: missing(), pending: new Map() };
+          connection = { ws, device: String(msg.device ?? 'My computer').slice(0, 100), nativeMcp: msg.nativeMcp === true, noGenerationDeadline: msg.noGenerationDeadline === true, codexExecOnly: msg.codexExecOnly === true, codexUltra: msg.codexUltra === true, claudeLivePreview: msg.claudeLivePreview === true, codexUsage: msg.codexUsage === true, providers: missing(), pending: new Map() };
           connections.set(userId, connection);
           ws.send(JSON.stringify({ type: 'welcome' }));
           void refreshCli(userId).catch(() => {});

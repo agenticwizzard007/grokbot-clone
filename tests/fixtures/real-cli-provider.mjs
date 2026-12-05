@@ -47,6 +47,22 @@ export async function mockCliProvider(directory, choose) {
         }
         emit('response.output_item.done', { output_index: 0, item });
         emit('response.completed', { response: { id: `resp_${n}`, object: 'response', status: 'completed', output: [item], usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 } } });
+      } else if (action.structured !== undefined) {
+        // A StructuredOutput reply, like the Anthropic API sends it: in small input_json_delta chunks
+        // when the tool asks for eager (fine-grained) input streaming, otherwise as one whole value.
+        const tool = (body.tools ?? []).find(t => t.name === 'StructuredOutput');
+        // ASCII only, like many encoders: non-ASCII text arrives as \uXXXX escapes that chunks can split.
+        const json = JSON.stringify({ text: action.structured, tool_calls: [] }).replace(/[\u007f-\uffff]/g, ch => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`);
+        const size = tool?.eager_input_streaming ? action.chunk ?? 8 : json.length;
+        emit('message_start', { message: { id: `msg_${n}`, type: 'message', role: 'assistant', model: body.model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 0 } } });
+        emit('content_block_start', { index: 0, content_block: { type: 'tool_use', id: `call_${n}`, name: 'StructuredOutput', input: {} } });
+        for (let i = 0; i < json.length; i += size) {
+          emit('content_block_delta', { index: 0, delta: { type: 'input_json_delta', partial_json: json.slice(i, i + size) } });
+          if (action.delayMs) await new Promise(resolve => setTimeout(resolve, action.delayMs));
+        }
+        emit('content_block_stop', { index: 0 });
+        emit('message_delta', { delta: { stop_reason: 'tool_use', stop_sequence: null }, usage: { output_tokens: 5 } });
+        emit('message_stop', {});
       } else {
         emit('message_start', { message: { id: `msg_${n}`, type: 'message', role: 'assistant', model: body.model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 0 } } });
         emit('content_block_start', { index: 0, content_block: action.name
@@ -66,6 +82,7 @@ export async function mockCliProvider(directory, choose) {
     const filename = path.join(directory, `${provider}-real.mjs`);
     const auditFile = path.join(directory, `${provider}-events.jsonl`);
     const argsFile = path.join(directory, `${provider}-args.jsonl`);
+    const envFile = path.join(directory, `${provider}-env.jsonl`);
     fs.writeFileSync(filename, `#!${process.execPath}
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -87,6 +104,11 @@ if (provider === 'claude' && !args.includes('--json-schema')) {
   process.exit(0);
 }
 fs.appendFileSync(${JSON.stringify(argsFile)}, JSON.stringify(args.map((arg, i) => arg.startsWith('mcp_servers=') || args[i - 1] === '--mcp-config' ? arg.replace(/Bearer [a-f0-9]+/g, 'Bearer [fixture]') : arg)) + '\\n');
+// Which credentials and switches the bridge handed this CLI, before the offline overrides below.
+// Only on/off switch values are kept; anything else is recorded as present, never its value.
+fs.appendFileSync(${JSON.stringify(envFile)}, JSON.stringify(Object.fromEntries(Object.entries(process.env)
+  .filter(([key]) => /^(CLAUDE_|ANTHROPIC_|OPENAI_|CODEX_API|NODE_OPTIONS|HTTPS?_PROXY)/i.test(key))
+  .map(([key, value]) => [key, /^CLAUDE_CODE_(ENABLE|DISABLE)_/.test(key) ? value : '[present]']))) + '\\n');
 const env = { ...process.env };
 const modelUrl = ${JSON.stringify(url)} + (args.some(arg => arg.startsWith('mcp_servers={swarm=')) ? '/v1' : '/aux/v1');
 if (provider === 'codex') args.splice(args.length - 1, 0, '-c', 'model_providers.fixture={name="Local fixture",base_url=' + JSON.stringify(modelUrl) + ',wire_api="responses",requires_openai_auth=false,supports_websockets=false}', '-c', 'model_provider="fixture"', ...${JSON.stringify(codexModel ? ['-c', `model=${JSON.stringify(codexModel)}`] : [])}, ...${JSON.stringify(codexConfig.flatMap(c => ['-c', c]))});
@@ -103,7 +125,7 @@ child.on('exit', code => process.exit(code ?? 1));
     return filename;
   }
   const read = filename => fs.existsSync(filename) ? fs.readFileSync(filename, 'utf8').trim().split('\n').filter(Boolean).map(line => { try { return JSON.parse(line); } catch { return { unparsed: line }; } }) : [];
-  return { requests, errors, install, events: provider => read(path.join(directory, `${provider}-events.jsonl`)), args: provider => read(path.join(directory, `${provider}-args.jsonl`)),
+  return { requests, errors, install, events: provider => read(path.join(directory, `${provider}-events.jsonl`)), args: provider => read(path.join(directory, `${provider}-args.jsonl`)), env: provider => read(path.join(directory, `${provider}-env.jsonl`)),
     close: () => { server.closeAllConnections(); return new Promise(resolve => server.close(resolve)); } };
 }
 

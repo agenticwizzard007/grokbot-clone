@@ -48,6 +48,18 @@ function childEnvironment(source = process.env) {
   return { ...env, NO_COLOR: '1', TERM: 'dumb', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' };
 }
 
+/**
+ * Environment for a Claude generation: the same allowlist, plus fine-grained tool input streaming.
+ * Disabling nonessential traffic also stops Claude Code from fetching its feature flags, and for
+ * first-party sessions eager tool input streaming sits behind one of them. Without it the API sends
+ * the StructuredOutput input (the reply) as whole JSON values, so its "text" arrives in one piece at
+ * the end and nothing can be previewed. Set explicitly after the allowlist, so an inherited value
+ * (including "0") never decides it.
+ */
+export function claudeGenerationEnvironment(source = process.env) {
+  return { ...childEnvironment(source), CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING: '1' };
+}
+
 async function deadline(signal, timeoutMs, work) {
   aborted(signal);
   const controller = new AbortController();
@@ -525,6 +537,8 @@ export async function readCatalog(params, options = {}) {
  * Owner decision t209u (2026-12-04) allows this read; generation still uses `codex exec` only.
  */
 export const CODEX_USAGE = true;
+/** Claude replies stream while written (fine-grained tool input streaming). Bridges without it need a fresh download. */
+export const CLAUDE_LIVE_PREVIEW = true;
 export async function readUsage(params, options = {}) {
   if (params?.provider !== 'codex') throw new RunnerError('Usage reads are available for Codex only.');
   return deadline(options.signal, 25_000, async signal => {
@@ -911,8 +925,8 @@ export function claudeReplyPreview(onText) {
     if (event.type === 'message_start') { blocks.clear(); return; }
     if (event.type === 'content_block_start') {
       const block = event.content_block;
-      if (block?.type === 'tool_use' && block.name === 'StructuredOutput') blocks.set(event.index, { json: true, text: '' });
-      else if (block?.type === 'text') blocks.set(event.index, { json: false, text: '' });
+      if (block?.type === 'tool_use' && block.name === 'StructuredOutput') blocks.set(event.index, { json: true, text: '', sent: '' });
+      else if (block?.type === 'text') blocks.set(event.index, { json: false, text: '', sent: '' });
       return;
     }
     if (event.type !== 'content_block_delta') return;
@@ -923,7 +937,10 @@ export function claudeReplyPreview(onText) {
     else return;
     if (block.text.length > MAX_BYTES) { blocks.delete(event.index); return; }
     const text = envelopeTextPrefix(block.text);
-    if (text === null || text === sent) return;
+    // Within a block the preview only ever grows, whatever the chunk boundaries. A later reply block
+    // (a new message after tool calls) starts over and replaces it.
+    if (text === null || text.length <= block.sent.length || !text.startsWith(block.sent) || text === sent) return;
+    block.sent = text;
     sent = text;
     onText(text);
   };
@@ -1085,7 +1102,7 @@ async function generateClaude(params, options, cwd, signal) {
     return false;
   };
   let output;
-  try { output = await execute(executable('claude', options), args, { cwd, env: childEnvironment(options.env), signal, input, onStdout, ...(preview ? { dropLine: isPartialLine } : {}) }); }
+  try { output = await execute(executable('claude', options), args, { cwd, env: claudeGenerationEnvironment(options.env), signal, input, onStdout, ...(preview ? { dropLine: isPartialLine } : {}) }); }
   finally { sendPreview?.cancel(); }
   aborted(signal);
   if (output.intercepted && actionMessage) {
@@ -1553,7 +1570,7 @@ async function connection(url, options) {
     socket.addEventListener('open', () => {
       if (closed) { try { socket.close(); } catch {} return; }
       clearTimeout(handshake); openedAt = Date.now();
-      send({ type: 'hello', token: options.token, version: 1, device: hostname(), nativeMcp: true, noGenerationDeadline: true, codexExecOnly: CODEX_EXEC_ONLY, codexUltra: CODEX_ULTRA, codexUsage: CODEX_USAGE });
+      send({ type: 'hello', token: options.token, version: 1, device: hostname(), nativeMcp: true, noGenerationDeadline: true, codexExecOnly: CODEX_EXEC_ONLY, codexUltra: CODEX_ULTRA, codexUsage: CODEX_USAGE, claudeLivePreview: CLAUDE_LIVE_PREVIEW });
     });
     socket.addEventListener('message', receive);
     socket.addEventListener('close', (event) => {

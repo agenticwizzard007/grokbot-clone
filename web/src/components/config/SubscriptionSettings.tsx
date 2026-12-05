@@ -399,7 +399,7 @@ function AccountSubscriptionSettings({ accountId, accountEmail }: { accountId: s
           <p>Sign in through the official {providerTab === 'claude' ? 'Claude Code' : 'Codex'} app.</p>
           <a href={provider.docs} target="_blank" rel="noreferrer">Sign-in instructions</a>
           <Section title="Computer bridge"><Card>
-            <Row title={status?.device || 'Your computer'} subtitle={runtime === 'bridge' && status?.connected ? 'Connected' : 'Not connected'} />
+            <Row title={status?.device || 'Your computer'} subtitle={runtime === 'bridge' && status?.connected ? status.bridgeUpdate ? 'Connected. Run a new connect command to see Claude replies as they are written.' : 'Connected' : 'Not connected'} />
             <p>Model requests run here while it stays online.</p>
             <ButtonGroup stack><button type="button" className="cfg-btn cfg-btn--primary" disabled={authLocked || !!busy || loginRunning || !!command} onClick={() => void generate()}>Generate connect command</button><button type="button" className="cfg-btn cfg-btn--secondary" disabled={authLocked || !!busy || loginRunning} onClick={() => void refresh()}>Refresh status</button></ButtonGroup>
             {command && <><pre aria-label="Connect command, secret hidden"><CommandText command="node swarm-cli-bridge.mjs --server [server] --token [hidden]" /></pre><ButtonGroup><button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => void copy()}>{copied ? 'Copied' : 'Copy command'}</button><button type="button" className="cfg-btn cfg-btn--secondary" onClick={dismiss}>Dismiss</button></ButtonGroup>{copyError && <p role="alert">Allow clipboard access and try again.</p>}</>}
