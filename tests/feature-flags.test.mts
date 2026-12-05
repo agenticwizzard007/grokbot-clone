@@ -1,11 +1,13 @@
 // Feature flags and gate observations (server/src/lib/flags.ts): isolated database, no model or VM needed.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { mock, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-feature-flags-'));
 for (const key of Object.keys(process.env)) if (key.startsWith('SWARM_FLAG_')) delete process.env[key];
@@ -19,6 +21,7 @@ await import('../server/src/db-config.js');
 const flags = await import('../server/src/lib/flags.js');
 const { flagMode, isOn, isLogOrOn, setOverride, observe, pruneObservations, FLAGS } = flags;
 const { tickProactive, settleProactive } = await import('../server/src/proactive.js');
+const boot = await import('../server/src/lib/boot-reason.js');
 
 const DAY = 24 * 3600_000;
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -30,11 +33,13 @@ const withEnv = (key: string, value: string | undefined, fn: () => void) => {
   try { fn(); } finally { if (prev === undefined) delete process.env[key]; else process.env[key] = prev; }
 };
 
-test('registry lists every slice flag and all default to off', () => {
+test('registry lists every slice flag; all default to off except boot recording', () => {
+  assert.equal(FLAGS.boot, 'on');
+  assert.equal(flagMode('boot'), 'on');
   const expected = ['turn_retry', 'plan_limit_hold', 'bot_waits', 'routine_occurrences', 'routine_overlap', 'routine_strip', 'routine_recovery',
     'limit_schedules', 'routine_quiet', 'routine_checks', 'routine_followups', 'stop_gates', 'job_notify', 'per_bot_binding', 'turn_steer',
     'overflow_recovery', 'window_compaction', 'routine_test_run', 'backup_plan', 'multi_plan_accounts'];
-  assert.deepEqual(Object.keys(FLAGS).sort(), [...expected].sort());
+  assert.deepEqual(Object.keys(FLAGS).sort(), [...expected, 'boot'].sort());
   for (const name of expected) {
     assert.equal(flagMode(name as any), 'off', name);
     assert.equal(flagMode(name as any, 'u1'), 'off', name);
@@ -261,6 +266,135 @@ test('gate-report prints counts per flag, kind, mode and decision from a fixture
   assert.throws(() => execFileSync(process.execPath, [path.join(repo, 'scripts/gate-report.mjs'), '--db', fixture, '--since', '11/03/2026'], { stdio: 'pipe' }));
   assert.ok(before.equals(fs.readFileSync(fixture)), 'report is read only');
   assert.ok(!fs.existsSync(`${fixture}-wal`), 'report opens the db read only');
+});
+
+const REV_A = 'a'.repeat(40), REV_B = 'b'.repeat(40);
+const bootRows = () => db.prepare("SELECT * FROM gate_observations WHERE flag='boot' ORDER BY rowid").all() as any[];
+const heartbeatRow = () => db.prepare('SELECT * FROM boot_heartbeats WHERE singleton=1').get() as any;
+function quietBoot(opts: Parameters<typeof boot.recordBoot>[0]) {
+  const log = mock.method(console, 'log', () => {});
+  try { return { result: boot.recordBoot({ listen: false, uptimeSec: 10 * 365 * 86400, ...opts }), lines: log.mock.calls.map(c => String(c.arguments[0])) }; }
+  finally { log.mock.restore(); }
+}
+
+test('boot reason: simulated crash and clean stop write different reasons', () => {
+  db.prepare('DELETE FROM boot_heartbeats').run();
+  db.prepare('DELETE FROM gate_observations').run();
+  const t0 = Date.UTC(2026, 11, 5, 18, 0);
+  const first = quietBoot({ now: t0, revision: REV_A });
+  assert.equal(first.result?.reason, 'unknown');
+  assert.deepEqual(first.lines, ['[boot] reason=unknown previous_revision=none heartbeat_age_s=none']);
+
+  // Crash: the process vanished without a marker 30 s after its last heartbeat.
+  const crashed = quietBoot({ now: t0 + 30_000, revision: REV_A });
+  assert.equal(crashed.result?.reason, 'crash_or_kill');
+  assert.deepEqual(crashed.lines, [`[boot] reason=crash_or_kill previous_revision=${REV_A} heartbeat_age_s=30`]);
+
+  // Clean stop: the shutdown handler noted SIGTERM and the process exited 0.
+  boot.noteStopSignal('SIGTERM');
+  boot.markExit(0, t0 + 40_000);
+  assert.deepEqual([heartbeatRow().stop_kind, heartbeatRow().stop_code, heartbeatRow().stop_signal], ['clean', 0, 'SIGTERM']);
+  const clean = quietBoot({ now: t0 + 50_000, revision: REV_A });
+  assert.equal(clean.result?.reason, 'clean_stop');
+  assert.equal(heartbeatRow().stop_kind, null, 'a new boot clears the marker');
+
+  // Clean stop onto a new revision is a deploy.
+  boot.markExit(0, t0 + 60_000);
+  assert.equal(quietBoot({ now: t0 + 70_000, revision: REV_B }).result?.reason, 'deploy');
+  // Non-zero exit is a crash.
+  boot.markExit(1, t0 + 80_000);
+  assert.equal(quietBoot({ now: t0 + 90_000, revision: REV_B }).result?.reason, 'crash');
+
+  const rows = bootRows();
+  assert.deepEqual(rows.map(r => r.decision), ['unknown', 'crash_or_kill', 'clean_stop', 'deploy', 'crash']);
+  for (const r of rows) assert.deepEqual([r.user_id, r.kind, r.mode], [flags.SYSTEM_USER_ID, 'boot', 'on']);
+  const detail = JSON.parse(rows[2].detail);
+  assert.equal(detail.previous.signal, 'SIGTERM');
+  assert.equal(detail.previous.revision, REV_A);
+  assert.equal(JSON.parse(rows[4].detail).previous.exitCode, 1);
+});
+
+test('boot reason: memory near the limit, machine restart and stale heartbeat', () => {
+  const t0 = Date.UTC(2026, 11, 6);
+  const setPrev = (heartbeatAt: number, memory: object) => db.prepare('UPDATE boot_heartbeats SET heartbeat_at=?,info=?,stop_kind=NULL WHERE singleton=1').run(heartbeatAt, JSON.stringify({ memory }));
+  quietBoot({ now: t0, revision: REV_A });
+  setPrev(t0 + 10_000, { rss: 900e6, sysTotal: 1e9, sysFree: 0.05e9 });
+  assert.equal(quietBoot({ now: t0 + 40_000, revision: REV_A }).result?.reason, 'oom_suspected');
+  setPrev(t0 + 50_000, { cgroupCurrent: 95, cgroupMax: 100, sysTotal: 1e9, sysFree: 0.5e9 });
+  assert.equal(quietBoot({ now: t0 + 60_000, revision: REV_A }).result?.reason, 'oom_suspected');
+  setPrev(t0 + 60_000, { sysTotal: 1e9, sysFree: 0.5e9 });
+  assert.equal(quietBoot({ now: t0 + 90_000, revision: REV_A }).result?.reason, 'crash_or_kill');
+  // Ten minutes of silence, and the machine booted 60 s ago: a machine restart.
+  setPrev(t0, { sysTotal: 1e9, sysFree: 0.5e9 });
+  assert.equal(quietBoot({ now: t0 + 600_000, revision: REV_A, uptimeSec: 60 }).result?.reason, 'machine_restart');
+  // Ten minutes of silence on a machine that kept running: unknown.
+  setPrev(t0, { sysTotal: 1e9, sysFree: 0.5e9 });
+  const unknown = quietBoot({ now: t0 + 600_000, revision: REV_A });
+  assert.equal(unknown.result?.reason, 'unknown');
+  assert.deepEqual(unknown.lines, [`[boot] reason=unknown previous_revision=${REV_A} heartbeat_age_s=600`]);
+});
+
+test('boot heartbeat refreshes from tickProactive at most once per 60 s', async () => {
+  const start = Date.now() + 2 * 365 * DAY;
+  quietBoot({ now: start, revision: REV_A });
+  assert.equal(heartbeatRow().heartbeat_at, start);
+  tickProactive(start + 30_000);
+  assert.equal(heartbeatRow().heartbeat_at, start, 'not inside 60 s');
+  tickProactive(start + 61_000);
+  assert.equal(heartbeatRow().heartbeat_at, start + 61_000);
+  const info = JSON.parse(heartbeatRow().info);
+  assert.ok(info.memory.rss > 0 && info.memory.sysTotal > 0);
+  tickProactive(start + 100_000);
+  assert.equal(heartbeatRow().heartbeat_at, start + 61_000);
+  await settleProactive();
+});
+
+test('boot recording is skipped entirely when the boot flag is off', () => {
+  const before = heartbeatRow();
+  const count = bootRows().length;
+  withEnv('SWARM_FLAG_BOOT', 'off', () => assert.equal(quietBoot({ revision: REV_A }).result, null));
+  assert.deepEqual(heartbeatRow(), before);
+  assert.equal(bootRows().length, count);
+});
+
+test('boot reason from real processes: SIGKILL, SIGTERM through the shutdown handler, unhandled rejection, deploy', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-boot-reason-'));
+  const script = `
+    const { recordBoot } = await import(${JSON.stringify(path.join(repo, 'server/src/lib/boot-reason.ts'))});
+    recordBoot({ revision: process.env.BOOT_REV });
+    const action = process.env.BOOT_ACTION;
+    if (action === 'kill') process.kill(process.pid, 'SIGKILL');
+    if (action === 'sigterm') { await import(${JSON.stringify(path.join(repo, 'server/src/computers/this-computer.ts'))}); process.kill(process.pid, 'SIGTERM'); await new Promise(r => setTimeout(r, 5000)); }
+    if (action === 'reject') Promise.reject(new Error('rejected with Bearer abcdefghijklmnopqrstuvwxyz'));`;
+  const run = (action: string, rev: string) => spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], {
+    cwd: repo, encoding: 'utf8', timeout: 60_000,
+    env: { ...process.env, BOOT_ACTION: action, BOOT_REV: rev, DB_PATH: path.join(dir, 'app.db'), FILES_DIR: path.join(dir, 'files'), SWARM_FLAG_BOOT: '' },
+  });
+  const steps = [
+    run('kill', REV_A), run('sigterm', REV_A), run('reject', REV_A), run('none', REV_A), run('none', REV_B),
+  ];
+  assert.equal(steps[0].signal, 'SIGKILL');
+  assert.equal(steps[1].status, 0);
+  assert.equal(steps[2].status, 1);
+  const lines = steps.map(s => s.stdout.split('\n').find(l => l.startsWith('[boot] ')));
+  assert.deepEqual(lines.map(l => /reason=(\S+)/.exec(l ?? '')?.[1]), ['unknown', 'crash_or_kill', 'clean_stop', 'crash', 'deploy']);
+  assert.match(lines[4]!, new RegExp(`^\\[boot\\] reason=deploy previous_revision=${REV_A} heartbeat_age_s=\\d+$`));
+
+  const Database = require('better-sqlite3');
+  const child = new Database(path.join(dir, 'app.db'), { readonly: true });
+  const rows = child.prepare("SELECT * FROM gate_observations WHERE flag='boot' ORDER BY rowid").all() as any[];
+  child.close();
+  assert.deepEqual(rows.map(r => r.decision), ['unknown', 'crash_or_kill', 'clean_stop', 'crash', 'deploy']);
+  assert.equal(JSON.parse(rows[2].detail).previous.signal, 'SIGTERM');
+  const crashed = JSON.parse(rows[3].detail).previous;
+  assert.equal(crashed.exitCode, 1);
+  assert.equal(crashed.error.origin, 'unhandledRejection');
+  assert.doesNotMatch(rows[3].detail, /abcdefghijklmnop/);
+
+  // gate-report lists the boot rows.
+  const report = execFileSync(process.execPath, [path.join(repo, 'scripts/gate-report.mjs'), '--db', path.join(dir, 'app.db'), '--flag', 'boot'], { encoding: 'utf8' });
+  const table = report.trim().split('\n').slice(2, -1).map(l => l.trim().split(/\s+/).join(' '));
+  assert.deepEqual(table, ['boot boot on clean_stop 1', 'boot boot on crash 1', 'boot boot on crash_or_kill 1', 'boot boot on deploy 1', 'boot boot on unknown 1']);
 });
 
 // Must stay last: it closes the shared database.

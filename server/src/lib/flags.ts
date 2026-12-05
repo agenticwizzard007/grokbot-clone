@@ -9,6 +9,7 @@
  * Per-kind stop gate flags (stop_gates_<kind>) resolve the same way and then fall
  * back to stop_gates. Overrides are read on every call, so they apply without restart.
  */
+import type { Statement } from 'better-sqlite3';
 import { db, now } from '../db.js';
 import { isTenant, production, tenantId, assertTenant } from '../deployment.js';
 import { newId } from './ids.js';
@@ -39,7 +40,12 @@ export const FLAGS = {
   routine_test_run: 'off',
   backup_plan: 'off',
   multi_plan_accounts: 'off',
+  // PAR-35: records why the process started (lib/boot-reason.ts). Recording only, no behavior gate; 'off' skips it.
+  boot: 'on',
 } as const satisfies Record<string, FlagMode>;
+
+/** Owner of process level observations (boot reasons). Not an account; never has overrides. */
+export const SYSTEM_USER_ID = '__system__';
 
 export type KnownFlag = keyof typeof FLAGS;
 /** Per-kind stop gate flag, for example stop_gates_unverified_claim. */
@@ -66,15 +72,15 @@ function unknownFlag(name: string): FlagMode {
   return 'off';
 }
 
-let overrideStmt: ReturnType<typeof db.prepare> | undefined;
+let overrideStmt: Statement<[string, string], { mode: string }> | undefined;
 /** The override row for this account, or undefined. Never throws (a closed db means no override). */
 function overrideFor(name: string, userId?: string): FlagMode | undefined {
   // A tenant process only ever holds its own account; anything else has no override.
-  if (!userId || (isTenant && userId !== tenantId)) return undefined;
+  if (!userId || userId === SYSTEM_USER_ID || (isTenant && userId !== tenantId)) return undefined;
   try {
     if (!db.open) return undefined;
-    overrideStmt ??= db.prepare('SELECT mode FROM feature_overrides WHERE user_id=? AND flag=?');
-    const mode = (overrideStmt.get(userId, name) as { mode?: string } | undefined)?.mode;
+    overrideStmt ??= db.prepare<[string, string], { mode: string }>('SELECT mode FROM feature_overrides WHERE user_id=? AND flag=?');
+    const mode = overrideStmt.get(userId, name)?.mode;
     return isMode(mode) ? mode : undefined;
   } catch {
     return undefined;
@@ -146,7 +152,7 @@ function serializeDetail(detail: unknown): string | null {
 /** Records one gate observation. Never throws into the caller. Returns the row id, or null when nothing was written. */
 export function observe(o: Observation): string | null {
   try {
-    assertTenant(o.userId);
+    if (o.userId !== SYSTEM_USER_ID) assertTenant(o.userId);
     const mode = flagMode(o.flag, o.userId);
     const id = newId('gob');
     db.prepare(`INSERT INTO gate_observations(id,user_id,bot_id,job_id,flag,kind,mode,decision,detail,created_at)
