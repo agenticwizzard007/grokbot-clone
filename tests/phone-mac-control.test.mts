@@ -252,9 +252,9 @@ test('input is mapped from normalized phone coordinates to the Mac picture and r
   assert.equal((await call('/open-app', own, 'POST', { app: 'Notes; rm -rf /' })).status, 400);
   assert.equal((await call('/input', own, 'POST', { kind: 'shell', command: 'ls' })).status, 400);
   // The phone's own Bot runs: started and stopped through the relay.
-  const started = await call('/runs', own, 'POST', { botId: 'bot-a', text: 'Open Notes and write a list' });
+  const started = await call('/runs', own, 'POST', { botId: 'bot-a', text: 'Open Notes and write a list', submissionId: 'run_input_relay' });
   assert.equal(started.status, 200);
-  assert.equal((await call('/runs', own, 'POST', { botId: 'bot-b', text: 'not my Bot' })).status, 404);
+  assert.equal((await call('/runs', own, 'POST', { botId: 'bot-b', text: 'not my Bot', submissionId: 'run_not_mine' })).status, 404);
   assert.equal((await call('/runs/bot-a/stop', own, 'POST')).status, 200);
   mac.ws.close();
   await waitFor(() => !nativeLocal.companionConnected('a'));
@@ -438,6 +438,181 @@ test('through the real app router, only the code exchange is reachable signed ou
   assert.equal((await full.request('/api/mac/status', { headers: { cookie: jar(session, device) } })).status, 200);
   // The session issued by a link is a normal session for the same account (the phone then runs the whole app).
   assert.equal((await (await full.request('/api/auth/me', { headers: { cookie: session } })).json()).user?.id ?? null, 'a');
+  mac.ws.close();
+  await waitFor(() => !nativeLocal.companionConnected('a'));
+});
+
+test('phone task starts need a submission ID; a repeat with the same ID enqueues once and a conflicting reuse is rejected', async () => {
+  const mac = await connectMac();
+  const phone = await linkPhone('Retry iPhone');
+  const own = jar(phone.session, phone.deviceCookie);
+  const text = 'Summarize my downloads folder';
+  const jobs = () => (db.prepare("SELECT COUNT(*) n FROM agent_jobs WHERE bot_id='bot-a' AND json_extract(trigger,'$.text')=?").get(text) as any).n;
+  const messages = () => (db.prepare("SELECT COUNT(*) n FROM rows WHERE bot_id='bot-a' AND kind='message' AND json_extract(body,'$.text')=?").get(text) as any).n;
+  const starts = () => auditRows('a').filter(r => r.action === 'run_start' && r.result === 'ok').length;
+  const startsBefore = starts();
+
+  for (const submissionId of [undefined, '', 'has space', 'x'.repeat(129), 42]) {
+    const res = await call('/runs', own, 'POST', { botId: 'bot-a', text, submissionId });
+    assert.equal(res.status, 400, String(submissionId));
+    assert.equal((await res.json()).code, 'invalid_submission');
+  }
+  assert.equal(jobs(), 0);
+
+  const first = await call('/runs', own, 'POST', { botId: 'bot-a', text, submissionId: 'run_0123456789abcdef' });
+  assert.equal(first.status, 200, await first.clone().text());
+  const a = await first.json();
+  assert.equal(a.replayed, false);
+  assert.equal(a.jobIds.length, 1);
+  // The phone retries the same tap (lost response, timeout): same ID, same text.
+  const retry = await call('/runs', own, 'POST', { botId: 'bot-a', text, submissionId: 'run_0123456789abcdef' });
+  assert.equal(retry.status, 200);
+  const b = await retry.json();
+  assert.equal(b.replayed, true);
+  assert.deepEqual(b.jobIds, a.jobIds, 'the retry returns the original job');
+  assert.equal(jobs(), 1, 'enqueued once');
+  assert.equal(messages(), 1, 'one message in the conversation');
+  assert.equal(starts() - startsBefore, 1, 'one run_start audit row');
+
+  // Reusing the ID for different text is refused, and nothing is enqueued.
+  const conflict = await call('/runs', own, 'POST', { botId: 'bot-a', text: 'Delete my downloads folder', submissionId: 'run_0123456789abcdef' });
+  assert.equal(conflict.status, 409);
+  assert.equal((await conflict.json()).code, 'submission_conflict');
+  assert.equal((db.prepare("SELECT COUNT(*) n FROM agent_jobs WHERE bot_id='bot-a' AND json_extract(trigger,'$.text')='Delete my downloads folder'").get() as any).n, 0);
+  assert.equal(starts() - startsBefore, 1);
+
+  // A new tap is a new ID and a new task.
+  const next = await call('/runs', own, 'POST', { botId: 'bot-a', text, submissionId: 'run_fedcba9876543210' });
+  assert.equal(next.status, 200);
+  assert.equal((await next.json()).replayed, false);
+  assert.equal(jobs(), 2);
+  assert.equal((await call('/runs/bot-a/stop', own, 'POST')).status, 200);
+  mac.ws.close();
+  await waitFor(() => !nativeLocal.companionConnected('a'));
+});
+
+/** Every route on /api/mac. Relay routes act on the Mac and need the account's own linked device. */
+const RELAY_ROUTES: { method: string; path: string; url: string; body?: unknown; ok: number }[] = [
+  { method: 'GET', path: '/apps', url: '/apps', ok: 200 },
+  { method: 'POST', path: '/open-app', url: '/open-app', body: { app: 'Notes' }, ok: 200 },
+  { method: 'POST', path: '/open-url', url: '/open-url', body: { url: 'https://example.com/' }, ok: 200 },
+  { method: 'POST', path: '/input', url: '/input', body: { kind: 'tap', x: 0.5, y: 0.5 }, ok: 200 },
+  { method: 'GET', path: '/runs', url: '/runs', ok: 200 },
+  { method: 'POST', path: '/runs', url: '/runs', body: { botId: 'bot-a', text: 'Check the authz table', submissionId: 'run_authz_table' }, ok: 200 },
+  { method: 'POST', path: '/runs/:botId/stop', url: '/runs/bot-a/stop', ok: 200 },
+  { method: 'GET', path: '/cli', url: '/cli', ok: 200 },
+  { method: 'POST', path: '/cli', url: '/cli', body: { enabled: false }, ok: 200 },
+  { method: 'POST', path: '/cli/login', url: '/cli/login', body: { provider: 'claude' }, ok: 200 },
+  // Last: Stop halts the Mac until it reconnects.
+  { method: 'POST', path: '/stop', url: '/stop', ok: 200 },
+];
+/** Session-only routes: linking, the device list, the audit log, preferences and status. None acts on the Mac. */
+const SESSION_ROUTES = ['POST /link', 'DELETE /link', 'GET /devices', 'POST /devices', 'DELETE /devices/:id', 'GET /audit', 'PUT /preferences', 'GET /status'];
+const PUBLIC_ROUTES = ['POST /link/exchange'];
+
+/** Open the full-desktop viewer socket; resolves to the HTTP status and refusal reason, or 101 when it opened. */
+function openViewer(cookie: string | null, mode: 'watch' | 'control') {
+  return new Promise<{ status: number; refused?: string; ws?: WebSocket }>((resolve, reject) => {
+    const ws = new WebSocket(`${wsOrigin}/api/bots/__desktop/screen?mode=${mode}`, ['binary'], { headers: cookie ? { cookie } : {} });
+    sockets.add(ws);
+    ws.once('open', () => resolve({ status: 101, ws }));
+    ws.once('unexpected-response', (_req, res) => { resolve({ status: res.statusCode ?? 0, refused: res.headers['x-swarm-refused'] as string | undefined }); res.resume(); ws.terminate(); });
+    ws.once('error', e => { if (!/Unexpected server response/.test(String(e.message))) reject(e); });
+  });
+}
+
+test('every relay route and the desktop socket need a session plus the account\'s own unrevoked device', async () => {
+  // The table covers every route registered on /api/mac: a new route fails here until it is classified.
+  const registered = new Set(macControlApi.routes.filter(r => r.method !== 'ALL').map(r => `${r.method} ${r.path}`));
+  assert.deepEqual([...registered].sort(), [...RELAY_ROUTES.map(r => `${r.method} ${r.path}`), ...SESSION_ROUTES, ...PUBLIC_ROUTES].sort());
+
+  const mac = await connectMac();
+  const own = await linkPhone('Own iPhone');
+  const gone = await linkPhone('Old iPhone');
+  assert.equal((await call(`/devices/${gone.device.id}`, sessionA, 'DELETE')).status, 200);
+  await new Promise(r => setTimeout(r, 50));
+  mac.messages.length = 0;
+  const jobsBefore = (db.prepare("SELECT COUNT(*) n FROM agent_jobs WHERE bot_id='bot-a'").get() as any).n;
+
+  const denied: { name: string; cookie: string | null; status: number; code?: string }[] = [
+    { name: 'no session', cookie: null, status: 401 },
+    { name: 'device cookie without a session', cookie: own.deviceCookie, status: 401 },
+    { name: 'session, no device cookie', cookie: sessionA, status: 403, code: 'device_required' },
+    { name: 'session, made-up device cookie', cookie: jar(sessionA, 'swarm_device=swd_notarealcredential'), status: 403, code: 'device_required' },
+    { name: 'device cookie from another account', cookie: jar(sessionB, own.deviceCookie), status: 403, code: 'wrong_account' },
+    { name: 'revoked device', cookie: jar(sessionA, gone.deviceCookie), status: 403, code: 'device_revoked' },
+  ];
+  for (const route of RELAY_ROUTES) {
+    for (const who of denied) {
+      const res = await call(route.url, who.cookie, route.method, route.body);
+      assert.equal(res.status, who.status, `${route.method} ${route.url}: ${who.name}`);
+      if (who.code) assert.equal((await res.json()).code, who.code, `${route.method} ${route.url}: ${who.name}`);
+    }
+  }
+  for (const mode of ['watch', 'control'] as const) {
+    for (const who of denied) {
+      const res = await openViewer(who.cookie, mode);
+      assert.equal(res.status, who.status, `desktop ${mode}: ${who.name}`);
+      if (who.code) assert.equal(res.refused, who.code, `desktop ${mode}: ${who.name}`);
+    }
+  }
+  // Nothing refused reached the Mac: no RPC, no event, no task, no Stop.
+  assert.deepEqual(mac.messages, []);
+  assert.equal((db.prepare("SELECT COUNT(*) n FROM agent_jobs WHERE bot_id='bot-a'").get() as any).n, jobsBefore);
+  assert.equal(nativeLocal.haltState('a'), null);
+
+  // Only the account's own device gets through.
+  const ownCookie = jar(own.session, own.deviceCookie);
+  for (const mode of ['watch', 'control'] as const) {
+    const res = await openViewer(ownCookie, mode);
+    assert.equal(res.status, 101, `desktop ${mode}: own device`);
+    const closed = once(res.ws!, 'close');
+    res.ws!.close();
+    await closed;
+  }
+  for (const route of RELAY_ROUTES) {
+    const res = await call(route.url, ownCookie, route.method, route.body);
+    assert.equal(res.status, route.ok, `${route.method} ${route.url}: own device, ${await res.clone().text()}`);
+  }
+  await waitFor(() => ['list_apps', 'open_app', 'open', 'click', 'cli.status', 'cli.login'].every(method => mac.messages.some(m => m.method === method)) && mac.messages.some(m => m.event === 'halt'));
+  mac.ws.close();
+  await waitFor(() => !nativeLocal.companionConnected('a'));
+  nativeLocal.clearHalt('a');
+});
+
+test('session-only routes (status, link, devices, audit, preferences) never act on the Mac', async () => {
+  const mac = await connectMac();
+  const phone = await linkPhone('Status iPhone');
+  const ownCookie = jar(phone.session, phone.deviceCookie);
+  // GET /status is session-only by design: it reports, and only says linked for the account's own device.
+  assert.equal((await call('/status', null)).status, 401);
+  assert.equal((await (await call('/status', sessionA)).json()).linked, false);
+  assert.equal((await (await call('/status', jar(sessionB, phone.deviceCookie))).json()).linked, false);
+  assert.equal((await (await call('/status', ownCookie)).json()).linked, true);
+  await new Promise(r => setTimeout(r, 50));
+  mac.messages.length = 0;
+  const jobsBefore = (db.prepare('SELECT COUNT(*) n FROM agent_jobs').get() as any).n;
+
+  for (const cookie of [sessionA, ownCookie]) {
+    assert.equal((await call('/status', cookie)).status, 200);
+    assert.equal((await call('/devices', cookie)).status, 200);
+    assert.equal((await call('/audit', cookie)).status, 200);
+    assert.equal((await call('/preferences', cookie, 'PUT', { offlinePolicy: 'wait' })).status, 200);
+    assert.equal((await call('/link', cookie, 'POST')).status, 200);
+    assert.equal((await call('/link', cookie, 'DELETE')).status, 200);
+  }
+  // Pairing the signed-in browser and unlinking a device change who may control the Mac, not the Mac itself.
+  const paired = await call('/devices', sessionA, 'POST', { confirm: true, name: 'Desk browser', kind: 'web' });
+  assert.equal(paired.status, 200);
+  assert.equal((await call(`/devices/${(await paired.json()).device.id}`, sessionA, 'DELETE')).status, 200);
+  assert.equal((await call(`/devices/${phone.device.id}`, sessionA, 'DELETE')).status, 200);
+  await new Promise(r => setTimeout(r, 50));
+
+  // At most the "controlled by" indicator is refreshed; never an RPC, a Stop, a CLI bridge change or a task.
+  assert.deepEqual(mac.messages.filter(m => typeof m.id === 'number' || m.method), [], 'no RPC to the Mac');
+  assert.deepEqual(mac.messages.filter(m => m.event !== 'controller'), [], 'no event other than the controller indicator');
+  assert.equal((db.prepare('SELECT COUNT(*) n FROM agent_jobs').get() as any).n, jobsBefore, 'no task started');
+  assert.equal(nativeLocal.haltState('a'), null);
   mac.ws.close();
   await waitFor(() => !nativeLocal.companionConnected('a'));
 });

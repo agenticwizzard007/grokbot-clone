@@ -13,7 +13,9 @@ iPhone app (WebView, signed in)            Swarm server                         
 
 - No LAN pairing, no open ports, no direct device links. The phone talks only to the server; the Mac keeps its one outbound companion websocket (`/api/companion/local`).
 - The live screen is the same RFB (noVNC) viewer Bots' screens use, with the reserved id `__desktop` for the whole Mac desktop. noVNC letterboxes the picture and maps touch: tap clicks, drag drags, two fingers scroll. The keyboard button sends text and special keys through `POST /api/mac/input`.
-- Relay endpoints (linked devices only): `GET /status`, `GET /apps`, `POST /open-app`, `POST /open-url`, `POST /input`, `GET|POST /runs`, `POST /runs/:botId/stop`, `POST /stop`, `GET|POST /cli`, `POST /cli/login`.
+- Relay endpoints (a signed-in session plus the account's own, unrevoked linked device): `GET /apps`, `POST /open-app`, `POST /open-url`, `POST /input`, `GET|POST /runs`, `POST /runs/:botId/stop`, `POST /stop`, `GET|POST /cli`, `POST /cli/login`, and the full-desktop socket `/api/bots/__desktop/screen`. Anything else is 401 without a session and 403 without that device (`device_required`, `wrong_account`, `device_revoked`).
+- Session-only endpoints, which never act on the Mac: `GET /status` (reports `linked: true` only for the account's own device), `POST|DELETE /link`, `GET|POST /devices`, `DELETE /devices/:id`, `GET /audit`, `PUT /preferences`. `POST /link/exchange` is the signed-out code exchange. `tests/phone-mac-control.test.mts` checks that this list matches every registered route.
+- `POST /runs` needs a `submissionId` (`[A-Za-z0-9_-]{1,128}`, one per Start tap and reused on retries, like the main message route). A repeat with the same ID returns the original job (`replayed: true`); the same ID with different text is 409 `submission_conflict`.
 - Code: `server/src/mac-control/` (store, rate limits, routes), `server/src/computers/local.ts` (halt latch, desktop viewer, device hooks), `companion/swarm-companion.mjs` and `companion/mac-cli.mjs`, `apple/Swarm/MacControl*.swift`, `web/src/components/mac/`.
 
 ## Security model

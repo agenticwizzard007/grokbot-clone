@@ -10,7 +10,8 @@ import { env } from '../env.js';
 import { db } from '../db.js';
 import { appendRow, emitBot, getLive } from '../store.js';
 import { enqueue, interrupt } from '../agent/loop.js';
-import { acceptMessage } from '../agent/message-receipts.js';
+import { acceptMessage, SubmissionConflict } from '../agent/message-receipts.js';
+import { JobCapacityError } from '../agent/jobs.js';
 import { nativeLocal } from '../computers/local.js';
 import { setDesktopViewerHandler } from '../computers/index.js';
 import { onSessionRevoked } from '../security/session-lifecycle.js';
@@ -454,18 +455,34 @@ relay.get('/runs', (c) => {
 relay.post('/runs', async (c) => {
   const userId = c.get('user').id, device = c.get('device');
   const hit = limited(c, 'run', 'tasks started', 'run_start'); if (hit) return hit;
-  const body = await c.req.json().catch(() => null) as { botId?: unknown; text?: unknown } | null;
+  const body = await c.req.json().catch(() => null) as { botId?: unknown; text?: unknown; submissionId?: unknown } | null;
+  // One key per Start tap (reused on retry), like the main message route: a retried request never enqueues twice.
+  const submissionId = body?.submissionId;
+  if (typeof submissionId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(submissionId)) return c.json({ error: 'Invalid submission ID.', code: 'invalid_submission' }, 400);
   const bot = typeof body?.botId === 'string' ? agentBots(userId, body.botId)[0] : undefined;
   if (!bot) return c.json({ error: 'not found' }, 404);
   const text = typeof body?.text === 'string' ? body.text.trim() : '';
   if (!text || text.length > 32_000) return c.json({ error: 'Write what the Bot should do.' }, 400);
-  const receipt = acceptMessage(userId, bot.id, undefined, text, () => {
-    const row = appendRow(bot.id, 'message', { type: 'message', role: 'user', text });
-    return { row, jobIds: [enqueue(bot.id, { type: 'user', text })] };
-  });
-  emitBot(bot.id);
-  audit(userId, 'run_start', 'ok', deviceRef(device), bot.name.slice(0, 80));
-  return c.json({ ok: true, jobIds: receipt.jobIds });
+  let created = false;
+  try {
+    const receipt = acceptMessage(userId, bot.id, submissionId, text, () => {
+      created = true;
+      const row = appendRow(bot.id, 'message', { type: 'message', role: 'user', text });
+      return { row, jobIds: [enqueue(bot.id, { type: 'user', text })] };
+    });
+    if (created) {
+      emitBot(bot.id);
+      audit(userId, 'run_start', 'ok', deviceRef(device), bot.name.slice(0, 80));
+    }
+    return c.json({ ok: true, jobIds: receipt.jobIds, replayed: !created });
+  } catch (error) {
+    if (error instanceof SubmissionConflict) return c.json({ error: error.message, code: 'submission_conflict' }, 409);
+    if (error instanceof JobCapacityError) {
+      c.header('Retry-After', '5');
+      return c.json({ error: error.message, code: 'chat_capacity', retryable: true }, 429);
+    }
+    throw error;
+  }
 });
 
 relay.post('/runs/:botId/stop', (c) => {

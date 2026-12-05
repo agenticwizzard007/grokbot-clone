@@ -45,6 +45,28 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
   return res.json() as Promise<T>;
 }
 
+export function newSubmissionId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return `run_${Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('')}`;
+}
+
+/** Network errors, 5xx and capacity 429s are retried twice with the same request (and so the same submission id). */
+export async function withRetry<T>(send: () => Promise<T>, attempts = 3, delayMs = 600): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try { return await send(); }
+    catch (e) {
+      const retryable = !(e instanceof MacError) || e.status >= 500 || e.macCode === 'chat_capacity';
+      if (!retryable || attempt >= attempts) throw e;
+      await new Promise(resolve => setTimeout(resolve, delayMs * attempt));
+    }
+  }
+}
+
+function startRunOnce(botId: string, text: string) {
+  const submissionId = newSubmissionId();
+  return withRetry(() => req<{ ok: true; replayed?: boolean }>('POST', '/runs', { botId, text, submissionId }));
+}
+
 export const macApi = {
   status: () => req<MacStatus>('GET', '/status'),
   createLink: () => req<MacLink>('POST', '/link'),
@@ -60,7 +82,8 @@ export const macApi = {
   openUrl: (url: string) => req<{ ok: true }>('POST', '/open-url', { url }),
   input: (input: MacInput) => req<{ ok: true }>('POST', '/input', input),
   runs: () => req<{ bots: MacBot[] }>('GET', '/runs'),
-  startRun: (botId: string, text: string) => req<{ ok: true }>('POST', '/runs', { botId, text }),
+  /** One submission id per Start tap, reused on retries, so a retried request never starts the task twice. */
+  startRun: (botId: string, text: string) => startRunOnce(botId, text),
   stopRun: (botId: string) => req<{ ok: true }>('POST', `/runs/${encodeURIComponent(botId)}/stop`),
   stop: () => req<{ ok: true; stopped: number }>('POST', '/stop'),
   cli: () => req<MacCli>('GET', '/cli'),
