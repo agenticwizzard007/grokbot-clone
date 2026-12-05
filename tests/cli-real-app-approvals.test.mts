@@ -101,7 +101,7 @@ function script(route: 'direct' | 'search' | 'deferred') {
   };
 }
 
-for (const provider of ['codex', 'claude'] as const) test(`R7 hosted ${provider} retains the approval tool run through a running and completed decision reply offering 19 tools`, { timeout: 30000 }, async t => {
+for (const provider of ['codex', 'claude'] as const) test(`R7 hosted ${provider} retains the approval tool run through a running and completed decision reply offering 21 tools`, { timeout: 30000 }, async t => {
   let decided = false;
   let release!: () => void, started!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
@@ -115,7 +115,8 @@ for (const provider of ['codex', 'claude'] as const) test(`R7 hosted ${provider}
   await a.chat();
   const card = a.rows().find(r => r.body.card === 'approval');
   const before = (await a.request('/cli')).runsByProvider[provider];
-  assert.equal(before.latest.toolsOffered, 19);
+  // 21: the visible core set includes show_image and attach_file since fix 1205-b (images and files in chat).
+  assert.equal(before.latest.toolsOffered, 21);
   assert.equal(before.lastToolRun.lastTool, 'SWARM_APPS_EXECUTE');
   assert.equal(before.lastToolRun.result, 'pending_approval');
   decided = true;
@@ -123,7 +124,7 @@ for (const provider of ['codex', 'claude'] as const) test(`R7 hosted ${provider}
     await a.request(`/approvals/${card.body.approvalId}`, { decision: 'deny' });
     await running;
     const during = (await a.request('/cli')).runsByProvider[provider];
-    assert.equal(during.latest.toolsOffered, 19);
+    assert.equal(during.latest.toolsOffered, 21);
     assert.equal(during.latest.lastTool, null);
     assert.equal(during.latest.result, 'running');
     assert.equal(during.latest.trigger, 'approval_decision');
@@ -133,7 +134,7 @@ for (const provider of ['codex', 'claude'] as const) test(`R7 hosted ${provider}
   } finally { release(); }
   await runInBotQueue(a.bot.id, async () => {});
   const after = (await a.request('/cli')).runsByProvider[provider];
-  assert.equal(after.latest.toolsOffered, 19);
+  assert.equal(after.latest.toolsOffered, 21);
   assert.equal(after.latest.lastTool, null);
   assert.equal(after.latest.result, 'no_tool_call');
   assert.equal(after.latest.trigger, 'approval_decision');
