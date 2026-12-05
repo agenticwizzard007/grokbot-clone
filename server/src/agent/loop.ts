@@ -36,6 +36,7 @@ import { requestAppConnection, connectionRequiredMessage } from './app-connectio
 import { isSetupRefusal, mayBeSetupRefusal, messageText, operationalHistory } from './setup-reply.js';
 import { deduplicateBrowserSnapshots, repairHistory } from './history.js';
 import { maybeCompact, noteUsage } from './memory.js';
+import { approvalKeyLabel } from './approval-labels.js';
 import { activityFor, allowedDuringSetup, allowedInGroupTurn, COMPUTER_POLICY_TITLES, policyFor, executionPolicyFor, functionSchemas, humanizeSlug, runComposioTool, toolMap, type ToolCtx, type ToolResult } from './tools.js';
 import { postToRoomById, setupNotice } from './rooms.js';
 import { isConfiguring, repairActiveSetup } from '../bot-setup.js';
@@ -856,7 +857,7 @@ async function processCalls(ctx: ToolCtx, st: PendingState, options: { nested?: 
       if (ctx.roomId) appendRow(ctx.roomId, 'notice', { type: 'notice', text: `${getBotRow(botId).name} is waiting for approval. Open this Bot's chat to allow or decline the action.`, tone: 'info' });
       if (options.onPause) options.onPause(st);
       else db.prepare('INSERT OR REPLACE INTO pending_turns(bot_id,state) VALUES (?,?)').run(botId, JSON.stringify(st));
-      setLive(botId, { isRunning: false, activity: { kind: 'waiting_for_you', since: now() }, awaiting: { reason: asksBeforeEveryAction(userId) || Object.hasOwn(COMPUTER_POLICY_TITLES, pol.key) || isVaultApprovalKey(pol.key) ? pol.title : humanizeSlug(pol.key), since: now() } });
+      setLive(botId, { isRunning: false, activity: { kind: 'waiting_for_you', since: now() }, awaiting: { reason: asksBeforeEveryAction(userId) || Object.hasOwn(COMPUTER_POLICY_TITLES, pol.key) || isVaultApprovalKey(pol.key) ? pol.title : approvalKeyLabel(pol.key, { userId, toolkitName: mcp?.server.config.name }) ?? humanizeSlug(pol.key), since: now() } });
       hub.emit(userId, { type: 'tasks', botId });
       return true;
     }

@@ -2,6 +2,8 @@
  * R2F-002 safety net: internal identifiers (connected accounts, requests, approvals, CLI calls, Bot ids)
  * must never reach visible chat text. The server redacts at the source; this keeps older stored text clean.
  */
+import { stripMcpKeys } from '../../../server/src/mcp/tool-label'; // relative so node tests load it without the @shared alias
+
 const LABELS: Record<string, { lead: RegExp; alone: string }> = {
   ca: { lead: /\b(account|connection)$/i, alone: 'the connected account' },
   req: { lead: /\brequest$/i, alone: 'a request' },
@@ -33,7 +35,7 @@ const LINK_TARGET = /(\]\((?:[^()\s]|\([^()\s]*\))*\)|<(?:https?:\/\/|mailto:)[^
 
 function stripProse(text: string, options: StripOptions): string {
   if (!text) return text;
-  return stripOtherIds(text).replace(PATTERN, (match: string, space: string, open: string | undefined, prefix: string, close: string | undefined, offset: number, whole: string) => {
+  return stripOtherIds(stripMcpKeys(text)).replace(PATTERN, (match: string, space: string, open: string | undefined, prefix: string, close: string | undefined, offset: number, whole: string) => {
     const kind = prefix.toLowerCase();
     const before = whole.slice(0, offset).trimEnd();
     if (kind === 'bot') {

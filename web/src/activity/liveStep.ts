@@ -1,11 +1,13 @@
 import type { Bot, LiveState } from '@shared/types';
 import { isInSetup } from '../lib/botSetupState';
+import { stripMcpKeys } from '../../../server/src/mcp/tool-label';
 
 /** The current tool step reported by the run, if it belongs to the run in progress. */
 export function liveStepText(live: LiveState | undefined): string | null {
   if (!live?.isRunning || !live.step) return null;
   if (live.startedAt != null && live.step.since < live.startedAt) return null;
-  return live.step.text;
+  // Steps recorded before MCP labels existed can still carry a generated tool name.
+  return stripMcpKeys(live.step.text);
 }
 
 /** What a working Bot is doing, from server run state only. */

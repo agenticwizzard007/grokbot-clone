@@ -2,6 +2,7 @@ import { approvalDisplayBot } from './agent/approval-display.js';
 import { Hono } from 'hono';
 import { db } from './db.js';
 import { requireUser, type AuthVars } from './lib/auth.js';
+import { waitingCount } from './needs-you-count.js';
 
 /** One thing waiting for the user (MF-012). `seq` points at the card row in the bot's current conversation. */
 export interface NeedsYouItem {
@@ -66,4 +67,16 @@ export function needsYou(userId: string): NeedsYouItem[] {
 }
 
 export const attentionApi = new Hono<AuthVars>();
-attentionApi.get('/needs-you', requireUser, (c) => c.json({ items: needsYou(c.get('user').id) }));
+/**
+ * Items plus the Tasks badge count, read in one pass so the badge never combines two
+ * snapshots taken at different moments (which briefly showed one approval as two).
+ */
+export function needsYouSummary(userId: string): { items: NeedsYouItem[]; count: number } {
+  const items = needsYou(userId);
+  // Same task scope as GET /api/tasks, so the badge equals the board's waiting cards.
+  const tasks = db.prepare(`SELECT t.id, t.bot_id AS botId, t.state FROM tasks t JOIN bots b ON b.id=t.bot_id
+    WHERE b.user_id=? AND t.state='needs_input'`).all(userId) as { id: string; botId: string; state: string }[];
+  return { items, count: waitingCount(items, tasks) };
+}
+
+attentionApi.get('/needs-you', requireUser, (c) => { c.header('Cache-Control', 'no-store'); return c.json(needsYouSummary(c.get('user').id)); });

@@ -428,6 +428,21 @@ useStore.subscribe((s, prev) => {
   needsYouTimer = setTimeout(() => useConfigUI.getState().bump('needs-you'), 300);
 });
 
+// A run that starts, finishes or starts waiting on the user can change what needs the user
+// (for example a task marked done at the end of a run). Refetch once the run state settles.
+const liveSignatures = new Map<string, string>();
+useStore.subscribe((s, prev) => {
+  if (s.live === prev.live) return;
+  let changed = false;
+  for (const [botId, live] of Object.entries(s.live)) {
+    const signature = `${!!live?.isRunning}|${live?.awaiting ? 1 : 0}`;
+    if (liveSignatures.get(botId) !== signature) { if (liveSignatures.has(botId)) changed = true; liveSignatures.set(botId, signature); }
+  }
+  if (!changed) return;
+  clearTimeout(needsYouTimer);
+  needsYouTimer = setTimeout(() => { const { bump } = useConfigUI.getState(); bump('needs-you'); bump('tasks'); }, 300);
+});
+
 // Explicit conversation navigation below restores chat. Loading the saved selection
 // must not dismiss a Goals or Reports deep link during startup.
 

@@ -14,3 +14,29 @@
   /* The composer chip already shows Fast; the header keeps model and effort on one line. */
   .chat__subtitle .bot-model-label__fast { display: none; }
 }
+
+/* FIX-C: the chat header subtitle is one line at every width. The role gives up space first,
+   then the model name; both end in an ellipsis. The effort badge and logo keep their size,
+   so nothing wraps under the title or runs into the header buttons. */
+.app #shell-chat-header .chat__subtitle:has(.bot-model-label) { display: flex; align-items: center; min-width: 0; max-width: 100%; overflow: hidden; white-space: nowrap; }
+.app #shell-chat-header .chat__subtitle:has(.bot-model-label) .chat__subtitle-role { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app #shell-chat-header .chat__subtitle:has(.bot-model-label) .chat__subtitle-sep { flex: none; white-space: pre; }
+.app #shell-chat-header .chat__subtitle .bot-model-label { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+.app #shell-chat-header .chat__subtitle .bot-model-label__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.app #shell-chat-header .chat__subtitle :is(.bot-model-label__mark, .bot-model-label__effort, .bot-model-label__fast) { flex: none; }
+/* From 600 px the title stays on one line too and ends in an ellipsis instead of wrapping. */
+@media (min-width: 600px) {
+  .app #shell-chat-header .chat__pill { min-width: 0; }
+  .app #shell-chat-header .chat__pill-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+/* When the title area cannot fit the role and the model, show the model alone (like phones)
+   instead of a role cut down to a lone separator. */
+.app #shell-chat-header .chat__pill-anchor { container: chat-title / inline-size; }
+.app #shell-chat-header .chat__subtitle:has(.bot-model-label) .chat__subtitle-role { min-width: 3em; }
+@container chat-title (max-width: 220px) {
+  .chat__subtitle:has(.bot-model-label) :is(.chat__subtitle-role, .chat__subtitle-sep) { display: none; }
+}
+@container chat-title (max-width: 170px) {
+  /* The composer chip beside the message box still shows the effort. */
+  .chat__subtitle .bot-model-label__effort { display: none; }
+}

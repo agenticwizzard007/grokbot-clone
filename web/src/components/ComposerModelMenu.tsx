@@ -1,4 +1,4 @@
-import { planLabel } from '../lib/planLabel';
+import { selectedPlanLabel } from '../lib/planLabel';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Eye, EyeOff, GripVertical, RotateCw, Search, X, Zap } from 'lucide-react';
 import type { Bot } from '@shared/types';
@@ -111,7 +111,8 @@ export const ComposerModelMenu = memo(function ComposerModelMenu({ bot }: { bot:
   const label = loading ? lastModelLabel(accountId, bot) : models.status === 'error' || models.error ? 'Models unavailable' : !known ? CHOOSE_MODEL : current ? fallbackShort(current.id, current.short) : (planMode ? 'CLI default' : bot.model ? fallbackShort(bot.model) : CHOOSE_MODEL);
   const rememberedLabel = composerModelLabel(label, models.provider, planMode);
   useEffect(() => { if (known) rememberModelLabel(accountId, bot, rememberedLabel); }, [accountId, bot.id, bot.model, known, rememberedLabel]);
-  const currentPlan = planLabel(models.provider, models.plan);
+  // Name the plan this model really runs on: a Codex model saved on a Claude account uses the Codex plan.
+  const currentPlan = selectedPlanLabel(selection, models.provider, models.plan);
   const billingDescription = planMode ? `Uses your ${currentPlan}` : 'Uses API billing';
   const efforts = effortsFor(current);
   const ultra = isTopEffort(effort, current);
