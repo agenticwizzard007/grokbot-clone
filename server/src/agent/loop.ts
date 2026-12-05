@@ -52,6 +52,7 @@ import { localAccess } from '../computers/local-access.js';
 import { currentComputerRevision, executionAudience } from '../usage-context.js';
 import { approvalBinding } from '../security/approval.js';
 import { acceptJob, beginJob, finishJob, recoverJobs, beginTool, finishTool } from './jobs.js';
+import { observeStopGates } from './stop-gates.js';
 import { afterCommit } from '../lib/commit-effects.js';
 import { BrowserRecovery } from './browser-recovery.js';
 import { assembleToolCatalog, isSchemaRetry, resolveToolCall, SCHEMA_CHANGED, toolSchemaHash, validateToolArguments } from './tool-catalog.js';
@@ -635,6 +636,8 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
       const calls = result.output.filter((o: any) => o.type === 'function_call');
       if (!calls.length) {
         if (!finalText.trim()) throw new Error('The model ended without a reply. Please retry your request.');
+        // S13 stop gates: record what each gate would decide (flag stop_gates). Never throws; the reply is unchanged.
+        observeStopGates({ userId, botId, jobId, replyText: finalText, toolRows });
         break;
       }
 

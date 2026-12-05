@@ -132,6 +132,8 @@ export type Observation = {
   botId?: string | null;
   jobId?: string | null;
   detail?: unknown;
+  /** Mode to record when the caller resolved a narrower flag (stop_gates_<kind>); defaults to the flag's own mode. */
+  mode?: FlagMode;
 };
 
 function capBytes(text: string, max: number): string {
@@ -153,7 +155,7 @@ function serializeDetail(detail: unknown): string | null {
 export function observe(o: Observation): string | null {
   try {
     if (o.userId !== SYSTEM_USER_ID) assertTenant(o.userId);
-    const mode = flagMode(o.flag, o.userId);
+    const mode = o.mode && isMode(o.mode) ? o.mode : flagMode(o.flag, o.userId);
     const id = newId('gob');
     db.prepare(`INSERT INTO gate_observations(id,user_id,bot_id,job_id,flag,kind,mode,decision,detail,created_at)
       VALUES (?,?,?,?,?,?,?,?,?,?)`).run(id, o.userId, o.botId ?? null, o.jobId ?? null, o.flag, String(o.kind), mode, String(o.decision), serializeDetail(o.detail), now());
