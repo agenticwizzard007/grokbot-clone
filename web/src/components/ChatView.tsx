@@ -49,7 +49,7 @@ function MessageHandoff({ row, final, onSend }: { row: Row; final: boolean; onSe
   return <div className={`ho ho-message-handoff${artifact ? '' : ' ho-message-footer'}`}>
     {!artifact && <button ref={trigger} type="button" className="ho-button ho-button--quiet ho-message-actions" aria-label="Message actions" aria-haspopup="menu" aria-expanded={open} disabled={busy} onClick={() => setOpen(!open)}><MoreHorizontal size={20} aria-hidden="true" /></button>}
     {open && <Menu triggerRef={trigger} onClose={() => setOpen(false)} items={[{ label: 'Send to agent', icon: Send, onSelect: () => void send() }]} />}
-    {artifact && <CardRow row={row} output={artifact} onSend={onSend} />}
+    {artifact && <CardRow row={row} output={artifact} onSend={onSend} shownText={row.body.type === 'message' ? row.body.text : undefined} />}
   </div>;
 }
 

@@ -53,13 +53,16 @@ export function ComputerLiveControl({ bot }: { bot: Bot }) {
   const shown = useComputerLiveVisible(bot);
   const acting = useStore(s => !!s.live[bot.id]?.isRunning && (s.live[bot.id]?.activity?.kind === 'browsing_web' || s.live[bot.id]?.activity?.kind === 'on_its_computer'));
   if (!shown) return null;
-  return (
+  // The band behind the pill is solid over the reserved slot and fades into the scroll area below it, like the
+  // "Jump to latest" band: text scrolling up dissolves before the controls instead of being cut off under them.
+  return (<>
+    <div className="computer-live-band" aria-hidden="true" />
     <div className="computer-live" role="group" aria-label={`${bot.name}'s browser`} data-bot-id={bot.id}>
       <span className="computer-live__status"><span className="computer-live__dot" aria-hidden />{acting ? 'Using its browser' : 'Browser open'}</span>
       <button type="button" className="computer-live__btn" onClick={() => watchComputer(bot.id)} aria-label={`Watch ${bot.name}'s browser`}><Eye size={14} aria-hidden />Watch</button>
       <button type="button" className="computer-live__btn computer-live__btn--primary" onClick={() => takeOver(bot.id)} aria-label={`Take over ${bot.name}'s browser`}><MonitorUp size={14} aria-hidden />Take over</button>
     </div>
-  );
+  </>);
 }
 
 /**

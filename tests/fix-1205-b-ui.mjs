@@ -193,8 +193,9 @@ try {
     const after = await measure(page);
     // FIX-G: the pill has its own slot above the scroll area (never over a message), so scrolled to the very top the
     // history starts exactly one slot lower; opening and closing it in place moves nothing (tests/fix-1205-g-ui.mjs).
-    const slot = await page.evaluate(() => document.querySelector('.transcript').clientTop);
-    assert.equal(slot, 53, `${width} ${theme}: the pill's slot is reserved`);
+    // FIX-I: the slot's band fades into the scroll area, which keeps that fade's 20 px as padding.
+    const slot = await page.evaluate(() => { const t = document.querySelector('.transcript'); return t.clientTop + parseFloat(getComputedStyle(t).paddingTop); });
+    assert.equal(slot, 73, `${width} ${theme}: the pill's slot and fade are reserved`);
     assert.deepEqual(after, { col: before.col, bubbles: before.bubbles.map(top => top + slot) }, `${width} ${theme}: the history starts below the pill's slot`);
     const g = await page.evaluate(() => {
       const box = el => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, height: r.height }; };

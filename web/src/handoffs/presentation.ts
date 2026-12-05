@@ -9,6 +9,18 @@ export function outputPreview(title: string, summary: string): string {
   return !rest || /^[\s:.,]/.test(rest) ? rest.replace(/^[\s:.,]+/, '') : text;
 }
 
+/** Words only: markdown, link targets, punctuation and spacing differ between a reply and its derived summary. */
+const words = (text: string) => text.normalize('NFKC').toLowerCase().replace(/\]\([^)\s]*\)/g, ' ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+/**
+ * True when an output's summary only repeats text the chat already shows right above its card (the reply it was
+ * derived from): equal to it, or contained in it, word for word. Such a card shows its title, parts and actions only.
+ */
+export function repeatsShownText(summary: string, shown: string | undefined): boolean {
+  const own = words(summary);
+  return !!own && !!shown && ` ${words(shown)} `.includes(` ${own} `);
+}
+
 /** Provider role headers are transport metadata, never display copy. */
 export function withoutProviderPrefix(text: string): string {
   return text.replace(/^(?:mock:\s*(?:say\s+)?|(?:system|assistant|provider):\s*)+/gim, '');
