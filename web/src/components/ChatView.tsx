@@ -118,8 +118,8 @@ function BotChat({ bot }: { accountId: string; bot: Bot }) {
       </div>
     </header></ShellHeaderSlot>
     {bot.kind === 'room' && <RoomMembersHeader room={bot} />}
-    <RosterFeedback />
-    <ConnectionFeedback />
+    {/* Roster and connection notices lie over the top of the thread, so showing or clearing them never moves it. */}
+    <div className="chat__notices"><RosterFeedback /><ConnectionFeedback /></div>
     <Transcript key={generation} bot={bot} generation={generation} rows={rows} live={live} loaded={!!currentTranscript?.loaded}
       messageActions={policy.data?.settings?.enabled ? row => <MessageHandoff row={row} final={lastReplies.get(row.body.jobId) === row.seq} onSend={onSend} /> : undefined} />
     {send && <Suspense fallback={null}><SendSheet open senderId={send.output.botId} output={send.output} roomId={bot.kind === 'room' ? bot.id : undefined} roomMemberIds={bot.kind === 'room' ? members.data?.members.map(member => member.id) ?? [] : undefined} initialTargetId={send.targetId} onClose={() => setSend(null)}

@@ -34,6 +34,10 @@
 /* No reported quota is a plain empty track, not a hatched pattern. */
 .usage-connection__unknown-bar { display: block; height: 6px; border-radius: 8px; background: var(--color-bg-tertiary); }
 .usage-connections.is-compact { gap: 9px; }
+.usage-connection__window[data-reserved] { visibility: hidden; }
+/* Centered, not baseline: the 11px status beside the 12px label made a checking row 1px taller than a row
+   with numbers, so the card changed height when they arrived (FIX-E). */
+.usage-connections.is-compact .usage-connection__summary { align-items: center; }
 .usage-connections.is-compact .usage-connection { gap: 4px; }
 .usage-connections.is-compact .usage-connection + .usage-connection { border: 0; padding-top: 0; }
 .usage-connections.is-compact .usage-connection__name { font-size: 12px; gap: 6px; }

@@ -52,6 +52,24 @@ export function connectedCliProviders(userId: string): CliProvider[] {
   });
 }
 /**
+ * Plans listed in usage (the summary rows and the sidebar card). A status check that fails (a slow Codex
+ * probe under a short timeout, a transient CLI error) used to drop that plan from the summary until the
+ * next good check, so the card showed one row and grew a second one later. A failed check keeps the last
+ * verified connection here, the same rule the stored status history applies; a check that succeeds and
+ * reports signed out still removes it.
+ */
+export function usageCliProviders(userId: string): CliProvider[] {
+  const live = connectedCliProviders(userId);
+  const status = cliStatus(userId);
+  if (!status.connected) return live;
+  const stored = storedPlanStatus(userId);
+  return (['claude', 'codex'] as const).filter(provider => {
+    if (live.includes(provider)) return true;
+    const check = status.providers?.[provider], verified = stored?.[provider];
+    return !!check?.error && !!verified?.installed && verified.authenticated && verified.subscription;
+  });
+}
+/**
  * The plan CLI for one agent. Model, effort and Fast are saved per agent: an agent whose saved model
  * belongs to another connected plan runs on that plan, so choosing it never changes any other agent.
  * Billing mode (plan or API) stays an account setting.

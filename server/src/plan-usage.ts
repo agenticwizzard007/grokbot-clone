@@ -4,7 +4,7 @@ import { env } from './env.js';
 import { rangeBounds, usageTimezone, type UsageRange } from './usage.js';
 import { reportDay, reportDayStart, shiftDay } from './report-days.js';
 import { selectedCli, type CliProvider } from './cli/store.js';
-import { cachedCliCatalog, cliUsageFailure, cliUsageObservation, connectedCliProviders } from './cli/catalog.js';
+import { cachedCliCatalog, cliUsageFailure, cliUsageObservation, usageCliProviders } from './cli/catalog.js';
 import { CLI_USAGE_CURRENT_MS } from './cli/usage-history.js';
 import { getAccount } from './accounts.js';
 import { isTenant } from './deployment.js';
@@ -158,7 +158,7 @@ export function planUsageSummary(userId: string, at = Date.now(), basis: 'connec
   const week = planUsageRange(userId, '7d', at);
   // The account allowance does not change when the user selects a model connection.
   const cli = basis === 'account' ? null : selectedCli(userId);
-  const subscriptions = connectedCliProviders(userId).map(provider => subscriptionConnection(userId, provider, at));
+  const subscriptions = usageCliProviders(userId).map(provider => subscriptionConnection(userId, provider, at));
   const selected = subscriptions.find(connection => connection.id === `${cli}-cli`);
   // A subscription never inherits the configured API dollar allowance.
   const accountLimitCents = configuredLimit();

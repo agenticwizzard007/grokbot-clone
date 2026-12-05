@@ -52,8 +52,8 @@ function stripProse(text: string, options: StripOptions): string {
 }
 
 /** Other ids the server issues (routines, tasks, goals, workflows and more): a prefix and 12 random characters. */
-const OTHER_LABELS: Record<string, string> = { rt: 'routine', task: 'task', goal: 'goal', wf: 'workflow', mem: 'memory', skl: 'skill', artifact: 'file', delivery: 'delivery', mcp: 'MCP server', job: 'job', room: 'group chat', call: 'tool call', connect: 'connection request', send: 'message' };
-const OTHER_PREFIXES = 'rt|task|goal|wf|mem|skl|skr|skpr|skp|ske|ska|artifact|delivery|mcp|mch|mrv|job|room|call|connect|send|wake|vm|synopsis|sub|claim|checkin|coverage|manual|reconcile|usr';
+const OTHER_LABELS: Record<string, string> = { rt: 'routine', task: 'task', goal: 'goal', wf: 'workflow', mem: 'memory', skl: 'skill', artifact: 'file', delivery: 'delivery', mcp: 'MCP server', job: 'job', room: 'group chat', call: 'tool call', connect: 'connection request', send: 'message', run: 'run' };
+const OTHER_PREFIXES = 'run|rt|task|goal|wf|mem|skl|skr|skpr|skp|ske|ska|artifact|delivery|mcp|mch|mrv|job|room|call|connect|send|wake|vm|synopsis|sub|claim|checkin|coverage|manual|reconcile|usr';
 const OTHER_ID = `(?:${OTHER_PREFIXES})_(?=[A-Za-z0-9_-]*[A-Z0-9])[A-Za-z0-9_-]{12}(?![A-Za-z0-9_-])`;
 const OTHER_ASIDE = new RegExp(`\\s*\\(\\s*\`?\\b${OTHER_ID}\`?\\s*\\)`, 'g');
 const OTHER_BARE = new RegExp(`\`?\\b(${OTHER_PREFIXES})_(?=[A-Za-z0-9_-]*[A-Z0-9])[A-Za-z0-9_-]{12}(?![A-Za-z0-9_-])\`?`, 'g');

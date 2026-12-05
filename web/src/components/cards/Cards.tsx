@@ -11,6 +11,7 @@ import { ToolkitLogo } from '../ToolkitLogo';
 import { BuiltinToolIcon } from './BuiltinToolIcon';
 import { useRefocusOnResolve } from '../../lib/composerFocus';
 import { useDisplayText } from '../../lib/useDisplayText';
+import { CardText, cardPlainText } from './CardText';
 import { APPROVAL_OUTCOME } from '../../lib/stepApproval';
 import type { OutputCardProps } from '../../handoffs/OutputCard';
 
@@ -60,7 +61,7 @@ export function ApprovalCard({ body }: { body: Card<'approval'> }) {
       <div className="card__head">
         {body.toolkit || body.toolkitName ? <ToolkitLogo slug={body.toolkit} name={name} logo={body.logo} size={44} /> : <BuiltinToolIcon tool={body.tool} />}
         <div className="card__titles">
-          <div className="card__title">{clean(body.title)}</div>
+          <div className="card__title"><CardText text={body.title} /></div>
           <div className="card__sub">{name}</div>
         </div>
         {pending && <span className="approval-card__chip">Needs approval</span>}
@@ -98,7 +99,7 @@ export function QuestionCard({ row, body }: { row: Row; body: Card<'question'> }
   return (
     <div ref={ref} className={`card question-card${pending ? '' : ' is-resolved'}`}>
       <div className="question-card__head">
-        <div className="question-card__q">{clean(body.question)}</div>
+        <div className="question-card__q"><CardText text={body.question} /></div>
         <div className="question-card__hint">{pending ? 'Pick an option or reply in your own words' : body.status === 'dismissed' ? 'Skipped' : 'Answered'}</div>
       </div>
       <div className="question-card__options">
@@ -113,7 +114,7 @@ export function QuestionCard({ row, body }: { row: Row; body: Card<'question'> }
               onClick={() => run(String(i), () => api.answer(row.botId, row.seq, opt))}
             >
               <span className="question-option__key">{letters[i] ?? i + 1}</span>
-              <span className="question-option__label">{clean(opt)}</span>
+              <span className="question-option__label">{cardPlainText(opt, clean)}</span>
               {chosen && <Icon name="check" size={12} opacity={0.6} style={{ marginLeft: 'auto', marginTop: 6 }} />}
             </button>
           );
@@ -176,7 +177,7 @@ export function ConnectCard({ row, body }: { row: Row; body: Card<'connect'> }) 
           {/* A no-login app has no account to describe. */}
           {body.status === 'connected' && body.noAuth && <div className="card__sub">No login needed</div>}
           {(body.status === 'connected' && !body.noAuth || body.status === 'expired' && body.connectedAccountId) && <ConnectedAccountDetails account={account ?? { id: body.connectedAccountId ?? 'unavailable', status: body.status === 'expired' ? 'EXPIRED' : 'ACTIVE', ...body.accountDetails }} />}
-          <div className="card__sub">{clean(body.reason)}</div>
+          <div className="card__sub"><CardText text={body.reason} /></div>
         </div>
       </div>
       {pending ? (

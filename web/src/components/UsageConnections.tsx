@@ -48,7 +48,9 @@ function CompactConnection({ connection, outdated, now }: { connection: PlanUsag
       </span>
       <span className="usage-connection__sub">{detail}</span>
     </span>
-    {/* No current reading: no bar, so nothing reads as 0% or 100%. */}
+    {/* No current reading: no bar, so nothing reads as 0% or 100%. While the first reading is still being
+        checked the bar's slot is kept (empty and hidden), so the number arriving never moves the rows below. */}
+    {remaining === null && !outdated && connection.reason === 'checking' && <span className="usage-connection__window" data-reserved aria-hidden><span className="usage-connection__unknown-bar" /></span>}
     {remaining !== null && <span className="usage-connection__window" data-level={level}>
       <progress max={100} value={remaining} aria-label={`${name} ${window?.label ?? 'usage'} remaining`} aria-valuetext={remainingUsageDescription(remaining, connection.softLimit)} />
     </span>}
