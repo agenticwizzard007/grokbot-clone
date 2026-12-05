@@ -69,6 +69,16 @@
 .tool-preview__details { min-width: 0; margin: 12px 16px 0; font-size: 13px; color: var(--color-text-secondary); }
 .tool-preview__details summary { cursor: pointer; padding: 4px 0; }
 .tool-preview__details pre { max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
+.approval-details { min-width: 0; padding: 4px 0 0; }
+.approval-details__group + .approval-details__group { margin-top: 10px; }
+.approval-details__title { margin: 0 0 4px; font-weight: 600; color: var(--color-text-primary); }
+.approval-details__list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.approval-details__line { min-width: 0; line-height: 18px; color: var(--color-text-primary); white-space: pre-wrap; overflow-wrap: anywhere; }
+.approval-details__label { color: var(--color-text-secondary); }
+.approval-details__more { display: block; width: fit-content; min-height: 0; margin-top: 2px; padding: 2px 0; line-height: 18px; color: var(--color-text-primary); text-decoration: underline; font-size: 13px; white-space: nowrap; }
+.approval-details__empty { margin: 0; }
+.approval-details__raw { margin-top: 10px; }
+.approval-details__raw > summary { cursor: pointer; padding: 4px 0; }
 .draft-card__to-name { white-space: pre-wrap; overflow: visible; overflow-wrap: anywhere; }
 .draft-card__to-avatar { flex-shrink: 0; }
 .draft-card__content .draft-card__text { padding-top: 0; }

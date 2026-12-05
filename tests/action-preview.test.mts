@@ -39,7 +39,7 @@ test('email preview preserves the entire long Unicode body and renders raw args 
   const args = { ...email, body };
   assert.equal(toolPreviews('GMAIL_SEND_EMAIL', args)[0].body, body);
   const markup = renderToStaticMarkup(React.createElement(ActionPreview, { tool: 'GMAIL_SEND_EMAIL', args }));
-  const [main, details] = markup.split('<details');
+  const main = markup.slice(0, markup.indexOf('<details')), details = markup.slice(markup.indexOf('<details'));
   assert.ok(main.includes('FINAL CONTENT'));
   assert.ok(main.includes('Show full'));
   assert.ok(main.includes('aria-expanded="false"'));
