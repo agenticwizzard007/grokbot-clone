@@ -58,6 +58,9 @@ struct SwarmApp: App {
             .onOpenURL { url in
                 // Only the browser authentication session may exchange sign-in credentials.
                 if url.scheme == SignInAttempt.callbackScheme && url.host == "connected" { model.resume() }
+                #if os(iOS)
+                IOSShell.openURL(url, model: model)
+                #endif
             }
     }
 }

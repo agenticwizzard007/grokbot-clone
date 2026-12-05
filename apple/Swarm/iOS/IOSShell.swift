@@ -14,12 +14,20 @@ struct IOSShell: ViewModifier {
     @ObservedObject var model: AppModel
     @StateObject private var network = NetworkStatus()
 
+    /// so.swarms.app links for iOS, called from the app's single onOpenURL handler in SwarmApp (SwiftUI delivers a
+    /// URL to one handler, so there is only one). so.swarms.app://link?t=... opens Link another computer.
+    @MainActor
+    static func openURL(_ url: URL, model: AppModel) {
+        guard url.scheme?.lowercased() == MacLink.appScheme, url.host?.lowercased() == "link" else { return }
+        let opened = MacLinkCenter.shared.open(url, model: model)
+        AppLog.write(opened ? "Opened a Mac link" : "Ignored a Mac link that is not valid")
+    }
+
     func body(content: Content) -> some View {
         content
             .onAppear { WebViewRefresh.install(on: model) }
-            // Link this phone to a Mac: the camera scanner, and so.swarms.app://link links (MacLinking.swift).
+            // Link this phone to a Mac: the camera scanner (MacLinking.swift); so.swarms.app://link links arrive in openURL above.
             .modifier(MacLinking(model: model))
-            .onOpenURL { url in if url.host?.lowercased() == "link" { MacLinkCenter.shared.open(url, model: model) } }
             // When the connection comes back while the reconnect screen is showing,
             // try again without waiting for a tap.
             .onChange(of: network.isOnline) { _, online in
