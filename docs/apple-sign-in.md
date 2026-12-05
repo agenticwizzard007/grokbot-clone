@@ -13,7 +13,7 @@ In [Certificates, Identifiers & Profiles](https://developer.apple.com/account/re
 1. Enable **Sign in with Apple** for the primary App ID `so.swarms.app` (iOS/iPadOS).
 2. Enable it for `so.swarms.app.macos` and group that App ID with the primary App ID. Both Xcode targets contain the `com.apple.developer.applesignin` entitlement. Regenerate provisioning profiles after enabling the capability.
 3. Create or select a **Services ID** for web sign-in. Enable Sign in with Apple and associate it with the same primary App ID. Grouping keeps the Apple user identifier consistent across the apps and web.
-4. Register the web domain and the **exact** return URL: `https://swarm-team.fly.dev/api/auth/apple/callback` for the default deployment. If the server uses another public origin, register that origin instead and set `APP_URL` and `SERVER_URL` to it. Apple requires a public HTTPS domain; localhost and IP-address callbacks are not supported.
+4. Register the web domain and the **exact** return URL: `https://swarm-team-app.fly.dev/api/auth/apple/callback` for the live deployment (the server derives it from `SERVER_URL`). If the server uses another public origin, register that origin instead and set `APP_URL` and `SERVER_URL` to it. Apple requires a public HTTPS domain; localhost and IP-address callbacks are not supported.
 5. Create or locate a **Sign in with Apple** key for the primary App ID. Record its Key ID and store the `.p8` file securely. Apple offers the download only once. Do not commit it, embed it in the apps, or paste it into chat.
 
 Apple's references: [configure web authentication](https://developer.apple.com/help/account/capabilities/configure-sign-in-with-apple-for-the-web/), [create a private key](https://developer.apple.com/help/account/capabilities/create-a-sign-in-with-apple-private-key/), and [validate authorization codes](https://developer.apple.com/documentation/signinwithapplerestapi/generate-and-validate-tokens).
@@ -66,6 +66,13 @@ The hosted deployment at `https://swarm-team.fly.dev` was configured on November
 `https://swarm-team.fly.dev/api/auth/apple/callback`. The private key is stored
 as a Fly secret, with an owner-only backup in the account holder's local Swarm
 application-support directory; it is not part of this repository or app bundles.
+
+The live app has since moved to `https://swarm-team-app.fly.dev`. Add
+`https://swarm-team-app.fly.dev/api/auth/apple/callback` as a return URL (and
+`swarm-team-app.fly.dev` as a domain) on the Services ID; Apple accepts several
+return URLs, so the old one can stay until it is retired. The server builds the
+callback from `SERVER_URL`, so no code change is needed. See
+[docs/ios-testflight.md](ios-testflight.md) for the iPhone release steps.
 
 The deployed web, iOS, and macOS configurations advertise Apple sign-in along
 with Google and phone. Apple's live web authorization page accepts this Services

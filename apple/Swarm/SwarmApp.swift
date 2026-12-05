@@ -47,6 +47,7 @@ struct SwarmApp: App {
         ContentView(model: model)
             .onChange(of: scenePhase) { _, phase in if phase == .active { model.resume() } }
             #if os(iOS)
+            .modifier(IOSShell(model: model))
             .onReceive(VoiceShortcutCenter.shared.$pending) { request in
                 if let request {
                     VoiceShortcutCenter.shared.consume(request)
@@ -68,6 +69,10 @@ struct ContentView: View {
         NavigationStack {
             ZStack {
                 WebContent(webView: model.webView)
+                    #if os(iOS)
+                    // The page pads itself with env(safe-area-inset-bottom), so it can draw under the home indicator.
+                    .ignoresSafeArea(.container, edges: .bottom)
+                    #endif
                 if let failure = model.failure {
                     VStack(spacing: 18) {
                         Image(systemName: "wifi.exclamationmark").font(.system(size: 40)).foregroundStyle(.secondary)
@@ -103,6 +108,7 @@ struct ContentView: View {
                     Menu {
                         #if os(iOS)
                         Button("Talk to Swarm", systemImage: "waveform") { VoiceShortcutCenter.shared.request() }
+                        IOSAppMenuItems(model: model)
                         #endif
                         #if os(macOS)
                         Button("Computer & Device Access…", systemImage: "desktopcomputer") { model.showComputerSettings() }
@@ -150,6 +156,9 @@ struct ServerSettings: View {
                 Section {
                     Button("Clear local sign-in data", role: .destructive) { confirmClear = true }
                 } footer: { Text("Removes saved sessions and website settings from this app for every server. Your bots and conversations are kept.") }
+                #if os(iOS)
+                IOSSettingsSections()
+                #endif
                 Section {
                     Text("Swarm · Swarms.so").foregroundStyle(.secondary)
                     Text("Bots keep working on your server when this app is closed. Voice calls need the app to stay open.").font(.callout).foregroundStyle(.secondary)

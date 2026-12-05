@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Scheme
-   LastUpgradeVersion = "1430"
+   LastUpgradeVersion = "1600"
    version = "1.7">
    <BuildAction
       parallelizeBuildables = "YES"
       buildImplicitDependencies = "YES"
+      buildArchitectures = "Automatic"
       runPostActionsOnFailure = "NO">
       <BuildActionEntries>
          <BuildActionEntry
@@ -47,6 +48,17 @@
                BlueprintIdentifier = "E929936010E625AB9592EC4B"
                BuildableName = "Swarm-iOSTests.xctest"
                BlueprintName = "Swarm-iOSTests"
+               ReferencedContainer = "container:Swarm.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
+         <TestableReference
+            skipped = "NO"
+            parallelizable = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "70D3E1A8A0075EF7A671A3DA"
+               BuildableName = "Swarm-iOSUITests.xctest"
+               BlueprintName = "Swarm-iOSUITests"
                ReferencedContainer = "container:Swarm.xcodeproj">
             </BuildableReference>
          </TestableReference>

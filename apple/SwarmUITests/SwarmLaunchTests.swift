@@ -1,0 +1,129 @@
+import XCTest
+
+/// Smoke tests for the iPhone shell. They never contact the hosted Swarm service:
+/// the launch test points the Debug app at a closed localhost port (reconnect screen)
+/// or at the local demo server from scripts/apple-screenshot-server.mjs (sign-in screen).
+final class SwarmLaunchTests: XCTestCase {
+    override func setUp() {
+        continueAfterFailure = false
+    }
+
+    private var environment: [String: String] { ProcessInfo.processInfo.environment }
+
+    func testLaunchShowsSignInOrReconnectWithoutCrashing() throws {
+        let app = XCUIApplication()
+        // Set from CI with TEST_RUNNER_SWARM_UITEST_SERVER. Nothing listens on 59999 on the runner
+        // (WebKit refuses well known ports such as 9 before connecting).
+        let server = environment["SWARM_UITEST_SERVER"] ?? "http://127.0.0.1:59999"
+        app.launchArguments += ["-serverAddress", server, "-SwarmUITestSignedOut", "YES"]
+        app.launch()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30), "Swarm did not reach the foreground")
+
+        let reconnect = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "reconnect")).firstMatch
+        let signIn = app.webViews.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS[c] %@ OR label CONTAINS[c] %@ OR label CONTAINS[c] %@", "Continue with", "Sign in", "Welcome")).firstMatch
+        let deadline = Date().addingTimeInterval(45)
+        while Date() < deadline && !reconnect.exists && !signIn.exists { Thread.sleep(forTimeInterval: 0.5) }
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "launch"
+        shot.lifetime = .keepAlways
+        add(shot)
+        XCTAssertTrue(reconnect.exists || signIn.exists, "Neither the sign-in screen nor the reconnect screen appeared")
+        if reconnect.exists {
+            XCTAssertTrue(app.buttons["Try again"].exists)
+        }
+
+        // The native controls open and the settings sheet shows the version and build.
+        let controls = app.buttons["App controls"]
+        XCTAssertTrue(controls.waitForExistence(timeout: 10), "App controls menu is missing")
+        // SwiftUI toolbar items can fail XCUITest's scroll to visible step on iOS 18, so tap by position.
+        tapCenter(of: controls)
+        let settings = app.buttons["Server settings"].firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        tapCenter(of: settings)
+        XCTAssertTrue(app.navigationBars["Server settings"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Version"].waitForExistence(timeout: 5) || app.otherElements["app-version"].exists)
+        tapCenter(of: app.buttons["Cancel"].firstMatch)
+        XCTAssertEqual(app.state, .runningForeground, "Swarm stopped running")
+    }
+
+    private func tapCenter(of element: XCUIElement) {
+        element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+    }
+
+    /// App Store screenshots of the main screens, signed in to the seeded demo account on
+    /// the local demo server. Runs only when CI provides the demo server, otherwise skips.
+    func testCaptureScreenshots() throws {
+        guard let server = environment["SWARM_SCREENSHOT_SERVER"], let session = environment["SWARM_SCREENSHOT_SESSION"] else {
+            throw XCTSkip("Set TEST_RUNNER_SWARM_SCREENSHOT_SERVER and TEST_RUNNER_SWARM_SCREENSHOT_SESSION to capture screenshots")
+        }
+        let chat = environment["SWARM_SCREENSHOT_CHAT"] ?? "bot/coordinator"
+        let toolChat = environment["SWARM_SCREENSHOT_TOOL_CHAT"] ?? "bot/research"
+        let folder = environment["SWARM_SCREENSHOT_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+        let device = environment["SWARM_SCREENSHOT_DEVICE"] ?? "iphone"
+        // With SWARM_SCREENSHOT_NATIVE=1 the CI job runs a watcher that captures the simulator's
+        // framebuffer with `simctl io screenshot` (exact App Store sizes) when asked through a
+        // request file in the screenshot folder. Otherwise XCUIScreen is used.
+        let native = environment["SWARM_SCREENSHOT_NATIVE"] == "1"
+        if let folder { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+
+        struct Screen { let name: String; let route: String?; let signedOut: Bool; let expected: String; var openRunLog = false }
+        let screens = [
+            Screen(name: "01-sign-in", route: nil, signedOut: true, expected: "Continue with"),
+            Screen(name: "02-chat-home", route: chat, signedOut: false, expected: "Message Coordinator"),
+            Screen(name: "03-chat-tool-call", route: toolChat, signedOut: false, expected: "Run log", openRunLog: true),
+            Screen(name: "04-bots", route: "bots", signedOut: false, expected: "Operations"),
+            Screen(name: "05-jobs", route: "tasks", signedOut: false, expected: "Tasks"),
+            Screen(name: "06-computer", route: "settings/computer", signedOut: false, expected: "Computer"),
+            Screen(name: "07-connected-apps", route: "settings/apps", signedOut: false, expected: "Connected apps"),
+            Screen(name: "08-settings", route: "settings", signedOut: false, expected: "Alex Demo"),
+            Screen(name: "09-usage", route: "settings/usage", signedOut: false, expected: "Usage"),
+        ]
+        var missing: [String] = []
+        for screen in screens {
+            let name = screen.name
+            let app = XCUIApplication()
+            app.launchArguments += ["-serverAddress", server]
+            if screen.signedOut { app.launchArguments += ["-SwarmUITestSignedOut", "YES"] } else { app.launchArguments += ["-SwarmUITestSession", session] }
+            if let route = screen.route { app.launchArguments += ["-SwarmUITestFragment", route] }
+            app.launch()
+            XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30))
+            let web = app.webViews.descendants(matching: .any)
+            let text = web.matching(NSPredicate(format: "label CONTAINS[c] %@", screen.expected)).firstMatch
+            if !text.waitForExistence(timeout: 40) { missing.append("\(name): \(screen.expected)") }
+            if screen.openRunLog {
+                // Open the run log so the tool steps (web search, browser, shell) are visible.
+                let runLog = app.webViews.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Run log")).firstMatch
+                if runLog.waitForExistence(timeout: 10) { tapCenter(of: runLog) }
+                if !web.matching(NSPredicate(format: "label CONTAINS[c] %@", "Searching the web")).firstMatch.waitForExistence(timeout: 10) {
+                    missing.append("\(name): open run log")
+                }
+            }
+            // Let fonts, images and entrance transitions settle.
+            let spinner = app.activityIndicators.firstMatch
+            let settle = Date().addingTimeInterval(15)
+            while spinner.exists && Date() < settle { Thread.sleep(forTimeInterval: 0.5) }
+            Thread.sleep(forTimeInterval: 3)
+            let screenshot = XCUIScreen.main.screenshot()
+            let attachment = XCTAttachment(screenshot: screenshot)
+            attachment.name = "\(device)-\(name)"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+            if let folder {
+                let file = folder.appendingPathComponent("\(device)-\(name).png")
+                if native {
+                    let request = folder.appendingPathComponent(".request-\(device)-\(name)")
+                    let done = folder.appendingPathComponent(".done-\(device)-\(name)")
+                    try Data().write(to: request)
+                    let deadline = Date().addingTimeInterval(30)
+                    while !FileManager.default.fileExists(atPath: done.path) && Date() < deadline { Thread.sleep(forTimeInterval: 0.25) }
+                    if !FileManager.default.fileExists(atPath: file.path) { missing.append("\(name): native capture") }
+                } else {
+                    try screenshot.pngRepresentation.write(to: file)
+                }
+            }
+            app.terminate()
+        }
+        XCTAssertTrue(missing.isEmpty, "Screens without their expected text: \(missing.joined(separator: ", "))")
+    }
+}

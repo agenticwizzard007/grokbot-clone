@@ -1,0 +1,209 @@
+name: iOS CI
+# iPhone app checks: project in sync with project.yml, simulator build, unit tests,
+# UI launch test, and an unsigned Release device build. No signing secrets are used.
+# The screenshots job runs on manual dispatch, or on a pull request labeled ios-screenshots.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+    paths:
+      - 'apple/**'
+      - '.github/workflows/ios-ci.yml'
+      - 'scripts/apple*'
+  workflow_dispatch:
+    inputs:
+      screenshots:
+        description: Capture App Store screenshots (iPhone 16 Plus and iPhone 16) from a local demo server
+        type: boolean
+        default: true
+permissions:
+  contents: read
+concurrency:
+  # Adding the ios-screenshots label must not cancel the build run for the same commit.
+  group: ios-ci-${{ github.ref }}-${{ github.event.action == 'labeled' && 'label' || 'build' }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+jobs:
+  project:
+    name: Xcode project matches project.yml
+    # A label event only needs to start the screenshots job.
+    if: github.event.action != 'labeled'
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Regenerate with the pinned XcodeGen and compare
+        run: scripts/apple-xcodegen.sh --check
+      - name: Upload the regenerated project
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodeproj-regenerated
+          path: apple/Swarm.xcodeproj
+          retention-days: 7
+
+  build-test:
+    name: Build, unit tests and UI launch test
+    if: github.event.action != 'labeled'
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Show Xcode
+        run: xcodebuild -version
+      - name: Generate the Xcode project
+        # Same as scripts/apple.sh: build from project.yml, so new files are always included.
+        run: scripts/apple-xcodegen.sh
+      - name: Pick the iPhone 16 simulator
+        id: sim
+        run: |
+          udid=$(scripts/apple-simulator.sh "iPhone 16")
+          xcrun simctl list devices | grep "$udid"
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+      - name: Build for testing (Debug, simulator)
+        working-directory: apple
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing -project Swarm.xcodeproj -scheme Swarm-iOS -configuration Debug \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath build-ci CODE_SIGNING_ALLOWED=NO | tee "$RUNNER_TEMP/build.log" | grep -E "error:|warning: .*Swarm/|BUILD|\*\*" || true
+          grep -q "TEST BUILD SUCCEEDED" "$RUNNER_TEMP/build.log"
+      - name: Unit tests (Swarm-iOSTests)
+        working-directory: apple
+        run: |
+          xcodebuild test-without-building -project Swarm.xcodeproj -scheme Swarm-iOS -only-testing:Swarm-iOSTests \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath build-ci -resultBundlePath "$RUNNER_TEMP/results/unit.xcresult"
+      - name: UI launch test (Swarm-iOSUITests)
+        working-directory: apple
+        run: |
+          xcodebuild test-without-building -project Swarm.xcodeproj -scheme Swarm-iOS \
+            -only-testing:Swarm-iOSUITests/SwarmLaunchTests/testLaunchShowsSignInOrReconnectWithoutCrashing \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath build-ci -resultBundlePath "$RUNNER_TEMP/results/ui.xcresult"
+      - name: Unsigned Release device build
+        working-directory: apple
+        run: |
+          set -o pipefail
+          xcodebuild build -project Swarm.xcodeproj -scheme Swarm-iOS -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build-release CODE_SIGNING_ALLOWED=NO \
+            | tee "$RUNNER_TEMP/release.log" | grep -E "error:|warning: .*Swarm/|BUILD|\*\*|Release Info.plist" || true
+          grep -q "BUILD SUCCEEDED" "$RUNNER_TEMP/release.log"
+          plist=build-release/Build/Products/Release-iphoneos/Swarm.app/Info.plist
+          if /usr/libexec/PlistBuddy -c "Print :NSAppTransportSecurity" "$plist" 2>/dev/null; then
+            echo "::error::The Release Info.plist still has an ATS exception"; exit 1
+          fi
+          if strings build-release/Build/Products/Release-iphoneos/Swarm.app/Swarm | grep -q SwarmUITest; then
+            echo "::error::Debug-only UI test hooks are in the Release binary"; exit 1
+          fi
+      - name: Upload test results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-ci-xcresult-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/results
+            ${{ runner.temp }}/*.log
+          retention-days: 7
+
+  screenshots:
+    name: Screenshots (iPhone 16 Plus and iPhone 16)
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.screenshots) ||
+      (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'ios-screenshots') &&
+       (github.event.action != 'labeled' || github.event.label.name == 'ios-screenshots'))
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install and build the web app
+        run: npm ci && npm run build -w web
+      - name: Start the local demo server (seeded demo account, no network)
+        run: |
+          node scripts/apple-screenshot-server.mjs --port 8787 --info "$RUNNER_TEMP/ios-demo.json" > "$RUNNER_TEMP/demo-server.log" 2>&1 &
+          for i in $(seq 1 120); do [ -f "$RUNNER_TEMP/ios-demo.json" ] && break; sleep 1; done
+          test -f "$RUNNER_TEMP/ios-demo.json" || { cat "$RUNNER_TEMP/demo-server.log"; exit 1; }
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print("DEMO_server="+d["base"]); print("DEMO_session="+d["session"]); print("DEMO_chat="+d["chat"]); print("DEMO_tool_chat="+d["toolChat"])' "$RUNNER_TEMP/ios-demo.json" >> "$GITHUB_ENV"
+      - name: Generate the Xcode project
+        run: scripts/apple-xcodegen.sh
+      - name: Build for testing (Debug, simulator)
+        working-directory: apple
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing -project Swarm.xcodeproj -scheme Swarm-iOS -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build-shots CODE_SIGNING_ALLOWED=NO \
+            | tee "$RUNNER_TEMP/build.log" | grep -E "error:|BUILD|\*\*" || true
+          grep -q "TEST BUILD SUCCEEDED" "$RUNNER_TEMP/build.log"
+      - name: Capture screenshots
+        working-directory: apple
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/ios-screenshots"
+          status=0
+          for device in "iPhone 16 Plus" "iPhone 16"; do
+            slug=$(echo "$device" | tr 'A-Z ' 'a-z-')
+            udid=$(../scripts/apple-simulator.sh "$device")
+            xcrun simctl boot "$udid" 2>/dev/null || true
+            xcrun simctl bootstatus "$udid" -b >/dev/null
+            xcrun simctl ui "$udid" appearance light || true
+            xcrun simctl status_bar "$udid" override --time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 \
+              --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 || true
+            # The UI test drives the app and asks for each capture with a request file; this
+            # watcher answers with the simulator framebuffer (exact App Store pixel sizes).
+            mkdir -p "$out/$slug"
+            ( while true; do
+                for r in "$out/$slug"/.request-*; do
+                  [ -e "$r" ] || continue
+                  n="${r##*/.request-}"
+                  xcrun simctl io "$udid" screenshot --type=png "$out/$slug/$n.png" >/dev/null 2>&1 || true
+                  rm -f "$r"; touch "$out/$slug/.done-$n"
+                done
+                sleep 0.3
+              done ) &
+            watcher=$!
+            TEST_RUNNER_SWARM_SCREENSHOT_SERVER="$DEMO_server" TEST_RUNNER_SWARM_SCREENSHOT_SESSION="$DEMO_session" \
+            TEST_RUNNER_SWARM_SCREENSHOT_CHAT="$DEMO_chat" TEST_RUNNER_SWARM_SCREENSHOT_TOOL_CHAT="$DEMO_tool_chat" \
+            TEST_RUNNER_SWARM_SCREENSHOT_DIR="$out/$slug" TEST_RUNNER_SWARM_SCREENSHOT_DEVICE="$slug" \
+            TEST_RUNNER_SWARM_SCREENSHOT_NATIVE=1 \
+            xcodebuild test-without-building -project Swarm.xcodeproj -scheme Swarm-iOS \
+              -only-testing:Swarm-iOSUITests/SwarmLaunchTests/testCaptureScreenshots \
+              -destination "platform=iOS Simulator,id=$udid" -derivedDataPath build-shots \
+              -resultBundlePath "$RUNNER_TEMP/results/screenshots-$slug.xcresult" || status=1
+            kill "$watcher" 2>/dev/null || true
+            rm -f "$out/$slug"/.request-* "$out/$slug"/.done-*
+            count=$( (ls "$out/$slug"/*.png 2>/dev/null || true) | wc -l | tr -d ' ')
+            [ "$count" = 9 ] || { echo "::error::$device: $count of 9 screenshots"; status=1; }
+            xcrun simctl shutdown "$udid" || true
+          done
+          echo "| File | Size |" >> "$GITHUB_STEP_SUMMARY"; echo "| --- | --- |" >> "$GITHUB_STEP_SUMMARY"
+          for f in "$out"/*/*.png; do
+            w=$(sips -g pixelWidth "$f" | awk '/pixelWidth/{print $2}'); h=$(sips -g pixelHeight "$f" | awk '/pixelHeight/{print $2}')
+            echo "| ${f#$out/} | ${w}x${h} |" >> "$GITHUB_STEP_SUMMARY"
+            case "$f" in
+              */iphone-16-plus/*) [ "${w}x${h}" = 1290x2796 ] || { echo "::error::$f is ${w}x${h}, expected 1290x2796"; status=1; } ;;
+              */iphone-16/*) [ "${w}x${h}" = 1179x2556 ] || { echo "::error::$f is ${w}x${h}, expected 1179x2556"; status=1; } ;;
+            esac
+          done
+          exit $status
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-screenshots
+          path: ${{ runner.temp }}/ios-screenshots
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Upload results and server log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-screenshots-xcresult-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/results
+            ${{ runner.temp }}/*.log
+          retention-days: 7

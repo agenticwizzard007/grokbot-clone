@@ -31,8 +31,15 @@ targets:
         SUPPORTS_MACCATALYST: NO
         INFOPLIST_FILE: Configuration/iOS-Info.plist
         CODE_SIGN_ENTITLEMENTS: Configuration/iOS.entitlements
+        # The Release-only script below edits the built Info.plist before signing.
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+    postBuildScripts:
+      - name: Remove the localhost ATS exception from Release
+        basedOnDependencyAnalysis: false
+        inputFiles: [$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)]
+        script: bash "$SRCROOT/../scripts/apple-ios-release-plist.sh"
     scheme:
-      testTargets: [Swarm-iOSTests]
+      testTargets: [Swarm-iOSTests, Swarm-iOSUITests]
   Swarm-macOS:
     type: application
     platform: macOS
@@ -55,6 +62,17 @@ targets:
       base:
         GENERATE_INFOPLIST_FILE: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: ''
+  Swarm-iOSUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [SwarmUITests]
+    dependencies:
+      - target: Swarm-iOS
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: ''
+        TEST_TARGET_NAME: Swarm-iOS
   Swarm-macOSTests:
     type: bundle.unit-test
     platform: macOS
