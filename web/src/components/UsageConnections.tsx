@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Gauge, KeyRound } from 'lucide-react';
 import type { PlanUsageConnection } from '@shared/plan-usage-types';
 import { ProviderMark } from './ProviderMark';
@@ -15,14 +15,19 @@ function ConnectionName({ connection }: { connection: PlanUsageConnection }) {
 
 const quotaLevel = (remaining: number | null) => remaining === null ? undefined : remaining <= 0 ? 'critical' : remaining <= 20 ? 'warning' : 'normal';
 
-/** Relative reset phrases ("resets in 3h 10m") move with time; re-render each minute while shown. */
-function useMinuteClock() {
+/**
+ * Relative reset phrases ("resets in 3h 10m") move with time; re-render each minute while shown. New
+ * connections read the time again, so rows shown while checking (before the summary) never phrase the
+ * arriving reading with the time they first appeared.
+ */
+function useMinuteClock(connections: PlanUsageConnection[]) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 60_000);
     return () => window.clearInterval(timer);
   }, []);
-  return now;
+  const received = useMemo(() => Date.now(), [connections]);
+  return Math.max(now, received);
 }
 
 /**
@@ -58,7 +63,7 @@ function CompactConnection({ connection, outdated, now }: { connection: PlanUsag
 }
 
 export function UsageConnections({ connections, compact = false, outdated = false }: { connections: PlanUsageConnection[]; compact?: boolean; outdated?: boolean }) {
-  const now = useMinuteClock();
+  const now = useMinuteClock(connections);
   return <span className={`usage-connections${compact ? ' is-compact' : ''}`}>
     {connections.map(connection => {
       if (compact) return <CompactConnection key={connection.id} connection={connection} outdated={outdated} now={now} />;
