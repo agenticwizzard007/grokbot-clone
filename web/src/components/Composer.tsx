@@ -21,6 +21,9 @@ import { takeComposerHold, whenTypingIdle } from '../lib/typingGuard';
 import { observeComposerInput, resetInputLatency } from '../lib/inputLatency';
 import { useDisplayText } from '../lib/useDisplayText';
 import { ACCEPT } from '../lib/uploads';
+import { ModelAccessPrompt, useModelAccessMissing } from './ModelAccessPrompt';
+import { isModelAccessNotice } from '../lib/noticeKinds';
+import { isInternalRow } from '../lib/audience';
 import { AttachmentTray, DropOverlay, addFiles, clearSentAttachments, useDraftAttachments, useFileDrop } from './composer/Attachments';
 
 const MAX_LINES = 6;
@@ -355,6 +358,15 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
 
   const hasText = text.trim().length > 0;
   const hasDraft = hasText || files.items.length > 0;
+  // Before a send: no plan or key, so say how to connect one above the composer. When the thread
+  // already ends with that prompt (a request ended there), it is not repeated here.
+  const accessMissing = useModelAccessMissing();
+  const endsWithAccessPrompt = useStore(s => {
+    if (!accessMissing) return false;
+    const rows = Object.values(s.transcripts[bot.id]?.bySeq ?? {});
+    for (let i = rows.length - 1; i >= 0; i--) if (!isInternalRow(rows[i])) return isModelAccessNotice(rows[i].body);
+    return false;
+  });
   const { dropRect } = useFileDrop(area, attach, onScreen);
 
   return (
@@ -372,6 +384,7 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
         </div>
       )}
       <div className={`composer-shell effort-motion${ultra ? ' is-top-effort' : ''}${flare ? ' is-flaring' : ''}`} data-effort={effort ?? undefined}>
+      {accessMissing && !endsWithAccessPrompt && <ModelAccessPrompt variant="dock" botId={bot.id} botName={bot.name} />}
       {animated && <span className="composer__glow" aria-hidden />}
       <div className={`composer${animated ? ' has-effort' : ''}${ultra ? ' is-ultracode' : ''}`}>
 

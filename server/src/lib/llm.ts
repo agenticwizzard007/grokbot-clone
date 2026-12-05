@@ -11,6 +11,8 @@ import { currentUserId } from '../usage-context.js';
 import { selectedCli } from '../cli/store.js';
 import { cliResponsesClient } from '../cli/responses.js';
 import { openrouterConnection, personalOpenRouterKey, usesPersonalOpenRouter } from '../providers/openrouter.js';
+import { hasPrivateKey } from '../providers/private-keys.js';
+import { ModelAccessRequired, NO_LLM_KEY } from './model-access.js';
 
 /**
  * Per-account subscription CLI connections override the server's API provider.
@@ -18,7 +20,7 @@ import { openrouterConnection, personalOpenRouterKey, usesPersonalOpenRouter } f
  */
 
 export type LlmProvider = 'direct' | 'openrouter' | 'codex-cli' | 'claude-cli';
-export const NO_LLM_KEY = 'Connect a subscription in Settings → Models & access, or add a model key in Settings → API keys.';
+export { NO_LLM_KEY };
 
 const clients = new Map<string, { sig: string; client: OpenAI }>();
 
@@ -32,11 +34,11 @@ export function llmClient(timeout: number, options: { subscriptionTimeoutMs?: nu
   const userId = currentUserId();
   const cli = activeCli();
   if (cli && userId) return cliResponsesClient(userId, cli, options.subscriptionTimeoutMs ?? timeout);
-  if (isTenant) { if (!userId) throw new Error(NO_LLM_KEY); assertTenant(userId); }
+  if (isTenant) { if (!userId) throw new ModelAccessRequired(); assertTenant(userId); }
   const p = llmProvider();
   const personal = userId && usesPersonalOpenRouter(userId);
   const apiKey = personal ? personalOpenRouterKey(userId!) : isTenant ? privateKey(userId,'direct') : p === 'openrouter' ? env.openrouterKey : env.directKey;
-  if (!apiKey) throw new Error(NO_LLM_KEY);
+  if (!apiKey) throw new ModelAccessRequired();
   const baseURL = p === 'openrouter' ? env.openrouterBaseUrl : env.directBaseUrl;
   const sig = `${p}|${apiKey}|${baseURL}`;
   const slot = `${personal ? userId : 'server'}:${p}:${timeout}`;
@@ -64,6 +66,17 @@ export function llmClient(timeout: number, options: { subscriptionTimeoutMs?: nu
     clients.set(slot, c);
   }
   return c.client;
+}
+
+/**
+ * Whether this account can reach a model at all, mirroring llmClient's key resolution without
+ * reading any secret: a selected plan, a personal OpenRouter connection, or the key llmClient
+ * would use. A selected plan that is signed out still counts; that state has its own Reconnect prompt.
+ */
+export function hasModelAccess(userId: string | null | undefined): boolean {
+  if (userId && (selectedCli(userId) || usesPersonalOpenRouter(userId))) return true;
+  if (isTenant) return !!userId && hasPrivateKey(userId, 'direct');
+  return !!(env.llmProvider === 'openrouter' ? env.openrouterKey : env.directKey);
 }
 
 export const defaultModel = () => {

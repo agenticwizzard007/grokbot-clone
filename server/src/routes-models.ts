@@ -9,7 +9,7 @@ import { Hono } from 'hono';
 import { db } from './db.js';
 import { env } from './env.js';
 import { requireUser, type AuthVars } from './lib/auth.js';
-import { defaultModel, llmProvider, openrouterModels, type ModelInfo } from './lib/llm.js';
+import { defaultModel, hasModelAccess, llmProvider, openrouterModels, type ModelInfo } from './lib/llm.js';
 import { verifyDirectKey } from './settings.js';
 import { getBotRow } from './store.js';
 import { ANALYTICS_RANGES, botAnalytics, type AnalyticsRange } from './analytics.js';
@@ -100,7 +100,8 @@ modelsApi.get('/models', async (c) => {
   const ids = new Set(models.map((m) => m.id));
   const saved = favouritesOf(user.id);
   const favourites = (saved ?? SUGGESTED).filter((id) => ids.has(id)).slice(0, 12);
-  return c.json({ provider, billing: 'api', canFast: provider === 'openrouter', defaultModel: defaultModel(), models: models.map(m => ({ ...m, billing: 'api' })), favourites, suggested: saved === null, error });
+  // access: 'none' when no plan or key can run a model; the composer shows the connect prompt.
+  return c.json({ provider, billing: 'api', access: hasModelAccess(user.id) ? 'ready' : 'none', canFast: provider === 'openrouter', defaultModel: defaultModel(), models: models.map(m => ({ ...m, billing: 'api' })), favourites, suggested: saved === null, error });
 });
 
 modelsApi.put('/models/favourites', async (c) => {

@@ -21,6 +21,9 @@ import { deleteEventTrigger, isEventSchedule } from './triggers.js';
 import { dispatchRoomMessage } from './agent/rooms.js';
 import { acceptMessage, SubmissionConflict } from './agent/message-receipts.js';
 import { JobCapacityError } from './agent/jobs.js';
+import { transactionWithEffects } from './lib/commit-effects.js';
+import { ModelAccessRequired, MODEL_ACCESS_NOTICE, NEEDS_MODEL_ACCESS } from './lib/model-access.js';
+import { hasModelAccess } from './lib/llm.js';
 import { voiceApi } from './voice.js';
 import { createBot, assertPrimaryRemovalAllowed, transferPrimary, botPatchSchema, botCreateSchema, BRIEF_FIELDS } from './bots.js';
 import { readJson, zodMessage } from './lib/json.js';
@@ -619,6 +622,43 @@ api.post('/bots/:id/messages', async (c) => {
     if (error instanceof SubmissionConflict) return c.json({ error: error.message }, 409);
     if (error instanceof UploadError) return c.json({ error: error.message, code: 'attachment_unavailable' }, error.status === 404 ? 404 : error.status === 409 ? 409 : 400);
     if (error instanceof ConversationChanged) return c.json({ error: error.message, code: 'conversation_changed' }, 409);
+    if (error instanceof JobCapacityError) {
+      c.header('Retry-After', '5');
+      return c.json({ error: error.message, code: 'chat_capacity', retryable: true }, 429);
+    }
+    throw error;
+  }
+});
+
+class NotRetryable extends Error {}
+/**
+ * Retry of a failed request runs it again on its original message: no second message row.
+ * Keyed by the failure notice, so double taps and replays return the same job.
+ */
+api.post('/bots/:id/rows/:seq/retry', (c) => {
+  const userId = c.get('user').id;
+  const b = ownBot(userId, c.req.param('id'));
+  if (!b) return c.json({ error: 'not found' }, 404);
+  const seq = Number(c.req.param('seq'));
+  if (!Number.isSafeInteger(seq) || seq < 0) return c.json({ error: 'not found' }, 404);
+  try {
+    const result = transactionWithEffects(() => {
+      const row = getRow(b.id, seq);
+      if (row?.body.type !== 'notice' || !row.body.retry || row.body.code) throw new NotRetryable('This request can no longer be retried.');
+      if (row.body.retriedJobId) return { jobIds: [row.body.retriedJobId], replayed: true };
+      // Checked inside the admission so a replay above still returns its job after access changes.
+      if (!hasModelAccess(userId)) throw new ModelAccessRequired();
+      const text = row.body.retry.text, jobIds: string[] = [];
+      if (b.kind === 'room') dispatchRoomMessage(b.id, text, (id, trigger) => { jobIds.push(enqueue(id, { ...trigger, retryOf: seq })); });
+      else jobIds.push(enqueue(b.id, { type: 'user', text, retryOf: seq }));
+      updateRow(b.id, seq, { ...row.body, retriedJobId: jobIds[0] });
+      return { jobIds, replayed: false };
+    });
+    emitBot(b.id);
+    return c.json(result);
+  } catch (error) {
+    if (error instanceof NotRetryable) return c.json({ error: error.message, code: 'not_retryable' }, 409);
+    if (error instanceof ModelAccessRequired) return c.json({ error: MODEL_ACCESS_NOTICE, code: NEEDS_MODEL_ACCESS }, 409);
     if (error instanceof JobCapacityError) {
       c.header('Retry-After', '5');
       return c.json({ error: error.message, code: 'chat_capacity', retryable: true }, 429);

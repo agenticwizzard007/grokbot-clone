@@ -11,6 +11,10 @@ export function privateKey(userId:string|null|undefined,provider:PrivateProvider
   const row=db.prepare('SELECT secret FROM private_api_keys WHERE user_id=? AND provider=?').get(userId,provider) as {secret:string|null}|undefined;
   return row?.secret?openPrivate<string>(userId,`api:${provider}`,row.secret):'';
 }
+/** Whether a key is saved, without opening it (chat readiness checks only need presence). */
+export function hasPrivateKey(userId:string,provider:PrivateProvider){
+  return !!db.prepare('SELECT 1 FROM private_api_keys WHERE user_id=? AND provider=? AND secret IS NOT NULL').get(userId,provider);
+}
 export function privateKeyStatus(userId:string){assertTenant(userId);return db.prepare('SELECT provider,hint,revision,updated_at,secret IS NOT NULL AS connected FROM private_api_keys WHERE user_id=?').all(userId);}
 export function savePrivateKey(userId:string,provider:PrivateProvider,key:string|null){
   assertTenant(userId);

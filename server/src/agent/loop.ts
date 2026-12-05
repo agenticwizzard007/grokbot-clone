@@ -15,7 +15,8 @@ import { agentCli } from '../cli/catalog.js';
 import { modelWaitDetail } from './run-status.js';
 import { settleWaitingTakeovers } from './takeover.js';
 import { withNativeTools, type NativeToolHandler } from '../cli/native-tools.js';
-import { llmClient, llmProvider, modelFor, withFast, modelInfo, prepareInput, textOnlyInput, providerFields, serverTools, tagOutput } from '../lib/llm.js';
+import { ModelAccessRequired, MODEL_ACCESS_NOTICE, NEEDS_MODEL_ACCESS, isModelAccessRequired } from '../lib/model-access.js';
+import { hasModelAccess, llmClient, llmProvider, modelFor, withFast, modelInfo, prepareInput, textOnlyInput, providerFields, serverTools, tagOutput } from '../lib/llm.js';
 import { db, now } from '../db.js';
 import { env } from '../env.js';
 import { newId, sha256 } from '../lib/ids.js';
@@ -70,7 +71,7 @@ const llm = () => llmClient(360_000, { subscriptionTimeoutMs: 0 });
 
 export type Trigger = (
   /** channel: where the user wrote it (a text channel via the messaging bridge; absent = the web app). */
-  | { type: 'user'; text: string; channel?: 'imessage' | 'sms' | 'whatsapp'; images?: string[]; voice?: boolean; quote?: string; voiceAssignment?: boolean }
+  | { type: 'user'; text: string; channel?: 'imessage' | 'sms' | 'whatsapp'; images?: string[]; voice?: boolean; quote?: string; voiceAssignment?: boolean; /** Retry of the failed request whose notice has this seq: no new message row. */ retryOf?: number }
   | { type: 'routine'; routineId: string; routineRunId?: string; name: string; prompt: string }
   | { type: 'bot'; fromBotId: string; fromName: string; text: string; depth: number }
   | { type: 'system'; text: string; connectionCardSeq?: number }
@@ -525,8 +526,14 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
       if (!await processCalls(ctx, st)) publishNativeResult(botId, st);
       return;
     } else {
+      // Without a plan or key no model can answer. Stop before the request enters model history,
+      // so the owner's next message after connecting is not answered twice.
+      if (!hasModelAccess(userId)) throw new ModelAccessRequired();
       const item = await withAttachments(triggerItem(trigger), userId, botId, trigger.attachments, { library: !trigger.roomId });
-      if (item) appendHistory(botId, [item]);
+      // Retry re-runs a failed request on its original message. When that request already
+      // reached model history, it is not added a second time.
+      const last = trigger.type === 'user' && trigger.retryOf !== undefined ? loadHistory(botId).at(-1) : undefined;
+      if (item && !(last && JSON.stringify(last) === JSON.stringify(item))) appendHistory(botId, [item]);
     }
 
     const toolsStart = performance.now();
@@ -648,11 +655,14 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
     const credits = !ctrl.signal.aborted && isCreditError(e)
       ? (e instanceof ApiCreditsError ? e : new ApiCreditsError(e, llmProvider(), llmProvider() === 'openrouter' ? env.openrouterBaseUrl : env.directBaseUrl)).credits
       : undefined;
-    const msg = ctrl.signal.aborted ? interruptionMessage(ctrl.signal) : credits ? 'Out of API credits' : `Something went wrong: ${redactText(String(e?.message ?? e))}`;
+    // No plan and no key is owner-fixable: a connect prompt, never an error and never retried.
+    const needsAccess = !ctrl.signal.aborted && !credits && isModelAccessRequired(e);
+    const msg = ctrl.signal.aborted ? interruptionMessage(ctrl.signal) : credits ? 'Out of API credits' : needsAccess ? MODEL_ACCESS_NOTICE : `Something went wrong: ${redactText(String(e?.message ?? e))}`;
     // A stalled run did real work: keep its steps with the error so it is reviewed before a retry.
     const stalled = ctrl.signal.reason instanceof RunStalled ? { recovery: { jobId, activity: toolRows.flatMap(seq => { const step = getRow(botId, seq)?.body; return step?.type === 'tool-call' && step.audience !== 'internal' ? [{ label: step.label, status: step.status, summary: step.summary ? redactText(step.summary) : step.summary }] : []; }) } } : {};
-    if (getBotRow(botId)?.generation === bot.generation) appendRow(botId, 'notice', { type: 'notice', text: msg, tone: userStopped ? 'info' : 'error', terminal: true, ...(credits ? { credits } : {}), ...stalled,
-      ...(!userStopped && trigger.type === 'user' ? { retry: { text: trigger.text } } : {}), ...audience });
+    if (getBotRow(botId)?.generation === bot.generation) appendRow(botId, 'notice', { type: 'notice', text: msg, tone: userStopped ? 'info' : needsAccess ? 'warn' : 'error', terminal: true, ...(credits ? { credits } : {}), ...stalled,
+      ...(needsAccess ? { code: NEEDS_MODEL_ACCESS } : {}),
+      ...(!userStopped && !needsAccess && trigger.type === 'user' ? { retry: { text: trigger.text } } : {}), ...audience });
     if (ctrl.signal.aborted) console.warn('[agent] turn interrupted', { botId, jobId, source: ctrl.signal.reason instanceof TurnInterruption ? ctrl.signal.reason.source : 'unknown' });
     else console.error('[agent] turn failed', botId);
     throw new Error('Task did not complete. Review its activity before retrying.');

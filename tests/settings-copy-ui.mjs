@@ -5,6 +5,7 @@ import { chromium } from 'playwright';
 import { layoutServer } from './layout-fixture.mjs';
 
 const server = await layoutServer({ customization: true });
+// Stored before the connect prompt: the old error text, with its retry.
 const notice = 'Something went wrong: Connect a subscription in Settings → Models & access, or add a model key in Settings → API keys.';
 // A row stored before the tab was renamed keeps its old wording in the database.
 const legacy = 'Reconnect your computer bridge in Settings → Subscriptions.';
@@ -13,7 +14,7 @@ try {
   const { generation, next_seq: seq, rev } = db.prepare('SELECT generation,next_seq,rev FROM bots WHERE id=?').get(server.fixture.bot.id);
   const insert = db.prepare('INSERT INTO rows(bot_id,generation,seq,updated_seq,kind,body,created_at) VALUES(?,?,?,?,?,?,?)');
   insert.run(server.fixture.bot.id, generation, seq, rev + 1, 'notice', JSON.stringify({ type: 'notice', text: legacy, tone: 'error', terminal: true }), Date.now() - 1000);
-  insert.run(server.fixture.bot.id, generation, seq + 1, rev + 2, 'notice', JSON.stringify({ type: 'notice', text: notice, tone: 'error', terminal: true }), Date.now());
+  insert.run(server.fixture.bot.id, generation, seq + 1, rev + 2, 'notice', JSON.stringify({ type: 'notice', text: notice, tone: 'error', terminal: true, retry: { text: 'Hello, what can you do?' } }), Date.now());
   db.prepare('UPDATE bots SET next_seq=?, rev=? WHERE id=?').run(seq + 2, rev + 2, server.fixture.bot.id);
 } finally { db.close(); }
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
@@ -38,18 +39,19 @@ try {
     await page.route('**/api/handoff-settings', route => route.fulfill({ json: { settings: { enabled: true, agentHandoffs: 'team' } } }));
     await page.route('**/api/handoff-links?*', route => route.fulfill({ json: { links: [] } }));
 
-    // 1. The no-model error opens Models & access through the existing settings route.
+    // 1. A stored no-model error is the owner-fixable connect prompt, not an error, and opens the existing tabs.
     await page.goto(`${server.base}/#bot/${server.fixture.bot.id}`);
-    const card = page.locator('.notice.is-error').filter({ hasText: 'Connect a subscription' });
-    const link = card.getByRole('link', { name: 'Settings → Models & access', exact: true });
-    const keys = card.getByRole('link', { name: 'Settings → API keys', exact: true });
+    const card = page.locator('[data-testid="model-access-prompt"][data-variant="notice"]');
+    const link = card.getByRole('link', { name: 'Connect a plan', exact: true });
+    const keys = card.getByRole('link', { name: 'Add an API key', exact: true });
     await link.waitFor();
     await keys.waitFor();
     assert.equal(await link.getAttribute('href'), '#settings/subscriptions');
     assert.equal(await keys.getAttribute('href'), '#settings/keys');
-    const visible = (await card.innerText()).trim();
-    assert.equal(visible, notice, 'The rendered notice is the plain sentence');
-    assert.doesNotMatch(visible, /[[\]]|#settings/, 'No Markdown brackets or hashes are visible');
+    assert.equal(await page.locator('.notice.is-error').filter({ hasText: 'Connect a subscription' }).count(), 0, 'Not shown as an error');
+    assert.doesNotMatch(await page.locator('.transcript').innerText(), /Something went wrong|Tap to retry/);
+    // The thread already ends with the prompt, so the composer does not repeat it.
+    assert.equal(await page.locator('[data-testid="model-access-prompt"][data-variant="dock"]').count(), 0);
     assert.deepEqual(await page.evaluate(() => window.rawNoticeText), [], 'Raw Markdown syntax is never painted');
     assert.equal(await link.getAttribute('target'), null, 'The settings link stays in this tab');
     // The stored older wording shows the current tab name and opens the same tab.

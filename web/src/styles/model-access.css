@@ -1,0 +1,29 @@
+/* Connect prompt for an account without a plan or API key (ModelAccessPrompt). */
+.model-access {
+  display: flex; align-items: center; gap: 12px; min-width: 0;
+  padding: 12px 14px; border-radius: 14px; text-align: left;
+  background: var(--color-bg-pane); color: var(--color-text-primary);
+  box-shadow: var(--shadow-card);
+}
+.model-access__icon { flex: none; color: var(--color-warn-text); }
+.model-access__text { flex: 1 1 auto; min-width: 0; }
+.model-access__text strong { display: block; font-size: 14px; line-height: 20px; font-weight: 600; }
+.model-access__text p { margin: 2px 0 0; font-size: 13px; line-height: 18px; color: var(--color-text-secondary); overflow-wrap: anywhere; }
+.model-access__actions { flex: none; display: flex; gap: 8px; }
+.model-access__actions .btn { height: 32px; padding: 6px 14px; }
+
+/* Docked above the composer: it overlays the end of the thread, so showing or clearing it never moves the conversation or the composer. */
+.model-access--dock { position: absolute; left: 0; right: 0; bottom: calc(100% + 8px); z-index: 7; box-shadow: var(--shadow-popover), var(--shadow-card); }
+
+/* In the transcript: where the request ended, centered like other notices. */
+.model-access--notice { align-self: center; width: min(560px, 100%); }
+
+@media (max-width: 560px) {
+  .model-access { flex-wrap: wrap; }
+  .model-access__text { flex-basis: calc(100% - 30px); }
+  .model-access__actions { flex-basis: 100%; }
+  .model-access__actions .btn { flex: 1 1 0; }
+}
+
+/* Reserved below the thread's Page while the dock shows, so its last item can scroll above the prompt. */
+.transcript__dock-space { flex: none; pointer-events: none; }
