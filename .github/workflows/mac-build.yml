@@ -100,7 +100,20 @@ jobs:
         run: scripts/mac-release/unsigned-build.sh verify "$SWARM_VERSION" "$SWARM_BUILD"
 
       - name: Launch smoke
-        run: scripts/mac-release/unsigned-build.sh smoke
+        env:
+          SWARM_SMOKE_SCREENSHOT: ${{ runner.temp }}/smoke/launch.png
+        run: |
+          mkdir -p "$RUNNER_TEMP/smoke"
+          scripts/mac-release/unsigned-build.sh smoke
+
+      - name: Upload launch screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: launch-smoke-${{ github.run_number }}
+          path: ${{ runner.temp }}/smoke/
+          retention-days: 7
+          if-no-files-found: ignore
 
       - name: Package DMG and zip
         run: scripts/mac-release/unsigned-build.sh package "$SWARM_VERSION" "$SWARM_BUILD" dist

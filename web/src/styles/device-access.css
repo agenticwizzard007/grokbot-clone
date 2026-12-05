@@ -4,3 +4,6 @@
 .device-access-native { position: relative; height: max(660px,min(900px,calc(100vh - 180px))); }
 .device-access-link { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; font-size: 13px; line-height: 18px; color: var(--color-text-secondary); }
 .device-access-link .cfg-btn { display: inline-flex; align-items: center; gap: 6px; }
+.mac-app-download { margin-top: 12px; }
+.mac-app-download > a { text-decoration: none; }
+.mac-app-download > span { flex: 1 1 240px; min-width: 0; }

@@ -23,7 +23,9 @@ sign() {
   while IFS= read -r -d '' item; do
     is_macho "$item" || continue
     if [[ "$(basename "$item")" == node ]]; then
-      codesign --force --sign - --timestamp=none --options runtime --entitlements "$repo/apple/Configuration/Node.entitlements" "$item"
+      codesign --force --sign - --identifier so.swarms.app.macos.node --timestamp=none --options runtime --entitlements "$repo/apple/Configuration/Node.entitlements" "$item"
+    elif [[ "$(basename "$item")" == control-host ]]; then
+      codesign --force --sign - --identifier so.swarms.app.macos.control-host --timestamp=none --options runtime "$item"
     else
       codesign --force --sign - --timestamp=none --options runtime "$item"
     fi
@@ -102,6 +104,16 @@ smoke() {
   local alive=no
   kill -0 "$pid" 2>/dev/null && alive=yes
   echo "Process $pid alive after ${waited}s: $alive"
+  if [[ "$alive" == yes ]]; then
+    # Informational: give the first page up to 25 s more to finish loading, then capture the screen.
+    local extra=0
+    while (( extra < 25 )) && ! grep -q '^[^ ]* Loaded ' "$log" 2>/dev/null && kill -0 "$pid" 2>/dev/null; do sleep 1; extra=$((extra + 1)); done
+    if grep -q '^[^ ]* Loaded ' "$log" 2>/dev/null; then echo "First page loaded within $((waited + extra)) s."; else echo "First page did not report loaded within $((waited + extra)) s (informational)."; fi
+    if [[ -n "${SWARM_SMOKE_SCREENSHOT:-}" ]]; then
+      screencapture -x "$SWARM_SMOKE_SCREENSHOT" 2>/dev/null && echo "Screenshot: $SWARM_SMOKE_SCREENSHOT" || echo 'Screenshot unavailable on this runner.'
+    fi
+    kill -0 "$pid" 2>/dev/null || alive=no
+  fi
   echo '-- Swarm.log'
   cat "$log" 2>/dev/null || echo '(no log file)'
   echo '-- unified log (so.swarms.app)'

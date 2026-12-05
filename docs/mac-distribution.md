@@ -2,7 +2,26 @@
 
 Swarm for Mac is distributed from the website as a **Developer ID signed, hardened-runtime, notarized app**, outside the Mac App Store. The iOS app is the App Store client. The Mac app pairs the user's computer so they can drive it from their phone. Signing does not bypass macOS permissions: terminal/browser access, existing-browser attachment, Accessibility, Screen Recording, Automation and microphone access remain subject to the app's consent controls and macOS approval.
 
-`.github/workflows/release-mac.yml` runs only by manual dispatch on GitHub `macos-15` runners. Automatic native builds on pull requests are paused while app work is deferred. When dispatched, it runs native policy tests, stages pinned Node/Playwright dependencies, builds the complete app, checks its native-code inventory, signs nested executables before the app, notarizes, staples, verifies and publishes versioned assets. No user Mac or development signing identity is needed for the build. A ZIP is the supported installer container; no DMG or automatic updater is provided.
+`.github/workflows/release-mac.yml` runs only by manual dispatch on GitHub `macos-15` runners. Unsigned test builds run automatically from `mac-build.yml` (below). When dispatched, it runs native policy tests, stages pinned Node/Playwright dependencies, builds the complete app, checks its native-code inventory, signs nested executables before the app, notarizes, staples, verifies and publishes versioned assets. No user Mac or development signing identity is needed for the build. For signed releases a ZIP is the supported installer container; unsigned test builds also ship a DMG. No automatic updater is provided.
+
+## Unsigned test builds (no Apple Developer ID)
+
+`.github/workflows/mac-build.yml` builds a universal (Apple silicon and Intel) Swarm.app on a free GitHub-hosted macOS runner with no secrets:
+
+1. XcodeGen, then the `Swarm-macOSTests` unit tests.
+2. `scripts/package-apple-mac.sh stage --arch universal` and `build universal` (the pinned Node runtimes, companion and Playwright MCP go into `Contents/Resources/MacControl`). `SWARM_VERSION` and `SWARM_BUILD` stamp the version; the build number is the workflow run number.
+3. `scripts/mac-release/unsigned-build.sh sign`: ad-hoc signatures with the hardened runtime, inside out (each `node` with `Node.entitlements`, then `control-host`, then the app with `Swarm-adhoc.entitlements`, which is `Swarm.entitlements` without the restricted Sign in with Apple entitlement).
+4. `verify` prints `codesign -dv`, `lipo -archs`, the Info.plist usage strings and the effective entitlements, and fails if anything is missing.
+5. `smoke` runs the bundled Node through `control-host`, then launches the app for 20 seconds and requires that it stays up, writes `Connecting to https://swarm-team-app.fly.dev` to `~/Library/Logs/Swarm/Swarm.log` and leaves no crash report.
+6. `package` writes `Swarm-<version>-<build>-macOS-universal-unsigned.dmg` and `.zip` plus `SHA256SUMS`, uploaded as a 30-day artifact.
+
+Pull requests that touch `apple/`, `companion/` or the Mac scripts run steps 1 to 6 and never publish. Pushes to `main` (and manual runs with **publish** on) also refresh the `mac-latest` prerelease, so this link always serves the newest build:
+
+https://github.com/agenticwizzard007/grokbot-clone/releases/download/mac-latest/Swarm-macOS.dmg
+
+Settings, Computer links there. To open an unsigned build the first time, Control-click Swarm in Applications and choose Open; on macOS 15 or later use Open Anyway in System Settings, Privacy & Security. Sign in with Apple needs a Developer ID build; Google sign-in works. Because ad-hoc builds have no stable identity, macOS may ask again for Screen Recording and Accessibility after an update.
+
+The app itself asks for Screen Recording and Accessibility (Settings, Computer has Enable buttons and buttons that open the matching System Settings panes), so the prompts name Swarm. `control-host` starts the companion with `fork` and `exec` and does not disclaim responsibility, so macOS attributes the companion's screen and input access to Swarm.
 
 ## Owner setup
 
