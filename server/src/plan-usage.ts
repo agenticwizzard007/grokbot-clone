@@ -5,7 +5,7 @@ import { rangeBounds, usageTimezone, type UsageRange } from './usage.js';
 import { reportDay, reportDayStart, shiftDay } from './report-days.js';
 import { selectedCli, type CliProvider } from './cli/store.js';
 import { cachedCliCatalog, cliUsageFailure, cliUsageObservation, usageCliProviders } from './cli/catalog.js';
-import { CLI_USAGE_CURRENT_MS } from './cli/usage-history.js';
+import { CLI_USAGE_CURRENT_MS, CLI_USAGE_HOLD_MS } from './cli/usage-history.js';
 import { getAccount } from './accounts.js';
 import { isTenant } from './deployment.js';
 import { dailyUsage } from './messaging/signup.js';
@@ -130,12 +130,14 @@ function subscriptionConnection(userId: string, cli: CliProvider, at: number): P
   const observation = cliUsageObservation(userId, cli);
   const name = cli === 'codex' ? 'Codex ChatGPT plan' : subscriptionName(cli, catalog?.plan ?? observation?.plan);
   if (!observation) return { id, provider: id, name, billing: 'plan', state: 'unavailable', checkedAt: null, windows: [], reason: cliUsageFailure(userId, cli) ?? 'checking' };
-  const currentUntil = observation.checkedAt + CLI_USAGE_CURRENT_MS;
+  // The last real reading stays on screen with its age (freshUntil says when to show the age instead of the reset
+  // phrase); a window that has reset shows its reset state, never the old figure.
+  const currentUntil = observation.checkedAt + CLI_USAGE_HOLD_MS, freshUntil = observation.checkedAt + CLI_USAGE_CURRENT_MS;
   const current = at < currentUntil;
   const windows: PlanUsageWindow[] = observation.windows.map(window => ({ label: window.label, ...(window.kind ? { kind: window.kind } : {}),
     resetsAt: window.resetsAt, percentUsed: current && (window.resetsAt === null || window.resetsAt > at) ? window.usedPercent : null }));
   const available = windows.some(window => window.percentUsed !== null);
-  return { id, provider: id, name, billing: 'plan', state: available ? 'available' : 'stale', checkedAt: observation.checkedAt, currentUntil, windows,
+  return { id, provider: id, name, billing: 'plan', state: available ? 'available' : 'stale', checkedAt: observation.checkedAt, currentUntil, freshUntil, windows,
     ...(available ? {} : { reason: current ? 'reset' as const : 'expired' as const }) };
 }
 
@@ -143,7 +145,7 @@ function subscriptionConnection(userId: string, cli: CliProvider, at: number): P
 export function cliPlanUsageReport(userId: string, cli: CliProvider) {
   const observation = cliUsageObservation(userId, cli);
   if (!observation) return { available: false, checkedAt: 0, windows: [], reason: cliUsageFailure(userId, cli) ?? 'checking' as const };
-  return { available: true, checkedAt: observation.checkedAt, currentUntil: observation.checkedAt + CLI_USAGE_CURRENT_MS, windows: observation.windows };
+  return { available: true, checkedAt: observation.checkedAt, currentUntil: observation.checkedAt + CLI_USAGE_HOLD_MS, freshUntil: observation.checkedAt + CLI_USAGE_CURRENT_MS, windows: observation.windows };
 }
 
 /** Read-only account summary. No provider discovery or key-wide billing requests. */

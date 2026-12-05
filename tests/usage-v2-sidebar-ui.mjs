@@ -98,6 +98,18 @@ const variants = {
     sidebar: { 'claude-cli': ['Awaiting update', 'Limit reset · Last checked 5m ago'], 'codex-cli': ['Not shared', CODEX_SENTENCE] },
     settings: { 'claude-cli': ['Awaiting update', 'Limit reset · Last checked 5m ago'], 'codex-cli': ['Not shared', CODEX_SENTENCE] },
   },
+  // FIX-H: past its fresh period (freshUntil) the last real reading keeps its figures with its age; same row height.
+  held: {
+    connections: now => [
+      claude({ state: 'available', checkedAt: now - 40 * 60_000, freshUntil: now - 25 * 60_000, currentUntil: now + 23 * hour, windows: claudeWindows(now, 10, 24) }),
+      codexReading(now),
+    ],
+    pickers: now => [{ provider: 'claude-cli', plan: 'max', usage: { available: true, checkedAt: now - 40 * 60_000, currentUntil: now + 23 * hour,
+      windows: [{ label: 'Weekly limit', kind: 'weekly', usedPercent: 24, resetsAt: now + 6 * day }] }, expect: ['76% left', 'Weekly limit resets in 6 days'], bar: true }],
+    sidebar: { 'claude-cli': ['76% left', 'Last checked 40m ago'], 'codex-cli': ['36% left', 'Weekly limit resets in 4 days'] },
+    settings: { 'claude-cli': ['90% left', 'Session limit resets in 3h 10m · Last checked 40m ago', '76% left', 'Weekly limit resets in 6 days'],
+      'codex-cli': ['82% left', 'Session limit resets in 1h 20m', '36% left', 'Weekly limit resets in 4 days'] },
+  },
 };
 
 function summary(connections) {
@@ -140,6 +152,7 @@ try {
       const page = await context.newPage();
       page.setDefaultTimeout(10_000);
       let variant = variants.short, picker = variant.pickers(Date.now())[0];
+      const rowHeights = {};
       await page.route('**/*', route => new URL(route.request().url()).origin === server.base ? route.fallback() : route.abort());
       await page.route('**/api/usage/connections/refresh', route => route.fulfill({ status: 202, json: { ok: true } }));
       await page.route('**/api/usage/summary', route => route.fulfill({ json: summary(variant.connections) }));
@@ -164,6 +177,10 @@ try {
         const card = page.locator('.sidebar-usage:visible');
         for (const [id, texts] of Object.entries(variant.sidebar)) await expectTexts(card.locator(`[data-connection="${id}"]`), texts, `${where} sidebar ${id}`);
         await noIssues(page, '.sidebar-usage .usage-connection', `${where} sidebar`);
+        // A held reading (figures with their age) is exactly as tall as a fresh one: aging never moves the rows.
+        const claudeHeight = (await card.locator('[data-connection="claude-cli"]').boundingBox())?.height;
+        if (name === 'short') rowHeights.fresh = claudeHeight;
+        if (name === 'held') assert.equal(claudeHeight, rowHeights.fresh, `${where}: a held reading keeps the fresh row height`);
         // Bars only with a number; the number's bar is blue unless running low.
         for (const id of Object.keys(variant.sidebar)) {
           const row = card.locator(`[data-connection="${id}"]`);

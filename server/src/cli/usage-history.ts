@@ -20,8 +20,17 @@ export type CliUsageKind = 'session' | 'weekly';
 export interface CliUsageWindow { label: string; usedPercent: number; resetsAt: number | null; kind?: CliUsageKind }
 export interface CliUsageObservation { checkedAt: number; plan: string | null; windows: CliUsageWindow[] }
 
-/** A reading is shown as current for this long; afterwards it is "Last checked …", without a number. */
+/**
+ * A reading is fresh for this long: Swarm re-reads after it, and the row shows its reset phrase. Afterwards the row
+ * keeps the reading's figure with its age ("Last checked 40m ago") until CLI_USAGE_HOLD_MS; a plan's usage only
+ * moves when it is used, and Swarm re-reads after every turn.
+ */
 export const CLI_USAGE_CURRENT_MS = 15 * 60_000;
+/**
+ * How long a real reading's figures stay on screen, with their age, when nothing newer arrives. Each window still
+ * stops showing its figure at its own reset (it then shows its reset state). Afterwards: "Awaiting update".
+ */
+export const CLI_USAGE_HOLD_MS = 24 * 60 * 60_000;
 
 const LABELS: [RegExp, string, CliUsageKind][] = [
   [/^(?:five[ _]hour|5[ -]?hour(?: session)?|session(?: limit)?|current session)$/i, 'Session limit', 'session'],

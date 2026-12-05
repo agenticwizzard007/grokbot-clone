@@ -3,7 +3,7 @@ import { Gauge, KeyRound } from 'lucide-react';
 import type { PlanUsageConnection } from '@shared/plan-usage-types';
 import { ProviderMark } from './ProviderMark';
 import { providerBrand } from '../lib/providerBrand';
-import { connectionName, connectionSpend, connectionUnavailable, connectionWindows, limitingWindow, remainingLabel, remainingUsage, remainingUsageDescription, usageResetPhrase } from '../lib/usageConnections';
+import { connectionName, connectionSpend, connectionUnavailable, connectionWindows, limitingWindow, readingAge, remainingLabel, remainingUsage, remainingUsageDescription, usageResetPhrase } from '../lib/usageConnections';
 import '../styles/usage-connections.css';
 
 function ConnectionName({ connection }: { connection: PlanUsageConnection }) {
@@ -40,8 +40,12 @@ function CompactConnection({ connection, outdated, now }: { connection: PlanUsag
   const remaining = outdated ? null : remainingUsage(window?.percentUsed ?? null);
   const level = quotaLevel(remaining);
   const unavailable = outdated ? { short: 'Update needed', detail: 'Usage couldn’t be updated.' } : connectionUnavailable(connection, now);
-  const detail = remaining !== null && window ? usageResetPhrase(window.label, window.resetsAt, now) : unavailable.detail;
-  const description = remaining !== null ? `${detail}. ${remainingUsageDescription(remaining, connection.softLimit)}` : detail;
+  // A reading past its fresh period keeps its figure; the sub-line then says how old it is, in the same single line
+  // the reset phrase used, so the row never changes height. The reset phrase stays in the title.
+  const age = remaining !== null ? readingAge(connection, now) : null;
+  const reset = remaining !== null && window ? usageResetPhrase(window.label, window.resetsAt, now) : null;
+  const detail = age ?? reset ?? unavailable.detail;
+  const description = remaining !== null ? `${[reset, age].filter(Boolean).join('. ')}. ${remainingUsageDescription(remaining, connection.softLimit)}` : detail;
   return <span className="usage-connection" data-connection={connection.id} data-state={remaining === null ? 'unavailable' : 'available'} title={`${name}. ${description}`}>
     <span className="usage-connection__heading"><ConnectionName connection={connection} /></span>
     {/* "Usage" and the status share one row (two columns); the sub-line has its own full-width row below. */}
@@ -72,6 +76,7 @@ export function UsageConnections({ connections, compact = false, outdated = fals
       const spend = outdated ? null : connectionSpend(connection, now);
       const unavailable = outdated ? { short: 'Update unavailable', detail: 'Usage couldn’t be updated.' } : connectionUnavailable(connection, now);
       const note = unavailable.detail !== unavailable.short && unavailable.detail !== 'Usage unavailable' ? unavailable.detail : null;
+      const age = outdated ? null : readingAge(connection, now);
       return <span className="usage-connection" key={connection.id} data-connection={connection.id}>
         <span className="usage-connection__heading">
           <ConnectionName connection={connection} />
@@ -82,7 +87,7 @@ export function UsageConnections({ connections, compact = false, outdated = fals
           // Plans without a current reading explain why; allowances keep their calendar reset.
           const reset = remaining === null && connection.billing === 'plan' ? index === 0 ? note : null
             : window.resetsAt !== null && (remaining !== null || window.resetsAt > now) ? usageResetPhrase(window.label, window.resetsAt, now) : null;
-          const detail = [spend && index === 0 ? spend : null, reset].filter(Boolean).join(' · ');
+          const detail = [spend && index === 0 ? spend : null, reset, remaining !== null && index === 0 ? age : null].filter(Boolean).join(' · ');
           return <span className="usage-connection__window" data-level={quotaLevel(remaining)} key={`${window.label}-${index}`}>
             <span className="usage-connection__window-heading"><span>{window.label}</span><strong>{remaining === null ? unavailable.short : remainingLabel(remaining)}</strong></span>
             {remaining !== null

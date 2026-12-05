@@ -56,7 +56,8 @@ export function connectedCliProviders(userId: string): CliProvider[] {
  * probe under a short timeout, a transient CLI error) used to drop that plan from the summary until the
  * next good check, so the card showed one row and grew a second one later. A failed check keeps the last
  * verified connection here, the same rule the stored status history applies; a check that succeeds and
- * reports signed out still removes it.
+ * reports signed out still removes it. Usage reads and turn readings use the same list, so a status poll that times
+ * out (it allows 2 seconds) never leaves a listed plan's row without updates.
  */
 export function usageCliProviders(userId: string): CliProvider[] {
   const live = connectedCliProviders(userId);
@@ -202,7 +203,9 @@ export function cliUsageFailure(userId: string, provider: CliProvider): 'not-sha
  * Codex through its own usage read (`codex app-server` → `account/rateLimits/read`), never through the catalog.
  */
 export function refreshCliUsage(userId: string, reportUpdated: () => void): Promise<void> {
-  return Promise.all(connectedCliProviders(userId).map(provider => {
+  // The plans the usage rows list: a status check that failed (timed out) keeps its last verified connection, so
+  // one slow `claude auth status` never stops Claude's usage from being read (FIX-H).
+  return Promise.all(usageCliProviders(userId).map(provider => {
     // Concurrent callers share one read per provider; a slow Codex read never holds up Claude's.
     const key = `${userId}:${cliRuntime(userId)}:${provider}`;
     let refresh = usageRefreshes.get(key);
@@ -260,7 +263,7 @@ async function loadCodexUsage(userId: string, runtime: CliRuntime, revision: num
   const key = `${userId}:${runtime}:codex`;
   const raw = await cliRequest(userId, 'usage', { provider: 'codex' }, 30_000);
   const usage = codexUsageSchema.parse(raw);
-  if (cliRuntime(userId) !== runtime || revisions.get(key) !== revision || !connectedCliProviders(userId).includes('codex')) throw new Error('The model connection changed.');
+  if (cliRuntime(userId) !== runtime || revisions.get(key) !== revision || !usageCliProviders(userId).includes('codex')) throw new Error('The model connection changed.');
   rememberRead(key);
   usageRetries.delete(key);
   recordUsage(userId, runtime, 'codex', usage.plan ?? null, usage);
@@ -276,7 +279,9 @@ export function recordCliTurnUsage(userId: string, provider: CliProvider, planUs
   const parsed = turnUsageSchema.safeParse(planUsage);
   if (!parsed.success || !parsed.data.available || !parsed.data.windows.length) return false;
   const runtime = cliRuntime(userId);
-  if (!connectedCliProviders(userId).includes(provider)) return false;
+  // The turn itself ran on this signed-in plan. Only a check that succeeded and found it signed out drops it; a check
+  // that failed or timed out (the status poll allows 2 seconds) must not discard the turn's reading (FIX-H).
+  if (!usageCliProviders(userId).includes(provider)) return false;
   const key = `${userId}:${runtime}:${provider}`;
   const plan = cache.get(key)?.value.plan ?? usageObservation(userId, runtime, provider)?.plan ?? null;
   recordUsage(userId, runtime, provider, plan, parsed.data, 'turn');
@@ -324,7 +329,7 @@ async function loadCatalog(userId: string, provider: CliProvider, force: boolean
       finally { clearTimeout(deadline); }
       const value = normalize(raw, provider);
       if (cliRuntime(userId) !== runtime || revisions.get(key) !== revision
-        || (selectedCli(userId) !== provider && !connectedCliProviders(userId).includes(provider))) throw new Error('The model connection changed. Refresh the model picker.');
+        || (selectedCli(userId) !== provider && !usageCliProviders(userId).includes(provider))) throw new Error('The model connection changed. Refresh the model picker.');
       if (cache.size >= 200) cache.delete(cache.keys().next().value!);
       cache.set(key, { at: Date.now(), value });
       usageRetries.delete(key);
