@@ -12,8 +12,9 @@ final class SwarmLaunchTests: XCTestCase {
 
     func testLaunchShowsSignInOrReconnectWithoutCrashing() throws {
         let app = XCUIApplication()
-        // Set from CI with TEST_RUNNER_SWARM_UITEST_SERVER; port 9 (discard) is closed on the runner.
-        let server = environment["SWARM_UITEST_SERVER"] ?? "http://127.0.0.1:9"
+        // Set from CI with TEST_RUNNER_SWARM_UITEST_SERVER. Nothing listens on 59999 on the runner
+        // (WebKit refuses well known ports such as 9 before connecting).
+        let server = environment["SWARM_UITEST_SERVER"] ?? "http://127.0.0.1:59999"
         app.launchArguments += ["-serverAddress", server, "-SwarmUITestSignedOut", "YES"]
         app.launch()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30), "Swarm did not reach the foreground")

@@ -18,7 +18,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ios-ci-${{ github.ref }}
+  # Adding the ios-screenshots label must not cancel the build run for the same commit.
+  group: ios-ci-${{ github.ref }}-${{ github.event.action == 'labeled' && 'label' || 'build' }}
   cancel-in-progress: true
 defaults:
   run:

@@ -22,6 +22,17 @@ struct IOSShell: ViewModifier {
             .onChange(of: network.isOnline) { _, online in
                 if online && model.failure != nil { model.loadHome() }
             }
+            // A navigation that ends without committing a page (cancelled, or blocked by
+            // WebKit) reports no error. Never leave an empty screen: offer to reconnect.
+            .onChange(of: model.loading) { _, loading in
+                guard !loading else { return }
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 1_500_000_000)
+                    if !model.loading, model.failure == nil, !model.webView.isLoading, model.webView.url == nil {
+                        model.failure = "Couldn\u{2019}t reach Swarm. Check your connection and server address, then try again."
+                    }
+                }
+            }
             .overlay(alignment: .top) {
                 if !network.isOnline && model.failure == nil {
                     Label("You're offline", systemImage: "wifi.slash")

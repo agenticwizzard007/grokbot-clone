@@ -2,7 +2,7 @@
 
 The Apple apps share a SwiftUI shell and load the existing Swarm interface in WebKit. They connect to a hosted Swarm server; model keys, SQLite, routines, and bot execution stay on that server. On macOS, [Use this Mac](mac-control.md) can explicitly pair an app-managed companion for local terminal, filesystem, browser and desktop access. Quitting Swarm stops that companion and its owned work; closing its windows alone leaves the menu-bar app and any running control active. Server-side work continues. Development builds are not notarized releases.
 
-Supported platforms: **iOS/iPadOS 17+** and **macOS 14+**. No Electron, Capacitor, CocoaPods, or third-party Swift packages are required. XcodeGen generates two app targets and two policy-test targets from `apple/project.yml`.
+Supported platforms: **iOS/iPadOS 17+** and **macOS 14+**. No Electron, Capacitor, CocoaPods, or third-party Swift packages are required. XcodeGen generates two app targets, two policy-test targets and an iPhone UI test target from `apple/project.yml`.
 
 ## Run in Xcode
 
@@ -28,7 +28,9 @@ The scripts use unsigned builds so CI needs no developer credentials. For a runn
 
 The `iOS build` workflow (`.github/workflows/ios-build.yml`) runs only by manual dispatch. It runs `npm run apple:ios`, runs the `Swarm-iOSTests` unit tests on an available iPhone simulator, and uploads the unsigned simulator `Swarm.app` as an artifact. It uses no signing secrets.
 
-Automatic native Mac and iPhone CI builds are paused while app work is deferred. The `Shared app checks` workflow still runs the shared web, voice, authentication and companion checks on Linux. Use the local commands above for native development; the separate `Mac direct download` workflow remains available by manual dispatch.
+The `iOS CI` workflow (`.github/workflows/ios-ci.yml`) runs on pull requests that touch `apple/**`: it checks that the committed Xcode project matches `project.yml` (XcodeGen 2.49.0 via `scripts/apple-xcodegen.sh`), builds, runs `Swarm-iOSTests` and the `Swarm-iOSUITests` launch test, and builds an unsigned Release app. The `iOS TestFlight` workflow archives, signs and uploads to TestFlight. See [ios-testflight.md](ios-testflight.md).
+
+Other automatic native CI builds are paused while app work is deferred. The `Shared app checks` workflow still runs the shared web, voice, authentication and companion checks on Linux. Use the local commands above for native development; the separate `Mac direct download` workflow remains available by manual dispatch.
 
 ## Server configuration
 
