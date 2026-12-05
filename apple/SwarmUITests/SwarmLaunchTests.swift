@@ -36,14 +36,19 @@ final class SwarmLaunchTests: XCTestCase {
         // The native controls open and the settings sheet shows the version and build.
         let controls = app.buttons["App controls"]
         XCTAssertTrue(controls.waitForExistence(timeout: 10), "App controls menu is missing")
-        controls.tap()
+        // SwiftUI toolbar items can fail XCUITest's scroll to visible step on iOS 18, so tap by position.
+        tapCenter(of: controls)
         let settings = app.buttons["Server settings"].firstMatch
         XCTAssertTrue(settings.waitForExistence(timeout: 10))
-        settings.tap()
+        tapCenter(of: settings)
         XCTAssertTrue(app.navigationBars["Server settings"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Version"].waitForExistence(timeout: 5) || app.otherElements["app-version"].exists)
-        app.buttons["Cancel"].tap()
+        tapCenter(of: app.buttons["Cancel"].firstMatch)
         XCTAssertEqual(app.state, .runningForeground, "Swarm stopped running")
+    }
+
+    private func tapCenter(of element: XCUIElement) {
+        element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
     }
 
     /// App Store screenshots of the main screens, signed in to the seeded demo account on
@@ -61,7 +66,7 @@ final class SwarmLaunchTests: XCTestCase {
         let screens: [(String, String?, Bool, String)] = [
             ("01-sign-in", nil, true, "Continue with"),
             ("02-chat-home", "", false, "Coordinator"),
-            ("03-chat-tool-call", chat, false, "Run log"),
+            ("03-chat-tool-call", chat, false, "Thursday"),
             ("04-bots", "bots", false, "Research"),
             ("05-jobs", "tasks", false, "Tasks"),
             ("06-computer", "settings/computer", false, "Computer"),

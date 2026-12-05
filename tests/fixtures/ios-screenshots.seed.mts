@@ -2,15 +2,11 @@
 // Local SQLite only: invented names and content, no real user data, no provider, app or
 // messaging credentials. Rows are written the way the agent loop writes them.
 import fs from 'node:fs';
-import path from 'node:path';
 const { db } = await import('../../server/src/db.js');
 (await import('../../server/src/agent/rooms.js')).initRooms();
 const { createBot } = await import('../../server/src/bots.js');
 const { appendRow, getBotRow } = await import('../../server/src/store.js');
-const { recordArtifact } = await import('../../server/src/deliverables/artifacts.js');
-const { savedFileFor } = await import('../../server/src/deliverables/saved-files.js');
-const { recordToolResult } = await import('../../server/src/activity/events.js');
-const { botSlug, workHash } = await import('../../server/src/lib/user-routes.js');
+const { botSlug } = await import('../../server/src/lib/user-routes.js');
 
 const now = Date.now(), userId = 'ios-demo-owner', session = 'ios-demo-session';
 db.prepare('INSERT INTO users(id,email,name,created_at) VALUES(?,?,?,?)').run(userId, 'demo@example.test', 'Alex Demo', now - 14 * 86400_000);
@@ -25,18 +21,24 @@ const writer = createBot(userId, { name: 'Writer', avatarShape: 'bird-solo', ava
 const ops = createBot(userId, { name: 'Operations', avatarShape: 'bird-flock', avatarColor: 'violet' });
 for (const bot of [coordinator, research, writer, ops]) active(bot.id);
 
-// A chat with tool calls and an inline chart, like a real agent run.
-const images = path.resolve('tests/fixtures/fix-1205-b');
-const href = workHash({ tab: 'Reports', botSlug: botSlug(getBotRow(coordinator.id)!) });
-const chartBytes = fs.readFileSync(path.join(images, 'bar_chart.png'));
-const chart = savedFileFor(recordArtifact({ userId, botId: coordinator.id, filename: 'weekly_signups.png', content: chartBytes, mimeType: 'image/png' }), chartBytes, href);
+// A chat with tool calls, like a real agent run. No stored artifact: the server's file store
+// uses Linux /proc paths, and this fixture also runs on the macOS CI runner.
 const t = now - 20 * 60_000;
-appendRow(coordinator.id, 'message', { type: 'message', role: 'user', text: 'Pull last week\'s signups from the dashboard and chart them for the Monday update.' });
+appendRow(coordinator.id, 'message', { type: 'message', role: 'user', text: 'Pull last week\'s signups from the dashboard for the Monday update.' });
 appendRow(coordinator.id, 'tool-call', { type: 'tool-call', callId: 'demo_nav', name: 'browser_navigate', label: 'Using the browser', status: 'done', args: { url: 'https://dashboard.example.com/signups' }, startedAt: t, completedAt: t + 2400, summary: 'Opened the signups dashboard' });
-appendRow(coordinator.id, 'tool-call', { type: 'tool-call', callId: 'demo_py', name: 'shell', label: 'Running commands', status: 'done', args: { command: 'python3 chart.py --week 48' }, startedAt: t + 2600, completedAt: t + 4800, summary: 'exit 0' });
-const shown = appendRow(coordinator.id, 'tool-call', { type: 'tool-call', callId: 'demo_show', name: 'show_image', label: 'Showing an image', status: 'done', args: { path: 'weekly_signups.png' }, startedAt: t + 5000, completedAt: t + 5400, summary: 'Showed weekly_signups.png', savedFile: chart });
-recordToolResult(userId, coordinator.id, getBotRow(coordinator.id).generation, shown.seq, 'weekly_signups.png is now shown inline in the chat, with download and full size view.', chart);
-appendRow(coordinator.id, 'message', { type: 'message', role: 'assistant', text: 'Here is last week\'s signup chart. Thursday was the busiest day with 73 signups, up 18% on the week before. I added it to the Monday update draft.' });
+appendRow(coordinator.id, 'tool-call', { type: 'tool-call', callId: 'demo_py', name: 'shell', label: 'Running commands', status: 'done', args: { command: 'python3 signups.py --week 48' }, startedAt: t + 2600, completedAt: t + 4800, summary: 'exit 0' });
+appendRow(coordinator.id, 'tool-call', { type: 'tool-call', callId: 'demo_doc', name: 'write_file', label: 'Writing a file', status: 'done', args: { path: 'monday_update.md' }, startedAt: t + 5000, completedAt: t + 5400, summary: 'Saved monday_update.md' });
+appendRow(coordinator.id, 'message', { type: 'message', role: 'assistant', text: [
+  'Here are last week\'s signups. Thursday was the busiest day, and the week is up 18% on the one before. I added them to the Monday update draft.',
+  '',
+  '| Day | Signups |',
+  '| --- | --- |',
+  '| Monday | 42 |',
+  '| Tuesday | 58 |',
+  '| Wednesday | 51 |',
+  '| Thursday | 73 |',
+  '| Friday | 66 |',
+].join('\n') });
 appendRow(coordinator.id, 'message', { type: 'message', role: 'user', text: 'Great. Ask Research for the competitor pricing summary too.' });
 appendRow(coordinator.id, 'message', { type: 'message', role: 'assistant', text: 'Done. Research is collecting the pricing pages now and will post a summary here within the hour.' });
 
