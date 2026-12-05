@@ -11,8 +11,11 @@ const LABELS: Record<string, { lead: RegExp; alone: string }> = {
   cli: { lead: /\b(call|request)$/i, alone: 'a request' },
   bot: { lead: /\bbot$/i, alone: 'a Bot' },
 };
-// An optional "(" or "id:" before the id is consumed with it; the leading space is handled separately.
-const PATTERN = /( ?)(\(\s*`?)?(?:\bid[:=]?\s*)?`?(?<![A-Za-z0-9_-])(ca|req|apr|cli|bot)_(?=[A-Za-z0-9_-]*[A-Z0-9])[A-Za-z0-9_-]{6,}`?(`?\s*\))?/g;
+// Groups: leading space, "(" right before the id, a backtick before "id:", a backtick right before the id,
+// the id prefix, a backtick right after the id and ")" right after it. The replacer gives back every
+// bracket and backtick it does not own: an id only removes a bracket pair that is its own aside, and a
+// backtick pair that wraps only the id.
+const PATTERN = /( ?)(\(\s*)?(`)?(?:\bid[:=]?\s*)?(`)?(?<![A-Za-z0-9_-])(ca|req|apr|cli|bot)_(?=[A-Za-z0-9_-]*[A-Z0-9])[A-Za-z0-9_-]{6,}(`)?(\s*\))?/g;
 
 /** Header the coordination layer prepends to a result handed back to the requesting Bot. */
 const RESULT_HEADER = /^\s*\[Internal result for request[^\]\n]*\]\s*\n?/i;
@@ -35,19 +38,31 @@ const LINK_TARGET = /(\]\((?:[^()\s]|\([^()\s]*\))*\)|<(?:https?:\/\/|mailto:)[^
 
 function stripProse(text: string, options: StripOptions): string {
   if (!text) return text;
-  return stripOtherIds(stripMcpKeys(text)).replace(PATTERN, (match: string, space: string, open: string | undefined, prefix: string, close: string | undefined, offset: number, whole: string) => {
+  return stripOtherIds(stripMcpKeys(text)).replace(PATTERN, (match: string, space: string, open: string | undefined, tickBeforeLabel: string | undefined, tickBefore: string | undefined, prefix: string, tickAfter: string | undefined, close: string | undefined, offset: number, whole: string) => {
     const kind = prefix.toLowerCase();
     const before = whole.slice(0, offset).trimEnd();
+    // Backticks: a pair around only the id goes with it (the replacement reads as plain words); a single
+    // backtick belongs to a longer code span or to the surrounding text, so it is kept where it was.
+    const lead = tickBeforeLabel ?? tickBefore;
+    const paired = !!lead && !!tickAfter;
+    const keepLead = paired ? '' : (tickBeforeLabel ?? '') + (tickBefore ?? '');
+    const keepTail = paired ? '' : tickAfter ?? '';
+    // Brackets: "(" and ")" both next to the id make an aside the id owns. A lone ")" closes an earlier
+    // "(" (for example a list ending with the id) and a lone "(" opens a longer aside: both are kept.
+    const aside = !!open && !!close;
+    const wrap = (words: string) => `${space}${open ?? ''}${keepLead}${words}${keepTail}${close ?? ''}`;
     if (kind === 'bot') {
       const id = /bot_[A-Za-z0-9_-]+/.exec(match)?.[0];
       const name = id ? options.botName?.(id) : undefined;
-      if (name) return `${space}${name}`;
+      // A known Bot keeps its place in the sentence, brackets included: "(QA Test Bot)".
+      if (name) return wrap(name);
     }
     const label = LABELS[kind];
     // "Slack account ca_x" reads as "Slack account"; a bare id becomes a neutral noun.
     // A parenthesised id is an aside: drop it with its brackets.
-    if ((open && close) || label.lead.test(before)) return '';
-    return `${space}${label.alone}`;
+    if (aside) return keepLead || keepTail ? `${space}${keepLead}${keepTail}` : '';
+    if (label.lead.test(before)) return `${open ?? ''}${keepLead}${keepTail}${close ?? ''}`;
+    return wrap(label.alone);
   });
 }
 
@@ -55,12 +70,19 @@ function stripProse(text: string, options: StripOptions): string {
 const OTHER_LABELS: Record<string, string> = { rt: 'routine', task: 'task', goal: 'goal', wf: 'workflow', mem: 'memory', skl: 'skill', artifact: 'file', delivery: 'delivery', mcp: 'MCP server', job: 'job', room: 'group chat', call: 'tool call', connect: 'connection request', send: 'message', run: 'run' };
 const OTHER_PREFIXES = 'run|rt|task|goal|wf|mem|skl|skr|skpr|skp|ske|ska|artifact|delivery|mcp|mch|mrv|job|room|call|connect|send|wake|vm|synopsis|sub|claim|checkin|coverage|manual|reconcile|usr';
 const OTHER_ID = `(?:${OTHER_PREFIXES})_(?=[A-Za-z0-9_-]*[A-Z0-9])[A-Za-z0-9_-]{12}(?![A-Za-z0-9_-])`;
-const OTHER_ASIDE = new RegExp(`\\s*\\(\\s*\`?\\b${OTHER_ID}\`?\\s*\\)`, 'g');
-const OTHER_BARE = new RegExp(`\`?\\b(${OTHER_PREFIXES})_(?=[A-Za-z0-9_-]*[A-Z0-9])[A-Za-z0-9_-]{12}(?![A-Za-z0-9_-])\`?`, 'g');
+// An aside is the id alone in brackets, optionally as a whole code span: "(run_x)" or "(`run_x`)".
+const OTHER_ASIDE = new RegExp(`\\s*\\(\\s*(?:\`\\b${OTHER_ID}\`|\\b${OTHER_ID})\\s*\\)`, 'g');
+const OTHER_BARE = new RegExp(`(\`)?\\b(${OTHER_PREFIXES})_(?=[A-Za-z0-9_-]*[A-Z0-9])[A-Za-z0-9_-]{12}(?![A-Za-z0-9_-])(\`)?`, 'g');
 
-/** Ids that the first pass does not cover. An id in brackets is an aside and is dropped with them. */
+/**
+ * Ids that the first pass does not cover. An id in brackets is an aside and is dropped with them. A backtick
+ * pair around only the id goes with it; a single backtick belongs to a longer code span and is kept.
+ */
 function stripOtherIds(text: string): string {
-  return text.replace(OTHER_ASIDE, '').replace(OTHER_BARE, (_m, prefix: string) => OTHER_LABELS[prefix.toLowerCase()] ?? 'item');
+  return text.replace(OTHER_ASIDE, '').replace(OTHER_BARE, (_m, lead: string | undefined, prefix: string, tail: string | undefined) => {
+    const word = OTHER_LABELS[prefix.toLowerCase()] ?? 'item';
+    return lead && tail ? word : `${lead ?? ''}${word}${tail ?? ''}`;
+  });
 }
 
 /** Agent exchange text: drop the machine header (shown as a chip instead) and any ids. */

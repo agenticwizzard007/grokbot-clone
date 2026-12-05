@@ -1,4 +1,4 @@
-import { appName } from '../tool-activity.js';
+import { appName, toolkitHasLogo } from '../tool-activity.js';
 import type { ActivitySource } from './types.js';
 import { redactText, redactValue } from './redact.js';
 import { mcpToolDisplay } from '../mcp/labels.js';
@@ -44,7 +44,7 @@ export function detailArgs(args: unknown, max = 4000): string | null {
   return text ? clip(text, max) : null;
 }
 
-export interface ToolDescription { app: string; appSlug: string | null; source: ActivitySource; action: string; args: string; argsDetail: string | null; stepText: string }
+export interface ToolDescription { app: string; appSlug: string | null; appLogo?: boolean; source: ActivitySource; action: string; args: string; argsDetail: string | null; stepText: string }
 
 /**
  * Describes one real tool call for people. `label` is the human phrase the agent
@@ -59,12 +59,12 @@ export function describeTool(name: string, rawArgs: unknown, label: string, user
     const app = appName(toolkit.toLowerCase()) ?? sentence(words(toolkit));
     const action = sentence(words(rest.join('_')));
     const inner = name === 'SWARM_APPS_EXECUTE' ? a.arguments : rawArgs;
-    return { app, appSlug: toolkit.toLowerCase(), source: 'composio', action, args: summarizeArgs(inner), argsDetail: detailArgs(inner), stepText: `Calling ${app}: ${action.toLowerCase()}` };
+    return { app, appSlug: toolkit.toLowerCase(), appLogo: toolkitHasLogo(toolkit), source: 'composio', action, args: summarizeArgs(inner), argsDetail: detailArgs(inner), stepText: `Calling ${app}: ${action.toLowerCase()}` };
   }
   if (name === 'SWARM_APPS_SEARCH') {
     const app = appName(a.toolkit) ?? 'Connected apps';
     const action = 'Find actions';
-    return { app, appSlug: typeof a.toolkit === 'string' ? a.toolkit.toLowerCase() : null, source: 'composio', action, args: summarizeArgs({ query: a.query }), argsDetail: detailArgs(rawArgs), stepText: `Searching ${app} actions` };
+    return { app, appSlug: typeof a.toolkit === 'string' ? a.toolkit.toLowerCase() : null, appLogo: toolkitHasLogo(a.toolkit), source: 'composio', action, args: summarizeArgs({ query: a.query }), argsDetail: detailArgs(rawArgs), stepText: `Searching ${app} actions` };
   }
   if (name.startsWith('mcp_')) {
     // The account's server name and the tool's own name; never the hashed model-facing name.
@@ -75,6 +75,12 @@ export function describeTool(name: string, rawArgs: unknown, label: string, user
     const command = typeof a.command === 'string' ? a.command : typeof a.cmd === 'string' ? a.cmd : '';
     const shown = clip(redactText(command).replace(/\s+/g, ' '), 120);
     return { app: 'Shell', appSlug: null, source: 'shell', action: 'Run command', args: shown || summarizeArgs(rawArgs), argsDetail: detailArgs(rawArgs), stepText: shown ? `Running: ${clip(shown, 60)}` : 'Running a command' };
+  }
+  // Connecting an app names that app with its logo ("Connecting Hacker News"), never its slug.
+  const connecting = name === 'request_app_connection' ? appName(a.toolkit) : undefined;
+  if (connecting) {
+    const slug = String(a.toolkit).toLowerCase();
+    return { app: connecting, appSlug: slug, appLogo: toolkitHasLogo(slug), source: 'composio', action: `Connect ${connecting}`, args: summarizeArgs(rawArgs), argsDetail: detailArgs(rawArgs), stepText: `Connecting ${connecting}` };
   }
   const match = SWARM_APPS.find(([pattern]) => pattern.test(name));
   const app = match?.[1] ?? 'Swarm';

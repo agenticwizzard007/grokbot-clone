@@ -161,7 +161,11 @@ test('R16 wrapped approvals retain schema checks and Always allow grants only th
     tool.parameters = { ...original, description: 'Changed fixture schema' };
     await decide('allow');
     assert.equal(pending(), undefined); assert.equal(fileCount(), before);
-    assert.ok(listRows(bot.id).some(r => r.body.type === 'tool-call' && r.body.summary?.includes('schema changed')));
+    const retry = listRows(bot.id).filter(r => r.body.type === 'tool-call' && r.body.summary?.includes('schema changed'));
+    assert.ok(retry.length);
+    // FIX-G: the model's own retry is internal and never a denial (no red X, no "Not allowed", no denied counts).
+    for (const r of retry) { assert.equal((r.body as any).audience, 'internal'); assert.notEqual((r.body as any).status, 'denied'); }
+    assert.equal(listRows(bot.id).filter(r => r.body.type === 'tool-call' && (r.body as any).status === 'denied' && r.body.summary?.includes('schema')).length, 0);
   } finally { tool.parameters = original; }
   await run('tool_call', wrapped('save_file', args)); await decide('always');
   assert.equal(fileCount(), before + 1);

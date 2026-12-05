@@ -35,7 +35,7 @@ import { MessageAttachments } from './MessageAttachments';
 import { stepApprovalOutcome } from '../lib/stepApproval';
 import { savedFileLine, savedFileLinksByMessage, outputImages } from '../lib/savedFiles';
 import { AgentOutputImages } from './AgentOutputImages';
-import { ComputerLiveControl, StepComputerControl, isComputerStep } from './ComputerLiveControl';
+import { ComputerLiveControl, StepComputerControl, isComputerStep, useComputerLiveVisible } from './ComputerLiveControl';
 import { handoffTurnFinished } from '../handoffs/presentation';
 import { HandoffRow, type HandoffRowBody } from '../handoffs/HandoffRow';
 import { groupReceipts } from '../handoffs/groupReceipts';
@@ -622,12 +622,36 @@ export const Transcript = memo(function Transcript({ bot, generation, rows, live
     const cap = setTimeout(done, SETTLE_MAX_MS);
     return () => { cancelled = true; cancelAnimationFrame(frame); clearTimeout(cap); };
   }, [loaded, settled, settleKey]);
+  // The Watch / Take over pill sits in a slot above the scroll area while the Bot's browser is in use, so it
+  // never covers a message (FIX-G). The slot is a transparent top border on the scroll container, toggled here
+  // rather than by render so the visible messages can be measured on both sides of the change: the container's
+  // box does not move, and the scroll position absorbs the slot in the same frame, so nothing visible moves (no
+  // layout shift). Closing the slot at the very top cannot scroll above 0; that remainder becomes a spacer above
+  // the first message (at most the slot's height), cleared when the slot opens again or the chat changes.
+  const browserSlot = useComputerLiveVisible(bot);
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el || el.hasAttribute('data-browser-slot') === browserSlot) return;
+    const top = el.getBoundingClientRect().top;
+    const anchor = stick.current ? null : [...el.querySelectorAll<HTMLElement>('[data-row-seq]')].find(a => rowRect(a).bottom > top) ?? null;
+    const was = anchor ? rowRect(anchor).top : 0;
+    el.toggleAttribute('data-browser-slot', browserSlot);
+    el.style.removeProperty('--browser-slot-rest');
+    if (stick.current) el.scrollTop = el.scrollHeight;
+    else if (anchor) {
+      el.scrollTop += rowRect(anchor).top - was;
+      const rest = Math.round(was - rowRect(anchor).top);
+      if (rest > 0) el.style.setProperty('--browser-slot-rest', `${rest}px`);
+    }
+    rememberPosition();
+  }, [browserSlot, rememberPosition]);
   // Jump to bottom when switching bots.
   useLayoutEffect(() => {
     stick.current = true;
     readingPosition.current = null;
     setShowJump(false);
     const el = scrollRef.current;
+    el?.style.removeProperty('--browser-slot-rest');
     if (el) el.scrollTop = el.scrollHeight;
   }, [bot.id, generation]);
 

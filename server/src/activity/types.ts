@@ -30,6 +30,8 @@ export interface ActivityEvent {
   app: string;
   /** Connected app toolkit slug when known, for its logo. */
   appSlug: string | null;
+  /** True when the app catalog has artwork for appSlug, so the client shows the logo instead of a letter. */
+  appLogo?: boolean;
   source: ActivitySource;
   /** Short action, for example "List pull requests". */
   action: string;

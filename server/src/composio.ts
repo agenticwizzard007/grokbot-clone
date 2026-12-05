@@ -11,6 +11,7 @@ import { db } from './db.js';
 import { env } from './env.js';
 import { composioCredentials, composioHeaders, composioIdentity } from './composio-auth.js';
 import type { Toolkit } from './types.js';
+import { rememberToolkits } from './tool-activity.js';
 import { appArguments, publicAppTools, trustedReadOnly } from './platform/composio-policy.js';
 import { createMetadataCache, rankAppTools } from './platform/app-discovery.js';
 
@@ -55,7 +56,10 @@ const catalogCache = createCatalogCache<CatalogItem[]>();
 export async function catalog(): Promise<CatalogItem[]> {
   if (!isTenant && !env.composioEnabled) return [];
   if (!isTenant) composio(); // Apply credential changes before consulting public metadata.
-  return catalogCache.get(isTenant ? tenantId : composioIdentity(), loadCatalog);
+  const items = await catalogCache.get(isTenant ? tenantId : composioIdentity(), loadCatalog);
+  // Every label (run log, approval card, connecting step, voice) uses the catalog's display name.
+  rememberToolkits(items);
+  return items;
 }
 
 async function loadCatalog(signal: AbortSignal): Promise<CatalogItem[]> {

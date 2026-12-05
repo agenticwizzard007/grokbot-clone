@@ -186,13 +186,20 @@ export async function validateToolArguments(tool: FunctionSchema, args: unknown)
   }
 }
 
+/**
+ * A stale schema_hash is part of the discovery protocol, not a refusal: the model describes the tool again
+ * and retries. The step is stored as an internal, non-denied step so nobody sees "Not allowed" for it.
+ */
+export const SCHEMA_CHANGED = 'The tool schema changed. Describe it again before executing.';
+export const isSchemaRetry = (message: unknown) => String(message) === SCHEMA_CHANGED;
+
 export async function resolveToolCall(all: any[], input: unknown) {
   const a = input as any;
   if (!a || typeof a !== 'object' || Array.isArray(a) || typeof a.tool_name !== 'string' || BRIDGES.has(a.tool_name)
     || Object.keys(a).some(k => !['tool_name', 'arguments', 'schema_hash'].includes(k))) throw new Error('Request one described tool with its exact arguments and schema_hash.');
   const tool = functions(all).find(t => t.name === a.tool_name);
   if (!tool) throw new Error('This tool is no longer available to this Bot. Search again.');
-  if (a.schema_hash !== toolSchemaHash(tool)) throw new Error('The tool schema changed. Describe it again before executing.');
+  if (a.schema_hash !== toolSchemaHash(tool)) throw new Error(SCHEMA_CHANGED);
   await validateToolArguments(tool, a.arguments);
   return { name: tool.name, args: a.arguments as Record<string, unknown> };
 }

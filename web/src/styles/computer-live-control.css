@@ -1,6 +1,11 @@
-/* Watch / Take over while a Bot's browser is in use (fix 1205-b). Positioned over the chat, never in its flow. */
+/* Watch / Take over while a Bot's browser is in use (fix 1205-b). It sits in a slot the transcript reserves above its
+   scroll area while it is shown (FIX-G): a transparent top border on the scroll container, so the pill never covers
+   a message and the container's box never moves. The pill is 41px tall; the slot keeps 6px above and below it. */
+.transcript[data-browser-slot] { border-top: 53px solid transparent; }
+/* What scrolling could not absorb when the slot closed at the very top (set by Transcript). */
+.transcript > .transcript-page { margin-top: var(--browser-slot-rest, 0px); }
 .computer-live {
-  position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 6;
+  position: absolute; top: 6px; left: 50%; transform: translateX(-50%); z-index: 6;
   display: inline-flex; align-items: center; gap: 4px; max-width: calc(100% - 24px);
   padding: 4px 4px 4px 12px; border-radius: 999px;
   background: var(--color-bg-pane); border: 0.5px solid var(--color-border-secondary); box-shadow: var(--shadow-composer, 0 2px 8px rgb(0 0 0 / 12%));

@@ -14,8 +14,8 @@ function Elapsed({ since }: { since: number }) {
 
 /**
  * Sidebar status for a Bot. While the server reports a run in progress it shows
- * the animated glyph, a short label for the current step (two lines at most)
- * and the run's elapsed time; the full step is the hover text and the
+ * the animated glyph, a short label for the current step (one line, ending in an
+ * ellipsis when long) and the run's elapsed time; the full step is the hover text and the
  * accessible text. Otherwise it renders the existing static label unchanged.
  */
 export function SidebarWorkingStatus({ bot, live, working, fallback }: { bot: Bot; live: LiveState | undefined; working: boolean; fallback: string }) {

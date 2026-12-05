@@ -81,14 +81,18 @@ try {
   // lines with nothing hidden by the clamp, and the full step is the hover and accessible text.
   async function readableLabel(page, full, label) {
     const status = page.locator('.pinned__tile .sidebar-working');
-    const shown = await status.locator('.sidebar-working__text').evaluate(el => {
-      const style = getComputedStyle(el), lineHeight = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.3;
-      return { text: el.textContent, lines: Math.round(el.getBoundingClientRect().height / lineHeight), clipped: el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1 };
+    // FIX-G: one line at every width, ending in an ellipsis when long, with the timer whole and visible.
+    const shown = await status.evaluate(el => {
+      const text = el.querySelector('.sidebar-working__text'), time = el.querySelector('.sidebar-working__time');
+      const style = getComputedStyle(text), lineHeight = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.3;
+      const box = el.getBoundingClientRect(), timeBox = time?.getBoundingClientRect();
+      return { text: text.textContent, lines: Math.round(text.getBoundingClientRect().height / lineHeight), ellipsis: style.textOverflow,
+        timeVisible: !time || (timeBox.width > 0 && timeBox.right <= box.right + 1 && time.scrollWidth <= time.clientWidth + 1) };
     });
-    assert.match(shown.text, /list pull requests$/, `${label}: the label keeps the whole action`);
-    assert.doesNotMatch(shown.text, /…|\.\.\./, `${label}: no ellipsis`);
-    assert.ok(shown.lines >= 1 && shown.lines <= 2, `${label}: one or two lines (${shown.lines})`);
-    assert.equal(shown.clipped, false, `${label}: nothing hidden by the clamp`);
+    assert.match(shown.text, /list pull requests$/, `${label}: the label keeps the whole action in the text`);
+    assert.equal(shown.lines, 1, `${label}: one line (${shown.lines})`);
+    assert.equal(shown.ellipsis, 'ellipsis', `${label}: a long step ends in an ellipsis`);
+    assert.equal(shown.timeVisible, true, `${label}: the timer stays visible`);
     assert.equal(await status.getAttribute('title'), full, `${label}: full step on hover`);
     assert.equal(await status.locator('.sidebar-working__full').textContent(), full, `${label}: full step for assistive tech`);
     assert.match(await page.locator('.pinned__tile').evaluate(el => el.innerText), /Quinn/);

@@ -191,7 +191,11 @@ try {
     await pill.waitFor();
     assert.match(await pill.innerText(), /Using its browser/);
     const after = await measure(page);
-    assert.deepEqual(after, before, `${width} ${theme}: the control appears over the chat without moving anything`);
+    // FIX-G: the pill has its own slot above the scroll area (never over a message), so scrolled to the very top the
+    // history starts exactly one slot lower; opening and closing it in place moves nothing (tests/fix-1205-g-ui.mjs).
+    const slot = await page.evaluate(() => document.querySelector('.transcript').clientTop);
+    assert.equal(slot, 53, `${width} ${theme}: the pill's slot is reserved`);
+    assert.deepEqual(after, { col: before.col, bubbles: before.bubbles.map(top => top + slot) }, `${width} ${theme}: the history starts below the pill's slot`);
     const g = await page.evaluate(() => {
       const box = el => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, height: r.height }; };
       return { pill: box(document.querySelector('.computer-live')), transcript: box(document.querySelector('.transcript')), header: box(document.querySelector('.chat__header')),

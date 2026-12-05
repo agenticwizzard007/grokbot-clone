@@ -23,9 +23,9 @@ import { hub } from '../lib/hub.js';
 import { withAttachments } from '../uploads/model-input.js';
 import { appendHistory, appendRow, emitBot, getBotRow, getLive, getRow, loadHistory, setLive, updateRow } from '../store.js';
 import type { ApprovalStatus, RowBody, ToolCallBody } from '../types.js';
-import { composioTools, connectionsDetail, enabledNoAuthToolkits, noAuthToolkitOf } from '../composio.js';
+import { catalog, composioTools, connectionsDetail, enabledNoAuthToolkits, noAuthToolkitOf } from '../composio.js';
 import { isTenant } from '../deployment.js';
-import { appName } from '../tool-activity.js';
+import { appName, toolkitHasLogo } from '../tool-activity.js';
 import { recordToolResult } from '../activity/events.js';
 import { redactText } from '../activity/redact.js';
 import { noteProgress, RunStalled, unwatchRun, watchRun } from '../activity/watchdog.js';
@@ -49,7 +49,7 @@ import { approvalBinding } from '../security/approval.js';
 import { acceptJob, beginJob, finishJob, recoverJobs, beginTool, finishTool } from './jobs.js';
 import { afterCommit } from '../lib/commit-effects.js';
 import { BrowserRecovery } from './browser-recovery.js';
-import { assembleToolCatalog, resolveToolCall, toolSchemaHash, validateToolArguments } from './tool-catalog.js';
+import { assembleToolCatalog, isSchemaRetry, resolveToolCall, SCHEMA_CHANGED, toolSchemaHash, validateToolArguments } from './tool-catalog.js';
 import { runProgram, isProgramResumable, recoverPrograms, cancelProgram } from './programs.js';
 import { configureWorkflowRuntime, workflowPreTurn, checkWorkflowBudget, workflowToolGate, workflowAfterTurn, recoverWorkflows } from './workflows.js';
 import { onJobStarted, onJobFinished, recoverDeliverables, drainDeliveries } from '../deliverables/index.js';
@@ -650,7 +650,7 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
       : undefined;
     const msg = ctrl.signal.aborted ? interruptionMessage(ctrl.signal) : credits ? 'Out of API credits' : `Something went wrong: ${redactText(String(e?.message ?? e))}`;
     // A stalled run did real work: keep its steps with the error so it is reviewed before a retry.
-    const stalled = ctrl.signal.reason instanceof RunStalled ? { recovery: { jobId, activity: toolRows.flatMap(seq => { const step = getRow(botId, seq)?.body; return step?.type === 'tool-call' ? [{ label: step.label, status: step.status, summary: step.summary ? redactText(step.summary) : step.summary }] : []; }) } } : {};
+    const stalled = ctrl.signal.reason instanceof RunStalled ? { recovery: { jobId, activity: toolRows.flatMap(seq => { const step = getRow(botId, seq)?.body; return step?.type === 'tool-call' && step.audience !== 'internal' ? [{ label: step.label, status: step.status, summary: step.summary ? redactText(step.summary) : step.summary }] : []; }) } } : {};
     if (getBotRow(botId)?.generation === bot.generation) appendRow(botId, 'notice', { type: 'notice', text: msg, tone: userStopped ? 'info' : 'error', terminal: true, ...(credits ? { credits } : {}), ...stalled,
       ...(!userStopped && trigger.type === 'user' ? { retry: { text: trigger.text } } : {}), ...audience });
     if (ctrl.signal.aborted) console.warn('[agent] turn interrupted', { botId, jobId, source: ctrl.signal.reason instanceof TurnInterruption ? ctrl.signal.reason.source : 'unknown' });
@@ -751,7 +751,7 @@ async function processCalls(ctx: ToolCtx, st: PendingState, options: { nested?: 
       if (ctx.availableTools) {
         const definition = (await ctx.availableTools()).find(t => t.type === 'function' && t.name === c.name);
         if (!definition) throw new Error('This tool is no longer available to this Bot.');
-        if (c.schemaHash && c.schemaHash !== toolSchemaHash(definition)) throw new Error('The tool schema changed. Describe it again before executing.');
+        if (c.schemaHash && c.schemaHash !== toolSchemaHash(definition)) throw new Error(SCHEMA_CHANGED);
         await validateToolArguments(definition, args);
       }
       turnSignal(botId)?.throwIfAborted();
@@ -765,7 +765,10 @@ async function processCalls(ctx: ToolCtx, st: PendingState, options: { nested?: 
         body = { ...body, name: c.name, args };
       }
     } catch (error: any) {
-        updateRow(botId, c.rowSeq, { ...body, status: 'denied', summary: String(error.message).slice(0, 200) });
+        // A stale schema is the model's own retry, not a decision by anyone: keep the step out of the
+        // visible run log and out of every "denied" count (FIX-G). Other checks keep their wording.
+        if (isSchemaRetry(error?.message)) updateRow(botId, c.rowSeq, { ...body, audience: 'internal', status: 'error', summary: 'The tool schema changed; describing it again', completedAt: now() } as ToolCallBody);
+        else updateRow(botId, c.rowSeq, { ...body, status: 'denied', summary: String(error.message).slice(0, 200) });
         st.outputs.push({ type: 'function_call_output', call_id: c.call_id, output: `Tool not executed: ${error.message}` });
         st.approvalId = '';
         st.calls.shift(); continue;
@@ -794,6 +797,9 @@ async function processCalls(ctx: ToolCtx, st: PendingState, options: { nested?: 
     // Was this call just approved/denied?
     const ap = st.approvalId ? (db.prepare('SELECT * FROM approvals WHERE id=?').get(st.approvalId) as any) : null;
     apiRunDiagnostic({ event: 'tool', tool: c.name, admission: 'admitted' });
+    // App actions: read the (cached) app catalog first so the title, card and account line use the
+    // toolkit's display name and logo, never its slug.
+    if (c.name === 'SWARM_APPS_EXECUTE' || /^[A-Z][A-Z0-9]*_[A-Z0-9_]+$/.test(c.name)) await warmToolkitNames();
     const pol = await executionPolicyFor(userId, c.name, args, botId);
     let accountLabel: string | undefined;
     let connectionRequired: ToolResult | undefined;
@@ -848,7 +854,7 @@ async function processCalls(ctx: ToolCtx, st: PendingState, options: { nested?: 
       const mcp = c.name.startsWith('mcp_') ? findMcpTool(userId, c.name, botId) : undefined;
       const card = appendRow(botId, 'card', {
         type: 'card', card: 'approval', approvalId, audience: 'user', jobId: ctx.jobId, title: `Allow ${getBotRow(botId).name} to ${pol.title.replace(/^MCP: /, '')}?`,
-        detail: describeArgs(args, accountLabel), accountLabel, tool: pol.key.startsWith(MAX_APPROVAL_PREFIX) ? pol.key.slice(MAX_APPROVAL_PREFIX.length).replace(/^SWARM_APPS_EXECUTE:/, '') : pol.key, toolkit: pol.toolkit, toolkitName: mcp?.server.config.name ?? appName(pol.toolkit), args, status: 'pending',
+        detail: describeArgs(args, accountLabel), accountLabel, tool: pol.key.startsWith(MAX_APPROVAL_PREFIX) ? pol.key.slice(MAX_APPROVAL_PREFIX.length).replace(/^SWARM_APPS_EXECUTE:/, '') : pol.key, toolkit: pol.toolkit, toolkitName: mcp?.server.config.name ?? appName(pol.toolkit), ...(toolkitHasLogo(pol.toolkit) ? { logo: 'catalog' } : {}), args, status: 'pending',
       });
       db.prepare('INSERT INTO approvals(id,bot_id,row_seq,call_id,tool,status,created_at,binding_hash) VALUES (?,?,?,?,?,?,?,?)').run(approvalId, botId, card.seq, c.call_id, pol.key, 'pending', now(), approvalBinding(userId, botId, c.call_id, c.name, args));
       apiRunDiagnostic({ event: 'tool_result', tool: c.name, admission: 'pending_approval', approvalId });
@@ -1281,6 +1287,14 @@ async function callModel(ctx: ToolCtx, toolsPromise: Promise<any[]>, signal: Abo
     }
   }
   return { output: tagOutput(final.output ?? [], model) };
+}
+
+/** Loads the app catalog (cached by composio.ts) for display names, waiting at most 2 s; labels fall back to words. */
+function warmToolkitNames(): Promise<void> {
+  return Promise.race([
+    catalog().then(() => undefined, () => undefined),
+    new Promise<void>(resolve => { setTimeout(resolve, 2000).unref?.(); }),
+  ]);
 }
 
 // ---------- misc ----------
