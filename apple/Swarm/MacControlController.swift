@@ -207,7 +207,8 @@ final class MacControlController: NSObject, ObservableObject, WKHTTPCookieStoreO
                 let process = Process()
                 process.executableURL = payload.host
                 process.arguments = [payload.node.path] + MacControlPolicy.arguments(companion: payload.companion, tokenFile: file.url,
-                                    address: target, parentPID: getpid(), playwright: payload.playwright, statusFile: activityFile.url, browserCDP: approvedEndpoint)
+                                    address: target, parentPID: getpid(), playwright: payload.playwright, statusFile: activityFile.url, browserCDP: approvedEndpoint,
+                                    restarted: automatic)
                 process.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
                 process.environment = payload.environment()
                 // Companion messages can contain credentials or task data. Do not persist or echo them.
@@ -493,6 +494,7 @@ final class MacControlController: NSObject, ObservableObject, WKHTTPCookieStoreO
             return
         }
         switch reason {
+        case "halted": failure = "Stopped from your phone. Nothing runs on this Mac until you choose Connect this Mac again."
         case "replaced": failure = "Another Swarm companion connected with this account, so this one stopped."
         case "rejected", "refused": failure = "The server no longer accepts this Mac's pairing. Use Disconnect, then choose Connect this Mac again."
         default:

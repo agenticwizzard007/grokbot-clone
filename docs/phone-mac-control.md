@@ -1,0 +1,62 @@
+# Control your Mac from your iPhone
+
+The Swarm iPhone app can see and control the Swarm Mac app, open apps and pages on the Mac, and start and stop agents that run on the Mac with the Mac's own Claude Code or Codex plan. Everything goes through the Swarm server, over connections both devices already have.
+
+## Architecture
+
+```
+iPhone app (WebView, signed in)            Swarm server                         Mac app + companion
+  Your Mac section  --HTTPS /api/mac/*-->  mac-control/routes.ts  --existing ws-->  swarm-companion.mjs
+  live screen       --wss /api/bots/__desktop/screen (RFB)-->  local.ts viewer  <--screencast--
+                                           cli/bridge.ts  <--wss /api/cli-bridge--  cli-bridge.mjs (in the companion)
+```
+
+- No LAN pairing, no open ports, no direct device links. The phone talks only to the server; the Mac keeps its one outbound companion websocket (`/api/companion/local`).
+- The live screen is the same RFB (noVNC) viewer Bots' screens use, with the reserved id `__desktop` for the whole Mac desktop. noVNC letterboxes the picture and maps touch: tap clicks, drag drags, two fingers scroll. The keyboard button sends text and special keys through `POST /api/mac/input`.
+- Relay endpoints (linked devices only): `GET /status`, `GET /apps`, `POST /open-app`, `POST /open-url`, `POST /input`, `GET|POST /runs`, `POST /runs/:botId/stop`, `POST /stop`, `GET|POST /cli`, `POST /cli/login`.
+- Code: `server/src/mac-control/` (store, rate limits, routes), `server/src/computers/local.ts` (halt latch, desktop viewer, device hooks), `companion/swarm-companion.mjs` and `companion/mac-cli.mjs`, `apple/Swarm/MacControl*.swift`, `web/src/components/mac/`.
+
+## Security model
+
+- **One account.** Only devices registered to the signed-in account can control its Mac. Every relay request and every viewer input event checks the device row (account, not revoked) against the session's user. A device credential presented with another account's session gets 403 and an audit row in both accounts.
+- **Device credential.** Linking issues a random `swd_` credential in an `HttpOnly`, `SameSite=Lax` cookie (`swarm_device`). The server stores only its SHA-256 hash.
+- **Link codes.** A code made on the Mac (Settings > Phone) is a high-entropy `sml_` token (in the QR and the link) plus an 8-character short code from `ABCDEFGHJKMNPQRSTUVWXYZ23456789`. Both are stored hashed, expire after 5 minutes, work once (atomic consume), and are bound to the account and to that Mac's companion pairing: if the Mac disconnects, the code stops working.
+- **Brute force.** Wrong short codes are limited per IP and per account (10 per 10 minutes, then a 15 minute lockout) and globally (300 per 10 minutes). Locked-out attempts get 429 with `retryAfter`.
+- **Origin checks.** All `/api/mac/*` writes go through `requestBoundary` (Origin and `sec-fetch-site`). The viewer socket keeps the existing Origin and cross-site checks.
+- **Revocation.** Unlink from the phone (Your Mac), the Mac (Settings > Phone or Computer) or the web. Revoking ends live control at once (viewer sockets close with 4403), and ends the session the link issued.
+- **Stop.** Stop on the phone halts the Mac's companion (exit reason `halted`; the Mac app does not restart it) and stops running agents. Stop on the Mac (the indicator, Control+Option+Command+Esc, Disconnect or Quit) always wins: the companion tells the server first, every phone session ends, and phone input and agent computer actions are refused until the user chooses Connect this Mac on the Mac. Automatic restarts by the Mac app pass `--restarted` and never lift a Stop.
+- **Audit.** `mac_control_audit` records link create, exchange and revoke, pairing, cross-account attempts, live screen opens, remote input (at most one row per device per minute), opened apps and page hosts, runs, Stop, local Stop, CLI connect and sign-in. It never stores typed text, keys, full URLs, screenshots, codes, tokens or credentials. Recent entries show in Settings > Phone, Settings > Computer and Your Mac.
+- **Rate limits** (per device and per account): input 400 and 800 per 10 seconds, open app or URL 10 and 20 per minute, live screen sessions 20 and 40 per minute, runs 10 and 20 per minute, link codes 10 per minute. Errors are 429 with a plain message such as "Too many apps or pages opened. Try again in 12 seconds." Stop is never limited.
+
+### Sign-in change (flagged)
+
+Exchanging a link code on a phone that is not signed in creates a normal Swarm session for the Mac's account, for that device only (`createSession` now returns the session hash so the device row can revoke it). `/api/mac/link/exchange` is the only `/api/mac` route reachable without a session. Google, Apple, phone and Composio sign-in are unchanged.
+
+## Setup
+
+1. Install the Mac app (https://github.com/agenticwizzard007/grokbot-clone/releases/download/mac-latest/Swarm-macOS.dmg), sign in, and choose Connect this Mac.
+2. On the Mac: Settings > Phone shows a QR code, a short code, a copyable link and a countdown. New code replaces the old one.
+3. On the iPhone: open Swarm and choose Link another computer (also on the sign-in screen as Link to your Mac). Scan the QR code, enter the code, or paste the link (`https://<server>/link#t=...` or `so.swarms.app://link?t=...`). Confirm, and the phone is linked and signed in.
+4. Already signed in on the phone with the same account? Your Mac > Use this device without a code pairs it after an explicit confirmation.
+
+## Your Mac on the phone
+
+Status (online or offline, who is in control, which agents are working), the live screen with Take over, the keyboard, Open app (from the Mac's app list) and Open URL, agents with Start and Stop, the Mac's CLI plans, recent activity, and a large Stop that stays on screen. Works at 390 px, portrait and landscape, light and dark.
+
+## Agent runs on the Mac with your CLI plan
+
+- The Mac app detects Claude Code and Codex (`command -v`, `--version`, `claude auth status --json`, `codex login status`): installed, signed in, version, and the plan when the CLI reports one (for example Claude Max, or a ChatGPT plan for Codex). An API key is shown as signed in, not as a plan.
+- Sign in runs the CLI's own official login (`claude auth login` or `codex login`) in Terminal on the Mac. Swarm never reads, copies or stores the plans' credentials; it only reads the status commands' printed result.
+- Run agents with your Mac's plans: the server issues a CLI bridge pairing and sends it over the Mac's authenticated companion connection; the companion runs the existing CLI bridge (`companion/cli-bridge.mjs`) in-process. Agent turns then run on the Mac with the user's plan, and output, tool calls and approvals stream to the phone through the normal app. Usage meters come from the Mac's plan status. The pairing is renewed each time the Mac connects and revoked when turned off.
+
+## Offline behaviour
+
+- The phone shows "Your Mac is offline" with a choice for agent runs: **Wait for my Mac** (default; a computer action waits up to 30 seconds, `MAC_OFFLINE_WAIT_MS`, then stops with a clear message) or **Use cloud computer** (actions use the cloud computer until the Mac is back). Nothing hangs.
+- Relay calls that need the Mac return 409 `mac_offline`; after a Stop they return 409 `mac_stopped`.
+
+## Tests
+
+- `tests/phone-mac-control.test.mts`: link single use, expiry, account and Mac binding, wrong account, brute-force lockout, signed-out exchange and session revocation, own and other-account and revoked devices (including mid-session on the viewer), input mapping and relay, Stop precedence and resume, rate limits, audit contents, the CLI bridge offer and a streamed CLI run, offline wait and cloud, and the real router's sign-in gate.
+- `companion/tests/phone-control.test.mjs`: CLI status parsing, login command, the indicator's controller name, phone Stop (`halted`, exit 3), `--restarted`, and the local Stop report.
+- `tests/phone-mac-control-ui.mjs`: the web UI with a mocked relay and a fake RFB server: online and offline, Take over (a tap reaches the Mac at the letterboxed position), keyboard, Stop, the Link page, Settings > Phone. Screenshots in `docs/screenshots/phone-mac-control/`.
+- `apple/SwarmTests/MacControlPolicyTests.swift`: "Controlled from" on the indicator, phone Stop is never restarted, restarts pass `--restarted`.

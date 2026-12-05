@@ -39,6 +39,7 @@ import { isChannel, lastUserChannel, signUser, verifyUserSig } from './messaging
 import { createAccount, deleteAccount, updateProfile, AccountAuthorizationChanged } from './accounts.js';
 import { adoptAccountTimezone } from './proactive.js';
 import { finishNativeLogin, nativeAuth } from './native-auth.js';
+import { macControlApi } from './mac-control/routes.js';
 import { appleAuth } from './auth/apple.js';
 import { appleAvailableForAgent } from './auth/apple-provider.js';
 import { openrouterAuth } from './auth/openrouter.js';
@@ -133,6 +134,8 @@ api.delete('/auth/sessions/:id', requireUser, c => {
 // everything below requires a session
 api.use('/*', async (c, next) => {
   if (c.req.path.startsWith('/api/auth/') || c.req.path.startsWith('/api/apps/callback') || c.req.path.startsWith('/api/messaging/inkbox/webhook') || c.req.path.startsWith('/api/join/') || c.req.path === '/api/health') return next();
+  // A phone not yet signed in exchanges a one-time Mac link code here (its own boundary, limits and checks).
+  if (c.req.path === '/api/mac/link/exchange' && c.req.method === 'POST') return next();
   return requireUser(c, next);
 });
 
@@ -142,6 +145,8 @@ api.use('/bots/*', apiBodyLimit);
 api.use('/approvals/*', apiBodyLimit);
 // Password vault: session user scoped, behind requestBoundary (CSRF, nosniff, no-store) from requireUser.
 api.route('/vault', vaultApi);
+// Phone control of the user's Mac, relayed through this server (docs/phone-mac-control.md).
+api.route('/mac', macControlApi);
 api.route('/', appSuggestionsApi);
 // Live tool activity: replay after a cursor and per Bot history (session required above).
 api.route('/', activityApi);

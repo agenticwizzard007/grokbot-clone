@@ -35,7 +35,8 @@ export function sessionToken(c: Context): string | undefined {
   setCookie(c, COOKIE, legacy, cookieOptions(remaining));
   return legacy;
 }
-export function createSession(c: Context, userId: string) {
+/** Returns the new session's hash (a linked phone's device record keeps it, so revoking the device ends that session). */
+export function createSession(c: Context, userId: string): string {
   assertTenant(userId);
   if (legacyAccountHeld(db, userId)) throw new Error('This account is being migrated.');
   const previous = sessionToken(c);
@@ -44,6 +45,7 @@ export function createSession(c: Context, userId: string) {
   db.prepare('INSERT INTO auth_sessions(token,user_id,created_at,expires_at,last_seen_at,authenticated_at) VALUES (?,?,?,?,?,?)').run(sessionHash(raw), userId, now(), now() + TTL, now(), now());
   setCookie(c, COOKIE, raw, cookieOptions());
   if (deploymentRole === 'standalone') deleteCookie(c, LEGACY_COOKIE, { path: '/' });
+  return sessionHash(raw);
 }
 export function destroySession(c: Context) {
   const raw = sessionFromCookie(c.req.header('cookie'));

@@ -1,0 +1,79 @@
+/* Phone control of the Mac: the phone's Your Mac section, Settings > Phone on the Mac, and the /link page. */
+.mac-control { display: flex; flex-direction: column; gap: var(--space-4, 16px); padding-bottom: 88px; }
+.cfg-chip.mac-chip.is-online { background: var(--color-success-bg); color: var(--color-success-text); }
+.mac-banner { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; padding: 12px 14px; border-radius: 12px; background: var(--color-warn-bg); color: var(--color-warn-text); font-size: 14px; line-height: 20px; }
+.mac-banner strong { color: inherit; font-weight: 600; }
+.mac-banner--stopped { background: var(--color-danger-bg); color: var(--color-danger-text); }
+.mac-banner__hint { font-size: 13px; opacity: .9; }
+.mac-banner .cfg-seg { align-self: flex-start; max-width: 100%; }
+
+/* The screen keeps its aspect ratio before and after it connects, so nothing below it moves. */
+.mac-screen-frame { position: relative; width: 100%; max-height: 70vh; border-radius: 12px; overflow: hidden; background: #111; border: 1px solid var(--color-border-secondary); }
+.mac-screen { position: absolute; inset: 0; }
+.mac-screen__canvas { position: absolute; inset: 0; touch-action: none; }
+.mac-screen.is-control .mac-screen__canvas { outline: 2px solid var(--color-primary); outline-offset: -2px; }
+.mac-screen__overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: #d8d8d8; font-size: 14px; text-align: center; padding: 16px; background: rgba(17, 17, 17, .72); }
+.mac-screen-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.mac-screen-bar .cfg-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; }
+
+.mac-keyboard { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+.mac-keyboard__text { display: flex; gap: 8px; }
+.mac-keyboard__text .text-input { flex: 1; min-width: 0; min-height: 40px; font-size: 16px; }
+.mac-keyboard__keys { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.mac-key { min-height: 40px; padding: 0 6px; border-radius: 10px; border: 1px solid var(--color-border-secondary); background: var(--color-bg-elevated); color: var(--color-text-primary); font: inherit; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mac-key:active { background: var(--color-bg-active); }
+
+.mac-apps { display: flex; flex-direction: column; gap: 8px; padding: 10px 14px; }
+.mac-apps__list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px; max-height: 260px; overflow-y: auto; }
+.mac-app { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; min-height: 40px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--color-border-secondary); background: var(--color-bg-elevated); color: var(--color-text-primary); font: inherit; font-size: 14px; text-align: left; overflow: hidden; }
+.mac-app__dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--color-success); }
+.mac-url, .mac-run { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; }
+.mac-url .text-input { flex: 1 1 160px; min-width: 0; min-height: 40px; font-size: 16px; }
+.mac-run .text-input { min-height: 40px; font-size: 16px; }
+.mac-run select.text-input { flex: 0 1 140px; min-width: 0; }
+.mac-run input.text-input { flex: 1 1 180px; min-width: 0; }
+.mac-confirm { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; font-size: 14px; line-height: 20px; color: var(--color-text-secondary); }
+.mac-confirm p { margin: 0; }
+.mac-confirm strong { color: var(--color-text-primary); }
+.mac-field { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 12px; font-size: 14px; color: var(--color-text-secondary); }
+.mac-field .text-input { min-height: 44px; font-size: 16px; }
+.mac-note { margin: 0; }
+
+/* Stop is always on screen, large, and never moves. */
+.mac-stop-dock { position: sticky; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 5; display: flex; justify-content: center; margin-top: 4px; pointer-events: none; }
+/* Above the shared layout button rules (specificity 0,3,0), so Stop stays 56 px tall. */
+.mac-stop-dock .mac-stop.mac-stop.mac-stop { pointer-events: auto; height: 56px; padding: 0 20px; display: inline-flex; align-items: center; justify-content: center; gap: 10px; width: min(100%, 420px); min-height: 56px; border: 0; border-radius: 16px; background: var(--color-danger); color: #fff; font: inherit; font-size: 18px; font-weight: 600; box-shadow: 0 6px 20px rgba(0, 0, 0, .18); cursor: pointer; }
+.mac-stop-dock .mac-stop:hover { background: var(--color-danger-hover); }
+.mac-stop-dock .mac-stop:disabled { opacity: .7; }
+
+/* Settings > Phone (on the Mac) */
+.phone-link { display: flex; flex-direction: column; gap: var(--space-4, 16px); }
+.phone-link__card { display: flex; flex-wrap: wrap; gap: 20px; align-items: center; padding: 16px; }
+.phone-link__qr { flex: none; display: grid; place-items: center; width: 200px; height: 200px; padding: 8px; border-radius: 14px; background: #fff; }
+.phone-link__qr img { display: block; width: 184px; height: 184px; }
+.phone-link__qr.is-dim img { opacity: .2; }
+.phone-link__qr-empty { color: #666; font-size: 13px; }
+.phone-link__details { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.phone-link__steps { margin: 0; font-size: 14px; line-height: 20px; color: var(--color-text-secondary); }
+.phone-link__code { font-family: var(--font-mono-stack); font-size: 28px; font-weight: 600; letter-spacing: .12em; color: var(--color-text-primary); }
+.phone-link__expiry { min-height: 20px; font-size: 13px; color: var(--color-text-tertiary); font-variant-numeric: tabular-nums; }
+
+/* /link */
+.link-page .join__bar { justify-content: space-between; }
+.link-page__back { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; border: 0; background: none; color: var(--color-text-secondary); font: inherit; font-size: 15px; cursor: pointer; }
+.access-invite.link-page .join__bar a { width: auto; display: inline-flex; gap: 4px; text-decoration: none; font-size: 15px; }
+.link-options { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.link-option { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 10px 14px; border-radius: 14px; border: 1px solid var(--color-border-secondary); background: var(--color-bg-elevated); color: var(--color-text-primary); font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
+.link-option:hover { background: var(--color-bg-hover); }
+.link-option__icon { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: var(--color-bg-active); color: var(--color-text-primary); }
+.link-option__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.link-option__text strong { font-size: 15px; font-weight: 600; }
+.link-option__text span { font-size: 13px; color: var(--color-text-secondary); }
+.link-option__chev { flex: none; color: var(--color-text-tertiary); }
+.link-page__divider { display: flex; align-items: center; gap: 10px; margin: 18px 0; color: var(--color-text-tertiary); font-size: 13px; }
+.link-page__divider::before, .link-page__divider::after { content: ''; flex: 1; height: 1px; background: var(--color-border-secondary); }
+.link-page .btn.link-page__submit { width: 100%; margin-top: 10px; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
+.link-page .text-input { width: 100%; min-height: 48px; font-size: 16px; }
+.link-code-input { font-family: var(--font-mono-stack); font-size: 22px !important; letter-spacing: .14em; text-align: center; text-transform: uppercase; }
+.link-page__code { margin-bottom: 14px; }
+.signin__link-mac { width: 100%; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }

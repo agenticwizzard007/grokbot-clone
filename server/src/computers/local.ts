@@ -51,6 +51,18 @@ for (const sql of [
   'ALTER TABLE companion_tokens ADD COLUMN expires_at INTEGER',
 ]) { try { db.exec(sql); } catch { /* migrated */ } }
 
+export interface MacHalt { by: 'mac' | 'phone'; name: string; at: number }
+export interface DeviceHooks {
+  hello?: (userId: string, info: { resume: boolean; halt: boolean; cli: boolean }) => void;
+  event?: (userId: string, msg: Record<string, unknown>) => void;
+  closed?: (userId: string) => void;
+}
+export interface ViewerOptions {
+  /** Checked on every input event; false drops the event (and the caller may close the socket). */
+  allowInput?: () => boolean;
+}
+
+
 function createLocalBackend(DEVICE: boolean) {
 const SCOPE = DEVICE ? 'native-local' : 'default';
 /** Bots use the PC's full desktop and a shell (COMPUTER_PROVIDER=desktop). */
@@ -102,6 +114,15 @@ const companions = new Map<string, Companion>();
 const companionWaiters = new Map<string, Set<() => void>>();
 
 const safeBotId = (id: string) => /^[A-Za-z0-9_-]{1,64}$/.test(id);
+/** The whole Mac screen for a phone controller; not a Bot, so never listed as a Bot's screen. */
+const MAC_DESKTOP = '__desktop';
+const botScreen = (id: string) => id !== MAC_DESKTOP;
+
+// ---------- Stop latch (native Mac): a Stop from the Mac or a linked phone halts control ----------
+
+const halts = new Map<string, MacHalt>();
+const HALTED = 'Control of your Mac was stopped. Choose Connect this Mac in the Swarm Mac app to continue.';
+let hooks: DeviceHooks = {};
 
 function state(userId: string): ComputerState {
   const c = companions.get(userId);
@@ -109,7 +130,7 @@ function state(userId: string): ComputerState {
     status: c ? 'running' : 'absent',
     orgoId: null,
     error: null,
-    screens: c ? [...c.browsers.keys()].map((botId) => ({ botId, screenId: 'browser' })) : [],
+    screens: c ? [...c.browsers.keys()].filter(botScreen).map((botId) => ({ botId, screenId: 'browser' })) : [],
     provider: 'local',
     device: c ? { name: c.device.name, platform: c.device.platform } : null,
     desktop: DESKTOP,
@@ -179,6 +200,7 @@ function need(userId: string): Companion {
   assertLegacyWorkOpen(userId);
   const c = companions.get(userId);
   if ((DEVICE && !localAccess(userId).enabled) || !c || c.ws.readyState !== WebSocket.OPEN) throw new ComputerError(offline(userId), 409);
+  if (DEVICE && halts.has(userId)) throw new ComputerError(HALTED, 409);
   return c;
 }
 
@@ -213,7 +235,7 @@ function notify(userId: string, method: string, params: Record<string, unknown>)
 
 function touch(userId: string, botId: string) {
   const c = companions.get(userId);
-  if (!c) return;
+  if (!c || !botScreen(botId)) return;
   const had = c.browsers.has(botId);
   c.browsers.set(botId, now());
   c.closed.delete(botId);
@@ -337,6 +359,12 @@ function onCompanion(ws: WebSocket) {
         registered.welcomeSent = true;
       });
       console.log(`[local] PC connected user=${row.user_id} name="${comp.device.name}" platform=${comp.device.platform} headless=${comp.device.headless}`);
+      if (DEVICE) {
+        // An automatic relaunch (resume:false) never lifts a Stop; the user's own Connect on the Mac does.
+        const resume = msg.resume !== false;
+        if (resume) halts.delete(row.user_id);
+        hooks.hello?.(row.user_id, { resume, halt: msg.capabilities?.halt === true, cli: msg.capabilities?.cli === true });
+      }
       emitState(row.user_id);
       return;
     }
@@ -350,6 +378,10 @@ function onCompanion(ws: WebSocket) {
       else p.resolve(msg.result ?? {});
     } else if (msg.event === 'frame' && typeof msg.botId === 'string' && typeof msg.data === 'string') {
       frame(msg.botId, Buffer.from(msg.data, 'base64'));
+    } else if (DEVICE && msg.event === 'stopped') {
+      // The user pressed Stop on the Mac (indicator button or Control+Option+Command+Esc).
+      halts.set(comp.userId, { by: 'mac', name: comp.device.name, at: now() });
+      hooks.event?.(comp.userId, { event: 'stopped', reason: String(msg.reason ?? 'local').slice(0, 20) });
     } else if (msg.event === 'browsers' && Array.isArray(msg.bots)) {
       // The real companion sends its browser inventory only after accepting welcome.
       // No persistent readiness file can survive disconnect, replacement or token revocation.
@@ -371,14 +403,14 @@ function onCompanion(ws: WebSocket) {
     if (!comp) return;
     const wasCurrent = companions.get(comp.userId) === comp;
     forget(comp);
-    if (wasCurrent) emitState(comp.userId);
+    if (wasCurrent) { emitState(comp.userId); if (DEVICE) hooks.closed?.(comp.userId); }
   });
   ws.on('error', () => { /* close follows */ });
 }
 
 // ---------- live viewer: an RFB server fed by the browser's screencast ----------
 
-async function viewer(client: WebSocket, userId: string, botId: string, mode: 'watch' | 'control') {
+async function viewer(client: WebSocket, userId: string, botId: string, mode: 'watch' | 'control', options: ViewerOptions = {}) {
   let comp: Companion;
   try { comp = need(userId); } catch { client.close(1011, 'Your computer is offline'); return; }
   const revision = localAccess(userId).revision;
@@ -400,6 +432,8 @@ async function viewer(client: WebSocket, userId: string, botId: string, mode: 'w
   const send = (b: Buffer) => { if (client.readyState === WebSocket.OPEN) client.send(b); };
   const input = (params: Record<string, unknown>) => {
     if (closed || client.readyState !== WebSocket.OPEN || companions.get(userId) !== comp || localAccess(userId).revision !== revision) return;
+    if (DEVICE && halts.has(userId)) return;
+    if (options.allowInput && !options.allowInput()) return;
     touch(userId, botId);
     notify(userId, 'input', { botId, ...params, width: fbW, height: fbH });
   };
@@ -522,7 +556,7 @@ async function viewer(client: WebSocket, userId: string, botId: string, mode: 'w
     fresh = true;
     fbW = size.width;
     fbH = size.height;
-    await browserHandshake(fromClient, send, serverInit(fbW, fbH, comp.multi ? 'Bot screen' : `${comp.device.name} ${DESKTOP ? 'desktop' : 'browser'}`));
+    await browserHandshake(fromClient, send, serverInit(fbW, fbH, comp.multi ? 'Bot screen' : botId === MAC_DESKTOP ? comp.device.name : `${comp.device.name} ${DESKTOP ? 'desktop' : 'browser'}`));
     ready = true;
     void idle().then((m) => m.viewerOpened(userId));
     counted = true;
@@ -773,7 +807,7 @@ const localProvider: ComputerProvider = {
   screens: (userId) => {
     const c = companions.get(userId);
     if (!c) return [];
-    const open = [...c.browsers].map(([botId, t]) => ({ botId, screenId: 'browser', lastUsedAt: t }));
+    const open = [...c.browsers].filter(([botId]) => botScreen(botId)).map(([botId, t]) => ({ botId, screenId: 'browser', lastUsedAt: t }));
     // Closed while idle: still listed (logins kept), so the user sees every Bot that has a browser on this computer.
     const closed = [...c.closed].filter(([botId]) => !c.browsers.has(botId)).map(([botId, t]) => ({ botId, screenId: 'browser', lastUsedAt: t, closed: true }));
     return [...open, ...closed].sort((a, b) => b.lastUsedAt - a.lastUsedAt);
@@ -821,7 +855,30 @@ function localFilePath(botId: string, rel: string): string {
 
 return { localProvider, setComputerStateSource, companionConnected, tenantCompanionReady, waitForCompanion, dropCompanion,
   createPairing, revokeVmTokens, revokePairings, pairingInfo, attachCompanionSocket, localFilePath,
-  browserAvailable: (userId: string) => companions.get(userId)?.device.browser ?? false };
+  browserAvailable: (userId: string) => companions.get(userId)?.device.browser ?? false,
+  // ---- phone control of the native Mac (server/src/mac-control) ----
+  MAC_DESKTOP,
+  desktopViewer: (client: WebSocket, userId: string, mode: 'watch' | 'control', options: ViewerOptions) => viewer(client, userId, MAC_DESKTOP, mode, options),
+  setDeviceHooks: (next: DeviceHooks) => { hooks = next; },
+  /** A request to the Mac companion on behalf of a linked device (never while halted). */
+  deviceCall: <T = any>(userId: string, method: string, params: Record<string, unknown>, timeoutMs = 30_000) => call<T>(userId, method, params, timeoutMs),
+  /** A one-way event to the Mac companion (indicator, CLI bridge). Works while halted. */
+  deviceEvent: (userId: string, event: Record<string, unknown>) => {
+    const c = companions.get(userId);
+    if (!c || c.ws.readyState !== WebSocket.OPEN) return false;
+    try { c.ws.send(JSON.stringify(event)); return true; } catch { return false; }
+  },
+  /** The hash of the pairing the connected Mac uses (binds link codes to that Mac). */
+  pairingHashOf: (userId: string) => companions.get(userId)?.tokenHash ?? null,
+  pairingValid: (userId: string, hash: string) => !!db.prepare('SELECT 1 FROM companion_tokens WHERE token_hash=? AND user_id=? AND scope=?').get(hash, userId, SCOPE),
+  deviceInfo: (userId: string) => { const c = companions.get(userId); return c ? { name: c.device.name, version: c.device.version, width: c.width, height: c.height } : null; },
+  halt: (userId: string, h: MacHalt) => {
+    halts.set(userId, h);
+    holders.delete(userId);
+  },
+  haltState: (userId: string) => halts.get(userId) ?? null,
+  clearHalt: (userId: string) => { halts.delete(userId); },
+  agentActivity: (userId: string) => [...(activity.get(userId)?.entries() ?? [])].map(([botId, a]) => ({ botId, name: a.name })) };
 }
 
 const defaultBackend = createLocalBackend(false);

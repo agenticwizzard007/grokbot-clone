@@ -1,4 +1,4 @@
-import { Brain, Blocks, ChevronRight, CircleUserRound, Gauge, KeyRound, Lock, MessageCircle, Monitor, LayoutDashboard, PanelsTopLeft, Server, Settings as SettingsIcon, ShieldCheck, Terminal, Users, type LucideIcon } from 'lucide-react';
+import { Brain, Blocks, ChevronRight, CircleUserRound, Gauge, KeyRound, Lock, MessageCircle, Monitor, LayoutDashboard, PanelsTopLeft, Server, Settings as SettingsIcon, Smartphone, Laptop, ShieldCheck, Terminal, Users, type LucideIcon } from 'lucide-react';
 import { navigation } from '../../configStore';
 import { SETTINGS_LABELS } from '../../lib/navigation';
 import type { AppSection } from '../../configStore';
@@ -19,6 +19,9 @@ export const NAV: { group: string; items: NavItem[] }[] = [
     { id: 'computer', label: SETTINGS_LABELS.computer, icon: Monitor, keywords: 'vm cloud browser screen desktop pc linux macos companion sleep wake reset device access accessibility recording files automation' },
     { id: 'permissions', label: SETTINGS_LABELS.permissions, icon: ShieldCheck, keywords: 'approvals always allow ask again tools' },
     { id: 'vault', label: SETTINGS_LABELS.vault, icon: Lock, keywords: 'password passwords vault login logins card cards secure note totp one-time code autofill credentials' },
+    // Shown only where they apply (see deviceNavFilter): Your Mac in the iPhone app, Phone in the Mac app.
+    { id: 'mac', label: SETTINGS_LABELS.mac, icon: Laptop, keywords: 'mac control remote screen take over stop open app url claude code codex plan' },
+    { id: 'phone', label: SETTINGS_LABELS.phone, icon: Smartphone, keywords: 'iphone link qr code pair phone control revoke' },
   ] },
   { group: 'Connections', items: [
     { id: 'subscriptions', label: 'Models and access', icon: Terminal, keywords: 'chatgpt codex claude code cli bridge connect subscription plan login auth api' },
@@ -27,6 +30,13 @@ export const NAV: { group: string; items: NavItem[] }[] = [
     { id: 'mcp', label: SETTINGS_LABELS.mcp, icon: Server, keywords: 'mcp custom tools server url command stdio headers token' },
   ] },
 ];
+const NATIVE = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+/** Your Mac shows in the iPhone app (or once this browser is linked); Phone shows in the Mac app. */
+export function deviceNavFilter(item: NavItem, ua = NATIVE, linked = typeof localStorage !== 'undefined' && localStorage.getItem('swarm.macLinked') === '1') {
+  if (item.id === 'mac') return /SwarmNative\/[^ ]* \(iOS\)/.test(ua) || linked;
+  if (item.id === 'phone') return /SwarmNative\/[^ ]* \(macOS\)/.test(ua);
+  return true;
+}
 export const matches = (it: NavItem, q: string) => {
   const hay = `${it.label} ${it.keywords}`.toLowerCase();
   return q.toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.includes(w));

@@ -38,6 +38,9 @@ import { verifyAccessAccount } from '../../lib/accessApi';
 import { ConnectAppsCatalog } from '../modals/ConnectAppsModal';
 import { isNativeApp } from '../../lib/native';
 import { DeviceAccessSection, MacAppDownload } from './DeviceAccessSection';
+import { MacControlSection } from '../mac/MacControlSection';
+import { PhoneSection } from '../mac/PhoneSection';
+import { LinkedDevicesCard } from '../mac/LinkedDevicesCard';
 import { readDetailsDefault, writeDetailsDefault } from '../../lib/detailsDefault';
 import { toast } from '../../lib/toast';
 import { signOut } from '../../lib/signOut';
@@ -76,6 +79,8 @@ export function AppSettingsContent() {
             {section === 'subscriptions' && <SubscriptionSettings />}
             {section === 'account' && <AccountSection />}
             {section === 'vault' && <VaultSettings />}
+            {section === 'mac' && <MacControlSection />}
+            {section === 'phone' && <PhoneSection />}
   </>;
 }
 
@@ -541,6 +546,7 @@ function LocalComputerSection({ details, detailsError, reload }: { details: Comp
     {nativeMac && <Row leading={<SettingIcon icon={Monitor} />} title={fallbackName} subtitle={<span className="cfg-row__sub">Not in use. Bots use your Mac.</span>}
       trailing={<button type="button" className="cfg-btn cfg-btn--secondary" disabled={busy} onClick={() => setConfirm('cloud')}>Use {fallbackName === 'Your PC' ? 'your PC' : 'cloud computer'}</button>} />}
     </Card>{nativeMac && <div className="cfg-field__hint">All your Bots use one computer. Each Bot gets its own browser on it.</div>}</Section>
+    {nativeMac && <LinkedDevicesCard />}
     {detailsError && <p className="cfg-error" role="alert">{detailsError} <button type="button" className="cfg-btn cfg-btn--secondary" onClick={reload}>Retry</button></p>}
     {confirm && <Card><p>{confirm === 'cloud' ? `Switch your Bots to ${fallbackName === 'Your PC' ? 'your PC' : 'the cloud computer'}? This disconnects your Mac. To use your Mac again, choose Connect this Mac in the Swarm Mac app.` : confirm === 'stop' ? 'Stop this computer? Its pairing is kept.' : 'Disconnect this PC? Pair again to reconnect.'}</p><ButtonGroup><button type="button" className="cfg-btn cfg-btn--secondary" disabled={busy} onClick={() => setConfirm(null)}>Cancel</button><button type="button" className={`cfg-btn ${confirm === 'cloud' ? 'cfg-btn--primary' : 'cfg-btn--danger'}`} disabled={busy} onClick={() => void changeConnection()}>{confirm === 'cloud' ? 'Switch' : confirm === 'stop' ? 'Stop' : 'Disconnect'}</button></ButtonGroup></Card>}
     {pairing && !connected && <Card><p>Run the command on your PC with Node.js.</p><button type="button" className="cfg-btn cfg-btn--primary" onClick={copy}>{copied ? 'Copied' : 'Copy command'}</button><p>Keep it private and leave the program running.</p></Card>}

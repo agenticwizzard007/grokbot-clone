@@ -189,8 +189,16 @@ export class AgentActivity {
     this.now = now;
     this.bots = new Map(); // botId -> { name, since, seen }
     this.connected = false;
-    /** Why the companion is stopping for good ('rejected', 'refused', 'replaced'): the Mac app must not restart it. */
+    /** Why the companion is stopping for good ('rejected', 'refused', 'replaced', 'halted'): the Mac app must not restart it. */
     this.reason = null;
+    /** The linked phone (or browser) controlling this Mac right now, shown on the Mac's indicator. */
+    this.controller = null;
+    this.write();
+  }
+  setController(name) {
+    const next = typeof name === 'string' && name.trim() ? name.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 60) : null;
+    if (next === this.controller) return;
+    this.controller = next;
     this.write();
   }
   event(msg) {
@@ -210,14 +218,15 @@ export class AgentActivity {
     if (changed) this.write();
   }
   setConnected(connected) {
+    if (!connected) this.controller = null;
     if (!connected && this.bots.size) this.bots.clear();
     else if (connected === this.connected) return;
     this.connected = connected;
     this.write();
   }
-  clear() { this.bots.clear(); this.connected = false; this.write(); }
+  clear() { this.bots.clear(); this.connected = false; this.controller = null; this.write(); }
   get snapshot() {
-    return { v: 1, pid: process.pid, connected: this.connected, active: [...this.bots].map(([botId, b]) => ({ botId, name: b.name, since: b.since })), reason: this.reason, updatedAt: this.now() };
+    return { v: 1, pid: process.pid, connected: this.connected, active: [...this.bots].map(([botId, b]) => ({ botId, name: b.name, since: b.since })), controller: this.controller, reason: this.reason, updatedAt: this.now() };
   }
   write() {
     if (!this.file) return;
@@ -571,6 +580,8 @@ const IDLE_SWEEP_MS = Math.max(250, Number(process.env.SWARM_BROWSER_IDLE_SWEEP_
 const PARENT_PID = Number(opt('parent-pid', '0')) || 0;
 /** --local-device: where the Swarm Mac app reads which Bots are acting (its private folder). */
 const STATUS_FILE = LOCAL_DEVICE && opt('status-file', '') ? path.resolve(opt('status-file', '')) : null;
+/** --restarted: the Mac app relaunched this companion on its own. A Stop is only lifted by the user's own Connect. */
+const RESTARTED = flag('restarted');
 
 if (IS_MAIN && (!SERVER || !TOKEN)) {
   console.error('Usage: node swarm-companion.mjs --server <swarm url> --token <pairing token>\nGet both from Swarm: Settings → Computer → Connect your PC.');
@@ -2348,6 +2359,17 @@ const DESKTOP_METHODS = {
   },
   'screencast.start': (d, p) => d.startScreencast(p.botId, p.mode),
   'screencast.stop': (d, p) => d.stopScreencast(p.botId),
+  // Swarm Mac app only: which official CLIs are installed and signed in, and their own sign-in in Terminal.
+  'cli.status': async () => {
+    if (!LOCAL_DEVICE || process.platform !== 'darwin') throw new Error('CLI status is only available on the Swarm Mac app.');
+    return (await import('./mac-cli.mjs')).cliStatus();
+  },
+  'cli.login': async (d, p) => {
+    if (!LOCAL_DEVICE || process.platform !== 'darwin') throw new Error('Signing in from Swarm is only available on the Swarm Mac app.');
+    const provider = String(p.provider ?? '');
+    if (provider !== 'claude' && provider !== 'codex') throw new Error('Unknown CLI.');
+    return (await import('./mac-cli.mjs')).openLogin(provider);
+  },
 };
 
 async function handleDesktop(msg) {
@@ -2411,13 +2433,13 @@ async function handleDesktop(msg) {
     } else if (method === 'captcha') {
       result = { captcha: await desktop.serial(() => localBrowser.captcha(params.botId)) };
     } else if (DESKTOP_METHODS[method]) {
-      if (!params.peek && !method.startsWith('screencast.')) {
+      if (!params.peek && !method.startsWith('screencast.') && !method.startsWith('cli.')) {
         const first = !desktop.used.has(params.botId);
         desktop.used.set(params.botId, Date.now());
         if (first) reportBrowsers();
       }
       result = await DESKTOP_METHODS[method](desktop, params);
-      if (!['screenshot', 'screencast.start', 'screencast.stop', 'list_apps'].includes(method)) log(`${params.botId} ${method}${method === 'open' ? ` ${params.url}` : method === 'open_app' ? ` ${params.app}` : method === 'key' ? ` ${params.keys}` : method === 'shell' ? ` ${String(params.command).slice(0, 80)}` : ''}`);
+      if (!['screenshot', 'screencast.start', 'screencast.stop', 'list_apps', 'cli.status'].includes(method)) log(`${params.botId} ${method}${method === 'open' ? ` ${params.url}` : method === 'open_app' ? ` ${params.app}` : method === 'key' ? ` ${params.keys}` : method === 'shell' ? ` ${String(params.command).slice(0, 80)}` : ''}`);
     } else throw new Error(`Unknown method ${method}`);
     if (id !== undefined) send({ id, result: result ?? {} });
   } catch (e) {
@@ -2472,6 +2494,35 @@ if (IS_MAIN && !MULTI && IDLE_MS) setInterval(async () => {
 
 // ---------- connection to Swarm ----------
 
+/**
+ * The Swarm Mac app can run Swarm's CLI bridge in this process, so Bots' replies come from Claude Code or Codex
+ * signed in with the user's own plan on this Mac. Swarm sends a bridge pairing over this authenticated connection;
+ * the CLIs keep their own sign-in, which Swarm never reads.
+ */
+const macBridge = {
+  controller: null,
+  async start(server, token) {
+    if (!LOCAL_DEVICE) return;
+    this.stop();
+    if (String(server).replace(/\/+$/, '') !== SERVER) { log('Ignored a CLI bridge for a different server.'); return; }
+    const controller = new AbortController();
+    this.controller = controller;
+    try {
+      const [{ startBridge }, { cliStatus }] = await Promise.all([import('./cli-bridge.mjs'), import('./mac-cli.mjs')]);
+      const status = await cliStatus().catch(() => ({}));
+      if (controller.signal.aborted) return;
+      log('Claude Code and Codex on this Mac now answer for your Bots, with your own plans.');
+      await startBridge({ server: SERVER, token, codexPath: status.codex?.path || undefined, claudePath: status.claude?.path || undefined, signal: controller.signal, log: (m) => log(`CLI bridge: ${m}`) });
+    } catch (e) {
+      if (!controller.signal.aborted) log(`CLI bridge stopped: ${e?.message ?? e}`);
+    }
+  },
+  stop() {
+    this.controller?.abort(new Error('CLI bridge stopped'));
+    this.controller = null;
+  },
+};
+
 const wsUrl = `${SERVER.replace(/^http/, 'ws')}/api/companion${LOCAL_DEVICE ? '/local' : ''}`;
 const agentActivity = IS_MAIN ? new AgentActivity({ file: STATUS_FILE }) : null;
 if (agentActivity) setInterval(() => agentActivity.expire(), 5_000).unref();
@@ -2489,7 +2540,7 @@ function connect() {
   socket = ws;
   let welcomed = false;
   ws.onopen = () => {
-    ws.send(JSON.stringify({ type: 'hello', token: TOKEN, version: VERSION, name: os.hostname(), platform: `${process.platform}-${process.arch}`, headless: DESKTOP || MULTI ? false : !HEADED, desktop: DESKTOP && !MULTI, mode: MULTI ? 'multi' : DESKTOP ? 'desktop' : 'browser', capabilities: { shell: DESKTOP || MULTI, browser: MULTI ? !!PLAYWRIGHT_MCP : !!localBrowser?.available }, width: MULTI ? SCREEN_W : desktop?.shotWidth ?? W, height: MULTI ? SCREEN_H : desktop ? Math.round((desktop.logical.h * desktop.shotWidth) / desktop.logical.w) : H }));
+    ws.send(JSON.stringify({ type: 'hello', token: TOKEN, version: VERSION, name: os.hostname(), platform: `${process.platform}-${process.arch}`, headless: DESKTOP || MULTI ? false : !HEADED, desktop: DESKTOP && !MULTI, mode: MULTI ? 'multi' : DESKTOP ? 'desktop' : 'browser', capabilities: { shell: DESKTOP || MULTI, browser: MULTI ? !!PLAYWRIGHT_MCP : !!localBrowser?.available, ...(LOCAL_DEVICE ? { halt: true, cli: true } : {}) }, ...(LOCAL_DEVICE ? { resume: !RESTARTED } : {}), width: MULTI ? SCREEN_W : desktop?.shotWidth ?? W, height: MULTI ? SCREEN_H : desktop ? Math.round((desktop.logical.h * desktop.shotWidth) / desktop.logical.w) : H }));
   };
   ws.onmessage = (ev) => {
     let msg;
@@ -2517,6 +2568,25 @@ function connect() {
     }
     if (msg.event === 'agent-activity') {
       if (socket === ws && welcomed) agentActivity?.event(msg);
+      return;
+    }
+    if (LOCAL_DEVICE && msg.event === 'controller') {
+      if (socket === ws && welcomed) agentActivity?.setController(msg.active === true ? String(msg.name ?? 'your phone') : null);
+      return;
+    }
+    if (LOCAL_DEVICE && msg.event === 'halt') {
+      // Stop from a linked phone: the same as Stop on this Mac. Nothing more runs until the user connects again here.
+      if (socket !== ws || !welcomed) return;
+      log(`Stopped from ${String(msg.name ?? 'your phone').slice(0, 60)}. Choose Connect this Mac in Swarm to continue.`);
+      if (agentActivity) agentActivity.reason = 'halted';
+      macBridge.stop();
+      void shutdown(3, { notify: false });
+      return;
+    }
+    if (LOCAL_DEVICE && msg.event === 'cli-bridge') {
+      if (socket !== ws || !welcomed) return;
+      if (msg.stop === true) macBridge.stop();
+      else if (typeof msg.token === 'string' && typeof msg.server === 'string') void macBridge.start(msg.server, msg.token);
       return;
     }
     if (msg.method === 'cancel') {
@@ -2579,9 +2649,16 @@ if (IS_MAIN && reconnectsOnWake({ multi: MULTI, localDevice: LOCAL_DEVICE })) {
   });
 }
 
-async function shutdown(code = 0) {
+async function shutdown(code = 0, { notify = LOCAL_DEVICE } = {}) {
   if (stopping) return;
   stopping = true;
+  // Stop on the Mac (the indicator, Control+Option+Command+Esc, Disconnect or Quit): tell Swarm first, so it
+  // ends every phone session and refuses phone input until the user connects again on this Mac.
+  if (notify && code === 0 && socket?.readyState === WebSocket.OPEN) {
+    try { socket.send(JSON.stringify({ event: 'stopped', reason: 'local' })); } catch { /* closing */ }
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
+  macBridge.stop();
   connectionCommands?.abort(new Error('Local desktop control stopped'));
   desktop?.stopScreencasts();
   if (desktop) desktop.pendingInput.length = 0;

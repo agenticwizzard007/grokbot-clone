@@ -17,6 +17,7 @@ import type { LoopDraft } from './handoffs/loops/LoopSheet';
 const AuthenticatedShell = lazy(() => import('./AuthenticatedShell').then(m => ({ default: m.AuthenticatedShell })));
 const ArtifactPage = lazy(() => import('./artifacts/ArtifactViewer').then(m => ({ default: m.ArtifactPage })));
 const JoinPage = lazy(() => import('./components/JoinPage').then(m => ({ default: m.JoinPage })));
+const LinkPage = lazy(() => import('./components/mac/LinkPage').then(m => ({ default: m.LinkPage })));
 const LoopsPage = lazy(() => import('./handoffs/loops/LoopsPage'));
 const LoopRun = lazy(() => import('./handoffs/loops/LoopRun'));
 const HandoffDetail = lazy(() => import('./handoffs/HandoffDetail').then(m => ({ default: m.HandoffDetail })));
@@ -206,6 +207,8 @@ export function App() {
     catch { /* Malformed URL encoding is an unusable invite. */ }
     return <Suspense fallback={<div className="boot" role="status">Loading…</div>}><JoinPage code={code} /></Suspense>;
   }
+  // Public page to link this phone to a Mac (QR, code or link): works signed in or out.
+  if (/^\/link\/?$/.test(window.location.pathname)) return <Suspense fallback={<div className="boot" role="status">Loading…</div>}><LinkPage /></Suspense>;
   if (authError) return (
     <main className="boot boot--error">
       <div className="boot__message">
