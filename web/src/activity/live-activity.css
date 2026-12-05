@@ -1,12 +1,15 @@
 /* Live activity: sidebar working state, chat step line, tool call details, Activity tab feed. */
 
 /* ---------- sidebar working state ---------- */
-.sidebar .bot-row__preview.sidebar-status.sidebar-working, .sidebar-working { display: flex; align-items: flex-start; gap: 6px; min-width: 0; max-width: 100%; overflow: hidden; white-space: normal; }
-.sidebar-working .working-glyph { margin-top: 2px; }
-/* The short step label wraps to two lines at most; the label is built to fit, so the clamp is only a guard. */
+/* One line at every sidebar width (FIX-G): the row keeps the height of an idle row, so nothing below it moves
+   when the status text changes. A long step ends in an ellipsis; the timer never shrinks. The full step stays
+   the hover text and the accessible text. */
+/* Every sidebar status line (idle or working) is one line; the paper shell lets other previews wrap. */
+.paper-shell .sidebar .bot-row__preview.sidebar-status, .sidebar .bot-row__preview.sidebar-status { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sidebar .bot-row__preview.sidebar-status.sidebar-working, .sidebar-working { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; overflow: hidden; white-space: nowrap; }
 .sidebar .sidebar-working__text, .sidebar-working__text {
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
-  flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: normal; overflow-wrap: normal; word-break: normal;
+  display: block;
+  flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
   color: transparent;
   background: linear-gradient(90deg, var(--color-text-tertiary) 0%, var(--color-text-tertiary) 35%, var(--color-text-primary) 50%, var(--color-text-tertiary) 65%, var(--color-text-tertiary) 100%);
   background-size: 250% 100%; -webkit-background-clip: text; background-clip: text;

@@ -32,17 +32,27 @@ function useComputerInUse(botId: string) {
 }
 
 /**
- * The chat's Watch / Take over control: a pill over the top of the transcript while the Bot's browser is in use.
- * It is positioned over the chat, never in its flow, so appearing and disappearing moves nothing.
+ * Is the chat's Watch / Take over pill shown? Shared with the transcript, which reserves the pill's slot at the
+ * top of its scroll area while it is shown, so the pill never covers a message.
  */
-export function ComputerLiveControl({ bot }: { bot: Bot }) {
+export function useComputerLiveVisible(bot: Bot): boolean {
   const active = useComputerInUse(bot.id);
-  const acting = useStore(s => !!s.live[bot.id]?.isRunning && (s.live[bot.id]?.activity?.kind === 'browsing_web' || s.live[bot.id]?.activity?.kind === 'on_its_computer'));
   // While the viewer is open (also minimized) it carries the controls itself, and a takeover card still waiting in
   // this chat already offers Take over and I'm done.
   const viewing = useStore(s => s.viewerOpen);
   const card = useStore(s => Object.values(s.transcripts[bot.id]?.bySeq ?? {}).some(row => row.body.type === 'card' && row.body.card === 'takeover' && row.body.status === 'waiting'));
-  if (bot.kind === 'room' || !active || viewing || card) return null;
+  return bot.kind !== 'room' && active && !viewing && !card;
+}
+
+/**
+ * The chat's Watch / Take over control: a pill at the top of the transcript while the Bot's browser is in use.
+ * It sits in a slot the transcript reserves above its scroll area (see Transcript), never over a message, and the
+ * transcript keeps every message where it was when the slot opens or closes.
+ */
+export function ComputerLiveControl({ bot }: { bot: Bot }) {
+  const shown = useComputerLiveVisible(bot);
+  const acting = useStore(s => !!s.live[bot.id]?.isRunning && (s.live[bot.id]?.activity?.kind === 'browsing_web' || s.live[bot.id]?.activity?.kind === 'on_its_computer'));
+  if (!shown) return null;
   return (
     <div className="computer-live" role="group" aria-label={`${bot.name}'s browser`} data-bot-id={bot.id}>
       <span className="computer-live__status"><span className="computer-live__dot" aria-hidden />{acting ? 'Using its browser' : 'Browser open'}</span>

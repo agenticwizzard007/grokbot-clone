@@ -207,7 +207,8 @@ test('the standalone adapter searches and executes an enabled no-auth toolkit wi
   assert.equal(search.data.connectionId, 'noauth_hackernews');
   assert.equal(search.data.revision, 1);
   assert.deepEqual(search.data.tools.map((t: any) => t.slug), ['HACKERNEWS_GET_FRONTPAGE']);
-  assert.equal((await activeAppAccount('owner', execute)).ok, true);
+  // The account line names the app ("Hacker News"), never its slug (FIX-G).
+  assert.deepEqual(await activeAppAccount('owner', execute), { ok: true, label: 'Hacker News · No sign-in needed' });
   const result = await executeComposio('owner', 'SWARM_APPS_EXECUTE', execute);
   assert.deepEqual(result, { successful: true, data: { stories: [] } });
   assert.equal(executed.length, 1);
@@ -224,4 +225,19 @@ test('the standalone adapter searches and executes an enabled no-auth toolkit wi
   mock.method(client.tools, 'getRawComposioToolBySlug', async () => ({ ...tool, version: 'latest' }));
   await assert.rejects(executeComposio('owner', 'SWARM_APPS_EXECUTE', execute), /Invalid tool selection/);
   assert.equal(executed.length, 1);
+});
+
+test('app labels, approval titles and account lines use the catalog display name, never an upper case slug (FIX-G)', async () => {
+  const { catalog } = await import('../server/src/composio.js');
+  const { appName, appToolLabel } = await import('../server/src/tool-activity.js');
+  const { humanizeSlug, executionPolicyFor } = await import('../server/src/agent/tools.js');
+  await catalog();
+  assert.equal(appName('WEATHERMAP'), 'Weather Map');
+  assert.equal(appToolLabel('SWARM_APPS_EXECUTE', { tool_slug: 'WEATHERMAP_GET_FORECAST' }), 'Weather Map: Get forecast');
+  for (const [slug, title] of [['HACKERNEWS_GET_TOP_STORIES', 'Hacker News: get top stories'], ['WEATHERMAP_GET_FORECAST', 'Weather Map: get forecast'], ['GMAIL_SEND_EMAIL', 'Gmail: send email']]) {
+    assert.equal(humanizeSlug(slug), title);
+    const pol = await executionPolicyFor('owner', 'SWARM_APPS_EXECUTE', { tool_slug: slug, arguments: {} }, bot.id);
+    assert.equal(pol.title, title);
+    assert.doesNotMatch(pol.title, /[A-Z]{4,}|Hackernews|Weathermap/);
+  }
 });

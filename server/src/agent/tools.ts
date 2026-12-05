@@ -37,7 +37,7 @@ import { isTenant } from '../deployment.js';
 import { currentUserId } from '../usage-context.js';
 import { platformState } from './platform-state.js';
 import { APP_CONNECTION_TOOLS, requestAppConnection, connectionRequiredMessage } from './app-connections.js';
-import { appToolLabel } from '../tool-activity.js';
+import { appName, appToolLabel } from '../tool-activity.js';
 import { DISCOVERY_TOOLS } from './tool-catalog.js';
 import { PROGRAM_TOOLS } from './programs.js';
 import { LEARNING_TOOLS } from './learning-tools.js';
@@ -996,7 +996,8 @@ async function appExecutionPolicyFor(userId: string, toolName: string, args: any
 export function humanizeSlug(slug: string) {
   const parts = slug.split('_');
   const app = parts.shift() ?? '';
-  return `${app.charAt(0) + app.slice(1).toLowerCase()}: ${parts.join(' ').toLowerCase()}`;
+  // The toolkit's display name ("Hacker News"), never the upper case slug.
+  return `${appName(app) ?? app.charAt(0) + app.slice(1).toLowerCase()}: ${parts.join(' ').toLowerCase()}`;
 }
 
 export async function runComposioTool(ctx: ToolCtx, name: string, args: any): Promise<ToolResult> {
