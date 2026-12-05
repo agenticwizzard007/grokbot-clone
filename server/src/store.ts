@@ -1,4 +1,5 @@
 import { approvalDisplayBot } from './agent/approval-display.js';
+import { sortBots } from './bot-order.js';
 import { asksBeforeEveryAction } from './agent/approval-level.js';
 import { assertRunWritable, canPublishRun, currentRun } from './agent/run-scope.js';
 import { db, now } from './db.js';
@@ -104,7 +105,7 @@ export const getBot = (id: string) => {
   return r ? toBot(r) : null;
 };
 export const listBots = (userId: string) =>
-  (db.prepare('SELECT * FROM bots WHERE user_id=? AND COALESCE(hidden,0)=0 ORDER BY is_primary DESC, created_at ASC').all(userId) as any[]).map(toBot);
+  sortBots((db.prepare('SELECT * FROM bots WHERE user_id=? AND COALESCE(hidden,0)=0 ORDER BY is_primary DESC, pinned DESC, created_at ASC, id ASC').all(userId) as any[]).map(toBot));
 
 export function emitBot(botId: string) {
   const r = getBotRow(botId);
@@ -164,6 +165,13 @@ function roomTriggeredJob(botId: string, jobId: unknown): boolean {
   } catch { return false; } // agent_jobs may not exist in a partial schema.
 }
 
+/** Cards counted on the Tasks badge. True when one appears pending or its status changes. */
+function waitsOnUser(body: RowBody, priorStatus?: unknown): boolean {
+  if (body.type !== 'card' || !['approval', 'question', 'connect'].includes((body as { card?: string }).card ?? '')) return false;
+  const status = (body as { status?: unknown }).status;
+  return priorStatus === undefined ? status === 'pending' : priorStatus !== status;
+}
+
 /** Append a new row. Returns its seq. */
 export function appendRow(botId: string, kind: RowKind, body: RowBody): Row {
   assertRunWritable();
@@ -192,6 +200,7 @@ export function appendRow(botId: string, kind: RowKind, body: RowBody): Row {
   row.body = serializeVoiceCall(row.body, userId, false, row);
   if (memoryChanged) hub.emit(userId, { type: 'memories', botId });
   hub.emit(userId, { type: 'rows', botId, generation: row.generation, rows: [row] });
+  if (waitsOnUser(row.body)) hub.emit(userId, { type: 'tasks', botId });
   notifyRow(userId, row, true);
   noteProgress(botId);
   if (row.body.type === 'tool-call') recordToolRow(userId, row);
@@ -217,13 +226,15 @@ export function updateRow(botId: string, seq: number, body: RowBody): Row | null
     const rev = bumpRev(botId);
     db.prepare('UPDATE rows SET body=?, updated_seq=? WHERE bot_id=? AND generation=? AND seq=?').run(JSON.stringify(body), rev, botId, b.generation, seq);
     const memoryChanged = existing.kind === 'message' && recordMessageSource(b.user_id, botId, b.generation, seq, rev, body);
-    return { userId: b.user_id as string, memoryChanged, row: { ...toRow(existing), body, audience: body.audience, updatedSeq: rev } as Row };
+    return { userId: b.user_id as string, memoryChanged, priorStatus: (prior as { status?: unknown }).status, row: { ...toRow(existing), body, audience: body.audience, updatedSeq: rev } as Row };
   });
   const res = tx();
   if (!res) return null;
   res.row.body = serializeVoiceCall(res.row.body, res.userId, false, res.row);
   if (res.memoryChanged) hub.emit(res.userId, { type: 'memories', botId });
   hub.emit(res.userId, { type: 'rows', botId, generation: res.row.generation, rows: [res.row] });
+  // The Tasks badge follows every card that starts or stops waiting on the user, in any chat.
+  if (waitsOnUser(res.row.body, res.priorStatus)) hub.emit(res.userId, { type: 'tasks', botId });
   notifyRow(res.userId, res.row, false);
   noteProgress(botId);
   if (res.row.body.type === 'tool-call') recordToolRow(res.userId, res.row);

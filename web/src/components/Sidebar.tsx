@@ -22,6 +22,7 @@ import { useSidebarRows } from '../lib/useSidebarRows';
 import { routeDashboard } from '../lib/navigation';
 import { isInSetup } from '../lib/botSetupState';
 import { SidebarWorkingStatus } from '../activity/SidebarWorkingStatus';
+import { sortBots } from '@shared/bot-order';
 import type { LiveState } from '@shared/types';
 
 /** MF-027: a Bot is highlighted only while its chat is the visible page. */
@@ -152,7 +153,8 @@ export function Sidebar({ onClose }: { onClose?: () => void }) {
   const primary = bots.find((b) => b.isPrimary);
   const primaryLive = primary ? userFacingLive(live[primary.id]) : undefined;
   const primaryWorking = !!primaryLive?.isRunning && !primaryLive.awaiting;
-  const others = bots.filter((b) => !b.isPrimary).sort((a, b) => b.lastActivityAt - a.lastActivityAt);
+  // One stable order shared with the server roster: pinned, then created time, then id (never live activity).
+  const others = sortBots(bots.filter((b) => !b.isPrimary));
 
   const sections = {
     allBots: <>{!collapsed && <button type="button" className={`sidebar-island${view === 'bots' && !settingsOpen && !modal ? ' is-active' : ''}`} onClick={showBots} aria-label="All Bots"><House size={18} aria-hidden /><span>All Bots</span></button>}</>,

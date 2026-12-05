@@ -5,7 +5,7 @@
 //
 // The "model" follows a script written in the chat message:
 //   mock: open_browser {"url":"https://example.com"} | computer_screenshot {} | say Opened it
-// Each step is a tool call (`name {json args}`) or a final reply (`say text`); one step per turn
+// Each step is a tool call (`name {json args}`, or `mcp:<tool>` for an offered custom MCP tool) or a final reply (`say text`); one step per turn
 // of the agent loop. Without a "mock:" script, a message containing a URL opens it and reports
 // back; anything else gets a short canned reply.
 import http from 'node:http';
@@ -37,7 +37,7 @@ function parseScript(text) {
   return m[1].split(/\s+\|\s+/).map((step) => {
     const s = step.trim();
     if (/^say\b/i.test(s)) return { say: s.replace(/^say\s*/i, '') };
-    const mm = s.match(/^([a-zA-Z_][\w]*)\s*(\{[\s\S]*\})?\s*$/);
+    const mm = s.match(/^((?:mcp:)?[a-zA-Z_][\w]*)\s*(\{[\s\S]*\})?\s*$/);
     if (!mm) return { say: `(mock) could not parse step: ${s}` };
     let args = {};
     try { args = mm[2] ? JSON.parse(mm[2]) : {}; } catch { return { say: `(mock) bad JSON in step: ${s}` }; }
@@ -72,8 +72,19 @@ function plan(input) {
   return s;
 }
 
+/** `mcp:<tool>` names the offered custom MCP tool by its readable name, so scripts carry no generated hashes. */
+const aliases = new Map(); // POST /_aliases {"mcp:tool":"generated name"} from a test that knows the generated name.
+function resolveTool(name, tools) {
+  if (!name.startsWith('mcp:')) return name;
+  if (aliases.has(name)) return aliases.get(name);
+  const wanted = name.slice(4);
+  const offered = (Array.isArray(tools) ? tools : []).map(t => t?.name ?? t?.function?.name).filter(Boolean);
+  return offered.find(n => new RegExp(`^mcp_[0-9a-f]{12}_\\d+_${wanted}_[0-9a-f]{8}$`).test(n)) ?? wanted;
+}
+
 function respond(body) {
   const p = plan(body.input);
+  if (p.tool) p.tool = resolveTool(p.tool, body.tools);
   if (p.say !== undefined) {
     return { kind: 'message', item: { type: 'message', id: id('msg'), role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: p.say, annotations: [] }] } };
   }
@@ -94,6 +105,7 @@ const server = http.createServer((req, res) => {
     const json = (code, body) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
     const auth = req.headers.authorization ?? '';
     if (req.method === 'GET' && req.url === '/_requests') return json(200, recent);
+    if (req.method === 'POST' && req.url === '/_aliases') { try { for (const [k, v] of Object.entries(JSON.parse(raw || '{}'))) if (k.startsWith('mcp:') && typeof v === 'string') aliases.set(k, v); return json(200, { ok: true }); } catch { return json(400, { error: 'bad aliases' }); } }
     // OpenRouter: key check, model catalog (tool-capable models plus a :batch variant that should be filtered out)
     if (req.method === 'GET' && req.url.startsWith('/api/v1/key')) return auth === 'Bearer invalid-key' ? json(401, { error: { message: 'User not found.', code: 401 } }) : json(200, { data: { label: 'mock-key', usage: 12.5, usage_daily: 0.25, usage_weekly: 1.75, usage_monthly: 6.4, byok_usage: 0, byok_usage_daily: 0, byok_usage_monthly: 0, limit: 20, limit_remaining: 7.5, limit_reset: 'monthly', is_free_tier: false, budgets: [] } });
     if (req.method === 'GET' && req.url.startsWith('/api/v1/models')) return json(200, { data: [...OPENROUTER_MODELS, { ...OPENROUTER_MODELS[0], id: 'openai/gpt-4.1:batch' }] });

@@ -16,6 +16,7 @@ import { WorkReports } from './WorkReports';
 import { workBotKey } from './workScope';
 import { AgentWorkflowPanel } from '../../flow/AgentWorkflowPanel';
 import { useNeedsYou, useTasks } from './taskData';
+import { waitingCount } from '../../../../server/src/needs-you-count';
 import { TasksBoardSkeleton } from '../Skeletons';
 import { TaskLoopsLink, TaskHandoffProvider, useHandoffSettings, AttentionStatus, NeedsYouCard, TaskCard, TaskError, sortTasks, workContext, setWorkContext, type Filter, type WorkContext } from './TaskCards';
 
@@ -88,7 +89,8 @@ function WorkWorkspace() {
   const scoped = useMemo(() => sortTasks((tasks ?? []).filter((t) => !selectedBot || t.botId === selectedBot.id)), [tasks, selectedBot]);
   const waitingItems = attention.items ?? [];
   const attentionKnown = attention.items !== null && !attention.error;
-  const needsInput = scoped.filter(t => t.state === 'needs_input').length + waitingItems.length;
+  // Same rule as the sidebar badge: each waiting card counts once.
+  const needsInput = waitingCount(waitingItems, scoped);
   const search = query.trim().toLocaleLowerCase();
   const matches = (title: string, botId: string, note = '') => `${title} ${byId.get(botId)?.name ?? ''} ${note}`.toLocaleLowerCase().includes(search);
   const matchedTasks = scoped.filter(t => matches(t.title, t.botId, t.note));

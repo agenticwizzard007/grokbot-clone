@@ -85,7 +85,7 @@ export const api = {
   createRoom: (name: string, botIds: string[]) => req<{ id: string }>('POST', '/rooms', { name, botIds }),
 
   /** Everything waiting on the user across Bots: setup reviews, approvals, questions and connect cards (WS4). */
-  needsYou: () => readDeadline(signal => req<{ items: NeedsYouItem[] }>('GET', '/needs-you', undefined, signal)),
+  needsYou: () => readDeadline(signal => req<{ items: NeedsYouItem[]; count?: number }>('GET', '/needs-you', undefined, signal)),
   /** Account preferences (WS4). */
   preferences: () => req<AccountPreferences>('GET', '/account/preferences'),
   updatePreferences: (p: Partial<AccountPreferences>) => req<AccountPreferences>('PATCH', '/account/preferences', p),

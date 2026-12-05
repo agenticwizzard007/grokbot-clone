@@ -22,7 +22,12 @@ export function inspectSidebarRows() {
       if (!row.checkVisibility()) continue;
       const r = row.getBoundingClientRect();
       if (!r.height || r.bottom <= top + 1 || r.top >= bottom - 1) continue;
-      if (r.top < top - 1 || r.bottom > bottom + 1) issues.push(`G1 clipped row ${row.textContent.trim() || row.getAttribute('aria-label')}: ${r.top.toFixed(1)}..${r.bottom.toFixed(1)} outside ${top.toFixed(1)}..${bottom.toFixed(1)}`);
+      // FIX-1205-C: rows at the scroll edges stay in place, partly visible and tappable like any
+      // scrolling list. They must never be moved out of place or covered (for example by Usage).
+      const name = row.textContent.trim() || row.getAttribute('aria-label');
+      if (row.hasAttribute('data-sidebar-clipped') || getComputedStyle(row).transform !== 'none') issues.push(`G1 moved row ${name}`);
+      const y = (Math.max(r.top, top) + Math.min(r.bottom, bottom)) / 2, hit = document.elementFromPoint(r.left + Math.min(r.width / 2, 24), y);
+      if (hit && !scroll.contains(hit)) issues.push(`G1 covered row ${name}: ${hit.className || hit.tagName} at ${y.toFixed(1)}`);
     }
   }
   return issues;
@@ -75,7 +80,7 @@ export async function runFixDash3({ before = false, output = path.resolve(`.cont
       check(`dashboard cap ${label}`, await page.locator('.sidebar:visible .sidebar__dashboards .sidebar-island').count() === (width <= 760 || height < 760 ? 4 : 6));
       await capture('dash-sidebar-expanded');
       const initialGuard = await page.evaluate(inspectSidebarRows); guards.push({ view: label, position: 'top', issues: initialGuard });
-      check(`whole rows and gaps ${label}`, initialGuard.length === 0, initialGuard.join('; '));
+      check(`rows in place and gaps ${label}`, initialGuard.length === 0, initialGuard.join('; '));
       const geometry = await page.locator('.sidebar:visible').evaluate(sidebar => {
         const scroll = sidebar.querySelector('.sidebar__custom-scroll, .sidebar__scroll'), s = scroll.getBoundingClientRect();
         const full = el => { const r = el.getBoundingClientRect(); return el.checkVisibility({ opacityProperty: true }) && r.top >= s.top - 1 && r.bottom <= s.bottom + 1; };
@@ -86,11 +91,14 @@ export async function runFixDash3({ before = false, output = path.resolve(`.cont
       for (const position of ['middle','end']) {
         await page.locator('.sidebar:visible .sidebar__custom-scroll').evaluate((el, pos) => { el.scrollTop = pos === 'middle' ? el.scrollHeight / 2 : el.scrollHeight; }, position);
         await page.waitForTimeout(100);
-        const issues = await page.evaluate(inspectSidebarRows); guards.push({ view: label, position, issues }); check(`whole rows ${position} ${label}`, issues.length === 0, issues.join('; '));
+        const issues = await page.evaluate(inspectSidebarRows); guards.push({ view: label, position, issues }); check(`rows in place ${position} ${label}`, issues.length === 0, issues.join('; '));
       }
       const create = page.locator('.sidebar:visible .sidebar__create');
       await create.focus();
-      check(`keyboard reveals edge row ${label}`, await create.evaluate(el => !el.hasAttribute('data-sidebar-clipped')) && (await page.evaluate(inspectSidebarRows)).length === 0);
+      check(`keyboard reveals edge row ${label}`, await create.evaluate(el => {
+        const scroll = el.closest('.sidebar__custom-scroll, .sidebar__scroll'), s = scroll.getBoundingClientRect(), r = el.getBoundingClientRect();
+        return r.top >= s.top + scroll.clientTop - 1 && r.bottom <= s.top + scroll.clientTop + scroll.clientHeight + 1;
+      }) && (await page.evaluate(inspectSidebarRows)).length === 0);
       await page.locator('.sidebar:visible .sidebar__custom-scroll').evaluate(el => { el.scrollTop = 0; });
       if (exists) {
         await disclosure.focus(); await page.keyboard.press('Enter');

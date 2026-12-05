@@ -1,4 +1,5 @@
 import { useComponentVisible } from '../customization';
+import { sortBots } from '@shared/bot-order';
 import { RosterFeedback } from './LoadFeedback';
 import { useEffect, useState } from 'react';
 import type { Bot } from '@shared/types';
@@ -22,7 +23,7 @@ export function BotsView() {
   const live = useStore(s => s.live);
   const create = () => useStore.getState().setModal('create');
   const rooms = bots.filter(bot => bot.kind === 'room');
-  const roster = bots.filter(bot => bot.kind !== 'room').sort((a, b) => Number(!!b.isPrimary) - Number(!!a.isPrimary) || b.lastActivityAt - a.lastActivityAt);
+  const roster = sortBots(bots.filter(bot => bot.kind !== 'room'));
   return <main className="bots-view pb-bots" data-ui-id="bots.statusChips" data-ui-visibility={statusChips}><Page type="list">
     <header className="pb-bots__heading"><h1>Your Bots</h1><ButtonGroup>
       <button type="button" className="btn btn--secondary" onClick={() => useStore.getState().setModal('group')}><Users size={16} aria-hidden />New room</button>

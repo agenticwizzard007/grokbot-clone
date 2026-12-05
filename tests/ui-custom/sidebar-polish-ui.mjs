@@ -103,7 +103,7 @@ export async function auditSidebarPolish(routes, output = path.resolve('.context
             if (route === views[0]) await page.screenshot({ path: path.join(output, `${shape}-${width}x${height}-${state ?? 'default'}-${theme}.png`) });
             if (route === views[0]) {
               // D7 collapses failed reads to one line; resizing the pinned footer
-              // must preserve whole rows and the same exact 8px gaps.
+              // must keep rows in place and uncovered, with the same exact 8px gaps.
               await page.route('**/api/usage/summary', request => request.fulfill({ status: 503, json: { error: 'Temporarily unavailable.' } }));
               await page.evaluate(async () => (await import('/src/lib/planUsage.ts')).refreshPlanUsage());
               const meter = page.locator('.sidebar:visible .sidebar-usage');

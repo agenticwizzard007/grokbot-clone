@@ -271,7 +271,8 @@ export function modelSelection(bot: Pick<Bot, 'model' | 'effort'>, catalog: Pick
   const effort = !current || !supported.length ? null : implicitPlanDefault || fellBack
     ? implicitPlanDefault ? defaultEffortFor(current) : effectiveEffort(bot.effort, current)
     : effectiveEffort(bot.effort, current);
-  return { current, effort, fellBack, savedModel: fellBack ? bot.model : null };
+  // `planProvider` is the connected plan this agent really runs on (another plan's model runs on that plan).
+  return { current, effort, fellBack, savedModel: fellBack ? bot.model : null, planProvider: cli, onAccountPlan: !otherPlan };
 }
 
 /** Readable labels for models missing from the catalog. */

@@ -1,5 +1,20 @@
 /** Catalog wording wins, but versions are normalized even in catalog labels. */
+/**
+ * One spelling for Codex GPT names. The Codex catalog mixes "GPT-6.1-Sol" and "GPT-6.1 Terra";
+ * every GPT family name is shown as GPT-<version>-<Name>. Other names are returned unchanged.
+ */
+export function codexDisplayName(name: string): string {
+  const m = /^gpt[-\s_]*(\d+(?:\.\d+)*)[-\s_]+([a-z]+)$/i.exec(name.trim());
+  return m ? `GPT-${m[1]}-${m[2].charAt(0).toUpperCase()}${m[2].slice(1).toLowerCase()}` : name;
+}
+
 export function modelDisplayName(id: string, catalogName?: string | null): string {
+  const name = baseDisplayName(id, catalogName);
+  // Codex plan models keep the CLI's names, with one consistent spelling.
+  return id.startsWith('codex/') ? codexDisplayName(name) : name;
+}
+
+function baseDisplayName(id: string, catalogName?: string | null): string {
   const name = catalogName?.trim();
   const catalog = !!name && name !== id && !name.includes('/');
   let raw = (catalog ? name : id.split('/').pop() || '').trim();

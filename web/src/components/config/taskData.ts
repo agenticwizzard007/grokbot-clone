@@ -12,15 +12,15 @@ export function useNeedsYou(botId?: string, available = true) {
   const version = useVersion('needs-you');
   const connected = useStore((s) => s.sseConnected);
   const [attempt, setAttempt] = useState(0);
-  const [result, setResult] = useState<{ userId?: string; items: NeedsYouItem[] | null; error: boolean; loading: boolean }>();
+  const [result, setResult] = useState<{ userId?: string; items: NeedsYouItem[] | null; count?: number | null; error: boolean; loading: boolean }>();
   useEffect(() => {
     if (!userId || !available) return;
     let alive = true;
-    setResult(prev => ({ userId, items: prev?.userId === userId ? prev.items : null, error: prev?.userId === userId && prev.error, loading: true }));
+    setResult(prev => ({ userId, items: prev?.userId === userId ? prev.items : null, count: prev?.userId === userId ? prev.count : null, error: prev?.userId === userId && prev.error, loading: true }));
     api.needsYou().then(r => {
-      if (alive && useStore.getState().user?.id === userId) setResult({ userId, items: Array.isArray(r?.items) ? r.items : [], error: false, loading: false });
+      if (alive && useStore.getState().user?.id === userId) setResult({ userId, items: Array.isArray(r?.items) ? r.items : [], count: typeof r?.count === 'number' ? r.count : null, error: false, loading: false });
     }).catch(() => {
-      if (alive && useStore.getState().user?.id === userId) setResult(prev => ({ userId, items: prev?.userId === userId ? prev.items : null, error: true, loading: false }));
+      if (alive && useStore.getState().user?.id === userId) setResult(prev => ({ userId, items: prev?.userId === userId ? prev.items : null, count: prev?.userId === userId ? prev.count : null, error: true, loading: false }));
     });
     return () => { alive = false; };
   }, [userId, available, version, connected, attempt]);
@@ -28,7 +28,8 @@ export function useNeedsYou(botId?: string, available = true) {
   const items = current?.items ?? null;
   const scoped = useMemo(() => items ? scopeNeedsYou(items, botId) : null, [items, botId]);
   // Keep the error and stale label during retries until a successful response arrives.
-  return { items: scoped, error: current?.error ?? false, loading: current?.loading ?? true, retry: () => setAttempt(n => n + 1) };
+  // `count` is the server's Tasks badge number for the whole account (items plus separate needs-input tasks).
+  return { items: scoped, count: botId ? null : current?.count ?? null, error: current?.error ?? false, loading: current?.loading ?? true, retry: () => setAttempt(n => n + 1) };
 }
 
 export function useTasks(botId?: string, available = true) {

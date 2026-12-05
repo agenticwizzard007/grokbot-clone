@@ -15,6 +15,7 @@ import { activateSetup, getSetup } from '../bot-setup.js';
 import { connectionsDetail, toolkitInfo } from '../composio.js';
 import { connectedDate, visibleConnections, connectionStatusLabel, fallbackAccountLabel } from '../connection-details.js';
 import { appName } from '../tool-activity.js';
+import { approvalKeyLabel } from '../agent/approval-labels.js';
 import { messagingActionLink, resolveTextApproval } from './actions.js';
 import { computerKindFor, computers, usesMacFor } from '../computers/index.js';
 import { InkboxError } from './inkbox/client.js';
@@ -473,7 +474,7 @@ function replyText(userId: string, bot: any, b: MessageBody): string {
 async function cardMessage(userId: string, bot: any, row: Row, b: CardBody, channel: Channel, token?: string): Promise<OutMessage> {
   if (b.card === 'approval') {
     const link = isTenant ? null : messagingActionLink(userId, 'approve', b.approvalId, channel, row.botId, row.seq);
-    const tool = /^[a-z0-9_:-]{1,120}$/i.test(b.tool) ? b.tool : 'a tool';
+    const tool = approvalKeyLabel(b.tool, { userId, toolkitName: b.toolkitName }) ?? (/^[a-z0-9_:-]{1,120}$/i.test(b.tool) ? b.tool : 'a tool');
     return {
       text: `🔐 **${bot.name}** needs your OK\nAction: ${tool}.\n\nReply **yes ${token}** to allow, **always ${token}** to always allow, or **no ${token}**. ${link ? `Or review in your browser: ${link} (15 minutes).` : 'This approval expires in 15 minutes.'}`,
     };
