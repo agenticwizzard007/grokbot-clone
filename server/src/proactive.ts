@@ -5,6 +5,7 @@ import { maybePruneObservations } from './lib/flags.js';
 import { bootHeartbeat } from './lib/boot-reason.js';
 import { recheckPlanHolds } from './providers/plan-holds.js';
 import { scanWaits } from './agent/waits.js';
+import { scanRoutineOccurrences } from './routines.js';
 import { assertTenant } from './deployment.js';
 import { botOccupied } from './coordination/requests.js';
 import { dailySynopsisContext, bindReportIntent, createSynopsis, materializeSynopsis, dispatchSynopsis, resumeSynopses } from './coordination/reports.js';
@@ -125,6 +126,7 @@ export function tickProactive(time=now()) {
  try{bootHeartbeat(time);}catch(e){console.warn('[boot] heartbeat',(e as Error).message);}
  try{recheckPlanHolds(time);}catch(e){console.warn('[plan-holds] recheck',(e as Error).message);}
  try{track(scanWaits(time));}catch(e){console.warn('[waits] scan',(e as Error).message);}
+ try{scanRoutineOccurrences(time);}catch(e){console.warn('[routines] occurrences',(e as Error).message);}
  for(const r of db.prepare('SELECT * FROM proactivity WHERE enabled=1').all() as any[]){
   if(legacyWorkHeld(r.user_id))continue;
   try{

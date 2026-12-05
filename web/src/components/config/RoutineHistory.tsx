@@ -49,7 +49,7 @@ function RunHistory({ botId, routineId, user }: { botId: string; routineId?: str
     {!runs && loading && <p role="status">Loading run history…</p>}
     {runs?.length === 0 && <p className="work-meta">No recorded runs yet.</p>}
     {runs?.map(run => <article key={run.id} className="work-row">
-      <div className="work-row__body"><div><h3>{run.routineName}</h3><p className="work-meta">{statusText(run.status)} · {relativeShort(run.createdAt)} · {run.kind === 'manual' ? 'Run now' : run.kind}</p>{run.error && <p className="work-meta">{run.error}</p>}</div><button type="button" className="work-button" aria-expanded={selected === run.id} onClick={() => setSelected(selected === run.id ? undefined : run.id)}>Run details</button></div>
+      <div className="work-row__body"><div><h3>{run.routineName}</h3><p className="work-meta">{statusText(run.status)} · {relativeShort(run.createdAt)} · {run.kind === 'manual' ? 'Run now' : run.kind}</p>{run.error && <p className="work-meta">{run.error}</p>}{run.note && <p className="work-meta">{run.note}</p>}</div><button type="button" className="work-button" aria-expanded={selected === run.id} onClick={() => setSelected(selected === run.id ? undefined : run.id)}>Run details</button></div>
       {selected === run.id && <RunFiles botId={botId} id={run.id} />}
     </article>)}
     <div className="work-actions"><button className="work-button" type="button" disabled={loading} onClick={() => setRevision(count => count + 1)}>Refresh run history</button></div>

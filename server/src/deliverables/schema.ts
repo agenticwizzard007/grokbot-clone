@@ -1,4 +1,4 @@
-import { db } from '../db.js';
+import { addColumn, db } from '../db.js';
 import '../agent/jobs.js';
 
 // Translated claim/outcome separation from NousResearch/hermes-agent (MIT),
@@ -68,3 +68,24 @@ CREATE TABLE IF NOT EXISTS artifact_delivery_reconciliations (
 const deliveryColumns=new Set((db.prepare('PRAGMA table_info(artifact_deliveries)').all() as {name:string}[]).map(c=>c.name));
 if(!deliveryColumns.has('next_attempt_at'))db.exec('ALTER TABLE artifact_deliveries ADD COLUMN next_attempt_at INTEGER NOT NULL DEFAULT 0');
 if(!deliveryColumns.has('drain_failures'))db.exec('ALTER TABLE artifact_deliveries ADD COLUMN drain_failures INTEGER NOT NULL DEFAULT 0');
+
+// S5 routine occurrences: which scheduled instant a run belongs to, the routine revision it ran with,
+// and the catch-up or missed copy shown in run history. Written only when routine_occurrences is on,
+// except definition_rev, which every new run pins.
+addColumn('routine_executions', 'occurrence_key', 'TEXT');
+addColumn('routine_executions', 'definition_rev', 'INTEGER');
+addColumn('routine_executions', 'report_state', 'TEXT');
+addColumn('routine_executions', 'history_note', 'TEXT');
+
+// S5: routine definition revision, discovery cursor and catch-up window (routines table, additive).
+addColumn('routines', 'discovered_through', 'INTEGER');
+addColumn('routines', 'catch_up_minutes', 'INTEGER DEFAULT 720');
+addColumn('routines', 'revision', 'INTEGER DEFAULT 1');
+addColumn('routines', 'overlap_policy', "TEXT DEFAULT 'supersede_waiting'");
+// MPR-02.1: any edit to schedule, zone or prompt, from any code path, bumps the revision and restarts
+// discovery, so no missed run is ever invented for the old schedule. scheduleRoutine (called after every
+// edit) or the next scan sets discovered_through back to now.
+db.exec(`CREATE TRIGGER IF NOT EXISTS routine_definition_revision AFTER UPDATE OF schedule,timezone,prompt ON routines
+  WHEN NEW.schedule IS NOT OLD.schedule OR NEW.timezone IS NOT OLD.timezone OR NEW.prompt IS NOT OLD.prompt
+  BEGIN UPDATE routines SET revision=COALESCE(NEW.revision,1)+1,discovered_through=NULL WHERE id=NEW.id; END;`);
+

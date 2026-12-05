@@ -5,14 +5,44 @@ import type { Routine } from './types.js';
 import { isEventSchedule, setEventRoutineEnabled } from './triggers.js';
 import { checkRoutineRun, noteSkipped, type RunCheck } from './routine-limits.js';
 import { legacyWorkHeld } from './security/legacy-work.js';
-import { bindRoutineJob, reserveRoutineRun } from './deliverables/runs.js';
+import { bindRoutineJob, recordMissedRun, reserveRoutineRun } from './deliverables/runs.js';
 import { DeliverableError } from './deliverables/types.js';
 import { newId } from './lib/ids.js';
+import { flagMode, observe, type FlagMode } from './lib/flags.js';
+import { assertTenant, isTenant, tenantId } from './deployment.js';
 export { onJobStarted, onJobFinished } from './deliverables/runs.js';
 export { recordArtifact } from './deliverables/artifacts.js';
 
+// ---------- durable occurrences (S5, flag routine_occurrences) ----------
+// Additive only. Rows are written only while the flag is log or on.
+db.exec(`CREATE TABLE IF NOT EXISTS routine_occurrences (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  routine_id TEXT NOT NULL REFERENCES routines(id) ON DELETE CASCADE,
+  occurrence_key TEXT NOT NULL, scheduled_at INTEGER NOT NULL, definition_rev INTEGER NOT NULL,
+  status TEXT NOT NULL CHECK(status IN ('pending','admitted','missed','skipped','superseded')),
+  run_id TEXT, coalesced INTEGER NOT NULL DEFAULT 1, first_key TEXT, reason TEXT,
+  created_at INTEGER NOT NULL, decided_at INTEGER,
+  PRIMARY KEY(routine_id, occurrence_key)
+);
+CREATE INDEX IF NOT EXISTS routine_occurrence_owner ON routine_occurrences(user_id, routine_id, status);`);
+// routines columns and the revision trigger live in deliverables/schema.ts, which every run path loads.
+
+const FLAG = 'routine_occurrences';
+/** A slot found this late or less is simply on time (the scan runs every 60 s). */
+export const ON_TIME_GRACE_MS = 120_000;
+/** One-time schedules run up to this late, then are recorded missed and retired (MPR-04.3). */
+export const ONE_TIME_GRACE_MS = 15 * 60_000;
+/** Herd control (MPR-04.5): admissions per account per tick. At most one per routine. */
+export const MAX_ADMISSIONS_PER_ACCOUNT = 10;
+const MAX_SLOTS = 100_000;
+
 const jobs = new Map<string, Cron>();
+/** Routines whose croner timer was deliberately not armed because the flag was on for their account. */
+const unarmed = new Set<string>();
 let enqueueFn: ((botId: string, t: any) => string | void) | null = null;
+
+const ownerOfBot = (botId: string) => (db.prepare('SELECT user_id FROM bots WHERE id=?').get(botId) as { user_id: string } | undefined)?.user_id;
+const modeForBot = (botId: string): FlagMode => flagMode(FLAG, ownerOfBot(botId));
 
 export function initRoutines(enqueue: (botId: string, t: any) => string | void) {
   enqueueFn = enqueue;
@@ -21,12 +51,16 @@ export function initRoutines(enqueue: (botId: string, t: any) => string | void) 
   console.log(`[routines] scheduled ${jobs.size}`);
 }
 
-export function scheduleRoutine(r: Pick<Routine, 'id' | 'botId' | 'name' | 'prompt' | 'schedule' | 'timezone'>) {
-  if (isEventSchedule(r.schedule)) return setEventRoutineEnabled(r.id, true);
-  unscheduleRoutine(r.id);
+function arm(r: Pick<Routine, 'id' | 'botId' | 'schedule' | 'timezone'>) {
   try {
     const job = new Cron(r.schedule, { timezone: r.timezone || 'UTC', protect: true }, () => {
-      runRoutine(r.id, 'schedule', { fireKey: `schedule:${job.previousRun()?.getTime() ?? Date.now()}` });
+      const owner = ownerOfBot(r.botId), mode = flagMode(FLAG, owner);
+      // The flag was turned on after this timer was armed: the proactive scan owns the routine now.
+      if (mode === 'on') return;
+      const firedAt = Date.now();
+      const result = runRoutine(r.id, 'schedule', { fireKey: `schedule:${job.previousRun()?.getTime() ?? Date.now()}` });
+      if (mode === 'log' && owner) observe({ flag: FLAG, kind: 'croner_fire', decision: result.ok ? 'fired' : 'skipped', userId: owner,
+        detail: { routineId: r.id, firedAt, runId: result.ok ? result.runId ?? null : null, reason: result.ok ? null : result.reason } });
     });
     jobs.set(r.id, job);
   } catch (e) {
@@ -34,15 +68,40 @@ export function scheduleRoutine(r: Pick<Routine, 'id' | 'botId' | 'name' | 'prom
   }
 }
 
-export function unscheduleRoutine(id: string) {
+export function scheduleRoutine(r: Pick<Routine, 'id' | 'botId' | 'name' | 'prompt' | 'schedule' | 'timezone'>) {
+  if (isEventSchedule(r.schedule)) return setEventRoutineEnabled(r.id, true);
+  disarm(r.id);
+  const mode = modeForBot(r.botId);
+  // First sight, a resume or an edit starts discovery now: never back-fill.
+  if (mode !== 'off') db.prepare('UPDATE routines SET discovered_through=? WHERE id=? AND discovered_through IS NULL').run(now(), r.id);
+  if (mode === 'on') { unarmed.add(r.id); return; }
+  arm(r);
+}
+
+/** main's unscheduleRoutine body. */
+function disarm(id: string) {
   const row = db.prepare('SELECT schedule FROM routines WHERE id=?').get(id) as any;
   if (row && isEventSchedule(row.schedule)) return setEventRoutineEnabled(id, false);
   jobs.get(id)?.stop();
   jobs.delete(id);
+  unarmed.delete(id);
 }
 
+export function unscheduleRoutine(id: string) {
+  const result = disarm(id);
+  // A paused routine owes nothing for the pause: discovery restarts when it is scheduled again.
+  const row = db.prepare('SELECT r.bot_id FROM routines r WHERE r.id=?').get(id) as { bot_id: string } | undefined;
+  if (row && modeForBot(row.bot_id) !== 'off') db.prepare('UPDATE routines SET discovered_through=NULL WHERE id=?').run(id);
+  return result;
+}
+
+/** Test seam: ids of routines with an armed croner timer. */
+export function armedRoutineIds() { return [...jobs.keys()].sort(); }
+
+type RunOptions = { fireKey?: string; occurrenceKey?: string; definitionRev?: number; historyNote?: string; reportState?: string };
+
 /** Run a routine now (on its schedule, or "run now" from the app), within the guardrails in routine-limits.ts. */
-export function runRoutine(id: string, kind: 'schedule' | 'manual' = 'manual', options: { fireKey?: string } = {}): RunCheck & { runId?: string; jobId?: string } {
+export function runRoutine(id: string, kind: 'schedule' | 'manual' = 'manual', options: RunOptions = {}): RunCheck & { runId?: string; jobId?: string } {
   const r = db.prepare('SELECT * FROM routines WHERE id=?').get(id) as any;
   if (!r || !enqueueFn) return { ok: false, reason: 'routine not found' };
   const owner = (db.prepare('SELECT user_id FROM bots WHERE id=?').get(r.bot_id) as { user_id: string } | undefined)?.user_id;
@@ -51,7 +110,8 @@ export function runRoutine(id: string, kind: 'schedule' | 'manual' = 'manual', o
   try {
     const result = db.transaction(() => {
       const reserved = reserveRoutineRun({ userId: owner, botId: r.bot_id, routineId: id, name: r.name, kind,
-        fireKey: options.fireKey ?? (kind === 'schedule' ? `schedule:${Math.floor(now() / 60_000)}` : newId('manual')) });
+        fireKey: options.fireKey ?? (kind === 'schedule' ? `schedule:${Math.floor(now() / 60_000)}` : newId('manual')),
+        occurrenceKey: options.occurrenceKey, definitionRev: options.definitionRev, historyNote: options.historyNote, reportState: options.reportState });
       if (!reserved.created) return { ok: true as const, runId: reserved.run.id, jobId: reserved.run.jobId ?? undefined, created: false };
       const check = checkRoutineRun(r, kind);
       if (!check.ok) throw new DeliverableError(check.reason, 409);
@@ -74,5 +134,165 @@ export function runRoutine(id: string, kind: 'schedule' | 'manual' = 'manual', o
     const reason = e instanceof Error ? e.message : 'Routine could not be queued.';
     noteSkipped(r, reason);
     return { ok: false, reason };
+  }
+}
+
+// ---------- occurrence scan (called once per proactive tick) ----------
+
+export const isOneTimeSchedule = (schedule: string) => /^\d{4}-\d{2}-\d{2}T/.test(schedule.trim());
+
+const clock = (time: number, tz: string) =>
+  new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }).format(new Date(time)).replace(/[  ]/g, ' ');
+const dayClock = (time: number, tz: string) =>
+  `${new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short' }).format(new Date(time))} ${clock(time, tz)}`;
+function windowText(minutes: number) {
+  if (minutes % 60 === 0) { const h = minutes / 60; return `${h} hour${h === 1 ? '' : 's'}`; }
+  return `${minutes} minute${minutes === 1 ? '' : 's'}`;
+}
+
+/** B1.1: the admitted run row when it ran late. */
+export function catchUpNote(ranAt: number, scheduledAt: number, tz: string, oneTime = false) {
+  return `Ran at ${clock(ranAt, tz)} to catch up on the ${clock(scheduledAt, tz)} ${oneTime ? 'reminder' : 'run'}.`;
+}
+
+/** B1.2 to B1.5: the coalesced missed row. */
+export function missedNote(m: { count: number; first: number; last: number; tz: string; ranNewer: boolean; oneTime: boolean; windowMinutes: number }) {
+  const range = `Missed ${m.count} runs while Swarm was offline (${dayClock(m.first, m.tz)} to ${dayClock(m.last, m.tz)}).`;
+  if (m.oneTime) return `Missed the ${clock(m.last, m.tz)} reminder while Swarm was offline. It was more than 15 minutes late, so it was not run.`;
+  if (m.ranNewer) return m.count === 1 ? `Missed the ${clock(m.last, m.tz)} run while Swarm was offline.` : `${range} Ran once to catch up.`;
+  const one = `Missed the ${clock(m.last, m.tz)} run while Swarm was offline.`;
+  if (m.windowMinutes <= 0) return m.count === 1 ? `${one} Catch-up is off for this routine, so it was not run.` : `${range} Catch-up is off for this routine, so none were run.`;
+  const late = windowText(m.windowMinutes);
+  return m.count === 1 ? `${one} It was more than ${late} late, so it was not run.` : `${range} The latest was more than ${late} late, so none were run.`;
+}
+
+/** Slots in (from, to], computed with croner as a calculator only (no callback, never started). */
+function slotsBetween(schedule: string, tz: string, from: number, to: number) {
+  const cron = new Cron(schedule, { timezone: tz, paused: true });
+  let count = 0, first = 0, last = 0, prev = 0;
+  for (let d = cron.nextRun(new Date(from)); d && d.getTime() <= to && count < MAX_SLOTS; d = cron.nextRun(d)) {
+    count++; prev = last; last = d.getTime(); if (count === 1) first = last;
+  }
+  return count ? { count, first, last, prev } : null;
+}
+
+const iso = (t: number) => new Date(t).toISOString();
+
+/** Test seam: called inside each routine's transaction just before admission. */
+export const occurrenceTestHooks: { beforeAdmit?: (routineId: string) => void } = {};
+
+/** Discovery plus admission for one routine, in one immediate transaction. Returns true when an occurrence was admitted (or would be, in log). */
+function scanRoutine(id: string, userId: string, mode: 'log' | 'on', time: number, mayAdmit: boolean): boolean {
+  return db.transaction(() => {
+    const r = db.prepare('SELECT r.* FROM routines r JOIN bots b ON b.id=r.bot_id WHERE r.id=? AND b.user_id=?').get(id, userId) as any;
+    if (!r || isEventSchedule(r.schedule)) return false;
+    const pendingOff = (reason: string) => db.prepare("UPDATE routine_occurrences SET status='skipped',reason=?,decided_at=? WHERE routine_id=? AND status='pending'").run(reason, time, id);
+    if (!r.enabled) {
+      pendingOff('paused');
+      if (r.discovered_through !== null) db.prepare('UPDATE routines SET discovered_through=NULL WHERE id=?').run(id);
+      return false;
+    }
+    const rev = r.revision ?? 1, tz = r.timezone || 'UTC', oneTime = isOneTimeSchedule(r.schedule);
+    db.prepare("UPDATE routine_occurrences SET status='superseded',reason='edited',decided_at=? WHERE routine_id=? AND status='pending' AND definition_rev<>?").run(time, id, rev);
+    if (r.discovered_through === null || r.discovered_through === undefined) {
+      db.prepare('UPDATE routines SET discovered_through=? WHERE id=?').run(time, id);
+    } else if (time > r.discovered_through) {
+      let slots: ReturnType<typeof slotsBetween>;
+      try { slots = slotsBetween(r.schedule, tz, r.discovered_through, time); }
+      catch { return false; } // a bad schedule is never armed by croner either
+      if (slots) {
+        const windowMinutes = Math.max(0, Number(r.catch_up_minutes ?? 720) || 0);
+        const allowed = Math.max(oneTime ? ONE_TIME_GRACE_MS : windowMinutes * 60_000, ON_TIME_GRACE_MS);
+        const admit = time - slots.last <= allowed;
+        if (admit) {
+          db.prepare("UPDATE routine_occurrences SET status='superseded',reason='newer occurrence',decided_at=? WHERE routine_id=? AND status='pending'").run(time, id);
+          db.prepare("INSERT OR IGNORE INTO routine_occurrences(user_id,routine_id,occurrence_key,scheduled_at,definition_rev,status,reason,created_at) VALUES(?,?,?,?,?,'pending',?,?)")
+            .run(userId, id, iso(slots.last), slots.last, rev, mode === 'log' ? 'log' : null, time);
+        }
+        const missed = admit ? slots.count - 1 : slots.count;
+        if (missed > 0) {
+          const lastMissed = admit ? slots.prev : slots.last;
+          const why = mode === 'log' ? 'log' : admit ? 'offline' : oneTime ? 'one_time_late' : windowMinutes <= 0 ? 'catch_up_off' : 'too_late';
+          db.prepare("INSERT OR IGNORE INTO routine_occurrences(user_id,routine_id,occurrence_key,scheduled_at,definition_rev,status,coalesced,first_key,reason,created_at,decided_at) VALUES(?,?,?,?,?,'missed',?,?,?,?,?)")
+            .run(userId, id, iso(lastMissed), lastMissed, rev, missed, iso(slots.first), why, time, time);
+          if (mode === 'on') {
+            recordMissedRun({ userId, botId: r.bot_id, routineId: id, name: r.name, occurrenceKey: iso(lastMissed), definitionRev: rev, at: time,
+              note: missedNote({ count: missed, first: slots.first, last: lastMissed, tz, ranNewer: admit, oneTime, windowMinutes }) });
+            if (oneTime && !admit) { // retired: nothing is left to run
+              db.prepare('UPDATE routines SET enabled=0 WHERE id=?').run(id);
+              jobs.get(id)?.stop(); jobs.delete(id); unarmed.delete(id);
+            }
+          }
+        }
+      }
+      db.prepare('UPDATE routines SET discovered_through=? WHERE id=?').run(time, id);
+    }
+    if (!mayAdmit) return false;
+    const p = db.prepare("SELECT * FROM routine_occurrences WHERE routine_id=? AND status='pending' ORDER BY scheduled_at DESC LIMIT 1").get(id) as any;
+    if (!p) return false;
+    occurrenceTestHooks.beforeAdmit?.(id);
+    if (mode === 'on' && p.reason === 'log') {
+      // Discovered while croner still fired (log). Croner may already have run it, so it is never run here.
+      db.prepare("UPDATE routine_occurrences SET status='superseded',decided_at=? WHERE routine_id=? AND occurrence_key=? AND status='pending'").run(time, id, p.occurrence_key);
+      return false;
+    }
+    if (mode === 'log') {
+      db.prepare("UPDATE routine_occurrences SET status='admitted',reason='log',decided_at=? WHERE routine_id=? AND occurrence_key=? AND status='pending'").run(time, id, p.occurrence_key);
+      return true;
+    }
+    const late = p.created_at - p.scheduled_at > ON_TIME_GRACE_MS;
+    const result = runRoutine(id, 'schedule', { fireKey: `schedule:${p.occurrence_key}`, occurrenceKey: p.occurrence_key, definitionRev: p.definition_rev,
+      historyNote: late ? catchUpNote(time, p.scheduled_at, tz, oneTime) : undefined, reportState: late ? 'catch_up' : undefined });
+    db.prepare('UPDATE routine_occurrences SET status=?,run_id=?,reason=?,decided_at=? WHERE routine_id=? AND occurrence_key=? AND status=\'pending\'')
+      .run(result.ok ? 'admitted' : 'skipped', result.ok ? result.runId ?? null : null, result.ok ? null : result.reason, time, id, p.occurrence_key);
+    return true;
+  }).immediate();
+}
+
+/** Keeps croner timers in line with the account's mode when the flag changes without a restart. */
+function reconcileTimers(rows: { id: string; bot_id: string; enabled: number; schedule: string; timezone: string }[], mode: FlagMode) {
+  for (const r of rows) {
+    if (mode === 'on') {
+      if (jobs.has(r.id)) { jobs.get(r.id)!.stop(); jobs.delete(r.id); if (r.enabled) unarmed.add(r.id); }
+    } else if (unarmed.has(r.id)) {
+      unarmed.delete(r.id);
+      if (r.enabled) arm({ id: r.id, botId: r.bot_id, schedule: r.schedule, timezone: r.timezone });
+    }
+  }
+}
+
+/**
+ * MPR-04.1 to 04.5: the one due scan, called by tickProactive every 60 s. off does nothing but forget
+ * discovery (so turning the flag on later never back-fills); log records would-admit and would-miss rows
+ * while croner still fires; on admits through runRoutine with fire_key schedule:<occurrence_key>.
+ */
+export function scanRoutineOccurrences(time = now()) {
+  if (!db.open) return;
+  const rows = db.prepare(`SELECT r.id,r.bot_id,r.enabled,r.schedule,r.timezone,b.user_id FROM routines r JOIN bots b ON b.id=r.bot_id
+    WHERE r.schedule NOT LIKE 'event:%'
+    ORDER BY b.user_id,(SELECT MIN(o.scheduled_at) FROM routine_occurrences o WHERE o.routine_id=r.id AND o.status='pending') IS NULL,
+      (SELECT MIN(o.scheduled_at) FROM routine_occurrences o WHERE o.routine_id=r.id AND o.status='pending'),r.id`).all() as any[];
+  const byUser = new Map<string, any[]>();
+  for (const r of rows) { const list = byUser.get(r.user_id) ?? []; list.push(r); byUser.set(r.user_id, list); }
+  for (const [userId, list] of byUser) {
+    if (isTenant && userId !== tenantId) continue;
+    try {
+      assertTenant(userId);
+      const mode = flagMode(FLAG, userId);
+      reconcileTimers(list, mode);
+      if (mode === 'off') {
+        db.prepare('UPDATE routines SET discovered_through=NULL WHERE discovered_through IS NOT NULL AND bot_id IN (SELECT id FROM bots WHERE user_id=?)').run(userId);
+        db.prepare("UPDATE routine_occurrences SET status='skipped',reason='flag off',decided_at=? WHERE user_id=? AND status='pending'").run(time, userId);
+        continue;
+      }
+      if (legacyWorkHeld(userId) || (mode === 'on' && !enqueueFn)) continue;
+      let admissions = 0;
+      for (const r of list) {
+        try { if (scanRoutine(r.id, userId, mode, time, admissions < MAX_ADMISSIONS_PER_ACCOUNT)) admissions++; }
+        catch (e) { console.warn('[routines] occurrence scan', r.id, (e as Error).message); }
+      }
+    } catch (e) {
+      console.warn('[routines] occurrence scan', userId, (e as Error).message);
+    }
   }
 }

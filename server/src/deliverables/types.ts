@@ -6,6 +6,8 @@ export interface RoutineRun {
   id: string; botId: string; routineId: string; routineName: string; jobId: string | null;
   kind: string; status: RoutineRunStatus; error: string | null;
   createdAt: number; startedAt: number | null; finishedAt: number | null;
+  /** Catch-up or missed-run copy (routine_occurrences on only). */
+  note?: string;
 }
 export interface Artifact {
   id: string; botId: string; runId: string | null; jobId: string | null;
