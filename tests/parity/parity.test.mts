@@ -342,7 +342,8 @@ test('P26 a new message while a multi-step turn runs: it reaches the same turn',
   });
   enqueue(id, { type: 'user', text: 'Make a plan file for Monday.' });
   await until(() => getLive(id).isRunning, 2000); await new Promise(r => setTimeout(r, 200));
-  steerAt = Date.now(); enqueue(id, { type: 'user', text: 'Also add Tuesday.' });
+  // Sent the way the composer sends it (S17): mode 'steer' joins the running turn when turn_steer is on; otherwise it queues.
+  steerAt = Date.now(); await app.request(`/api/bots/${id}/messages`, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ text: 'Also add Tuesday.', mode: 'steer' }) });
   await settleAgentJobs();
   const v = view(id);
   const stale = v.said.includes('Saved plan.txt with Monday.');

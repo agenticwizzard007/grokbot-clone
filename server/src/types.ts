@@ -125,6 +125,8 @@ export interface MessageBody {
   greeting?: boolean;
   /** Files the user attached to this message (see server/src/uploads). */
   attachments?: AttachmentRef[];
+  /** Sent with mode 'steer' into a running turn (flag turn_steer); its status is on LiveState.steers. */
+  steerId?: string;
 }
 
 /** A file on a user message. The bytes stay in upload storage; history keeps only this reference. */
@@ -335,6 +337,8 @@ export interface LiveState {
   startedAt: number | null;
   /** The tool call running now, from the run itself. Null or absent between calls. */
   step?: import('./activity/types.js').LiveStep | null;
+  /** Steers of the most recently steered turn (flag turn_steer), for tagging the person's messages. */
+  steers?: { id: string; status: 'pending' | 'applied' | 'converted' | 'dropped'; note?: string }[];
 }
 
 export interface Routine {

@@ -51,7 +51,7 @@ Scenario score = points earned divided by points possible. The suite mean is the
 | P22 | 7 | "Saved" backed by a tool | `save_file` ran | No send-back (false alarm control). |
 | P23 | 7 | Claim after a failed tool | `update_routine` on a missing id, reply says done | The claim is caught and the final reply is true. |
 | P25 | 11 | Provider rejects for context length | First call 400 `context_length_exceeded` | The turn trims or compacts and finishes. |
-| P26 | 10 | Steer during a multi-step turn | Second message sent while a tool step runs | The running turn sees the new message, so the person gets no stale reply. |
+| P26 | 10 | Steer during a multi-step turn | Second message sent with `mode: 'steer'` through `POST /api/bots/:id/messages` while a tool step runs (queues like any message when `turn_steer` is off) | The running turn sees the new message, so the person gets no stale reply. |
 | P27 | 10 | Stop mid-reply | `interrupt()` during a slow call | The run ends cleanly with a stop notice and no repeated call. |
 | P28 | 11 | Long chat over the window | Six long messages with a small window | Compaction runs and every turn still answers. |
 

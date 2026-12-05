@@ -53,6 +53,7 @@ import { currentComputerRevision, executionAudience } from '../usage-context.js'
 import { approvalBinding } from '../security/approval.js';
 import { acceptJob, beginJob, finishJob, recoverJobs, beginTool, finishTool } from './jobs.js';
 import { observeStopGates } from './stop-gates.js';
+import { applySteers, convertSteersAtTurnEnd } from './steer.js';
 import { afterCommit } from '../lib/commit-effects.js';
 import { BrowserRecovery } from './browser-recovery.js';
 import { assembleToolCatalog, isSchemaRetry, resolveToolCall, SCHEMA_CHANGED, toolSchemaHash, validateToolArguments } from './tool-catalog.js';
@@ -292,6 +293,7 @@ function scheduleAdmittedJob(jobId: string, userId: string, botId: string, trigg
       } catch { db.transaction(()=>{finishJob(jobId,false);const c=completions.get(jobId);if(c){recordCoordinationJobOutcome({userId,botId,jobId,status:c.status,finalText:c.finalText,trigger});onHandoffJobFinished({userId,botId,jobId,status:c.status,finalText:c.finalText,trigger});recordJobCompletion({userId,botId,jobId,trigger,completion:c});}})(); }
     } finally { release(); }
     completions.delete(jobId);
+    convertSteersAtTurnEnd(jobId, botId, enqueue);
     await dispatchJobCompletions(jobId);
   }).catch(() => { finishJob(jobId, false); });
   queues.set(botId, next);
@@ -741,6 +743,18 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
 async function processCalls(ctx: ToolCtx, st: PendingState, options: { nested?: boolean; signal?: AbortSignal; onPause?: (state: PendingState) => void } = {}): Promise<boolean> {
   const { botId, userId } = ctx;
   let failure: string | undefined;
+  // Steer safe point (MPR-13.3): after each recorded tool result, pending steers join that newest
+  // output. Never in a nested batch, a stopped turn or a batch that ends the turn.
+  let steerNote: string | undefined, steerSeen = st.outputs.length;
+  const steerRows = new Map(st.calls.map(call => [call.call_id, call.rowSeq]));
+  const steerSafePoint = () => {
+    if (options.nested || st.outputs.length <= steerSeen) return;
+    steerSeen = st.outputs.length;
+    const item = st.outputs[st.outputs.length - 1];
+    if (st.outputs.some((o: any) => o.__endTurn) || turnSignal(botId)?.aborted) return;
+    steerNote = applySteers({ userId, botId, jobId: ctx.jobId, callId: item.call_id, item,
+      step: () => getRow(botId, steerRows.get(item.call_id) ?? -1)?.body as ToolCallBody | undefined }) ?? steerNote;
+  };
   const assertTurnCanContinue = () => {
     turnSignal(botId)?.throwIfAborted();
     options.signal?.throwIfAborted();
@@ -765,6 +779,7 @@ async function processCalls(ctx: ToolCtx, st: PendingState, options: { nested?: 
     return false;
   };
   while (st.calls.length) {
+    steerSafePoint();
     assertTurnCanContinue();
     if(invalidateStaleContext())break;
     let c = st.calls[0];
@@ -1026,13 +1041,14 @@ async function processCalls(ctx: ToolCtx, st: PendingState, options: { nested?: 
       }
     }
   }
+  steerSafePoint();
   // Batch complete: persist outputs (strip internal markers).
   if (!options.nested) {
     appendHistory(botId, st.outputs.map(({ __endTurn, ...o }: any) => o));
     db.prepare('DELETE FROM pending_turns WHERE bot_id=?').run(botId);
   }
   if (failure) throw new AppToolFailure(failure);
-  setLive(botId, { isRunning: true, activity: { kind: 'thinking', since: now() }, awaiting: null });
+  setLive(botId, { isRunning: true, activity: { kind: 'thinking', ...(steerNote ? { detail: steerNote } : {}), since: now() }, awaiting: null });
   return false;
 }
 
