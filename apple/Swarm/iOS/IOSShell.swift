@@ -17,6 +17,7 @@ struct IOSShell: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onAppear { WebViewRefresh.install(on: model) }
+            .modifier(MacLinking(model: model))
             // When the connection comes back while the reconnect screen is showing,
             // try again without waiting for a tap.
             .onChange(of: network.isOnline) { _, online in
