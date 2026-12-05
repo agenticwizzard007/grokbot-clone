@@ -80,6 +80,14 @@ final class SwarmLaunchTests: XCTestCase {
             Screen(name: "09-usage", route: "settings/usage", signedOut: false, expected: "Usage"),
         ]
         var missing: [String] = []
+        // Warm-up, not captured: on a freshly booted simulator WebKit's content and GPU processes can take about
+        // 30 seconds to start (seen in CI), which would eat the first screen's wait. Start them once, signed out
+        // (this also clears website data), then terminate so every capture below starts from a clean launch.
+        let warmUp = XCUIApplication()
+        warmUp.launchArguments += ["-serverAddress", server, "-SwarmUITestSignedOut", "YES"]
+        warmUp.launch()
+        _ = warmUp.webViews.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", "Continue with")).firstMatch.waitForExistence(timeout: 80)
+        warmUp.terminate()
         for screen in screens {
             let name = screen.name
             let app = XCUIApplication()
