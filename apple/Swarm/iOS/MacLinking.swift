@@ -92,6 +92,8 @@ final class MacLinkCenter: NSObject, ObservableObject, WKScriptMessageHandler {
     /// The one message the web page may send: open the camera scanner. It carries no data.
     static let messageName = "swarmScanner"
     @Published var scanning = false
+    /// Set once this app has opened a /link page (for example from an so.swarms.app://link link at launch).
+    private(set) var openedLinkPage = false
     private weak var model: AppModel?
 
     func install(on model: AppModel) {
@@ -145,6 +147,7 @@ final class MacLinkCenter: NSObject, ObservableObject, WKScriptMessageHandler {
     private func load(_ target: URL, in model: AppModel) {
         model.showingSettings = false
         model.failure = nil
+        if target.path == "/link" { openedLinkPage = true }
         model.webView.load(URLRequest(url: MacLink.freshLoad(target, from: model.webView.url)))
     }
 
