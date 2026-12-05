@@ -7,6 +7,7 @@ import { usePageVisible } from '../../lib/usePageVisible';
 import { useDisplayText } from '../../lib/useDisplayText';
 import { useStore } from '../../store';
 import { Icon } from '../Icon';
+import { CardText } from './CardText';
 import '../../styles/chat-handoff-cards.css';
 
 type Takeover = Extract<CardBody, { card: 'takeover' }>;
@@ -138,7 +139,7 @@ export function TakeoverCard({ row, body }: { row: Row; body: Takeover }) {
   };
   const title = body.status === 'done' || busy ? `You finished on ${botName}'s screen` : body.status === 'waiting' ? `${botName} needs you on its screen` : `${botName}'s screen`;
   const finished = body.status === 'done' || busy;
-  const sub = body.status === 'expired' ? 'The wait ended. Take over, then reply here to continue.' : clean(body.reason);
+  const sub = body.status === 'expired' ? 'The wait ended. Take over, then reply here to continue.' : <CardText text={body.reason} />;
   return (
     <div ref={ref} className={`card takeover-card${body.status === 'waiting' && !busy ? '' : ' is-resolved'}`} data-card="takeover" data-status={busy ? 'done' : body.status}>
       <div className="card__head">
@@ -193,7 +194,7 @@ export function McpCard({ row, body }: { row: Row; body: Mcp }) {
         </div>
         {pending && <span className="approval-card__chip">Needs approval</span>}
       </div>
-      {body.reason && pending && <div className="card__body">{clean(body.reason)}</div>}
+      {body.reason && pending && <div className="card__body"><CardText text={body.reason} /></div>}
       {pending && <>
         <div className="card__body mcp-card__note">Nothing is saved until you allow it. Its tools ask before acting.</div>
         <div className="card__actions">

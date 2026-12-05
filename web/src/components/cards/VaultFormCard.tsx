@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { CardText } from './CardText';
 import { Lock } from 'lucide-react';
 import type { CardBody, Row } from '@shared/types';
 import { Card as LayoutCard } from '../layout';
@@ -32,7 +33,7 @@ export function VaultFormCard({ row, body }: { row: Row; body: VaultCard }) {
         <div className="card__sub">Goes straight to your vault. The agent only gets a reference, never the password.</div>
       </div>
     </div>
-    {body.reason && <div className="card__body">{clean(body.reason)}</div>}
+    {body.reason && <div className="card__body"><CardText text={body.reason} /></div>}
     {pending ? <>
       <ItemForm fixedType="login" initialSite={body.site} initialLabel={body.label} onCancel={() => void dismiss()} onSaved={() => undefined}
         submit={async input => (await vaultApi.create({ ...input, request: ref })).item} />

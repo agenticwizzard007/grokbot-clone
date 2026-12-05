@@ -10,12 +10,12 @@ import { layoutServer } from './layout-fixture.mjs';
 export const root = path.resolve(new URL('..', import.meta.url).pathname);
 export const shots = path.join(root, 'docs/design/fix-1205-d');
 
-export async function fixDServer(evidence) {
+export async function fixDServer(evidence, { seed = 'tests/fixtures/fix-d.seed.mts' } = {}) {
   await mkdir(evidence, { recursive: true });
   await mkdir(shots, { recursive: true });
   const dist = path.relative(root, path.join(evidence, 'dist'));
   await build({ root: path.join(root, 'web'), logLevel: 'warn', build: { outDir: path.join(root, dist), emptyOutDir: true } });
-  const server = await layoutServer({ root, seed: 'tests/fixtures/fix-d.seed.mts', dist });
+  const server = await layoutServer({ root, seed, dist });
   const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
   return { server, browser, close: async () => { await browser.close(); await server.close(); } };
 }

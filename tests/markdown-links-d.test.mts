@@ -44,7 +44,7 @@ test('bare URLs autolink with trailing punctuation left outside the link', () =>
 
 test('a bare URL with an internal id keeps its target but never shows the id', () => {
   const html = render('Open https://swarm-team-app.fly.dev/?screen=bot_0bPEauT14fAW now');
-  assert.deepEqual(anchors(html), [{ href: 'https://swarm-team-app.fly.dev/?screen=bot_0bPEauT14fAW', text: 'swarm-team-app.fly.dev' }]);
+  assert.deepEqual(anchors(html), [{ href: 'https://swarm-team-app.fly.dev/?screen=bot_0bPEauT14fAW', text: 'the live screen' }]);
   assert.doesNotMatch(html.replace(/href="[^"]*"/g, ''), INTERNAL_ID_PATTERN);
 });
 

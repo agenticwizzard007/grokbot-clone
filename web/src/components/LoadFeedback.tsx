@@ -25,7 +25,16 @@ export function RosterFeedback() {
   const loading = useStore(s => s.botsLoading);
   const error = useStore(s => s.botsError);
   const hasBots = useStore(s => s.bots.length > 0);
-  if (loaded && !loading && !error) return null;
+  // A refresh of a roster already on screen (a roster event, a reconnect resync) stays quiet unless it is
+  // slow, so a fast refresh never flashes a banner (FIX-E).
+  const refreshing = loaded && loading && !error;
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!refreshing) { setSlow(false); return; }
+    const timer = setTimeout(() => setSlow(true), 800);
+    return () => clearTimeout(timer);
+  }, [refreshing]);
+  if (loaded && !error && !(refreshing && slow)) return null;
   return <LoadFeedback label="Bots" error={error} loading={loading || (!loaded && !error)} stale={loaded || hasBots} onRetry={() => { void useStore.getState().loadBots().catch(() => {}); }} />;
 }
 
@@ -41,7 +50,7 @@ export function useConnectionLost() {
   return lost;
 }
 
-/** Pinned under the chat header, outside the scrolling thread. */
+/** Pinned under the chat header, over the top of the thread (never in its flow, see .chat__notices). */
 export function ConnectionFeedback() {
   const lost = useConnectionLost();
   if (!lost) return null;
