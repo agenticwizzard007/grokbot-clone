@@ -31,6 +31,8 @@ export interface CliStatus {
   selected: CliProvider | null;
   connected: boolean;
   device: string | null;
+  /** The connected bridge script predates Claude live previews; a new connect command updates it. */
+  bridgeUpdate?: boolean;
   providers: Record<CliProvider, CliProviderStatus>;
   statusUnavailable?: boolean;
   statusChecking?: boolean;
