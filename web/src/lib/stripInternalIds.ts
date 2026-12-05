@@ -20,6 +20,19 @@ export interface StripOptions { botName?: (id: string) => string | undefined }
 /** Replace internal ids with neutral words, keeping the sentence readable. */
 export function stripInternalIds(text: string, options: StripOptions = {}): string {
   if (!text) return text;
+  // Link targets are not prose: rewriting an id inside one (and eating the ")" that closes a
+  // markdown link) breaks the link, so the URL then renders as literal text. Keep them intact.
+  return text.split(LINK_TARGET).map((part, index) => index % 2 ? part : stripProse(part, options)).join('');
+}
+
+/**
+ * Markdown link destinations "](...)" (one level of balanced parentheses), angle autolinks and bare
+ * http(s) URLs. The capture group makes split() keep them at odd indexes.
+ */
+const LINK_TARGET = /(\]\((?:[^()\s]|\([^()\s]*\))*\)|<(?:https?:\/\/|mailto:)[^>\s]+>|\bhttps?:\/\/[^\s<>]+)/g;
+
+function stripProse(text: string, options: StripOptions): string {
+  if (!text) return text;
   return stripOtherIds(text).replace(PATTERN, (match: string, space: string, open: string | undefined, prefix: string, close: string | undefined, offset: number, whole: string) => {
     const kind = prefix.toLowerCase();
     const before = whole.slice(0, offset).trimEnd();

@@ -1,4 +1,6 @@
+import { useLayoutEffect, useRef, useState } from 'react';
 import { ArrowUpRight, Gauge } from 'lucide-react';
+import { useStore } from '../store';
 import { useConfigUI } from '../configStore';
 import { usePlanUsage } from '../lib/planUsage';
 import { connectionName, connectionUnavailable, limitingWindow, remainingUsage, remainingUsageDescription, reportingConnections, usageResetPhrase } from '../lib/usageConnections';
@@ -20,7 +22,23 @@ export function SidebarUsage({ collapsed, onNavigate }: { collapsed: boolean; on
   }).join('. ');
   const label = notConnected ? 'Usage. Not connected. Connect in Models and access'
     : `Usage. ${summary ? details : error ? 'Usage unavailable' : 'Loading usage'}. View all usage`;
-  return <button type="button" className="sidebar-usage usage-card" aria-label={label} title={collapsed ? label : undefined}
+  // The numbers arrive after first paint. Hold the card at its last measured height meanwhile, so the
+  // rows appearing do not push the card (and its heading) up on every load.
+  const userId = useStore(s => s.user?.id);
+  const heightKey = `swarm.sidebarUsageHeight:${userId ?? ''}`;
+  const loading = !summary && !error && !collapsed;
+  const [reserved] = useState(() => { try { return Number(localStorage.getItem(heightKey)) || 0; } catch { return 0; } });
+  const card = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const element = card.current;
+    if (loading || collapsed || !element || !userId) return;
+    const remember = () => { try { localStorage.setItem(heightKey, String(Math.round(element.offsetHeight))); } catch { /* storage full or blocked */ } };
+    remember();
+    const observer = new ResizeObserver(remember);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [loading, collapsed, heightKey, userId]);
+  return <button ref={card} type="button" className="sidebar-usage usage-card" aria-label={label} title={collapsed ? label : undefined} style={loading && reserved ? { minHeight: reserved } : undefined}
     onClick={() => { if (error) void refresh(); useConfigUI.getState().openAppSettings(notConnected ? 'subscriptions' : 'usage'); onNavigate?.(); }}>
     {collapsed ? <Gauge size={20} aria-hidden /> : <>
       <span className="usage-card__heading"><strong>Usage</strong>{!notConnected && <span>{!error && remaining.some(value => value !== null) && 'Remaining '}<ArrowUpRight size={13} aria-hidden /></span>}</span>

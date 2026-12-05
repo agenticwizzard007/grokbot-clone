@@ -1,0 +1,3 @@
+{"type":"system","subtype":"init","cwd":"/tmp/swarm-cli-generate-fixture","session_id":"00000000-0000-4000-8000-000000000011","tools":[],"mcp_servers":[],"model":"claude-opus-5-5","permissionMode":"dontAsk","apiKeySource":"none","uuid":"00000000-0000-4000-8000-000000000012"}
+{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","isUsingOverage":false},"uuid":"00000000-0000-4000-8000-000000000013","session_id":"00000000-0000-4000-8000-000000000011"}
+{"type":"result","subtype":"success","is_error":false,"duration_ms":900,"num_turns":1,"result":"{\"text\":\"Hi.\",\"tool_calls\":[]}","session_id":"00000000-0000-4000-8000-000000000011","usage":{"input_tokens":5,"output_tokens":3},"uuid":"00000000-0000-4000-8000-000000000014"}

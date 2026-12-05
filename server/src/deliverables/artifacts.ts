@@ -15,7 +15,7 @@ interface ArtifactRow { id: string; user_id: string; bot_id: string; run_id: str
   filename: string; mime_type: string; size: number; sha256: string; created_at: number }
 const libraryPath = (a: ArtifactRow) => `Deliverables/${a.id}/${a.filename}`;
 const view = (a: ArtifactRow): Artifact => ({ id: a.id, botId: a.bot_id, runId: a.run_id, jobId: a.job_id,
-  filename: a.filename, mimeType: a.mime_type, size: a.size, sha256: a.sha256, createdAt: a.created_at,
+  filename: a.filename, mimeType: storedMime(a.filename, a.mime_type), size: a.size, sha256: a.sha256, createdAt: a.created_at,
   libraryPath: libraryPath(a), downloadUrl: `/api/deliverables/artifacts/${a.id}/download` });
 const hash = (content: Buffer) => createHash('sha256').update(content).digest('hex');
 const validSegment = (s: string) => /^[A-Za-z0-9_-]{1,120}$/.test(s);
@@ -28,6 +28,20 @@ function filename(name: string) {
 }
 function mime(name: string) {
   return ({ '.md': 'text/markdown', '.txt': 'text/plain', '.csv': 'text/csv', '.json': 'application/json', '.pdf': 'application/pdf', '.html': 'text/html', ...INLINE_IMAGE_TYPES } as Record<string, string>)[path.extname(name).toLowerCase()] ?? 'application/octet-stream';
+}
+/** Types that say nothing about the file, so its extension decides (a server often sends svg as one of these). */
+const GENERIC_MIME = new Set(['application/octet-stream', 'binary/octet-stream', 'application/x-download', 'application/force-download', 'application/unknown']);
+const SVG_TEXT_MIME = new Set(['text/xml', 'application/xml', 'text/plain']);
+/**
+ * The type to store and report for a file. A specific declared type is kept; a generic one, or an
+ * xml/plain type on a .svg name, gives way to the type its extension implies. Also applied on read,
+ * so rows saved as application/octet-stream before this keep working as svg images.
+ */
+export function storedMime(name: string, declared?: string | null) {
+  const inferred = mime(name), value = declared?.trim().toLowerCase();
+  if (!value || !/^[\w.+-]+\/[\w.+-]+$/.test(value) || GENERIC_MIME.has(value)) return inferred;
+  if (inferred === 'image/svg+xml' && SVG_TEXT_MIME.has(value)) return inferred;
+  return value;
 }
 
 /** Directory descriptors + O_NOFOLLOW prevent a changed parent/symlink from crossing Bot storage. */
@@ -78,7 +92,7 @@ export function recordArtifact(input: { userId: string; botId: string; jobId?: s
       fs.fsyncSync(directory);
       const runId = input.jobId ? runIdForJob(input.jobId) : null;
       db.prepare('INSERT INTO output_artifacts(id,user_id,bot_id,run_id,job_id,filename,mime_type,size,sha256,source_key,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
-        .run(id, input.userId, input.botId, runId, input.jobId ?? null, name, input.mimeType && /^[\w.+-]+\/[\w.+-]+$/.test(input.mimeType) ? input.mimeType : mime(name), content.length, sha, source, now());
+        .run(id, input.userId, input.botId, runId, input.jobId ?? null, name, storedMime(name, input.mimeType), content.length, sha, source, now());
       return getArtifact(input.userId, id);
     } finally { fs.closeSync(directory); }
   })();

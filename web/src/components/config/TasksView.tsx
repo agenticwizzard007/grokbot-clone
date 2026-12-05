@@ -74,7 +74,12 @@ function WorkWorkspace() {
   const markWorkflow = useCallback(() => setWorkflowSettled(true), []);
   useEffect(() => { const timer = setTimeout(markWorkflow, 3000); return () => clearTimeout(timer); }, [markWorkflow]);
   const boardShown = useRef(false);
-  if ((tasks !== null || error) && workflowSettled) boardShown.current = true;
+  // The "needs your input" banner sits above the workflow map; wait for its answer too (same 3 s cap),
+  // so it does not push the map and the board down after they appear.
+  const attentionAnswered = attention.items !== null || attention.error;
+  const [attentionWaited, setAttentionWaited] = useState(false);
+  useEffect(() => { const timer = setTimeout(() => setAttentionWaited(true), 3000); return () => clearTimeout(timer); }, []);
+  if ((tasks !== null || error) && workflowSettled && (attentionAnswered || attentionWaited)) boardShown.current = true;
   const firstLoad = !boardShown.current && !unavailable;
   // The Loops button shares the heading row with Add task; wait for that setting so the
   // Add task button appears at its final width.
@@ -137,8 +142,9 @@ function WorkWorkspace() {
           {!unavailable && tab === 'Reports' && <WorkReports key={`${userId}:${workBotKey(selectedBot)}`} botId={botFilter} location={context.report} onLocation={report => updateContext({ report })} onHeading={setHeading} />}
           {tab === 'Tasks' && <div className="tasks-board-area">
           {firstLoad && <TasksBoardSkeleton />}
-          {/* Mounted while hidden so the workflow map loads behind the skeleton. */}
-          <div style={{ display: firstLoad ? 'none' : 'contents' }}>
+          {/* Mounted while hidden so the workflow map loads behind the skeleton. Hidden, not display: none,
+              so the map measures its real width and is already laid out when the board appears. */}
+          <div style={{ display: 'contents', visibility: firstLoad ? 'hidden' : undefined }} aria-hidden={firstLoad || undefined}>
           {needsInput > 0 && <Card tone="warning" className="tasks-needs-input" role="status" data-testid="tasks-needs-input">
             <CircleAlert size={18} aria-hidden /><span>{needsInput} {needsInput === 1 ? 'task needs' : 'tasks need'} your input</span>
             <button type="button" className="link-btn" onClick={review}>Review<ArrowRight size={16} aria-hidden /></button>

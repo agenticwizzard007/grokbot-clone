@@ -1604,7 +1604,7 @@
       ]
     },
     "1280-light-chat-loading": {
-      "reason": "MP2 model picker v2: the composer chip drops its Plan pill (model name and effort label only), so at 1280 the composer field (composer__input) is wider by the freed width (451.09 to 493 px). Every other node and the tokens are unchanged. Phones already hid the pill. Note: this view already differed from the pin on main for earlier, unrelated changes; the snapshot is the branch view, compared with main view by view.",
+      "reason": "MP2 model picker v2: the composer chip drops its Plan pill (model name and effort label only), so at 1280 the composer field (composer__input) is wider by the freed width (451.09 to 493 px). Every other node and the tokens are unchanged. Phones already hid the pill. Note: this view already differed from the pin on main for earlier, unrelated changes; the snapshot is the branch view, compared with main view by view. FIX-D (owner request t217u, CLS under 0.05): while history loads, the composer keeps the line of its note (visibility instead of display), so the dock is 108 px from the first paint and the composer no longer moves up 24 px when the note appears.",
       "reference": "docs/design/model-picker-v2/built/chip-1280-light.png",
       "nodes": [
         {
@@ -1644,7 +1644,7 @@
             364,
             64,
             824,
-            752
+            728
           ],
           "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
           "background": "rgba(0, 0, 0, 0)",
@@ -1657,9 +1657,9 @@
           "class": "layout-page chat-dock",
           "rect": [
             364,
-            816,
+            792,
             824,
-            84
+            108
           ],
           "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
           "background": "rgba(0, 0, 0, 0)",
@@ -1672,7 +1672,7 @@
           "class": "composer",
           "rect": [
             396,
-            816,
+            792,
             760,
             52
           ],
@@ -1687,7 +1687,7 @@
           "class": "composer__input",
           "rect": [
             445,
-            830,
+            806,
             493,
             24
           ],
@@ -2687,7 +2687,7 @@
       ]
     },
     "1280-dark-chat-loading": {
-      "reason": "MP2 model picker v2: the composer chip drops its Plan pill (model name and effort label only), so at 1280 the composer field (composer__input) is wider by the freed width (451.09 to 493 px). Every other node and the tokens are unchanged. Phones already hid the pill. Note: this view already differed from the pin on main for earlier, unrelated changes; the snapshot is the branch view, compared with main view by view.",
+      "reason": "MP2 model picker v2: the composer chip drops its Plan pill (model name and effort label only), so at 1280 the composer field (composer__input) is wider by the freed width (451.09 to 493 px). Every other node and the tokens are unchanged. Phones already hid the pill. Note: this view already differed from the pin on main for earlier, unrelated changes; the snapshot is the branch view, compared with main view by view. FIX-D (owner request t217u, CLS under 0.05): while history loads, the composer keeps the line of its note (visibility instead of display), so the dock is 108 px from the first paint and the composer no longer moves up 24 px when the note appears.",
       "reference": "docs/design/model-picker-v2/built/chip-1280-dark.png",
       "nodes": [
         {
@@ -2727,7 +2727,7 @@
             364,
             64,
             824,
-            752
+            728
           ],
           "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
           "background": "rgba(0, 0, 0, 0)",
@@ -2740,9 +2740,9 @@
           "class": "layout-page chat-dock",
           "rect": [
             364,
-            816,
+            792,
             824,
-            84
+            108
           ],
           "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
           "background": "rgba(0, 0, 0, 0)",
@@ -2755,7 +2755,7 @@
           "class": "composer",
           "rect": [
             396,
-            816,
+            792,
             760,
             52
           ],
@@ -2770,7 +2770,7 @@
           "class": "composer__input",
           "rect": [
             445,
-            830,
+            806,
             493,
             24
           ],
@@ -3108,6 +3108,6 @@
     "390-light-bot-tasks",
     "390-light-bots"
   ],
-  "reviewNote": "Owner authorized reconciliation of all PRs on 2026-11-28. Repin to the already merged and deployed main revision, incorporating approved Tasks, Artifacts, subscription and MCP layouts. Compare all 208 standalone route views exactly; no integration layout exceptions. PB-P (Paper v3 redesign, owner approved): node snapshots for the ten phone views listed in reviewedDifferences replace the pin for those views only; tokens and all other views stay pinned to 3dce7eb. MP2 (model picker v2): node snapshots for the sixteen 1280 chat and room views, where the composer chip drops its Plan pill and the composer field widens; compared with main view by view, nothing else changes.",
+  "reviewNote": "Owner authorized reconciliation of all PRs on 2026-11-28. Repin to the already merged and deployed main revision, incorporating approved Tasks, Artifacts, subscription and MCP layouts. Compare all 208 standalone route views exactly; no integration layout exceptions. PB-P (Paper v3 redesign, owner approved): node snapshots for the ten phone views listed in reviewedDifferences replace the pin for those views only; tokens and all other views stay pinned to 3dce7eb. MP2 (model picker v2): node snapshots for the sixteen 1280 chat and room views, where the composer chip drops its Plan pill and the composer field widens; compared with main view by view, nothing else changes. FIX-D: node snapshots for 1280 light and dark chat-loading move the composer up 24 px while history loads, because the dock now reserves the composer note line; compared with main view by view, nothing else changes.",
   "reviewedFrom": "3dce7eb10f29d8155bb533406e556757616e770b"
 }

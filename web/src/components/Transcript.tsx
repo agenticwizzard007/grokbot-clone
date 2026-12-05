@@ -20,7 +20,7 @@ import { useStore } from '../store';
 import { ActivityLine } from './ActivityLine';
 import { CardRow } from './cards/Cards';
 import { Icon } from './Icon';
-import { Markdown } from './Markdown';
+import { Markdown, preloadMarkdown } from './Markdown';
 import { settingsReferenceParts } from '../lib/navigation';
 import { appToolLabel } from '@shared/tool-activity';
 import { ElapsedTimer, fmtElapsed } from './BrailleSpinner';
@@ -360,6 +360,10 @@ const recoveryStatus: Record<ToolCallBody['status'], string> = {
   interrupted: 'Interrupted before dispatch', queued: 'Queued', running: 'Running', 'awaiting-approval': 'Waiting for approval',
 };
 
+/** Frames of unchanged transcript size before history is shown, and the longest it is ever held back. */
+const SETTLE_FRAMES = 6;
+const SETTLE_MAX_MS = 1500;
+
 interface Props { bot: Bot; generation: number; rows: Row[]; live: LiveState | undefined; loaded: boolean; messageActions?: (row: Row) => ReactNode }
 
 // Card anchors use display: contents, so their child owns the visible rectangle.
@@ -486,6 +490,39 @@ export const Transcript = memo(function Transcript({ bot, generation, rows, live
     observer.observe(el);
     return () => observer.disconnect();
   }, [bot.id, rememberPosition]);
+  // First layout: history, parsed markdown, run logs, images and setup cards all arrive over a few
+  // frames, and pinning to the bottom after each one moved every visible bubble (CLS up to 0.68).
+  // The column stays visibility: hidden (still laid out and measured) until its height has been
+  // stable for a few frames and it is scrolled to the bottom; the skeleton holds the space meanwhile.
+  const settleKey = `${bot.id}:${generation}`;
+  const [settledKey, setSettledKey] = useState<string | null>(null);
+  const settled = settledKey === settleKey;
+  useEffect(() => {
+    if (!loaded || settled) return;
+    let cancelled = false, frame = 0, stable = 0, last = '', ready = false;
+    const done = () => {
+      if (cancelled) return;
+      cancelled = true;
+      const el = scrollRef.current;
+      if (el && stick.current) el.scrollTop = el.scrollHeight;
+      setSettledKey(settleKey);
+    };
+    void Promise.all([preloadMarkdown(), document.fonts?.ready]).catch(() => {}).finally(() => { ready = true; });
+    const tick = () => {
+      if (cancelled) return;
+      const el = scrollRef.current;
+      if (el && stick.current) el.scrollTop = el.scrollHeight;
+      const size = el ? `${el.scrollHeight}:${el.clientHeight}` : '';
+      stable = size === last ? stable + 1 : 0;
+      last = size;
+      if (ready && stable >= SETTLE_FRAMES) done();
+      else frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    // Never hold history back for long, including in a background tab where frames pause.
+    const cap = setTimeout(done, SETTLE_MAX_MS);
+    return () => { cancelled = true; cancelAnimationFrame(frame); clearTimeout(cap); };
+  }, [loaded, settled, settleKey]);
   // Jump to bottom when switching bots.
   useLayoutEffect(() => {
     stick.current = true;
@@ -535,7 +572,7 @@ export const Transcript = memo(function Transcript({ bot, generation, rows, live
     <CompletedReplyAnnouncer key={`${bot.id}:${generation}`} rows={visibleRows} loaded={loaded} botName={bot.name} />
 
     <div className="transcript" ref={scrollRef} onScroll={onScroll} data-bot-id={bot.id} data-generation={generation}>
-      <Page type="chat" className="transcript-page"><div className="transcript__col">
+      <Page type="chat" className="transcript-page"><div className={`transcript__col${loaded && !settled ? ' is-settling' : ''}`} aria-busy={loaded && !settled ? true : undefined}>
     {(paging?.error || (loaded && paging?.loading)) && <LoadFeedback label="messages" error={paging?.error} loading={!!paging?.loading || (!loaded && !paging?.error)} stale={loaded || rows.length > 0} onRetry={() => { void useStore.getState().loadRows(bot.id).catch(() => {}); }} />}
         {!loaded && !paging?.error && <MessageSkeleton />}
         {paging?.olderCursor != null && <button type="button" className="transcript__older" disabled={paging.loadingOlder} onClick={() => useStore.getState().loadOlderRows(bot.id).catch(() => {})}>{paging.loadingOlder ? 'Loading earlier messages...' : 'Earlier messages'}</button>}
@@ -601,6 +638,7 @@ export const Transcript = memo(function Transcript({ bot, generation, rows, live
         {bot.kind !== 'room' && <AgentSetupCard bot={bot} />}
         {bot.isPrimary && <CoworkerSetupCards key={bot.id} coordinator={bot} />}
         {!pendingResponse && showActivity && live && <ActivityLine bot={bot} live={live} rows={visibleRows} secondary={running && <HeartbeatLine botId={bot.id} live={live} inline />} />}
+        {loaded && !settled && !paging?.error && <MessageSkeleton />}
       </div></Page>
     </div>
       {showJump && (

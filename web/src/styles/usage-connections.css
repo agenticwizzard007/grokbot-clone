@@ -54,6 +54,9 @@
 .sidebar-usage.usage-card:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 2px; }
 .usage-card__heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; }
 .usage-card__heading > span { display: inline-flex; align-items: center; gap: 6px; color: var(--color-text-secondary); font-size: 11px; }
+/* The "Remaining" caption arrives with the numbers; the line keeps its height before then. */
+.sidebar-usage .usage-card__heading { min-height: 20px; }
+.sidebar-usage .usage-card__heading > span { min-height: 20px; }
 .paper-shell .usage-card .usage-connection__remaining { font-size: 12px; }
 .usage-card__empty { color: var(--color-text-secondary); font-size: 12px; line-height: 18px; }
 /* Loading holds the height of the two-line "Not connected" state (one connection is about the

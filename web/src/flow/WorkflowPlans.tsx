@@ -1,8 +1,9 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { ArrowRight, Database, GitBranch, Play, Send, Sparkles, Workflow } from 'lucide-react';
 import { workflowPlan, type SetupWorkflow, type WorkflowPlan } from '@shared/workflow-plan';
 import { stripInternalIds } from '../lib/stripInternalIds';
-import { layoutPlan } from './plan-layout';
+import { layoutPlan, type MeasureText } from './plan-layout';
 import './workflow-plans.css';
 
 const kinds = {
@@ -42,10 +43,13 @@ function WorkflowDiagram({ workflow }: { workflow: SetupWorkflow }) {
     if (!element) return;
     const measure = () => { if (element.clientWidth) setWidth(element.clientWidth); };
     measure();
-    const observer = new ResizeObserver(measure); observer.observe(element);
+    // The map can mount inside a display: none board (Tasks holds it behind a skeleton), where it has no
+    // width yet. Apply the first real width before that frame paints, not one frame after it.
+    const observer = new ResizeObserver(() => flushSync(measure)); observer.observe(element);
     return () => observer.disconnect();
   }, []);
-  const layout = useMemo(() => layoutPlan(graph, width), [graph, width]);
+  const measure = useMemo(labelMeasure, []);
+  const layout = useMemo(() => layoutPlan(graph, width, measure), [graph, width, measure]);
   const node = graph.nodes.find(node => node.id === selected)!;
   const select = (target: string) => {
     setSelected(target);
@@ -68,7 +72,8 @@ function WorkflowDiagram({ workflow }: { workflow: SetupWorkflow }) {
           const { icon: Icon, label } = kinds[item.kind];
           return <button key={item.id} ref={element => { if (element) buttons.current.set(item.id, element); else buttons.current.delete(item.id); }}
             type="button" className={`workflow-plan__node is-${item.kind}${selected === item.id ? ' is-selected' : ''}`}
-            style={{ left: item.x, top: item.y, width: item.width, height: item.height }}
+            style={{ left: item.x, top: item.y, width: item.width, height: item.height, ['--plan-label-lines' as string]: Math.max(3, layout.labelLines) }}
+            title={clean(item.label)}
             aria-pressed={selected === item.id} aria-controls={`${id}-detail`}
             onClick={() => setSelected(item.id)}>
             <span className="workflow-plan__kind"><Icon size={14} aria-hidden="true" />{label}</span><strong>{clean(item.label)}</strong>
@@ -89,4 +94,17 @@ function WorkflowDiagram({ workflow }: { workflow: SetupWorkflow }) {
     </div>
     <details className="workflow-plan__text"><summary>Read all steps and connections</summary><ol>{graph.nodes.map(item => <li key={item.id}><strong>{kinds[item.kind].label}: {clean(item.label)}</strong>{item.detail && <p>{clean(item.detail)}</p>}<ul>{graph.edges.filter(edge => edge.from === item.id).map((edge, i) => <li key={i}>{edge.label ? `${clean(edge.label)} → ` : 'Then → '}{clean(graph.nodes.find(other => other.id === edge.to)!.label)}</li>)}</ul></li>)}</ol></details>
   </>;
+}
+
+/**
+ * Canvas text metrics for node labels (600 14px in the app font), so the layout knows each label's
+ * wrapped height before the first paint. 4% slack covers the fallback font used before Inter loads.
+ */
+function labelMeasure(): MeasureText | undefined {
+  if (typeof document === 'undefined') return undefined;
+  const context = document.createElement('canvas').getContext('2d');
+  if (!context) return undefined;
+  const family = getComputedStyle(document.body).fontFamily || 'Inter, sans-serif';
+  context.font = `600 14px ${family}`;
+  return text => context.measureText(text).width * 1.04;
 }

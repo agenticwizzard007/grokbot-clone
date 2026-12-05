@@ -295,7 +295,10 @@ function claudeLimitKind(...values) {
 }
 /**
  * Claude `get_usage` plan windows: { label, usedPercent, resetsAt, kind }. A null utilization is unknown,
- * never 0. `reason` says why nothing was readable, without any account data.
+ * never 0. `reason` says why nothing was readable, without any account data. Only `rate_limits_available: false`
+ * means plan limits do not apply (not-available). `rate_limits: null` with limits available means Claude Code
+ * could not fetch them right now (its usage endpoint failed or was rate limited and it had no earlier answer in
+ * that process): not-reported, which is "no reading yet", never "not shared".
  */
 export function claudeUsageWindows(result) {
   if (!result || typeof result !== 'object') return { windows: [], reason: 'invalid-response' };
@@ -320,6 +323,52 @@ export function claudeUsageWindows(result) {
     windows.push({ label: model ? `${base} · ${model}` : base, ...(kind ? { kind } : {}), usedPercent: w.percent, resetsAt: resetTime(w.resets_at) });
   }
   return windows.length ? { windows } : { windows, reason: 'no-windows' };
+}
+
+const fraction = n => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 10;
+const asPercent = n => Math.round(n * 10_000) / 100;
+/**
+ * Claude plan windows from a turn's stream-json `rate_limit_event`. Claude Code reads them from the
+ * anthropic-ratelimit-unified-* headers of the turn's own API responses: `rate_limit_info.unifiedWindows`
+ * { five_hour, seven_day } with utilization as a fraction of the window (1 is the whole window) and resetsAt
+ * in epoch seconds. Without unifiedWindows, the top-level utilization describes the currently limiting window.
+ * Nothing readable is no windows, never 0.
+ */
+export function claudeRateLimitWindows(info) {
+  if (!info || typeof info !== 'object' || Array.isArray(info)) return [];
+  const windows = [];
+  const unified = info.unifiedWindows && typeof info.unifiedWindows === 'object' && !Array.isArray(info.unifiedWindows) ? info.unifiedWindows : {};
+  for (const [key, label, kind] of CLAUDE_OBJECT_WINDOWS.slice(0, 2)) {
+    const w = unified[key];
+    if (w && typeof w === 'object' && fraction(w.utilization)) windows.push({ label, kind, usedPercent: asPercent(w.utilization), resetsAt: resetTime(w.resetsAt) });
+  }
+  if (!windows.length && fraction(info.utilization)) {
+    const known = CLAUDE_OBJECT_WINDOWS.find(([key]) => key === info.rateLimitType);
+    if (known) windows.push({ label: known[1], kind: known[2], usedPercent: asPercent(info.utilization), resetsAt: resetTime(info.resetsAt) });
+  }
+  return windows;
+}
+/** The latest readable `rate_limit_event` of one Claude turn, as a plan usage reading. */
+export function observedClaudeRateLimits(now = Date.now) {
+  const decoder = new StringDecoder('utf8');
+  let buffer = '', latest = null;
+  return {
+    observe(chunk) {
+      buffer += decoder.write(chunk);
+      let end;
+      while ((end = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, end); buffer = buffer.slice(end + 1);
+        if (!line.includes('"rate_limit_event"')) continue;
+        let event; try { event = JSON.parse(line); } catch { continue; }
+        if (event?.type !== 'rate_limit_event') continue;
+        const windows = claudeRateLimitWindows(event.rate_limit_info);
+        if (windows.length) latest = { available: true, checkedAt: now(), windows, source: 'turn' };
+      }
+      // Only complete lines matter; a huge unfinished line without the event type is not kept.
+      if (buffer.length > 65_536 && !buffer.includes('"rate_limit_event"')) buffer = '';
+    },
+    reading: () => latest,
+  };
 }
 
 /** Codex windows are named by their length, never by slot: 300 minutes is the session window, 10080 the week. */
@@ -832,6 +881,7 @@ async function generateClaude(params, options, cwd, signal) {
   const decoder = new StringDecoder('utf8');
   const onStdout = chunk => {
     options.nativeUsage?.observe(chunk);
+    options.planUsage?.observe(chunk);
     if (!allowed.size) return false;
     pending += decoder.write(chunk);
     let end;
@@ -882,6 +932,9 @@ export async function runGeneration(params, options = {}) {
     const cwd = await mkdtemp(join(tmpdir(), 'swarm-cli-generate-'));
     let mcp;
     const nativeUsage = valid.nativeTools.length ? observedNativeUsage(valid.provider, valid.nativeTools) : undefined;
+    // Claude reports its plan windows during the turn (rate_limit_event). The server keeps the latest reading.
+    const planUsage = valid.provider === 'claude' ? observedClaudeRateLimits() : undefined;
+    const reading = () => planUsage?.reading() ? { planUsage: planUsage.reading() } : {};
     const controller = new AbortController();
     const abort = () => controller.abort(signal.reason instanceof RunnerError ? signal.reason : cancelled());
     signal.addEventListener('abort', abort, { once: true });
@@ -892,14 +945,14 @@ export async function runGeneration(params, options = {}) {
       // Generation fails closed with the policy wording whatever the probe's user-facing hint says.
       if (!status.subscription) throw new RunnerError(status.installed && status.authenticated ? status.error : SUBSCRIPTION_REQUIRED[valid.provider], 'auth');
       if (valid.nativeTools.length) mcp = await nativeMcp(valid, options, controller);
-      const result = await (valid.provider === 'codex' ? generateCodex : generateClaude)(valid, { ...options, nativeMcp: mcp, nativeUsage }, cwd, controller.signal);
+      const result = await (valid.provider === 'codex' ? generateCodex : generateClaude)(valid, { ...options, nativeMcp: mcp, nativeUsage, planUsage }, cwd, controller.signal);
       mcp?.ready();
-      if (mcp?.stopped) return { text: JSON.stringify({ text: '', tool_calls: [] }), stopped: true, ...nativeUsage.snapshot() };
-      if (!mcp) return result;
+      if (mcp?.stopped) return { text: JSON.stringify({ text: '', tool_calls: [] }), stopped: true, ...nativeUsage.snapshot(), ...reading() };
+      if (!mcp) return { ...result, ...reading() };
       const { usage: _usage, usage_status: _usageStatus, ...nativeResult } = result;
-      return { ...nativeResult, ...nativeUsage.result(), ...nativeUsage.diagnostics() };
+      return { ...nativeResult, ...nativeUsage.result(), ...nativeUsage.diagnostics(), ...reading() };
     } catch (error) {
-      if ((mcp?.stopped && !signal.aborted) || (controller.signal.reason instanceof RunnerError && controller.signal.reason.code === 'native_stop')) return { text: JSON.stringify({ text: '', tool_calls: [] }), stopped: true, ...nativeUsage.snapshot() };
+      if ((mcp?.stopped && !signal.aborted) || (controller.signal.reason instanceof RunnerError && controller.signal.reason.code === 'native_stop')) return { text: JSON.stringify({ text: '', tool_calls: [] }), stopped: true, ...nativeUsage.snapshot(), ...reading() };
       throw error;
     } finally {
       // Also release callbacks when a CLI exits while its tool call is pending.

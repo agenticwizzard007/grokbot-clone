@@ -8,6 +8,7 @@ import { modelSelection, useModels } from '../../lib/models';
 import { modelDisplayName } from '../../lib/modelDisplay';
 import { ProviderLabel, ProviderMark } from '../ProviderMark';
 import { useEffect, useId, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useSettledReveal } from '../../lib/useSettledReveal';
 import { Download, Gauge } from 'lucide-react';
 import { useSelectedBot, useStore } from '../../store';
 import type { Bot } from '@shared/types';
@@ -480,8 +481,10 @@ function AccountUsageReport() {
     void usage.refresh();
   };
 
+  // Show the page once its first answers are in, so sections do not pop in one by one.
+  const reveal = useSettledReveal(!!(usage.summary || usage.error) && !!(data || error) && (!canSeeProvider || !!provider || !!providerError));
   return (
-    <div className="usage-page">
+    <div className="usage-page" style={reveal.style} aria-busy={reveal.busy}>
       <Section title="Connected usage"><Card>
         <div className="usage-overview__intro"><button type="button" disabled={usage.loading} onClick={refreshUsage}>{usage.loading ? 'Refreshing…' : 'Refresh'}</button></div>
         {usage.summary ? connections.length ? <UsageConnections connections={connections} outdated={usage.error} /> : <p className="status-empty"><strong>Not connected</strong><span>Connect a plan or add an API key in Models and access to track usage.</span></p> : <p role="status" className="usage-card__note">{usage.error ? 'Usage unavailable. Try refreshing.' : 'Loading usage…'}</p>}

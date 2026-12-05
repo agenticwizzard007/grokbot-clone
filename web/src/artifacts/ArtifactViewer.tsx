@@ -4,7 +4,8 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { ArrowLeft, Check, Copy, Download, FileQuestion, Lock, MessageSquare, RefreshCw, Send, Share2, Users, X } from 'lucide-react';
 import { artifactApi, artifactUrl, type ArtifactDetail } from './api';
-import { artifactKind, artifactTitle, initials } from './presentation';
+import { artifactKind, artifactTitle, initials, isPreviewableImage } from './presentation';
+import { artifactPreviewUrl } from '../lib/savedFiles';
 import { formatBytes } from '../components/config/ui';
 import { DeliverablesPanel } from '../components/config/DeliverablesPanel';
 import { ApiError } from '../lib/api';
@@ -35,7 +36,7 @@ function ArtifactViewer({ id, initialTab = 'preview', onClose }: { id: string; i
   const [tab, setTab] = useState<Tab>(initialTab), [source, setSource] = useState(false);
   const [error, setError] = useState(''), [busy, setBusy] = useState(false), [notice, setNotice] = useState('');
   const [draft, setDraft] = useState(''), [email, setEmail] = useState(''), [role, setRole] = useState<'viewer' | 'commenter'>('commenter');
-  const [delivery, setDelivery] = useState(false), [imageUrl, setImageUrl] = useState('');
+  const [delivery, setDelivery] = useState(false), [imageFailed, setImageFailed] = useState(false);
   const [revision, setRevision] = useState(0);
   const active = useRef(true), mutation = useRef(false), requestId = useRef(crypto.randomUUID());
   const current = () => active.current && useStore.getState().user?.id === userId;
@@ -47,7 +48,7 @@ function ArtifactViewer({ id, initialTab = 'preview', onClose }: { id: string; i
     } catch (err) {
       if (!signal.aborted) {
         setError((err as Error).message);
-        if (err instanceof ApiError && [401, 404].includes(err.status)) { setDetail(undefined); setContent(undefined); setImageUrl(''); }
+        if (err instanceof ApiError && [401, 404].includes(err.status)) { setDetail(undefined); setContent(undefined); }
       }
     }
   }, [id]);
@@ -64,20 +65,8 @@ function ArtifactViewer({ id, initialTab = 'preview', onClose }: { id: string; i
       .catch(err => { if (!controller.signal.aborted) setContentError((err as Error).message); });
     return () => controller.abort();
   }, [id, revision]);
-  const filename = detail?.artifact.filename;
-  useEffect(() => {
-    if (!filename || !/\.(png|jpe?g|gif|webp)$/i.test(filename)) return;
-    const controller = new AbortController(); let objectUrl = '';
-    void fetch(`/api/deliverables/artifacts/${encodeURIComponent(id)}/download`, { credentials: 'include', signal: controller.signal }).then(async response => {
-      if (!response.ok) throw new Error('Image preview is unavailable.');
-      const blob = await response.blob();
-      if (!controller.signal.aborted) {
-        objectUrl = URL.createObjectURL(new Blob([blob], { type: `image/${/\.jpe?g$/i.test(filename) ? 'jpeg' : filename.split('.').pop()!.toLowerCase()}` }));
-        setImageUrl(objectUrl);
-      }
-    }).catch(err => { if (!controller.signal.aborted) setContentError((err as Error).message); });
-    return () => { controller.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl); };
-  }, [id, filename, revision]);
+  // A new artifact or a manual refresh tries the image again after a failed load.
+  useEffect(() => setImageFailed(false), [id, revision]);
   const mutate = async (work: () => Promise<void>) => {
     if (mutation.current) return;
     mutation.current = true; setBusy(true); setError(''); setNotice('');
@@ -104,6 +93,8 @@ function ArtifactViewer({ id, initialTab = 'preview', onClose }: { id: string; i
   const type = artifactKind(artifact.filename), Icon = type.Icon;
   const isOwner = artifact.role === 'owner';
   const html = /\.html?$/i.test(artifact.filename), markdown = /\.md$/i.test(artifact.filename);
+  // Images, svg included, are shown only as <img> of the preview route: svg markup is never put into the page, so its scripts cannot run.
+  const image = !imageFailed && isPreviewableImage(artifact.filename, artifact.mimeType);
   return <div className="artifact-viewer">
     <header className="artifact-viewer__header"><span className={`artifact-file-icon artifact-tone-${type.key}`}><Icon size={24} aria-hidden /></span><div><p className="artifact-eyebrow">{type.label} · {formatBytes(artifact.size)}</p><h2>{artifactTitle(artifact.filename)}</h2><p className="artifact-viewer__filename">{artifact.filename}</p></div><div className="artifact-viewer__actions"><a className="artifact-button" href={artifact.downloadUrl} download={artifact.filename}><Download size={16} aria-hidden /><span>Download</span></a><button className="artifact-button is-primary" type="button" onClick={() => setTab('sharing')}><Share2 size={16} aria-hidden />{isOwner ? 'Share' : 'Access'}</button>{onClose && <button type="button" className="artifact-icon-button" aria-label="Close artifact" onClick={onClose}><X size={20} aria-hidden /></button>}</div></header>
     <div className="artifact-viewer__meta"><span className="artifact-avatar">{initials(artifact.botName)}</span><span>Created by <strong>{artifact.botName}</strong></span><span>·</span><time dateTime={new Date(artifact.createdAt).toISOString()}>{new Date(artifact.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</time><span className="artifact-meta-access">{members.length > 1 ? <Users size={14} aria-hidden /> : <Lock size={14} aria-hidden />}{members.length > 1 ? `Shared with ${members.length - 1} ${members.length === 2 ? 'teammate' : 'teammates'}` : 'Only you'}</span></div>
@@ -117,7 +108,7 @@ function ArtifactViewer({ id, initialTab = 'preview', onClose }: { id: string; i
     <div className="artifact-viewer__content" role="tabpanel" id={`artifact-panel-${id}`} aria-labelledby={`artifact-tab-${id}-${tab}`} tabIndex={0}>
       {tab === 'preview' && <>
         <div className="artifact-preview-toolbar"><span>{source ? 'Source' : 'Artifact preview'}</span>{content != null && (html || markdown) && <button type="button" aria-pressed={source} className="artifact-button" onClick={() => setSource(value => !value)}>{source ? 'Show preview' : 'View source'}</button>}</div>
-        {contentError ? <p className="artifact-error" role="alert">{contentError}</p> : imageUrl ? <div className="artifact-image-preview"><img src={imageUrl} alt={artifact.filename} /></div> : content === undefined ? <p className="artifact-preview-loading" role="status">Loading preview…</p> : content === null ? <div className="artifact-empty"><FileQuestion size={38} aria-hidden /><h3>Ready to download</h3><p>A preview isn’t available for this format or for text over 1 MB. Download the original to open it in your favorite app.</p><a className="artifact-button" href={artifact.downloadUrl} download={artifact.filename}><Download size={16} aria-hidden /> Download artifact</a></div> : html && !source ? <iframe className="artifact-html-preview" title={`Preview of ${artifact.filename}`} sandbox="" referrerPolicy="no-referrer" srcDoc={`<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; base-uri 'none'">${content}`} /> : markdown && !source ? <div className="artifact-markdown"><ReactMarkdown remarkPlugins={[remarkGfm]}>{content}</ReactMarkdown></div> : <pre className="artifact-source"><code>{content}</code></pre>}
+        {image ? <div className="artifact-image-preview"><img key={revision} src={artifactPreviewUrl(id)} alt={artifact.filename} decoding="async" onError={() => setImageFailed(true)} /></div> : contentError ? <p className="artifact-error" role="alert">{contentError}</p> : content === undefined ? <p className="artifact-preview-loading" role="status">Loading preview…</p> : content === null ? <div className="artifact-empty"><FileQuestion size={38} aria-hidden /><h3>Ready to download</h3><p>A preview isn’t available for this format or for text over 1 MB. Download the original to open it in your favorite app.</p><a className="artifact-button" href={artifact.downloadUrl} download={artifact.filename}><Download size={16} aria-hidden /> Download artifact</a></div> : html && !source ? <iframe className="artifact-html-preview" title={`Preview of ${artifact.filename}`} sandbox="" referrerPolicy="no-referrer" srcDoc={`<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; base-uri 'none'">${content}`} /> : markdown && !source ? <div className="artifact-markdown"><ReactMarkdown remarkPlugins={[remarkGfm]}>{content}</ReactMarkdown></div> : <pre className="artifact-source"><code>{content}</code></pre>}
         {html && !source && <p className="artifact-preview-note">Static preview. Download the artifact to use its interactive features.</p>}
         {isOwner && <details className="artifact-delivery" onToggle={event => setDelivery(event.currentTarget.open)}><summary>Send to a connected channel</summary>{delivery && <DeliverablesPanel botId={artifact.botId} artifactId={artifact.id} workspace />}</details>}
       </>}

@@ -24,6 +24,8 @@ const cache = new Map<string, { at: number; value: ReturnType<typeof normalize> 
 const usageRetries = new Map<string, number>();
 /** The last usage read that found no windows, by account/runtime/provider. Cleared by a successful read. */
 const usageFailures = new Map<string, { at: number; reason: string }>();
+/** The outcome of the last usage read (not a turn's report): 'ok' or the bridge's reason code. Logs and backoff only. */
+const usageReadOutcomes = new Map<string, { at: number; reason: string }>();
 const runsFinished = new Map<string, number>();
 const usageRefreshes = new Map<string, Promise<void>>();
 /** When this process last read Codex usage (Codex usage is not part of its catalog). */
@@ -34,6 +36,11 @@ export const CLI_USAGE_MAX_AGE_MS = 30_000;
 export const CLI_USAGE_REFRESH_MS = 60_000;
 /** After a run, wait for bursts of runs to finish; never re-read sooner than this after the previous read. */
 const CLI_USAGE_AFTER_RUN_MS = 15_000;
+/**
+ * Claude Code answered get_usage without limits (its usage endpoint failed or was rate limited). Asking again every
+ * minute keeps that endpoint rate limited, so background reads wait this long; turns still report usage meanwhile.
+ */
+export const CLAUDE_USAGE_UNREPORTED_RETRY_MS = 5 * 60_000;
 
 /** A hosted sign-in can outlive the process. Prefer live status once it has been observed. */
 export function connectedCliProviders(userId: string): CliProvider[] {
@@ -151,18 +158,29 @@ export function cliUsageObservation(userId: string, provider: CliProvider): CliU
   return usageObservation(userId, cliRuntime(userId), provider);
 }
 
-/** Why no reading exists: the plan does not share limits, or the last read failed. Null while none was attempted. */
+/**
+ * How a bridge's reason code for an empty usage read is shown. Only the CLI saying plan limits do not apply
+ * (Claude `rate_limits_available: false`, a Codex login that is not ChatGPT) is not-shared. Limits the CLI could
+ * not fetch yet (not-reported, no-windows) are no reading yet: null, shown as "Awaiting update", never 0.
+ */
+export function usageFailureState(reason: string): 'not-shared' | 'read-failed' | 'bridge-outdated' | null {
+  if (reason === 'not-available') return 'not-shared';
+  if (reason === 'not-reported' || reason === 'no-windows') return null;
+  return reason === 'bridge-outdated' ? 'bridge-outdated' : 'read-failed';
+}
+
+/** Why no reading exists: the plan does not share limits, or the last read failed. Null while none was attempted or none arrived yet. */
 export function cliUsageFailure(userId: string, provider: CliProvider): 'not-shared' | 'read-failed' | 'bridge-outdated' | null {
   const failure = usageFailures.get(`${userId}:${cliRuntime(userId)}:${provider}`);
-  if (!failure) return null;
-  return ['not-available', 'not-reported', 'no-windows'].includes(failure.reason) ? 'not-shared' : failure.reason === 'bridge-outdated' ? 'bridge-outdated' : 'read-failed';
+  return failure ? usageFailureState(failure.reason) : null;
 }
 
 /**
  * Sidebars share the account/runtime/provider catalog and its pending request with the model picker.
  * A read is due when none was made by this process (a restart), when the last one is older than
  * CLI_USAGE_REFRESH_MS, when a reported window has reset or the reading stopped being current, or when a run
- * finished after it. Failures back off for CLI_USAGE_MAX_AGE_MS. Claude reads through its catalog (`get_usage`);
+ * finished after it. Failures back off for CLI_USAGE_MAX_AGE_MS; a Claude answer without limits for
+ * CLAUDE_USAGE_UNREPORTED_RETRY_MS (its turns still report usage). Claude reads through its catalog (`get_usage`);
  * Codex through its own usage read (`codex app-server` → `account/rateLimits/read`), never through the catalog.
  */
 export function refreshCliUsage(userId: string, reportUpdated: () => void): Promise<void> {
@@ -191,6 +209,8 @@ async function readProviderUsage(userId: string, provider: CliProvider, reportUp
   const crossed = last !== undefined && boundaries.some(boundary => last < boundary && boundary <= at);
   const ranSince = last !== undefined && (runsFinished.get(key) ?? 0) > last;
   if (last !== undefined && at - last < CLI_USAGE_REFRESH_MS && !crossed && !ranSince) return;
+  const outcome = usageReadOutcomes.get(key);
+  if (provider === 'claude' && outcome?.reason === 'not-reported' && at - outcome.at < CLAUDE_USAGE_UNREPORTED_RETRY_MS) return;
   try {
     if (provider === 'codex') await loadCodexUsage(userId, runtime, revision);
     else await loadCatalog(userId, provider, last !== undefined, undefined, CLI_USAGE_REFRESH_MS);
@@ -228,12 +248,31 @@ async function loadCodexUsage(userId: string, runtime: CliRuntime, revision: num
   recordUsage(userId, runtime, 'codex', usage.plan ?? null, usage);
 }
 
+const turnUsageSchema = schema.shape.usage.extend({ source: z.literal('turn').optional() });
 /**
- * A finished generation used the plan, so its usage changed. Re-read in the background once runs settle.
- * The read sends no prompt: Claude's `get_usage` control request, Codex's `account/rateLimits/read`.
+ * Claude's plan windows as it reported them during a finished turn (stream-json `rate_limit_event`, from that
+ * turn's own response headers). The latest readable one becomes the persisted reading. Returns whether it did.
  */
-export function noteCliRunFinished(userId: string, provider: CliProvider, reportUpdated: () => void) {
+export function recordCliTurnUsage(userId: string, provider: CliProvider, planUsage: unknown): boolean {
+  if (provider !== 'claude' || planUsage === undefined || planUsage === null) return false;
+  const parsed = turnUsageSchema.safeParse(planUsage);
+  if (!parsed.success || !parsed.data.available || !parsed.data.windows.length) return false;
+  const runtime = cliRuntime(userId);
+  if (!connectedCliProviders(userId).includes(provider)) return false;
+  const key = `${userId}:${runtime}:${provider}`;
+  const plan = cache.get(key)?.value.plan ?? usageObservation(userId, runtime, provider)?.plan ?? null;
+  recordUsage(userId, runtime, provider, plan, parsed.data, 'turn');
+  return true;
+}
+
+/**
+ * A finished generation used the plan, so its usage changed. A Claude turn that reported its plan windows is
+ * recorded at once; Swarm still re-reads in the background once runs settle (get_usage also lists per-model weekly
+ * windows). The read sends no prompt: Claude's `get_usage` control request, Codex's `account/rateLimits/read`.
+ */
+export function noteCliRunFinished(userId: string, provider: CliProvider, reportUpdated: () => void, planUsage?: unknown) {
   const key = `${userId}:${cliRuntime(userId)}:${provider}`;
+  try { if (recordCliTurnUsage(userId, provider, planUsage)) reportUpdated(); } catch { /* the background read still runs */ }
   runsFinished.set(key, Date.now());
   if (runsFinished.size > 500) runsFinished.delete(runsFinished.keys().next().value!);
   if (runRefreshTimers.has(key)) return;
@@ -304,10 +343,11 @@ function waitForCatalog(entry: PendingCatalog, signal?: AbortSignal) {
 }
 
 /** Only a reading with windows replaces the persisted one. An empty read keeps it and records why. */
-function recordUsage(userId: string, runtime: CliRuntime, provider: CliProvider, plan: string | null, usage: z.infer<typeof schema>['usage']) {
+function recordUsage(userId: string, runtime: CliRuntime, provider: CliProvider, plan: string | null, usage: z.infer<typeof schema>['usage'], source: 'read' | 'turn' = 'read') {
   const key = `${userId}:${runtime}:${provider}`;
   if (usage.available && usage.windows.length) {
     usageFailures.delete(key);
+    if (source === 'read') noteReadOutcome(key, 'ok');
     // The bridge's clock may differ; never date a reading later than its arrival.
     const now = Date.now();
     const checkedAt = usage.checkedAt > 0 && usage.checkedAt <= now ? usage.checkedAt : now;
@@ -317,8 +357,16 @@ function recordUsage(userId: string, runtime: CliRuntime, provider: CliProvider,
   const reason = usage.reason ?? 'no-windows';
   if (usageFailures.size >= 500) usageFailures.delete(usageFailures.keys().next().value!);
   usageFailures.set(key, { at: Date.now(), reason });
-  // No account data or token: provider, runner and the bridge's reason code only.
-  console.warn(`[usage] ${provider} plan usage unreadable (${runtime}): ${reason.replace(/[^a-z-]/g, '').slice(0, 40)}`);
+  // Once per change of outcome, not on every poll. No account data or token: provider, runner and the bridge's reason code only.
+  if (noteReadOutcome(key, reason)) console.warn(`[usage] ${provider} plan usage unreadable (${runtime}): ${reason.replace(/[^a-z-]/g, '').slice(0, 40)}`);
+}
+
+/** Records a usage read's outcome. True when it differs from the previous read's. */
+function noteReadOutcome(key: string, reason: string) {
+  const changed = usageReadOutcomes.get(key)?.reason !== reason;
+  if (usageReadOutcomes.size >= 500 && !usageReadOutcomes.has(key)) usageReadOutcomes.delete(usageReadOutcomes.keys().next().value!);
+  usageReadOutcomes.set(key, { at: Date.now(), reason });
+  return changed;
 }
 
 function clearCatalogEntry(key: string, keepUsage = false) {
@@ -334,6 +382,7 @@ function clearCatalogEntry(key: string, keepUsage = false) {
     const provider = parts.pop() as CliProvider, runtime = parts.pop() as CliRuntime;
     const userId = parts.join(':');
     usageFailures.delete(key);
+    usageReadOutcomes.delete(key);
     runsFinished.delete(key);
     clearUsageObservation(userId, runtime, provider);
   }

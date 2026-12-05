@@ -163,6 +163,14 @@ a { color: inherit; }
 .menu__main { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
 .menu__label { overflow: hidden; text-overflow: ellipsis; }
 .menu.has-icons { min-width: 220px; }
+/* Label and hint each keep one line at every width (layout pages let button text wrap, which split
+   "Attach files" and its hint over two lines). The menu sizes to its rows within the viewport; when it
+   cannot, the hint gives way first and both end in an ellipsis. */
+.menu.has-icons { width: max-content; max-width: min(360px, calc(100vw - 16px)); }
+.menu.has-icons .menu__item { white-space: nowrap; }
+.menu.has-icons :is(.menu__label, .menu__hint) { white-space: nowrap; overflow-wrap: normal; word-break: normal; }
+.menu.has-icons .menu__main { flex: 0 1 auto; }
+.menu.has-icons .menu__hint { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .menu.has-icons .menu__item { height: 32px; }
 .menu__icon { flex: none; color: var(--color-text-secondary); transition: color 100ms, transform 100ms; }
 .menu__icon--end { margin-left: auto; }
