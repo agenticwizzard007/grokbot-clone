@@ -68,12 +68,15 @@ final class AppModel: NSObject, ObservableObject {
         _ = macControl
         _ = computerSettings
         #endif
+        let info = Bundle.main.infoDictionary ?? [:]
+        AppLog.write("Swarm \(info["CFBundleShortVersionString"] as? String ?? "?") (\(info["CFBundleVersion"] as? String ?? "?")) started")
         loadHome()
     }
 
     func loadHome() {
         failure = nil
         loading = true
+        AppLog.write(AppLog.connecting(to: server.url))
         webView.load(URLRequest(url: server.url, timeoutInterval: 30))
     }
 
@@ -424,6 +427,7 @@ extension AppModel: WKNavigationDelegate, WKUIDelegate {
         loading = true
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if failure != nil || loading { AppLog.write("Loaded \(AppLog.origin(of: webView.url ?? server.url))") }
         loading = false
         failure = nil
         #if os(macOS)
@@ -436,6 +440,7 @@ extension AppModel: WKNavigationDelegate, WKUIDelegate {
 
     private func failed(_ error: Error) {
         guard (error as NSError).code != NSURLErrorCancelled else { loading = false; return }
+        AppLog.write("Could not reach \(AppLog.origin(of: server.url)) (error \((error as NSError).code))")
         loading = false
         failure = "Couldn’t reach Swarm. Check your connection and server address, then try again."
     }

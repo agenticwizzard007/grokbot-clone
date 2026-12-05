@@ -44,6 +44,8 @@
 	<string>public.app-category.productivity</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>NSScreenCaptureUsageDescription</key>
+	<string>When you enable Use this Mac, Swarm shares your screen with the bots you approve so they can see what they are doing. Stop control at any time with Control+Option+Command+Esc.</string>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>When you enable Use this Mac, Swarm may automate apps and browsers you approve to carry out your bots’ tasks.</string>
 </dict>
