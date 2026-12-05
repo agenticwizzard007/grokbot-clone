@@ -262,6 +262,15 @@ db.prepare("DELETE FROM auth_sessions WHERE length(token)<>64 OR token GLOB '*[^
 db.exec(`CREATE TABLE IF NOT EXISTS account_roles (
  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
  role TEXT NOT NULL CHECK(role='admin'), PRIMARY KEY(user_id,role));`);
+// Feature flags (server/src/lib/flags.ts): per-account overrides and gate observations.
+db.exec(`CREATE TABLE IF NOT EXISTS feature_overrides (
+ user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, flag TEXT NOT NULL,
+ mode TEXT NOT NULL CHECK(mode IN ('off','log','on')), updated_at INTEGER NOT NULL, PRIMARY KEY(user_id,flag));
+CREATE TABLE IF NOT EXISTS gate_observations (
+ id TEXT PRIMARY KEY, user_id TEXT NOT NULL, bot_id TEXT, job_id TEXT, flag TEXT NOT NULL, kind TEXT NOT NULL,
+ mode TEXT NOT NULL, decision TEXT NOT NULL, detail TEXT, created_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS gate_observations_flag_created ON gate_observations(flag,created_at);
+CREATE INDEX IF NOT EXISTS gate_observations_user_created ON gate_observations(user_id,created_at);`);
 if (isTenant) {
   if (db.prepare('SELECT 1 FROM users WHERE id<>? LIMIT 1').get(tenantId)) throw new Error('Foreign accounts in tenant database.');
   db.exec(`CREATE TRIGGER IF NOT EXISTS tenant_users_insert BEFORE INSERT ON users
