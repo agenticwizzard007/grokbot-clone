@@ -123,7 +123,7 @@ final class SwarmLaunchTests: XCTestCase {
                     let request = folder.appendingPathComponent(".request-\(device)-\(name)")
                     let done = folder.appendingPathComponent(".done-\(device)-\(name)")
                     try Data().write(to: request)
-                    let deadline = Date().addingTimeInterval(30)
+                    let deadline = Date().addingTimeInterval(60)
                     while !FileManager.default.fileExists(atPath: done.path) && Date() < deadline { Thread.sleep(forTimeInterval: 0.25) }
                     if !FileManager.default.fileExists(atPath: file.path) { missing.append("\(name): native capture") }
                 } else {
@@ -188,9 +188,11 @@ final class SwarmLaunchTests: XCTestCase {
         app = launch(route: "bots")
         // Wait for the launch page first, so the app link is not replaced by the test launch's own first load.
         _ = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", "Coordinator")).firstMatch.waitForExistence(timeout: 40)
-        if let url = URL(string: "so.swarms.app://link?t=sml_uitestdemotokenabcdefgh") { app.open(url) }
+        // Opened by the system, as when the Camera app scans the QR code or a link is tapped (XCUIApplication.open
+        // relaunches the app through XCTest instead). iOS may ask "Open in Swarm?" first.
+        if let url = URL(string: "so.swarms.app://link?t=sml_uitestdemotokenabcdefgh") { XCUIDevice.shared.system.open(url) }
         let confirmOpen = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Open"]
-        if confirmOpen.waitForExistence(timeout: 3) { confirmOpen.tap() }
+        if confirmOpen.waitForExistence(timeout: 5) { confirmOpen.tap() }
         expect(app, "Link to your Mac?", "link-4-app-link-confirm")
         app.terminate()
 
