@@ -192,6 +192,8 @@ try {
             nameTruncated: name.scrollWidth > name.clientWidth,
             subtitleTruncated: subtitle.scrollWidth > subtitle.clientWidth,
             nameOverflow: getComputedStyle(name).textOverflow,
+            nameTitle: name.title,
+            nameLineHeight: parseFloat(getComputedStyle(name).lineHeight),
             subtitleOverflow: getComputedStyle(subtitle).textOverflow,
           };
         });
@@ -209,10 +211,14 @@ try {
         }
         assert.ok(geometry.anchor.left >= geometry.details.right, `${scenario}: header stays clear of the Bot details button`);
         assert.ok(geometry.subtitle.top >= geometry.pill.bottom, `${scenario}: subtitle remains below the name`);
-        assert.equal(geometry.nameOverflow, 'clip');
+        // FIX-D item 7 (owner request t217u): the header name keeps one line and ends in an ellipsis
+        // when it does not fit, with the full name in its title (it used to wrap onto a second line).
+        assert.equal(geometry.nameOverflow, 'ellipsis');
+        assert.ok(geometry.name.height <= geometry.nameLineHeight + 1, `${scenario}: name on one line`);
+        assert.equal(geometry.nameTitle, name, `${scenario}: full name in the title`);
         assert.equal(geometry.subtitleOverflow, 'clip');
         assert.ok(!geometry.subtitleTruncated, `${scenario}: complete subtitle fits`);
-        assert.ok(!geometry.nameTruncated, `${scenario}: complete name fits`);
+        if (!name.startsWith('QA Long')) assert.ok(!geometry.nameTruncated, `${scenario}: a short name shows in full`);
         await pill.locator('svg').click();
         await page.getByRole('menuitem', { name: 'Bot settings', exact: true }).waitFor();
         assert.equal(await pill.getAttribute('aria-expanded'), 'true');

@@ -33,7 +33,7 @@ try {
       // The long fixture chat really has the content that used to move after first paint.
       const content = await page.evaluate(() => ({
         runLogs: document.querySelectorAll('.transcript .steps').length,
-        code: document.querySelectorAll('.transcript pre').length,
+        code: (document.querySelector('.transcript')?.textContent.match(/export function total/g) ?? []).length,
         images: document.querySelectorAll('.transcript img').length,
         cards: document.querySelectorAll('.transcript .card, .transcript .layout-card').length,
       }));

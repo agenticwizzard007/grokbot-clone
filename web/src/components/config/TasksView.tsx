@@ -74,7 +74,12 @@ function WorkWorkspace() {
   const markWorkflow = useCallback(() => setWorkflowSettled(true), []);
   useEffect(() => { const timer = setTimeout(markWorkflow, 3000); return () => clearTimeout(timer); }, [markWorkflow]);
   const boardShown = useRef(false);
-  if ((tasks !== null || error) && workflowSettled) boardShown.current = true;
+  // The "needs your input" banner sits above the workflow map; wait for its answer too (same 3 s cap),
+  // so it does not push the map and the board down after they appear.
+  const attentionAnswered = attention.items !== null || attention.error;
+  const [attentionWaited, setAttentionWaited] = useState(false);
+  useEffect(() => { const timer = setTimeout(() => setAttentionWaited(true), 3000); return () => clearTimeout(timer); }, []);
+  if ((tasks !== null || error) && workflowSettled && (attentionAnswered || attentionWaited)) boardShown.current = true;
   const firstLoad = !boardShown.current && !unavailable;
   // The Loops button shares the heading row with Add task; wait for that setting so the
   // Add task button appears at its final width.
