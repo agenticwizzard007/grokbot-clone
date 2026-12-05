@@ -12,6 +12,7 @@ import type { NativeToolHandler } from './native-tools.js';
 import { hasNativeTools, ToolCallbacks } from './tool-callback.js';
 import { withCliDiagnostics } from './diagnostics.js';
 import { attribution } from '../usage-context.js';
+import { isOn } from '../lib/flags.js';
 import { recordCliRun } from './run-diagnostics.js';
 
 export interface CliAuthStatus { installed: boolean; authenticated: boolean; subscription: boolean; error?: string }
@@ -21,18 +22,43 @@ interface Pending { finish: (error?: Error, value?: unknown) => void; toolCall: 
 export type CliStreamEvent = { type: 'delta'; text: string } | { type: 'progress'; status: string };
 export type CliStreamHandler = (event: CliStreamEvent) => void;
 const PROGRESS_TEXT: Record<string, string> = { reasoning: 'Thinking through the reply', writing: 'Writing the reply' };
+/** Plain progress (tenant_stream on): every runner status key and its words, in one place. */
+const PLAIN_PROGRESS_TEXT: Record<string, string> = {
+  reasoning: 'Thinking', writing: 'Writing the reply', command: 'Running a command', editing: 'Editing files',
+  reading: 'Reading a file', searching: 'Searching the web', planning: 'Updating the plan',
+};
+/** A tool name from the runner ("tool:read_app") becomes plain words ("Using read app"); anything else is dropped. */
+function toolProgressText(status: string): string | undefined {
+  if (status === 'tool') return 'Using a tool';
+  const name = /^tool:([A-Za-z0-9][A-Za-z0-9_.-]{0,63})$/.exec(status)?.[1];
+  if (!name) return undefined;
+  const words = name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_.-]+/g, ' ').toLowerCase().replace(/\s+/g, ' ').trim();
+  return words ? `Using ${words}` : 'Using a tool';
+}
+/** The fixed product text for a runner progress status, or undefined to show nothing. Plain words need tenant_stream on. */
+export function progressText(status: string, plain = false): string | undefined {
+  if (!plain) return Object.hasOwn(PROGRESS_TEXT, status) ? PROGRESS_TEXT[status] : undefined;
+  return Object.hasOwn(PLAIN_PROGRESS_TEXT, status) ? PLAIN_PROGRESS_TEXT[status] : toolProgressText(status);
+}
 /** Drops malformed runner values; progress is shown only as fixed product text. */
-function validatedStream(onEvent: CliStreamHandler): CliStreamHandler {
+function validatedStream(onEvent: CliStreamHandler, plain = false): CliStreamHandler {
   return event => {
     if (event.type === 'delta') { if (typeof event.text === 'string' && event.text.length <= 2_000_000) onEvent({ type: 'delta', text: event.text }); }
-    else if (typeof event.status === 'string' && Object.hasOwn(PROGRESS_TEXT, event.status)) onEvent({ type: 'progress', status: PROGRESS_TEXT[event.status] });
+    else if (typeof event.status === 'string' && event.status.length <= 128) {
+      const status = progressText(event.status, plain);
+      if (status) onEvent({ type: 'progress', status });
+    }
   };
 }
-/** Runner options for a stream handler (the in-process hosted runner). */
-export function streamOptions(onEvent?: CliStreamHandler): { onTextDelta?: (text: string) => void; onProgress?: (status: string) => void } {
+/**
+ * Runner options for a stream handler (the hosted runner). With tenant_stream on for the account, Codex reports
+ * plain progress and the isolated tenant runner carries previews across its boundary.
+ */
+export function streamOptions(onEvent?: CliStreamHandler, userId?: string): { onTextDelta?: (text: string) => void; onProgress?: (status: string) => void; plainProgress?: true; tenantStream?: true } {
   if (!onEvent) return {};
-  const stream = validatedStream(onEvent);
-  return { onTextDelta: text => stream({ type: 'delta', text }), onProgress: status => stream({ type: 'progress', status }) };
+  const plain = isOn('tenant_stream', userId);
+  const stream = validatedStream(onEvent, plain);
+  return { onTextDelta: text => stream({ type: 'delta', text }), onProgress: status => stream({ type: 'progress', status }), ...(plain ? { plainProgress: true as const, tenantStream: true as const } : {}) };
 }
 interface Connection { ws: WebSocket; device: string; nativeMcp: boolean; noGenerationDeadline: boolean; codexExecOnly: boolean; codexUltra: boolean; codexUsage: boolean; claudeLivePreview: boolean; providers: CliProviders; pending: Map<string, Pending> }
 const connections = new Map<string, Connection>();
@@ -132,9 +158,12 @@ function admittedRequest(userId: string, method: 'status' | 'generate' | 'catalo
       catch (error) { fail(error); }
     };
     // Bridges that stream send the reply text so far ({type:'delta'}) or progress ({type:'progress'}).
-    c.pending.set(id, { finish, toolCall, ...(onEvent ? { stream: validatedStream(onEvent) } : {}) });
+    const plain = method === 'generate' && !!onEvent && isOn('tenant_stream', userId);
+    c.pending.set(id, { finish, toolCall, ...(onEvent ? { stream: validatedStream(onEvent, plain) } : {}) });
     signal?.addEventListener('abort', abort, { once: true });
-    try { c.ws.send(JSON.stringify({ id, method, params }), (error) => { if (error) finish(new Error(CLI_OFFLINE)); }); }
+    // tenant_stream on: ask the bridge for plain Codex progress. Bridges that predate it ignore the field.
+    const progress = plain ? { progress: 'plain' } : {};
+    try { c.ws.send(JSON.stringify({ id, method, params, ...progress }), (error) => { if (error) finish(new Error(CLI_OFFLINE)); }); }
     catch { finish(new Error(CLI_OFFLINE)); }
   });
 }

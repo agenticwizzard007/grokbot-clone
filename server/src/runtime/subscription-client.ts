@@ -6,11 +6,18 @@ import { hasNativeTools, ToolCallbacks } from '../cli/tool-callback.js';
 import { codexDefaultCatalog } from '../cli/codex-default.js';
 import { codexModelList, withoutUltra } from '../cli/codex-models.js';
 
+// A progress status is a short key ("reasoning", "tool:read_app"), never event text or JSON.
+const PROGRESS_KEY = /^[a-z]{1,32}(?::[A-Za-z0-9][A-Za-z0-9_.-]{0,63})?$/;
+
 function connect(options: RunnerOptions, message: Record<string, unknown>) {
   if (!isTenant || !options.tenantUserId || !process.env.SWARM_RUNNER_SOCKET?.startsWith('/run/swarm/')) throw new Error('Isolated subscription runner unavailable.');
   assertTenant(options.tenantUserId);
   if (options.signal?.aborted) throw new Error('Subscription request cancelled.');
   const callbacks = new ToolCallbacks(message.operation === 'generate' ? message.params : undefined, message.operation === 'generate' ? options.onToolCall : undefined);
+  // tenant_stream on (resolved by the hosted stream handler): the worker sends the reply text so far ({type:'delta'})
+  // and progress ({type:'progress'}) for a generation. Off, nothing is requested and any such message is ignored, exactly as before.
+  const live: Pick<RunnerOptions, 'onTextDelta' | 'onProgress'> = message.operation === 'generate' && options.tenantStream === true ? { onTextDelta: options.onTextDelta, onProgress: options.onProgress } : {};
+  const stream = live.onTextDelta || live.onProgress ? { stream: true, ...(options.plainProgress === true ? { plainProgress: true } : {}) } : {};
   // ws derives socketPath from its Unix URL and overwrites a socketPath option.
   const ws = new WebSocket(`ws+unix://${process.env.SWARM_RUNNER_SOCKET}:/cli`, { maxPayload: 8 * 1024 * 1024 });
   let readyResolve: () => void, readyReject: (e: Error) => void;
@@ -36,7 +43,7 @@ function connect(options: RunnerOptions, message: Record<string, unknown>) {
     options.signal?.addEventListener('abort', abort, { once: true });
     ws.once('open', () => {
       if (options.signal?.aborted) return abort();
-      ws.send(JSON.stringify({ ...message, tenantId: options.tenantUserId, cols: options.cols, rows: options.rows }));
+      ws.send(JSON.stringify({ ...message, ...stream, tenantId: options.tenantUserId, cols: options.cols, rows: options.rows }));
     });
     const toolReply = (id: string, reply: Record<string, unknown>) => {
       if (settled || ws.readyState !== WebSocket.OPEN) return;
@@ -49,6 +56,9 @@ function connect(options: RunnerOptions, message: Record<string, unknown>) {
         const value = JSON.parse(raw.toString());
         if (value.type === 'ready') { clearTimeout(startTimer); readyResolve(); }
         else if (value.type === 'data' && typeof value.data === 'string') options.onData?.(value.data);
+        // Previews only: the hosted stream handler validates them again and shows progress as fixed text.
+        else if (value.type === 'delta') { if (typeof value.text === 'string') live.onTextDelta?.(value.text); }
+        else if (value.type === 'progress') { if (typeof value.status === 'string' && PROGRESS_KEY.test(value.status)) live.onProgress?.(value.status); }
         else if (value.type === 'tool_call') {
           // Never give status/catalog/login a capability to execute Swarm tools.
           const pending = callbacks.run(value.call);

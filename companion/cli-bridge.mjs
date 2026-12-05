@@ -1164,12 +1164,59 @@ export function claudeReplyPreview(onText) {
 }
 
 /** Codex exec emits whole items, not reply tokens: report what it is doing instead. */
-export function codexProgress(onProgress) {
+export function codexProgress(onProgress, { plain = false } = {}) {
   return (event) => {
+    if (plain) { const status = plainCodexStatus(event); if (status) onProgress(status); return; }
     if (!event || (event.type !== 'item.started' && event.type !== 'item.completed')) return;
     if (event.item?.type === 'reasoning') onProgress('reasoning');
     else if (event.item?.type === 'agent_message') onProgress('writing');
   };
+}
+
+// Commands that only read a file. Codex may wrap them in a login shell ("bash -lc 'cat x'").
+const READ_COMMAND = /^(?:cat|head|tail|less|more|nl|bat|wc|sed\s+-n)\b/;
+const READ_TOOL = /^(?:read|read_?file|file_?read|view_?file|open_?file|read_?text_?file)$/i;
+const TOOL_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
+function commandText(command) {
+  let text = Array.isArray(command) ? command.filter((part) => typeof part === 'string').join(' ') : typeof command === 'string' ? command : '';
+  text = text.trim().replace(/^(?:\/\S*\/)?(?:ba|z)?sh\s+-l?c\s+/, '').trim();
+  return text.replace(/^(['"])([\s\S]*)\1$/, '$2').trim();
+}
+/**
+ * One Codex exec item event as a progress status key (plain words are chosen by the app):
+ * reasoning, writing, command, editing, reading, searching, planning, tool:<name>, or undefined
+ * for anything else. Never carries event text, arguments or output.
+ */
+export function plainCodexStatus(event) {
+  if (!event || typeof event !== 'object' || !['item.started', 'item.updated', 'item.completed'].includes(event.type)) return undefined;
+  const item = event.item;
+  if (!item || typeof item !== 'object') return undefined;
+  switch (item.type) {
+    case 'reasoning': return 'reasoning';
+    case 'agent_message': return 'writing';
+    case 'command_execution': return READ_COMMAND.test(commandText(item.command)) ? 'reading' : 'command';
+    case 'file_change': return 'editing';
+    case 'file_read': case 'read': return 'reading';
+    case 'web_search': return 'searching';
+    case 'todo_list': return 'planning';
+    case 'mcp_tool_call': {
+      const tool = typeof item.tool === 'string' ? item.tool : '', server = typeof item.server === 'string' ? item.server : '';
+      if (READ_TOOL.test(tool)) return 'reading';
+      // Swarm's own server name says nothing; its tool name does. Another server's name is the plainer word.
+      const name = server && server !== 'swarm' ? server : tool;
+      return TOOL_NAME.test(name) ? `tool:${name}` : 'tool';
+    }
+    default: return undefined;
+  }
+}
+
+/** Plain Codex progress: one status per change, at most one update per interval. */
+export function plainCodexProgress(onProgress, ms = 250) {
+  let last;
+  const report = throttled((status) => { if (status !== last) { last = status; onProgress(status); } }, ms);
+  const observe = codexProgress(report, { plain: true });
+  observe.cancel = report.cancel;
+  return observe;
 }
 
 /** Splits a byte stream into JSON lines for a callback. */
@@ -1243,7 +1290,8 @@ async function generateCodex(params, options, cwd, signal) {
   args.push(...codexSelectionArgs(params));
   args.push('-');
   // Codex exec has no reply token events; its item events become progress for the app.
-  const progress = typeof options.onProgress === 'function' ? jsonLines(codexProgress(throttled(options.onProgress, 250))) : undefined;
+  const progress = typeof options.onProgress === 'function'
+    ? jsonLines(options.plainProgress === true ? plainCodexProgress(options.onProgress) : codexProgress(throttled(options.onProgress, 250))) : undefined;
   const onStdout = progress ? (chunk) => { options.nativeUsage?.observe(chunk); progress(chunk); return false; } : options.nativeUsage?.observe;
   const output = await execute(executable('codex', options), args, { cwd, env: childEnvironment(options.env), signal, input: params.prompt, onStdout });
   aborted(signal);
@@ -1770,7 +1818,8 @@ async function connection(url, options) {
     // Live reply text and progress for this generation. Servers that predate them ignore these messages.
     const onTextDelta = text => { if (!closed && controllers.get(message.id) === controller && typeof text === 'string') send({ id: message.id, type: 'delta', text }); };
     const onProgress = status => { if (!closed && controllers.get(message.id) === controller && typeof status === 'string') send({ id: message.id, type: 'progress', status }); };
-    const localOptions = { codexPath: options.codexPath, claudePath: options.claudePath, env: options.env, signal: controller.signal, onToolCall, ...(message.method === 'generate' ? { onTextDelta, onProgress } : {}) };
+    // A server with plain progress on asks for it per generation; status keys stay short, never event text.
+    const localOptions = { codexPath: options.codexPath, claudePath: options.claudePath, env: options.env, signal: controller.signal, onToolCall, ...(message.method === 'generate' ? { onTextDelta, onProgress, ...(message.progress === 'plain' ? { plainProgress: true } : {}) } : {}) };
     const job = Promise.resolve().then(() => message.method === 'status' ? checkProviders(localOptions) : message.method === 'catalog' ? readCatalog(message.params, localOptions) : message.method === 'usage' ? readUsage(message.params, localOptions) : runGeneration(message.params, localOptions))
       .then((result) => send({ id: message.id, result }), (error) => send({ id: message.id, error: safeError(error), ...limitFields(error), ...(error instanceof RunnerError && error.contextOverflow === true ? { contextOverflow: true } : {}) }))
       .finally(() => {

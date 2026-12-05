@@ -57,3 +57,8 @@ Scenario score = points earned divided by points possible. The suite mean is the
 
 `tunnel-stream.measure.mts` is a separate measurement. It sends timed server-sent events through
 the real `TunnelBroker` and prints arrival times, direct and tunneled.
+
+`tests/tenant-stream.test.mts` (`npm run test:tenant-stream`) carries that measurement across the
+isolation boundary: the real tenant worker behind the real supervisor, with a fake runner that writes
+a reply in five pieces 100 ms apart. With `SWARM_FLAG_TENANT_STREAM=on` the pieces arrive before
+`result` (arrival times are printed as `# tenant-stream` lines); with the flag off none do.
