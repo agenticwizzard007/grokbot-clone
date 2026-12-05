@@ -8,7 +8,7 @@
 //
 //   npm run build -w web && node scripts/apple-screenshot-server.mjs [--port 8787] [--info .context/ios-demo.json]
 //
-// Writes { base, session, chat } to the --info file once the server answers, then keeps running
+// Writes { base, session, chat, toolChat } to the --info file once the server answers, then keeps running
 // until it receives SIGINT or SIGTERM.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -63,5 +63,5 @@ for (let i = 0; i < 600 && !ok; i++) {
 if (!ok) { stop(); throw new Error(`Demo server did not start: ${logs.join('')}`); }
 const fixture = JSON.parse(fs.readFileSync(fixtureFile, 'utf8'));
 fs.mkdirSync(path.dirname(info), { recursive: true });
-fs.writeFileSync(info, JSON.stringify({ base, session: fixture.session, chat: fixture.chat }, null, 2) + '\n');
+fs.writeFileSync(info, JSON.stringify({ base, session: fixture.session, chat: fixture.chat, toolChat: fixture.toolChat }, null, 2) + '\n');
 console.log(`Demo server ready at ${base} (info: ${path.relative(root, info)})`);

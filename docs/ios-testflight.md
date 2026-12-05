@@ -67,6 +67,20 @@ lists what needed native support and its state after this change.
   extension points are `IOSAppMenuItems` and `IOSSettingsSections` in
   `apple/Swarm/iOS/IOSShell.swift`, and `NSCameraUsageDescription` is already declared.
 
+### Extension point: Link a Mac
+
+The phone control effort adds native iOS screens to link the phone to a Mac (scan the QR code
+the Mac shows, or type its code) and to control the linked Mac. Hooks prepared for it:
+
+* `IOSAppMenuItems` in `apple/Swarm/iOS/IOSShell.swift`: entries in the app controls menu
+  (the ellipsis button). Add the "Link a Mac" button here; the shared menu in
+  `SwarmApp.swift` already includes this view on iOS.
+* `IOSSettingsSections` in the same file: sections in the native Server settings sheet
+  (for example a "Linked Mac" status and unlink section). It shows the app version today.
+* `NSCameraUsageDescription` is already declared for QR scanning.
+* Put new iOS only files in `apple/Swarm/iOS/` (wrapped in `#if os(iOS)`); XcodeGen picks
+  them up for the iPhone target. Run `scripts/apple-xcodegen.sh` and commit the project.
+
 ### App Store review items
 
 * Usage descriptions: camera, photo library, photo library add, microphone. Each names Swarm
@@ -135,8 +149,8 @@ automatically.
 
 The screenshots job in iOS CI captures the main screens on **iPhone 16 Plus** (6.7 inch,
 1290 x 2796) and **iPhone 16** (6.1 inch, 1179 x 2556) and uploads them as the
-`ios-screenshots` artifact. Screens: sign-in, chat home, a chat with a tool call and an
-inline chart, bots, jobs and tasks, computer, connected apps, settings, usage.
+`ios-screenshots` artifact. Screens: sign-in, chat home (the Coordinator conversation with the composer), a chat with
+its run log open (web search, browser and shell steps), bots, jobs and tasks, computer, connected apps, settings, usage.
 
 How it signs in without a real account:
 
@@ -148,10 +162,12 @@ How it signs in without a real account:
    placeholders that only make the sign-in buttons visible.
 2. The Debug app is launched with `-serverAddress http://127.0.0.1:8787` (Debug builds
    accept localhost), the seeded demo session and a hash route per screen.
-3. The UI test `testCaptureScreenshots` waits for each screen's expected text, then saves a
-   full resolution screenshot with a clean status bar (9:41, full battery).
-   XCUITest captures the iPhone 16 one pixel narrow (1178 wide), so the job stretches those
-   to the App Store size of 1179 x 2556.
+3. The UI test `testCaptureScreenshots` waits for each screen's expected text (and opens the
+   run log on the tool call screen), then asks a watcher in the job for a capture. The watcher
+   saves the simulator framebuffer with `xcrun simctl io screenshot`, which gives the exact
+   App Store sizes (XCUITest's own capture of the iPhone 16 is one pixel narrow). The status
+   bar is overridden to 9:41 with full battery. The job fails unless every device has 9
+   images of exactly 1290 x 2796 (iPhone 16 Plus) or 1179 x 2556 (iPhone 16).
 
 It never touches the live app or its database. The connected apps screen shows "No
 connections" because no Composio account is used.

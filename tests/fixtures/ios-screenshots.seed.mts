@@ -43,8 +43,15 @@ appendRow(coordinator.id, 'message', { type: 'message', role: 'user', text: 'Gre
 appendRow(coordinator.id, 'message', { type: 'message', role: 'assistant', text: 'Done. Research is collecting the pricing pages now and will post a summary here within the hour.' });
 
 appendRow(research.id, 'message', { type: 'message', role: 'user', text: 'Summarize the pricing pages of our three main competitors.' });
-appendRow(research.id, 'tool-call', { type: 'tool-call', callId: 'demo_search', name: 'web_search', label: 'Searching the web', status: 'done', args: { query: 'team plan pricing' }, startedAt: t + 60_000, completedAt: t + 62_000, summary: 'Found 3 pricing pages' });
-appendRow(research.id, 'message', { type: 'message', role: 'assistant', text: 'All three moved to per seat pricing this quarter. The middle tier averages $18 per seat per month.' });
+// The tool call screenshot: a short chat whose run log the UI test opens.
+const step = (callId: string, name: string, label: string, args: object, at: number, summary: string) =>
+  appendRow(research.id, 'tool-call', { type: 'tool-call', callId, name, label, status: 'done', args, startedAt: t + at, completedAt: t + at + 1800, summary });
+step('demo_search', 'web_search', 'Searching the web', { query: 'team plan pricing per seat' }, 60_000, 'Found 3 pricing pages');
+step('demo_open1', 'browser_navigate', 'Using the browser', { url: 'https://northwind.example.com/pricing' }, 62_000, 'Opened northwind.example.com/pricing');
+step('demo_open2', 'browser_navigate', 'Using the browser', { url: 'https://contoso.example.com/pricing' }, 64_000, 'Opened contoso.example.com/pricing');
+step('demo_open3', 'browser_navigate', 'Using the browser', { url: 'https://fabrikam.example.com/plans' }, 66_000, 'Opened fabrikam.example.com/plans');
+step('demo_table', 'shell', 'Running commands', { command: 'python3 compare_pricing.py' }, 68_000, 'exit 0');
+appendRow(research.id, 'message', { type: 'message', role: 'assistant', text: 'All three moved to per seat pricing this quarter. The middle tier averages $18 per seat per month, and every plan now includes single sign on.' });
 appendRow(writer.id, 'message', { type: 'message', role: 'user', text: 'Draft the Monday update for the team.' });
 appendRow(writer.id, 'message', { type: 'message', role: 'assistant', text: 'Draft ready: signups up 18%, pricing review in progress, launch checklist on track.' });
 
@@ -66,5 +73,5 @@ const usage = db.prepare("INSERT INTO usage_events(user_id,bot_id,kind,provider,
   for (let day = 0; day < 14; day++) usage.run(userId, bot.id, 'chat', 'direct', 'demo-model', 4000 + ((day * 37 + i * 11) % 9) * 900, 600 + ((day * 13 + i) % 7) * 120, 0.04 + ((day + i) % 5) * 0.02, 'provider', now - day * 86400_000);
 });
 
-fs.writeFileSync(process.env.PHONE_QA_FIXTURE_FILE!, JSON.stringify({ userId, session, chat: `bot/${botSlug(getBotRow(coordinator.id)!)}` }));
+fs.writeFileSync(process.env.PHONE_QA_FIXTURE_FILE!, JSON.stringify({ userId, session, chat: `bot/${botSlug(getBotRow(coordinator.id)!)}`, toolChat: `bot/${botSlug(getBotRow(research.id)!)}` }));
 db.close();

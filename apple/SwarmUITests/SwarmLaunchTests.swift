@@ -58,32 +58,47 @@ final class SwarmLaunchTests: XCTestCase {
             throw XCTSkip("Set TEST_RUNNER_SWARM_SCREENSHOT_SERVER and TEST_RUNNER_SWARM_SCREENSHOT_SESSION to capture screenshots")
         }
         let chat = environment["SWARM_SCREENSHOT_CHAT"] ?? "bot/coordinator"
+        let toolChat = environment["SWARM_SCREENSHOT_TOOL_CHAT"] ?? "bot/research"
         let folder = environment["SWARM_SCREENSHOT_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
         let device = environment["SWARM_SCREENSHOT_DEVICE"] ?? "iphone"
+        // With SWARM_SCREENSHOT_NATIVE=1 the CI job runs a watcher that captures the simulator's
+        // framebuffer with `simctl io screenshot` (exact App Store sizes) when asked through a
+        // request file in the screenshot folder. Otherwise XCUIScreen is used.
+        let native = environment["SWARM_SCREENSHOT_NATIVE"] == "1"
         if let folder { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
 
-        // (file name, hash route, signed out, text expected on the page)
-        let screens: [(String, String?, Bool, String)] = [
-            ("01-sign-in", nil, true, "Continue with"),
-            ("02-chat-home", "", false, "Coordinator"),
-            ("03-chat-tool-call", chat, false, "Thursday"),
-            ("04-bots", "bots", false, "Research"),
-            ("05-jobs", "tasks", false, "Tasks"),
-            ("06-computer", "settings/computer", false, "Computer"),
-            ("07-connected-apps", "settings/apps", false, "Connected apps"),
-            ("08-settings", "settings", false, "Alex Demo"),
-            ("09-usage", "settings/usage", false, "Usage"),
+        struct Screen { let name: String; let route: String?; let signedOut: Bool; let expected: String; var openRunLog = false }
+        let screens = [
+            Screen(name: "01-sign-in", route: nil, signedOut: true, expected: "Continue with"),
+            Screen(name: "02-chat-home", route: chat, signedOut: false, expected: "Message Coordinator"),
+            Screen(name: "03-chat-tool-call", route: toolChat, signedOut: false, expected: "Run log", openRunLog: true),
+            Screen(name: "04-bots", route: "bots", signedOut: false, expected: "Operations"),
+            Screen(name: "05-jobs", route: "tasks", signedOut: false, expected: "Tasks"),
+            Screen(name: "06-computer", route: "settings/computer", signedOut: false, expected: "Computer"),
+            Screen(name: "07-connected-apps", route: "settings/apps", signedOut: false, expected: "Connected apps"),
+            Screen(name: "08-settings", route: "settings", signedOut: false, expected: "Alex Demo"),
+            Screen(name: "09-usage", route: "settings/usage", signedOut: false, expected: "Usage"),
         ]
         var missing: [String] = []
-        for (name, route, signedOut, expected) in screens {
+        for screen in screens {
+            let name = screen.name
             let app = XCUIApplication()
             app.launchArguments += ["-serverAddress", server]
-            if signedOut { app.launchArguments += ["-SwarmUITestSignedOut", "YES"] } else { app.launchArguments += ["-SwarmUITestSession", session] }
-            if let route { app.launchArguments += ["-SwarmUITestFragment", route] }
+            if screen.signedOut { app.launchArguments += ["-SwarmUITestSignedOut", "YES"] } else { app.launchArguments += ["-SwarmUITestSession", session] }
+            if let route = screen.route { app.launchArguments += ["-SwarmUITestFragment", route] }
             app.launch()
             XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30))
-            let text = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", expected)).firstMatch
-            if !text.waitForExistence(timeout: 40) { missing.append("\(name): \(expected)") }
+            let web = app.webViews.descendants(matching: .any)
+            let text = web.matching(NSPredicate(format: "label CONTAINS[c] %@", screen.expected)).firstMatch
+            if !text.waitForExistence(timeout: 40) { missing.append("\(name): \(screen.expected)") }
+            if screen.openRunLog {
+                // Open the run log so the tool steps (web search, browser, shell) are visible.
+                let runLog = app.webViews.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Run log")).firstMatch
+                if runLog.waitForExistence(timeout: 10) { tapCenter(of: runLog) }
+                if !web.matching(NSPredicate(format: "label CONTAINS[c] %@", "Searching the web")).firstMatch.waitForExistence(timeout: 10) {
+                    missing.append("\(name): open run log")
+                }
+            }
             // Let fonts, images and entrance transitions settle.
             let spinner = app.activityIndicators.firstMatch
             let settle = Date().addingTimeInterval(15)
@@ -94,7 +109,19 @@ final class SwarmLaunchTests: XCTestCase {
             attachment.name = "\(device)-\(name)"
             attachment.lifetime = .keepAlways
             add(attachment)
-            if let folder { try screenshot.pngRepresentation.write(to: folder.appendingPathComponent("\(device)-\(name).png")) }
+            if let folder {
+                let file = folder.appendingPathComponent("\(device)-\(name).png")
+                if native {
+                    let request = folder.appendingPathComponent(".request-\(device)-\(name)")
+                    let done = folder.appendingPathComponent(".done-\(device)-\(name)")
+                    try Data().write(to: request)
+                    let deadline = Date().addingTimeInterval(30)
+                    while !FileManager.default.fileExists(atPath: done.path) && Date() < deadline { Thread.sleep(forTimeInterval: 0.25) }
+                    if !FileManager.default.fileExists(atPath: file.path) { missing.append("\(name): native capture") }
+                } else {
+                    try screenshot.pngRepresentation.write(to: file)
+                }
+            }
             app.terminate()
         }
         XCTAssertTrue(missing.isEmpty, "Screens without their expected text: \(missing.joined(separator: ", "))")
