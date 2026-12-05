@@ -55,6 +55,8 @@ type Item =
   | { kind: 'row'; key: string; row: Row };
 
 const DIVIDER_GAP = 60 * 60 * 1000;
+/** Row key of the live reply preview; above any real seq. */
+const DRAFT_SEQ = 2 ** 52;
 
 /** A request that failed before any reply: shown on the user's own message, tap to send it again. */
 const isFailedSend = (row: Row) => row.body.type === 'notice' && row.body.tone === 'error' && !!row.body.retry && !row.body.credits && !row.body.recovery;
@@ -63,6 +65,9 @@ const GROUP_GAP = 5 * 60 * 1000;
 /** Turns rows into render items: date dividers, grouped bubbles, collapsed tool-call steps, cards, events. */
 function buildItems(rows: Row[], exchanges: ExchangeGroup[], separateReplies: Set<number>): Item[] {
   const items: Item[] = [];
+  // Agent reply groups are keyed by their run, so the live preview and the validated reply that
+  // replaces it are the same group (no remount, nothing moves).
+  const jobGroups = new Map<string, number>();
   let prevTs = 0;
   const entries = [...rows.map(row => ({ at: row.createdAt, row, exchange: null as ExchangeGroup | null })), ...exchanges.map(exchange => ({ at: exchange.createdAt, row: null as Row | null, exchange }))].sort((a, b) => a.at - b.at);
   for (const entry of entries) {
@@ -74,8 +79,16 @@ function buildItems(rows: Row[], exchanges: ExchangeGroup[], separateReplies: Se
     const last = items[items.length - 1];
     const b = row.body;
     if (b.type === 'tool-call') {
+      const openRun = last?.kind === 'group' && last.side === 'left' && !last.rows.length && last.runRows?.at(-1)?.body.jobId === b.jobId ? last : undefined;
       if (last?.kind === 'steps') last.rows.push(row);
-      else items.push({ kind: 'steps', key: `s${row.seq}`, rows: [row] });
+      else if (openRun) openRun.runRows!.push(row);
+      else if (b.jobId) {
+        // A run's first step opens its reply group, so the reply that follows joins the same
+        // group in place: the run log is never moved or remounted when the reply starts.
+        const n = jobGroups.get(b.jobId) ?? 0;
+        jobGroups.set(b.jobId, n + 1);
+        items.push({ kind: 'group', key: `gj${b.jobId}:${n}`, side: 'left', rows: [], runRows: [row] });
+      } else items.push({ kind: 'steps', key: `s${row.seq}`, rows: [row] });
       continue;
     }
     if (b.type === 'message') {
@@ -86,11 +99,14 @@ function buildItems(rows: Row[], exchanges: ExchangeGroup[], separateReplies: Se
       const lastRow = last?.kind === 'group' ? last.rows[last.rows.length - 1] : null;
       const lastBody = lastRow?.body as MessageBody | undefined;
       const lastSender = lastBody ? (lastBody.from ? `${lastBody.from.kind}:${lastBody.from.id}` : lastBody.role) : null;
-      if (last?.kind === 'group' && !last.failed && lastSender === sender && lastRow?.body.jobId === row.body.jobId && !separateReplies.has(row.seq) && row.createdAt - lastRow!.createdAt < GROUP_GAP) last.rows.push(row);
+      if (side === 'left' && !b.from && last?.kind === 'group' && last.side === 'left' && !last.rows.length && last.runRows?.at(-1)?.body.jobId === b.jobId) last.rows.push(row);
+      else if (last?.kind === 'group' && !last.failed && lastSender === sender && lastRow?.body.jobId === row.body.jobId && !separateReplies.has(row.seq) && row.createdAt - lastRow!.createdAt < GROUP_GAP) last.rows.push(row);
       else {
         const runRows = side === 'left' && last?.kind === 'steps' && last.rows.at(-1)?.body.jobId === b.jobId ? last.rows : undefined;
         if (runRows) items.pop();
-        items.push({ kind: 'group', key: `g${row.seq}`, side, from: b.from, rows: [row], runRows });
+        const n = side === 'left' && b.jobId ? jobGroups.get(b.jobId) ?? 0 : -1;
+        if (n >= 0) jobGroups.set(b.jobId!, n + 1);
+        items.push({ kind: 'group', key: n >= 0 ? `gj${b.jobId}:${n}` : `g${row.seq}`, side, from: b.from, rows: [row], runRows });
       }
       continue;
     }
@@ -209,7 +225,16 @@ function Steps({ rows, visibility, computerSeq }: { rows: Row[]; visibility: Com
     || ['queued', 'running', 'awaiting-approval', 'uncertain', 'interrupted', 'error'].includes((r.body as ToolCallBody).status));
   const n = rows.length;
   const statuses = rows.map(r => stepApprovalOutcome(r.body as ToolCallBody, decisions)?.status ?? (r.body as ToolCallBody).status);
-  const Summary = statuses.some(s => ['queued', 'running', 'awaiting-approval'].includes(s)) ? LoaderCircle
+  // The run is still working between steps too (the model is deciding the next one), so the
+  // live tail follows the run itself, not only a step in progress.
+  const runId = rows.at(-1)?.body.jobId;
+  const runActive = useStore(s => { const live = s.live[rows[0]?.botId ?? '']; return !!runId && !!live?.isRunning && live.runId === runId; });
+  const active = runActive || statuses.some(s => ['queued', 'running', 'awaiting-approval'].includes(s));
+  // A run watched live keeps its tail in place when it ends: collapsing it then would pull the
+  // reply below it up. Runs loaded from history start collapsed.
+  const [watched, setWatched] = useState(active);
+  if (active && !watched) setWatched(true);
+  const Summary = active ? LoaderCircle
     : statuses.some(s => !['done', 'allowed', 'always', 'denied'].includes(s)) ? CircleAlert : Check;
   if (visibility === 'hide') return null;
   return (
@@ -227,7 +252,7 @@ function Steps({ rows, visibility, computerSeq }: { rows: Row[]; visibility: Com
           <a href={saved.href}>View Artifacts</a>
         </div>;
       })}
-      {visible.length > 0 && (
+      {!open && (active || watched) ? <LiveStepsTail rows={rows} /> : visible.length > 0 && (
         <ul className="steps__list">
           {visible.map((r) => {
             const c = r.body as ToolCallBody;
@@ -257,6 +282,52 @@ function Steps({ rows, visibility, computerSeq }: { rows: Row[]; visibility: Com
       )}
     </div>
   );
+}
+
+/** How many of the newest steps the collapsed run log shows while the run works. */
+export const LIVE_STEP_SLOTS = 3;
+
+/** One short line per step for the live tail: what ran and how it went, without details or screenshots. */
+function liveStepSummary(c: ToolCallBody, outcome: ReturnType<typeof stepApprovalOutcome>, createdAt: number): ReactNode {
+  if (outcome) return outcome.label;
+  if (c.status === 'running') return <>Running · <ElapsedTimer since={c.startedAt ?? createdAt} /></>;
+  if (c.status === 'queued') return 'Queued';
+  if (c.status === 'awaiting-approval') return 'Waiting for approval';
+  if (c.status === 'done') return `Done${c.startedAt !== undefined && c.completedAt !== undefined ? ` · ${fmtElapsed(c.completedAt - c.startedAt)}` : ''}`;
+  if (c.status === 'error') return 'Failed';
+  if (c.status === 'denied') return 'Not allowed';
+  if (c.status === 'uncertain') return 'Result unknown';
+  if (c.status === 'interrupted') return 'Interrupted';
+  return null;
+}
+
+/**
+ * The collapsed run log while a run works: the newest few steps, newest at the bottom, in a
+ * fixed-height area. Every slot is reserved from the first step and keeps its box; only the
+ * content inside a slot changes (and fades in), so a new step never moves anything on screen.
+ */
+function LiveStepsTail({ rows }: { rows: Row[] }) {
+  const clean = useDisplayText();
+  const decisions = useStore(s => s.approvalDecisions);
+  const tail = rows.slice(-LIVE_STEP_SLOTS);
+  return <ol className="steps__live" aria-label="Latest steps" data-live-steps={tail.length}>
+    {Array.from({ length: LIVE_STEP_SLOTS }, (_, slot) => {
+      const r = tail[slot];
+      if (!r) return <li key={slot} className="steps__live-slot" aria-hidden="true" />;
+      const c = r.body as ToolCallBody;
+      const outcome = stepApprovalOutcome(c, decisions);
+      const status = outcome?.status ?? c.status;
+      const StepIcon = stepIcon(c.name, status);
+      return <li key={slot} className="steps__live-slot">
+        <span key={c.callId} className={`step step--live is-${status}`} data-row-seq={r.seq}>
+          <StepIcon size={14} aria-hidden className="step__icon" />
+          <StepApp botId={r.botId} generation={r.generation} seq={r.seq} />
+          <span className="step__label">{clean(appToolLabel(c.name, c.args) ?? c.label)}</span>
+          <span className="step__summary">{liveStepSummary(c, outcome, r.createdAt)}</span>
+        </span>
+      </li>;
+    })}
+  </ol>;
 }
 
 /**
@@ -398,8 +469,18 @@ export const Transcript = memo(function Transcript({ bot, generation, rows, live
   live = userFacingLive(live);
 
   const running = !!live?.isRunning;
+  // The reply so far, streamed over SSE before its validated row exists, shown as a streaming
+  // message at the end of the transcript. The real row replaces it in place when it arrives.
+  const draft = useStore(s => s.drafts[bot.id]);
+  const lastCreatedAt = visibleRows.at(-1)?.createdAt ?? 0;
+  const draftRow = useMemo<Row | null>(() => {
+    if (!draft?.text || !running || (draft.runId && live?.runId && draft.runId !== live.runId)) return null;
+    return { botId: bot.id, generation, seq: DRAFT_SEQ, updatedSeq: 0, kind: 'message', createdAt: Math.max(lastCreatedAt, live?.startedAt ?? 0) + 1,
+      body: { type: 'message', role: 'assistant', text: draft.text, streaming: true, jobId: draft.runId ?? live?.runId } } as Row;
+  }, [draft, running, live?.runId, live?.startedAt, bot.id, generation, lastCreatedAt]);
+  const displayRows = useMemo(() => draftRow ? [...visibleRows, draftRow] : visibleRows, [visibleRows, draftRow]);
   const waiting = !running && (!!live?.awaiting || live?.activity?.kind === 'waiting_for_you');
-  const streamingNow = visibleRows.some(row => row.body.type === 'message' && row.body.role === 'assistant' && row.body.streaming && row.body.text.trim());
+  const streamingNow = displayRows.some(row => row.body.type === 'message' && row.body.role === 'assistant' && row.body.streaming && row.body.text.trim());
   const promptSeq = visibleRows.findLast(row => row.body.type === 'message' && row.body.role === 'user'
     && row.body.from?.kind !== 'bot' && row.body.from?.kind !== 'routine')?.seq ?? 0;
   // A queued prompt can precede the previous run's answer. Use the run boundary
@@ -409,13 +490,13 @@ export const Transcript = memo(function Transcript({ bot, generation, rows, live
     : promptSeq !== responseTurn.current.promptSeq
       ? { startedAt: null, promptSeq }
       : responseTurn.current;
-  const firstReply = visibleRows.find(row => row.body.type === 'message' && row.body.role === 'assistant' && row.body.text.trim()
+  const firstReply = displayRows.find(row => row.body.type === 'message' && row.body.role === 'assistant' && row.body.text.trim()
     && (turn.startedAt != null ? row.createdAt >= turn.startedAt : row.seq > turn.promptSeq));
   const items = useMemo(() => {
     const separateReplies = new Set(responseHeights.current.keys());
     if (firstReply && responseHeight.current) separateReplies.add(firstReply.seq);
-    return groupReceipts(buildItems(visibleRows, groups, separateReplies), item => item.kind === 'row' && item.row.kind === 'handoff' ? item.row.body as unknown as HandoffRowBody : undefined);
-  }, [visibleRows, groups, firstReply?.seq]);
+    return groupReceipts(buildItems(displayRows, groups, separateReplies), item => item.kind === 'row' && item.row.kind === 'handoff' ? item.row.body as unknown as HandoffRowBody : undefined);
+  }, [displayRows, groups, firstReply?.seq]);
   const interruptedTurn = !running && visibleRows.some(row => row.seq > promptSeq && row.body.type === 'notice' && (row.body.recovery || row.body.terminal || row.body.tone === 'error' || row.body.text === 'Stopped.'));
   const pendingResponse = loaded && !firstReply && !interruptedTurn && !handoffTurnFinished(visibleRows, promptSeq, running);
   const processing = pendingResponse && running && !live?.awaiting && live?.activity?.kind !== 'waiting_for_you' && !streamingNow;
@@ -428,6 +509,11 @@ export const Transcript = memo(function Transcript({ bot, generation, rows, live
   // later turn or a wrapped activity line cannot resize completed history.
   useLayoutEffect(() => {
     responseTurn.current = turn;
+    // The validated row takes over the space the preview inherited from the working indicator.
+    if (firstReply && firstReply.seq !== DRAFT_SEQ && responseHeights.current.has(DRAFT_SEQ)) {
+      responseHeights.current.set(firstReply.seq, Math.max(responseHeights.current.get(firstReply.seq) ?? 0, responseHeights.current.get(DRAFT_SEQ)!));
+      responseHeights.current.delete(DRAFT_SEQ);
+    }
     if (firstReply && responseHeight.current) {
       responseHeights.current.set(firstReply.seq, responseHeight.current);
       responseHeight.current = 0;
@@ -613,11 +699,14 @@ export const Transcript = memo(function Transcript({ bot, generation, rows, live
                   {it.runRows && <Steps rows={it.runRows} visibility={runLog} computerSeq={computerSeq} />}
                   {it.runRows && <RunImages rows={it.runRows} />}
                   {it.from && it.from.kind !== 'bot' && <SenderLabel from={it.from} />}
-                  {it.rows.map((r, i) => (
-                    r.body.type === 'message' && r.body.role === 'assistant' && !r.body.streaming && messageActions
-                      ? <div className="ho-finished-message" key={r.seq}><Bubble row={r} side={it.side} botName={bot.name} pos={cornerClass(i, it.rows.length)} savedFileLinks={savedFileLinks.get(r.seq)} />{messageActions(r)}</div>
-                      : <Bubble key={r.seq} row={r} side={it.side} botName={bot.name} pos={cornerClass(i, it.rows.length)} savedFileLinks={savedFileLinks.get(r.seq)} failed={!!it.failed && i === it.rows.length - 1} />
-                  ))}
+                  {it.rows.map((r, i) => {
+                    // Agent bubbles keep their position key so the validated reply reuses the preview's bubble.
+                    const key = it.side === 'left' ? `i${i}` : r.seq;
+                    // A streaming reply sits in the same wrapper as the finished one, so the bubble is kept (not remounted) when the saved reply replaces the preview.
+                    return r.body.type === 'message' && r.body.role === 'assistant' && messageActions
+                      ? <div className="ho-finished-message" key={key}><Bubble row={r} side={it.side} botName={bot.name} pos={cornerClass(i, it.rows.length)} savedFileLinks={savedFileLinks.get(r.seq)} />{!r.body.streaming && messageActions(r)}</div>
+                      : <Bubble key={key} row={r} side={it.side} botName={bot.name} pos={cornerClass(i, it.rows.length)} savedFileLinks={savedFileLinks.get(r.seq)} failed={!!it.failed && i === it.rows.length - 1} />;
+                  })}
                   {it.failed && <FailedSendCaption notice={it.failed} />}
                 </div>
               );

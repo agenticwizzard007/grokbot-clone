@@ -181,6 +181,7 @@
 .pb-status-icon--success { color: var(--color-success); }
 .pb-status-icon--primary { color: var(--color-primary); }
 .pb-status-icon--warn { color: var(--color-warn-text); }
+.pb-status-icon--neutral { color: var(--color-text-2); }
 .pb-feed-row .layout-row__subtitle, .pb-task-row .layout-row__subtitle { color: var(--color-text-tertiary); font-size: 12px; line-height: 16px; margin-top: 2px; }
 .pb-task-row > .layout-row__leading { align-self: flex-start; margin-top: 2px; }
 .pb-status-icon--danger { color: var(--color-danger-text); }

@@ -1,6 +1,7 @@
 import { appName } from '../tool-activity.js';
 import type { ActivitySource } from './types.js';
 import { redactText, redactValue } from './redact.js';
+import { mcpToolDisplay } from '../mcp/labels.js';
 
 /** Swarm tools grouped under a readable app name. Unknown tools fall back to "Swarm". */
 const SWARM_APPS: [RegExp, string, ActivitySource][] = [
@@ -49,7 +50,7 @@ export interface ToolDescription { app: string; appSlug: string | null; source: 
  * Describes one real tool call for people. `label` is the human phrase the agent
  * loop already stored on the row, used for Swarm tools without a better name.
  */
-export function describeTool(name: string, rawArgs: unknown, label: string): ToolDescription {
+export function describeTool(name: string, rawArgs: unknown, label: string, userId?: string | null): ToolDescription {
   const a = rawArgs && typeof rawArgs === 'object' && !Array.isArray(rawArgs) ? rawArgs as Record<string, unknown> : {};
   // Connected apps through Composio: a direct slug or the execute wrapper.
   const slug = name === 'SWARM_APPS_EXECUTE' ? a.tool_slug : name;
@@ -66,8 +67,9 @@ export function describeTool(name: string, rawArgs: unknown, label: string): Too
     return { app, appSlug: typeof a.toolkit === 'string' ? a.toolkit.toLowerCase() : null, source: 'composio', action, args: summarizeArgs({ query: a.query }), argsDetail: detailArgs(rawArgs), stepText: `Searching ${app} actions` };
   }
   if (name.startsWith('mcp_')) {
-    const action = sentence(words(name.replace(/^mcp_[^_]+_/, '')));
-    return { app: 'MCP', appSlug: null, source: 'mcp', action, args: summarizeArgs(rawArgs), argsDetail: detailArgs(rawArgs), stepText: `Calling MCP: ${action.toLowerCase()}` };
+    // The account's server name and the tool's own name; never the hashed model-facing name.
+    const mcp = mcpToolDisplay(name, userId)!;
+    return { app: mcp.server, appSlug: null, source: 'mcp', action: mcp.tool, args: summarizeArgs(rawArgs), argsDetail: detailArgs(rawArgs), stepText: `Calling ${mcp.label}` };
   }
   if (name === 'shell') {
     const command = typeof a.command === 'string' ? a.command : typeof a.cmd === 'string' ? a.cmd : '';

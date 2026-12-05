@@ -43,6 +43,19 @@
 .step__app-name { font-weight: 500; }
 .live-activity__icon { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 16px; height: 16px; color: var(--color-text-secondary); }
 
+/* ---------- live run log tail ---------- */
+/* While a run works, the collapsed run log shows the newest steps in a fixed-height area. All slots
+   are reserved from the first step and keep their size; a new step only replaces the content of a
+   slot and fades in (opacity only), so nothing on screen moves. */
+.steps__live { --live-step-h: 22px; list-style: none; box-sizing: border-box; width: 100%; height: calc(3 * var(--live-step-h) + 2 * 4px + 8px); margin: 0 0 4px 6px; padding: 4px 0 4px 12px; border-left: 2px solid var(--color-border-tertiary); display: grid; grid-template-rows: repeat(3, var(--live-step-h)); row-gap: 4px; overflow: hidden; }
+.steps__live-slot { display: flex; align-items: center; min-width: 0; height: var(--live-step-h); overflow: hidden; }
+.step.step--live { flex-wrap: nowrap; min-width: 0; max-width: 100%; white-space: nowrap; animation: live-step-in 180ms var(--ease-out, ease-out) both; }
+.step.step--live .step__label { overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; flex: 0 1 auto; }
+.step.step--live .step__summary { flex: none; font-variant-numeric: tabular-nums; }
+.step.step--live .step__app-name { white-space: nowrap; }
+@keyframes live-step-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .step.step--live { animation: none; } }
+
 /* ---------- expandable details ---------- */
 .tool-detail { flex-basis: 100%; min-width: 0; margin: 0 0 2px 22px; font-size: 12px; line-height: 16px; color: var(--color-text-secondary); }
 .tool-detail > summary { display: inline-flex; align-items: center; min-height: 24px; cursor: pointer; color: var(--color-text-tertiary); list-style: none; }

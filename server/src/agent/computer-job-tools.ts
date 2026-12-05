@@ -15,26 +15,34 @@ export const COMPUTER_JOB_TOOL_NAMES = new Set(['computer_job_start', 'computer_
 export const COMPUTER_JOB_TOOLS: ToolDef[] = [
   {
     name: 'computer_job_start',
-    description: "Start a long-running bash command as a background job on your cloud computer (as the Bots' user, in your own folder). It runs detached, keeps running while you do other work and across app restarts, and keeps the computer awake until it ends. Returns a job_id right away. Use it for builds, downloads, data processing or anything over a minute or two; use shell for quick commands.",
-    parameters: obj({ command: { type: 'string', description: 'The bash command or script to run.' }, name: { type: 'string', description: 'A short name shown in Activity, e.g. "Build the site".' } }, ['command']),
+    description: "Start a long-running bash command as a background job on your cloud computer (as the Bots' user, in your own folder). It runs detached, keeps running while you do other work and across app restarts, and keeps the computer awake until it ends. Returns its job_id right away: quote that exact job_id (it starts with bgjob_) when you poll it or tell the user about it. Use it for builds, downloads, data processing or anything over a minute or two; use shell for quick commands. For anything that should stop on its own (a temporary server, a watcher), set time_limit_minutes instead of adding your own timeout.",
+    parameters: obj({
+      command: { type: 'string', description: 'The bash command or script to run.' },
+      name: { type: 'string', description: 'A short name shown in Activity, e.g. "Build the site".' },
+      time_limit_minutes: { type: 'integer', minimum: 1, maximum: 1440, description: 'Optional. Stop the job after this many minutes (1 to 1440). A job stopped this way reports status timed_out, not failed.' },
+    }, ['command']),
     activity: 'running_commands',
     label: 'Starting a background job',
     impl: async (a, ctx) => {
       const { startComputerJob, jobView } = await jobs();
-      const row = await startComputerJob(ctx, { command: String(a.command ?? ''), name: a.name ? String(a.name) : undefined });
-      return { output: json({ ...jobView(row), note: 'Check it with computer_job_poll (wait_seconds waits for it to finish) and read output with computer_job_tail.' }), summary: `Started ${row.name}` };
+      const limit = a.time_limit_minutes === undefined || a.time_limit_minutes === null ? undefined : Number(a.time_limit_minutes);
+      const row = await startComputerJob(ctx, { command: String(a.command ?? ''), name: a.name ? String(a.name) : undefined, timeLimitMinutes: limit });
+      // A plain sentence first: the id is the one thing the model must repeat exactly.
+      const lead = `Started background job "${row.name}" with job_id ${row.id}.${limit ? ` It stops after ${limit} min.` : ''}`;
+      return { output: `${lead}\n${json({ ...jobView(row), note: 'Check it with computer_job_poll (wait_seconds waits for it to finish) and read output with computer_job_tail, using this exact job_id.' })}`, summary: `Started ${row.name} (${row.id})` };
     },
   },
   {
     name: 'computer_job_poll',
-    description: 'Check a background job: status (starting, running, succeeded, failed, cancelled, lost), exit code, last heartbeat time and a short output excerpt. With wait_seconds (up to 280), waits for the job to finish first. Wakes the computer if it is asleep.',
+    description: 'Check a background job: status (starting, running, succeeded, failed, timed_out, cancelled, lost; timed_out means it reached its time limit), exit code, last heartbeat time and a short output excerpt. With wait_seconds (up to 280), waits for the job to finish first. Wakes the computer if it is asleep.',
     parameters: obj({ job_id: { type: 'string' }, wait_seconds: { type: 'integer', description: 'Wait up to this long for the job to finish (0 to 280). Default 0.' } }, ['job_id']),
     activity: 'waiting_on_command',
     label: 'Checking a background job',
     impl: async (a, ctx) => {
       const { pollComputerJob, jobView } = await jobs();
       const row = await pollComputerJob(ctx, String(a.job_id ?? ''), Number(a.wait_seconds ?? 0));
-      return { output: json(jobView(row)), summary: `${row.name}: ${row.status}${row.exit_code !== null ? ` (exit ${row.exit_code})` : ''}` };
+      const view = jobView(row);
+      return { output: json(view), summary: `${row.name}: ${view.status.replace('_', ' ')}${row.exit_code !== null ? ` (exit ${row.exit_code})` : ''}` };
     },
   },
   {
@@ -59,7 +67,8 @@ export const COMPUTER_JOB_TOOLS: ToolDef[] = [
     impl: async (a, ctx) => {
       const { cancelComputerJob, jobView } = await jobs();
       const row = await cancelComputerJob(ctx, String(a.job_id ?? ''));
-      return { output: json(jobView(row)), summary: `${row.name}: ${row.status}` };
+      const view = jobView(row);
+      return { output: json(view), summary: `${row.name}: ${view.status.replace('_', ' ')}` };
     },
   },
   {

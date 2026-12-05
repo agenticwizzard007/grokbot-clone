@@ -16,7 +16,7 @@ import { hub } from '../lib/hub.js';
 import { computers, usesMacFor } from '../computers/index.js';
 import type { BotScreen } from '../computers/types.js';
 import { appendRow, getBotRow, listRoutines, toRoutine, describeCron, setLive } from '../store.js';
-import { APPS_OFF, connectionsDetail, executeComposio, innerToolSlugs, isReadOnlySlug, toolkitInfo } from '../composio.js';
+import { APPS_OFF, connectionsDetail, enabledNoAuthToolkits, executeComposio, innerToolSlugs, isReadOnlySlug, toolkitInfo } from '../composio.js';
 import { env } from '../env.js';
 import { scheduleRoutine, unscheduleRoutine } from '../routines.js';
 import { createEventRoutine, deleteEventTrigger, describeEvent, listTriggerTypes } from '../triggers.js';
@@ -32,6 +32,9 @@ import { createTeammate, replicateTeammate, retryTeammate, CENTRAL_SETUP_TOOLS }
 import { COORDINATION_TOOLS } from './coordination-tools.js';
 import { z } from 'zod';
 import { findMcpTool } from '../mcp/store.js';
+import { mcpToolDisplay } from '../mcp/labels.js';
+import { isTenant } from '../deployment.js';
+import { currentUserId } from '../usage-context.js';
 import { platformState } from './platform-state.js';
 import { APP_CONNECTION_TOOLS, requestAppConnection, connectionRequiredMessage } from './app-connections.js';
 import { appToolLabel } from '../tool-activity.js';
@@ -1006,7 +1009,8 @@ export async function runComposioTool(ctx: ToolCtx, name: string, args: any): Pr
     return { output: message, summary: message, isError: true };
   };
   try {
-    if (name === 'SWARM_APPS_SEARCH' && typeof args?.toolkit === 'string' && !ctx.roomId) {
+    // A no-login app the user enabled from its Connect card has no account: discovery runs directly.
+    if (name === 'SWARM_APPS_SEARCH' && typeof args?.toolkit === 'string' && !ctx.roomId && !(!isTenant && enabledNoAuthToolkits(ctx.userId).has(args.toolkit))) {
       // A successful empty account lookup is different from an unavailable provider.
       // Offer the existing Connect card before discovery can fail with a generic error.
       const accounts = visibleConnections(await connectionsDetail(ctx.userId, { signal: AbortSignal.timeout(15_000) }));
@@ -1045,7 +1049,8 @@ export async function runComposioTool(ctx: ToolCtx, name: string, args: any): Pr
 export function activityFor(name: string, args?: unknown): { kind: ActivityKind; label: string } {
   const appLabel = appToolLabel(name, args);
   if (appLabel) return { kind: 'connecting_service', label: appLabel };
-  if (name.startsWith('mcp_')) return { kind: 'connecting_service', label: 'Using a custom MCP tool' };
+  // "DeepWiki: ask_wiki_question": the account's server name and the tool, never the hashed model-facing name.
+  if (name.startsWith('mcp_')) return { kind: 'connecting_service', label: mcpToolDisplay(name, currentUserId())!.label };
   const t = toolMap.get(name);
   if (t) return { kind: t.activity, label: t.label };
   if (name === 'COMPOSIO_SEARCH_TOOLS' || name === 'COMPOSIO_GET_TOOL_SCHEMAS') return { kind: 'connecting_service', label: 'Using a connected app' };

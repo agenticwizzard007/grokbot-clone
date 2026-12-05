@@ -42,12 +42,102 @@ interface VmJobStatus {
 
 const TERMINAL_TEXT: Record<string, string> = { succeeded: 'finished', failed: 'failed', cancelled: 'was cancelled', lost: 'stopped unexpectedly' };
 
+/**
+ * A new background job id. The Bot quotes it to the person and the chat shows it, so it has its own prefix:
+ * chat text hides internal ids (R2F-002, web/src/lib/stripInternalIds.ts and lib/redact.ts), including agent run
+ * ids, which use job_. A background job id issued as job_ + 12 characters was therefore shown as the bare word
+ * "job". Letters and digits only, so an id never starts with '-' or '_' (read as an option by a shell or argument
+ * parser) and never forms Markdown emphasis in chat.
+ */
+export function newComputerJobId(): string {
+  for (;;) {
+    const id = newId('bgjob');
+    if (/^bgjob_[A-Za-z0-9]+$/.test(id)) return id;
+  }
+}
+
+// ---------- time limits ----------
+
+export const MAX_TIME_LIMIT_MINUTES = 1440;
+const shellQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+
+/**
+ * The script the VM runs for a job started with a time limit: the command under GNU timeout (TERM at the limit,
+ * KILL 10 s later; exit code 124, or 137 after the kill). GNU timeout moves itself into its own process group,
+ * out of reach of computer_job_cancel (which signals the job's group), so it runs in the background and the
+ * wrapper forwards a cancel to it. The stored command (what people and the model see) stays the original.
+ */
+export function withTimeLimit(command: string, minutes: number): string {
+  return [
+    `trap 'kill -TERM "$swarm_timeout" 2>/dev/null' TERM HUP INT`,
+    `timeout -k 10s ${minutes}m bash -c ${shellQuote(command)} &`,
+    'swarm_timeout=$!',
+    'wait "$swarm_timeout"; swarm_code=$?',
+    'while kill -0 "$swarm_timeout" 2>/dev/null; do wait "$swarm_timeout"; swarm_code=$?; done',
+    'exit "$swarm_code"',
+  ].join('\n');
+}
+
+/** The command calls the GNU timeout utility itself, as a command word (not inside another word such as "timeouts"). */
+const TIMEOUT_UTILITY = /(^|[\s;&|(])timeout\s/;
+const DURATION = /^(\d+(?:\.\d+)?)([smhd]?)$/;
+const UNIT_SECONDS: Record<string, number> = { '': 1, s: 1, m: 60, h: 3600, d: 86_400 };
+
+/** The limit a command's own timeout call sets, in seconds, when it can be read: `timeout 180 x`, `timeout -k 5s 5m x`. */
+export function commandTimeoutSeconds(command: string): number | null {
+  const match = TIMEOUT_UTILITY.exec(command);
+  if (!match) return null;
+  const words = command.slice(match.index + match[0].length).trim().split(/\s+/);
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i];
+    if (['-k', '-s', '--kill-after', '--signal'].includes(word)) { i++; continue; }
+    if (word.startsWith('-')) continue;
+    const d = DURATION.exec(word);
+    const seconds = d ? Math.round(Number(d[1]) * UNIT_SECONDS[d[2]]) : 0;
+    return seconds > 0 ? seconds : null;
+  }
+  return null;
+}
+
+/** What people and the model see as a job's state: the stored status, plus 'timed_out' (never stored). */
+export type ComputerJobOutcome = ComputerJobStatus | 'timed_out';
+
+/**
+ * A finished job that hit a time limit: stored as failed with GNU timeout's exit code 124 (or 137 when our
+ * 10 s kill was needed) and either started with a limit or running a command that calls timeout itself.
+ */
+export function jobOutcome(row: ComputerJobRow): ComputerJobOutcome {
+  if (row.status !== 'failed') return row.status;
+  if (row.exit_code === 124 && (row.time_limit_sec || TIMEOUT_UTILITY.test(row.command))) return 'timed_out';
+  if (row.exit_code === 137 && row.time_limit_sec) {
+    // A kill before the limit (out of memory, for example) is a failure, not the time limit.
+    const ran = row.started_at && row.finished_at ? row.finished_at - row.started_at : null;
+    if (ran === null || ran >= row.time_limit_sec * 1000 - 5000) return 'timed_out';
+  }
+  return 'failed';
+}
+
+const limitLabel = (seconds: number) => seconds % 60 === 0 ? `${seconds / 60} min` : seconds < 60 ? `${seconds} s` : `${Math.round(seconds / 6) / 10} min`;
+
+/** The chat line and structured outcome for a job that just ended. */
+function endEvent(row: ComputerJobRow): { text: string; outcome: ComputerJobOutcome } {
+  const outcome = jobOutcome(row);
+  if (outcome === 'timed_out') {
+    const seconds = row.time_limit_sec ?? commandTimeoutSeconds(row.command);
+    const limit = seconds ? `(${limitLabel(seconds)})` : '';
+    const repeated = !!limit && row.name.trimEnd().toLowerCase().endsWith(limit.toLowerCase());
+    return { outcome, text: `Background job stopped at its time limit: ${row.name}${limit && !repeated ? ` ${limit}` : ''}` };
+  }
+  const code = row.exit_code !== null ? ` (exit code ${row.exit_code})` : '';
+  return { outcome, text: `Background job ${TERMINAL_TEXT[row.status] ?? row.status}: ${row.name}${code}` };
+}
+
 function emit(row: ComputerJobRow) {
   try { hub.emit(row.user_id, { type: 'computer-jobs', botId: row.bot_id }); } catch { /* no listeners */ }
 }
 
-function event(row: ComputerJobRow, text: string) {
-  try { appendRow(row.bot_id, 'event', { type: 'event', event: 'computer-job', text, ref: row.id }); } catch (e: any) { console.warn('[computer-jobs] activity row failed', e?.message ?? e); }
+function event(row: ComputerJobRow, text: string, outcome: 'started' | ComputerJobOutcome) {
+  try { appendRow(row.bot_id, 'event', { type: 'event', event: 'computer-job', text, ref: row.id, outcome }); } catch (e: any) { console.warn('[computer-jobs] activity row failed', e?.message ?? e); }
 }
 
 function excerptOf(stdout = '', stderr = '') {
@@ -71,8 +161,8 @@ function apply(row: ComputerJobRow, st: VmJobStatus, extra: { excerpt?: string |
       st.finishedAt ?? (isActiveJob(status) ? null : isActiveJob(row.status) ? now() : null), now(), extra.excerpt ?? null, error, now(), row.id);
   const next = getComputerJob(row.id)!;
   if (isActiveJob(row.status) && !isActiveJob(next.status)) {
-    const code = next.exit_code !== null ? ` (exit code ${next.exit_code})` : '';
-    event(next, `Background job ${TERMINAL_TEXT[next.status] ?? next.status}: ${next.name}${code}`);
+    const end = endEvent(next);
+    event(next, end.text, end.outcome);
   }
   if (next.status !== row.status || next.heartbeat_at !== row.heartbeat_at || next.excerpt !== row.excerpt) emit(next);
   return next;
@@ -108,7 +198,8 @@ function owned(ctx: { userId: string; botId: string }, id: unknown): ComputerJob
 export function jobView(row: ComputerJobRow) {
   const age = row.heartbeat_at ? Math.max(0, now() - row.heartbeat_at) : null;
   return {
-    job_id: row.id, name: row.name, command: row.command, status: row.status, exit_code: row.exit_code,
+    job_id: row.id, name: row.name, command: row.command, status: jobOutcome(row), exit_code: row.exit_code,
+    ...(row.time_limit_sec ? { time_limit_minutes: Math.round(row.time_limit_sec / 6) / 10 } : {}),
     started_at: row.started_at ? new Date(row.started_at).toISOString() : null,
     finished_at: row.finished_at ? new Date(row.finished_at).toISOString() : null,
     last_heartbeat_at: row.heartbeat_at ? new Date(row.heartbeat_at).toISOString() : null,
@@ -118,22 +209,28 @@ export function jobView(row: ComputerJobRow) {
   };
 }
 
-export async function startComputerJob(ctx: { userId: string; botId: string; jobId?: string | null }, input: { command: string; name?: string }) {
+export async function startComputerJob(ctx: { userId: string; botId: string; jobId?: string | null }, input: { command: string; name?: string; timeLimitMinutes?: number | null }) {
   const command = String(input.command ?? '');
   if (!command.trim()) throw new ComputerError('command is required.', 400);
-  if (command.length > 100_000) throw new ComputerError('command is too long (100,000 characters at most).', 400);
+  const limit = input.timeLimitMinutes ?? null;
+  if (limit !== null && !(Number.isInteger(limit) && limit >= 1 && limit <= MAX_TIME_LIMIT_MINUTES)) {
+    throw new ComputerError(`time_limit_minutes must be a whole number of minutes from 1 to ${MAX_TIME_LIMIT_MINUTES}.`, 400);
+  }
+  // The VM runs the wrapped script; the record keeps the command as given.
+  const script = limit ? withTimeLimit(command, limit) : command;
+  if (command.length > 100_000 || script.length > 100_000) throw new ComputerError('command is too long (100,000 characters at most).', 400);
   if (runningComputerJobs(ctx.userId) >= MAX_RUNNING) throw new ComputerError(`${MAX_RUNNING} background jobs are already running on this computer. Wait for one to finish or cancel one.`, 409);
   const name = (String(input.name ?? '').trim() || command.trim().split('\n')[0]).replace(/\s+/g, ' ').slice(0, 80);
   const screen = await agentScreen(ctx.userId, ctx.botId);
   if (!screen.job) throw new ComputerError('Background jobs run on the hosted cloud computer, which this account does not use. Use the shell tool instead.', 409);
-  const id = newId('job');
-  db.prepare(`INSERT INTO computer_jobs(id,user_id,bot_id,agent_job_id,name,command,status,created_at,updated_at) VALUES (?,?,?,?,?,?,'starting',?,?)`)
-    .run(id, ctx.userId, ctx.botId, ctx.jobId ?? null, redactJobText(name), redactJobText(command).slice(0, 2000), now(), now());
+  const id = newComputerJobId();
+  db.prepare(`INSERT INTO computer_jobs(id,user_id,bot_id,agent_job_id,name,command,status,time_limit_sec,created_at,updated_at) VALUES (?,?,?,?,?,?,'starting',?,?,?)`)
+    .run(id, ctx.userId, ctx.botId, ctx.jobId ?? null, redactJobText(name), redactJobText(command).slice(0, 2000), limit ? limit * 60 : null, now(), now());
   let row = getComputerJob(id)!;
   emit(row);
   try {
-    const st = await rpc(screen, 'start', { jobId: id, command }, 45_000) as VmJobStatus;
-    if (st.state !== 'missing') event(row, `Background job started: ${row.name}`);
+    const st = await rpc(screen, 'start', { jobId: id, command: script }, 45_000) as VmJobStatus;
+    if (st.state !== 'missing') event(row, `Background job started: ${row.name} (${row.id})`, 'started');
     row = apply(row, st.state === 'missing' ? { state: 'failed' } : st, st.state === 'missing' ? { error: 'The computer did not start the job.' } : {});
   } catch (e: any) {
     // The VM may have launched it even though the reply was lost: keep it 'starting' so the monitor adopts it.

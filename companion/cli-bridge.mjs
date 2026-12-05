@@ -72,7 +72,7 @@ function killTree(child, force) {
   }
 }
 
-function execute(executable, args, { cwd, env, signal, input = '', onStdout }) {
+function execute(executable, args, { cwd, env, signal, input = '', onStdout, dropLine }) {
   aborted(signal);
   return new Promise((resolveResult, reject) => {
     let child;
@@ -97,6 +97,19 @@ function execute(executable, args, { cwd, env, signal, input = '', onStdout }) {
     signal?.addEventListener('abort', onAbort, { once: true });
     // Covers an abort between the initial check and registering the listener.
     if (signal?.aborted) onAbort();
+    // Live preview lines (partial messages) are observed but not retained: they never count
+    // toward the output limit and the final parse does not need them.
+    const keepDecoder = dropLine ? new StringDecoder('utf8') : undefined;
+    let keepCarry = '';
+    const retained = (chunk) => {
+      keepCarry += keepDecoder.write(chunk);
+      if (keepCarry.length > MAX_BYTES) { stop(new RunnerError('CLI output exceeded the 8 MB limit.', 'output_limit')); return Buffer.alloc(0); }
+      const cut = keepCarry.lastIndexOf('\n');
+      if (cut < 0) return Buffer.alloc(0);
+      const complete = keepCarry.slice(0, cut + 1);
+      keepCarry = keepCarry.slice(cut + 1);
+      return Buffer.from(complete.split('\n').filter((line, index, lines) => index === lines.length - 1 || !dropLine(line)).join('\n'), 'utf8');
+    };
     const collect = (parts, inspect) => (chunk) => {
       bytes += chunk.length;
       if (bytes > MAX_BYTES) stop(new RunnerError('CLI output exceeded the 8 MB limit.', 'output_limit'));
@@ -112,7 +125,20 @@ function execute(executable, args, { cwd, env, signal, input = '', onStdout }) {
         }
       }
     };
-    child.stdout.on('data', collect(stdout, onStdout));
+    // With a line filter, observe every raw chunk first, then retain and count only kept lines.
+    const collectFiltered = (parts, inspect) => (chunk) => {
+      if (failure) return;
+      if (inspect && !intercepted) {
+        try {
+          if (inspect(chunk) === true) { intercepted = true; terminate(); }
+        } catch { stop(new RunnerError('Invalid CLI action event.')); return; }
+      }
+      const kept = retained(chunk);
+      bytes += kept.length;
+      if (bytes > MAX_BYTES) stop(new RunnerError('CLI output exceeded the 8 MB limit.', 'output_limit'));
+      else if (kept.length) parts.push(kept);
+    };
+    child.stdout.on('data', keepDecoder ? collectFiltered(stdout, onStdout) : collect(stdout, onStdout));
     child.stderr.on('data', collect(stderr));
     child.stdout.on('error', () => stop(new RunnerError('Could not read CLI output.')));
     child.stderr.on('error', () => stop(new RunnerError('Could not read CLI output.')));
@@ -126,6 +152,7 @@ function execute(executable, args, { cwd, env, signal, input = '', onStdout }) {
       clearTimeout(killTimer);
       signal?.removeEventListener('abort', onAbort);
       killTree(child, true);
+      if (keepDecoder) { const rest = keepCarry + keepDecoder.end(); if (rest && !dropLine(rest)) stdout.push(Buffer.from(rest, 'utf8')); keepCarry = ''; }
       if (failure) reject(failure);
       else resolveResult({ code, stdout: Buffer.concat(stdout).toString('utf8'), stderr: Buffer.concat(stderr).toString('utf8'), bytes, intercepted });
     });
@@ -783,6 +810,153 @@ function structuredText(value, provider) {
   return text;
 }
 
+// ---------- live reply preview ----------
+// The final reply is a JSON object ({"text": ..., "tool_calls": [...]}) validated by Swarm after the
+// CLI finishes. While the model writes it, these helpers read the "text" value from the partial
+// JSON so the app can show the reply as it is written. Previews never replace the validated reply.
+
+function readJsonString(source, start) {
+  const escapes = { '"': '"', '\\': '\\', '/': '/', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t' };
+  let out = '', i = start;
+  while (i < source.length) {
+    const ch = source[i];
+    if (ch === '"') return { value: out, end: i + 1, complete: true };
+    if (ch === '\\') {
+      if (i + 1 >= source.length) break;
+      const next = source[i + 1];
+      if (next === 'u') {
+        const hex = source.slice(i + 2, i + 6);
+        if (hex.length < 4) break;
+        if (!/^[0-9a-fA-F]{4}$/.test(hex)) return null;
+        out += String.fromCharCode(parseInt(hex, 16)); i += 6; continue;
+      }
+      if (!Object.hasOwn(escapes, next)) return null;
+      out += escapes[next]; i += 2; continue;
+    }
+    out += ch; i++;
+  }
+  return { value: out, end: source.length, complete: false };
+}
+
+function skipJsonValue(source, i) {
+  const ch = source[i];
+  if (ch === '"') { const read = readJsonString(source, i + 1); return read?.complete ? read.end : -1; }
+  if (ch === '{' || ch === '[') {
+    let depth = 0;
+    while (i < source.length) {
+      const c = source[i];
+      if (c === '"') { const read = readJsonString(source, i + 1); if (!read?.complete) return -1; i = read.end; continue; }
+      if (c === '{' || c === '[') depth++;
+      else if (c === '}' || c === ']') { depth--; if (depth === 0) return i + 1; }
+      i++;
+    }
+    return -1;
+  }
+  let j = i;
+  while (j < source.length && !',}] \t\r\n'.includes(source[j])) j++;
+  return j < source.length ? j : -1;
+}
+
+/** The top-level "text" string of a partial JSON object, decoded so far, or null when not reached yet. */
+export function envelopeTextPrefix(source) {
+  if (typeof source !== 'string') return null;
+  const n = source.length;
+  let i = 0;
+  const space = () => { while (i < n && ' \t\r\n'.includes(source[i])) i++; };
+  space();
+  if (source[i] !== '{') return null;
+  i++;
+  for (;;) {
+    space();
+    if (i >= n || source[i] === '}') return null;
+    if (source[i] === ',') { i++; continue; }
+    if (source[i] !== '"') return null;
+    const key = readJsonString(source, i + 1);
+    if (!key?.complete) return null;
+    i = key.end; space();
+    if (source[i] !== ':') return null;
+    i++; space();
+    if (i >= n) return null;
+    if (key.value === 'text') {
+      if (source[i] !== '"') return null;
+      const value = readJsonString(source, i + 1);
+      if (!value) return null;
+      // Hold back half of a surrogate pair until its other half arrives.
+      return !value.complete && /[\ud800-\udbff]$/.test(value.value) ? value.value.slice(0, -1) : value.value;
+    }
+    i = skipJsonValue(source, i);
+    if (i < 0) return null;
+  }
+}
+
+/** Calls fn with the newest value at most once per interval. */
+function throttled(fn, ms) {
+  let latest, timer, last = 0;
+  const flush = () => { timer = undefined; last = Date.now(); try { fn(latest); } catch {} };
+  const call = (value) => { latest = value; if (!timer) timer = setTimeout(flush, Math.max(0, ms - (Date.now() - last))); };
+  call.cancel = () => { clearTimeout(timer); timer = undefined; };
+  return call;
+}
+
+/**
+ * Reads Claude Code partial messages (--include-partial-messages stream_event lines) and reports the
+ * reply text so far: the "text" field of the StructuredOutput tool input, or of a text block that
+ * is the JSON reply itself. Narration between tool calls is not the reply and is never reported.
+ */
+export function claudeReplyPreview(onText) {
+  const blocks = new Map();
+  let sent = '';
+  return (event) => {
+    if (!event || typeof event !== 'object') return;
+    if (event.type === 'message_start') { blocks.clear(); return; }
+    if (event.type === 'content_block_start') {
+      const block = event.content_block;
+      if (block?.type === 'tool_use' && block.name === 'StructuredOutput') blocks.set(event.index, { json: true, text: '' });
+      else if (block?.type === 'text') blocks.set(event.index, { json: false, text: '' });
+      return;
+    }
+    if (event.type !== 'content_block_delta') return;
+    const block = blocks.get(event.index), delta = event.delta;
+    if (!block || !delta) return;
+    if (block.json && delta.type === 'input_json_delta' && typeof delta.partial_json === 'string') block.text += delta.partial_json;
+    else if (!block.json && delta.type === 'text_delta' && typeof delta.text === 'string') block.text += delta.text;
+    else return;
+    if (block.text.length > MAX_BYTES) { blocks.delete(event.index); return; }
+    const text = envelopeTextPrefix(block.text);
+    if (text === null || text === sent) return;
+    sent = text;
+    onText(text);
+  };
+}
+
+/** Codex exec emits whole items, not reply tokens: report what it is doing instead. */
+export function codexProgress(onProgress) {
+  return (event) => {
+    if (!event || (event.type !== 'item.started' && event.type !== 'item.completed')) return;
+    if (event.item?.type === 'reasoning') onProgress('reasoning');
+    else if (event.item?.type === 'agent_message') onProgress('writing');
+  };
+}
+
+/** Splits a byte stream into JSON lines for a callback. */
+function jsonLines(onEvent) {
+  const decoder = new StringDecoder('utf8');
+  let buffer = '';
+  return (chunk) => {
+    buffer += decoder.write(chunk);
+    let end;
+    while ((end = buffer.indexOf('\n')) >= 0) {
+      const line = buffer.slice(0, end); buffer = buffer.slice(end + 1);
+      if (!line.trim()) continue;
+      let event; try { event = JSON.parse(line); } catch { continue; }
+      try { onEvent(event); } catch {}
+    }
+    if (buffer.length > MAX_BYTES) buffer = '';
+  };
+}
+
+const isPartialLine = (line) => line.startsWith('{"type":"stream_event"');
+
 async function readBounded(file, remaining) {
   let handle;
   try {
@@ -834,7 +1008,10 @@ async function generateCodex(params, options, cwd, signal) {
   }
   args.push(...codexSelectionArgs(params));
   args.push('-');
-  const output = await execute(executable('codex', options), args, { cwd, env: childEnvironment(options.env), signal, input: params.prompt, onStdout: options.nativeUsage?.observe });
+  // Codex exec has no reply token events; its item events become progress for the app.
+  const progress = typeof options.onProgress === 'function' ? jsonLines(codexProgress(throttled(options.onProgress, 250))) : undefined;
+  const onStdout = progress ? (chunk) => { options.nativeUsage?.observe(chunk); progress(chunk); return false; } : options.nativeUsage?.observe;
+  const output = await execute(executable('codex', options), args, { cwd, env: childEnvironment(options.env), signal, input: params.prompt, onStdout });
   aborted(signal);
   if (output.code !== 0) throw diagnostic('codex', output.stderr + output.stdout, 'Codex CLI exited unsuccessfully.');
   const events = output.stdout.split(/\r?\n/).filter((line) => line.trim()).map((line) => {
@@ -862,6 +1039,10 @@ async function generateClaude(params, options, cwd, signal) {
       ? 'You are the stateless reasoning engine for Swarm. Follow the supplied conversation roles. Use the registered Swarm MCP tools for all actions and consume their results in this generation. Only application tool results establish execution outcomes. Return the requested final JSON schema with text and an empty tool_calls array.'
       : 'You are the stateless reasoning engine for Swarm. Follow the supplied conversation roles and return the requested JSON schema. Available Swarm tools are actions for the outer application, not native CLI tools. Put requested actions in tool_calls with JSON-encoded arguments, then stop so Swarm can execute them. Do not attempt native tool_use calls, use local tools, or infer that a Swarm action is unavailable from the CLI tool registry. Only supplied application tool results establish execution outcomes.'];
   if (options.nativeMcp) args.push('--allowedTools', params.nativeTools.map(tool => `mcp__swarm__${tool.name}`).join(','));
+  // Partial messages let the app show the reply while Claude writes it.
+  const sendPreview = typeof options.onTextDelta === 'function' ? throttled(options.onTextDelta, 80) : undefined;
+  const preview = sendPreview ? claudeReplyPreview(sendPreview) : undefined;
+  if (preview) args.push('--include-partial-messages');
   args.push(...claudeSelectionArgs(params));
   let input = params.prompt;
   if (params.images.length) {
@@ -882,13 +1063,15 @@ async function generateClaude(params, options, cwd, signal) {
   const onStdout = chunk => {
     options.nativeUsage?.observe(chunk);
     options.planUsage?.observe(chunk);
-    if (!allowed.size) return false;
+    if (!allowed.size && !preview) return false;
     pending += decoder.write(chunk);
     let end;
     while ((end = pending.indexOf('\n')) >= 0) {
       const line = pending.slice(0, end); pending = pending.slice(end + 1);
       let event;
       try { event = JSON.parse(line); } catch { continue; }
+      if (event?.type === 'stream_event') { try { preview?.(event.event); } catch {} continue; }
+      if (!allowed.size) continue;
       if (event?.type !== 'assistant' || event.error || event.message?.role !== 'assistant' || !Array.isArray(event.message.content)) continue;
       const calls = event.message.content.filter(block => block?.type === 'tool_use');
       if (!calls.length || calls.length > 32 || !calls.every(call => allowed.has(call.name) && call.input && typeof call.input === 'object' && !Array.isArray(call.input))) continue;
@@ -901,7 +1084,9 @@ async function generateClaude(params, options, cwd, signal) {
     }
     return false;
   };
-  const output = await execute(executable('claude', options), args, { cwd, env: childEnvironment(options.env), signal, input, onStdout });
+  let output;
+  try { output = await execute(executable('claude', options), args, { cwd, env: childEnvironment(options.env), signal, input, onStdout, ...(preview ? { dropLine: isPartialLine } : {}) }); }
+  finally { sendPreview?.cancel(); }
   aborted(signal);
   if (output.intercepted && actionMessage) {
     const model = typeof actionMessage.model === 'string' ? actionMessage.model : params.model;
@@ -1348,7 +1533,10 @@ async function connection(url, options) {
       controller.signal.addEventListener('abort', abort, { once: true });
       send({ id: message.id, type: 'tool_call', call });
     });
-    const localOptions = { codexPath: options.codexPath, claudePath: options.claudePath, env: options.env, signal: controller.signal, onToolCall };
+    // Live reply text and progress for this generation. Servers that predate them ignore these messages.
+    const onTextDelta = text => { if (!closed && controllers.get(message.id) === controller && typeof text === 'string') send({ id: message.id, type: 'delta', text }); };
+    const onProgress = status => { if (!closed && controllers.get(message.id) === controller && typeof status === 'string') send({ id: message.id, type: 'progress', status }); };
+    const localOptions = { codexPath: options.codexPath, claudePath: options.claudePath, env: options.env, signal: controller.signal, onToolCall, ...(message.method === 'generate' ? { onTextDelta, onProgress } : {}) };
     const job = Promise.resolve().then(() => message.method === 'status' ? checkProviders(localOptions) : message.method === 'catalog' ? readCatalog(message.params, localOptions) : message.method === 'usage' ? readUsage(message.params, localOptions) : runGeneration(message.params, localOptions))
       .then((result) => send({ id: message.id, result }), (error) => send({ id: message.id, error: safeError(error) }))
       .finally(() => {

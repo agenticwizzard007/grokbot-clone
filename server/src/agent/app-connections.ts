@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { catalog, connectionsDetail, toolkitInfo } from '../composio.js';
+import { catalog, connectionsDetail, enabledNoAuthToolkits, noAuthConnectionId, toolkitInfo } from '../composio.js';
 import { db } from '../db.js';
 import { assertTenant, isTenant } from '../deployment.js';
 import { env } from '../env.js';
@@ -107,6 +107,11 @@ const requestTool = define('request_app_connection',
     const info = await toolkitInfo(args.toolkit);
     ownBot(ctx, generation);
     if (!info) return result({ ok: false, status: 'unknown_toolkit', error: 'Unknown app. Use search_apps to find a supported toolkit slug.' });
+    // Toolkits that need no login have no account. Once enabled, they are usable through a synthetic connection.
+    if (enabledNoAuthToolkits(ctx.userId).has(info.slug)) return result({ ok: true, status: 'connected', connection: {
+      id: noAuthConnectionId(info.slug), toolkit: info.slug, status: 'ACTIVE', isDisabled: false, noAuth: true,
+      displayStatus: 'active', revision: isTenant ? null : 1, isDefault: false },
+    note: `${info.name} needs no sign-in and is ready to use.` }, { summary: `${info.name} connected` });
     const accounts = connectionSummary(await connectionsDetail(ctx.userId, { details: true })).connections.filter(connection => connection.toolkit === info.slug);
     const active = accounts.filter(connection => connection.status === 'ACTIVE' && !connection.isDisabled).map(publicConnection);
     ownBot(ctx, generation);
@@ -122,10 +127,13 @@ const requestTool = define('request_app_connection',
       const body = JSON.parse(pending.body) as Extract<CardBody, { card: 'connect' }>;
       // Keep an existing assignment's lineage. A legacy unbound card can adopt
       // the current durable job without replacing its identity or starting OAuth.
-      if (ctx.jobId && !body.jobId) updateRow(ctx.botId, seq, { ...body, jobId: ctx.jobId });
+      const adopt = ctx.jobId && !body.jobId ? { jobId: ctx.jobId } : {};
+      const noAuth = info.noAuth && !body.noAuth ? { noAuth: true } : {};
+      if (Object.keys(adopt).length || Object.keys(noAuth).length) updateRow(ctx.botId, seq, { ...body, ...adopt, ...noAuth });
     } else {
       seq = appendRow(ctx.botId, 'card', { type: 'card', card: 'connect', jobId: ctx.jobId,
-        toolkit: info.slug, toolkitName: info.name, logo: info.logo, reason: accounts.length ? connectionRequiredMessage(info.name, true) : args.reason, status: 'pending' }).seq;
+        toolkit: info.slug, toolkitName: info.name, logo: info.logo, reason: accounts.length ? connectionRequiredMessage(info.name, true) : args.reason,
+        ...(info.noAuth ? { noAuth: true } : {}), status: 'pending' }).seq;
     }
     const connectionRequest: AppConnectionRequest = { botId: ctx.botId, seq, toolkit: info.slug, toolkitName: info.name };
     return result({ ok: true, status: 'pending', connectionRequest,

@@ -29,6 +29,11 @@ db.exec(`CREATE TABLE IF NOT EXISTS computer_jobs (
 );
 CREATE INDEX IF NOT EXISTS computer_jobs_active ON computer_jobs(status, user_id);
 CREATE INDEX IF NOT EXISTS computer_jobs_bot ON computer_jobs(bot_id, created_at);`);
+// The optional time limit the Bot gave (computer_job_start time_limit_minutes). Added later, so guarded.
+// A job that hits it keeps the stored status 'failed' (exit code 124); jobs.ts derives "timed out" from it.
+if (!(db.prepare('PRAGMA table_info(computer_jobs)').all() as { name: string }[]).some((c) => c.name === 'time_limit_sec')) {
+  db.exec('ALTER TABLE computer_jobs ADD COLUMN time_limit_sec INTEGER');
+}
 
 export type ComputerJobStatus = 'starting' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'lost';
 export const ACTIVE_JOB_STATUSES: readonly ComputerJobStatus[] = ['starting', 'running'];
@@ -39,6 +44,8 @@ export interface ComputerJobRow {
   name: string; command: string; status: ComputerJobStatus; pid: number | null; exit_code: number | null;
   heartbeat_at: number | null; started_at: number | null; finished_at: number | null; checked_at: number | null;
   excerpt: string | null; error: string | null; created_at: number; updated_at: number;
+  /** The time limit in seconds when the job was started with one, else null. */
+  time_limit_sec: number | null;
 }
 
 export const getComputerJob = (id: string) => db.prepare('SELECT * FROM computer_jobs WHERE id=?').get(id) as ComputerJobRow | undefined;

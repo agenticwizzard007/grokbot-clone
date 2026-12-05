@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { env } from '../env.js';
 import { db } from '../db.js';
 import { sha256 } from '../lib/ids.js';
-import type { CliProviders } from './bridge.js';
+import { streamOptions, type CliProviders, type CliStreamHandler } from './bridge.js';
 import type { CliProvider } from './store.js';
 import { assertTenant, isTenant } from '../deployment.js';
 import { isolatedRunner } from '../runtime/subscription-client.js';
@@ -44,6 +44,10 @@ export interface RunnerOptions {
   signal?: AbortSignal;
   onData?: (data: string) => void;
   onToolCall?: NativeToolHandler;
+  /** The reply text so far while the CLI writes it (Claude Code partial messages). */
+  onTextDelta?: (text: string) => void;
+  /** Progress from a CLI that cannot stream reply text (Codex exec). */
+  onProgress?: (status: string) => void;
   cols?: number;
   rows?: number;
 }
@@ -143,7 +147,7 @@ export async function refreshHosted(userId: string, signal?: AbortSignal, status
   return providers;
 }
 
-export async function hostedGenerate(userId: string, params: unknown, signal?: AbortSignal, onToolCall?: NativeToolHandler) {
+export async function hostedGenerate(userId: string, params: unknown, signal?: AbortSignal, onToolCall?: NativeToolHandler, onEvent?: CliStreamHandler) {
   if (hasNativeTools(params) && !onToolCall) throw new Error('Native CLI tool callback is unavailable.');
   if (signingIn.has(userId)) throw new Error('CLI sign-in is in progress. Finish or cancel it before starting a model request.');
   return job(userId, signal, async (opts) => {
@@ -152,7 +156,7 @@ export async function hostedGenerate(userId: string, params: unknown, signal?: A
     const callbacks = new ToolCallbacks(params, onToolCall);
     const close = () => callbacks.close();
     opts.signal?.addEventListener('abort', close, { once: true });
-    try { return await runner.runGeneration(params, { ...opts, ...(onToolCall ? { onToolCall: call => callbacks.run(call) } : {}) }); }
+    try { return await runner.runGeneration(params, { ...opts, ...(onToolCall ? { onToolCall: call => callbacks.run(call) } : {}), ...streamOptions(onEvent) }); }
     finally { callbacks.close(); opts.signal?.removeEventListener('abort', close); }
   });
 }

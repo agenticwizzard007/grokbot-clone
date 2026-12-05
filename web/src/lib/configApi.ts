@@ -51,7 +51,10 @@ export interface BotSettingsBundle {
 /** A background job on a Bot's cloud computer (computer_job_* tools), as Activity shows it. */
 export interface ComputerJob {
   job_id: string; name: string; command: string;
-  status: 'starting' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'lost';
+  /** timed_out: it reached its time limit (exit code 124 from timeout), shown apart from failures. */
+  status: 'starting' | 'running' | 'succeeded' | 'failed' | 'timed_out' | 'cancelled' | 'lost';
+  /** The limit it was started with, if any. */
+  time_limit_minutes?: number;
   exit_code: number | null; started_at: string | null; finished_at: string | null;
   last_heartbeat_at: string | null; heartbeat_age_seconds: number | null; heartbeat_stale?: boolean;
   output_excerpt: string | null; error: string | null;

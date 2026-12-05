@@ -97,8 +97,10 @@ messagingActions.post('/:ticket', bodyLimit({ maxSize: 4096 }), async c => {
   cb.search = new URLSearchParams({ slug: row.ref, u: row.user_id, textChannel: row.channel, expires, sig: signUser(row.user_id, scope) }).toString();
   if (row.bot_id && seq) { cb.searchParams.set('bot', row.bot_id); cb.searchParams.set('seq', seq); }
   try {
-    const { redirectUrl } = await startCardConnect(row.user_id, row.ref, cb, row.bot_id ?? undefined, row.seq ?? undefined);
-    return c.redirect(redirectUrl, 303);
+    const result = await startCardConnect(row.user_id, row.ref, cb, row.bot_id ?? undefined, row.seq ?? undefined);
+    // A toolkit that needs no login resolves at once; the Bot continues without a sign-in page.
+    if ('connected' in result) return c.text('The app is connected. Your Bot will continue the task.');
+    return c.redirect(result.redirectUrl, 303);
   } catch {
     return c.text('Could not open the app connection. Ask your Bot for a new link or connect in Settings.', 409);
   }
