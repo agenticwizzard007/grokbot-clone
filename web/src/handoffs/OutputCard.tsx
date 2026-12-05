@@ -3,7 +3,7 @@ import { FileText } from 'lucide-react';
 import { ButtonGroup, Card, Row } from '../components/layout';
 import type { HandoffLink, RunOutput } from './api';
 import { handoffText, outputHref } from './useHandoffs';
-import { outputPreview } from './presentation';
+import { outputPreview, repeatsShownText } from './presentation';
 import { HandoffState } from './HandoffRow';
 import { Markdown } from '../components/MarkdownRenderer';
 import './handoffs.css';
@@ -12,21 +12,24 @@ export interface OutputCardProps {
   output?: RunOutput | null; loading?: boolean; error?: string; onRetry?: () => void;
   onSend: (output: RunOutput, targetId?: string) => void;
   openLabel?: string;
+  /** Text the chat shows right above the card (the reply), so a summary that only repeats it is not shown twice. */
+  shownText?: string;
   suggestions?: { link: HandoffLink; name: string }[];
 }
-export function OutputCard({ output, loading, error, onRetry, onSend, openLabel = 'Open' }: OutputCardProps) {
+export function OutputCard({ output, loading, error, onRetry, onSend, openLabel = 'Open', shownText }: OutputCardProps) {
   const [expanded, setExpanded] = useState(false);
   const [overflows, setOverflows] = useState(false);
   const summary = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const element = summary.current;
-    if (!element) return;
+    if (!element) { setOverflows(false); return; }
     const measure = () => setOverflows(element.scrollHeight > parseFloat(getComputedStyle(element).lineHeight) * 2 + 1);
     measure(); const observer = new ResizeObserver(measure); observer.observe(element);
     return () => observer.disconnect();
-  }, [output]);
+  }, [output, shownText]);
   const title = output?.provenance.declaredBy === 'auto' ? 'Output' : handoffText(output?.title ?? '');
-  const content = outputPreview(title, handoffText(output?.summary ?? ''));
+  const preview = outputPreview(title, handoffText(output?.summary ?? ''));
+  const content = repeatsShownText(preview, shownText) ? '' : preview;
   return <Card className="ho ho-output-card">
     {!output || error ? <HandoffState loading={loading} error={error} retry={onRetry} empty="No output yet" /> : <>
       <Row title={<div className="ho-output-title"><Markdown text={title} /></div>} leading={<FileText size={20} aria-hidden="true" />}

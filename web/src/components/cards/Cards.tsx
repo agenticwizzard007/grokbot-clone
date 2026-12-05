@@ -6,6 +6,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { CardBody, Row } from '@shared/types';
 import { api, openPopup } from '../../lib/api';
 import { useStore } from '../../store';
+import { useConnectedToolkits } from '../../lib/connectedToolkits';
 import { Icon } from '../Icon';
 import { ToolkitLogo } from '../ToolkitLogo';
 import { BuiltinToolIcon } from './BuiltinToolIcon';
@@ -138,7 +139,12 @@ export function ConnectCard({ row, body }: { row: Row; body: Card<'connect'> }) 
   const clean = useDisplayText();
   const [waiting, setWaiting] = useState(false);
   const connectionsVersion = useStore((s) => s.connectionsVersion);
-  const pending = body.status === 'pending';
+  // A card still pending for an app that is connected now (in a later turn, from Settings, or a no sign-in app the
+  // Bot enabled) reads Connected with no button, live and after a reload. Display only: the row is unchanged.
+  const connectedNow = useConnectedToolkits(body.status === 'pending');
+  const connectedElsewhere = body.status === 'pending' && !!connectedNow?.has(body.toolkit);
+  const status = connectedElsewhere ? 'connected' : body.status;
+  const pending = status === 'pending';
   const userId = useStore(s => s.user?.id);
   const [account, setAccount] = useState<DisplayAccount | null>(null);
   useEffect(() => {
@@ -173,9 +179,9 @@ export function ConnectCard({ row, body }: { row: Row; body: Card<'connect'> }) 
       <div className="card__head">
         <ToolkitLogo slug={body.toolkit} name={clean(body.toolkitName)} logo={body.logo} size={44} />
         <div className="card__titles">
-          <div className="card__title">{body.status === 'connected' ? '' : 'Connect '}{clean(body.toolkitName)}</div>
+          <div className="card__title">{status === 'connected' ? '' : 'Connect '}{clean(body.toolkitName)}</div>
           {/* A no-login app has no account to describe. */}
-          {body.status === 'connected' && body.noAuth && <div className="card__sub">No login needed</div>}
+          {status === 'connected' && body.noAuth && <div className="card__sub">No login needed</div>}
           {(body.status === 'connected' && !body.noAuth || body.status === 'expired' && body.connectedAccountId) && <ConnectedAccountDetails account={account ?? { id: body.connectedAccountId ?? 'unavailable', status: body.status === 'expired' ? 'EXPIRED' : 'ACTIVE', ...body.accountDetails }} />}
           <div className="card__sub"><CardText text={body.reason} /></div>
         </div>
@@ -189,9 +195,9 @@ export function ConnectCard({ row, body }: { row: Row; body: Card<'connect'> }) 
           {error && <div className="card__error" role="alert">{clean(error)}</div>}
         </>
       ) : (
-        <div className={`card__outcome is-${body.status}`}>
-          <Icon name={body.status === 'connected' ? 'check' : 'close'} size={12} opacity={0.7} />
-          {body.status === 'connected' ? `${clean(body.toolkitName)} connected` : body.status === 'expired' ? 'This connection request has expired. Connect again from Settings.' : 'Skipped'}
+        <div className={`card__outcome is-${status}`}>
+          <Icon name={status === 'connected' ? 'check' : 'close'} size={12} opacity={0.7} />
+          {status === 'connected' ? `${clean(body.toolkitName)} connected` : status === 'expired' ? 'This connection request has expired. Connect again from Settings.' : 'Skipped'}
         </div>
       )}
     </div>
@@ -248,7 +254,7 @@ export function DraftCard({ row, body }: { row: Row; body: Card<'draft'> }) {
   );
 }
 
-export function CardRow({ row, output, onSend, suggestions }: { row: Row } & Partial<Pick<OutputCardProps, 'output' | 'onSend' | 'suggestions'>>) {
+export function CardRow({ row, output, onSend, suggestions, shownText }: { row: Row } & Partial<Pick<OutputCardProps, 'output' | 'onSend' | 'suggestions' | 'shownText'>>) {
   // A finished run uses its persisted output, alongside the existing chat and
   // customization preview cards. Sending still requires the shared Send sheet.
   if (output && onSend) return <Suspense fallback={null}><div className="settings-output-card">
@@ -257,7 +263,7 @@ export function CardRow({ row, output, onSend, suggestions }: { row: Row } & Par
       .settings-output-card .layout-row__subtitle, .settings-output-card .ho-chip { display: inline-flex; padding: 4px 8px; border-radius: var(--radius-full); background: var(--color-bg-tertiary); font: 500 13px/18px var(--font-stack); }
       .settings-output-card .ho-button { font-size: 14px; }
     `}</style>
-    <RunOutputCard output={output} onSend={onSend} suggestions={suggestions} />
+    <RunOutputCard output={output} onSend={onSend} suggestions={suggestions} shownText={shownText} />
   </div></Suspense>;
   const b = row.body;
   if (b.type !== 'card') return null;

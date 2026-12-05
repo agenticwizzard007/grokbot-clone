@@ -65,7 +65,10 @@ for (const width of [390, 1280]) {
     const card = page.locator('.ho-output-card'); await card.waitFor();
     await capture(page, 'D2', width);
     assert.equal(await card.locator('.layout-row__title').innerText(), 'Loop awaiting approval');
-    assert.equal(await card.locator('.ho-summary strong').allTextContents().then(values => values.join(' ')), 'Checker: Passes:');
+    // FIX-I: the summary only repeats the reply right above the card, so the card does not show it again; the reply
+    // renders the same safe markdown.
+    assert.equal(await card.locator('.ho-summary').count(), 0);
+    assert.equal(await page.locator('.transcript strong').filter({ hasText: /^(Checker|Passes):$/ }).count(), 2);
     assert.ok(!(await card.innerText()).includes('**'));
     const actions = await card.locator('[data-layout="button-group"] > *').evaluateAll(nodes => nodes.map(node => ({ width: node.getBoundingClientRect().width, height: node.getBoundingClientRect().height })));
     assert.equal(actions.length, 2); assert.ok(Math.abs(actions[0].width - actions[1].width) <= 1); assert.ok(actions.every(action => action.height >= 44));

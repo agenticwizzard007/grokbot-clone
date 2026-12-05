@@ -241,3 +241,16 @@ test('app labels, approval titles and account lines use the catalog display name
     assert.doesNotMatch(pol.title, /[A-Z]{4,}|Hackernews|Weathermap/);
   }
 });
+
+test('the connection list names enabled no sign-in apps, so every connect card for them reads Connected (FIX-I)', async () => {
+  const list = async (user: string) => (await app.request('/api/apps/connections', { headers: { cookie: `swarm_session=${user}` } })).json() as Promise<any>;
+  // Nothing enabled: the response keeps its usual shape.
+  assert.deepEqual(await list('other'), { connections: [], connected: [], connectedCount: 0 });
+  enableNoAuthToolkit('owner', 'hackernews');
+  const owner = await list('owner');
+  assert.deepEqual(owner.noAuthConnected, ['hackernews']);
+  // A no sign-in app is not an account: the account list and count are unchanged.
+  assert.deepEqual(owner.connected, []); assert.equal(owner.connectedCount, 0);
+  // Another user's enabled apps never leak.
+  assert.equal((await list('other')).noAuthConnected, undefined);
+});

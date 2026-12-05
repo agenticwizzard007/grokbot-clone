@@ -1,7 +1,17 @@
 /* Watch / Take over while a Bot's browser is in use (fix 1205-b). It sits in a slot the transcript reserves above its
-   scroll area while it is shown (FIX-G): a transparent top border on the scroll container, so the pill never covers
-   a message and the container's box never moves. The pill is 41px tall; the slot keeps 6px above and below it. */
-.transcript[data-browser-slot] { border-top: 53px solid transparent; }
+   scroll area while it is shown (FIX-G): a top border on the scroll container, so the pill never covers a message
+   and the container's box never moves. The pill is 41px tall; the slot keeps 6px above and below it.
+   FIX-I: a band behind the pill, solid over the slot in the chat's own surface color (light and dark), then a short
+   fade over the top of the scroll area, so text scrolling up dissolves before the controls and is never readable
+   under or right beside them. The scroll area keeps the fade's height as padding, so the first message is never faded. */
+.transcript[data-browser-slot] { border-top: 53px solid var(--color-bg-pane); }
+/* The scroll container's own padding (its box never moves; the scroll position absorbs it). The classic layout
+   already keeps 60px there. */
+.app.paper-shell .transcript[data-browser-slot] { padding-top: 20px; }
+.computer-live-band {
+  position: absolute; top: 0; left: 0; right: 0; height: 73px; z-index: 5; pointer-events: none;
+  background: linear-gradient(to bottom, var(--color-bg-pane) 53px, transparent);
+}
 /* What scrolling could not absorb when the slot closed at the very top (set by Transcript). */
 .transcript > .transcript-page { margin-top: var(--browser-slot-rest, 0px); }
 .computer-live {

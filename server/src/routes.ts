@@ -14,7 +14,7 @@ import { activeSessionPredicate, activeSessionBounds, clearSessionCookies, creat
 import { appendRow, clearConversation, emitBot, getBot, getBotRow, getLive, getRow, listBots, listRoutines, listRows, listRowChanges, listTasks, toRoutine, updateRow } from './store.js';
 import { enqueue, interrupt, resolveApproval, runInBotQueue } from './agent/loop.js';
 import { computerKindFor, computers } from './computers/index.js';
-import { catalog, connectedToolkits, connectionsDetail, manageConnection, removeExpiredConnection, ExpiredConnectionRemovalError, disconnect, invalidateComposioSession, connectFailureStatus, toolkitInfo } from './composio.js';
+import { catalog, connectedToolkits, connectionsDetail, manageConnection, removeExpiredConnection, ExpiredConnectionRemovalError, disconnect, invalidateComposioSession, connectFailureStatus, toolkitInfo, enabledNoAuthToolkits } from './composio.js';
 import { ConnectionCardChanged, pendingConnectionCards, reconcileConnectionCards, startCardConnect } from './agent/connection-cards.js';
 import { runRoutine, scheduleRoutine, unscheduleRoutine } from './routines.js';
 import { deleteEventTrigger, isEventSchedule } from './triggers.js';
@@ -878,7 +878,10 @@ api.get('/apps/connections', async c => {
   const connections = await connectionsDetail(userId, { details: true });
   snapshotFlowConnections(userId, connections);
   reconcileConnectionCards(userId, pending, connections);
-  return c.json(connectionSummary(connections));
+  // Apps that need no sign-in have no account; list the enabled ones so every connect card for them reads Connected.
+  // A tenant cannot run them without an account (see activeAppAccount), so it lists none.
+  const noAuthConnected = isTenant ? [] : [...enabledNoAuthToolkits(userId)].sort();
+  return c.json({ ...connectionSummary(connections), ...(noAuthConnected.length ? { noAuthConnected } : {}) });
 });
 api.delete('/apps/connections/:id/expired', async c => {
   try {
