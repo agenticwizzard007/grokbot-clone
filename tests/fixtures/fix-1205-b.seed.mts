@@ -43,5 +43,11 @@ recordToolResult(userId, bot.id, getBotRow(bot.id).generation, shot.seq, [
 ], screen);
 appendRow(bot.id, 'message', { type: 'message', role: 'assistant', text: 'Here is my screen with example.com open in Chrome.' });
 
-fs.writeFileSync(process.env.PHONE_QA_FIXTURE_FILE!, JSON.stringify({ userId, bot, chart: chart.artifactId, screen: screen.artifactId }));
+// A second Bot already waiting on a takeover card: the card carries Take over, so the chat shows no second control.
+const signer = createBot(userId, { name: 'Signer', avatarShape: 'bird-flock', avatarColor: 'green' });
+db.prepare("UPDATE bot_setups SET onboarding_status='active' WHERE bot_id=?").run(signer.id);
+appendRow(signer.id, 'message', { type: 'message', role: 'user', text: 'Download the report from the reports site.' });
+appendRow(signer.id, 'card', { type: 'card', card: 'takeover', botId: signer.id, reason: 'Please sign in to the reports site on my screen.', status: 'waiting' });
+
+fs.writeFileSync(process.env.PHONE_QA_FIXTURE_FILE!, JSON.stringify({ userId, bot, signer, chart: chart.artifactId, screen: screen.artifactId }));
 db.close();

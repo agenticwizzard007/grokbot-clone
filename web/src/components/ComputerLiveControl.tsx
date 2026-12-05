@@ -38,9 +38,11 @@ function useComputerInUse(botId: string) {
 export function ComputerLiveControl({ bot }: { bot: Bot }) {
   const active = useComputerInUse(bot.id);
   const acting = useStore(s => !!s.live[bot.id]?.isRunning && (s.live[bot.id]?.activity?.kind === 'browsing_web' || s.live[bot.id]?.activity?.kind === 'on_its_computer'));
-  // While the viewer is open (also minimized) it carries the controls itself.
+  // While the viewer is open (also minimized) it carries the controls itself, and a takeover card still waiting in
+  // this chat already offers Take over and I'm done.
   const viewing = useStore(s => s.viewerOpen);
-  if (bot.kind === 'room' || !active || viewing) return null;
+  const card = useStore(s => Object.values(s.transcripts[bot.id]?.bySeq ?? {}).some(row => row.body.type === 'card' && row.body.card === 'takeover' && row.body.status === 'waiting'));
+  if (bot.kind === 'room' || !active || viewing || card) return null;
   return (
     <div className="computer-live" role="group" aria-label={`${bot.name}'s browser`} data-bot-id={bot.id}>
       <span className="computer-live__status"><span className="computer-live__dot" aria-hidden />{acting ? 'Using its browser' : 'Browser open'}</span>

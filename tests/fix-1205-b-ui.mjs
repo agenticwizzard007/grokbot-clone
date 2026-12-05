@@ -13,7 +13,7 @@ import { layoutServer } from './layout-fixture.mjs';
 
 const out = path.resolve('docs/design/fix-1205-b'); fs.mkdirSync(out, { recursive: true });
 const server = await layoutServer({ seed: 'tests/fixtures/fix-1205-b.seed.mts' });
-const { bot, chart, screen } = server.fixture;
+const { bot, signer, chart, screen } = server.fixture;
 const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
 const screenPng = fs.readFileSync('tests/fixtures/fix-1205-b/screen.png');
 
@@ -262,5 +262,19 @@ try {
     assert.equal(shown.height, hidden.height, 'same step height either way');
     await active.context.close();
     console.log('PASS run log step: control space reserved, no reflow');
+  }
+
+  // 5) A takeover card already waiting offers Take over itself: no second control over the chat.
+  {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+    await context.addCookies([{ name: 'swarm_session', value: 'fixb-test-token', url: server.base }]);
+    const page = await context.newPage();
+    await page.route('**/api/computer', r => r.fulfill({ json: { computer: { status: 'running', orgoId: null, error: null, screens: [{ botId: signer.id, screenId: 'screen' }], provider: 'cloudvm' } } }));
+    await page.goto(`${server.base}/#bot/${signer.id}`);
+    await page.locator('[data-card="takeover"]').getByRole('button', { name: 'Take over', exact: true }).waitFor();
+    await page.waitForTimeout(400);
+    assert.equal(await page.locator('.computer-live').count(), 0, 'no duplicate Take over while the card waits');
+    await context.close();
+    console.log('PASS waiting takeover card: the card is the only Take over');
   }
 } finally { await browser.close(); sockets.close(); await server.close(); }
