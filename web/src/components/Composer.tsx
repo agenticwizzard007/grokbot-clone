@@ -22,6 +22,7 @@ import { observeComposerInput, resetInputLatency } from '../lib/inputLatency';
 import { useDisplayText } from '../lib/useDisplayText';
 import { ACCEPT } from '../lib/uploads';
 import { ModelAccessPrompt, useModelAccessMissing } from './ModelAccessPrompt';
+import { LimitPausedNotice } from './LimitNotice';
 import { isModelAccessNotice } from '../lib/noticeKinds';
 import { isInternalRow } from '../lib/audience';
 import { AttachmentTray, DropOverlay, addFiles, clearSentAttachments, useDraftAttachments, useFileDrop } from './composer/Attachments';
@@ -385,6 +386,7 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
       )}
       <div className={`composer-shell effort-motion${ultra ? ' is-top-effort' : ''}${flare ? ' is-flaring' : ''}`} data-effort={effort ?? undefined}>
       {accessMissing && !endsWithAccessPrompt && <ModelAccessPrompt variant="dock" botId={bot.id} botName={bot.name} />}
+      <LimitPausedNotice botId={bot.id} draft={text} />
       {animated && <span className="composer__glow" aria-hidden />}
       <div className={`composer${animated ? ' has-effort' : ''}${ultra ? ' is-ultracode' : ''}`}>
 

@@ -268,7 +268,7 @@ export type CardBody =
 
 export interface EventBody {
   type: 'event';
-  event: 'routine-created' | 'routine-updated' | 'routine-run' | 'task-changed' | 'bot-message' | 'conversation-cleared' | 'computer' | 'computer-job' | 'voice-call' | 'setup-saved';
+  event: 'routine-created' | 'routine-updated' | 'routine-run' | 'task-changed' | 'bot-message' | 'conversation-cleared' | 'computer' | 'computer-job' | 'voice-call' | 'setup-saved' | 'limit';
   text: string;
   ref?: string;
   /** computer-job only: how the job's state changed, so a pill can be styled without reading its text. */
@@ -318,6 +318,20 @@ export interface NoticeBody {
   credits?: { provider: string; billingUrl?: string; details: string };
   /** A durable snapshot keeps the affected activity available after transcript paging. */
   recovery?: { jobId: string; activity: Pick<ToolCallBody, 'label' | 'status' | 'summary'>[] };
+  /** A plan usage limit (flag plan_limit_hold on, B5.1 to B5.3). The reset is also in the text, in the account zone. */
+  limit?: LimitNoticeInfo;
+}
+export interface LimitNoticeInfo {
+  provider: 'claude' | 'codex';
+  window: string;
+  /** UTC ms, or null when the plan did not say. */
+  resetsAt: number | null;
+  /** The request "Continue when it resets" carries on. */
+  jobId?: string;
+  /** "Continue when it resets" and "Not now" are offered. */
+  actions: boolean;
+  status?: 'continuing' | 'dismissed';
+  waitId?: string;
 }
 
 export type ActivityKind =

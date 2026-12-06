@@ -1,0 +1,32 @@
+/* Plan limit notice in the transcript (B5.1 to B5.3) and the paused notice above the composer (B5.5). */
+.limit-notice {
+  align-self: center; width: min(560px, 100%);
+  display: flex; align-items: flex-start; gap: 12px; min-width: 0;
+  padding: 12px 14px; border-radius: 14px; text-align: left;
+  background: var(--color-bg-pane); color: var(--color-text-primary);
+  box-shadow: var(--shadow-card);
+}
+.limit-notice__icon, .limit-paused__icon { flex: none; margin-top: 1px; color: var(--color-warn-text); }
+.limit-notice__body { flex: 1 1 auto; min-width: 0; }
+.limit-notice__text, .limit-paused__text { margin: 0; font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+.limit-notice__actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.limit-notice__actions .btn, .limit-paused .btn { height: 32px; padding: 6px 14px; }
+.limit-notice__error { margin-top: 6px; font-size: 13px; line-height: 18px; color: var(--color-danger-text); }
+
+/* In the flow just above the composer, so it never covers the end of the thread or another notice there. */
+.limit-paused {
+  position: relative; margin-bottom: 8px;
+  display: flex; align-items: center; gap: 12px; min-width: 0;
+  padding: 10px 14px; border-radius: 14px; text-align: left;
+  background: var(--color-bg-pane); color: var(--color-text-primary);
+  box-shadow: var(--shadow-card);
+}
+.limit-paused__text { flex: 1 1 auto; min-width: 0; color: var(--color-text-secondary); }
+.limit-paused .btn { flex: none; }
+
+@media (max-width: 560px) {
+  .limit-notice__actions .btn { flex: 1 1 0; }
+  .limit-paused { flex-wrap: wrap; }
+  .limit-paused__text { flex-basis: calc(100% - 30px); }
+  .limit-paused .btn { flex: 1 1 100%; }
+}

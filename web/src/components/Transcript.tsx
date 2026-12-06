@@ -12,6 +12,7 @@ import { useConfigUI } from '../configStore';
 import { NEEDS_MODEL_ACCESS } from '@shared/lib/model-access';
 import { useModels } from '../lib/models';
 import { ModelAccessPrompt, useModelAccessDockSpace } from './ModelAccessPrompt';
+import { LimitNotice, isLimitNotice } from './LimitNotice';
 import { LoadFeedback, PlanFeedback } from './LoadFeedback';
 import { MessageSkeleton } from './ChatSkeleton';
 import { useDisplayText } from '../lib/useDisplayText';
@@ -413,6 +414,7 @@ const SystemRow = memo(function SystemRow({ row }: { row: Row }) {
   const { retry, retrying, retried, retryError, running } = useNoticeRetry(row);
   if (receipt) return <div className="ho-receipt-wrap" data-row-seq={row.seq}><HandoffRow body={receipt} otherBotName={otherBotName} /></div>;
   if (isModelAccessNotice(b)) return <ModelAccessPrompt variant="notice" seq={row.seq} botName={botName} />;
+  if (isLimitNotice(b)) return <LimitNotice row={row} />;
   if (b.type === 'event') return <div className="system-event" data-row-seq={row.seq}><Markdown text={clean(b.text)} />{b.ref?.startsWith('#loop/') && <a href={b.ref.split('?')[0]}>View loop</a>}</div>;
   if (b.type === 'notice') return <Card className={`notice is-${b.tone ?? 'info'}`} data-row-seq={row.seq} data-recovery-job={b.recovery?.jobId}>
     <NoticeText text={b.text === 'Stopped.' ? 'Request interrupted. Send again to retry.' : clean(redactText(b.text))} />

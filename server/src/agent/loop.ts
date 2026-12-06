@@ -9,6 +9,8 @@ import { classifyFailure, type FailureClass } from '../lib/failure-cause.js';
 import { clearPlanHold, recordPlanLimit } from '../providers/plan-holds.js';
 import { TurnRetryEnd, withTurnRetry, type AttemptFacts } from './turn-retry.js';
 import { CONTEXT_OVERFLOW, overflowRecovery, shrinkForRetry } from './overflow-recovery.js';
+import { configureWaitRuntime, waitFire } from './waits.js';
+import { afterPlanLimit, holdMessage } from './limit-notice.js';
 import { abortable, currentRun, withRun, type RunScope } from './run-scope.js';
 import { connectedDate, connectionStatusLabel, fallbackAccountLabel, visibleConnections } from '../connection-details.js';
 import { AppToolFailure } from './app-errors.js';
@@ -77,12 +79,14 @@ const llm = () => llmClient(360_000, { subscriptionTimeoutMs: 0 });
 
 export type Trigger = (
   /** channel: where the user wrote it (a text channel via the messaging bridge; absent = the web app). */
-  | { type: 'user'; text: string; channel?: 'imessage' | 'sms' | 'whatsapp'; images?: string[]; voice?: boolean; quote?: string; voiceAssignment?: boolean; /** Retry of the failed request whose notice has this seq: no new message row. */ retryOf?: number }
+  | { type: 'user'; text: string; channel?: 'imessage' | 'sms' | 'whatsapp'; images?: string[]; voice?: boolean; quote?: string; voiceAssignment?: boolean; /** Retry of the failed request whose notice has this seq: no new message row. */ retryOf?: number; /** "Send anyway" during a plan limit hold (B5.5): runs now instead of waiting for the reset. */ bypassHold?: boolean }
   | { type: 'routine'; routineId: string; routineRunId?: string; name: string; prompt: string }
   | { type: 'bot'; fromBotId: string; fromName: string; text: string; depth: number }
   | { type: 'system'; text: string; connectionCardSeq?: number }
   | { type: 'native-tool'; name: 'SWARM_APPS_EXECUTE'; args: Record<string, unknown>; callId: string; requireApproval?: boolean; readOnly?: boolean }
-  | { type: 'resume' }) & { /** Upload ids on a user or group message; read at turn time (see uploads/model-input.ts). */ attachments?: string[]; parentJobId?: string; audience?: 'internal'; /** Group chat turn: the final reply goes to this room. */ roomId?: string; coordinationRequestId?:string; coordinationWakeId?:string; workflowId?:string;taskId?:string;goalId?:string;proactiveSlotKey?:string;coordinationReportPeriod?:string };
+  | { type: 'resume' }
+  /** A fired bot wait (agent/waits.ts). Its kind's onFire says what to run. */
+  | { type: 'wait'; waitId: string }) & { /** Upload ids on a user or group message; read at turn time (see uploads/model-input.ts). */ attachments?: string[]; parentJobId?: string; audience?: 'internal'; /** Group chat turn: the final reply goes to this room. */ roomId?: string; coordinationRequestId?:string; coordinationWakeId?:string; workflowId?:string;taskId?:string;goalId?:string;proactiveSlotKey?:string;coordinationReportPeriod?:string };
 
 interface PendingState {
   /** A native voice invocation resumes the exact tool without asking a text model to re-plan it. */
@@ -187,7 +191,7 @@ export function enqueue(botId: string, trigger: Trigger) {
 /** Work the user is watching for in this chat (not background, internal or scheduled work). */
 function userFacing(t: Trigger) {
   if (t.audience === 'internal' || t.workflowId || t.proactiveSlotKey) return false;
-  return t.type === 'user' || t.type === 'resume' || t.type === 'system';
+  return t.type === 'user' || t.type === 'resume' || t.type === 'system' || t.type === 'wait';
 }
 
 /** The Bot this job waits behind when the account's concurrent slots are full. */
@@ -336,6 +340,16 @@ export function initDurableJobs() {
   releaseReadySetupHandoffs();
 }
 configureWorkflowRuntime({ enqueue, interrupt: (botId, jobId) => interrupt(botId, jobId, 'workflow') });
+// A fired wait accepted its job inside the wait's own transaction; start it here (restarts use recoverJobs).
+configureWaitRuntime((jobId, userId, botId) => {
+  const job = db.prepare("SELECT trigger FROM agent_jobs WHERE id=? AND user_id=? AND bot_id=? AND state='queued'").get(jobId, userId, botId) as { trigger: string } | undefined;
+  if (!job) return;
+  const trigger = JSON.parse(job.trigger) as Trigger;
+  withRun(undefined, () => {
+    if (userFacing(trigger) && !aborts.has(botId)) setLive(botId, { isRunning: true, activity: { kind: 'queued', detail: waitingBehind(userId, botId), since: now() }, awaiting: null, startedAt: now(), runId: jobId });
+    scheduleJob(jobId, userId, botId, trigger);
+  });
+});
 bindSetupHandoffRuntime((botId, trigger) => enqueue(botId, trigger as Trigger));
 configureCoordinationRuntime({ enqueue:(botId,t)=>{
   if(t.type==='bot'&&(!t.fromBotId||!t.fromName||t.depth===undefined))throw new Error('Internal sender identity is required.');
@@ -432,6 +446,7 @@ function triggerItem(t: Trigger): any | null {
     case 'bot': return { role: 'user', content: `[Message from ${t.fromName}, another Bot on the team. Your final result is returned automatically to the originating request; do not create a redundant reply request.]\n${t.text}` };
     case 'system': return { role: 'user', content: `[System notice] ${t.text}` };
     case 'resume':
+    case 'wait':
     case 'native-tool': return null;
   }
 }
@@ -536,10 +551,21 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
       // Without a plan or key no model can answer. Stop before the request enters model history,
       // so the owner's next message after connecting is not answered twice.
       if (!hasModelAccess(userId)) throw new ModelAccessRequired();
-      const item = await withAttachments(triggerItem(trigger), userId, botId, trigger.attachments, { library: !trigger.roomId });
+      // B5.5 (plan_limit_hold and bot_waits on): during an active plan hold the person's message is saved for the
+      // reset as one limit_reset wait, and no model is called. "Send anyway" runs it with bypassHold.
+      if (trigger.type === 'user' && !trigger.bypassHold && !trigger.voiceAssignment && !trigger.roomId && trigger.audience !== 'internal' && holdMessage(userId, botId, jobId)) return;
+      let source: Trigger = trigger;
+      if (trigger.type === 'wait') {
+        const fired = await waitFire(userId, trigger.waitId);
+        if (!fired) return;
+        const { prompt, sendHeld, notice, attachments, images, channel } = fired.fire;
+        if (notice) appendRow(botId, 'event', { type: 'event', event: 'limit', text: notice, ...audience });
+        source = sendHeld ? { type: 'user', text: prompt, ...(attachments?.length ? { attachments } : {}), ...(images?.length ? { images } : {}), ...(channel ? { channel } : {}) } : { type: 'system', text: prompt };
+      }
+      const item = await withAttachments(triggerItem(source), userId, botId, source.attachments, { library: !trigger.roomId });
       // Retry re-runs a failed request on its original message. When that request already
-      // reached model history, it is not added a second time.
-      const last = trigger.type === 'user' && trigger.retryOf !== undefined ? loadHistory(botId).at(-1) : undefined;
+      // reached model history, it is not added a second time. A wait that carries on a request does the same.
+      const last = (trigger.type === 'user' && trigger.retryOf !== undefined) || trigger.type === 'wait' ? loadHistory(botId).at(-1) : undefined;
       if (item && !(last && JSON.stringify(last) === JSON.stringify(item))) appendHistory(botId, [item]);
     }
 
@@ -689,12 +715,18 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
     // B13.2 (overflow_recovery on): "New chat" and "Switch model" instead of a Retry that would overflow again.
     const overflowEnd = !ctrl.signal.aborted && e instanceof TurnRetryEnd && e.kind === 'overflow';
     // Internal failure metadata (MPR-03.1): only logged. The notice, its copy and retries stay as they are.
-    const failure = failureCause(ctrl.signal.aborted ? ctrl.signal.reason ?? e : e instanceof TurnRetryEnd && e.original !== undefined ? e.original : e, { streamedText: replyShown.has(ctx), toolDispatched: toolRows.length > 0 });
-    // Plan limit hold (MPR-03.3): recorded only (flag plan_limit_hold, off by default). The notice is unchanged.
-    if (!ctrl.signal.aborted && (failure?.cause === 'usage_limit' || failure?.cause === 'rate_limit')) recordPlanLimit({ userId, provider: llmProvider(), error: e, botId, jobId });
+    const original = e instanceof TurnRetryEnd && e.original !== undefined ? e.original : e;
+    const failure = failureCause(ctrl.signal.aborted ? ctrl.signal.reason ?? e : original, { streamedText: replyShown.has(ctx), toolDispatched: toolRows.length > 0 });
+    // Plan limit hold (MPR-03.3), off by default. With plan_limit_hold on the notice names the limit and its reset
+    // (B5.1 to B5.3) and offers to continue then; a turn a limit wait started re-arms once instead (B5.6).
+    const hold = !ctrl.signal.aborted && (failure?.cause === 'usage_limit' || failure?.cause === 'rate_limit') ? recordPlanLimit({ userId, provider: llmProvider(), error: original, botId, jobId }) : null;
+    const planLimit = hold ? afterPlanLimit({ userId, botId, jobId, hold, trigger: trigger as Parameters<typeof afterPlanLimit>[0]['trigger'] }) : null;
     // A stalled run did real work: keep its steps with the error so it is reviewed before a retry.
     const stalled = ctrl.signal.reason instanceof RunStalled ? { recovery: { jobId, activity: toolRows.flatMap(seq => { const step = getRow(botId, seq)?.body; return step?.type === 'tool-call' && step.audience !== 'internal' ? [{ label: step.label, status: step.status, summary: step.summary ? redactText(step.summary) : step.summary }] : []; }) } } : {};
-    if (getBotRow(botId)?.generation === bot.generation) appendRow(botId, 'notice', { type: 'notice', text: msg, tone: userStopped ? 'info' : needsAccess ? 'warn' : 'error', terminal: true, ...(credits ? { credits } : {}), ...stalled,
+    if (planLimit && getBotRow(botId)?.generation === bot.generation) {
+      if ('event' in planLimit) appendRow(botId, 'event', { type: 'event', event: 'limit', text: planLimit.event, ...audience });
+      else appendRow(botId, 'notice', { type: 'notice', text: planLimit.notice.text, tone: 'warn', terminal: true, limit: planLimit.notice.limit, ...audience });
+    } else if (getBotRow(botId)?.generation === bot.generation) appendRow(botId, 'notice', { type: 'notice', text: msg, tone: userStopped ? 'info' : needsAccess ? 'warn' : 'error', terminal: true, ...(credits ? { credits } : {}), ...stalled,
       ...(needsAccess ? { code: NEEDS_MODEL_ACCESS } : overflowEnd ? { code: CONTEXT_OVERFLOW } : {}),
       ...(!userStopped && !needsAccess && !overflowEnd && trigger.type === 'user' ? { retry: { text: trigger.text } } : {}), ...audience });
     if (ctrl.signal.aborted) console.warn('[agent] turn interrupted', { botId, jobId, source: ctrl.signal.reason instanceof TurnInterruption ? ctrl.signal.reason.source : 'unknown', ...failure });

@@ -43,6 +43,19 @@ export type WaitStatus = 'waiting' | 'fired' | 'expired' | 'cancelled';
 export interface WaitContext { userId: string; botId: string; now: number }
 /** fire: start the Bot's job now. Otherwise check again at nextCheckAt (UTC ms). */
 export type WaitCheck = { fire: true } | { fire: false; nextCheckAt: number };
+/**
+ * What a fired wait's job runs (agent/loop.ts reads it for a { type: 'wait' } job). prompt is the request text.
+ * sendHeld: prompt is the person's own held message (it goes to the model as their message, with its attachments);
+ * otherwise it goes in as a system notice. notice: an event row written before the turn starts.
+ */
+export interface WaitFire {
+  prompt: string;
+  sendHeld?: boolean;
+  notice?: string;
+  attachments?: string[];
+  images?: string[];
+  channel?: 'imessage' | 'sms' | 'whatsapp';
+}
 export interface WaitKind<Spec = unknown> {
   /** Validates and normalizes a spec. Throws a plain Error for a bad one. */
   parse(spec: unknown, ctx: WaitContext): Spec;
@@ -50,6 +63,8 @@ export interface WaitKind<Spec = unknown> {
   firstCheckAt(spec: Spec, ctx: WaitContext): number;
   /** Whether the wait is satisfied now. May be async (later kinds read URLs or jobs). */
   check(spec: Spec, ctx: WaitContext): WaitCheck | Promise<WaitCheck>;
+  /** What the fired job runs. null (or no hook) runs nothing. */
+  onFire?(wait: BotWait): WaitFire | null | Promise<WaitFire | null>;
 }
 
 const kinds = new Map<string, WaitKind<any>>();
@@ -60,6 +75,25 @@ export function registerWaitKind<Spec>(name: string, kind: WaitKind<Spec>): void
   kinds.set(name, kind);
 }
 export const waitKinds = () => [...kinds.keys()];
+/** Adds the onFire hook to a registered kind that has none (a kind registered here, run by a later slice). */
+export function setWaitFire(name: string, onFire: NonNullable<WaitKind['onFire']>): void {
+  const kind = kinds.get(name);
+  if (!kind) throw new Error(`Unknown wait kind: ${name}`);
+  if (kind.onFire) throw new Error(`Wait kind already has a fire hook: ${name}`);
+  kind.onFire = onFire;
+}
+
+/** The fired wait's work, for agent/loop.ts. null when the wait is not this account's, not fired, or its kind runs nothing. */
+export async function waitFire(userId: string, waitId: string): Promise<{ wait: BotWait; fire: WaitFire } | null> {
+  const wait = getWait(userId, waitId);
+  if (!wait || wait.status !== 'fired') return null;
+  const fire = await kinds.get(wait.kind)?.onFire?.(wait);
+  return fire && typeof fire.prompt === 'string' ? { wait, fire } : null;
+}
+
+/** Starts an accepted wait job in this process (agent/loop.ts sets it). A restart picks queued jobs up through recoverJobs. */
+let startJob: ((jobId: string, userId: string, botId: string) => void) | undefined;
+export function configureWaitRuntime(start: (jobId: string, userId: string, botId: string) => void): void { startJob = start; }
 
 export const WAIT_DEFAULT_TTL_MS = 7 * 24 * 3600_000;
 export const WAIT_MAX_TTL_MS = 30 * 24 * 3600_000;
@@ -79,12 +113,17 @@ registerWaitKind<{ at: number }>('time', {
   check: (spec, ctx) => ctx.now >= spec.at ? { fire: true } : { fire: false, nextCheckAt: spec.at },
 });
 
-/** Fires at the first tick after the provider's plan hold resets (or once no hold is active). */
-registerWaitKind<{ provider: 'claude' | 'codex' }>('limit_reset', {
+/**
+ * Fires at the first tick after the provider's plan hold resets (or once no hold is active).
+ * attempt 2 is the one re-arm after a reset that was still limited (B5.6). held: the person's message sent during the
+ * hold (B5.5), otherwise the request "Continue when it resets" carries on. Its onFire lives in agent/limit-notice.ts.
+ */
+export type LimitResetSpec = { provider: 'claude' | 'codex'; attempt?: 2; held?: true };
+registerWaitKind<LimitResetSpec>('limit_reset', {
   parse(spec: any) {
     const provider = planProvider(spec?.provider);
     if (!provider) throw new Error('A limit reset wait needs a plan provider (claude or codex).');
-    return { provider };
+    return { provider, ...(spec?.attempt === 2 ? { attempt: 2 as const } : {}), ...(spec?.held === true ? { held: true as const } : {}) };
   },
   firstCheckAt: (_spec, ctx) => ctx.now,
   check(spec, ctx) {
@@ -210,6 +249,7 @@ async function scanOne(row: WaitRow, time: number, result: ScanResult) {
     const jobId = fired;
     result.fired.push({ waitId: row.id, jobId, botId: row.bot_id });
     observe({ flag: 'bot_waits', kind: row.kind, decision: 'fire', userId: row.user_id, botId: row.bot_id, jobId, detail: { waitId: row.id } });
+    if (jobId && startJob) { try { startJob(jobId, row.user_id, row.bot_id); } catch (e) { console.warn('[waits] job not started:', row.id, (e as Error)?.message ?? String(e)); } }
     return;
   }
   if (time >= row.expires_at) {
