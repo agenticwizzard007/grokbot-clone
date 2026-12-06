@@ -15,6 +15,7 @@
     "test:handoffs": "node --import tsx --test --test-concurrency=1 \"tests/handoffs/**/*.test.mts\"",
     "demo:handoffs": "node tests/handoffs/demo-a.mjs",
     "test:ui-custom": "node tests/ui-custom/run-all.mjs",
+    "test:client-defaults-ui": "node tests/ui-custom/unit/client-defaults-ui.mjs",
     "test:a11y": "node tests/ui-custom/e2e/accessibility-ui.mjs",
     "test:parity": "node --import tsx --test --test-concurrency=1 tests/parity/parity.test.mts",
     "test:ios-verification": "node --import tsx --test tests/ios-verification.test.mts",
