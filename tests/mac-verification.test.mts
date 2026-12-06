@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
+import YAML from 'yaml';
 import { scenarioNames, scenariosFor } from './fixtures/parity-scenarios/registry.mts';
 import { MAC_CASES, requiredScenarios, summarize } from '../scripts/mac-release/parity-summary.mjs';
 
@@ -172,7 +173,7 @@ describe('Mac launch smoke script and workflow', () => {
     assert.ok(build.indexOf('package-apple-mac.sh build universal') < build.indexOf('unsigned-build.sh parity-absent'));
     assert.ok(build.indexOf('unsigned-build.sh parity-absent') < build.indexOf('unsigned-build.sh sign'));
     assert.match(build, /Swarm-macOSTests/);
-    const job = wf.slice(wf.indexOf('\n  parity-smoke:'), wf.indexOf('\n  publish:'));
+    const job = wf.slice(wf.indexOf('\n  parity-smoke:'));
     assert.match(job, /run: scripts\/mac-release\/unsigned-build\.sh parity-smoke\n/);
     assert.match(job, /SWARM_PARITY_SHA: \$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.sha \}\}/);
     assert.match(job, /npm run build -w web/);
@@ -182,4 +183,38 @@ describe('Mac launch smoke script and workflow', () => {
     assert.match(triggers, /\n  workflow_dispatch:/);
     assert.deepEqual([...triggers.matchAll(/^  ([a-z_]+):/gm)].map(m => m[1]), ['workflow_dispatch']);
   });
+});
+
+// mac-1: test artifacts cannot mutate the public release, even on a manual run.
+it('the legacy Mac workflow has no public publisher or write permission', () => {
+  const workflow = YAML.parse(read('.github/workflows/mac-build.yml'));
+  assert.equal(workflow.on.workflow_dispatch.inputs.publish, undefined);
+  assert.equal(workflow.jobs.publish, undefined);
+  assert.equal(workflow.permissions.contents, 'read');
+  for (const job of Object.values(workflow.jobs) as any[]) {
+    assert.ok(!job.permissions || Object.values(job.permissions).every(value => value === 'read' || value === 'none'));
+    for (const step of job.steps) assert.doesNotMatch(step.run ?? '', /gh (?:release|api)|publish\.py/);
+  }
+  const publisher = YAML.parse(read('.github/workflows/release-mac.yml'));
+  assert.equal(publisher.jobs.publish.permissions.contents, 'write');
+  assert.equal(publisher.concurrency['cancel-in-progress'], false);
+});
+
+// mac-5: both build paths must replace Sparkle's upstream seal after Xcode strips headers.
+it('the legacy signer shares release signing and dry runs verify its resulting seal', () => {
+  const script = read('scripts/mac-release/unsigned-build.sh');
+  const sign = script.slice(script.indexOf('sign() {'), script.indexOf('verify() {'));
+  assert.match(sign, /release\.py" adhoc-sign --app "\$app"/);
+  assert.doesNotMatch(sign, /codesign|find "\$payload"/);
+  assert.match(script, /codesign --verify --deep --strict --verbose=2 "\$app"/);
+  const workflow = YAML.parse(read('.github/workflows/release-mac.yml'));
+  const steps = workflow.jobs.package.steps;
+  const verification = steps.findIndex((step: any) => step.name === 'Verify legacy ad-hoc signing after Xcode strips Sparkle headers');
+  const signing = steps.findIndex((step: any) => step.id === 'sign');
+  assert.ok(verification > 0 && verification < signing);
+  assert.equal(steps[verification].if, "env.RELEASE_DRY_RUN == 'true' && env.RELEASE_ARCH == 'universal'");
+  assert.match(steps[verification].run, /unsigned-build\.sh sign\n.*unsigned-build\.sh verify/);
+  assert.equal(steps[verification].env.SWARM_APP, '${{ runner.temp }}/Swarm-legacy.app');
+  assert.match(steps[verification].run, /ditto apple\/build-distribution\/Build\/Products\/Release\/Swarm\.app "\$SWARM_APP"/);
+  assert.ok(steps[verification].run.indexOf('ditto ') < steps[verification].run.indexOf('unsigned-build.sh sign'));
 });

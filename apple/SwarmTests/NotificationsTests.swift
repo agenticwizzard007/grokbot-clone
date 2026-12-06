@@ -3,6 +3,20 @@ import XCTest
 /// Needs-you notifications (PAR-57, PAR-64; S24): dedupe, clear, redaction and truncation,
 /// payload decoding and tap targets. Runs in Swarm-iOSTests and Swarm-macOSTests.
 final class NotificationsTests: XCTestCase {
+    // mac-2 / ios-6: first sign-in must not inherit the five-minute flag-off delay.
+    func testUnknownSessionAndFailedFetchRetryWithinThirtySeconds() {
+        XCTAssertEqual(NeedsYouPolling.delay(after: nil), 30)
+        XCTAssertEqual(NeedsYouPolling.delay(after: .on), 30)
+        // Returning from a disabled account to an unknown session retries promptly too.
+        XCTAssertEqual(NeedsYouPolling.delay(after: .off), 300)
+        XCTAssertEqual(NeedsYouPolling.delay(after: nil), 30)
+    }
+
+    func testConfirmedOffAndLogKeepTheirExistingPollingCadence() {
+        XCTAssertEqual(NeedsYouPolling.delay(after: .off), 300)
+        XCTAssertEqual(NeedsYouPolling.delay(after: .log), 300)
+    }
+
     private func item(_ id: String, bot: String = "bot_a", title: String = "Pick a venue", seq: Int? = 7, type: String = "question") -> NeedsYouItem {
         NeedsYouItem(id: id, type: type, botId: bot, botName: "Research", title: title, seq: seq)
     }

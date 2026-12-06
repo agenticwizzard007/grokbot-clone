@@ -18,6 +18,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 from urllib.parse import urlsplit
 
 TEAM = "A77YW376ZH"
@@ -235,6 +236,50 @@ def cleanup(directory):
             shutil.rmtree(directory)
 
 
+def stage_dmg(staging, app, signed):
+    staging.mkdir(exist_ok=True)
+    staging.chmod(0o755)
+    run("ditto", app, staging / "Swarm.app")
+    (staging / "Applications").symlink_to("/Applications")
+    if not signed:
+        instructions = staging / "How to open Swarm.txt"
+        instructions.write_text(
+            "Swarm for Mac, unsigned build. Requires macOS 14 or later.\n\n"
+            "1. Drag Swarm into Applications.\n"
+            "2. In Applications, Control-click Swarm and choose Open, then confirm.\n"
+            "3. On macOS 15 or later, try opening Swarm, then go to System Settings > "
+            "Privacy & Security > Open Anyway and confirm.\n\n"
+            "This build has no automatic updates. Download newer builds from:\n"
+            "https://github.com/agenticwizzard007/grokbot-clone/releases/tag/mac-latest\n"
+        )
+        instructions.chmod(0o644)
+
+
+def sign_bundle(app, native, private, app_entitlements, identity="-", keychain_args=()):
+    """Re-seal embedded Sparkle after Xcode strips headers, then seal the app.
+
+    Shared by legacy ad-hoc builds and Developer ID releases. All bundle mutations
+    must precede this pass; nested helpers are signed before their enclosing seal.
+    """
+    release = identity != "-"
+    entitlement_file = private / "app-entitlements.plist"
+    entitlement_file.write_bytes(plistlib.dumps(app_entitlements))
+    node_entitlements_path = ROOT / "apple/Configuration/Node.entitlements"
+    node_entitlements = plistlib.loads(node_entitlements_path.read_bytes())
+    require(node_entitlements == {"com.apple.security.cs.allow-jit": True, "com.apple.security.cs.allow-unsigned-executable-memory": True}, "Node entitlements need distribution review")
+    args = ["codesign", "--force", "--options", "runtime", "--timestamp" if release else "--timestamp=none", "--sign", identity, *keychain_args]
+    for target, rel, cpu in signing_plan(native):
+        entitlements = node_entitlements if rel.endswith("/node") else DOWNLOADER_ENTITLEMENTS if target.endswith("/Downloader.xpc") else {}
+        nested_entitlements = private / "nested-entitlements.plist"
+        nested_entitlements.write_bytes(plistlib.dumps(entitlements))
+        run(*args, "--entitlements", nested_entitlements, app / target)
+        signature_check(app / target, entitlements, release, cpu)
+    run(*args, "--entitlements", entitlement_file, app)
+    run("codesign", "--verify", "--deep", "--strict", "--verbose=2", app)
+    signature_check(app, app_entitlements, release, native["Contents/MacOS/Swarm"])
+    return node_entitlements
+
+
 def sign(config, env, private):
     release = config["mode"] == "developer-id"
     identity = "-"
@@ -278,23 +323,9 @@ def sign(config, env, private):
         # Ad-hoc code cannot claim restricted Apple developer capabilities.
         app_entitlements.pop("com.apple.developer.applesignin")
         require(not (APP / "Contents/embedded.provisionprofile").exists(), "Dry-run must not include a provisioning profile")
-    entitlement_file = private / "app-entitlements.plist"
-    entitlement_file.write_bytes(plistlib.dumps(app_entitlements))
-    node_entitlements_path = ROOT / "apple/Configuration/Node.entitlements"
-    node_entitlements = plistlib.loads(node_entitlements_path.read_bytes())
-    require(node_entitlements == {"com.apple.security.cs.allow-jit": True, "com.apple.security.cs.allow-unsigned-executable-memory": True}, "Node entitlements need distribution review")
     native = inventory(APP, config["architectures"])
     config["unsigned_sha256"] = {rel: hashlib.sha256((APP / rel).read_bytes()).hexdigest() for rel in native}
-    args = ["codesign", "--force", "--options", "runtime", "--timestamp" if release else "--timestamp=none", "--sign", identity, *keychain_args]
-    for target, rel, cpu in signing_plan(native):
-        entitlements = node_entitlements if rel.endswith("/node") else DOWNLOADER_ENTITLEMENTS if target.endswith("/Downloader.xpc") else {}
-        nested_entitlements = private / "nested-entitlements.plist"
-        nested_entitlements.write_bytes(plistlib.dumps(entitlements))
-        run(*args, "--entitlements", nested_entitlements, APP / target)
-        signature_check(APP / target, entitlements, release, cpu)
-    run(*args, "--entitlements", entitlement_file, APP)
-    run("codesign", "--verify", "--deep", "--strict", "--verbose=2", APP)
-    signature_check(APP, app_entitlements, release, native["Contents/MacOS/Swarm"])
+    node_entitlements = sign_bundle(APP, native, private, app_entitlements, identity, keychain_args)
     config["signed_sha256"] = {rel: hashlib.sha256((APP / rel).read_bytes()).hexdigest() for rel in native}
     config["entitlements"] = {"app": app_entitlements, "node": node_entitlements, "launcher": {}}
     if release:
@@ -328,10 +359,7 @@ def sign(config, env, private):
     config["dmg"] = "Swarm-macOS.dmg"
     run("ditto", "-c", "-k", "--keepParent", APP, OUTPUT / config["archive"])
     staging = private / "dmg-root"
-    staging.mkdir(exist_ok=True)
-    staging.chmod(0o755)
-    run("ditto", APP, staging / "Swarm.app")
-    (staging / "Applications").symlink_to("/Applications")
+    stage_dmg(staging, APP, signed=release)
     dmg = OUTPUT / config["dmg"]
     run("hdiutil", "create", "-volname", "Swarm", "-srcfolder", staging, "-ov", "-format", "UDZO", dmg)
     if release:
@@ -370,8 +398,20 @@ def smoke():
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=("validate", "sign", "cleanup", "smoke"))
+    parser.add_argument("action", choices=("validate", "sign", "adhoc-sign", "cleanup", "smoke"))
+    parser.add_argument("--app", type=Path, default=APP)
     options = parser.parse_args()
+    if options.action == "adhoc-sign":
+        require(sys.platform == "darwin", "Signing requires a macOS runner")
+        app = options.app.resolve()
+        require(not (app / "Contents/embedded.provisionprofile").exists(), "Ad-hoc builds must not include a provisioning profile")
+        entitlements = plistlib.loads((ROOT / "apple/Configuration/Swarm-adhoc.entitlements").read_bytes())
+        require(entitlements == {"com.apple.security.device.audio-input": True,
+                "com.apple.security.automation.apple-events": True}, "Ad-hoc entitlements need distribution review")
+        with tempfile.TemporaryDirectory(prefix="swarm-adhoc-") as temporary:
+            sign_bundle(app, inventory(app, "universal"), Path(temporary), entitlements)
+        print("Ad-hoc app and nested Sparkle signatures verified")
+        return
     env = os.environ
     private = Path(env.get("RUNNER_TEMP", "/tmp")) / ("swarm-signing-" + env.get("GITHUB_RUN_ID", "local") + "-" + env.get("GITHUB_RUN_ATTEMPT", "1"))
     if options.action == "cleanup":

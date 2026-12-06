@@ -50,6 +50,17 @@ struct NeedsYouResponse: Decodable, Equatable {
 
 enum NeedsYouMode: Equatable { case off, log, on }
 
+/// A missing session or failed fetch is unknown, not an instruction to disable polling.
+/// Keep the existing five-minute cadence only after the server actually answers off/log.
+enum NeedsYouPolling {
+    static let pollSeconds: UInt64 = 30
+    static let disabledPollSeconds: UInt64 = 300
+
+    static func delay(after mode: NeedsYouMode?) -> UInt64 {
+        mode == .off || mode == .log ? disabledPollSeconds : pollSeconds
+    }
+}
+
 /// Notification identifiers, user info and the user facing copy.
 enum NeedsYouNotice {
     static let prefix = "needs-you."

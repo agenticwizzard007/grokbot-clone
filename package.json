@@ -42,6 +42,7 @@
     "test:remote-push": "node --import tsx --test --test-concurrency=1 tests/remote-push.test.mts",
     "test:parity-platform": "node --import tsx --test --test-concurrency=1 tests/parity-platform.test.mts",
     "test:mac-verification": "node --import tsx --test --test-concurrency=1 tests/mac-verification.test.mts",
+    "test:mac-download": "node --import tsx --test tests/mac-download.test.mts && node --import tsx tests/mac-download-ui.mjs",
     "test:parity-platform-web": "npm run build -w web && node --import tsx tests/parity-platform-web.mjs",
     "test:failure-cause": "node --import tsx --test --test-concurrency=1 tests/failure-cause.test.mts",
     "test:wait-kinds": "node --import tsx --test --test-concurrency=1 tests/wait-kinds.test.mts tests/wait-kinds-turn.test.mts tests/bot-waits.test.mts && npm run build -w web && node tests/wait-kinds-ui.mjs",

@@ -102,6 +102,17 @@ jobs:
         run: |
           bash scripts/package-apple-mac.sh stage --arch "$RELEASE_ARCH"
           SWARM_VERSION="$RELEASE_VERSION" SWARM_BUILD="$RELEASE_BUILD" bash scripts/package-apple-mac.sh build "$RELEASE_ARCH"
+      - name: Verify legacy ad-hoc signing after Xcode strips Sparkle headers
+        if: env.RELEASE_DRY_RUN == 'true' && env.RELEASE_ARCH == 'universal'
+        env:
+          SWARM_APP: ${{ runner.temp }}/Swarm-legacy.app
+        run: |
+          # Signing changes staged binary hashes. Test a copy so release preflight
+          # can still verify the original dependency hashes before its own signing.
+          ditto apple/build-distribution/Build/Products/Release/Swarm.app "$SWARM_APP"
+          bash scripts/mac-release/unsigned-build.sh sign
+          bash scripts/mac-release/unsigned-build.sh verify "$RELEASE_VERSION" "$RELEASE_BUILD"
+          rm -rf "$SWARM_APP"
       - name: Sign app and DMG, notarize, staple and assess (or unsigned fallback)
         id: sign
         env:

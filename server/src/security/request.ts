@@ -43,9 +43,11 @@ function socketOrigin(url: string): string | null {
     return `${u.protocol === 'https:' ? 'wss:' : 'ws:'}//${u.host}`;
   } catch { return null; }
 }
-/** connect-src sources: 'self' plus the app host and voice provider sockets derived from configuration. */
+/** connect-src sources: self, configured sockets and the one public Mac release metadata URL. */
 export function connectSources(): string[] {
   const sources = new Set<string>(["'self'"]);
+  // Installation guidance needs release status. Allow this exact public API path, not GitHub generally.
+  sources.add('https://api.github.com/repos/agenticwizzard007/grokbot-clone/releases/tags/mac-latest');
   // 'self' covers same-origin sockets in current browsers; the explicit app host keeps older ones working.
   for (const base of [env.appUrl, env.serverUrl, env.voiceBaseUrl, env.directBaseUrl]) {
     const origin = socketOrigin(base);

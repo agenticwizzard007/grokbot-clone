@@ -5,8 +5,10 @@ import { SwarmMark } from '../SwarmMark';
 import { cleanCode, formatCode, linkTokenFrom, macApi, thisDeviceName, isPhoneLike } from '../../lib/macApi';
 import '../../styles/messaging.css';
 import '../../styles/mac-control.css';
+import { MAC_DOWNLOAD_URL } from '../../lib/macRelease';
+import { MacInstallGuidance } from './MacInstallGuidance';
 
-export const MAC_APP_URL = 'https://github.com/agenticwizzard007/grokbot-clone/releases/download/mac-latest/Swarm-macOS.dmg';
+export const MAC_APP_URL = MAC_DOWNLOAD_URL;
 
 type Step = { kind: 'menu' } | { kind: 'code' } | { kind: 'paste' } | { kind: 'confirm'; token?: string; code?: string } | { kind: 'done'; name: string };
 
@@ -73,6 +75,7 @@ function Menu({ go }: { go: (s: Step) => void }) {
       <Option icon={LogIn} title="Log in to Swarm cloud" detail="Use Swarm without a Mac" href="/" testId="link-login" />
       <Option icon={Download} title="Get the Mac app" detail="Free download for macOS" href={MAC_APP_URL} testId="link-mac-app" />
     </ul>
+    <p className="link-page__install"><MacInstallGuidance /></p>
   </>;
 }
 

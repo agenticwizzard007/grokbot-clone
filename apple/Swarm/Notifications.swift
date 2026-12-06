@@ -35,12 +35,10 @@ import AppKit
 // Bots), so it waits for that step. The server side (server/src/push/) is behind remote_push, off.
 
 @MainActor
-final class NeedsYouNotifier: ObservableObject {
+final class NeedsYouNotifier: NSObject, ObservableObject, WKHTTPCookieStoreObserver {
     static let shared = NeedsYouNotifier()
     /// Also listed in Configuration/iOS-Info.plist (BGTaskSchedulerPermittedIdentifiers).
     nonisolated static let refreshTaskID = "so.swarms.app.needs-you-refresh"
-    static let pollSeconds: UInt64 = 30
-    static let disabledPollSeconds: UInt64 = 300
 
     /// The server (or a Debug default) has notifications on for this account.
     @Published private(set) var enabled = false
@@ -56,6 +54,8 @@ final class NeedsYouNotifier: ObservableObject {
     private weak var model: AppModel?
     private var loop: Task<Void, Never>?
     private var passing = false
+    private var pollMode: NeedsYouMode?
+    private var pageObservation: NSKeyValueObservation?
     private var pendingTarget: NeedsYouTarget?
     private var loggedNew: Set<String> = []
     private var observers: [NSObjectProtocol] = []
@@ -82,6 +82,13 @@ final class NeedsYouNotifier: ObservableObject {
         self.model = model
         if first {
             observeApp()
+            model.webView.configuration.websiteDataStore.httpCookieStore.add(self)
+            pageObservation = model.webView.observe(\.isLoading, options: [.new]) { [weak self] view, _ in
+                Task { @MainActor [weak self] in
+                    guard !view.isLoading else { return }
+                    self?.wakePolling()
+                }
+            }
             #if DEBUG && os(macOS)
             if NeedsYouDebug.macSmoke {
                 Task { await NeedsYouMacSmoke.run(model: model, notifier: self) }
@@ -98,6 +105,28 @@ final class NeedsYouNotifier: ObservableObject {
 
     // MARK: Polling
 
+    /// Observe sign-in completion without changing auth or retaining a session token.
+    nonisolated func cookiesDidChange(in cookieStore: WKHTTPCookieStore) {
+        Task { @MainActor [weak self] in
+            self?.pollMode = nil
+            self?.enabled = false
+            self?.wakePolling()
+        }
+    }
+
+    private func wakePolling() {
+        #if DEBUG && os(macOS)
+        if NeedsYouDebug.macSmoke { return }
+        #endif
+        #if os(iOS)
+        guard UIApplication.shared.applicationState == .active else { return }
+        #endif
+        // Page/activation events do not shorten a confirmed disabled account's cadence.
+        // A cookie change clears pollMode first, so a new sign-in always wakes immediately.
+        if loop != nil && (pollMode == .off || pollMode == .log) { return }
+        restartLoop()
+    }
+
     private func restartLoop() {
         loop?.cancel()
         loop = Task { [weak self] in
@@ -105,7 +134,7 @@ final class NeedsYouNotifier: ObservableObject {
             while !Task.isCancelled {
                 guard let self else { return }
                 await self.pass()
-                let seconds = self.enabled ? Self.pollSeconds : Self.disabledPollSeconds
+                let seconds = NeedsYouPolling.delay(after: self.pollMode)
                 try? await Task.sleep(nanoseconds: seconds * 1_000_000_000)
             }
         }
@@ -119,6 +148,7 @@ final class NeedsYouNotifier: ObservableObject {
     /// The first check waits for the page, so a prompt never covers the app while it starts.
     private func waitForFirstPage() async {
         for _ in 0..<40 {
+            guard !Task.isCancelled else { return }
             if let model, !model.loading, let url = model.webView.url, model.server.contains(url) { return }
             try? await Task.sleep(nanoseconds: 500_000_000)
         }
@@ -131,12 +161,17 @@ final class NeedsYouNotifier: ObservableObject {
         passing = true
         defer { passing = false }
         let address = currentAddress()
-        guard let response = await fetch(address) else { return }
+        guard let response = await fetch(address) else {
+            if !Task.isCancelled { pollMode = nil; enabled = false }
+            return
+        }
+        guard !Task.isCancelled else { return }
         var mode = response.mode
         #if DEBUG
         if NeedsYouDebug.forceOn && response.nativeNotifications != "off" { mode = .on }
         #endif
         enabled = mode == .on
+        pollMode = mode
         if mode == .log {
             let fresh = Set(response.items.map(\.id)).subtracting(loggedNew)
             if !fresh.isEmpty { AppLog.write("Needs you: would notify \(fresh.count) new item(s) (log only)") }
@@ -146,6 +181,7 @@ final class NeedsYouNotifier: ObservableObject {
         guard mode == .on else { return }
 
         await refreshPermission()
+        guard !Task.isCancelled else { return }
         if permission == .notDetermined, !response.items.isEmpty, canPrompt {
             let granted = await poster.requestAuthorization()
             AppLog.write(granted ? "Notifications allowed" : "Notifications not allowed")
@@ -153,6 +189,7 @@ final class NeedsYouNotifier: ObservableObject {
         }
 
         let delivered = await poster.delivered()
+        guard !Task.isCancelled else { return }
         let defaults = UserDefaults.standard
         var notified = NotifiedIDs.load(from: defaults)
         let plan = NeedsYouPlan.make(items: response.items, notified: notified, delivered: delivered)
@@ -283,17 +320,17 @@ final class NeedsYouNotifier: ObservableObject {
         })
         #else
         observers.append(notifications.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
-            Task { @MainActor in await NeedsYouNotifier.shared.refreshPermission() }
+            Task { @MainActor in NeedsYouNotifier.shared.becameActive() }
         })
         #endif
     }
 
-    #if os(iOS)
     private func becameActive() {
-        if loop == nil { restartLoop() }
+        wakePolling()
         Task { await refreshPermission() }
     }
 
+    #if os(iOS)
     /// iOS polls only in the foreground; in the background it asks for an app refresh.
     private func enteredBackground() {
         stopLoop()
