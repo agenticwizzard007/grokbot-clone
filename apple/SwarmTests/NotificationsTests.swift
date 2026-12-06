@@ -116,6 +116,8 @@ final class NotificationsTests: XCTestCase {
         XCTAssertEqual(response.mode, .on)
         let off = try JSONDecoder().decode(NeedsYouResponse.self, from: Data(#"{"items":[],"count":0}"#.utf8))
         XCTAssertEqual(off.mode, .off, "with the flag off the server sends no nativeNotifications field")
+        let optedOut = try JSONDecoder().decode(NeedsYouResponse.self, from: Data(#"{"items":[],"nativeNotifications":"off"}"#.utf8))
+        XCTAssertEqual(optedOut.mode, .off, "the account preference disables app alerts")
         XCTAssertEqual(try JSONDecoder().decode(NeedsYouResponse.self, from: Data(#"{"items":[],"nativeNotifications":"log"}"#.utf8)).mode, .log)
     }
 

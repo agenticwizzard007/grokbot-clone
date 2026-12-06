@@ -370,3 +370,26 @@ describe('static checks', () => {
     assert.equal(read('server/src/proactive.ts').split('\n').filter((l) => l.includes('push/dispatch.js')).length, 1);
   });
 });
+
+describe('LR waits-1: push respects the account notification preference', () => {
+  it('suppresses sends and observations for the opted-out account, then resumes without duplicates', async () => {
+    const { saveNeedsYouNotifications } = await import('../server/src/notification-preferences.js');
+    for (const user of [alice, bob]) setOverride(user.userId, 'remote_push', 'on');
+    const sender = new FakePushSender(); setPushSender(sender);
+    devices.registerPushDevice(alice.userId, { token: tokenA }, Date.now() - 60_000);
+    devices.registerPushDevice(bob.userId, { token: tokenB }, Date.now() - 60_000);
+    question(aliceBot.id, 'Alice question'); question(bobBot.id, 'Bob question');
+    saveNeedsYouNotifications(alice.userId, false);
+    await tickRemotePush();
+    assert.deepEqual(sender.sent.map(push => push.userId), [bob.userId]);
+    assert.equal(h.db.prepare('SELECT COUNT(*) FROM push_sent WHERE user_id=?').pluck().get(alice.userId), 0);
+    const observations = rows('gate_observations');
+    setOverride(alice.userId, 'remote_push', 'log');
+    assert.deepEqual(await pushPassFor(alice.userId), { sent: 0, logged: 0, skipped: 0, gone: 0 });
+    assert.equal(rows('gate_observations'), observations);
+    setOverride(alice.userId, 'remote_push', 'on');
+    saveNeedsYouNotifications(alice.userId, true);
+    await tickRemotePush(); await tickRemotePush();
+    assert.deepEqual(sender.sent.map(push => push.userId), [bob.userId, alice.userId]);
+  });
+});

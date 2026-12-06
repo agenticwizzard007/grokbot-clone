@@ -18,8 +18,8 @@ jobsNotifyApi.post('/notify', async (c, next) => {
   const token = bearer(c.req.header('authorization'));
   if (jobNotifyOffEverywhere() && !verifyJobToken(token).ok) return next();
   c.header('Cache-Control', 'no-store');
-  if (Number(c.req.header('content-length') ?? 0) > MAX_BODY_BYTES) return c.json({ error: 'A note can be at most 4,000 characters.' }, 413);
   if (!verifyJobToken(token).ok) return c.json({ error: TOKEN_REFUSED }, 401);
+  if (Number(c.req.header('content-length') ?? 0) > MAX_BODY_BYTES) return c.json({ error: 'A note can be at most 4,000 characters.' }, 413);
   const raw = await c.req.text();
   if (Buffer.byteLength(raw) > MAX_BODY_BYTES) return c.json({ error: 'A note can be at most 4,000 characters.' }, 413);
   let body: unknown;

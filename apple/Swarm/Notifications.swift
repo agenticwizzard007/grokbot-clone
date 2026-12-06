@@ -134,7 +134,7 @@ final class NeedsYouNotifier: ObservableObject {
         guard let response = await fetch(address) else { return }
         var mode = response.mode
         #if DEBUG
-        if NeedsYouDebug.forceOn { mode = .on }
+        if NeedsYouDebug.forceOn && response.nativeNotifications != "off" { mode = .on }
         #endif
         enabled = mode == .on
         if mode == .log {

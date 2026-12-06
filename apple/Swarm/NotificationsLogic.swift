@@ -16,6 +16,7 @@ struct NeedsYouItem: Decodable, Equatable {
 
 /// The body of GET /api/needs-you. `nativeNotifications` is present only when the server's
 /// native_notifications flag is 'log' or 'on'. Items that do not decode are skipped.
+/// An explicit 'off' means the account disabled alerts in Swarm Settings.
 struct NeedsYouResponse: Decodable, Equatable {
     let items: [NeedsYouItem]
     let nativeNotifications: String?

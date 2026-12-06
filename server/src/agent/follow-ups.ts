@@ -298,7 +298,7 @@ export function createFollowUp(input: FollowUpInput): { wait: BotWait; text: str
     if (!Number.isFinite(at) || at <= time) throw new Error('A follow-up time must be in the future.');
     if (at > time + FOLLOW_UP_LIMITS.maxTtlMs) throw new FollowUpRefused('A follow-up can wait at most 7 days.');
     // A time follow-up stays due for at least an hour after its time (so a short outage still fires it).
-    if (ttl === undefined) expiresAt = Math.min(Math.max(expiresAt, at + HOUR), time + FOLLOW_UP_LIMITS.maxTtlMs);
+    if (ttl === undefined) expiresAt = Math.max(expiresAt, at + HOUR);
     else if (expiresAt <= at) throw new Error('The follow-up must end after its time.');
   }
   // Parse once up front so the item key reflects the normalized spec (the wait parses again on insert).
