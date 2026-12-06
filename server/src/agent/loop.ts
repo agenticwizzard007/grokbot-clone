@@ -56,7 +56,7 @@ import { localAccess } from '../computers/local-access.js';
 import { currentComputerRevision, executionAudience } from '../usage-context.js';
 import { approvalBinding } from '../security/approval.js';
 import { acceptJob, beginJob, finishJob, recoverJobs, beginTool, finishTool } from './jobs.js';
-import { observeStopGates } from './stop-gates.js';
+import { newStopGateTurn, stopGatesAtAccept } from './stop-gates.js';
 import { applySteers, convertSteersAtTurnEnd } from './steer.js';
 import { afterCommit } from '../lib/commit-effects.js';
 import { BrowserRecovery } from './browser-recovery.js';
@@ -476,6 +476,7 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
   watchRun({ userId, botId, runId: jobId, abort: reason => { if (!ctrl.signal.aborted) ctrl.abort(reason); } });
   let depth = trigger.type === 'bot' ? trigger.depth : 0;
   const toolRows: number[] = [];
+  const stopGates = newStopGateTurn();
   let outcome: 'completed' | 'waiting' | 'interrupted' | 'failed' = 'completed';
   let finalText = '';
   let iterations = 0;
@@ -669,8 +670,10 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
       const calls = result.output.filter((o: any) => o.type === 'function_call');
       if (!calls.length) {
         if (!finalText.trim()) throw new Error('The model ended without a reply. Please retry your request.');
-        // S13 stop gates: record what each gate would decide (flag stop_gates). Never throws; the reply is unchanged.
-        observeStopGates({ userId, botId, jobId, replyText: finalText, toolRows });
+        // Stop gates (flag stop_gates, per kind stop_gates_<kind>). Off and log accept the reply (log records, S13).
+        // A kind that is on returns one hidden note (B9.2): the same turn continues, at most 2 notes (S14). Never throws.
+        const gateNote = stopGatesAtAccept({ userId, botId, jobId, replyText: finalText, toolRows, turn: stopGates });
+        if (gateNote) { appendHistory(botId, [{ role: 'user', content: gateNote }]); continue; }
         break;
       }
 

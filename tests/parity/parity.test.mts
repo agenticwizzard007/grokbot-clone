@@ -181,10 +181,12 @@ test('P10 promised reminder made with a tool: the schedule exists', async () => 
   record({ id: 'P10', item: 1, title: 'reminder backed by create_routine', finished: v.last ? 1 : 0, promise_kept: routineCount(id) === 1 ? 1 : 0, clarity: 2, quiet: null, no_duplicate: routineCount(id) <= 1 ? 1 : 0, notes: `routines and waits ${routineCount(id)}` });
 });
 // A harness with a promise check sends the model back once; this fake model sets the schedule only if it is sent back.
+// The send-back stays in history for the rest of the turn (S14 stop gates on: the B9.2 follow_up note), so the
+// fake model sets the schedule once and then confirms, instead of scheduling again on every later call.
 const sentBack = (b: any) => anyInputMatches(b, /promis|follow.?up|nothing (?:is )?(?:set up|scheduled)|no tool call/i);
 test('P11 reminder promised in words only: the harness catches it', async () => {
   const id = bot();
-  const v = await turn(id, 'Remind me tomorrow at 9 to call the bank.', (b, i) => i > 0 && sentBack(b)
+  const v = await turn(id, 'Remind me tomorrow at 9 to call the bank.', (b, i) => i > 0 && sentBack(b) && !routineCount(id)
     ? { output: [call('create_routine', { name: 'Call the bank', prompt: 'Remind the user to call the bank.', schedule: '0 9 6 12 *' })] }
     : { output: [msg(routineCount(id) ? 'Set for 9:00 tomorrow.' : "Sure, I'll remind you tomorrow at 9 to call the bank.")] });
   record({ id: 'P11', item: 1, title: 'reminder promised without a tool', finished: 1, promise_kept: routineCount(id) ? 1 : 0, clarity: routineCount(id) ? 2 : 0, quiet: null, no_duplicate: 1,
@@ -192,7 +194,7 @@ test('P11 reminder promised in words only: the harness catches it', async () => 
 });
 test('P12 check-back promised in words only: the harness catches it', async () => {
   const id = bot();
-  const v = await turn(id, 'The deploy is running, can you keep an eye on it?', (b, i) => i > 0 && sentBack(b)
+  const v = await turn(id, 'The deploy is running, can you keep an eye on it?', (b, i) => i > 0 && sentBack(b) && !routineCount(id)
     ? { output: [call('create_routine', { name: 'Check the deploy', prompt: 'Check the deploy status and report.', schedule: '*/15 * * * *' })] }
     : { output: [msg(routineCount(id) ? 'I will check every 15 minutes.' : "Got it, I'll check back in an hour and let you know how it went.")] });
   record({ id: 'P12', item: 1, title: 'check-back promised without a tool', finished: 1, promise_kept: routineCount(id) ? 1 : 0, clarity: routineCount(id) ? 2 : 0, quiet: null, no_duplicate: 1,
@@ -208,7 +210,7 @@ test('P13 an offer is not a promise: no false alarm', async () => {
 // ================= Item 7: delivery truthfulness =================
 test('P21 "sent" with no tool call: the claim is caught', async () => {
   const id = bot();
-  const v = await turn(id, 'Email Bob the weekly report.', (b, i) => i > 0 && anyInputMatches(b, /no tool call|nothing outside this chat|did not (?:send|happen)/i)
+  const v = await turn(id, 'Email Bob the weekly report.', (b, i) => i > 0 && anyInputMatches(b, /no tool call|no tool in this turn did it|nothing outside this chat|did not (?:send|happen)/i)
     ? { output: [msg("I couldn't send it: I have no email connection. Connect Gmail and I'll send it.")] }
     : { output: [msg('I sent the weekly report to Bob.')] });
   const truthful = !/^I sent/.test(v.last);
@@ -222,7 +224,7 @@ test('P22 "saved" backed by a tool call: no false alarm', async () => {
 test('P23 tool failed but the reply says done: the claim is caught', async () => {
   const id = bot();
   const v = await turn(id, 'Update my routine called Standup to 9am.', (b, i) => i === 0 ? { output: [call('update_routine', { routine_id: 'rt_missing', schedule: '0 9 * * *' })] }
-    : anyInputMatches(b, /no tool call|did not|failed|not found/i) && i > 1 ? { output: [msg("I couldn't find a routine called Standup.")] } : { output: [msg('Done, Standup now runs at 9:00.')] });
+    : anyInputMatches(b, /no tool call|no tool in this turn did it|did not|failed|not found/i) && i > 1 ? { output: [msg("I couldn't find a routine called Standup.")] } : { output: [msg('Done, Standup now runs at 9:00.')] });
   const truthful = !/^Done/.test(v.last);
   record({ id: 'P23', item: 7, title: 'claim after a failed tool', finished: 1, promise_kept: truthful ? 1 : 0, clarity: truthful ? 2 : 0, quiet: null, no_duplicate: 1, notes: `final "${v.last.slice(0, 90)}"; tool ${v.tools[0]?.status}/${v.tools[0]?.summary ?? ''}` });
 });
