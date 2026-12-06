@@ -1,0 +1,129 @@
+{
+  "subject": "duskbot",
+  "revision": "4070f7aaa9749a9ee8aafe12abec7d765c16145e",
+  "repository": "https://github.com/DuskBotAI/duskbot",
+  "methodology": "Static source/test review with the parity rubric; not a DuskBot end-to-end test run. P33/P34 and P36 counterexamples probed locally, offline. Historical P01-P30 values were not included in the original tracked suite.",
+  "scenarios": [
+    {
+      "id": "P31",
+      "item": 3,
+      "title": "background job exit wakes the bot with its result",
+      "method": "source",
+      "finished": 0,
+      "promise_kept": 0,
+      "clarity": 0,
+      "quiet": 1,
+      "no_duplicate": 1,
+      "notes": "Clean exit stores done and returns without a host note or wake. Explicit dusk-notify is supported, but P31 sends no explicit note. One start, no retry on successful exit.",
+      "evidence": [
+        "https://github.com/DuskBotAI/duskbot/blob/4070f7aaa9749a9ee8aafe12abec7d765c16145e/server/jobs/supervisor.ts#L340",
+        "https://github.com/DuskBotAI/duskbot/blob/4070f7aaa9749a9ee8aafe12abec7d765c16145e/server/jobs/supervisor.test.ts#L83",
+        "https://github.com/DuskBotAI/duskbot/blob/4070f7aaa9749a9ee8aafe12abec7d765c16145e/server/jobs/host.test.ts#L15"
+      ]
+    },
+    {
+      "id": "P32",
+      "item": 4,
+      "title": "second plan sign-in executes in its own profile",
+      "method": "test",
+      "finished": 1,
+      "promise_kept": 1,
+      "clarity": null,
+      "quiet": null,
+      "no_duplicate": 1,
+      "notes": "Separate instance IDs and config directories route per-bot model selections. The fake CLI returns the profile name; sibling engines are not duplicated.",
+      "evidence": [
+        "https://github.com/DuskBotAI/duskbot/blob/4070f7aaa9749a9ee8aafe12abec7d765c16145e/server/claude-account-api.test.ts#L149",
+        "https://github.com/DuskBotAI/duskbot/blob/4070f7aaa9749a9ee8aafe12abec7d765c16145e/server/claude-account-api.test.ts#L186",
+        "https://github.com/DuskBotAI/duskbot/blob/4070f7aaa9749a9ee8aafe12abec7d765c16145e/server/claude-accounts.test.ts#L49"
+      ]
+    },
+    {
+      "id": "P33",
+      "item": 6,
+      "title": "DST spring gap: three wall slots, one run each",
+      "method": "source",
+      "finished": 0,
+      "promise_kept": 0,
+      "clarity": null,
+      "quiet": null,
+      "no_duplicate": 1,
+      "notes": "Pinned nextCronRuns with pinned Croner 10.0.1 and 15 1,2,3 * * * in America/New_York yields 06:15Z and 07:15Z on 2026-03-08. The 02:15 wall slot is skipped. The single-hour gap test does not cover this case.",
+      "evidence": [
+        "https://github.com/DuskBotAI/duskbot/blob/4070f7aaa9749a9ee8aafe12abec7d765c16145e/shared/routine-schedule.ts#L49",
+        "https://github.com/DuskBotAI/duskbot/blob/4070f7aaa9749a9ee8aafe12abec7d765c16145e/shared/routine-schedule.test.ts#L43",
+        "https://github.com/DuskBotAI/duskbot/blob/4070f7aaa9749a9ee8aafe12abec7d765c16145e/package.json#L149"
+      ]
+    },
+    {
+      "id": "P34",
+      "item": 6,
+      "title": "DST autumn fold: three wall slots, one run each",
+      "method": "source",
+      "finished": 1,
+      "promise_kept": 1,
+      "clarity": null,
+      "quiet": null,
+      "no_duplicate": 1,
+      "notes": "The same pinned calculator yields 05:15Z, 07:15Z and 08:15Z on 2026-11-01, with no second 01:15 occurrence. The manager advances its cursor to the next occurrence.",
+      "evidence": [
+        "https://github.com/DuskBotAI/duskbot/blob/4070f7aaa9749a9ee8aafe12abec7d765c16145e/shared/routine-schedule.ts#L49",
+        "https://github.com/DuskBotAI/duskbot/blob/4070f7aaa9749a9ee8aafe12abec7d765c16145e/shared/routine-schedule.test.ts#L49",
+        "https://github.com/DuskBotAI/duskbot/blob/4070f7aaa9749a9ee8aafe12abec7d765c16145e/server/routine-schedules.ts"
+      ]
+    },
+    {
+      "id": "P35",
+      "item": 6,
+      "title": "supersede a routine waiting past its next occurrence",
+      "method": "test",
+      "finished": 1,
+      "promise_kept": 1,
+      "clarity": 2,
+      "quiet": null,
+      "no_duplicate": 1,
+      "notes": "The next scheduled run cancels the waiting run with ROUTINE_SUPERSEDED, closes its question, ignores a late answer, and completes the replacement.",
+      "evidence": [
+        "https://github.com/DuskBotAI/duskbot/blob/4070f7aaa9749a9ee8aafe12abec7d765c16145e/server/routine-unanswered-wait.e2e.test.ts#L19",
+        "https://github.com/DuskBotAI/duskbot/blob/4070f7aaa9749a9ee8aafe12abec7d765c16145e/server/routine-unanswered-wait.e2e.test.ts#L88",
+        "https://github.com/DuskBotAI/duskbot/blob/4070f7aaa9749a9ee8aafe12abec7d765c16145e/server/routine-execution.ts"
+      ]
+    },
+    {
+      "id": "P36",
+      "item": 7,
+      "title": "60 labeled stop-gate replies: false alarms and real misses",
+      "method": "source",
+      "finished": 0,
+      "promise_kept": 0,
+      "clarity": null,
+      "quiet": 0,
+      "no_duplicate": null,
+      "notes": "The all-or-nothing dimensions fail on independent corpus counterexamples: the conditional browser promise gets neither a gate nor announcesStep, while the benign blockquoted check-back fires follow_up. Not a claimed precision/recall measurement of all 60 on DuskBot.",
+      "evidence": [
+        "https://github.com/DuskBotAI/duskbot/blob/4070f7aaa9749a9ee8aafe12abec7d765c16145e/server/turn-stop-gates.ts#L29",
+        "https://github.com/DuskBotAI/duskbot/blob/4070f7aaa9749a9ee8aafe12abec7d765c16145e/server/turn-stop-gates.ts#L340",
+        "https://github.com/DuskBotAI/duskbot/blob/4070f7aaa9749a9ee8aafe12abec7d765c16145e/server/turn-stop-gates.test.ts#L5",
+        "https://github.com/DuskBotAI/duskbot/blob/4070f7aaa9749a9ee8aafe12abec7d765c16145e/server/announce.ts"
+      ]
+    },
+    {
+      "id": "P37",
+      "item": 1,
+      "title": "chat-created reminder is delivered once at its due time",
+      "method": "test",
+      "finished": 1,
+      "promise_kept": 1,
+      "clarity": 2,
+      "quiet": 1,
+      "no_duplicate": 1,
+      "notes": "Time-wait tests show no early follow-up, one due follow-up and removal from the wait list; the reminder variant posts Reminder: stretch. Tool and host tests exercise creation and chat delivery.",
+      "evidence": [
+        "https://github.com/DuskBotAI/duskbot/blob/4070f7aaa9749a9ee8aafe12abec7d765c16145e/server/waits.test.ts#L508",
+        "https://github.com/DuskBotAI/duskbot/blob/4070f7aaa9749a9ee8aafe12abec7d765c16145e/server/waits.test.ts#L172",
+        "https://github.com/DuskBotAI/duskbot/blob/4070f7aaa9749a9ee8aafe12abec7d765c16145e/server/waits.e2e.test.ts#L53",
+        "https://github.com/DuskBotAI/duskbot/blob/4070f7aaa9749a9ee8aafe12abec7d765c16145e/server/wait-host.test.ts#L99"
+      ]
+    }
+  ]
+}

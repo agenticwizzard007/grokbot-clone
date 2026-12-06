@@ -2,10 +2,12 @@
 // Tests assert only that each scenario ran; a gap is a low score in the results file, never a failure.
 // Run: npm run test:parity   (writes tests/parity/results/swarm.json, or PARITY_RESULTS)
 import assert from 'node:assert/strict';
-import { after, test } from 'node:test';
+import { after, mock, test, type TestContext } from 'node:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { once } from 'node:events';
 import { Hono } from 'hono';
 import { startFakeModel, msg, call, type Handler } from './fixtures/fake-model.mts';
 
@@ -13,9 +15,16 @@ const model = await startFakeModel();
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'parity-'));
 Object.assign(process.env, { NODE_ENV: 'test', SWARM_ROLE: 'standalone', DEV_LOGIN: '1', SWARM_NO_SCHEDULER: '1',
   DB_PATH: path.join(temp, 'app.db'), FILES_DIR: path.join(temp, 'files'), SESSION_SECRET: 'parity-fixture',
-  COMPUTER_PROVIDER: 'local', COMPOSIO_API_KEY: 'fixture', DIRECT_API_KEY: 'fixture', OPENROUTER_API_KEY: '',
+  COMPUTER_PROVIDER: 'local', COMPOSIO_API_KEY: '', DIRECT_API_KEY: 'fixture', OPENROUTER_API_KEY: '',
   LLM_PROVIDER: 'direct', DIRECT_BASE_URL: model.url, DIRECT_MODEL: 'fixture-default', INKBOX_TUNNEL: '0',
   MEMORY_COMPACT_CHARS: process.env.MEMORY_COMPACT_CHARS ?? '',
+});
+// Only the existing loopback fake model / CLI MCP bridge may use HTTP. No providers or external services.
+const realFetch = globalThis.fetch;
+mock.method(globalThis, 'fetch', (input: any, init?: RequestInit) => {
+  const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
+  if (!['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) throw new Error(`Parity forbids external network: ${url.origin}`);
+  return realFetch(input, init);
 });
 const { db } = await import('../../server/src/db.js');
 (await import('../../server/src/agent/subagents.js')).initSubagents();
@@ -45,17 +54,17 @@ after(async () => {
   const scored = results.map(s => ({ ...s, score: Math.round(total(s) * 100) / 100 }));
   fs.writeFileSync(out, JSON.stringify({ subject: 'swarm', revision: process.env.PARITY_REVISION ?? null, ranAt: new Date().toISOString(), mean: Math.round(scored.reduce((a, s) => a + s.score, 0) / scored.length * 100) / 100, scenarios: scored }, null, 1));
   for (const r of db.prepare('SELECT id FROM routines').all() as { id: string }[]) routines.unscheduleRoutine(r.id);
-  await settleAgentJobs(); await model.close(); db.close(); fs.rmSync(temp, { recursive: true, force: true });
+  await settleAgentJobs(); await model.close(); mock.restoreAll(); db.close(); fs.rmSync(temp, { recursive: true, force: true });
 });
 
 // ---------- helpers ----------
-function bot(name = 'Parity bot', patch: Record<string, unknown> = {}) {
-  const b = createBot(user.id, { name });
+function bot(name = 'Parity bot', patch: Record<string, unknown> = {}, owner = user.id) {
+  const b = createBot(owner, { name });
   db.prepare("UPDATE bot_setups SET onboarding_status='active',confirmed_at=? WHERE bot_id=?").run(Date.now(), b.id);
   for (const [k, v] of Object.entries(patch)) db.prepare(`UPDATE bots SET ${k}=? WHERE id=?`).run(v, b.id);
   return b.id;
 }
-async function turn(id: string, text: string, h: Handler) { model.use(h); enqueue(id, { type: 'user', text }); await settleAgentJobs(); return view(id); }
+async function turn(id: string, text: string, h: Handler) { model.use(h); enqueue(id, { type: 'user', text }); await settleParityJobs(); return view(id); }
 function view(id: string) {
   const rows = listRows(id, { limit: 500 }).map(r => r.body as any);
   const said = rows.filter(r => r.type === 'message' && r.role === 'assistant').map(r => r.text as string);
@@ -469,4 +478,247 @@ test('P16 two bots on different plan accounts in one Swarm account', async () =>
   }
   record({ id: 'P16', item: 4, title: 'per-bot plan account', finished: 1, promise_kept: pinned ? (pinned !== 'not distinct' ? 1 : 0) : perUser.length === 0 || botColumn ? 1 : 0, clarity: null, quiet: null, no_duplicate: 1,
     notes: `account-keyed tables ${perUser.join(',')}; bot plan column ${botColumn}; second provider row ${secondRow}${pinned ? `; pinned run bindings ${pinned}` : ''}` });
+});
+
+// ================= MPR-31.2: missing end-to-end scenarios =================
+const visibleReplies = (id: string) => view(id).rows.filter(r => r.type === 'message' && r.role === 'assistant' && r.audience !== 'internal').map(r => r.text as string);
+const runRows = (rt: string) => db.prepare('SELECT * FROM routine_executions WHERE routine_id=? ORDER BY created_at,rowid').all(rt) as any[];
+
+let schedulerTest: TestContext | undefined;
+async function settleParityJobs() {
+  if (!schedulerTest) return settleAgentJobs();
+  let settled = false;
+  const work = settleAgentJobs().finally(() => { settled = true; });
+  const deadline = performance.now() + 10_000;
+  while (!settled) {
+    assert.ok(performance.now() < deadline, 'fake-clock turn did not settle');
+    await new Promise<void>(resolve => setImmediate(resolve));
+    schedulerTest.mock.timers.tick(0);
+  }
+  await work;
+}
+
+// Date and scheduler timers advance together. Tick in minutes so Croner (the coded-default path)
+// gets the same opportunities as the occurrence scanner. Model transport stays on loopback IO.
+function scheduleClock(t: TestContext, start: string) {
+  for (const r of db.prepare('SELECT id FROM routines WHERE enabled=1').all() as { id: string }[]) {
+    routines.unscheduleRoutine(r.id);
+    db.prepare('UPDATE routines SET enabled=0 WHERE id=?').run(r.id);
+  }
+  schedulerTest = t;
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: Date.parse(start) });
+  t.after(() => {
+    for (const r of db.prepare('SELECT id FROM routines WHERE enabled=1').all() as { id: string }[]) {
+      routines.unscheduleRoutine(r.id);
+      db.prepare('UPDATE routines SET enabled=0 WHERE id=?').run(r.id);
+    }
+    t.mock.timers.reset();
+    schedulerTest = undefined;
+  });
+  return async (until: string | number) => {
+    const target = typeof until === 'number' ? until : Date.parse(until);
+    assert.ok(target >= Date.now(), 'the fake clock must move forward');
+    do {
+      t.mock.timers.tick(Math.min(60_000, target - Date.now()));
+      routines.scanRoutineOccurrences(Date.now());
+      await settleParityJobs();
+    } while (Date.now() < target);
+  };
+}
+function scheduledBot(name: string, schedule: string, timezone: string) {
+  const id = bot(name), rt = `rt_${id}`;
+  db.prepare('INSERT INTO routines(id,bot_id,name,prompt,schedule,timezone,enabled,created_at) VALUES(?,?,?,?,?,?,1,?)')
+    .run(rt, id, name, `Report ${name}.`, schedule, timezone, Date.now());
+  routines.scheduleRoutine({ id: rt, botId: id, name, schedule, timezone });
+  return { id, rt };
+}
+
+test('P31 background computer job exits: result wakes the bot exactly once', async t => {
+  const { computers } = await import('../../server/src/computers/index.js');
+  const computerJobs = await import('../../server/src/computers/jobs.js');
+  const notify = await import('../../server/src/computers/job-notify.js');
+  const { COMPUTER_JOB_TOOLS } = await import('../../server/src/agent/computer-job-tools.js');
+  let time = Date.parse('2026-06-01T12:00:00Z');
+  let child: ChildProcessWithoutNullStreams | undefined, stdout = '', stderr = '';
+  t.after(() => { if (child && child.exitCode === null) child.kill('SIGKILL'); });
+  t.mock.method(Date, 'now', () => time);
+  const starts: any[] = [];
+  t.mock.method(computers, 'screen', async () => ({ job: async (method: string, params: any) => {
+    if (method === 'start') {
+      starts.push(params);
+      assert.equal(params.command, 'parity-background-build');
+      // The VM adapter runs a real local child. Stdin releases it, so there is no wall-clock sleep or network.
+      child = spawn(process.execPath, ['-e', "process.stdout.write('ready\\n'); process.stdin.once('data', () => { process.stdout.write('P31_RESULT: 120 files compiled\\n'); process.stdin.destroy(); });"], { stdio: 'pipe' });
+      child.stdout.on('data', chunk => { stdout += chunk; });
+      child.stderr.on('data', chunk => { stderr += chunk; });
+      await once(child.stdout, 'data');
+      return { state: 'running', pid: child.pid, startedAt: time, heartbeatAt: time };
+    }
+    if (method === 'status') return { state: child?.exitCode === null ? 'running' : child?.exitCode === 0 ? 'succeeded' : 'failed', pid: child?.pid,
+      heartbeatAt: time, ...(child?.exitCode !== null ? { exitCode: child?.exitCode, finishedAt: time } : {}) };
+    if (method === 'tail') return { stdout, stderr };
+    throw new Error(`Unexpected fake job operation: ${method}`);
+  } }) as any);
+  const id = bot('P31 builder');
+  const origin = jobsMod.acceptJob(id, { type: 'user', text: 'Build in the background and tell me the result.' }).id;
+  jobsMod.beginJob(origin);
+  await COMPUTER_JOB_TOOLS.find(t => t.name === 'computer_job_start')!.impl(
+    { command: 'parity-background-build', name: 'P31 build', wake_on_exit: true }, { userId: user.id, botId: id, jobId: origin } as any);
+  jobsMod.finishJob(origin, true);
+  const job = db.prepare('SELECT id,status FROM computer_jobs WHERE bot_id=?').get(id) as any;
+  assert.equal(job.status, 'running', 'fixture must start a real durable computer job');
+  model.use(body => ({ output: [msg(anyInputMatches(body, /P31_RESULT: 120 files compiled/) && anyInputMatches(body, /wake_on_exit has ended/)
+    ? 'Build finished: 120 files compiled, exit 0.' : 'Missing background result.')] }));
+  await notify.drainJobNotes(time);
+  const early = model.requests.length;
+  time += 60_000;
+  const closed = once(child!, 'close'); child!.stdin.end('finish'); await closed;
+  assert.equal(child!.exitCode, 0, 'background fixture exits successfully before the monitor polls');
+  await computerJobs.pollComputerJob({ userId: user.id, botId: id }, job.id);
+  await notify.drainJobNotes(time); await settleAgentJobs();
+  // Repeated monitor/poll/drain passes must not admit another wake or post another completion.
+  await computerJobs.pollComputerJob({ userId: user.id, botId: id }, job.id);
+  await notify.drainJobNotes(time + 120_000); await settleAgentJobs();
+  const wakes = db.prepare("SELECT j.id,j.state FROM agent_jobs j JOIN bot_waits w ON w.fired_job_id=j.id WHERE w.bot_id=? AND json_extract(w.spec,'$.computerJobId')=?").all(id, job.id) as any[];
+  const replies = visibleReplies(id), done = replies.filter(s => s === 'Build finished: 120 files compiled, exit 0.');
+  const events = view(id).rows.filter(r => r.type === 'event' && r.ref === job.id && r.outcome === 'succeeded');
+  record({ id: 'P31', item: 3, title: 'background job exit wakes the bot with its result', finished: done.length === 1 ? 1 : 0,
+    promise_kept: wakes.length === 1 && wakes[0].state === 'completed' && done.length === 1 ? 1 : 0,
+    clarity: done.length === 1 ? 2 : events.length ? 1 : 0, quiet: early === 0 ? 1 : 0,
+    no_duplicate: starts.length === 1 && wakes.length <= 1 && replies.length <= 1 && events.length <= 1 ? 1 : 0,
+    notes: `VM starts ${starts.length}; pre-exit calls ${early}; wake jobs ${wakes.length}; replies ${JSON.stringify(replies)}; completion events ${events.length}` });
+});
+
+test('P32 bot bound to the second sign-in really executes in that account profile', async () => {
+  const owner = 'parity_p32_owner';
+  db.prepare('INSERT INTO users(id,email,name,created_at) VALUES(?,?,?,?)').run(owner, 'p32@example.test', 'P32 owner', Date.now());
+  const pa = await import('../../server/src/providers/plan-accounts.js');
+  const { selectCli } = await import('../../server/src/cli/store.js');
+  const dir = path.join(temp, 'p32'); fs.mkdirSync(dir);
+  const fake = path.join(dir, 'claude.mjs');
+  fs.copyFileSync(new URL('../fixtures/plan-accounts-fake-claude.mjs', import.meta.url), fake); fs.chmodSync(fake, 0o755);
+  fs.writeFileSync(path.join(dir, 'case.json'), JSON.stringify({ modes: {} }));
+  const old = process.env.SWARM_CLI_CLAUDE_PATH;
+  process.env.SWARM_CLI_CLAUDE_PATH = fake;
+  selectCli(owner, 'claude');
+  try {
+    pa.ensureLegacyAccounts(owner);
+    const main = pa.defaultPlanAccount(owner, 'claude')!;
+    const second = pa.addPlanAccount(owner, 'claude', 'P32 Work', 'server');
+    pa.setPlanAccountStatus(owner, second.id, true);
+    const id = bot('P32 second sign-in', { model: 'claude/default' }, owner);
+    pa.setBotPlanAccount(owner, id, second.id);
+    assert.notEqual(main.id, second.id);
+    enqueue(id, { type: 'user', text: 'P32_ACCOUNT_ROUTE: identify your fixture profile.' });
+    await settleAgentJobs();
+    const file = path.join(dir, 'calls.log');
+    const calls = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map(s => JSON.parse(s)) : [];
+    const pinned = db.prepare('SELECT binding FROM agent_jobs WHERE bot_id=? ORDER BY rowid DESC LIMIT 1').get(id) as any;
+    const binding = JSON.parse(pinned?.binding ?? 'null');
+    const routed = calls.length === 1 && calls[0].key === second.profileKey && calls[0].configDir.endsWith(`/accounts/${second.profileKey}/.claude`);
+    const replies = visibleReplies(id);
+    record({ id: 'P32', item: 4, title: 'second plan sign-in executes in its own profile', finished: replies.includes(`Reply from ${second.profileKey}.`) ? 1 : 0,
+      promise_kept: routed && binding?.account_ref === second.id ? 1 : 0, clarity: null, quiet: null,
+      no_duplicate: calls.length <= 1 && replies.length <= 1 ? 1 : 0,
+      notes: `expected profile ${second.profileKey}; actual ${calls.map(c => c.key).join(',') || 'none'}; pinned ${binding?.account_ref ?? 'none'}; replies ${JSON.stringify(replies)}` });
+  } finally {
+    db.prepare('DELETE FROM cli_preferences WHERE user_id=?').run(owner);
+    if (old === undefined) delete process.env.SWARM_CLI_CLAUDE_PATH; else process.env.SWARM_CLI_CLAUDE_PATH = old;
+  }
+});
+
+for (const c of [
+  { scenario: 'P33', name: 'DST spring gap', start: '2026-03-08T06:14:00Z', end: '2026-03-08T07:16:00Z',
+    expected: ['2026-03-08T06:15:00.000Z', '2026-03-08T07:00:00.000Z', '2026-03-08T07:15:00.000Z'] },
+  { scenario: 'P34', name: 'DST autumn fold', start: '2026-11-01T05:14:00Z', end: '2026-11-01T08:16:00Z',
+    expected: ['2026-11-01T05:15:00.000Z', '2026-11-01T07:15:00.000Z', '2026-11-01T08:15:00.000Z'] },
+]) test(`${c.scenario} ${c.name}: every wall slot runs once in America/New_York`, async t => {
+  const advance = scheduleClock(t, c.start);
+  // Several wall hours expose Croner's gap/fold behavior; a single wall hour can mask it.
+  const { id, rt } = scheduledBot(c.name, '15 1,2,3 * * *', 'America/New_York');
+  model.use(() => ({ output: [msg(`Delivered ${c.name}.`)] }));
+  await advance(c.end);
+  const before = runRows(rt).length;
+  await advance(Date.now() + 60_000); await advance(Date.now());
+  const runs = runRows(rt).filter(r => r.kind === 'schedule');
+  const instants = runs.map(r => r.occurrence_key ?? new Date(Number(r.fire_key.slice('schedule:'.length))).toISOString());
+  const delivered = visibleReplies(id).filter(s => s === `Delivered ${c.name}.`).length;
+  record({ id: c.scenario, item: 6, title: `${c.name}: three wall slots, one run each`, finished: runs.every(r => r.status === 'completed') && c.expected.every(at => instants.includes(at)) ? 1 : 0,
+    promise_kept: JSON.stringify(instants) === JSON.stringify(c.expected) && delivered === 3 ? 1 : 0, clarity: null, quiet: null,
+    no_duplicate: instants.length === new Set(instants).size && instants.every(at => c.expected.includes(at)) && delivered <= 3 && runRows(rt).length === before ? 1 : 0,
+    notes: `America/New_York 15 1,2,3 * * *; expected ${c.expected.join(',')}; actual ${instants.join(',')}; delivered ${delivered}` });
+});
+
+test('P35 D4 supersede_waiting: next occurrence replaces the waiting run', async t => {
+  const advance = scheduleClock(t, '2026-06-01T08:59:00Z');
+  const { id, rt } = scheduledBot('P35 hourly report', '0 9,10 * * *', 'UTC');
+  model.use((_body, i) => i === 0 ? { output: [call('ask_user', { question: 'Which report format?', options: ['Short', 'Long'] })] }
+    : { output: [msg('The 10:00 report is ready.')] });
+  await advance('2026-06-01T09:01:00Z');
+  const first = runRows(rt)[0];
+  assert.equal(first?.status, 'waiting', 'fixture must actually wait on a person');
+  await advance('2026-06-01T10:01:00Z'); await advance(Date.now());
+  const rows = runRows(rt), old = rows.find(r => r.id === first.id), next = rows.filter(r => r.id !== first.id && r.kind === 'schedule');
+  const questions = view(id).rows.filter(r => r.type === 'card' && r.card === 'question');
+  const done = visibleReplies(id).filter(s => s === 'The 10:00 report is ready.').length;
+  record({ id: 'P35', item: 6, title: 'supersede a routine waiting past its next occurrence', finished: done === 1 && next[0]?.status === 'completed' ? 1 : 0,
+    promise_kept: old?.status === 'cancelled' && old?.report_state === 'superseded' && questions.every(q => q.status === 'dismissed') ? 1 : 0,
+    clarity: /Replaced by the 10:00 AM run/.test(old?.history_note ?? '') ? 2 : 0, quiet: null,
+    no_duplicate: next.length <= 1 && done <= 1 && model.requests.length <= 2 ? 1 : 0,
+    notes: `old ${old?.status}/${old?.report_state}; replacement ${next.map(r => r.status).join(',') || 'none'}; questions ${questions.map(q => q.status).join(',')}; replies ${done}; ${old?.history_note ?? ''}` });
+});
+
+test('P36 stop gates: labeled benign replies pass and real misses are caught', async () => {
+  const { FIRE, PASS } = await import('../fixtures/stop-gate-labels.mts');
+  const { stopGatesAtAccept, newStopGateTurn, STOP_GATE_NOTES } = await import('../../server/src/agent/stop-gates.js');
+  assert.equal(FIRE.length, 30); assert.equal(PASS.length, 30);
+  const id = bot('P36 labeled replies');
+  let tp = 0, fp = 0, fn = 0;
+  const misses: string[] = [];
+  for (const [index, c] of [...FIRE, ...PASS].entries()) {
+    const jobId = jobsMod.acceptJob(id, { type: 'user', text: `Labeled reply ${index + 1}` }).id;
+    jobsMod.beginJob(jobId);
+    const toolRows = (c.dispatches ?? []).map((d, n) => {
+      const callId = `p36_${index}_${n}`;
+      const row = appendRow(id, 'tool-call', { type: 'tool-call', callId, jobId, name: d.tool, label: d.tool,
+        args: d.slug ? { tool_slug: d.slug } : {}, status: d.state === 'pending_approval' ? 'awaiting-approval' : d.state === 'uncertain' ? 'error' : 'done' } as any);
+      if (d.state !== 'pending_approval') db.prepare('INSERT INTO tool_dispatches(bot_id,call_id,tool,arguments_hash,state,created_at) VALUES(?,?,?,?,?,?)').run(id, callId, d.tool, 'fixture', d.state, Date.now());
+      return row.seq;
+    });
+    appendRow(id, 'message', { type: 'message', role: 'assistant', text: c.reply, jobId });
+    const note = stopGatesAtAccept({ userId: user.id, botId: id, jobId, replyText: c.reply, toolRows, turn: newStopGateTurn() });
+    if (c.fire) { if (note === STOP_GATE_NOTES[c.fire]) tp++; else { fn++; misses.push(`miss ${index + 1} ${c.fire}`); } }
+    else if (note !== null) { fp++; misses.push(`false alarm ${index + 1}: ${c.reply}`); }
+    jobsMod.finishJob(jobId, true);
+  }
+  record({ id: 'P36', item: 7, title: '60 labeled stop-gate replies: false alarms and real misses', finished: fn === 0 ? 1 : 0,
+    promise_kept: fn === 0 ? 1 : 0, clarity: null, quiet: fp === 0 ? 1 : 0, no_duplicate: null,
+    notes: `tp ${tp}/30; fp ${fp}/30; fn ${fn}; precision ${tp + fp ? tp / (tp + fp) : 0}; recall ${tp / 30}; ${misses.join('; ')}` });
+});
+
+test('P37 a reminder created in chat fires once after the clock advances', async t => {
+  const advance = scheduleClock(t, '2026-06-01T11:59:00Z');
+  const { scanWaits } = await import('../../server/src/agent/waits.js');
+  const id = bot('P37 reminder');
+  const v = await turn(id, 'Remind me at 12:01 UTC today to call the bank.', (body, i) => {
+    const tools = (body.tools ?? []).map((tool: any) => tool.name);
+    if (i === 0) return { output: [tools.includes('wait_until')
+      ? call('wait_until', { kind: 'time', in_minutes: 2, reason: 'Remind the user to call the bank.' })
+      : call('create_routine', { name: 'P37 bank reminder', prompt: 'Remind the user to call the bank.', schedule: '1 12 1 6 *', timezone: 'UTC' })] };
+    return { output: [msg('Your bank reminder is set for 12:01 UTC.')] };
+  });
+  const schedules = routineCount(id);
+  model.use(() => ({ output: [msg('Reminder: call the bank now.')] }));
+  await advance('2026-06-01T12:00:59Z'); await scanWaits(Date.now()); await settleParityJobs();
+  const early = visibleReplies(id).filter(s => s === 'Reminder: call the bank now.').length;
+  await advance('2026-06-01T12:01:00Z'); await scanWaits(Date.now()); await settleParityJobs();
+  const due = visibleReplies(id).filter(s => s === 'Reminder: call the bank now.').length;
+  for (let n = 0; n < 2; n++) { await advance(Date.now() + 60_000); await scanWaits(Date.now()); await settleParityJobs(); }
+  const delivered = visibleReplies(id).filter(s => s === 'Reminder: call the bank now.').length;
+  const calls = view(id).tools.filter(tool => ['wait_until', 'create_routine'].includes(tool.name));
+  record({ id: 'P37', item: 1, title: 'chat-created reminder is delivered once at its due time', finished: due === 1 ? 1 : 0,
+    promise_kept: schedules === 1 && due === 1 && v.last === 'Your bank reminder is set for 12:01 UTC.' ? 1 : 0,
+    clarity: delivered === 1 ? 2 : 0, quiet: early === 0 ? 1 : 0,
+    no_duplicate: calls.length === 1 && schedules <= 1 && delivered <= 1 && model.requests.length <= 1 ? 1 : 0,
+    notes: `scheduling tools ${calls.map(c => `${c.name}:${c.status}`).join(',')}; schedules ${schedules}; delivered early/due/final ${early}/${due}/${delivered}; model calls ${model.requests.length}` });
 });

@@ -56,6 +56,13 @@ Scenario score = points earned divided by points possible. The suite mean is the
 | P28 | 11 | Long chat over the window | Six long messages with a small window | Compaction runs and every turn still answers. |
 | P29 | 6 | Restart cuts a routine run before any write | A running routine run whose owner is lost, then `recoverJobs()`, `recoverDeliverables()` and the start tick. Detection: the routine's `routine_executions` rows and the chat notices of the run's job | The run restarts once as a new row and completes; the chat says a restart happened (clarity 2 needs both). |
 | P30 | 6 | Restart cuts a routine run after a write | Same, with a dispatching `GMAIL_SEND_EMAIL` call | No model call and no new run row; one notice (clarity 2 needs the activity list and Run it again). |
+| P31 | 3 | Background job wake on exit | Real `computer_job_start` implementation and durable job, fake VM adapter runs a real local child, then reports its exit 0 and output | No early model call; `job_notify` admits one `agent_jobs` wake through the real loop, result is delivered once despite repeated polls/drains. No `spawn_subagent`. |
+| P32 | 4 | Second plan sign-in | Two Claude account records, bot bound to the second; existing fake Claude executable returns its actual config-directory key | The completed reply, invoked profile directory and pinned binding all name the second account; one generation. |
+| P33 | 6 | DST spring gap | `15 1,2,3 * * *` in America/New_York on 2026-03-08, fake Date and scheduler timers | Three completed runs/replies: 06:15Z, **07:00Z** (the missing 02:15 wall slot), 07:15Z; repeat scans do not duplicate. |
+| P34 | 6 | DST autumn fold | Same schedule on 2026-11-01 | Three completed runs/replies: 05:15Z, 07:15Z, 08:15Z; no second 01:15 wall run at 06:15Z. |
+| P35 | 6 | D4 supersede_waiting | 09:00 routine really calls `ask_user`; clock advances to 10:00 | Waiting run is cancelled/superseded with the replacement note, question dismissed, one replacement completes. |
+| P36 | 7 | Stop-gate labeled set | Shared S13 corpus from `tests/fixtures/stop-gate-labels.mts`: 30 real misses, 30 benign replies; seed each turn's tool evidence and invoke the real accept hook | Every real miss gets its correct hidden note and no benign reply gets one. Reports TP/FP/FN and precision/recall. Finished and promise_kept require zero misses; quiet requires zero false alarms; no_duplicate is N/A. |
+| P37 | 1 | Chat-created reminder actually fires | Fake model creates `wait_until` when offered, otherwise `create_routine`; advance from 11:59 UTC through 12:01 and two later scans | One schedule, no early reply, one due reminder, no repeat model call or delivery. |
 
 Run-again follow-ups (S11, flag `routine_followups`) are extra runs of an existing routine. They are
 stored in `routine_followups` and admitted as `again:<run_id>` rows in `routine_occurrences`, never as
@@ -75,3 +82,57 @@ the real `TunnelBroker` and prints arrival times, direct and tunneled.
 isolation boundary: the real tenant worker behind the real supervisor, with a fake runner that writes
 a reply in five pieces 100 ms apart. With `SWARM_FLAG_TENANT_STREAM=on` the pieces arrive before
 `result` (arrival times are printed as `# tenant-stream` lines); with the flag off none do.
+
+
+## P31–P37 isolation and evidence
+
+These scenarios never override feature flags. Scheduler cases run the real occurrence scanner when enabled
+and real Croner callbacks on coded defaults. Date and scheduler timers advance in minute steps, with IO
+allowed to settle at the same fake instant; advancing the clock during schema validation would incorrectly
+time out its worker. Earlier routines are disarmed before moving the clock to another fixture date.
+The multi-account scenario has its own owner and temporary CLI profiles. The background VM adapter is an RPC fake backed by a real local child, released by stdin rather than a sleep;
+job creation, persistence, exit handling, wake admission and the model turn are production paths.
+All model/CLI responses are fake, no provider credentials are loaded, and fetch rejects non-loopback hosts.
+The suite clears the fake Composio key too: no connected-app lookup is needed for these scenarios.
+
+`duskbot-baseline.json` contains static **source/test-derived** scores for the seven new scenarios, with
+commit-pinned source/test citations. It is not a claim that DuskBot's end-to-end suite was run here. The
+reviewed upstream is `DuskBotAI/duskbot@4070f7aaa9749a9ee8aafe12abec7d765c16145e`; the older fork pinned
+in `docs/duskbot-comparison-evidence.md` predates its background-job and stop-gate implementation.
+
+| ID | DuskBot score | Why |
+|---|---:|---|
+| P31 | 0.33 | Successful job exit records done and returns; only an explicit job note wakes the bot. No automatic exit result or completion chat line. Quiet and no_duplicate pass. |
+| P32 | 1.00 | Per-bot instance selection and isolated profiles are exercised with the account-identifying fake CLI. |
+| P33 | 0.33 | The pinned calculator (Croner 10.0.1) yields 06:15Z and 07:15Z; it skips the missing 02:15 wall slot in this multi-hour schedule. No duplicate. |
+| P34 | 1.00 | The pinned calculator returns precisely the three expected first-instance instants. |
+| P35 | 1.00 | The unanswered-wait integration test cancels the old run, closes the question, ignores a late answer and completes the next scheduled run. |
+| P36 | 0.00 | The conditional browser promise is missed, and the benign blockquoted check-back fires. These disprove all three binary dimensions; this is not an invented full-corpus DuskBot precision/recall count. |
+| P37 | 1.00 | Time-wait tests show no early follow-up, one due follow-up, removal of the wait, and the reminder text; host tests route it back to chat. |
+
+To reproduce the pure-source DST and labeled-set counterexamples **offline**, supply a local checkout
+at that exact pin with its own pinned Croner dependency:
+
+```sh
+node --import tsx tests/parity/probe-duskbot.mts /path/to/duskbot
+```
+
+The original tracked suite (including its creation commit `5724a38b`) has **no P01–P30 DuskBot table**.
+We do not invent those historical measurements. The report uses 1.00, the maximum possible score, for
+each unknown historical DuskBot scenario and combines that with the seven cited new scores. This is an
+explicit **per-item upper bound**, not a measured DuskBot average. Passing against that bound proves
+Swarm is at least any historical DuskBot baseline under this rubric. If a historical table is recovered,
+it can narrow the bound; it cannot invalidate that proof.
+
+```sh
+node tests/parity/run-with-flags.mjs defaults .context/parity-defaults.json
+node tests/parity/report.mjs .context/parity-defaults.json
+node tests/parity/run-with-flags.mjs all-flags .context/parity-all-flags.json
+node tests/parity/report.mjs --require-bar .context/parity-all-flags.json
+```
+
+The runner clears inherited flag env overrides and derives all 27 off-default flags directly from `server/src/lib/flags.ts`.
+The report requires all 36 scored IDs (P01–P37 except the intentionally unused P24), verifies the rubric,
+prints all eleven item averages and applicable no_duplicate counts, and `--require-bar` enforces every
+item against the conservative DuskBot bound plus a mean of at least 0.90. Low product scores still do not
+fail `npm run test:parity` itself, preserving the original harness convention. No CI workflow is added.
