@@ -132,6 +132,7 @@ export function tickProactive(time=now()) {
  try{track(scanWaits(time));}catch(e){console.warn('[waits] scan',(e as Error).message);}
  try{scanRoutineOccurrences(time);}catch(e){console.warn('[routines] occurrences',(e as Error).message);}
  try{tickRoutineRecovery(time);}catch(e){console.warn('[routines] recovery',(e as Error).message);}
+ try{track(import('./push/dispatch.js').then(m=>m.tickRemotePush(time)));}catch(e){console.warn('[push] tick',(e as Error).message);}
  for(const r of db.prepare('SELECT * FROM proactivity WHERE enabled=1').all() as any[]){
   if(legacyWorkHeld(r.user_id))continue;
   try{

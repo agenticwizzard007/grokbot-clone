@@ -26,6 +26,13 @@ import AppKit
 // what it would have posted). Debug builds can force it on with -NeedsYouNotificationsForceOn YES.
 // With the flag off the app shows no settings row, asks nothing and posts nothing; it checks the
 // flag again every five minutes.
+//
+// Remote push (PAR-58, S28): a remote push carries its item's id (the same user info keys as a
+// local notification), so the poller treats it as that item's notification: no second local one,
+// and it is removed when the item is resolved. Device token registration is not wired in this build:
+// it needs the Push Notifications capability, added together with the Apple push key, and an app
+// delegate. Installing that delegate here broke the parity launch (the demo page could not load its
+// Bots), so it waits for that step. The server side (server/src/push/) is behind remote_push, off.
 
 @MainActor
 final class NeedsYouNotifier: ObservableObject {
@@ -332,6 +339,8 @@ protocol NeedsYouPoster: AnyObject {
 @MainActor
 final class SystemNeedsYouPoster: NeedsYouPoster {
     private let center = UNUserNotificationCenter.current()
+    /// Request identifiers of delivered remote pushes, by the item identifier they stand for (S28).
+    private var remoteRequests: [String: [String]] = [:]
 
     func permission() async -> NeedsYouPermission {
         switch await center.notificationSettings().authorizationStatus {
@@ -345,8 +354,18 @@ final class SystemNeedsYouPoster: NeedsYouPoster {
         (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
     }
 
+    /// A remote push is listed under its item's identifier (RemotePush.noticeIdentifier).
     func delivered() async -> [String] {
-        await center.deliveredNotifications().map { $0.request.identifier }
+        var remote: [String: [String]] = [:]
+        var identifiers: [String] = []
+        for notification in await center.deliveredNotifications() {
+            let request = notification.request
+            let identifier = RemotePush.noticeIdentifier(requestIdentifier: request.identifier, userInfo: request.content.userInfo)
+            if identifier != request.identifier { remote[identifier, default: []].append(request.identifier) }
+            identifiers.append(identifier)
+        }
+        remoteRequests = remote
+        return identifiers
     }
 
     func post(identifier: String, title: String, body: String, thread: String, userInfo: [String: Any]) async throws {
@@ -360,7 +379,8 @@ final class SystemNeedsYouPoster: NeedsYouPoster {
     }
 
     func remove(_ identifiers: [String]) {
-        center.removeDeliveredNotifications(withIdentifiers: identifiers)
+        let all = identifiers + identifiers.flatMap { remoteRequests[$0] ?? [] }
+        center.removeDeliveredNotifications(withIdentifiers: all)
         center.removePendingNotificationRequests(withIdentifiers: identifiers)
     }
 }

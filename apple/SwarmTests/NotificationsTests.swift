@@ -137,6 +137,34 @@ final class NotificationsTests: XCTestCase {
         XCTAssertTrue(NeedsYouTarget.scrollScript.contains("data-row-seq"))
     }
 
+    // MARK: Remote push (S28)
+
+    func testAnItemAlreadyShownByARemotePushIsNotPostedAgain() {
+        let remote = RemotePush.noticeIdentifier(requestIdentifier: "6F1C2E8A-1D2B-4C3D-9E8F-0A1B2C3D4E5F", userInfo: ["needsYouItem": "approval:apr_1", "botId": "bot_a"])
+        XCTAssertEqual(remote, NeedsYouNotice.identifier(for: "approval:apr_1"))
+        let plan = NeedsYouPlan.make(items: [item("approval:apr_1"), item("question:bot_a:7")], notified: NotifiedIDs(), delivered: [remote])
+        XCTAssertEqual(plan.post.map(\.id), ["question:bot_a:7"])
+        XCTAssertEqual(plan.skip, ["approval:apr_1"])
+        XCTAssertEqual(NeedsYouPlan.make(items: [], notified: NotifiedIDs(), delivered: [remote]).remove, [remote], "a resolved item's remote push is cleared too")
+    }
+
+    func testRemoteNoticeIdentifierLeavesOtherNotificationsAlone() {
+        XCTAssertEqual(RemotePush.noticeIdentifier(requestIdentifier: "needs-you.question:bot_a:7", userInfo: [:]), "needs-you.question:bot_a:7")
+        XCTAssertEqual(RemotePush.noticeIdentifier(requestIdentifier: "other", userInfo: ["botId": "bot_a"]), "other")
+        XCTAssertEqual(RemotePush.noticeIdentifier(requestIdentifier: "other", userInfo: ["needsYouItem": ""]), "other")
+    }
+
+    func testRemotePushRegistrationBodyAndConfig() throws {
+        let token = Data([0x00, 0x0f, 0xa0, 0xff])
+        XCTAssertEqual(RemotePush.hex(token), "000fa0ff")
+        XCTAssertEqual(RemotePush.registrationBody(token: token, sandbox: true), ["token": "000fa0ff", "platform": "ios", "environment": "sandbox"])
+        XCTAssertEqual(RemotePush.registrationBody(token: token, sandbox: false)["environment"], "production")
+        let on = try JSONDecoder().decode(RemotePushConfig.self, from: Data(#"{"remotePush":"on","environments":["sandbox","production"]}"#.utf8))
+        XCTAssertTrue(on.shouldRegister)
+        let log = try JSONDecoder().decode(RemotePushConfig.self, from: Data(#"{"remotePush":"log"}"#.utf8))
+        XCTAssertFalse(log.shouldRegister, "log never registers")
+    }
+
     func testSettingsCopy() {
         XCTAssertEqual(NeedsYouPermission.allowed.label, "On")
         XCTAssertEqual(NeedsYouPermission.denied.label, "Off")
