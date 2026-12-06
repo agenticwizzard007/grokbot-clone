@@ -6,6 +6,7 @@ import { DeliverableError, type RoutineRun, type RoutineRunStatus } from './type
 import { legacyWritableRows } from '../platform/legacy-database-fence.js';
 import { pinRoutineBinding } from '../agent/binding.js';
 import { accountAgentCli } from '../cli/catalog.js';
+import { withRunOutcomes } from '../routines/strip.js';
 
 interface RunRow {
   id: string; user_id: string; bot_id: string; routine_id: string; routine_name: string;
@@ -25,8 +26,11 @@ export function getRoutineRun(userId: string, runId: string): RoutineRun {
 }
 export function listRoutineRuns(userId: string, botId: string, routineId?: string, limit = 50): RoutineRun[] {
   ownBot(userId, botId);
-  return (db.prepare('SELECT * FROM routine_executions WHERE user_id=? AND bot_id=? AND (? IS NULL OR routine_id=?) ORDER BY created_at DESC,id DESC LIMIT ?')
-    .all(userId, botId, routineId ?? null, routineId ?? null, Math.max(1, Math.min(limit, 100))) as RunRow[]).map(view);
+  const max = Math.max(1, Math.min(limit, 100));
+  const runs = (db.prepare('SELECT * FROM routine_executions WHERE user_id=? AND bot_id=? AND (? IS NULL OR routine_id=?) ORDER BY created_at DESC,id DESC LIMIT ?')
+    .all(userId, botId, routineId ?? null, routineId ?? null, max) as RunRow[]).map(view);
+  // S7 (routine_strip): truthful outcomes, running progress and skipped occurrences. Off: unchanged.
+  return withRunOutcomes(userId, botId, routineId, runs, max);
 }
 
 /** Called inside the same transaction as durable job acceptance; duplicate fire slots never enqueue. */

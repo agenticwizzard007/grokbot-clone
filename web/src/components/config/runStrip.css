@@ -1,0 +1,22 @@
+/* S7 run outcome strip (B2.1). Dots wrap; at phone widths the hover tooltip is off and a tap reveals the text. */
+.run-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 6px; min-width: 0; }
+.run-strip__dots { display: flex; flex-wrap: wrap; gap: 2px; margin: 0; padding: 0; list-style: none; min-width: 0; }
+.run-strip__dot { position: relative; display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: transparent; cursor: pointer; }
+.run-strip__dot::before { content: ''; width: 10px; height: 10px; border-radius: 50%; box-sizing: border-box; background: var(--color-text-tertiary); }
+.run-strip__dot--ran::before { background: var(--color-success); }
+.run-strip__dot--quiet::before { background: transparent; border: 2px solid var(--color-success); }
+.run-strip__dot--failed::before { background: var(--color-danger); }
+.run-strip__dot--missed::before { background: var(--color-warn); }
+.run-strip__dot--skipped::before { background: transparent; border: 2px solid var(--color-text-tertiary); }
+.run-strip__dot--checked::before { width: 6px; height: 6px; background: var(--color-text-tertiary); }
+.run-strip__dot[aria-pressed="true"] { background: var(--color-bg-hover); }
+.run-strip__dot:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 1px; }
+.run-strip__text { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 12px; line-height: 16px; color: var(--color-text-secondary); min-width: 0; }
+.run-strip__tip { flex-basis: 100%; margin: 0; font-size: 12px; line-height: 16px; color: var(--color-text-primary); overflow-wrap: anywhere; }
+@media (hover: hover) and (min-width: 761px) {
+  .run-strip__dot:hover::after, .run-strip__dot:focus-visible::after {
+    content: attr(data-tip); position: absolute; bottom: calc(100% + 4px); left: 50%; transform: translateX(-50%); z-index: 5;
+    padding: 4px 8px; border-radius: 6px; white-space: nowrap; pointer-events: none;
+    font-size: 12px; line-height: 16px; color: var(--color-bg-elevated); background: var(--color-text-primary);
+  }
+}

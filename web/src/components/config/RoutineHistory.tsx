@@ -2,12 +2,15 @@ import { useEffect, useState } from 'react';
 import { deliverablesApi, type Artifact, type RoutineRun } from '../../lib/deliverablesApi';
 import { artifactUrl } from '../../artifacts/api';
 import { relativeShort } from '../../lib/time';
+import { runningText } from '../../lib/runStrip';
 import { useStore } from '../../store';
 import { useVersion } from '../../configStore';
 import { workBotKey } from './workScope';
 import './workArea.css';
 
 const statusText = (status: RoutineRun['status']) => ({ queued: 'Queued', running: 'Running', waiting: 'Waiting for reply', completed: 'Completed', failed: 'Failed', unknown: 'Needs verification', cancelled: 'Cancelled' })[status];
+// S7 (routine_strip on): a running row's age and last step (B2.2), else the truthful outcome (B2.1, B2.3). Off: the server sends neither, so main's status text shows.
+const runText = (run: RoutineRun) => run.progress ? runningText(run.progress) : run.outcome?.label ?? statusText(run.status);
 
 export function RoutineHistory({ botId, routineId }: { botId: string; routineId?: string }) {
   const user = useStore(state => state.user?.id);
@@ -49,7 +52,7 @@ function RunHistory({ botId, routineId, user }: { botId: string; routineId?: str
     {!runs && loading && <p role="status">Loading run history…</p>}
     {runs?.length === 0 && <p className="work-meta">No recorded runs yet.</p>}
     {runs?.map(run => <article key={run.id} className="work-row">
-      <div className="work-row__body"><div><h3>{run.routineName}</h3><p className="work-meta">{statusText(run.status)} · {relativeShort(run.createdAt)} · {run.kind === 'manual' ? 'Run now' : run.kind}</p>{run.error && <p className="work-meta">{run.error}</p>}{run.note && <p className="work-meta">{run.note}</p>}</div><button type="button" className="work-button" aria-expanded={selected === run.id} onClick={() => setSelected(selected === run.id ? undefined : run.id)}>Run details</button></div>
+      <div className="work-row__body"><div><h3>{run.routineName}</h3><p className="work-meta">{runText(run)} · {relativeShort(run.createdAt)} · {run.kind === 'manual' ? 'Run now' : run.kind}</p>{run.error && <p className="work-meta">{run.error}</p>}{run.note && <p className="work-meta">{run.note}</p>}</div>{!run.occurrence && <button type="button" className="work-button" aria-expanded={selected === run.id} onClick={() => setSelected(selected === run.id ? undefined : run.id)}>Run details</button>}</div>
       {selected === run.id && <RunFiles botId={botId} id={run.id} />}
     </article>)}
     <div className="work-actions"><button className="work-button" type="button" disabled={loading} onClick={() => setRevision(count => count + 1)}>Refresh run history</button></div>
