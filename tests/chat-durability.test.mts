@@ -40,6 +40,7 @@ const { memoryConfig, maybeCompact, latestAsk } = await import('../server/src/ag
 const { chatRetryState } = await import('../server/src/agent/chat-retry.js');
 const { llmClient } = await import('../server/src/lib/llm.js');
 const { nativeToolHandler } = await import('../server/src/cli/native-tools.js');
+const { runVoiceControl } = await import('../server/src/voice-controls.js');
 const app = new Hono().route('/api', api);
 const login = await app.request('/api/auth/dev', { method: 'POST', headers: { 'content-type': 'application/json' },
   body: JSON.stringify({ email: 'wizzardagentic@gmail.com', name: 'Local chat regression' }) });
@@ -247,6 +248,30 @@ test('chat-3: a native callback checkpoints after a steer and reloads structured
     assert.equal(generations, 2); assert.equal(writes, 1);
     assert.equal((db.prepare('SELECT count(*) n FROM tool_dispatches WHERE bot_id=?').get(id) as any).n, 1);
   } finally { save.impl = originalImpl; }
+});
+
+test('chat-3: voice Stop preserves an applied steer when consuming the active batch checkpoint', async () => {
+  const id = bot(), text = 'Keep this correction when stopped.';
+  const save = toolMap.get('save_file')!, originalImpl = save.impl;
+  let started!: () => void, release!: () => void, calls = 0;
+  const secondTool = new Promise<void>(resolve => { started = resolve; });
+  const held = new Promise<void>(resolve => { release = resolve; });
+  save.impl = async (_args, ctx) => {
+    if (++calls === 1) insertSteer(user.id, id, ctx.jobId!, text);
+    else { started(); await held; }
+    return { output: 'Fixture result.', summary: 'Fixture result' };
+  };
+  model.use(() => ({ output: [call('save_file', { filename: 'one.txt', content: 'fixture' }, 'voice_first'),
+    call('save_file', { filename: 'two.txt', content: 'fixture' }, 'voice_second')] }));
+  try {
+    enqueue(id, { type: 'user', text: 'Prepare two fixture files.' });
+    await secondTool;
+    const result = await runVoiceControl('control_agent', { bot_id: id, action: 'stop' }, { userId: user.id, botId: id, callId: 'local-voice-stop' });
+    assert.equal(JSON.parse(result!.output).ok, true);
+    release(); await settleAgentJobs();
+    assert.equal(loadHistory(id).filter(it => it.role === 'user' && String(it.content).includes(text)).length, 1);
+    assert.equal(db.prepare('SELECT state FROM pending_turns WHERE bot_id=?').get(id), undefined);
+  } finally { release(); save.impl = originalImpl; }
 });
 
 for (const method of ['summary', 'auto'] as const) test(`chat-4: ${method} compaction keeps the applied steer as verbatim human input`, async () => {

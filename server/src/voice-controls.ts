@@ -9,6 +9,7 @@ import { assertTenant } from './deployment.js';
 import { appendHistory, appendRow, emitBot, getBotRow, getLive, getRow, listRoutines, listTasks, setLive, updateRow } from './store.js';
 import { EFFORTS, type MessageBody, type ToolCallBody } from './types.js';
 import { generatedSetupText } from './customer-setup-text.js';
+import type { SteerInput } from './agent/steer.js';
 
 export interface VoiceControlContext { userId: string; botId: string; callId: string; spokenTranscript?: { id?: string; role: string; text: string }[] }
 
@@ -146,16 +147,21 @@ function stopAgent(botId: string, userId: string) {
   // with denied outputs, without granting approval or scheduling a resume job.
   const pending = db.prepare('SELECT state FROM pending_turns WHERE bot_id=?').get(botId) as { state: string } | undefined;
   if (pending) {
-    const state = JSON.parse(pending.state) as { outputs: Record<string, unknown>[]; calls: { call_id: string; rowSeq: number }[] };
-    appendHistory(botId, [
-      ...state.outputs.map(({ __endTurn, ...output }) => output),
-      ...state.calls.map(call => ({ type: 'function_call_output', call_id: call.call_id, output: 'Skipped: the user stopped this agent. Do not retry unless asked.' })),
-    ]);
-    for (const call of state.calls) {
-      const row = getRow(botId, call.rowSeq);
-      if (row?.body.type === 'tool-call') updateRow(botId, row.seq, { ...row.body, status: 'denied', summary: 'Stopped by user' } satisfies ToolCallBody);
-    }
-    db.prepare('DELETE FROM pending_turns WHERE bot_id=?').run(botId);
+    const state = JSON.parse(pending.state) as { outputs: Record<string, unknown>[]; calls: { call_id: string; rowSeq: number }[]; steerInputs?: SteerInput[]; steerCheckpoint?: boolean };
+    const settle = () => {
+      appendHistory(botId, [
+        ...state.outputs.map(({ __endTurn, ...output }) => output),
+        ...state.calls.map(call => ({ type: 'function_call_output', call_id: call.call_id, output: 'Skipped: the user stopped this agent. Do not retry unless asked.' })),
+        ...(state.steerInputs ?? []),
+      ]);
+      for (const call of state.calls) {
+        const row = getRow(botId, call.rowSeq);
+        if (row?.body.type === 'tool-call') updateRow(botId, row.seq, { ...row.body, status: 'denied', summary: 'Stopped by user' } satisfies ToolCallBody);
+      }
+      db.prepare('DELETE FROM pending_turns WHERE bot_id=?').run(botId);
+    };
+    if (state.steerCheckpoint) db.transaction(settle)();
+    else settle();
   }
   const approvals = db.prepare("SELECT id,row_seq FROM approvals WHERE bot_id=? AND status='pending'").all(botId) as { id: string; row_seq: number }[];
   for (const approval of approvals) {
