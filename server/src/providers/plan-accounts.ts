@@ -240,6 +240,12 @@ export function setPlanAccountStatus(userId: string, id: string, connected: bool
   else db.prepare("UPDATE cli_accounts SET status='signed_out',signed_out_at=COALESCE(signed_out_at,?) WHERE id=? AND user_id=? AND status='connected'").run(time, id, userId);
 }
 
+/** After a full profile reset: every server plan account of the user is signed out. Never throws. */
+export function markServerAccountsSignedOut(userId: string, time = clock()): void {
+  try { db.prepare("UPDATE cli_accounts SET status='signed_out',signed_out_at=COALESCE(signed_out_at,?) WHERE user_id=? AND location='server' AND status='connected'").run(time, userId); }
+  catch { /* the reset itself already happened */ }
+}
+
 export function notePlanAccountUsed(userId: string, id: string, time = clock()): void {
   try { db.prepare('UPDATE cli_accounts SET last_used_at=? WHERE id=? AND user_id=?').run(time, id, userId); } catch { /* display only */ }
 }

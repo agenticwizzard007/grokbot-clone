@@ -13,7 +13,7 @@ import type { NativeToolHandler } from './native-tools.js';
 import { hasNativeTools, ToolCallbacks } from './tool-callback.js';
 import { clearPlanStatus, savePlanStatus } from './status-history.js';
 import { invalidateSignedOutCliCatalogs } from './catalog.js';
-import { accountProfileDir, deleteAccountProfile, LEGACY_PROFILE_KEY, PROFILE_KEY, type PlanAccount } from '../providers/plan-accounts.js';
+import { accountProfileDir, deleteAccountProfile, LEGACY_PROFILE_KEY, markServerAccountsSignedOut, PROFILE_KEY, type PlanAccount } from '../providers/plan-accounts.js';
 
 const require = createRequire(import.meta.url);
 // Claude uses OS Keychain on macOS; deleting a profile directory would leave
@@ -258,6 +258,8 @@ export async function deleteHostedProfile(userId: string) {
     await stopHostedJobsAndWait(userId);
     if (isTenant) await isolatedRunner.deleteProfiles({ tenantUserId: userId, env: {}, codexPath: '', claudePath: '' });
     else await fs.rm(profilePath(userId), { recursive: true, force: true });
+    // S22: the reset removed every plan account's profile folder too; their rows say so (none exist with the flag off).
+    markServerAccountsSignedOut(userId);
     statuses.delete(userId);
   } finally { deleting.delete(userId); }
 }
