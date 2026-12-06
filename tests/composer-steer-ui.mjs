@@ -49,18 +49,29 @@ async function openCase(browser, { width, theme, touch, flags, mac = false }) {
   await page.addInitScript(platform => Object.defineProperty(navigator, 'platform', { get: () => platform }), mac ? 'MacIntel' : 'Linux x86_64');
   for (const bot of fixture.bots) bot.onboarding = { status: 'active', revision: 1 };
   const rows = [];
+  const receipts = new Map();
   let seq = 0, restore = '';
+  let serverFinished = false, loseAcknowledgement = false;
   fixture.respond = ({ path, method, request }) => {
     if (path === '/api/bots' && method === 'GET') return { json: { bots: fixture.bots, live: [], ...(flags ? { composer: flags } : {}) } };
     if (path === `/api/bots/${BOT}/rows` || path === `/api/bots/${BOT}/rows/`) return { json: { generation: 1, rows } };
     if (path.endsWith('/rows') && method === 'GET') return { json: { generation: 1, rows: [] } };
     if (path === `/api/bots/${BOT}/messages` && method === 'POST') {
       const body = request.postDataJSON();
+      if (receipts.has(body.submissionId)) return { json: receipts.get(body.submissionId) };
       const steer = body.mode === 'steer';
+      const converted = steer && serverFinished;
       const row = { botId: BOT, generation: 1, seq: ++seq, updatedSeq: seq, kind: 'message', createdAt: Date.now(),
-        body: { type: 'message', role: 'user', text: body.text, ...(steer ? { steerId: `stz_${seq}` } : {}) } };
+        body: { type: 'message', role: 'user', text: body.text, ...(converted ? { steerStatus: 'converted' } : steer ? { steerId: `stz_${seq}` } : {}) } };
       rows.push(row);
-      return { json: { row, jobIds: steer ? [] : [`job_${seq}`], submissionId: body.submissionId, ...(steer ? { steerId: `stz_${seq}`, status: 'pending' } : {}) } };
+      const receipt = { row, jobIds: steer && !converted ? [] : [`job_${seq}`], submissionId: body.submissionId,
+        ...(converted ? { status: 'converted' } : steer ? { steerId: `stz_${seq}`, status: 'pending' } : {}) };
+      receipts.set(body.submissionId, receipt);
+      if (converted && loseAcknowledgement) {
+        loseAcknowledgement = false;
+        return { status: 503, json: { error: 'The acknowledgement was lost. Retry your message.' } };
+      }
+      return { json: receipt };
     }
     if (path === `/api/bots/${BOT}/interrupt` && method === 'POST') return { json: { ok: true, ...(restore ? { restore: { text: restore, steers: [], messages: [] } } : {}) } };
     if (path.endsWith('/read') && method === 'POST') return { json: { ok: true } };
@@ -76,7 +87,9 @@ async function openCase(browser, { width, theme, touch, flags, mac = false }) {
   await page.evaluate(() => window.__store.setState({ sseConnected: true }));
   const posts = () => writes.filter(w => w.path === `/api/bots/${BOT}/messages`).map(w => w.body);
   const reload = () => page.evaluate(bot => window.__store.getState().loadRows(bot), BOT);
-  return { page, input, errors, writes, posts, reload, setRestore: text => { restore = text; } };
+  return { page, input, errors, writes, posts, reload, setRestore: text => { restore = text; },
+    finishServerTurn: () => { serverFinished = true; loseAcknowledgement = true; },
+    convertedReceipts: () => [...receipts.values()].filter(receipt => receipt.status === 'converted') };
 }
 
 const label = (c, state) => `${c.width}-${c.theme}${c.mac ? '-mac' : ''}${c.flags ? c.flags.turnSteer !== 'on' ? `-flags-${c.flags.turnSteer}` : c.flags.enterSteers !== 'on' ? '-enter-off' : '' : '-flags-off'}-${state}`;
@@ -141,7 +154,7 @@ async function assertNoticeClearance(page, c) {
 }
 
 async function steerCase(browser, c) {
-  const { page, input, errors, posts, reload, setRestore } = await openCase(browser, c);
+  const { page, input, errors, posts, reload, setRestore, finishServerTurn, convertedReceipts } = await openCase(browser, c);
   const at = `${c.width} ${c.theme}`;
   assert.equal(await page.evaluate(() => matchMedia('(pointer: coarse)').matches), c.touch, `${at}: pointer emulation`);
   const idlePlaceholder = await input.getAttribute('placeholder');
@@ -280,6 +293,34 @@ async function steerCase(browser, c) {
   await setLive(page, running());
   await page.locator('.composer.is-steering').waitFor();
   assert.equal(await input.getAttribute('placeholder'), 'Add to this reply...');
+
+  // chat-8: the server ended the turn, but the browser still offers Steer. The
+  // first acknowledgement is lost; a retry returns the same normal-admission receipt.
+  finishServerTurn();
+  await page.evaluate(botId => window.__store.setState(s => ({ bots: s.bots.map(bot => bot.id === botId ? { ...bot, name: 'Coordinator' } : bot) })), BOT);
+  const lateText = 'Late addition after the server finished.';
+  await input.fill(lateText);
+  await page.getByRole('button', { name: 'Steer', exact: true }).click();
+  await page.locator('.composer__error').waitFor();
+  assert.equal(await input.inputValue(), lateText, 'an uncertain admission keeps the draft');
+  const firstSubmission = posts().at(-1).submissionId;
+  // The live update can arrive before retry, changing the action back to Send.
+  await setLive(page, idle);
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await page.waitForFunction(() => document.querySelector('.composer__input').value === '');
+  assert.equal(posts().at(-1).submissionId, firstSubmission, 'retry reuses the submission ID');
+  assert.equal(posts().at(-1).mode, undefined, 'retry can use the idle Send path');
+  assert.equal(convertedReceipts().length, 1, 'the retry admitted no second message or job');
+  assert.equal(convertedReceipts()[0].steerId, undefined);
+  assert.equal(convertedReceipts()[0].jobIds.length, 1);
+  const lateBubble = page.locator('.bubble.is-user', { hasText: lateText });
+  await lateBubble.locator('[data-steer-tag]').waitFor();
+  assert.equal(await lateBubble.locator('[data-steer-tag]').textContent(), 'Sent as a new message', 'the receipt renders the conversion before any row event');
+  await shot(page, c, 'late-converted');
+  await page.reload();
+  await lateBubble.locator('[data-steer-tag]').waitFor();
+  assert.equal(await lateBubble.count(), 1);
+  assert.equal(await lateBubble.locator('[data-steer-tag]').textContent(), 'Sent as a new message', 'the persisted transcript retains the conversion after reload');
 
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${at}: no horizontal overflow`);
   assert.deepEqual(errors, []);

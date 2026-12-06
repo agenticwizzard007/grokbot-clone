@@ -621,14 +621,15 @@ api.post('/bots/:id/messages', async (c) => {
         throw new ConversationChanged('This conversation has changed. Open the current conversation to send your message.');
       }
       const attachments = attachmentIds.length ? claimUploads(userId, b.id, attachmentIds, () => getBotRow(b.id)!.next_seq) : [];
-      const row = appendRow(b.id, 'message', { type: 'message', role: 'user', text: text.trim(), ...(attachments.length ? { attachments } : {}) });
+      const steerStatus = c.get('messageSteerStatus');
+      const row = appendRow(b.id, 'message', { type: 'message', role: 'user', text: text.trim(), ...(attachments.length ? { attachments } : {}), ...(steerStatus ? { steerStatus } : {}) });
       const jobIds: string[] = [];
       const ids = attachmentIds.length ? { attachments: attachmentIds } : {};
       // Reserve every responder inside the receipt transaction. Events, live state and
       // execution are deferred until commit and discarded if any reservation fails.
       if (b.kind === 'room') dispatchRoomMessage(b.id, text.trim(), (id, trigger) => { jobIds.push(enqueue(id, { ...trigger, ...ids })); }, attachments);
       else jobIds.push(enqueue(b.id, { type: 'user', text: text.trim(), ...ids }));
-      return { row, jobIds };
+      return { row, jobIds, ...(steerStatus ? { status: steerStatus } : {}) };
     });
     emitBot(b.id);
     return c.json(receipt);

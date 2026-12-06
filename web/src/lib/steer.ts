@@ -47,9 +47,10 @@ export function useSteerTagOf(row: Row): { text: string; title?: string } | null
   const steerId = row.body.type === 'message' ? row.body.steerId : undefined;
   const steer = useSteer(s => (steerId ? s.statuses[steerId] : undefined));
   const queued = useSteer(s => s.queued[`${row.botId}:${row.seq}`] !== undefined);
-  if (steer) {
-    const text = STEER_TAGS[steer.status];
-    return text ? { text, ...(steer.note ? { title: steer.note } : {}) } : null;
+  const status = (row.body.type === 'message' ? row.body.steerStatus : undefined) ?? steer?.status;
+  if (status) {
+    const text = STEER_TAGS[status];
+    return text ? { text, ...(steer?.note ? { title: steer.note } : {}) } : null;
   }
   return queued ? 'queued' : null;
 }

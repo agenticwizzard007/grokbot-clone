@@ -12,7 +12,14 @@ db.exec(`CREATE TABLE IF NOT EXISTS message_receipts (
   PRIMARY KEY(user_id, bot_id, submission_id)
 );`);
 
-export interface MessageReceipt { row: Row; jobIds: string[]; submissionId?: string }
+export interface MessageReceipt {
+  row: Row;
+  jobIds: string[];
+  submissionId?: string;
+  steerId?: string;
+  /** A late steer was admitted as a normal message, with this outcome retained on replay. */
+  status?: 'converted';
+}
 export class SubmissionConflict extends Error {
   constructor() { super('This submission ID was already used for different text.'); }
 }

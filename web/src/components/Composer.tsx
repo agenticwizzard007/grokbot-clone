@@ -291,6 +291,11 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
     try {
       const submission = beginSubmission(draftKey, t, attachmentIds);
       const sent = await api.send(bot.id, t, submission.id, undefined, attachmentIds, mode);
+      // A late steer has no steerId. Its normal-admission receipt carries the durable
+      // conversion tag; show that row even if live updates have not caught up yet.
+      if (current() && sent?.status === 'converted' && !sent.steerId && sent.row) {
+        useStore.getState().upsertRows(bot.id, sent.row.generation, [sent.row]);
+      }
       if (steering && sent?.steerId) noteSteer(sent.steerId, sent.status ?? 'pending');
       else if (steering && mode === 'queue' && typeof sent?.row?.seq === 'number') noteQueued(bot.id, sent.row.seq, turnStartedAt);
       acknowledgeSubmission(draftKey, submission.id);
