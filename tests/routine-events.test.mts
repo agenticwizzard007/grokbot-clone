@@ -129,6 +129,9 @@ test('restart retains new events without replaying a job whose external effects 
   onTrigger(event(f, 'started'), 'started'); drainTriggerEvents(enqueue);
   const first = jobs(f)[0];
   beginJob(first.id); onJobStarted({ jobId: first.id, botId: f.bot });
+  // This scenario has an uncertain external effect, not a safe pre-dispatch cut.
+  db.prepare("INSERT INTO tool_dispatches(bot_id,call_id,tool,arguments_hash,state,created_at) VALUES(?,?,?,'fixture','dispatching',?)")
+    .run(f.bot, `${first.id}_write`, 'external_write', Date.now());
   onTrigger(event(f, 'after-start'), 'after-start'); expireGap(f);
   restart(`jobs.recoverJobs(); runs.recoverRoutineRuns();
     await triggers.initTriggers((bot, trigger) => jobs.acceptJob(bot, trigger).id);`);

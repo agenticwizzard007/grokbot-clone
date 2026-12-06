@@ -545,7 +545,7 @@ test('MPR-35.1: a run past 3 times the median stops with one notice text (on); l
   }
 });
 
-test('S6 test runs end as on main: no retry row after a 503, no restart after a lost owner', () => {
+test('rout-10: test runs keep failure behavior but safely restart once with their test kind', () => {
   const a = account('on'), rt = routine(a.bot);
   const one = startRun(a, rt);
   db.prepare("UPDATE routine_executions SET kind='test' WHERE id=?").run(one.runId);
@@ -556,8 +556,16 @@ test('S6 test runs end as on main: no retry row after a 503, no restart after a 
   db.prepare("UPDATE routine_executions SET kind='test' WHERE id=?").run(two.runId);
   jobs.recoverJobs(); runs.recoverRoutineRuns();
   const rows = runRows(rt);
-  assert.equal(rows.length, 2);
-  assert.equal(rows[1].error, 'Execution owner was lost; work was not replayed.');
+  assert.equal(rows.length, 3);
+  assert.equal(rows[1].error, null);
+  assert.equal(rows[2].kind, 'test');
+  assert.equal(rows[2].retry_of, two.runId);
+  R.tickRoutineRecovery();
+  const retry = runRows(rt)[2];
+  db.prepare("UPDATE agent_jobs SET state='running',started_at=? WHERE id=?").run(Date.now(), retry.job_id);
+  runs.onJobStarted({ jobId: retry.job_id, botId: a.bot });
+  jobs.recoverJobs(); runs.recoverRoutineRuns();
+  assert.equal(runRows(rt).length, 3, 'a second cut must not create another retry');
 });
 
 test('tenancy: owner_notices rows carry user_id', () => {
