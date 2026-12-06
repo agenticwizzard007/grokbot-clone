@@ -6,6 +6,7 @@ import { Page, Card, ButtonGroup } from './layout';
 import { prefillComposer } from './Composer';
 import { ProviderLabel } from './ProviderMark';
 import { api, ApiError } from '../lib/api';
+import { configApi } from '../lib/configApi';
 import { isContextOverflowNotice, isFailedSendNotice, isModelAccessNotice, isRetriedNotice } from '../lib/noticeKinds';
 import { startFreshConversation } from '../lib/useFreshConversation';
 import { useConfigUI } from '../configStore';
@@ -429,6 +430,7 @@ const SystemRow = memo(function SystemRow({ row }: { row: Row }) {
       <button type="button" className="btn btn--secondary notice__action" onClick={() => void startFreshConversation(row.botId)}>New chat</button>
       <button type="button" className="btn btn--secondary notice__action" onClick={() => useConfigUI.getState().openBotSettings(row.botId, 'general')}>Switch model</button>
     </div>}
+    {b.rerun && <RunAgainButton routineId={b.rerun.routineId} />}
     {b.recovery && <details className="recovery-activity">
       <summary>Review activity</summary>
       {b.recovery.activity.length ? <ul>{b.recovery.activity.map((step, index) => <li key={index}>
@@ -441,6 +443,22 @@ const SystemRow = memo(function SystemRow({ row }: { row: Row }) {
   if (b.type === 'card') return <div data-row-seq={row.seq} style={{ display: 'contents' }}><CardRow row={row} /></div>;
   return null;
 });
+
+/** B6.5: a routine run a restart stopped after a write. The person checks first, then runs the routine once more. */
+function RunAgainButton({ routineId }: { routineId: string }) {
+  const [state, setState] = useState<'idle' | 'running' | 'done'>('idle');
+  const [error, setError] = useState('');
+  const run = async () => {
+    if (state !== 'idle') return;
+    setState('running'); setError('');
+    try { await configApi.runRoutine(routineId); setState('done'); }
+    catch (e) { setError((e as Error).message); setState('idle'); }
+  };
+  return <div className="notice__actions">
+    <button type="button" className="btn btn--secondary notice__action" disabled={state !== 'idle'} onClick={() => void run()}>{state === 'running' ? 'Starting...' : state === 'done' ? 'Started' : 'Run it again'}</button>
+    {error && <div role="alert">{error}</div>}
+  </div>;
+}
 
 /**
  * Notices that name a Settings tab render it as a real same-tab link to the existing

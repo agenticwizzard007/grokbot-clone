@@ -136,6 +136,7 @@ const ownershipRules: Readonly<Record<string, Rule>> = Object.freeze({
   openrouter_identities: move,
   openrouter_login_attempts: { ...discard, columns: ['link_user_id'] },
   output_artifacts: move,
+  owner_notices: move,
   phone_logins: { ...discard, columns: ['attach_user_id', 'merged_user_id'] },
   policies: keepTarget('tool'),
   private_api_keys: reseal('secret', ['provider'], r => `api:${r.provider}`, { nullable: true }),

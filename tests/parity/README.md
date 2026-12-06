@@ -54,6 +54,8 @@ Scenario score = points earned divided by points possible. The suite mean is the
 | P26 | 10 | Steer during a multi-step turn | Second message sent with `mode: 'steer'` through `POST /api/bots/:id/messages` while a tool step runs (queues like any message when `turn_steer` is off) | The running turn sees the new message, so the person gets no stale reply. |
 | P27 | 10 | Stop mid-reply | `interrupt()` during a slow call | The run ends cleanly with a stop notice and no repeated call. |
 | P28 | 11 | Long chat over the window | Six long messages with a small window | Compaction runs and every turn still answers. |
+| P29 | 6 | Restart cuts a routine run before any write | A running routine run whose owner is lost, then `recoverJobs()`, `recoverDeliverables()` and the start tick. Detection: the routine's `routine_executions` rows and the chat notices of the run's job | The run restarts once as a new row and completes; the chat says a restart happened (clarity 2 needs both). |
+| P30 | 6 | Restart cuts a routine run after a write | Same, with a dispatching `GMAIL_SEND_EMAIL` call | No model call and no new run row; one notice (clarity 2 needs the activity list and Run it again). |
 
 Run-again follow-ups (S11, flag `routine_followups`) are extra runs of an existing routine. They are
 stored in `routine_followups` and admitted as `again:<run_id>` rows in `routine_occurrences`, never as

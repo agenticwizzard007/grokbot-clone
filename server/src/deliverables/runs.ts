@@ -7,6 +7,7 @@ import { legacyWritableRows } from '../platform/legacy-database-fence.js';
 import { pinRoutineBinding } from '../agent/binding.js';
 import { accountAgentCli } from '../cli/catalog.js';
 import { withRunOutcomes } from '../routines/strip.js';
+import { routineOwnerLost, routineRunFinishing } from '../routine-recovery.js';
 
 interface RunRow {
   id: string; user_id: string; bot_id: string; routine_id: string; routine_name: string;
@@ -154,6 +155,8 @@ export function onJobFinished(input: { jobId: string; botId: string; status: 'wa
       .run(descendant?.state === 'running' ? 'running' : 'waiting', id);
     return getRoutineRun(j.user_id, id);
   }
+  // S8 (routine_recovery): a failure handled by cause (hold, skip or retry row) settles the run itself. Off = as main.
+  if (routineRunFinishing({ jobId: input.jobId, botId: input.botId, userId: j.user_id, runId: id, status: input.status })) return getRoutineRun(j.user_id, id);
   db.prepare("UPDATE routine_executions SET status=?,error=?,finished_at=? WHERE id=? AND status IN ('queued','running','waiting')")
     .run(input.status, input.error?.slice(0, 500) ?? null, now(), id);
   return getRoutineRun(j.user_id, id);
@@ -171,6 +174,8 @@ export function recoverRoutineRuns() {
     }
     if (r.status === 'running' && ownerAlive(r.owner_pid, r.owner_birth) && job?.state !== 'uncertain') continue;
     if (r.status === 'queued' && job?.state === 'queued') continue;
+    // S8 (routine_recovery): held runs wait for the due tick; on, B6.5 settles the run (retry row only without writes).
+    if (routineOwnerLost(r, writable)) continue;
     // No re-enqueue: after a crash, an external action may already have happened.
     count += db.prepare(`UPDATE routine_executions SET status='unknown',error='Execution owner was lost; work was not replayed.',finished_at=? WHERE id=? AND status IN ('queued','running','waiting') AND ${writable}`).run(now(), r.id).changes;
   }

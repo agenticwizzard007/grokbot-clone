@@ -9,7 +9,7 @@ import { browserStarted, browserStartFailed, browserStartReason, BrowserNotRunni
 import { isSwarmSelfUrl, SELF_UI_REFUSAL } from './self-ui-guard.js';
 import { BrowserRecovery, browserText } from './browser-recovery.js';
 import { waitForBrowserAccess } from './browser-access.js';
-import { checkRoutineCreate } from '../routine-limits.js';
+import { checkRoutineCreate, isLimitScheduleFor } from '../routine-limits.js';
 import { newId } from '../lib/ids.js';
 import { botSlug, workHash } from '../lib/user-routes.js';
 import { hub } from '../lib/hub.js';
@@ -397,7 +397,8 @@ export const TOOLS: ToolDef[] = [
     impl: async (a, ctx) => {
       // R2F-017: without an explicit zone a new routine follows the account time zone, not UTC.
       const timezone = a.timezone || accountTimezone(ctx.userId);
-      try { new Cron(a.schedule, { paused: true, timezone }); } catch (e: any) { return { output: `Invalid schedule: ${e.message}` }; }
+      // PAR-06 (limit_schedules on): limit:<provider>:once|every runs when that plan limit resets, not on a cron.
+      try { if (!isLimitScheduleFor(ctx.botId, a.schedule)) new Cron(a.schedule, { paused: true, timezone }); } catch (e: any) { return { output: `Invalid schedule: ${e.message}` }; }
       const limit = checkRoutineCreate(ctx.botId, a.schedule, { timezone });
       if (limit) return { output: limit, summary: 'Routine not created' };
       const id = newId('rt');

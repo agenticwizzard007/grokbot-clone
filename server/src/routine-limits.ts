@@ -1,6 +1,7 @@
 import { Cron } from 'croner';
 import { db, now } from './db.js';
 import { appendRow } from './store.js';
+import { flagMode } from './lib/flags.js';
 
 /**
  * Guardrails for routines. Every run is a full Bot turn (a model call, and computer time if the
@@ -65,7 +66,7 @@ export function checkRoutineCreate(botId: string, schedule: string | null, opts:
     const n = (db.prepare('SELECT COUNT(*) n FROM routines r JOIN bots b ON b.id=r.bot_id WHERE b.user_id=? AND (r.enabled=1 OR r.activation_target=1) AND r.id<>?').get(userId, ex) as { n: number }).n;
     if (n >= L.maxPerUser) return `This account already has ${n} active routines (the limit is ${L.maxPerUser}). Pause or delete one first.`;
   }
-  if (schedule && !schedule.startsWith('event:') && L.minIntervalMin) {
+  if (schedule && !schedule.startsWith('event:') && L.minIntervalMin && !isLimitScheduleFor(botId, schedule)) {
     let gap: number;
     try { gap = minGapMinutes(schedule, opts.timezone || 'UTC'); } catch (e: any) { return `Invalid schedule: ${e?.message ?? e}`; }
     if (gap < L.minIntervalMin) {
@@ -134,4 +135,131 @@ export function noteSkipped(r: { id: string; bot_id: string; name: string }, rea
   told.add(key);
   if (told.size > 5000) told.clear();
   appendRow(r.bot_id, 'event', { type: 'event', event: 'routine-run', text: `Routine "${r.name}" skipped: ${reason}.`, ref: r.id });
+}
+
+// ---------- S8 (flag routine_recovery): busy waits, owner notices, failure streaks, self cap ----------
+// owner_notices is additive and scoped per account (user_id). Rows are written in log and on; only on posts.
+db.exec(`CREATE TABLE IF NOT EXISTS owner_notices (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+  cause TEXT NOT NULL,
+  run_id TEXT,
+  row_seq INTEGER,
+  created_at INTEGER NOT NULL,
+  cleared_at INTEGER
+);
+CREATE UNIQUE INDEX IF NOT EXISTS owner_notice_open ON owner_notices(bot_id, cause) WHERE cleared_at IS NULL;
+CREATE INDEX IF NOT EXISTS owner_notice_user ON owner_notices(user_id, created_at);`);
+
+/** MPR-09.1 / B6.2: a busy Bot is rechecked this often (on the next due tick), for at most an hour. */
+export const BUSY_RECHECK_MS = 30_000;
+export const BUSY_MAX_MS = 3600_000;
+
+/** B6.2: start the held run, wait again, or skip it after an hour of waiting. */
+export function busyDecision(holdSince: number, time: number, occupied: boolean): 'admit' | 'wait' | 'skip' {
+  if (!occupied) return 'admit';
+  return time - holdSince >= BUSY_MAX_MS ? 'skip' : 'wait';
+}
+
+/** Display name of the plan behind a plan provider ('claude', 'claude-cli', 'codex', ...). */
+export function planName(provider: string | null | undefined): string {
+  const p = String(provider ?? '').replace(/-cli$/, '').toLowerCase();
+  return p === 'codex' || p === 'openai' ? 'ChatGPT' : 'Claude';
+}
+
+/** MPR-09.2: owner-fixable causes and the cause clause of B6.4. */
+export const OWNER_NOTICE_CAUSES = ['signed_out', 'key_rejected', 'credits', 'setup'] as const;
+export type OwnerNoticeCause = typeof OWNER_NOTICE_CAUSES[number];
+export const isOwnerNoticeCause = (cause: unknown): cause is OwnerNoticeCause => OWNER_NOTICE_CAUSES.includes(cause as OwnerNoticeCause);
+
+export function ownerCauseClause(cause: OwnerNoticeCause, provider?: string | null): string {
+  if (cause === 'signed_out') return `your ${planName(provider)} plan is signed out`;
+  if (cause === 'key_rejected') return 'your API key was rejected';
+  if (cause === 'credits') return 'your API credits ran out';
+  return "its model isn't set up";
+}
+
+/** B6.4, exact copy. */
+export function ownerNoticeText(botName: string, cause: OwnerNoticeCause, provider?: string | null): string {
+  return `${botName}'s routines can't run: ${ownerCauseClause(cause, provider)}. Sign in again in Settings, Models. Routines start again by themselves once one run works.`;
+}
+
+/**
+ * MPR-09.2: one notice per Bot and cause until a run of that Bot succeeds. Log records the row without posting;
+ * a later on-mode failure posts once for a row that was only logged. Returns true when a notice was posted.
+ */
+export function sendOwnerNotice(input: { userId: string; botId: string; cause: OwnerNoticeCause; runId: string; provider?: string | null; post: boolean; time?: number }): boolean {
+  const time = input.time ?? now();
+  return db.transaction(() => {
+    db.prepare('INSERT OR IGNORE INTO owner_notices(id,user_id,bot_id,cause,run_id,created_at) VALUES (?,?,?,?,?,?)')
+      .run(`on_${input.botId}_${input.cause}_${time}_${Math.random().toString(36).slice(2, 8)}`, input.userId, input.botId, input.cause, input.runId, time);
+    const open = db.prepare('SELECT id,row_seq FROM owner_notices WHERE bot_id=? AND cause=? AND cleared_at IS NULL AND user_id=?')
+      .get(input.botId, input.cause, input.userId) as { id: string; row_seq: number | null } | undefined;
+    if (!input.post || !open || open.row_seq !== null) return false;
+    const bot = db.prepare('SELECT name FROM bots WHERE id=? AND user_id=?').get(input.botId, input.userId) as { name: string } | undefined;
+    if (!bot) return false;
+    const row = appendRow(input.botId, 'notice', { type: 'notice', tone: 'warn', audience: 'user', text: ownerNoticeText(bot.name, input.cause, input.provider) });
+    db.prepare('UPDATE owner_notices SET row_seq=? WHERE id=?').run(row.seq, open.id);
+    return true;
+  })();
+}
+
+/** A run of this Bot succeeded: its owner notices are closed, so the next owner-fixable failure tells the owner again. */
+export function clearOwnerNotices(userId: string, botId: string, time = now()): number {
+  return db.prepare('UPDATE owner_notices SET cleared_at=? WHERE user_id=? AND bot_id=? AND cleared_at IS NULL').run(time, userId, botId).changes;
+}
+
+/** MPR-09.3 / B6.6: this many failures in a row with the same signature pause the routine. */
+export const PAUSE_AFTER_FAILURES = 5;
+
+/** B6.6, exact copy. */
+export const pausedText = (reason: string) => `Paused after ${PAUSE_AFTER_FAILURES} failures in a row: ${reason}. Turn it back on when it's fixed.`;
+
+/**
+ * Length of the newest run of same-signature failures, newest first. `latest` is the failure being recorded now (its
+ * row may not be terminal yet). Any other terminal result, or a different or missing signature, ends the streak.
+ */
+export function failureStreak(rows: readonly { status: string; failure_signature: string | null }[], latest: string): number {
+  let count = 1;
+  for (const r of rows) {
+    if (count >= PAUSE_AFTER_FAILURES) break;
+    if ((r.status === 'failed' || r.status === 'unknown') && r.failure_signature === latest) count++;
+    else break;
+  }
+  return count;
+}
+
+/** The previous terminal runs of a routine, newest first, excluding one run. */
+export function recentRunResults(routineId: string, exceptRunId: string, limit = PAUSE_AFTER_FAILURES) {
+  return db.prepare(`SELECT status,failure_signature FROM routine_executions WHERE routine_id=? AND id<>? AND kind<>'missed'
+    AND status IN ('completed','failed','unknown','cancelled') ORDER BY COALESCE(finished_at,created_at) DESC, rowid DESC LIMIT ?`)
+    .all(routineId, exceptRunId, limit) as { status: string; failure_signature: string | null }[];
+}
+
+/** MPR-35.1: median of a list (mean of the two middle values for an even count). */
+export function median(values: readonly number[]): number {
+  if (!values.length) return 0;
+  const s = [...values].sort((a, b) => a - b), mid = Math.floor(s.length / 2);
+  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+}
+
+/** MPR-35.1: per-run cap, 3 times the median of the last 3 or more priced runs; null when there is no baseline yet. */
+export function selfCapLimit(previous: readonly number[]): number | null {
+  const priced = previous.filter(v => Number.isFinite(v) && v > 0);
+  return priced.length >= 3 ? 3 * median(priced) : null;
+}
+
+// ---------- PAR-06 / B6.7: limit-reset schedules (flag limit_schedules, ships off) ----------
+const LIMIT_SCHEDULE = /^limit:(claude|codex):(once|every)$/;
+/** limit:<provider>:once or limit:<provider>:every. */
+export function parseLimitSchedule(schedule: string | null | undefined): { provider: 'claude' | 'codex'; repeat: 'once' | 'every' } | null {
+  const m = LIMIT_SCHEDULE.exec(String(schedule ?? '').trim());
+  return m ? { provider: m[1] as 'claude' | 'codex', repeat: m[2] as 'once' | 'every' } : null;
+}
+/** A limit schedule is accepted only while limit_schedules is on for the Bot's account; off keeps main's "Invalid schedule". */
+export function isLimitScheduleFor(botId: string, schedule: string | null | undefined): boolean {
+  if (!parseLimitSchedule(schedule)) return false;
+  const userId = userOfBot(botId);
+  return !!userId && flagMode('limit_schedules', userId) === 'on';
 }

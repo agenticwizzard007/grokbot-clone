@@ -10,6 +10,7 @@ import { resumableComputerWait, type ComputerJobRow } from '../computers/job-sto
 import { convertSteersOnRecovery } from './steer.js';
 import { pinJobBinding, resumedNotice } from './binding.js';
 import { accountAgentCli } from '../cli/catalog.js';
+import { routineRecoveryChat } from '../routine-recovery.js';
 db.exec(`CREATE TABLE IF NOT EXISTS agent_jobs (
   id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE, trigger TEXT NOT NULL,
@@ -123,7 +124,7 @@ function resumeComputerWait(job: InterruptedJob, wait: ComputerJobRow, recovered
 
 function recoverChat(job: InterruptedJob, recoveredAt: number) {
   const trigger = JSON.parse(job.trigger);
-  if (!['user', 'system', 'resume'].includes(trigger.type) || trigger.audience === 'internal'
+  if (!(['user', 'system', 'resume'].includes(trigger.type) || trigger.type === 'routine' && routineRecoveryChat(job.bot_id)) || trigger.audience === 'internal'
     || trigger.roomId || trigger.workflowId || trigger.proactiveSlotKey) return;
   const bot = getBotRow(job.bot_id);
   if (!bot) return;
