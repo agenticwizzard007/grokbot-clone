@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { chromium } from 'playwright';
 import { layoutServer } from './layout-fixture.mjs';
+process.env.SESSION_SECRET = 'mac-download-test';
+const { connectSources } = await import('../server/src/security/request.ts');
 
 const server = await layoutServer();
 const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
@@ -13,6 +15,12 @@ let passed = 0;
 try {
   for (const kind of ['unsigned', 'signed', 'unknown']) for (const width of [390, 1280]) {
     const context = await browser.newContext({ viewport: { width, height: 900 } });
+    // Vite does not emit production CSP. Exercise its real connect-src directive so
+    // metadata tests cannot pass merely because the dev server allows every host.
+    for (const url of [server.base + '/', server.base + '/link']) await context.route(url, async route => {
+      const response = await route.fetch();
+      await route.fulfill({ response, headers: { ...response.headers(), 'content-security-policy': `connect-src ${connectSources().join(' ')} ws://${new URL(server.base).host}` } });
+    });
     await context.route(api, async route => {
       assert.equal(route.request().headers().cookie, undefined, 'release request must not include a session');
       if (kind === 'unknown') return route.fulfill({ status: 503, json: {} });
@@ -41,6 +49,10 @@ try {
       assert.equal(await guidance.getByRole('link', { name: 'Installation details' }).getAttribute('href'), 'https://github.com/agenticwizzard007/grokbot-clone/releases/tag/mac-latest');
       const download = surface === 'link' ? page.getByTestId('link-mac-app') : page.locator('[data-swarm-mac-download] > a').first();
       assert.equal(await download.getAttribute('href'), 'https://github.com/agenticwizzard007/grokbot-clone/releases/download/mac-latest/Swarm-macOS.dmg');
+      assert.equal(await page.evaluate(async () => {
+        try { await fetch('https://api.github.com/user', { credentials: 'omit' }); return 'allowed'; }
+        catch { return 'blocked'; }
+      }), 'blocked', 'other GitHub paths stay outside connect-src');
       await guidance.scrollIntoViewIfNeeded();
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no horizontal overflow');
       await page.screenshot({ path: `${out}/${surface}-${kind}-${width}.png` });
