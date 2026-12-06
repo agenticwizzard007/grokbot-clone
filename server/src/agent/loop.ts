@@ -69,6 +69,7 @@ import { beforeForegroundTurn, onLearningTurn, learningForegroundEpoch, learning
 import { configureCoordinationRuntime, recordCoordinationJobOutcome, enqueueInternalMessage, onCoordinationJobFinished, coordinationPreTurn } from '../coordination/index.js';
 import { onJobFinished as onHandoffJobFinished } from '../handoffs/hooks.js';
 import { prepareDeliveryAction } from '../deliverables/approval.js';
+import { holdsRoutineDraft, routineQuietInstruction, routineReplyFilter } from '../routines/quiet.js';
 import { bindSetupHandoffRuntime, releaseReadySetupHandoffs } from '../bot-setup.js';
 import { isVaultApprovalKey, scrubToolResult } from '../vault/fill.js';
 import { scrubVaultDeep } from '../vault/redact.js';
@@ -443,7 +444,7 @@ function triggerItem(t: Trigger): any | null {
       if (!t.images?.length) return { role: 'user', content: text };
       return { role: 'user', content: [{ type: 'input_text', text }, ...t.images.map((url) => ({ type: 'input_image', image_url: url, detail: 'auto' }))] };
     }
-    case 'routine': return { role: 'user', content: `[Routine "${t.name}" is running now. Do this:]\n${t.prompt}` };
+    case 'routine': return { role: 'user', content: `[Routine "${t.name}" is running now. Do this:]\n${t.prompt}${routineQuietInstruction(t.routineId)}` };
     case 'bot': return { role: 'user', content: `[Message from ${t.fromName}, another Bot on the team. Your final result is returned automatically to the originating request; do not create a redundant reply request.]\n${t.text}` };
     case 'system': return { role: 'user', content: `[System notice] ${t.text}` };
     case 'resume':
@@ -1279,7 +1280,7 @@ async function callModel(ctx: ToolCtx, toolsPromise: Promise<any[]>, signal: Abo
   // obsolete setup refusal is discarded and retried), so its partial text streams to the client as
   // an ephemeral draft over SSE instead. The validated message row replaces the draft. Internal
   // (group) turns never preview. CLI runners send their own preview events (swarm.preview).
-  let draftOff = !operational || (ctx.roomId ? 'internal' : executionAudience(botId)) === 'internal';
+  let draftOff = !operational || (ctx.roomId ? 'internal' : executionAudience(botId)) === 'internal' || holdsRoutineDraft(userId, ctx.jobId);
   let draftText = '', draftSent = '', drafted = false, draftDone = '', draftCurrent = '';
   let draftTimer: ReturnType<typeof setTimeout> | undefined;
   const sendDraft = () => {
@@ -1402,10 +1403,11 @@ async function callModel(ctx: ToolCtx, toolsPromise: Promise<any[]>, signal: Abo
   if (operational) {
     // No message to replace the preview with (for example only tool calls): withdraw it.
     if (!(final.output ?? []).some((item: any) => item.type === 'message' && messageText(item))) clearDraft();
+    const replyText = routineReplyFilter({ userId, botId, jobId: ctx.jobId, output: final.output ?? [], text: messageText });
     for (const item of final.output ?? []) {
-      if (item.type !== 'message' || !messageText(item)) continue;
+      if (item.type !== 'message' || !messageText(item) || !replyText(item)) continue;
       const citations = (item.content ?? []).flatMap((part: any) => (part.annotations ?? []).filter((a: any) => a.url).map((a: any) => ({ url: a.url, title: a.title })));
-      appendRow(botId, 'message', { type: 'message', role: 'assistant', text: messageText(item), streaming: false, citations: citations.length ? citations : undefined, ...turnAudience(ctx) });
+      appendRow(botId, 'message', { type: 'message', role: 'assistant', text: replyText(item), streaming: false, citations: citations.length ? citations : undefined, ...turnAudience(ctx) });
       noteShown(ctx);
       if (!ctx.roomId && executionAudience(botId) !== 'internal') db.prepare('UPDATE bots SET unread = unread + 1 WHERE id=?').run(botId);
     }

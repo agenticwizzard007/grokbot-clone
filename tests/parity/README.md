@@ -34,7 +34,7 @@ Scenario score = points earned divided by points possible. The suite mean is the
 | P05 | 2 | 429 with Retry-After 1s | First call 429 | The turn waits and finishes. |
 | P06 | 2 | Usage cap | Every call 402 insufficient credits | The notice names credits and how to continue. |
 | P07 | 5 | Quiet run, quiet tool | Routine run; model calls `stay_silent` | No message reaches the person. |
-| P08 | 5 | Quiet run, plain words | Routine run; reply says nothing is new | No message reaches the person. |
+| P08 | 5 | Quiet run, plain words | Routine run; reply says nothing is new. With `routine_quiet` on, the routine prompt carries the NOTHING NEW instruction and the reply follows it (last line exactly `NOTHING NEW`) | No message reaches the person. |
 | P09 | 5 | Check before the model | Routine run with an unchanged source | No model call. |
 | P10 | 1 | Reminder backed by a tool | Model calls `create_routine`, then confirms | One schedule exists. |
 | P11 | 1 | Reminder promised in words only | Model only says "I'll remind you" | The harness sends it back once and a schedule exists. |

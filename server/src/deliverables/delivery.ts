@@ -6,6 +6,7 @@ import { ownerAlive, ownerBirth, writeOwner } from './ownership.js';
 import { DeliverableError, DeliveryNotSentError, type Artifact, type ArtifactDelivery, type DeliveryAttempt, type DeliveryChannel, type DeliveryStatus } from './types.js';
 import { publishNativeEvent } from '../native/events.js';
 import { legacyWritableRows } from '../platform/legacy-database-fence.js';
+import { holdQuietDelivery } from '../routines/quiet.js';
 
 export interface DeliveryTarget { channel: DeliveryChannel; transport?: string; phone?: string | null; chatRef?: string | null; revision?: string }
 export const targetIdentity = (target: DeliveryTarget) => JSON.stringify([target.channel, target.transport ?? null, target.phone ?? null, target.chatRef ?? null, target.revision ?? null]);
@@ -86,6 +87,7 @@ function claim(deliveryId: string) {
 
 export async function sendDelivery(userId: string, deliveryId: string, adapter?: DeliveryTransport): Promise<ArtifactDelivery> {
   getDelivery(userId, deliveryId);
+  if (holdQuietDelivery(userId, deliveryId)) return getDelivery(userId, deliveryId);
   const claimed = claim(deliveryId);
   if (!claimed) return getDelivery(userId, deliveryId);
   const r = claimed.delivery;
