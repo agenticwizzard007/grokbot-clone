@@ -15,6 +15,8 @@ Swarm for Mac is distributed from the website as a **Developer ID signed, harden
 5. `smoke` runs the bundled Node through `control-host`, then launches the app for 20 seconds and requires that it stays up, writes `Connecting to https://swarm-team-app.fly.dev` to `~/Library/Logs/Swarm/Swarm.log` and leaves no crash report.
 6. `package` writes `Swarm-<version>-<build>-macOS-universal-unsigned.dmg` and `.zip` plus `SHA256SUMS`, uploaded as a 30-day artifact.
 
+Before signing, `parity-absent` checks the Release binary has none of the Debug-only parity hook's strings. A second job, `parity-smoke`, builds the Debug app and runs the Mac verification cases (limit, steer, waits, strip, jobs, connect, notify and plan, listed in `scripts/mac-release/parity-summary.mjs`) against a local demo server; each case checks the visible text and uploads `parity-result.json`, a screenshot and `parity-summary.json` as the `mac-parity-<run>` artifact. See `tests/fixtures/parity-scenarios/README.md`.
+
 Pull requests that touch `apple/`, `companion/` or the Mac scripts run steps 1 to 6 and never publish. Pushes to `main` (and manual runs with **publish** on) also refresh the `mac-latest` prerelease, so this link always serves the newest build:
 
 https://github.com/agenticwizzard007/grokbot-clone/releases/download/mac-latest/Swarm-macOS.dmg

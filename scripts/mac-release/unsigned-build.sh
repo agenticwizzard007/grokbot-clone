@@ -14,7 +14,10 @@
 # from scripts/apple-screenshot-server.mjs --scenario, runs the app with the Debug-only hook in
 # apple/Swarm/MacParityLaunch.swift and fails when an expected text is missing. Results and
 # screenshots go to SWARM_PARITY_OUT (default .context/mac-parity). Build the web app first.
-# parity-absent checks the Release app has none of the hook's strings.
+# With no scenario named it is the Mac verification of the parity capabilities (S27, PAR-62): every
+# case in scripts/mac-release/parity-summary.mjs (limit, steer, waits, strip, jobs, connect, notify,
+# plan) must be a mac scenario, pass and leave a screenshot; parity-summary.json records the result.
+# parity-absent checks the Release app has none of the hook's strings (or the Debug probes' lines).
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
 app="${SWARM_APP:-$repo/apple/build-distribution/Build/Products/Release/Swarm.app}"
@@ -170,8 +173,9 @@ TEXT
 }
 
 parity_absent() {
-  # The parity launch hook is Debug only (#if DEBUG && os(macOS)); none of its strings may ship.
-  if strings -a "$app/Contents/MacOS/Swarm" | grep -E 'MacParityLaunch|parity-server|parity-result|SwarmParity'; then
+  # The parity launch hook is Debug only (#if DEBUG && os(macOS)); none of its strings may ship, nor
+  # the Debug-only probes the connect and notify cases read (ConnectPromptView, NotificationsDebug).
+  if strings -a "$app/Contents/MacOS/Swarm" | grep -E 'MacParityLaunch|parity-server|parity-scenario|parity-result|SwarmParity|NeedsYouMacSmoke|Native connect prompt|Notification posted and cleared'; then
     fail 'The Debug-only parity launch hook is in the Release binary.'
   fi
   echo 'Release binary has no parity launch hook.'
@@ -179,8 +183,16 @@ parity_absent() {
 
 parity_smoke() {
   local debug_app="${SWARM_PARITY_APP:-}" out="${SWARM_PARITY_OUT:-$repo/.context/mac-parity}" port="${SWARM_PARITY_PORT:-8797}"
-  local names name dir info base server pid code waited failed=()
+  local names name dir info base server pid code waited required partial= failed=()
   [[ -f "$repo/web/dist/index.html" ]] || fail 'Build the web app first: npm run build -w web'
+  if (( $# )); then names="$*"; partial=--partial; else names="$(cd "$repo" && node --import tsx tests/fixtures/parity-scenarios/seed.mts --list mac)"; fi
+  [[ -n "$names" ]] || fail 'No parity scenarios for mac.'
+  if [[ -z "$partial" ]]; then
+    # Every capability case needs its scenarios on mac; say so before spending a Debug build.
+    for required in $(node "$repo/scripts/mac-release/parity-summary.mjs" cases); do
+      [[ " $(echo $names) " == *" $required "* ]] || fail "Mac case scenario $required does not run on mac: add 'mac' to platforms in tests/fixtures/parity-scenarios/$required.mts."
+    done
+  fi
   if [[ -z "$debug_app" ]]; then
     echo '== Debug build (Swarm-macOS, with the parity hook)'
     (cd "$repo/apple" && xcodebuild build -project Swarm.xcodeproj -scheme Swarm-macOS -configuration Debug -destination 'platform=macOS' \
@@ -189,8 +201,6 @@ parity_smoke() {
     debug_app="$repo/apple/build-parity/Build/Products/Debug/Swarm.app"
   fi
   [[ -f "$debug_app/Contents/MacOS/Swarm" ]] || fail "No Debug app at $debug_app."
-  if (( $# )); then names="$*"; else names="$(cd "$repo" && node --import tsx tests/fixtures/parity-scenarios/seed.mts --list mac)"; fi
-  [[ -n "$names" ]] || fail 'No parity scenarios for mac.'
   for name in $names; do
     [[ "$name" =~ ^[a-z0-9][a-z0-9-]*$ ]] || fail "Bad scenario name: $name"
     dir="$out/$name"; info="$dir/info.json"
@@ -217,11 +227,14 @@ parity_smoke() {
     echo "-- parity-result.json (exit $code)"
     cat "$dir/parity-result.json" 2>/dev/null || { echo '(none)'; tail -n 40 "$dir/app.log"; }
     if [[ "$code" == 0 ]] && node -e 'process.exit(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).ok === true ? 0 : 1)' "$dir/parity-result.json" 2>/dev/null; then
-      echo "Parity smoke $name passed."
+      if [[ -s "$dir/parity-$name.png" ]]; then echo "Parity smoke $name passed."; else failed+=("$name (no screenshot)"); fi
     else
       failed+=("$name (exit $code)")
     fi
   done
+  echo '== Mac parity cases'
+  node "$repo/scripts/mac-release/parity-summary.mjs" summarize "$out" --sha "${SWARM_PARITY_SHA:-$(git -C "$repo" rev-parse HEAD 2>/dev/null || true)}" \
+    $partial ${GITHUB_STEP_SUMMARY:+--markdown "$GITHUB_STEP_SUMMARY"} || failed+=('Mac parity cases (see parity-summary.json)')
   (( ${#failed[@]} == 0 )) || fail "Parity smoke failed: ${failed[*]}. Results: $out"
   echo "Parity smoke passed: $names"
 }
