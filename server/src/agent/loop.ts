@@ -18,6 +18,7 @@ import { TurnInterruption, interruptionMessage, type InterruptionSource } from '
 import { recordModelUsage, withUsage } from '../usage.js';
 import { selectedCli } from '../cli/store.js';
 import { agentCli } from '../cli/catalog.js';
+import { noteRunFailure, pinnedBot } from './binding.js';
 import { modelWaitDetail } from './run-status.js';
 import { settleWaitingTakeovers } from './takeover.js';
 import { withNativeTools, type NativeToolHandler } from '../cli/native-tools.js';
@@ -717,6 +718,7 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
     // Internal failure metadata (MPR-03.1): only logged. The notice, its copy and retries stay as they are.
     const original = e instanceof TurnRetryEnd && e.original !== undefined ? e.original : e;
     const failure = failureCause(ctrl.signal.aborted ? ctrl.signal.reason ?? e : original, { streamedText: replyShown.has(ctx), toolDispatched: toolRows.length > 0 });
+    noteRunFailure(userId, botId, jobId, failure?.cause); // S16 per_bot_binding on: a signed-out plan run can say B11.3 once fixed
     // Plan limit hold (MPR-03.3), off by default. With plan_limit_hold on the notice names the limit and its reset
     // (B5.1 to B5.3) and offers to continue then; a turn a limit wait started re-arms once instead (B5.6).
     const hold = !ctrl.signal.aborted && (failure?.cause === 'usage_limit' || failure?.cause === 'rate_limit') ? recordPlanLimit({ userId, provider: llmProvider(), error: original, botId, jobId }) : null;
@@ -1161,7 +1163,7 @@ const planFallbackNotices = new WeakSet<ToolCtx>();
 const runModelNames = new WeakMap<ToolCtx, string>();
 async function callModel(ctx: ToolCtx, toolsPromise: Promise<any[]>, signal: AbortSignal, refreshes=0, setupRetries=0): Promise<{ output: any[] }> {
   const { botId, userId } = ctx;
-  const bot = getBotRow(botId);
+  const bot = pinnedBot(getBotRow(botId), ctx.jobId); // S16 per_bot_binding on: model, effort and Fast pinned for the run
   const operational = !isConfiguring(botId);
   const prepareStart = performance.now();
   const preparedRevision=contextRevision(userId,botId);

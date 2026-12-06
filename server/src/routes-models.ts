@@ -1,4 +1,5 @@
-import { cachedCliCatalog, cliDisplayCatalog, cliModelCatalog, connectedCliProviders, normalizedPlanModels } from './cli/catalog.js';
+import { accountAgentCli, cachedCliCatalog, cliDisplayCatalog, cliModelCatalog, connectedCliProviders, normalizedPlanModels } from './cli/catalog.js';
+import { accountDefaultLabel, apiModelFor, apiProviderFor, blockedText, botBilling, bindingOn, CHOICE_LABEL, choicePlan, effortName, isBotBilling, modelEffortText, planModelName, setBotBilling, BOT_BILLINGS } from './agent/binding.js';
 import { codexModelList } from './cli/codex-models.js';
 import { cliPlanUsageReport } from './plan-usage.js';
 import type { CliProvider } from './cli/store.js';
@@ -143,6 +144,55 @@ modelsApi.get('/models/icon/:author', async (c) => {
     'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:",
     'X-Content-Type-Options': 'nosniff',
   });
+});
+
+// ---------- a Bot's billing choice (S16, flag per_bot_binding; B11.1 and B11.2) ----------
+
+/** What Bot settings shows under "Runs on". With the flag off or log: { enabled: false } and no UI. */
+async function botBindingView(userId: string, botId: string) {
+  const bot = getBotRow(botId);
+  const choice = botBilling(userId, botId);
+  const accountPlan = accountAgentCli(userId, botId);
+  const chosen = choicePlan(choice);
+  const plan = chosen === undefined ? accountPlan : chosen;
+  let model: string;
+  if (plan) model = planModelName(userId, plan, bot.model);
+  else {
+    // The model an API run would use for this Bot (the account's API provider, the Bot's saved API model if it suits).
+    const id = apiModelFor(userId, bot.model);
+    const known = apiProviderFor(userId) === 'openrouter' ? (await openrouterModels().catch(() => [] as ModelInfo[])).find(m => m.id === id) : undefined;
+    model = known ? shortName(known) : id;
+  }
+  const signedIn = connectedCliProviders(userId);
+  return {
+    enabled: true as const,
+    billing: choice,
+    planAccountRef: (db.prepare('SELECT plan_account_ref FROM bots WHERE id=?').get(botId) as { plan_account_ref: string | null } | undefined)?.plan_account_ref ?? null,
+    options: [{ value: null, label: accountDefaultLabel(accountPlan) }, ...BOT_BILLINGS.map(value => ({ value, label: CHOICE_LABEL[value] }))],
+    runsOn: { billing: plan ? 'plan' as const : 'api' as const, plan },
+    detail: modelEffortText(model, effortName(bot.effort, plan)),
+    blocked: plan && !signedIn.includes(plan) ? { plan, text: blockedText(bot.name, plan) } : null,
+  };
+}
+
+modelsApi.get('/bots/:id/binding', async (c) => {
+  const user = c.get('user');
+  const b = getBotRow(c.req.param('id'));
+  if (!b || b.user_id !== user.id) return c.json({ error: 'not found' }, 404);
+  c.header('Cache-Control', 'no-store');
+  if (!bindingOn(user.id)) return c.json({ enabled: false });
+  return c.json(await botBindingView(user.id, b.id));
+});
+
+modelsApi.put('/bots/:id/binding', async (c) => {
+  const user = c.get('user');
+  const b = getBotRow(c.req.param('id'));
+  if (!b || b.user_id !== user.id || !bindingOn(user.id)) return c.json({ error: 'not found' }, 404);
+  const p = await c.req.json().catch(() => null) as { billing?: unknown } | null;
+  if (!p || !('billing' in p) || !(p.billing === null || isBotBilling(p.billing))) return c.json({ error: 'billing must be null, plan_claude, plan_codex or api' }, 400);
+  // Only new runs read it: a running run keeps the binding it was admitted with.
+  setBotBilling(user.id, b.id, p.billing);
+  return c.json(await botBindingView(user.id, b.id));
 });
 
 // ---------- a Bot's analytics ----------

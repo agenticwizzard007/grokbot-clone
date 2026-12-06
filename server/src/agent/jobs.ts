@@ -8,6 +8,8 @@ import { appendRow, getBotRow, getRow, updateRow } from '../store.js';
 import type { NoticeBody, RowBody } from '../types.js';
 import { resumableComputerWait, type ComputerJobRow } from '../computers/job-store.js';
 import { convertSteersOnRecovery } from './steer.js';
+import { pinJobBinding, resumedNotice } from './binding.js';
+import { accountAgentCli } from '../cli/catalog.js';
 db.exec(`CREATE TABLE IF NOT EXISTS agent_jobs (
   id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE, trigger TEXT NOT NULL,
@@ -36,6 +38,7 @@ export function acceptJob(botId: string, trigger: unknown) {
     if (Buffer.byteLength(payload) > 16 * 1024 * 1024) throw new Error('Task payload is too large.');
     const id = newId('job');
     db.prepare("INSERT INTO agent_jobs(id,user_id,bot_id,trigger,state,created_at) VALUES(?,?,?,?,'queued',?)").run(id, bot.user_id, botId, payload, now());
+    pinJobBinding(id, bot.user_id, botId, trigger, accountAgentCli, resumedNotice(botId)); // S16 per_bot_binding (off: nothing written)
     publishNativeEvent({userId:bot.user_id,botId,jobId:id,kind:'job.admitted',sourceType:'job',sourceId:id,sourceRevision:'queued'});
     return { id, userId: bot.user_id };
   })();

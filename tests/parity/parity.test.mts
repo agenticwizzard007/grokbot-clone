@@ -388,6 +388,21 @@ test('P16 two bots on different plan accounts in one Swarm account', async () =>
   try { db.prepare("INSERT INTO cli_preferences(user_id,provider) VALUES(?,'codex')").run(user.id); db.prepare("INSERT INTO cli_preferences(user_id,provider) VALUES(?,'claude')").run(user.id); }
   catch (e: any) { secondRow = `rejected (${String(e.code ?? e.message).slice(0, 40)})`; }
   finally { db.prepare('DELETE FROM cli_preferences WHERE user_id=?').run(user.id); }
-  record({ id: 'P16', item: 4, title: 'per-bot plan account', finished: 1, promise_kept: perUser.length === 0 || botColumn ? 1 : 0, clarity: null, quiet: null, no_duplicate: 1,
-    notes: `account-keyed tables ${perUser.join(',')}; bot plan column ${botColumn}; second provider row ${secondRow}` });
+  // S16 (per_bot_binding on): the plan choice can live on the Bot, and each run pins its binding (provider, account
+  // ref) at admission. Detection then reads two admitted runs of two Bots in this account, one on each plan.
+  const { flagMode } = await import('../../server/src/lib/flags.js');
+  let pinned = '';
+  if (flagMode('per_bot_binding', user.id) === 'on') {
+    const { setBotBilling } = await import('../../server/src/agent/binding.js');
+    const pair = (['plan_claude', 'plan_codex'] as const).map(choice => {
+      const id = bot(`P16 ${choice}`); setBotBilling(user.id, id, choice);
+      const job = jobsMod.acceptJob(id, { type: 'system', text: 'P16 binding check', audience: 'internal' });
+      const binding = JSON.parse((db.prepare('SELECT binding FROM agent_jobs WHERE id=?').get(job.id) as { binding: string | null }).binding ?? 'null');
+      db.prepare("UPDATE agent_jobs SET state='cancelled',finished_at=? WHERE id=?").run(Date.now(), job.id);
+      return binding ? `${binding.provider}:${binding.account_ref}` : 'none';
+    });
+    pinned = pair[0] !== 'none' && pair[1] !== 'none' && pair[0] !== pair[1] ? pair.join(' / ') : 'not distinct';
+  }
+  record({ id: 'P16', item: 4, title: 'per-bot plan account', finished: 1, promise_kept: pinned ? (pinned !== 'not distinct' ? 1 : 0) : perUser.length === 0 || botColumn ? 1 : 0, clarity: null, quiet: null, no_duplicate: 1,
+    notes: `account-keyed tables ${perUser.join(',')}; bot plan column ${botColumn}; second provider row ${secondRow}${pinned ? `; pinned run bindings ${pinned}` : ''}` });
 });
