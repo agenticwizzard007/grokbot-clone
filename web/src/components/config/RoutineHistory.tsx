@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { deliverablesApi, type Artifact, type RoutineRun } from '../../lib/deliverablesApi';
+import { deliverablesApi, type Artifact, type RoutineRun, type TestRunDraft } from '../../lib/deliverablesApi';
 import { artifactUrl } from '../../artifacts/api';
-import { relativeShort } from '../../lib/time';
+import { routineHistoryTime } from '../../lib/time';
+import { TestRunDrafts } from './RoutineTestRun';
 import { runningText } from '../../lib/runStrip';
 import { useStore } from '../../store';
 import { useVersion } from '../../configStore';
@@ -52,7 +53,7 @@ function RunHistory({ botId, routineId, user }: { botId: string; routineId?: str
     {!runs && loading && <p role="status">Loading run history…</p>}
     {runs?.length === 0 && <p className="work-meta">No recorded runs yet.</p>}
     {runs?.map(run => <article key={run.id} className="work-row">
-      <div className="work-row__body"><div><h3>{run.routineName}</h3><p className="work-meta">{runText(run)} · {relativeShort(run.createdAt)} · {run.kind === 'manual' ? 'Run now' : run.kind}</p>{run.error && <p className="work-meta">{run.error}</p>}{run.note && <p className="work-meta">{run.note}</p>}</div>{!run.occurrence && <button type="button" className="work-button" aria-expanded={selected === run.id} onClick={() => setSelected(selected === run.id ? undefined : run.id)}>Run details</button>}</div>
+      <div className="work-row__body"><div><h3>{run.routineName}</h3><p className="work-meta">{runText(run)} · <time dateTime={new Date(run.createdAt).toISOString()} title={new Date(run.createdAt).toLocaleString()}>{routineHistoryTime(run.createdAt)}</time> · {run.kind === 'manual' ? 'Run now' : run.kind === 'test' ? 'Test run' : run.kind}</p>{run.error && <p className="work-meta">{run.error}</p>}{run.note && <p className="work-meta">{run.note}</p>}</div>{!run.occurrence && <button type="button" className="work-button" aria-expanded={selected === run.id} onClick={() => setSelected(selected === run.id ? undefined : run.id)}>Run details</button>}</div>
       {selected === run.id && <RunFiles botId={botId} id={run.id} />}
     </article>)}
     <div className="work-actions"><button className="work-button" type="button" disabled={loading} onClick={() => setRevision(count => count + 1)}>Refresh run history</button></div>
@@ -61,6 +62,7 @@ function RunHistory({ botId, routineId, user }: { botId: string; routineId?: str
 
 function RunFiles({ botId, id }: { botId: string; id: string }) {
   const [files, setFiles] = useState<Artifact[] | null>(null), [error, setError] = useState('');
+  const [drafts, setDrafts] = useState<TestRunDraft[]>();
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     const controller = new AbortController(); setError('');
@@ -68,10 +70,12 @@ function RunFiles({ botId, id }: { botId: string; id: string }) {
       if (controller.signal.aborted) return;
       if (result.run.id !== id || result.run.botId !== botId) throw new Error('The run does not belong to this Bot.');
       setFiles(result.artifacts.filter(file => file.botId === botId));
+      setDrafts(result.testDrafts);
     }).catch(err => { if (!controller.signal.aborted) setError(err.message); });
     return () => controller.abort();
   }, [id, botId, revision]);
   return <div className="work-actions">{error && <p role="alert" className="work-error">{error} <button type="button" className="work-button" onClick={() => setRevision(count => count + 1)}>Retry run details</button></p>}
+    {drafts && <TestRunDrafts drafts={drafts} />}
     {!files && !error && <p role="status">Loading run artifacts…</p>}
     {files?.length === 0 && <p className="work-meta">No artifacts saved for this run.</p>}
     {files?.map(file => <a key={file.id} href={artifactUrl(file.id)} className="work-button">{file.filename}</a>)}

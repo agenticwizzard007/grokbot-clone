@@ -41,6 +41,7 @@ export interface SkillRevision { resources?: Record<string,string>; locked?: boo
 export interface SkillProposal { id: string; skillId: string; baseRevision: number; content: Pick<Skill, 'name' | 'description' | 'body'>; reason: string; evidence: MessageSource[]; runId: string | null; status: 'pending' | 'approved' | 'rejected' | 'superseded'; createdAt: number; diff: string;evaluations?:SkillEvaluation[];promotion?:SkillPromotion|null }
 
 export interface BotSettingsBundle {
+  routineTestRun?: true;
   memories: KnowledgeMemory[];
   skills: KnowledgeSkill[];
   routines: Routine[];
@@ -247,6 +248,7 @@ export const configApi = {
 
   setRoutine: (id: string, enabled: boolean) => req<{ routine: Routine }>('PATCH', `/routines/${id}`, { enabled }),
   runRoutine: (id: string) => req<{ ok: true }>('POST', `/routines/${id}/run`),
+  testRunRoutine: (id: string) => req<{ ok: true; runId: string }>('POST', `/routines/${encodeURIComponent(id)}/test-run`),
   deleteRoutine: (id: string) => req<{ ok: true }>('DELETE', `/routines/${id}`),
 
   tasks: () => readDeadline(signal => req<{ tasks: Task[] }>('GET', '/tasks', undefined, signal)),

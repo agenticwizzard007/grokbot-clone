@@ -31,6 +31,7 @@ import { localAccess } from './computers/local-access.js';
 import { localComputerApi, localComputerStatus } from './computers/local-routes.js';
 import { systemPrompt } from './agent/prompt.js';
 import { withUsage } from './usage-context.js';
+import { flagMode } from './lib/flags.js';
 
 /**
  * Bot settings, skills, library, computer controls and memory maintenance.
@@ -78,6 +79,7 @@ configApi.get('/bots/:id/settings', (c) => {
     memories,
     skills: ownedSkills(c.get('user').id, b.id),
     routines: listRoutines(b.id),
+    ...(flagMode('routine_test_run', c.get('user').id) === 'on' ? { routineTestRun: true } : {}),
     tasks: listTasks(b.id),
     memory: {
       lastConsolidatedAt: job?.last_consolidated_at ?? null,

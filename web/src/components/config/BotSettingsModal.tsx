@@ -16,6 +16,7 @@ import { LearningSettingsPanel } from './LearningSettings';
 import { configApi, type BotPatch, type BotSettingsBundle, type KnowledgeSkill, type KnowledgeMemory } from '../../lib/configApi';
 import { SkillHistory, SkillReview, MemoryEvidence, ConversationSearch, MemoryArchive } from './KnowledgePanels';
 import { RoutineHistory } from './RoutineHistory';
+import { RoutineTestRun } from './RoutineTestRun';
 import { RunStrip } from './RunStrip';
 import { FollowUpsList } from './FollowUpsList';
 import { BotBackupPlan } from './BotBackupPlan';
@@ -33,7 +34,7 @@ import '../../styles/setup-paper.css';
 import { startFreshConversation } from '../../lib/useFreshConversation';
 import { conversationUsagePercent } from '../../lib/conversationUsage';
 import '../../styles/bot-details.css';
-import { Brain, Plus, Search, Sparkles } from 'lucide-react';
+import { Brain, ChevronRight, Plus, Search, Sparkles } from 'lucide-react';
 import type { SkillProposal } from '../../lib/configApi';
 
 export function BotSettingsModal({ inline = false }: { inline?: boolean } = {}) {
@@ -143,7 +144,7 @@ function BotSettingsPage({ bot, tab, inline, userId }: { bot: Bot; tab: BotSetti
             <div className="bot-settings-page__memories" hidden={sourcesOpen}><MemoriesTab bot={bot} data={data} onChange={reload} onSearch={() => setShowSources(true)} /></div>
             {sourcesOpen && <><ConversationSearch botId={bot.id} expanded /><button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => setShowSources(false)}>Close sources</button></>}
           </>}
-          {tab === 'routines' && <RoutinesTab bot={bot} routines={routines ?? data?.routines} />}
+          {tab === 'routines' && <RoutinesTab bot={bot} routines={routines ?? data?.routines} testRun={data?.routineTestRun === true} />}
           {tab === 'analytics' && <BotAnalyticsTab bot={bot} />}
           {tab === 'learning' && <LearningSettingsPanel botId={bot.id} compactBot footer={footer} />}
         </div>
@@ -421,7 +422,7 @@ function MemoriesTab({ bot, data, onChange, onSearch }: { bot: Bot; data: BotSet
 
 // ---------------------------------------------------------------------------
 
-function RoutinesTab({ bot, routines }: { bot: Bot; routines: Routine[] | undefined }) {
+function RoutinesTab({ bot, routines, testRun }: { bot: Bot; routines: Routine[] | undefined; testRun: boolean }) {
   const [flash, setFlash] = useState<string | null>(null);
   const say = (t: string) => { setFlash(t); setTimeout(() => setFlash(null), 2200); };
   // PD-R2-02: routines are created in chat; this opens the chat with a starting prompt to edit and send.
@@ -438,19 +439,19 @@ function RoutinesTab({ bot, routines }: { bot: Bot; routines: Routine[] | undefi
         <div className="cfg-empty">No routines yet.</div>
       ) : (
         <div className="cfg-list">
-          {routines.map((r) => <RoutineItem key={r.id} r={r} onFlash={say} />)}
+          {routines.map((r) => <RoutineItem key={r.id} r={r} onFlash={say} testRun={testRun} />)}
         </div>
       )}
       {newRoutine('end')}
       <FollowUpsList botId={bot.id} />
-      <details className="pb-disclosure"><summary>History</summary><RoutineHistory botId={bot.id} /></details>
+      <details className="pb-disclosure routine-history-disclosure"><summary><ChevronRight size={16} aria-hidden />History</summary><RoutineHistory botId={bot.id} /></details>
     </div>
   );
 }
 
 const ROUTINE_PROMPT = 'Please add a routine: every weekday at 9am, ';
 
-function RoutineItem({ r, onFlash }: { r: Routine; onFlash: (t: string) => void }) {
+function RoutineItem({ r, onFlash, testRun }: { r: Routine; onFlash: (t: string) => void; testRun: boolean }) {
   const [enabled, setEnabled] = useState(r.enabled);
   const [busy, setBusy] = useState(false);
   useEffect(() => setEnabled(r.enabled), [r.enabled]);
@@ -493,7 +494,9 @@ function RoutineItem({ r, onFlash }: { r: Routine; onFlash: (t: string) => void 
         <RunStrip routine={r} />
         {r.activationPending && <div className="cfg-item__sub" role="status">Updating event subscription...</div>}
         {r.activationError && <div className="cfg-error" role="alert">{r.activationError} <button type="button" disabled={busy} onClick={() => void toggle(r.activationTarget ?? !enabled)}>Retry</button></div>}
-<details><summary>Manage</summary><p>{r.prompt}</p><p>{nextRunLabel(r.nextRunAt, r.timezone)}</p><ButtonGroup><button type="button" className="cfg-btn cfg-btn--secondary" disabled={busy} onClick={() => void runNow()}>Run now</button><button type="button" className="cfg-btn cfg-btn--danger" disabled={busy} onClick={() => void remove()}>Delete</button></ButtonGroup></details>
+<details><summary>Manage</summary><p>{r.prompt}</p><p>{nextRunLabel(r.nextRunAt, r.timezone)}</p><ButtonGroup><button type="button" className="cfg-btn cfg-btn--secondary" disabled={busy} onClick={() => void runNow()}>Run now</button><button type="button" className="cfg-btn cfg-btn--danger" disabled={busy} onClick={() => void remove()}>Delete</button></ButtonGroup>
+          {testRun && !r.schedule.startsWith('event:') && <RoutineTestRun routine={r} disabled={busy} onStarted={refresh} />}
+        </details>
       </div>
       <div className="cfg-item__actions">
         <Switch on={enabled} onChange={toggle} disabled={busy || r.activationPending} label={`${r.name} schedule on`} />

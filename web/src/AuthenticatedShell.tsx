@@ -13,7 +13,7 @@ import { ChatSkeleton } from './components/ChatSkeleton';
 import { DetailsSkeleton, PageSkeleton } from './components/Skeletons';
 import { Sidebar } from './components/Sidebar';
 import { SignedInAuthFeedback } from './components/SignedInAuthFeedback';
-import { navigation, useConfigUI } from './configStore';
+import { backFromSurface, navigation, returnScreen, useConfigUI } from './configStore';
 import { AppSettings } from './components/config/SettingsFrame';
 import { installVoiceShortcut } from './voice/shortcut';
 import { ToastPortal } from './lib/toast';
@@ -94,9 +94,11 @@ function Shell() {
   const chatHeader = screen.kind === 'chat';
   const topLevel = isPhoneRoot(screen, phoneTabs);
   const hasBack = mobile ? !topLevel : screen.kind !== 'bots' || navigation.trail.length > 0;
-  const backTarget = parentScreen(screen) ?? parseScreen(navigation.trail.at(-1) ?? '') ?? { kind: 'bots' };
+  const routinesSettings = screen.kind === 'bot-settings' && screen.tab === 'routines';
+  const backTarget = routinesSettings ? returnScreen() : parentScreen(screen) ?? parseScreen(navigation.trail.at(-1) ?? '') ?? { kind: 'bots' };
   const backText = mobile ? 'Back' : screen.kind === 'settings' ? 'Back to chat' : backTarget.kind === 'chat' ? 'Back to chat' : backLabel(backTarget, bots);
   const back = () => {
+    if (routinesSettings) { backFromSurface(); return; }
     if (!mobile && screen.kind === 'settings') {
       const bot = bots.find(bot => bot.id === selectedBotId) ?? bots.find(bot => bot.isPrimary);
       if (bot) openConversation(bot.id);
