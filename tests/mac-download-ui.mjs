@@ -6,7 +6,7 @@ import { layoutServer } from './layout-fixture.mjs';
 process.env.SESSION_SECRET = 'mac-download-test';
 const { connectSources } = await import('../server/src/security/request.ts');
 
-const server = await layoutServer();
+const server = await layoutServer({ allFlags: true });
 const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
 const api = 'https://api.github.com/repos/agenticwizzard007/grokbot-clone/releases/tags/mac-latest';
 const out = '.context/mac-download-ui';
@@ -33,6 +33,9 @@ try {
     for (const surface of ['link', 'computer']) {
       if (surface === 'computer') await context.addCookies([{ name: 'swarm_session', value: 'layout-test-token', url: server.base }]);
       await page.goto(`${server.base}/${surface === 'link' ? 'link' : '#settings/computer'}`);
+      // The local-computer fixture replaces the initial cloud placeholder after loading.
+      // Wait for its disclosure before selecting guidance, which exists in both renders.
+      if (surface === 'computer') await page.locator('details > summary').filter({ hasText: /^Device access$/ }).waitFor();
       const guidance = page.locator(`[data-mac-release="${kind}"]`).first();
       await guidance.waitFor({ state: 'attached' });
       const disclosure = guidance.locator('xpath=ancestor::details');
