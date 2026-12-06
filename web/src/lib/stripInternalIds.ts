@@ -67,12 +67,12 @@ function stripProse(text: string, options: StripOptions): string {
 }
 
 /** Other ids the server issues (routines, tasks, goals, workflows and more): a prefix and 12 random characters. */
-const OTHER_LABELS: Record<string, string> = { rt: 'routine', task: 'task', goal: 'goal', wf: 'workflow', mem: 'memory', skl: 'skill', artifact: 'file', delivery: 'delivery', mcp: 'MCP server', job: 'job', room: 'group chat', call: 'tool call', connect: 'connection request', send: 'message', run: 'run' };
-const OTHER_PREFIXES = 'run|rt|task|goal|wf|mem|skl|skr|skpr|skp|ske|ska|artifact|delivery|mcp|mch|mrv|job|room|call|connect|send|wake|vm|synopsis|sub|claim|checkin|coverage|manual|reconcile|usr';
-const OTHER_ID = `(?:${OTHER_PREFIXES})_(?=[A-Za-z0-9_-]*[A-Z0-9])[A-Za-z0-9_-]{12}(?![A-Za-z0-9_-])`;
+const OTHER_LABELS: Record<string, string> = { rt: 'routine', task: 'task', goal: 'goal', wf: 'workflow', mem: 'memory', skl: 'skill', artifact: 'file', delivery: 'delivery', mcp: 'MCP server', job: 'job', bgjob: 'background job', room: 'group chat', call: 'tool call', connect: 'connection request', send: 'message', run: 'run' };
+const OTHER_PREFIXES = 'run|rt|task|goal|wf|mem|skl|skr|skpr|skp|ske|ska|artifact|delivery|mcp|mch|mrv|bgjob|job|room|call|connect|send|wake|vm|synopsis|sub|claim|checkin|coverage|manual|reconcile|usr';
+const OTHER_ID = `(?:${OTHER_PREFIXES})_(?:(?=[A-Za-z0-9_-]*[A-Z0-9])|(?<=bgjob_))[A-Za-z0-9_-]{12}(?![A-Za-z0-9_-])`;
 // An aside is the id alone in brackets, optionally as a whole code span: "(run_x)" or "(`run_x`)".
 const OTHER_ASIDE = new RegExp(`\\s*\\(\\s*(?:\`\\b${OTHER_ID}\`|\\b${OTHER_ID})\\s*\\)`, 'g');
-const OTHER_BARE = new RegExp(`(\`)?\\b(${OTHER_PREFIXES})_(?=[A-Za-z0-9_-]*[A-Z0-9])[A-Za-z0-9_-]{12}(?![A-Za-z0-9_-])(\`)?`, 'g');
+const OTHER_BARE = new RegExp(`(\`)?\\b(${OTHER_PREFIXES})_(?:(?=[A-Za-z0-9_-]*[A-Z0-9])|(?<=bgjob_))[A-Za-z0-9_-]{12}(?![A-Za-z0-9_-])(\`)?`, 'g');
 
 /**
  * Ids that the first pass does not cover. An id in brackets is an aside and is dropped with them. A backtick
@@ -92,4 +92,4 @@ export function displayExchangeText(text: string, options: StripOptions = {}): {
 }
 
 /** Visible text must never match this (R2F-002 acceptance). */
-export const INTERNAL_ID_PATTERN = new RegExp(`\\b(ca|req|apr|cli|bot|${OTHER_PREFIXES})_(?=[A-Za-z0-9_-]*[A-Z0-9])[A-Za-z0-9_-]{6,}`);
+export const INTERNAL_ID_PATTERN = new RegExp(`\\b(ca|req|apr|cli|bot|${OTHER_PREFIXES})_(?:(?=[A-Za-z0-9_-]*[A-Z0-9])|(?<=bgjob_))[A-Za-z0-9_-]{6,}`);

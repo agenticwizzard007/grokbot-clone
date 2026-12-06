@@ -204,7 +204,7 @@ function GeneralSection() {
   // The details panel default only applies where the panel is a side column, not on phones.
   const compact = useCompactLayout();
   const keyboard = !compact && !touchOnly();
-  const diagnostics = <button type="button" className="link-btn settings-diagnostics" aria-expanded={diagnosticsOpen} onClick={() => setDiagnosticsOpen(!diagnosticsOpen)}>Diagnostics</button>;
+  const diagnostics = <Card variant="list"><SettingRow icon={Settings2} title="Diagnostics"><button type="button" className="cfg-btn cfg-btn--secondary" aria-label="Diagnostics" aria-expanded={diagnosticsOpen} aria-controls="general-diagnostics" onClick={() => setDiagnosticsOpen(!diagnosticsOpen)}>{diagnosticsOpen ? 'Hide' : 'View'}</button></SettingRow></Card>;
   return <div className="settings-general">
     <Section title="Preferences" className="settings-appearance"><Card variant="list"><SettingRow icon={Settings2} title="Theme" sub="System follows your device’s appearance.">
           <Segmented label="Theme" value={theme} onChange={setTheme} options={(['light', 'dark', 'system'] as const).map(t => ({ value: t, label: THEME_LABEL[t] }))} />
@@ -215,13 +215,14 @@ function GeneralSection() {
         </SettingRow><NotificationsSettings key={accountId} /></Card>
     </Section>
     {/* Phones and touch screens have no keyboard shortcuts; Diagnostics stays available. */}
-    {!keyboard ? <div className="layout-section__footer settings-general__diagnostics">{diagnostics}</div> : <Section title="Keyboard" footer={diagnostics}>
+    {keyboard && <Section title="Keyboard">
       <Card variant="list"><SettingRow icon={TextCursorInput} title="Keyboard shortcuts">
           <button type="button" className="cfg-btn cfg-btn--secondary" aria-expanded={shortcutsOpen} aria-controls="general-shortcuts" onClick={() => setShortcutsOpen(!shortcutsOpen)}>{shortcutsOpen ? 'Hide' : 'View'}</button>
         </SettingRow></Card>
     {shortcutsOpen && <Card variant="list" id="general-shortcuts" className="settings-shortcuts" aria-label="Keyboard shortcuts">{shortcuts.map(shortcut => <SettingRow icon={TextCursorInput} key={shortcut.label} title={shortcut.label}><Keys keys={shortcutKeys(shortcut)} /></SettingRow>)}</Card>}
     </Section>}
-    {diagnosticsOpen && <InputLatencyDiagnostics />}
+    <Section title="Support">{diagnostics}</Section>
+    {diagnosticsOpen && <div id="general-diagnostics"><InputLatencyDiagnostics /></div>}
   </div>;
 }
 
@@ -291,8 +292,7 @@ function ServerKeysSection({ accountId, onReauth }: { accountId: string; onReaut
   if (error) return <p className="cfg-error" role="alert">{error}</p>;
   if (!keys) return <p role="status">Loading</p>;
   if (keys.isolated) return <>
-    {/* Accounts that cannot change server keys get the reason once, not on every row. */}
-    <Section title="Providers" footer={keys.canEdit ? undefined : <p className="status-note key-row__reason">Not available on this server. Only the server owner can change these keys.</p>}><Card variant="list">
+    <Section title="Providers"><Card variant="list">
       <OpenRouterSettings onReauth={onReauth} onChanged={() => refreshPersonal(value => value + 1)} />
       <PrivateKeysSettings accountId={accountId} onReauth={onReauth} />
     </Card></Section>
@@ -301,22 +301,21 @@ function ServerKeysSection({ accountId, onReauth }: { accountId: string; onReaut
   const chosen = keys.provider.chosen ?? keys.provider.value;
   const current = chosen === 'openrouter' ? keys.openrouterModel.value : keys.model.value;
   return <>
-    {/* Accounts that cannot change server keys get the reason once, not on every row. */}
-    <Section title="Providers" footer={keys.canEdit ? undefined : <p className="status-note key-row__reason">Not available on this server. Only the server owner can change these keys.</p>}><Card variant="list">
+    <Section title="Providers"><Card variant="list">
       <OpenRouterSettings onReauth={onReauth} onChanged={() => refreshPersonal(value => value + 1)} />
       <KeyCard name="direct" title="Model API" status={keys.direct} canEdit={keys.canEdit} onChange={changed} />
       <KeyCard name="voice" title="xAI voice" status={keys.voice} canEdit={keys.canEdit} onChange={changed} />
     </Card></Section>
     <PersonalDefaultModel onReauth={onReauth} revision={personalRevision} />
     {note && <p role="status" className={note.tone === 'error' ? 'cfg-error' : ''}>{note.text}</p>}
-    <details className="settings-disclosure"><summary>Server defaults</summary><div className="settings-stack">
+    {keys.canEdit && <details className="settings-disclosure"><summary>Server defaults</summary><div className="settings-stack">
       <Card variant="list">
         <Row title="Default API model" trailing={<ModelPicker key={`${chosen}-${pickerKey}`} provider={chosen} label="Default API model" value={current} disabled={!keys.canEdit} onChange={id => { if (id && id !== current) void save(chosen === 'openrouter' ? 'openrouter_model' : 'model', id); }} />} />
         <Row title="Provider" trailing={<Segmented label="Model provider" value={chosen} options={[{value:'direct',label:'Model API'},{value:'openrouter',label:'OpenRouter'}]} onChange={value => { if (keys.canEdit) void save('provider',value); }} />} />
         <KeyCard name="openrouter" title="Server OpenRouter" status={keys.openrouter} canEdit={keys.canEdit} onChange={changed} />
         <KeyCard name="composio" title="Connected apps" status={keys.composio} canEdit={keys.canEdit} onChange={changed} />
       </Card>
-    </div></details>
+    </div></details>}
   </>;
 }
 

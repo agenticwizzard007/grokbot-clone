@@ -14,6 +14,11 @@ export async function shellFixture(browser, width = 1280, theme = 'light') {
   }
   f.fixture.bots.push({ ...f.fixture.bots[1], id: 'project-room', name: 'Project room', kind: 'room', memberIds: ['coordinator', 'research-bot'] });
   f.fixture.respond = ({ path, method }) => {
+    // Pathname Settings routes also include the Mac and Phone surfaces.
+    if (path === '/api/mac/status') return { json: { linked: false, device: null, mac: { selected: false, paired: false, online: false, name: null, width: null, height: null, stopped: null, controller: null, activity: [] }, cli: { onMac: false, connected: false, device: null }, offlinePolicy: 'cloud' } };
+    if (path === '/api/mac/devices') return { json: { devices: [], pendingLink: null } };
+    if (path === '/api/mac/audit') return { json: { entries: [] } };
+    if (path === '/api/mac/link' && method === 'POST') return { json: { code: 'TEST-CODE', link: 'https://example.test/link', appLink: 'swarm://link', qrSvg: '<svg xmlns="http://www.w3.org/2000/svg"/>', expiresAt: Date.now() + 300000 } };
     if (path === '/api/usage/connections/refresh' && method === 'POST') return { status: 202, json: { ok: true } };
     if (path === '/api/models') return { json: { provider: 'claude-cli', billing: 'plan', plan: 'max', usage: { available: true, checkedAt: Date.now(), windows: [{ label: 'Weekly', usedPercent: 42, resetsAt: null }] }, defaultModel: 'claude/sonnet-4-5', models: [{ id: 'claude/sonnet-4-5', name: 'Sonnet 4.5', short: 'Sonnet 4.5', author: 'anthropic', efforts: ['low', 'medium', 'high'], defaultEffort: 'medium' }], favourites: ['claude/sonnet-4-5'] } };
     if (path === '/api/cli') return { json: { runtime: 'server', selected: null, connected: false, providers: { codex: { installed: true, authenticated: false }, claude: { installed: true, authenticated: false } } } };

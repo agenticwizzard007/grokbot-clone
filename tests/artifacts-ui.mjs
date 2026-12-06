@@ -120,15 +120,24 @@ db.close();`);
   await sharedPage.reload(); await sharedPage.getByRole('heading', { name: 'Artifact unavailable' }).waitFor();
   await page.getByRole('button', { name: 'Close artifact', exact: true }).click();
   await page.setViewportSize({ width: 1440, height: 1250 });
-  await page.evaluate(() => document.documentElement.dataset.theme = 'dark');
+  await page.evaluate(async () => (await import('/src/configStore.ts')).useConfigUI.getState().setTheme('dark'));
   await page.locator('.tasks-view__scroll').evaluate(el => el.scrollTop = 0);
   await page.screenshot({ path: path.join(evidence, 'library-dark.png'), fullPage: true });
   const a11yDark = await new AxeBuilder({ page }).include('.artifact-library').withTags(['wcag2a', 'wcag2aa']).analyze();
   assert.deepEqual(a11yDark.violations.filter(v => ['serious', 'critical'].includes(v.impact)).map(v => ({ id: v.id, nodes: v.nodes.map(n => n.target) })), []);
+  // web-6: retain the discussion count and all tab hit targets at the narrowest width.
   await page.setViewportSize({ width: 320, height: 700 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.getByRole('button', { name: 'Share linkedin-content-studio.html', exact: true }).click();
   assert.equal(await page.locator('.artifact-dialog').evaluate(el => el.scrollWidth <= el.clientWidth), true);
+
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate(async theme => (await import('/src/configStore.ts')).useConfigUI.getState().setTheme(theme), theme);
+    await page.evaluate(() => document.fonts.ready);
+    assert.equal(await page.locator('.artifact-dialog').evaluate(el => el.scrollWidth <= el.clientWidth), true, `web-6: 320px ${theme}`);
+    for (const button of await page.locator('.artifact-tabs-row > button').all()) assert.ok((await button.boundingBox()).width >= 44);
+    await page.screenshot({ path: path.join(evidence, `sharing-320-${theme}.png`), fullPage: true });
+  }
 
   assert.deepEqual(errors, []);
   console.log('PASS: real account sharing, comments, persistence, view-only access, revocation, sandboxed HTML, search, filters, grid/list, clipboard, mobile and accessibility.');

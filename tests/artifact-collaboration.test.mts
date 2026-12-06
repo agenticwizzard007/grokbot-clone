@@ -80,3 +80,11 @@ test('sharing validates permission, membership and owner access', async () => {
   assert.equal((await request('owner', '/members', { email: 'invalid', role: 'viewer' })).status, 400);
   assert.equal((await app.request('/api/deliverables/library?offset=-1', { headers: { cookie: 'swarm_session=session-owner' } })).status, 400);
 });
+
+test('web-7: importing artifacts on a fresh database initializes jobs and routine recovery schema', () => {
+  for (const table of ['agent_jobs', 'routine_executions', 'output_artifacts']) {
+    assert.ok(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(table));
+  }
+  const columns = db.prepare('PRAGMA table_info(routine_executions)').all() as { name: string }[];
+  assert.ok(columns.some(column => column.name === 'hold_reason'));
+});
