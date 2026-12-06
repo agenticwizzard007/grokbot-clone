@@ -97,10 +97,11 @@ try {
   await context.addCookies([{ name: 'swarm_session', value: 'central-browser-token', url: base }]);
   const page = await context.newPage(), errors = []; page.on('pageerror', e => errors.push(String(e))); page.setDefaultTimeout(15000);
   const leakedIds = /\b(ca|req|apr)_[A-Za-z0-9_-]{6,}/;
-  const correctionRequests = [], activationRequests = [];
+  const correctionRequests = [], activationRequests = [], coworkerSetupReads = [];
   page.on('request', request => {
-    if (request.method() !== 'POST') return;
     const url = new URL(request.url());
+    if (url.pathname.endsWith('/coworker-setups')) coworkerSetupReads.push(url.pathname);
+    if (request.method() !== 'POST') return;
     if (url.pathname === `/api/bots/${f.worker.id}/messages`) correctionRequests.push(request.postDataJSON());
     if (url.pathname.endsWith('/setup/activate')) activationRequests.push({ path: url.pathname, body: request.postDataJSON() });
   });
@@ -144,6 +145,8 @@ try {
 
   await page.goto(base);
   await page.locator('.composer__input:not([disabled])').waitFor();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.deepEqual(coworkerSetupReads, [], 'chat-7: Quinn never requests foreign setup cards, including delayed responses');
   assert.equal(await card.count(), 0, 'chat-7: Quinn does not pin another bot setup');
   await page.goto(`${base}/#bot/${f.worker.id}`);
   await card.getByText('0 of 3 essentials defined').waitFor();

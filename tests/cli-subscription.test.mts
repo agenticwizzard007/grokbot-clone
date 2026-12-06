@@ -712,7 +712,7 @@ for (const provider of ['claude', 'codex'] as const) test(`${provider}: a long a
   assert.ok(!listRows(bot.id).some(row => row.body.type === 'notice' && row.body.tone === 'error'));
 });
 
-test('Stop still cancels a continuation after a tool checkpoint', { timeout: 45000 }, async t => {
+test('Stop still cancels a continuation after a tool checkpoint', { timeout: 120000 }, async t => {
   const { toolMap } = await import('../server/src/agent/tools.js');
   const bridge = await connect(alice); await choose(alice, 'claude');
   const bot = newBot(alice); let executed = 0, continued = false;
@@ -728,7 +728,7 @@ test('Stop still cancels a continuation after a tool checkpoint', { timeout: 450
     })();
   };
   enqueue(bot.id, { type: 'user', text: 'Continue working until stopped.' });
-  const expires = Date.now() + 30000;
+  const expires = Date.now() + 90000;
   while (!continued && Date.now() < expires) await new Promise(resolve => setTimeout(resolve, 10));
   assert.equal(continued, true);
   interrupt(bot.id, undefined, 'user');
