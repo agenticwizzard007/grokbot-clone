@@ -9,6 +9,7 @@ import { classifyFailure, type FailureClass } from '../lib/failure-cause.js';
 import { clearPlanHold, recordPlanLimit } from '../providers/plan-holds.js';
 import { noteRoutineFailure, routineSpendGuard } from '../routine-recovery.js';
 import { TurnRetryEnd, withTurnRetry, type AttemptFacts } from './turn-retry.js';
+import { rateLimitNotice } from './rate-limit-notice.js';
 import { CONTEXT_OVERFLOW, overflowRecovery, shrinkForRetry } from './overflow-recovery.js';
 import { configureWaitRuntime, waitFire } from './waits.js';
 import { afterPlanLimit, holdMessage } from './limit-notice.js';
@@ -731,12 +732,14 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
     // (B5.1 to B5.3) and offers to continue then; a turn a limit wait started re-arms once instead (B5.6).
     const hold = !ctrl.signal.aborted && (failure?.cause === 'usage_limit' || failure?.cause === 'rate_limit') ? recordPlanLimit({ userId, provider: llmProvider(), error: original, botId, jobId }) : null;
     const planLimit = hold ? afterPlanLimit({ userId, botId, jobId, hold, trigger: trigger as Parameters<typeof afterPlanLimit>[0]['trigger'] }) : null;
+    // G1 (P19, plan_limit_hold on): an API request rate limit with a long known reset names when to try again. No hold row.
+    const rateLimitText = !ctrl.signal.aborted && !hold && !(e instanceof TurnRetryEnd) ? rateLimitNotice({ userId, botId, jobId, failure }) : null;
     // A stalled run did real work: keep its steps with the error so it is reviewed before a retry.
     const stalled = ctrl.signal.reason instanceof RunStalled ? { recovery: { jobId, activity: toolRows.flatMap(seq => { const step = getRow(botId, seq)?.body; return step?.type === 'tool-call' && step.audience !== 'internal' ? [{ label: step.label, status: step.status, summary: step.summary ? redactText(step.summary) : step.summary }] : []; }) } } : {};
     if (planLimit && getBotRow(botId)?.generation === bot.generation) {
       if ('event' in planLimit) appendRow(botId, 'event', { type: 'event', event: 'limit', text: planLimit.event, ...audience });
       else appendRow(botId, 'notice', { type: 'notice', text: planLimit.notice.text, tone: 'warn', terminal: true, limit: planLimit.notice.limit, ...audience });
-    } else if (getBotRow(botId)?.generation === bot.generation) appendRow(botId, 'notice', { type: 'notice', text: msg, tone: userStopped ? 'info' : needsAccess ? 'warn' : 'error', terminal: true, ...(credits ? { credits } : {}), ...stalled,
+    } else if (getBotRow(botId)?.generation === bot.generation) appendRow(botId, 'notice', { type: 'notice', text: rateLimitText ?? msg, tone: userStopped ? 'info' : needsAccess ? 'warn' : 'error', terminal: true, ...(credits ? { credits } : {}), ...stalled,
       ...(needsAccess ? { code: NEEDS_MODEL_ACCESS } : overflowEnd ? { code: CONTEXT_OVERFLOW } : {}),
       ...(!userStopped && !needsAccess && !overflowEnd && trigger.type === 'user' ? { retry: { text: trigger.text } } : {}), ...audience });
     if (ctrl.signal.aborted) console.warn('[agent] turn interrupted', { botId, jobId, source: ctrl.signal.reason instanceof TurnInterruption ? ctrl.signal.reason.source : 'unknown', ...failure });

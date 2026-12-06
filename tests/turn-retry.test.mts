@@ -112,15 +112,15 @@ test('PAR-01/B4.2: 503 four times ends with B4.2 after waits of 1, 3 and 8 s', a
   assert.equal(getLive(id).isRunning, false);
 });
 
-test('B4.4: text streamed then failure is not retried and ends with B4.2', async () => {
+test('B4.4 (G1): a stream cut after text started is retried; the preview is replaced, never duplicated', async () => {
   mode('on');
   const id = bot();
-  const v = await turn(id, () => ({ breakAfterText: 'Tea is ' }), 'Write one sentence about tea.');
-  assert.equal(model.requests.length, 1);
-  assert.equal(v.errors.length, 1);
-  // A dropped stream reads as transient (connection closed): B4.2 copy, no retry.
-  assert.equal(v.errors[0].text, B42);
-  assert.deepEqual(v.observations, []);
+  const v = await turn(id, (_b, i) => i === 0 ? { breakAfterText: 'Tea is ' } : { output: [msg('Tea is a calming drink.')] }, 'Write one sentence about tea.');
+  assert.equal(model.requests.length, 2);
+  // A dropped stream reads as transient (connection closed). The partial preview left no row; the retry's reply is the only one.
+  assert.deepEqual(v.said, ['Tea is a calming drink.']);
+  assert.deepEqual(v.errors, []);
+  assert.deepEqual(v.observations, [{ kind: 'stream_cut', mode: 'on', decision: 'retried' }]);
 });
 
 test('PAR-02: empty then text gives text', async () => {

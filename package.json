@@ -35,6 +35,7 @@
     "test:wait-kinds": "node --import tsx --test --test-concurrency=1 tests/wait-kinds.test.mts tests/wait-kinds-turn.test.mts tests/bot-waits.test.mts && npm run build -w web && node tests/wait-kinds-ui.mjs",
     "test:plan-holds-waits": "node --import tsx --test --test-concurrency=1 tests/plan-holds.test.mts tests/bot-waits.test.mts",
     "test:turn-retry": "node --import tsx --test --test-concurrency=1 tests/turn-retry.test.mts",
+    "test:retry-429-stream": "node --import tsx --test --test-concurrency=1 tests/retry-429-stream.test.mts",
     "test:routine-recovery": "node --import tsx --test --test-concurrency=1 tests/routine-recovery.test.mts tests/routine-recovery-loop.test.mts",
     "test:overflow-recovery": "node --import tsx --test --test-concurrency=1 tests/overflow-recovery.test.mts",
     "test:tenant-stream": "node --import tsx --test --test-concurrency=1 tests/tenant-stream.test.mts tests/codex-progress.test.mts",
