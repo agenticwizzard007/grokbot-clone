@@ -43,7 +43,8 @@ describe('scenario registry', () => {
 
   it('a new file in the directory registers itself, and bad files are rejected with a reason', async () => {
     const dir = tempDir();
-    for (const f of fs.readdirSync(scenarioDir)) fs.copyFileSync(path.join(scenarioDir, f), path.join(dir, f));
+    // The harness and the smoke scenario only: slices add their own scenario files beside them.
+    for (const f of fs.readdirSync(scenarioDir).filter(f => HARNESS_FILES.has(f) || f === 'smoke.mts' || !f.endsWith('.mts'))) fs.copyFileSync(path.join(scenarioDir, f), path.join(dir, f));
     fs.writeFileSync(path.join(dir, 'web-only.mts'), "export default { name: 'web-only', platforms: ['web'], async seed() { return { expect: ['x'] }; } };\n");
     fs.writeFileSync(path.join(dir, 'misnamed.mts'), "export default { name: 'other', async seed() { return { expect: ['x'] }; } };\n");
     fs.writeFileSync(path.join(dir, '_draft.mts'), 'throw new Error("not loaded");\n');
