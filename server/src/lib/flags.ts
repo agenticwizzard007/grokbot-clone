@@ -27,6 +27,8 @@ export const FLAGS = {
   routine_overlap: 'off',
   routine_strip: 'off',
   routine_recovery: 'off',
+  // G2 (P01): a chat turn a restart cut before any tool ran gets a Retry and one automatic continuation.
+  chat_restart_recovery: 'off',
   limit_schedules: 'off',
   routine_quiet: 'off',
   routine_checks: 'off',

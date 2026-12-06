@@ -11,6 +11,7 @@ import { convertSteersOnRecovery } from './steer.js';
 import { pinJobBinding, resumedNotice } from './binding.js';
 import { accountAgentCli } from '../cli/catalog.js';
 import { routineRecoveryChat } from '../routine-recovery.js';
+import { isOn } from '../lib/flags.js';
 db.exec(`CREATE TABLE IF NOT EXISTS agent_jobs (
   id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE, trigger TEXT NOT NULL,
@@ -167,6 +168,7 @@ function recoverChat(job: InterruptedJob, recoveredAt: number) {
     db.prepare('DELETE FROM pending_turns WHERE bot_id=?').run(bot.id);
   }
   const uncertain = activity.some(step => step.status === 'uncertain');
+  if (isOn('chat_restart_recovery', bot.user_id) && restartRecovery(job, trigger, bot.id, rows, activity, !!ownsPending)) return;
   appendRow(bot.id, 'notice', {
     type: 'notice', tone: 'warn', audience: 'user', jobId: job.id,
     text: uncertain
@@ -174,6 +176,40 @@ function recoverChat(job: InterruptedJob, recoveredAt: number) {
       : 'This request was interrupted by a restart and did not finish. Any partial reply is incomplete. Review the activity before sending a new request. Nothing was automatically retried.',
     recovery: { jobId: job.id, activity },
   });
+}
+/**
+ * G2 (chat_restart_recovery on): a user chat turn the restart cut before any tool was dispatched is safe to
+ * continue. Post a notice whose Retry resends the original request, and queue one continuation in the
+ * recoverJobs transaction. Returns false (caller keeps today's notice) when anything was dispatched, completed
+ * or uncertain, because a retry or continuation could then repeat an external write.
+ */
+function restartRecovery(job: InterruptedJob, trigger: any, botId: string, rows: { body: string }[],
+  activity: NonNullable<NoticeBody['recovery']>['activity'], ownsPending: boolean) {
+  const continuation = trigger.restartOfJobId !== undefined;
+  const text = trigger.type === 'user' ? trigger.text : continuation ? trigger.retryText : undefined;
+  if (typeof text !== 'string' || !text.trim()) return false;
+  if (activity.some(step => step.status !== 'interrupted' && step.status !== 'denied')) return false;
+  const callIds = rows.map(row => JSON.parse(row.body)).filter(body => body.type === 'tool-call' && typeof body.callId === 'string').map(body => body.callId);
+  // A Bot runs its chat turns serially, so any dispatch since this job started belongs to it.
+  if (db.prepare('SELECT 1 FROM tool_dispatches WHERE bot_id=? AND (created_at>=? OR call_id IN (SELECT value FROM json_each(?))) LIMIT 1')
+    .get(botId, job.started_at ?? 0, JSON.stringify(callIds))) return false;
+  // One continuation per interrupted request: a continuation the restart cuts again only offers Retry.
+  const resume = !continuation && !ownsPending && !trigger.channel && !trigger.voiceAssignment
+    && !db.prepare("SELECT 1 FROM agent_jobs WHERE bot_id=? AND json_extract(trigger,'$.parentJobId')=?").get(botId, job.id);
+  appendRow(botId, 'notice', {
+    type: 'notice', tone: resume ? 'info' : 'warn', audience: 'user', jobId: job.id,
+    text: resume
+      ? 'This request was interrupted by a restart before the Bot took any action, so it is continuing automatically. Any partial reply above is incomplete. If the result still looks wrong, use Retry to send the request again.'
+      : 'This request was interrupted by a restart before the Bot took any action. Any partial reply is incomplete. Use Retry to send the request again.',
+    retry: { text }, recovery: { jobId: job.id, activity },
+  });
+  if (resume) acceptJob(botId, {
+    type: 'system', parentJobId: job.id, restartOfJobId: job.id, retryText: text,
+    ...(trigger.coordinationRequestId ? { coordinationRequestId: trigger.coordinationRequestId } : {}),
+    ...(trigger.taskId ? { taskId: trigger.taskId } : {}), ...(trigger.goalId ? { goalId: trigger.goalId } : {}),
+    text: 'Automatic continuation after an app restart. Your previous turn on the latest user request was interrupted before you called any tool, so no action ran. Answer that request now from the start. Any partial reply you wrote before the restart is incomplete.',
+  });
+  return true;
 }
 export function beginTool(botId: string, callId: string, tool: string, binding: string) {
   return db.prepare("INSERT OR IGNORE INTO tool_dispatches(bot_id,call_id,tool,arguments_hash,state,created_at) VALUES(?,?,?,?,'dispatching',?)").run(botId, callId, tool, binding, now()).changes === 1;

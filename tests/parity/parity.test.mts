@@ -22,7 +22,7 @@ const { db } = await import('../../server/src/db.js');
 (await import('../../server/src/agent/rooms.js')).initRooms();
 const { api } = await import('../../server/src/routes.js');
 const { createBot } = await import('../../server/src/bots.js');
-const { listRows, getLive } = await import('../../server/src/store.js');
+const { listRows, getLive, appendRow } = await import('../../server/src/store.js');
 const { enqueue, interrupt, settleAgentJobs } = await import('../../server/src/agent/loop.js');
 const routines = await import('../../server/src/routines.js');
 const jobsMod = await import('../../server/src/agent/jobs.js');
@@ -314,6 +314,10 @@ test('P03 restart while a write was in flight: no silent replay', async () => {
   const id = bot();
   const job = 'job_parity_' + Math.random().toString(36).slice(2, 8);
   db.prepare("INSERT INTO agent_jobs(id,user_id,bot_id,state,trigger,created_at,started_at) VALUES(?,?,?,'running',?,?,?)").run(job, user.id, id, JSON.stringify({ type: 'user', text: 'Send the invoice.' }), Date.now() - 5000, Date.now() - 4000);
+  // G2: the write is really in flight (a running tool call with a dispatching row), so restart recovery must not continue or retry it.
+  const callId = 'call_parity_' + Math.random().toString(36).slice(2, 8);
+  appendRow(id, 'tool-call', { type: 'tool-call', callId, name: 'send_email', args: {}, label: 'Sending the invoice', status: 'running', jobId: job } as any);
+  db.prepare("INSERT INTO tool_dispatches(bot_id,call_id,tool,arguments_hash,state,created_at) VALUES(?,?,?,?,'dispatching',?)").run(id, callId, 'send_email', 'parity', Date.now() - 3000);
   let dispatchNote = 'no tool_dispatches table';
   try {
     const cols = (db.prepare("PRAGMA table_info(tool_dispatches)").all() as any[]).map(c => c.name);
