@@ -20,19 +20,24 @@ final class RunStripParityUITests: ParityUITestCase {
         let app = launchScenario()
         assertVisible()
 
-        // The dots are buttons named by their outcome, oldest first.
+        // The dots are toggle buttons (aria-pressed), which WebKit exposes as switches, named by their outcome,
+        // oldest first, inside the strip's list.
+        let strip = element("Last 7 outcomes for Morning brief, oldest first")
+        XCTAssertTrue(strip.waitForExistence(timeout: 20), "The run strip is missing")
         let outcomes = ["Ran", "Quiet: nothing new", undelivered, "Missed: Swarm was offline", "Failed: gmail returned 503",
-                        "Skipped: its previous run is still going"]
-        for outcome in outcomes {
-            XCTAssertTrue(element(outcome, type: .button).waitForExistence(timeout: 10), "No \"\(outcome)\" dot on the strip")
-        }
+                        "Skipped: its previous run is still going", "Ran"]
+        let dots = { strip.switches.count > 0 ? strip.switches : strip.buttons }
+        XCTAssertTrue(eventually(timeout: 10) { dots().count == outcomes.count }, "The strip has \(dots().count) dots, expected 7")
+        XCTAssertEqual((0..<dots().count).map { dots().element(boundBy: $0).label }, outcomes, "The dots do not read the week's outcomes, oldest first")
         attachScreenshot(named: "run-strip")
 
-        // Touch: a tap reveals the outcome as text beside the dots.
-        tapPage(element(undelivered, type: .button))
+        // Touch: a tap reveals the outcome as text beside the dots; a second tap hides it.
+        let failed = dots().element(boundBy: 2)
+        tapPage(failed)
         XCTAssertTrue(element(undelivered, type: .staticText).waitForExistence(timeout: 10), "Tapping a dot did not reveal its outcome")
+        XCTAssertEqual(failed.value as? String ?? (failed.value as? NSNumber)?.stringValue, "1", "The tapped dot is not pressed")
         attachScreenshot(named: "run-strip-dot-revealed")
-        tapPage(element(undelivered, type: .button))
+        tapPage(failed)
         XCTAssertTrue(waitUntilGone(element(undelivered, type: .staticText), timeout: 10), "A second tap did not hide the outcome")
 
         // The run view.
