@@ -23,6 +23,7 @@ import { openrouterConnection, usesPersonalOpenRouter } from '../providers/openr
 import { cachedCliCatalog, catalogModelId, connectedCliProviders } from '../cli/catalog.js';
 import { appendRow } from '../store.js';
 import { pinnedAccountRef, planAccountsMode } from '../providers/plan-accounts.js';
+import { backupCliFor } from '../providers/backup-plan-runs.js';
 
 export type BotBilling = 'plan_claude' | 'plan_codex' | 'api';
 export const BOT_BILLINGS: readonly BotBilling[] = ['plan_claude', 'plan_codex', 'api'];
@@ -144,6 +145,8 @@ export const bindingPlan = (b: RunBinding): CliProvider | null => (b.billing ===
  * own choice. undefined: no override, the account rule applies (always the case with the flag off or log).
  */
 export function boundCli(userId: string, botId: string): CliProvider | null | undefined {
+  const backup = backupCliFor(userId, botId, currentJobId()); // S21 backup_plan on: this run moved to the other plan (off: undefined)
+  if (backup) return backup;
   if (!bindingOn(userId)) return undefined;
   const pinned = jobBinding(userId, botId, currentJobId());
   if (pinned) return bindingPlan(pinned);

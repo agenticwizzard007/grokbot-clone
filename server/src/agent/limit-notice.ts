@@ -24,6 +24,7 @@ import { agentCli } from '../cli/catalog.js';
 import { cliRuntime } from '../cli/store.js';
 import { usageObservation } from '../cli/usage-history.js';
 import { appendRow, getBotRow, getRow, updateRow } from '../store.js';
+import { backupBeforeTurn, backupReady } from '../providers/backup-plan.js';
 import { cancelWait, createWait, getWait, listWaits, setWaitFire, type BotWait, type LimitResetSpec } from './waits.js';
 import type { LimitNoticeInfo, RowBody } from '../types.js';
 
@@ -177,6 +178,7 @@ const limitReason = 'Carry on when the plan limit resets.';
 export function holdMessage(userId: string, botId: string, jobId: string, time = clock()): BotWait | null {
   const hold = activeHold(userId, botId, time, jobId);
   if (!hold) return null;
+  if (backupBeforeTurn({ userId, botId, jobId, hold, time })) return null; // S21 backup_plan on: runs now on the other plan
   try {
     return createWait({ userId, botId, kind: 'limit_reset', spec: { provider: hold.provider, held: true, ...accountSpec(hold) }, originJobId: jobId, reason: limitReason, now: time });
   } catch (e) {
@@ -277,7 +279,7 @@ export function releaseHeld(userId: string, botId: string, time = clock()): { wa
 export function pausedState(userId: string, botId: string, time = clock()): { paused: false; enabled: boolean } | { paused: true; provider: PlanName; resetsAt: number | null; text: string; held: number } {
   const hold = activeHold(userId, botId, time);
   // enabled: false tells the app it need not ask again (both flags must be on for a pause).
-  if (!hold) return { paused: false, enabled: limitWaitsOn(userId) };
+  if (!hold || backupReady(userId, botId, hold, time)) return { paused: false, enabled: limitWaitsOn(userId) }; // S21: the other plan answers
   const held = listWaits(userId, { botId, status: 'waiting' }).filter(w => w.kind === 'limit_reset' && (w.spec as LimitResetSpec).held).length;
   const provider = hold.provider as PlanName;
   return { paused: true, provider, resetsAt: hold.resetsAt, text: pausedText(provider, hold.resetsAt, accountTimeZone(userId), time), held };
