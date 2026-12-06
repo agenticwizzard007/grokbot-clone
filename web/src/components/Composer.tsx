@@ -26,6 +26,9 @@ import { LimitPausedNotice } from './LimitNotice';
 import { isModelAccessNotice } from '../lib/noticeKinds';
 import { isInternalRow } from '../lib/audience';
 import { AttachmentTray, DropOverlay, addFiles, clearSentAttachments, useDraftAttachments, useFileDrop } from './composer/Attachments';
+import { clearQueued, enterIntent, isMac, noteQueued, noteSteer, requestMode, useCoarsePointer, type SendIntent } from '../lib/steer';
+import { useSteer } from '../lib/steerFlags';
+import './composer/steer.css';
 
 const MAX_LINES = 6;
 const drafts = new Map<string, string>();
@@ -111,6 +114,10 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
   const files = useDraftAttachments(draftKey);
   const fileInput = useRef<HTMLInputElement>(null);
   const attach = (list: File[]) => { const problem = addFiles(draftKey, bot.id, list); if (problem) setError(problem); };
+  // S18 (turn_steer, enter_steers): Steer and Queue while a turn runs. Both off: main's composer.
+  const steerFlags = useSteer(s => s.flags);
+  const coarse = useCoarsePointer();
+  const steering = steerFlags.turnSteer === 'on' && running;
 
   // Per-bot drafts.
   // Phones don't take focus on open: it would raise the keyboard over the conversation.
@@ -261,7 +268,7 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
     return () => window.removeEventListener('keydown', k);
   }, [accountId, bot.id]);
 
-  const send = async () => {
+  const send = async (intent: SendIntent = 'send') => {
     const t = text.trim();
     const attachmentIds = files.readyIds;
     if ((!t && !files.items.length) || sending || pendingSends.has(draftKey) || !isActiveComposer(accountId, bot.id)) return;
@@ -272,9 +279,14 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
     const current = () => useStore.getState().user?.id === accountId && pendingSends.get(draftKey) === request;
     setSending(true); setError(null);
     const sentAt = Date.now();
+    // Only text steers; a message with files queues behind the turn.
+    const mode = requestMode(intent === 'steer' && files.items.length ? 'queue' : intent, steerFlags, running);
+    const turnStartedAt = useStore.getState().live[bot.id]?.startedAt ?? null;
     try {
       const submission = beginSubmission(draftKey, t, attachmentIds);
-      await api.send(bot.id, t, submission.id, undefined, attachmentIds);
+      const sent = await api.send(bot.id, t, submission.id, undefined, attachmentIds, mode);
+      if (steering && sent?.steerId) noteSteer(sent.steerId, sent.status ?? 'pending');
+      else if (steering && mode === 'queue' && typeof sent?.row?.seq === 'number') noteQueued(bot.id, sent.row.seq, turnStartedAt);
       acknowledgeSubmission(draftKey, submission.id);
       clearSentAttachments(draftKey, attachmentIds);
       // MF-011: if the event stream stays silent for this Bot, reload its rows once.
@@ -298,7 +310,15 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
     };
     document.addEventListener('focusin', trackFocus);
     try {
-      await api.interrupt(bot.id);
+      const stopped = await api.interrupt(bot.id);
+      // B12.4 (turn_steer on): Stop dropped unapplied steers and queued messages; their text returns to the box.
+      clearQueued(bot.id);
+      const restore = stopped?.restore?.text?.trim();
+      if (restore) {
+        const current = draftText(draftKey).trim();
+        drafts.set(draftKey, current ? `${restore}\n\n${current}` : restore);
+        notifyDraft(draftKey);
+      }
       if (!moved && active.current && isActiveComposer(accountId, bot.id)) ref.current?.focus({ preventScroll: true });
     } catch (e) {
       if (active.current && isActiveComposer(accountId, bot.id)) setError((e as Error).message);
@@ -388,7 +408,7 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
       {accessMissing && !endsWithAccessPrompt && <ModelAccessPrompt variant="dock" botId={bot.id} botName={bot.name} />}
       <LimitPausedNotice botId={bot.id} draft={text} />
       {animated && <span className="composer__glow" aria-hidden />}
-      <div className={`composer${animated ? ' has-effort' : ''}${ultra ? ' is-ultracode' : ''}`}>
+      <div className={`composer${animated ? ' has-effort' : ''}${ultra ? ' is-ultracode' : ''}${steering ? ' is-steering' : ''}`}>
 
         <div className="composer__bar">
         <div className="composer__left">
@@ -436,7 +456,9 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
             attach(list);
           }}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); }
+            // D6: Enter steers and Cmd or Ctrl+Enter queues while a turn runs; touch keeps Return as a newline.
+            const intent = enterIntent({ key: e.key, shift: e.shiftKey, mod: e.metaKey || e.ctrlKey, composing: e.nativeEvent.isComposing }, { flags: steerFlags, coarse, running });
+            if (intent) { e.preventDefault(); void send(intent); }
           }}
           aria-label={`Message ${bot.name}`}
         />
@@ -455,15 +477,26 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
           >
             {connecting ? <LoaderCircle size={16} className="composer__voice-spinner" aria-hidden /> : inCall ? <PhoneOff size={16} aria-hidden /> : <Icon name="mic" />}
             </button>}
+          {steering && coarse && (
+            <button type="button" className="composer__cta composer__cta--label composer__queue" onClick={() => send('queue')}
+              disabled={sending || files.uploading || !hasDraft} aria-label="Queue" title="Queue: send after this turn">
+              Queue
+            </button>
+          )}
           {running && !hasDraft ? (
-            <button type="button" className="composer__cta" onClick={stop} aria-label="Stop" title="Stop">
-              <Icon name="stop" size={14} />
+            <button type="button" className={`composer__cta${steering ? ' composer__cta--label' : ''}`} onClick={stop} aria-label="Stop" title="Stop">
+              {steering ? 'Stop' : <Icon name="stop" size={14} />}
+            </button>
+          ) : hasDraft && steering && hasText && !files.items.length ? (
+            <button type="button" className="composer__cta composer__cta--label" onClick={() => send('steer')}
+              disabled={sending} aria-label="Steer" title={steerTitle(steerFlags.enterSteers === 'on', coarse)}>
+              Steer
             </button>
           ) : hasDraft ? (
             <button
               type="button"
               className="composer__cta"
-              onClick={send}
+              onClick={() => send()}
               disabled={sending || files.uploading || (!hasText && !files.readyIds.length)}
               aria-label="Send"
               title="Send (Enter)"
@@ -483,6 +516,13 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
 // These are the Bot fields used by the composer, its model menu and dictation.
 // Preview, unread and presence updates belong to the sidebar, not the draft.
 const composerBotKeys = ['id', 'name', 'model', 'effort', 'fast', 'voiceLanguage', 'generation'] as const;
+
+/** S18: the Steer button's hint names the keys of the D6 mapping (or the Queue button on touch). */
+function steerTitle(enterSteers: boolean, coarse: boolean) {
+  if (coarse) return 'Steer: add this to the running turn';
+  const mod = isMac() ? 'Cmd+Enter' : 'Ctrl+Enter';
+  return enterSteers ? `Steer (Enter). Queue (${mod})` : `Steer (${mod}). Queue (Enter)`;
+}
 
 /** The same live-call action is always available, including with a saved draft. */
 export function liveVoiceMenuItem(onSelect: () => void, inCall: boolean, switchTo?: string, connecting = false) {

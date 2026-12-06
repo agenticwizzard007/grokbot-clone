@@ -35,6 +35,8 @@ export const FLAGS = {
   job_notify: 'off',
   per_bot_binding: 'off',
   turn_steer: 'off',
+  // S18 (D6): with turn_steer on, Enter steers and Cmd or Ctrl+Enter queues. Off keeps Enter queueing.
+  enter_steers: 'off',
   overflow_recovery: 'off',
   window_compaction: 'off',
   routine_test_run: 'off',

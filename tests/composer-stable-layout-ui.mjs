@@ -40,6 +40,8 @@ async function checkCase(browser, { width, theme, sample }) {
       if (path === '/api/models') return { json: { ...sample, defaultModel: sample.id,
         models: sample.provider === 'codex-cli' ? [] : [{ id: sample.id, name: sample.label, short: sample.label, author: sample.mark, efforts: ['low', 'medium', 'high'], defaultEffort: 'medium', billing: sample.billing }], favourites: [] } };
       if (path === '/api/voice/end') return { json: { ok: true } };
+      // The desktop usage panel refreshes its connections in the background; unrelated to the composer.
+      if (path === '/api/usage/connections/refresh') return { json: { ok: true } };
       return null;
     };
     const bots = sample.name === 'claude-max' && [390, 1280].includes(width) ? fixture.bots : [fixture.bots[0]];
@@ -183,7 +185,7 @@ async function checkCase(browser, { width, theme, sample }) {
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     }
     assert.deepEqual(errors, []);
-    assert.ok(writes.every(write => write.path === '/api/voice/end'), 'only local End calls were made');
+    assert.ok(writes.every(write => write.path === '/api/voice/end' || write.path === '/api/usage/connections/refresh'), 'only local End calls were made');
     await page.context().close();
 }
 try {
