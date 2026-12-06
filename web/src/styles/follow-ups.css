@@ -1,0 +1,5 @@
+/* B8.7 Follow-ups list in Bot settings: wraps at 390 wide, never clips. */
+.follow-ups { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
+.follow-ups__title { margin: 0; font-size: 13px; font-weight: 600; line-height: 18px; color: var(--color-text-primary); }
+.follow-ups .follow-ups__text { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+.follow-ups__item .cfg-item__actions .cfg-btn { min-height: 32px; white-space: nowrap; }

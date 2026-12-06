@@ -12,8 +12,13 @@
  *
  * Kinds are a registry: this slice has time and limit_reset; later slices register url_contains, url_missing,
  * computer_job_done and bot_idle with registerWaitKind().
+ *
+ * Follow-ups (S12, agent/follow-ups.ts): a wait with follow_up=1 was set by the Bot's wait_until tool. When it fires
+ * or expires (flag on) the same transaction accepts the Bot's job and posts the follow-up event row through the
+ * registered announcer, so the person sees B8.4 or B8.5 once and then the Bot's turn (its kind's onFire, read by
+ * waitFire for the agent loop, says what that turn runs).
  */
-import { db, now as clock } from '../db.js';
+import { db, now as clock, addColumn } from '../db.js';
 import { assertTenant, isTenant, tenantId } from '../deployment.js';
 import { newId } from '../lib/ids.js';
 import { flagMode, observe } from '../lib/flags.js';
@@ -38,11 +43,18 @@ db.exec(`CREATE TABLE IF NOT EXISTS bot_waits (
   decided_at INTEGER);
 CREATE INDEX IF NOT EXISTS bot_waits_due ON bot_waits(status, next_check_at);
 CREATE INDEX IF NOT EXISTS bot_waits_owner ON bot_waits(user_id, bot_id, status);`);
+// S12 follow-ups (additive): follow_up marks a wait set by the Bot's wait_until tool; item_key and prompted feed the
+// per item follow-up limits; fire_data keeps the excerpt a check saw when it fired (shown to the model only as fenced data).
+addColumn('bot_waits', 'follow_up', 'INTEGER NOT NULL DEFAULT 0');
+addColumn('bot_waits', 'item_key', 'TEXT');
+addColumn('bot_waits', 'prompted', 'INTEGER NOT NULL DEFAULT 0');
+addColumn('bot_waits', 'fire_data', 'TEXT');
+db.exec('CREATE INDEX IF NOT EXISTS bot_waits_item ON bot_waits(user_id, bot_id, item_key, created_at)');
 
 export type WaitStatus = 'waiting' | 'fired' | 'expired' | 'cancelled';
 export interface WaitContext { userId: string; botId: string; now: number }
-/** fire: start the Bot's job now. Otherwise check again at nextCheckAt (UTC ms). */
-export type WaitCheck = { fire: true } | { fire: false; nextCheckAt: number };
+/** fire: start the Bot's job now (data: what the check saw, kept for the Bot's turn). Otherwise check again at nextCheckAt (UTC ms). */
+export type WaitCheck = { fire: true; data?: string } | { fire: false; nextCheckAt: number };
 /**
  * What a fired wait's job runs (agent/loop.ts reads it for a { type: 'wait' } job). prompt is the request text.
  * sendHeld: prompt is the person's own held message (it goes to the model as their message, with its attachments);
@@ -75,6 +87,13 @@ export function registerWaitKind<Spec>(name: string, kind: WaitKind<Spec>): void
   kinds.set(name, kind);
 }
 export const waitKinds = () => [...kinds.keys()];
+/** The registered kind (follow-ups parse a spec up front with it). */
+export const waitKind = (name: string): Readonly<WaitKind<any>> | undefined => kinds.get(name);
+export type WaitEvent = 'fired' | 'expired';
+/** Posts the follow-up event row (B8.4, B8.5) inside the fire or expiry transaction. Set once by agent/follow-ups.ts. */
+type Announcer = (wait: BotWait, event: WaitEvent, jobId: string) => void;
+let announcer: Announcer | undefined;
+export function setWaitAnnouncer(fn: Announcer): void { announcer ??= fn; }
 /** Adds the onFire hook to a registered kind that has none (a kind registered here, run by a later slice). */
 export function setWaitFire(name: string, onFire: NonNullable<WaitKind['onFire']>): void {
   const kind = kinds.get(name);
@@ -86,7 +105,8 @@ export function setWaitFire(name: string, onFire: NonNullable<WaitKind['onFire']
 /** The fired wait's work, for agent/loop.ts. null when the wait is not this account's, not fired, or its kind runs nothing. */
 export async function waitFire(userId: string, waitId: string): Promise<{ wait: BotWait; fire: WaitFire } | null> {
   const wait = getWait(userId, waitId);
-  if (!wait || wait.status !== 'fired') return null;
+  // An expired follow-up also runs its turn (B8.5, then the Bot's turn); other expired waits run nothing.
+  if (!wait || !(wait.status === 'fired' || (wait.status === 'expired' && wait.followUp))) return null;
   const fire = await kinds.get(wait.kind)?.onFire?.(wait);
   return fire && typeof fire.prompt === 'string' ? { wait, fire } : null;
 }
@@ -101,6 +121,7 @@ const SCAN_BATCH = 200;
 const REASON_MAX = 500;
 const SPEC_MAX_BYTES = 8 * 1024;
 const MAX_WAITING_PER_BOT = 50;
+const FIRE_DATA_MAX = 4000;
 
 const finiteTime = (value: unknown, what: string): number => {
   if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) throw new Error(`${what} must be a time in milliseconds.`);
@@ -137,20 +158,26 @@ registerWaitKind<LimitResetSpec>('limit_reset', {
 interface WaitRow {
   id: string; user_id: string; bot_id: string; kind: string; spec: string; reason: string; origin_job_id: string | null; routine_id: string | null;
   status: WaitStatus; next_check_at: number; expires_at: number; errors: number; fired_job_id: string | null; created_at: number; decided_at: number | null;
+  follow_up?: number; item_key?: string | null; prompted?: number; fire_data?: string | null;
 }
 export interface BotWait {
   id: string; userId: string; botId: string; kind: string; spec: unknown; reason: string; originJobId: string | null; routineId: string | null;
   status: WaitStatus; nextCheckAt: number; expiresAt: number; errors: number; firedJobId: string | null; createdAt: number; decidedAt: number | null;
+  /** Set by the Bot's wait_until tool (follow-ups). */
+  followUp: boolean; itemKey: string | null; prompted: boolean; fireData: string | null;
 }
 const toWait = (r: WaitRow): BotWait => ({
   id: r.id, userId: r.user_id, botId: r.bot_id, kind: r.kind, spec: JSON.parse(r.spec), reason: r.reason, originJobId: r.origin_job_id,
   routineId: r.routine_id, status: r.status, nextCheckAt: r.next_check_at, expiresAt: r.expires_at, errors: r.errors,
   firedJobId: r.fired_job_id, createdAt: r.created_at, decidedAt: r.decided_at,
+  followUp: r.follow_up === 1, itemKey: r.item_key ?? null, prompted: r.prompted === 1, fireData: r.fire_data ?? null,
 });
 
 export interface CreateWaitInput {
   userId: string; botId: string; kind: string; spec: unknown; reason?: string;
   originJobId?: string | null; routineId?: string | null; expiresAt?: number; now?: number;
+  /** Follow-ups only (agent/follow-ups.ts): marks the row and runs its checks inside the insert transaction. */
+  followUp?: { itemKey: string; prompted: boolean; guard?: () => void };
 }
 
 /** Server only (tools and routes come later). Throws when bot_waits is off for the account. */
@@ -173,9 +200,11 @@ export function createWait(input: CreateWaitInput): BotWait {
     if (!db.prepare('SELECT 1 FROM bots WHERE id=? AND user_id=?').get(input.botId, input.userId)) throw new Error('Agent not found.');
     const n = (db.prepare("SELECT count(*) n FROM bot_waits WHERE user_id=? AND bot_id=? AND status='waiting'").get(input.userId, input.botId) as { n: number }).n;
     if (n >= MAX_WAITING_PER_BOT) throw new Error('This agent has too many open waits.');
-    db.prepare(`INSERT INTO bot_waits(id,user_id,bot_id,kind,spec,reason,origin_job_id,routine_id,status,next_check_at,expires_at,errors,created_at)
-      VALUES (?,?,?,?,?,?,?,?,'waiting',?,?,0,?)`).run(id, input.userId, input.botId, input.kind, specText, reason, input.originJobId ?? null, input.routineId ?? null, nextCheckAt, expiresAt, time);
-  })();
+    input.followUp?.guard?.();
+    db.prepare(`INSERT INTO bot_waits(id,user_id,bot_id,kind,spec,reason,origin_job_id,routine_id,status,next_check_at,expires_at,errors,created_at,follow_up,item_key,prompted)
+      VALUES (?,?,?,?,?,?,?,?,'waiting',?,?,0,?,?,?,?)`).run(id, input.userId, input.botId, input.kind, specText, reason, input.originJobId ?? null, input.routineId ?? null, nextCheckAt, expiresAt, time,
+      input.followUp ? 1 : 0, input.followUp?.itemKey ?? null, input.followUp?.prompted ? 1 : 0);
+  }).immediate();
   return getWait(input.userId, id)!;
 }
 
@@ -233,6 +262,8 @@ async function scanOne(row: WaitRow, time: number, result: ScanResult) {
   if (isTenant && row.user_id !== tenantId) return;
   const mode = flagMode('bot_waits', row.user_id);
   if (mode === 'off') return;
+  // Past expiry nothing is checked (no page fetch): a wait due during downtime that missed its expiry only expires.
+  if (time >= row.expires_at) return expire(row, time, mode === 'on', result);
   const kind = kinds.get(row.kind);
   let check: WaitCheck;
   try {
@@ -241,26 +272,59 @@ async function scanOne(row: WaitRow, time: number, result: ScanResult) {
   } catch (e) {
     return noteError(row, time, e);
   }
-  if (check.fire && time < row.expires_at) {
+  if (check.fire) {
     let fired: string | null | undefined;
-    try { fired = fire(row, time, mode === 'on'); }
+    try { fired = fire(row, time, mode === 'on', check.data); }
     catch (e) { return noteError(row, time, e); }
     if (fired === undefined) return;
     const jobId = fired;
     result.fired.push({ waitId: row.id, jobId, botId: row.bot_id });
     observe({ flag: 'bot_waits', kind: row.kind, decision: 'fire', userId: row.user_id, botId: row.bot_id, jobId, detail: { waitId: row.id } });
-    if (jobId && startJob) { try { startJob(jobId, row.user_id, row.bot_id); } catch (e) { console.warn('[waits] job not started:', row.id, (e as Error)?.message ?? String(e)); } }
+    if (jobId) start(row, jobId);
     return;
   }
-  if (time >= row.expires_at) {
-    if (db.prepare("UPDATE bot_waits SET status='expired',decided_at=? WHERE id=? AND user_id=? AND status='waiting'").run(time, row.id, row.user_id).changes) {
-      result.expired.push(row.id);
-      observe({ flag: 'bot_waits', kind: row.kind, decision: 'expire', userId: row.user_id, botId: row.bot_id, detail: { waitId: row.id } });
-    }
-    return;
+  const next = Math.min(Math.max(check.nextCheckAt, time + 1), row.expires_at);
+  // A check that ran without error ends any error backoff (page checks go back to every minute).
+  db.prepare("UPDATE bot_waits SET next_check_at=?,errors=0 WHERE id=? AND user_id=? AND status='waiting'").run(next, row.id, row.user_id);
+}
+
+function start(row: WaitRow, jobId: string) {
+  if (!startJob) return;
+  try { startJob(jobId, row.user_id, row.bot_id); } catch (e) { console.warn('[waits] job not started:', row.id, (e as Error)?.message ?? String(e)); }
+}
+
+/**
+ * Expiry. A follow-up (flag on) also accepts the Bot's job and posts B8.5 in the same transaction, so the person
+ * hears once that it ended and the Bot gets its turn; any other wait just moves to expired.
+ */
+function expire(row: WaitRow, time: number, acting: boolean, result: ScanResult) {
+  let jobId: string | null = null;
+  let changed = false;
+  try {
+    db.transaction(() => {
+      assertTenant(row.user_id);
+      changed = db.prepare("UPDATE bot_waits SET status='expired',decided_at=? WHERE id=? AND user_id=? AND status='waiting'").run(time, row.id, row.user_id).changes === 1;
+      if (!changed || !acting || row.follow_up !== 1) return;
+      if (!db.prepare('SELECT 1 FROM bots WHERE id=? AND user_id=?').get(row.bot_id, row.user_id)) return;
+      const job = acceptJob(row.bot_id, { type: 'wait', waitId: row.id });
+      db.prepare('UPDATE bot_waits SET fired_job_id=? WHERE id=? AND user_id=?').run(job.id, row.id, row.user_id);
+      jobId = job.id;
+      announce({ ...row, status: 'expired', decided_at: time, fired_job_id: job.id }, 'expired', job.id);
+    }).immediate();
+  } catch (e) {
+    return noteError(row, time, e);
   }
-  const next = check.fire ? row.expires_at : Math.min(Math.max(check.nextCheckAt, time + 1), row.expires_at);
-  db.prepare("UPDATE bot_waits SET next_check_at=? WHERE id=? AND user_id=? AND status='waiting'").run(next, row.id, row.user_id);
+  if (!changed) return;
+  result.expired.push(row.id);
+  observe({ flag: 'bot_waits', kind: row.kind, decision: 'expire', userId: row.user_id, botId: row.bot_id, ...(jobId ? { jobId } : {}), detail: { waitId: row.id } });
+  if (jobId) start(row, jobId);
+}
+
+/** The follow-up event row. A failure here never undoes the fire: the Bot's turn still runs. */
+function announce(row: WaitRow, event: WaitEvent, jobId: string) {
+  if (row.follow_up !== 1 || !announcer) return;
+  try { announcer(toWait(row), event, jobId); }
+  catch (e) { console.warn('[waits] follow-up row failed:', row.id, (e as Error)?.message ?? String(e)); }
 }
 
 /**
@@ -268,16 +332,19 @@ async function scanOne(row: WaitRow, time: number, result: ScanResult) {
  * transaction. Returns the job id (null in log mode), or undefined when another scan already decided the row.
  * A failed acceptJob rolls back the claim, so the wait stays waiting.
  */
-function fire(row: WaitRow, time: number, acting: boolean): string | null | undefined {
+function fire(row: WaitRow, time: number, acting: boolean, data?: string): string | null | undefined {
   return db.transaction((): string | null | undefined => {
     assertTenant(row.user_id);
     const claimed = db.prepare("UPDATE bot_waits SET status='fired',decided_at=? WHERE id=? AND user_id=? AND status='waiting'").run(time, row.id, row.user_id).changes;
     if (!claimed) return undefined;
+    const fireData = typeof data === 'string' && data ? data.slice(0, FIRE_DATA_MAX) : null;
+    if (fireData) db.prepare('UPDATE bot_waits SET fire_data=? WHERE id=? AND user_id=?').run(fireData, row.id, row.user_id);
     if (!acting) return null;
     const bot = db.prepare('SELECT 1 FROM bots WHERE id=? AND user_id=?').get(row.bot_id, row.user_id);
     if (!bot) throw new Error('Agent not found.');
     const job = acceptJob(row.bot_id, { type: 'wait', waitId: row.id });
     db.prepare('UPDATE bot_waits SET fired_job_id=? WHERE id=? AND user_id=?').run(job.id, row.id, row.user_id);
+    announce({ ...row, status: 'fired', decided_at: time, fired_job_id: job.id, fire_data: fireData }, 'fired', job.id);
     return job.id;
   }).immediate();
 }

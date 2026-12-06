@@ -65,6 +65,7 @@ import { flowStore } from '../flow/summary.js';
 import { VAULT_TOOLS, maybeVaultFill, vaultPolicy } from '../vault/fill.js';
 import { COMPUTER_JOB_TOOLS, COMPUTER_JOB_TOOL_NAMES } from './computer-job-tools.js';
 import { SHOW_FILE_TOOLS, saveScreenshot } from './show-file-tools.js';
+import { WAIT_TOOLS, WAIT_TOOL_NAMES, waitToolsOffered } from './wait-tools.js';
 import { registerEffects, type EffectClass } from './effects.js';
 import { testRunDraft, withTestRunDrafts } from '../routines/test-run.js';
 import { ROUTINE_FOLLOWUP_TOOLS, ROUTINE_FOLLOWUP_TOOL_NAMES, routineFollowupsOffered } from './tools-routine-followups.js';
@@ -187,6 +188,8 @@ export const TOOLS: ToolDef[] = [
   // Images and files from the Bot's computer, shown in the chat (fix 1205-b).
   ...withEffects(SHOW_FILE_TOOLS, { show_image: 'local', attach_file: 'local' }),
   ...ROUTINE_FOLLOWUP_TOOLS,
+  // Follow-ups (wait_until, list_waits, cancel_wait), flag bot_waits. Effect classes are set in wait-tools.ts.
+  ...WAIT_TOOLS,
   {
     name: 'get_platform_state',
     effect: 'read',
@@ -923,6 +926,7 @@ export function functionSchemas(botId?: string, ctx?: Pick<ToolCtx, 'userId' | '
   return TOOLS.filter(t => !handoffToolNames.has(t.name) || handoffsAvailable).filter((t) => (!UI_TOOL_NAMES.has(t.name) || uiAvailable) && (!botId || allowedDuringSetup(botId, t.name)) && (t.name !== 'save_agent_setup' || !!botId && isConfiguring(botId)))
     .filter(t => !REQUIREMENTS_TOOL_NAMES.has(t.name) || uiAvailable && !!bot && uiAdaptEnabled(db, bot.user_id))
     .filter(t => !ROUTINE_FOLLOWUP_TOOL_NAMES.has(t.name) || routineFollowupsOffered(ctx?.jobId))
+    .filter(t => !WAIT_TOOL_NAMES.has(t.name) || waitToolsOffered(bot))
     .filter((t) => (!['create_bot', 'replicate_bot', 'retry_bot_setup', 'update_profile', 'inspect_teammate_setup', 'prepare_teammate_setup', 'get_team_state', 'get_team_records', 'read_team_source', 'read_team_job'].includes(t.name) || canCreate)).filter((t) => t.name !== 'shell' || computers.capabilities.shell).filter((t) => !COMPUTER_JOB_TOOL_NAMES.has(t.name) || computers.capabilities.jobs === true).filter((t) => !t.name.startsWith('browser_') || computers.capabilities.browser).filter((t) => !MAC_APP_TOOLS.has(t.name) || computers.capabilities.apps === true).filter((t) => t.name !== 'copy_file_to_mac' || computers.capabilities.files === true).map((t) => ({
     type: 'function',
     name: t.name,

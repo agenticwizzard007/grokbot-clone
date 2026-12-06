@@ -69,6 +69,7 @@ import { saveOutput } from './handoffs/outputs.js';
 import { messageRefSchema } from './handoffs/handoff-service.js';
 import { vaultApi } from './vault/routes.js';
 import { limitApi } from './routes-limit.js';
+import { waitsApi } from './routes-waits.js';
 
 configureFlowRefresh(enqueueSystemRequest);
 
@@ -162,6 +163,8 @@ api.route('/', activityApi);
 api.route('/', steerApi);
 // Plan limit notice actions (B5.1 to B5.5).
 api.route('/', limitApi);
+// Follow-ups (wait_until): the Bot settings list and Cancel (session required above).
+api.route('/', waitsApi);
 
 // The standalone service routers return records. Add the UI envelopes here while
 // retaining the record fields for existing API clients and the service tests.

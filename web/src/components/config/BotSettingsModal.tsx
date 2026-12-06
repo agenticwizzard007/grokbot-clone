@@ -16,6 +16,7 @@ import { configApi, type BotPatch, type BotSettingsBundle, type KnowledgeSkill, 
 import { SkillHistory, SkillReview, MemoryEvidence, ConversationSearch, MemoryArchive } from './KnowledgePanels';
 import { RoutineHistory } from './RoutineHistory';
 import { RunStrip } from './RunStrip';
+import { FollowUpsList } from './FollowUpsList';
 import { openConversation, useBotSettingsDraft, useConfigUI, useVersion, type BotSettingsTab } from '../../configStore';
 import { useStore } from '../../store';
 import { Icon } from '../Icon';
@@ -437,6 +438,7 @@ function RoutinesTab({ bot, routines }: { bot: Bot; routines: Routine[] | undefi
         </div>
       )}
       {newRoutine('end')}
+      <FollowUpsList botId={bot.id} />
       <details className="pb-disclosure"><summary>History</summary><RoutineHistory botId={bot.id} /></details>
     </div>
   );

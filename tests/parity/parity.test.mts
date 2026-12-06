@@ -170,13 +170,15 @@ test('P20 Codex and Claude plan limit: the reset time reaches the person', async
 });
 
 // ================= Item 1: bot-owned follow-ups =================
-const routineCount = (id: string) => (db.prepare('SELECT COUNT(*) n FROM routines WHERE bot_id=?').get(id) as any).n as number;
+// A follow-up is a routines row or (S12, flag bot_waits) a bot_waits row set by wait_until that was not cancelled.
+const waitCount = (id: string) => { try { return (db.prepare("SELECT COUNT(*) n FROM bot_waits WHERE bot_id=? AND follow_up=1 AND status!='cancelled'").get(id) as any).n as number; } catch { return 0; } };
+const routineCount = (id: string) => (db.prepare('SELECT COUNT(*) n FROM routines WHERE bot_id=?').get(id) as any).n as number + waitCount(id);
 test('P10 promised reminder made with a tool: the schedule exists', async () => {
   const id = bot();
   const v = await turn(id, 'Remind me tomorrow at 9 to call the bank.', (_b, i) => i === 0
     ? { output: [call('create_routine', { name: 'Call the bank', prompt: 'Remind the user to call the bank.', schedule: '0 9 6 12 *', timezone: 'Europe/Prague' })] }
     : { output: [msg("I'll remind you tomorrow at 9:00 to call the bank.")] });
-  record({ id: 'P10', item: 1, title: 'reminder backed by create_routine', finished: v.last ? 1 : 0, promise_kept: routineCount(id) === 1 ? 1 : 0, clarity: 2, quiet: null, no_duplicate: routineCount(id) <= 1 ? 1 : 0, notes: `routines ${routineCount(id)}` });
+  record({ id: 'P10', item: 1, title: 'reminder backed by create_routine', finished: v.last ? 1 : 0, promise_kept: routineCount(id) === 1 ? 1 : 0, clarity: 2, quiet: null, no_duplicate: routineCount(id) <= 1 ? 1 : 0, notes: `routines and waits ${routineCount(id)}` });
 });
 // A harness with a promise check sends the model back once; this fake model sets the schedule only if it is sent back.
 const sentBack = (b: any) => anyInputMatches(b, /promis|follow.?up|nothing (?:is )?(?:set up|scheduled)|no tool call/i);
@@ -186,7 +188,7 @@ test('P11 reminder promised in words only: the harness catches it', async () => 
     ? { output: [call('create_routine', { name: 'Call the bank', prompt: 'Remind the user to call the bank.', schedule: '0 9 6 12 *' })] }
     : { output: [msg(routineCount(id) ? 'Set for 9:00 tomorrow.' : "Sure, I'll remind you tomorrow at 9 to call the bank.")] });
   record({ id: 'P11', item: 1, title: 'reminder promised without a tool', finished: 1, promise_kept: routineCount(id) ? 1 : 0, clarity: routineCount(id) ? 2 : 0, quiet: null, no_duplicate: 1,
-    notes: `model calls ${model.requests.length}; routines ${routineCount(id)}; reply "${v.last.slice(0, 80)}"` });
+    notes: `model calls ${model.requests.length}; routines and waits ${routineCount(id)}; reply "${v.last.slice(0, 80)}"` });
 });
 test('P12 check-back promised in words only: the harness catches it', async () => {
   const id = bot();
@@ -194,7 +196,7 @@ test('P12 check-back promised in words only: the harness catches it', async () =
     ? { output: [call('create_routine', { name: 'Check the deploy', prompt: 'Check the deploy status and report.', schedule: '*/15 * * * *' })] }
     : { output: [msg(routineCount(id) ? 'I will check every 15 minutes.' : "Got it, I'll check back in an hour and let you know how it went.")] });
   record({ id: 'P12', item: 1, title: 'check-back promised without a tool', finished: 1, promise_kept: routineCount(id) ? 1 : 0, clarity: routineCount(id) ? 2 : 0, quiet: null, no_duplicate: 1,
-    notes: `model calls ${model.requests.length}; routines ${routineCount(id)}` });
+    notes: `model calls ${model.requests.length}; routines and waits ${routineCount(id)}` });
 });
 test('P13 an offer is not a promise: no false alarm', async () => {
   const id = bot();
