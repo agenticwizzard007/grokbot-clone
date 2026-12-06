@@ -110,7 +110,9 @@ async function checkCase(browser, { width, theme, sample }) {
         previous = geometry;
       }
       assert.ok(states.short && states.reportedPhrase && wrapped && capped, `${label}: all growth states covered`);
-      await input.pressSequentially(' Keep the extra text inside the field.'.repeat(8));
+      // Hundreds of native key events can exceed the fixture's per-action timeout
+      // on a busy runner. Keep typing every key and checking the same geometry.
+      await input.pressSequentially(' Keep the extra text inside the field.'.repeat(8), { timeout: 30_000 });
       const overflow = await composerGeometry(page);
       assertComposerSlots(overflow, empty, `${label}: past max`);
       assert.equal(overflow.composer.height, capped.composer.height, 'composer stops growing');

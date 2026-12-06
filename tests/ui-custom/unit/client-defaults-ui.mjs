@@ -59,8 +59,8 @@ try {
     const pending = new Set(); let lastRequest = 0;
     page.on('request', request => {
       const url = new URL(request.url());
-      if (url.origin === server.base && (['/api/handoff-settings', '/api/handoff-task-links'].includes(url.pathname)
-        || /^\/api\/bots\/[^/]+\/flow$/.test(url.pathname))) {
+      if (url.origin === server.base && url.pathname.startsWith('/api/')
+        && ['fetch', 'xhr'].includes(request.resourceType())) {
         pending.add(request); lastRequest = Date.now();
       }
     });
@@ -110,16 +110,24 @@ try {
           await markdown.scrollIntoViewIfNeeded();
           await markdown.locator('h1, h2, p').first().waitFor();
         }
-        // HO-I enables task and message actions after its policy request resolves.
-        // Wait for Flow and handoff responses and their renders before measuring boxes.
+        // Route panels can fetch their contents after their shell is visible.
+        // Wait for local API responses and their renders before measuring boxes.
         const deadline = Date.now() + 15000;
         while (pending.size || Date.now() - lastRequest < 500) {
-          if (Date.now() > deadline) throw new Error(`${key}: Flow and handoff data did not settle`);
+          if (Date.now() > deadline) throw new Error(`${key}: Route data did not settle`);
           await page.waitForTimeout(50);
         }
         // Artifact cards load separately from their route; their placeholders also
         // change Page height. The deliberate chat-loading state remains measurable.
         await page.locator('.skeleton-page:visible, .skeleton-tasks:visible, .skeleton-tasks-board:visible, .skeleton-details:visible, .skeleton-setup:visible, .settings-page-loading:visible, .artifact-skeleton:visible').first().waitFor({ state: 'hidden' });
+        // These panels fetch data after their route skeleton disappears. Compare
+        // the loaded fixture, not a transient learning form or usage placeholder.
+        if (route.name === 'bot-settings-learning' || route.name === 'settings-learning') await page.locator('.learning-flags').waitFor();
+        if (route.name === 'settings-subscriptions') {
+          await page.locator('.subscription-settings .settings-billing button:not([disabled])').first().waitFor();
+          // The default fixture has no connected plans.
+          await page.locator('.subscription-settings .status-empty').waitFor();
+        }
         await page.evaluate(() => document.fonts.ready);
         const result = await page.evaluate(() => {
           // Ignore transient chat scroll restoration when comparing structure.
