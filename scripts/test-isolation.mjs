@@ -7,6 +7,7 @@ if (!process.env.TEST_DATABASE_URL) {
 }
 const files = [
   'tenant-cross-access',
+  'tenant-flags',
   'platform-onboarding', 'platform-onboarding-auth',
   'cloud-endpoints', 'docker-platform', 'platform-bringup',
   'docker-tenants', 'docker-tenant-policy', 'docker-lifecycle',

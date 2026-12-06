@@ -1,4 +1,5 @@
 import {TenantNames} from './tenant-names.js';
+import { forwardedFlags } from '../lib/flag-env.js';
 import { tenantMeteringEnabled } from '../runtime/meter-contract.js';
 import {setTimeout as delay} from 'node:timers/promises';
 import { pinnedImage } from '../runtime/container-policy.js';
@@ -65,7 +66,7 @@ export class FlyTenants extends TenantNames {
     const machine=await this.request('POST',`/apps/${segment(app)}/machines`,{name:'tenant',region,skip_launch:true,config:{
       image,guest:{...guest},mounts:[{volume,path:'/data'}],
       services:[],metadata:{swarm_tenant:tenant,swarm_generation:generation},
-      env:{SWARM_TENANT_ID:tenant,SWARM_VOLUME_ID:volume,SWARM_RUNTIME_GENERATION:generation,PLATFORM_URL:process.env.PLATFORM_URL,COMPOSIO_GATEWAY_URL:process.env.COMPOSIO_GATEWAY_URL,
+      env:{...forwardedFlags(),SWARM_TENANT_ID:tenant,SWARM_VOLUME_ID:volume,SWARM_RUNTIME_GENERATION:generation,PLATFORM_URL:process.env.PLATFORM_URL,COMPOSIO_GATEWAY_URL:process.env.COMPOSIO_GATEWAY_URL,
         ...(collectUsage?{TENANT_USAGE_COLLECTION:'1'}:{}),...(collectMeter?{TENANT_METERING:'1'}:{})},
       restart:{policy:'on-failure',max_retries:5},
     }});
