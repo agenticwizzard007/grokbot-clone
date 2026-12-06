@@ -358,6 +358,13 @@ describe('static checks', () => {
       assert.doesNotMatch(text, /console\.(log|info)\(/, file);
     }
   });
+  it('the iOS app installs no app delegate and never registers for remote pushes in this build', () => {
+    // An app delegate adaptor in SwarmApp broke the iOS parity launch (the demo page showed
+    // "Couldn't load your Bots"). Token registration lands with the Push Notifications capability.
+    for (const file of ['apple/Swarm/SwarmApp.swift', 'apple/Swarm/Notifications.swift', 'apple/Swarm/NotificationsLogic.swift']) {
+      assert.doesNotMatch(read(file), /UIApplicationDelegateAdaptor|registerForRemoteNotifications/, file);
+    }
+  });
   it('one mount line in routes.ts and one tick line in proactive.ts', () => {
     assert.equal(read('server/src/routes.ts').split('\n').filter((l) => l.includes('push/routes.js')).length, 1);
     assert.equal(read('server/src/proactive.ts').split('\n').filter((l) => l.includes('push/dispatch.js')).length, 1);

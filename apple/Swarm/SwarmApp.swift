@@ -14,10 +14,6 @@ struct SwarmApp: App {
 
     // Needs-you notifications (Notifications.swift): the tap delegate and the iOS background refresh.
     init() { NeedsYouNotifier.install() }
-    #if os(iOS)
-    // S28: receives the device token for remote pushes (only requested when remote_push is on).
-    @UIApplicationDelegateAdaptor(RemotePushAppDelegate.self) private var remotePushDelegate
-    #endif
 
     var body: some Scene {
         #if os(macOS)

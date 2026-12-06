@@ -251,10 +251,11 @@ enum NeedsYouPermission: Equatable {
 
 // MARK: Remote push (PAR-58, S28)
 //
-// The server's remote_push flag (off by default) lets a closed iOS app still alert: the app
-// registers its Apple device token with POST /api/push/devices and the server pushes each
-// needs-you item once. GET /api/push/config exists only while the flag is 'log' or 'on' for the
-// account; the app registers only on 'on' and only once notifications are allowed.
+// The server's remote_push flag (off by default) lets a closed iOS app still alert: the server
+// pushes each needs-you item once to the account's registered devices. The app already treats a
+// delivered remote push as its item's notification (noticeIdentifier). The registration helpers
+// below (config, token hex, body) are for the device registration step, which needs the Push
+// Notifications capability and lands with the Apple push key; this build does not register.
 
 /// The body of GET /api/push/config.
 struct RemotePushConfig: Decodable, Equatable {
@@ -265,9 +266,6 @@ struct RemotePushConfig: Decodable, Equatable {
 }
 
 enum RemotePush {
-    /// How often the app asks the server again whether to register (and refreshes its token).
-    static let recheckSeconds: TimeInterval = 6 * 3600
-
     /// The Apple device token as lowercase hex, the form POST /api/push/devices takes.
     static func hex(_ token: Data) -> String {
         token.map { String(format: "%02x", $0) }.joined()
