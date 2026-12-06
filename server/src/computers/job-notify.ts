@@ -22,7 +22,7 @@
  * wake_on_exit (B10.2): the end of the job wakes the Bot once, in the same transaction that records the wake.
  */
 import { createHash, randomBytes } from 'node:crypto';
-import { db, now as clock } from '../db.js';
+import { addColumn, db, now as clock } from '../db.js';
 import { env } from '../env.js';
 import { assertTenant } from '../deployment.js';
 import { flagMode, observe } from '../lib/flags.js';
@@ -37,6 +37,7 @@ import { registerWaitKind, waitKinds, type BotWait, type WaitFire } from '../age
 import { jobNoteDeliveryId, retainJobNote } from '../trigger-events.js';
 import { getComputerJob, isActiveJob, type ComputerJobRow } from './job-store.js';
 import { vmFor } from './cloudvm.js';
+import { JobCapacityError } from '../agent/jobs.js';
 
 db.exec(`CREATE TABLE IF NOT EXISTS computer_job_notify (
   job_id TEXT PRIMARY KEY REFERENCES computer_jobs(id) ON DELETE CASCADE,
@@ -53,6 +54,9 @@ db.exec(`CREATE TABLE IF NOT EXISTS computer_job_notify (
   revoked_reason TEXT
 );
 CREATE INDEX IF NOT EXISTS computer_job_notify_wake ON computer_job_notify(wake_state);`);
+addColumn('computer_job_notify', 'next_admit_at', 'INTEGER NOT NULL DEFAULT 0');
+addColumn('computer_job_notify', 'admit_failures', 'INTEGER NOT NULL DEFAULT 0');
+addColumn('computer_job_notify', 'admit_error', 'TEXT');
 
 /** MPR-07.3 limits. */
 export const JOB_NOTE_LIMITS = { perHour: 60, maxChars: 4000, burstMs: 10_000, hourMs: 3600_000 } as const;
@@ -75,6 +79,7 @@ export const notifyUrl = () => `${env.serverUrl.replace(/\/+$/, '')}/api/jobs/no
 export interface JobNotifyRow {
   job_id: string; user_id: string; bot_id: string; token_hash: string; vm_generation: string; wake_on_exit: number;
   wake_state: string | null; wake_text: string | null; wake_wait_id: string | null; created_at: number; revoked_at: number | null; revoked_reason: string | null;
+  next_admit_at: number; admit_failures: number; admit_error: string | null;
 }
 export const jobNotifyRow = (jobId: string) => db.prepare('SELECT * FROM computer_job_notify WHERE job_id=?').get(jobId) as JobNotifyRow | undefined;
 
@@ -197,7 +202,20 @@ async function loopEnqueue(): Promise<Enqueue> {
 function admitTurn(enqueue: Enqueue, job: ComputerJobRow, o: { exit?: boolean; shown: string; deliveryIds: string[]; time: number }): string | null {
   ensureJobNoteKind();
   return transactionWithEffects(() => {
+    const state = jobNotifyRow(job.id);
+    if (!state || state.next_admit_at > o.time) return null;
     const waitId = newId('wait');
+    // Claim before enqueueing, inside the same transaction. A failed enqueue rolls the
+    // claim back. Another process with an old scan snapshot must not admit a second turn.
+    if (o.exit) {
+      if (!db.prepare("UPDATE computer_job_notify SET wake_state='admitted',wake_wait_id=? WHERE job_id=? AND wake_state='due'").run(waitId, job.id).changes) return null;
+    } else if (state.wake_state === 'due') {
+      return null; // Pending notes belong to the exit wake, including while it is deferred.
+    }
+    const mark = db.prepare("UPDATE job_note_events SET turn_state='admitted', wait_id=? WHERE delivery_id=? AND turn_state='pending'");
+    let claimed = 0;
+    for (const id of o.deliveryIds) claimed += mark.run(waitId, id).changes;
+    if (!o.exit && !claimed) return null;
     const spec: NoteSpec = { computerJobId: job.id, ...(o.exit ? { exit: true as const } : {}) };
     db.prepare(`INSERT INTO bot_waits(id,user_id,bot_id,kind,spec,reason,origin_job_id,routine_id,status,next_check_at,expires_at,errors,created_at,decided_at)
       VALUES (?,?,?,?,?,?,?,NULL,'fired',?,?,0,?,?)`).run(waitId, job.user_id, job.bot_id, JOB_NOTE_WAIT_KIND, JSON.stringify(spec), o.shown.slice(0, 500),
@@ -205,14 +223,26 @@ function admitTurn(enqueue: Enqueue, job: ComputerJobRow, o: { exit?: boolean; s
     const agentJobId = enqueue(job.bot_id, { type: 'wait', waitId });
     if (!agentJobId) throw new Error('A job note turn needs a durable job receipt.');
     db.prepare('UPDATE bot_waits SET fired_job_id=? WHERE id=?').run(agentJobId, waitId);
-    const mark = db.prepare("UPDATE job_note_events SET turn_state='admitted', wait_id=? WHERE delivery_id=? AND turn_state='pending'");
-    for (const id of o.deliveryIds) mark.run(waitId, id);
-    if (o.exit) db.prepare("UPDATE computer_job_notify SET wake_state='admitted', wake_wait_id=? WHERE job_id=? AND wake_state='due'").run(waitId, job.id);
+    db.prepare('UPDATE computer_job_notify SET next_admit_at=0,admit_failures=0,admit_error=NULL WHERE job_id=?').run(job.id);
     return agentJobId;
   });
 }
 
 const pendingNotes = (jobId: string) => db.prepare("SELECT delivery_id, text FROM job_note_events WHERE job_id=? AND turn_state='pending' ORDER BY received_at, seq").all(jobId) as { delivery_id: string; text: string }[];
+
+/** Capacity is expected deferral. Other failures are logged once per distinct cause until admission succeeds. */
+function deferAdmission(jobId: string, error: unknown, time: number) {
+  const message = error instanceof JobCapacityError ? null : redactNote((error as Error)?.message ?? String(error)).slice(0, 240);
+  const shouldLog = db.transaction(() => {
+    const row = jobNotifyRow(jobId);
+    if (!row || row.next_admit_at > time) return false;
+    const delay = Math.min(15 * 60_000, 60_000 * 2 ** Math.min(row.admit_failures, 4));
+    db.prepare('UPDATE computer_job_notify SET next_admit_at=?,admit_failures=admit_failures+1,admit_error=? WHERE job_id=?')
+      .run(time + delay, message ?? row.admit_error, jobId);
+    return message !== null && message !== row.admit_error;
+  }).immediate();
+  if (shouldLog) console.warn('[job-notify] admission deferred', jobId, message);
+}
 
 let draining: Promise<string[]> | null = null;
 /**
@@ -224,9 +254,11 @@ export function drainJobNotes(time = clock()): Promise<string[]> {
     const admitted: string[] = [];
     try {
       if (!db.open) return admitted;
-      const wakes = db.prepare("SELECT job_id FROM computer_job_notify WHERE wake_state='due' ORDER BY created_at").all() as { job_id: string }[];
+      const wakes = db.prepare("SELECT job_id FROM computer_job_notify WHERE wake_state='due' AND next_admit_at<=? ORDER BY created_at").all(time) as { job_id: string }[];
       const bursts = db.prepare(`SELECT e.job_id, MIN(e.received_at) first, j.status FROM job_note_events e JOIN computer_jobs j ON j.id=e.job_id
-        WHERE e.turn_state='pending' GROUP BY e.job_id ORDER BY first`).all() as { job_id: string; first: number; status: string }[];
+        JOIN computer_job_notify n ON n.job_id=e.job_id
+        WHERE e.turn_state='pending' AND n.next_admit_at<=? AND (n.wake_state IS NULL OR n.wake_state!='due')
+        GROUP BY e.job_id ORDER BY first`).all(time) as { job_id: string; first: number; status: string }[];
       if (!wakes.length && !bursts.length) return admitted;
       const enqueue = await loopEnqueue();
       for (const { job_id } of wakes) {
@@ -238,7 +270,7 @@ export function drainJobNotes(time = clock()): Promise<string[]> {
           const shown = jobNotifyRow(job_id)?.wake_text ?? jobEndedText(job.name, job.status, job.exit_code);
           const id = admitTurn(enqueue, job, { exit: true, shown, deliveryIds: notes.map(n => n.delivery_id), time });
           if (id) admitted.push(id);
-        } catch (e) { console.warn('[job-notify] wake not admitted', job_id, (e as Error)?.message ?? e); }
+        } catch (e) { deferAdmission(job_id, e, time); }
       }
       for (const b of bursts) {
         if (isActiveJob(b.status) && b.first > time - JOB_NOTE_LIMITS.burstMs) continue;
@@ -251,7 +283,7 @@ export function drainJobNotes(time = clock()): Promise<string[]> {
           const shown = notes.length === 1 ? jobNoteText(job.name, notes[0].text) : `${notes.length} notes from background job ${quoted(job.name)}.`;
           const id = admitTurn(enqueue, job, { shown, deliveryIds: notes.map(n => n.delivery_id), time });
           if (id) admitted.push(id);
-        } catch (e) { console.warn('[job-notify] note turn not admitted', b.job_id, (e as Error)?.message ?? e); }
+        } catch (e) { deferAdmission(b.job_id, e, time); }
       }
     } catch (e) {
       console.warn('[job-notify] drain failed', (e as Error)?.message ?? e);

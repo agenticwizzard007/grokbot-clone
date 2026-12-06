@@ -21,6 +21,7 @@ import { flagMode, observe } from '../lib/flags.js';
 import { needsYou } from '../routes-attention.js';
 import { accountsWithDevices, forgetPushDevice, pushDevices, tokenLabel } from './devices.js';
 import { activePushSender, pushMessageFor, type PushOutcome } from './sender.js';
+import { needsYouNotificationsEnabled } from '../notification-preferences.js';
 
 /** At most this many pushes per device per pass; older new items are marked seen without one. */
 export const MAX_PER_PASS = 5;
@@ -55,6 +56,7 @@ export async function pushPassFor(userId: string, time = now()): Promise<PushPas
   const result = empty();
   const mode = flagMode('remote_push', userId);
   if (mode === 'off') return result;
+  if (!needsYouNotificationsEnabled(userId)) return result;
   const devices = pushDevices(userId);
   if (!devices.length) return result;
   const sender = mode === 'on' ? activePushSender() : null;

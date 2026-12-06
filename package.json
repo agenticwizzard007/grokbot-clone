@@ -33,7 +33,7 @@
     "test:routine-checks": "node --import tsx --test --test-concurrency=1 tests/routine-checks.test.mts",
     "test:composer-steer": "node --import tsx --test --test-concurrency=1 tests/composer-steer.test.mts && node tests/composer-steer-ui.mjs",
     "test:feature-flags": "node --import tsx --test --test-concurrency=1 tests/feature-flags.test.mts",
-    "test:native-notifications": "node --import tsx --test --test-concurrency=1 tests/native-notifications.test.mts",
+    "test:native-notifications": "node --import tsx --test --test-concurrency=1 tests/native-notifications.test.mts && npm run build -w web && node tests/notification-preferences-ui.mjs",
     "test:native-connect-prompt": "node --import tsx --test --test-concurrency=1 tests/native-connect-prompt.test.mts",
     "test:remote-push": "node --import tsx --test --test-concurrency=1 tests/remote-push.test.mts",
     "test:parity-platform": "node --import tsx --test --test-concurrency=1 tests/parity-platform.test.mts",

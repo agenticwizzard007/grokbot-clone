@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, mock, test } from 'node:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
 import { Hono } from 'hono';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-job-notify-'));
@@ -48,11 +49,12 @@ function stubScreen() {
 
 /** Turns admitted for notes: durable agent jobs, never run (no model in tests). */
 const turns: { botId: string; trigger: any; id: string }[] = [];
-notify.configureJobNotify({ enqueue: (botId, trigger) => { const { id } = acceptJob(botId, trigger); turns.push({ botId, trigger, id }); return id; } });
+const enqueue = (botId: string, trigger: any) => { const { id } = acceptJob(botId, trigger); turns.push({ botId, trigger, id }); return id; };
+notify.configureJobNotify({ enqueue });
 
 const setFlag = (mode: 'off' | 'log' | 'on' | null) => { if (mode === null) delete process.env.SWARM_FLAG_JOB_NOTIFY; else process.env.SWARM_FLAG_JOB_NOTIFY = mode; };
 beforeEach(() => { setFlag('on'); stubScreen(); });
-afterEach(() => { mock.restoreAll(); vm.started = []; vm.status = { state: 'running' }; turns.length = 0; setFlag(null); });
+afterEach(() => { mock.restoreAll(); notify.configureJobNotify({ enqueue }); vm.started = []; vm.status = { state: 'running' }; turns.length = 0; setFlag(null); });
 
 const tool = (name: string) => COMPUTER_JOB_TOOLS.find(t => t.name === name)!;
 const start = async (args: Record<string, unknown>, extra: Record<string, unknown> = {}) => {
@@ -272,4 +274,107 @@ describe('MPR-07.5 a note-started turn cannot start a background job', () => {
     await start({ command: 'sleep 1', name: 'allowed' }, { jobId: normal });
     assert.equal(db.prepare("SELECT count(*) FROM computer_jobs WHERE name='allowed'").pluck().get(), 1);
   });
+});
+
+test('LR waits-6: forged and stale tokens return 401 before the oversized-body response', async () => {
+  const stale = await start({ command: 'true', name: 'stale' });
+  await endJob(stale.jobId, { state: 'succeeded', exitCode: 0 });
+  const live = await start({ command: 'sleep 60', name: 'live' });
+  const body = JSON.stringify({ text: 'x'.repeat(70_000), seq: 1 });
+  const before = db.prepare('SELECT COUNT(*) FROM job_note_events').pluck().get();
+  for (const token of [undefined, 'sjt_' + 'x'.repeat(43), stale.token, live.token]) {
+    const res = await app.request('/api/jobs/notify', { method: 'POST', headers: {
+      'content-type': 'application/json', 'content-length': String(Buffer.byteLength(body)),
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+    }, body });
+    assert.equal(res.status, token === live.token ? 413 : 401);
+  }
+  assert.equal(db.prepare('SELECT COUNT(*) FROM job_note_events').pluck().get(), before);
+  assert.equal(turns.length, 0);
+});
+
+test('LR waits-5: queue capacity defers a wake and its notes quietly, then admits both once', async () => {
+  const { jobId, token } = await start({ command: 'true', name: 'capacity', wake_on_exit: true });
+  await post(token, { text: 'Finished work', seq: 1 });
+  const fill: string[] = [];
+  const count = () => Number(db.prepare("SELECT COUNT(*) FROM agent_jobs WHERE user_id='u1' AND state IN ('queued','running') AND json_extract(trigger,'$.type')!='learning-review'").pluck().get());
+  while (count() < 64) fill.push(acceptJob(ctx.botId, { type: 'user', text: 'queued' }).id);
+  let attempts = 0;
+  notify.configureJobNotify({ enqueue: (botId, trigger) => { attempts++; return enqueue(botId, trigger); } });
+  const warnings: string[] = [];
+  mock.method(console, 'warn', (...args) => { warnings.push(args.join(' ')); });
+  try {
+    await endJob(jobId, { state: 'succeeded', exitCode: 0 });
+    const first = notify.jobNotifyRow(jobId)!;
+    assert.equal(first.wake_state, 'due');
+    assert.equal(first.admit_failures, 1);
+    assert.equal(attempts, 1, 'the pending notes cannot bypass a deferred exit wake');
+    for (let i = 0; i < 10; i++) await notify.drainJobNotes(first.next_admit_at - 1);
+    assert.equal(attempts, 1);
+    await notify.drainJobNotes(first.next_admit_at);
+    const second = notify.jobNotifyRow(jobId)!;
+    assert.equal(second.next_admit_at - first.next_admit_at, 120_000);
+    assert.equal(attempts, 2);
+    assert.deepEqual(warnings, []);
+    assert.equal(db.prepare("SELECT COUNT(*) FROM bot_waits WHERE json_extract(spec,'$.computerJobId')=?").pluck().get(jobId), 0, 'failed admission rolled back its claim and wait');
+    for (const id of fill) db.prepare('DELETE FROM agent_jobs WHERE id=?').run(id);
+    await notify.drainJobNotes(second.next_admit_at);
+    await notify.drainJobNotes(second.next_admit_at + 60_000);
+    assert.equal(turnsFor(jobId).length, 1);
+    assert.match(await promptOf(turnsFor(jobId)[0]), /Finished work/);
+    assert.equal(notify.jobNotifyRow(jobId)!.next_admit_at, 0);
+  } finally { for (const id of fill) db.prepare('DELETE FROM agent_jobs WHERE id=?').run(id); }
+});
+
+test('LR waits-5: repeated unexpected admission errors back off to 15 minutes and log once', async () => {
+  const { jobId, token } = await start({ command: 'sleep 60', name: 'deferred-note' });
+  await post(token, { text: 'A result', seq: 1 });
+  let attempts = 0;
+  notify.configureJobNotify({ enqueue: () => { attempts++; throw new Error('Test admission unavailable'); } });
+  const warnings: string[] = [];
+  mock.method(console, 'warn', (...args) => { warnings.push(args.join(' ')); });
+  let time = later(20_000);
+  for (const delay of [60_000, 120_000, 240_000, 480_000, 900_000, 900_000]) {
+    await notify.drainJobNotes(time);
+    assert.equal(notify.jobNotifyRow(jobId)!.next_admit_at, time + delay);
+    await notify.drainJobNotes(time + delay - 1);
+    time += delay;
+  }
+  assert.equal(attempts, 6);
+  assert.equal(warnings.length, 1);
+  notify.configureJobNotify({ enqueue });
+  await notify.drainJobNotes(time);
+  await notify.drainJobNotes(time + 60_000);
+  assert.equal(turnsFor(jobId).length, 1);
+  assert.equal(notify.jobNotifyRow(jobId)!.admit_error, null);
+});
+
+test('LR waits-3: two processes with the same pending snapshot admit one exit wake or note burst', async () => {
+  for (const exit of [true, false]) {
+    const { jobId, token } = await start({ command: 'sleep 60', name: exit ? 'race-exit' : 'race-note', wake_on_exit: exit });
+    await post(token, { text: 'Concurrent result', seq: 1 });
+    if (exit) {
+      db.prepare("UPDATE computer_jobs SET status='succeeded',exit_code=0 WHERE id=?").run(jobId);
+      notify.noteJobEnded((await import('../server/src/computers/job-store.js')).getComputerJob(jobId)!, 'succeeded');
+    }
+    const barrier = fs.mkdtempSync(path.join(root, 'race-'));
+    const workers = [0, 1].map(index => {
+      const child = spawn(process.execPath, ['--import', 'tsx', 'tests/fixtures/job-notify-drain.mts', barrier, String(index), String(later(60_000)), exit ? 'wake' : 'note'], { env: process.env, stdio: ['ignore', 'pipe', 'pipe'] });
+      let stderr = '';
+      child.stderr.on('data', data => { stderr += String(data); });
+      return new Promise<void>((resolve, reject) => {
+        child.on('error', reject);
+        child.on('close', code => code === 0 ? resolve() : reject(new Error(`Drain worker failed: ${stderr}`)));
+      });
+    });
+    await Promise.all(workers);
+    const waits = db.prepare("SELECT id,fired_job_id FROM bot_waits WHERE kind='job_note' AND json_extract(spec,'$.computerJobId')=?").all(jobId) as { id: string; fired_job_id: string }[];
+    assert.equal(waits.length, 1);
+    assert.ok(waits[0].fired_job_id);
+    assert.equal(db.prepare('SELECT COUNT(*) FROM agent_jobs WHERE id=?').pluck().get(waits[0].fired_job_id), 1);
+    assert.equal(db.prepare('SELECT wait_id FROM job_note_events WHERE job_id=?').pluck().get(jobId), waits[0].id);
+    await notify.drainJobNotes(later(120_000));
+    assert.equal(db.prepare("SELECT COUNT(*) FROM bot_waits WHERE json_extract(spec,'$.computerJobId')=?").pluck().get(jobId), 1);
+    fs.rmSync(barrier, { recursive: true, force: true });
+  }
 });

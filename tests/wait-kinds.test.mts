@@ -247,6 +247,21 @@ test('B8.6: at most 3 follow-ups and 1 unprompted follow-up per day per item', (
   assert.ok(third.wait.itemKey?.startsWith('page:example.com/kettle|in stock'));
 });
 
+test('LR waits-2: seven-day reminders keep an hour of delivery grace and fire once on the next tick', async () => {
+  for (const offset of [7 * DAY, 7 * DAY - 30_000]) {
+    const { user, bot } = account();
+    const at = T0 + offset;
+    const { wait } = follow(user, bot, 'time', { at }, { reason: 'Remind them next week' });
+    assert.equal(wait.expiresAt, at + HOUR);
+    await scanWaits(T0 + 7 * DAY + MIN);
+    await scanWaits(T0 + 7 * DAY + 2 * MIN);
+    assert.equal(row(wait.id).status, 'fired');
+    assert.equal(waitJobs(wait.id).length, 1);
+    assert.match((await waitFire(user, wait.id))!.fire.prompt, /A follow-up you set with wait_until is due/);
+    assert.doesNotMatch(followUpRows(bot).join('\n'), /offline|missed/);
+  }
+});
+
 test('downtime: a wait due while the server was down fires once on start if before expiry, else expires with B8.5 (fake clock, restart)', async () => {
   const { user, bot } = account();
   const at = T0 + 10 * MIN;

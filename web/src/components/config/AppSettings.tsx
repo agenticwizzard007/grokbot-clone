@@ -4,6 +4,7 @@ import { AgentsInfoTip } from '../../handoffs/AgentsInfoTip';
 import { Section, Card, Row, ButtonGroup } from '../layout';
 import { ProviderMark } from '../ProviderMark';
 import { ApprovalLevelSettings } from './ApprovalLevelSettings';
+import { NotificationsSettings } from './NotificationsSettings';
 import { InputLatencyDiagnostics } from '../InputLatencyDiagnostics';
 import { prefetchApps } from '../../lib/appsCatalogCache';
 import { visibleConnections, connectionStatus } from '@shared/connection-details';
@@ -211,7 +212,7 @@ function GeneralSection() {
           <Switch label="Show details panel" on={detailsDefault} onChange={v => { writeDetailsDefault(accountId, v); setDetailsDefault(v); }} />
         </SettingRow>}<SettingRow icon={Clock3} title="Time zone" sub={accountTimeZoneLabel((user as (User & { timezone?: string | null }) | null)?.timezone)}>
           <button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => useConfigUI.getState().openAppSettings('account')}>Change</button>
-        </SettingRow></Card>
+        </SettingRow><NotificationsSettings key={accountId} /></Card>
     </Section>
     {/* Phones and touch screens have no keyboard shortcuts; Diagnostics stays available. */}
     {!keyboard ? <div className="layout-section__footer settings-general__diagnostics">{diagnostics}</div> : <Section title="Keyboard" footer={diagnostics}>

@@ -101,7 +101,7 @@ export const api = {
 };
 
 export interface NeedsYouItem { id: string; type: 'setup_review' | 'approval' | 'question' | 'connect'; botId: string; botName: string; title: string; createdAt: number; seq: number | null }
-export interface AccountPreferences { askBeforeComputer: boolean; apiApprovalLevel: 'standard' | 'every_action' }
+export interface AccountPreferences { askBeforeComputer: boolean; apiApprovalLevel: 'standard' | 'every_action'; needsYouNotifications?: boolean }
 export interface ConversationSearchHit { botId: string; botName: string; seq: number; generation: number; role: string; text: string; createdAt: number }
 
 /** Open a Composio redirect in a centered popup. */

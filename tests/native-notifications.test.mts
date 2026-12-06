@@ -143,3 +143,44 @@ describe('Apple sources', () => {
     for (const file of ['Notifications.swift', 'NotificationsLogic.swift', 'NotificationsDebug.swift']) assert.doesNotMatch(swift(file), /[–—]/, file);
   });
 });
+
+describe('LR waits-1: account notification preference', () => {
+  it('persists through the account API, scopes to the session and suppresses alerts without hiding waiting items', async () => {
+    const { Hono } = await import('hono');
+    const { preferencesApi } = await import('../server/src/routes-preferences.js');
+    const { needsYouNotificationsEnabled } = await import('../server/src/notification-preferences.js');
+    const { default: Database } = await import('better-sqlite3');
+    const app = new Hono().route('/api/account', preferencesApi).route('/api', attentionApi);
+    const other = await helpers.createUser({ id: 'notifications-other', email: 'notifications-other@example.test' });
+    setOverride(other.userId, 'native_notifications', 'on');
+    const call = (user: typeof owner, body?: unknown) => app.request('/api/account/preferences', {
+      method: body ? 'PATCH' : 'GET', headers: { Cookie: `swarm_session=${user.session}`, 'content-type': 'application/json' },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    assert.equal((await (await call(owner)).json() as any).needsYouNotifications, true);
+    const before = needsYouSummary(owner.userId);
+    const off = await call(owner, { needsYouNotifications: false });
+    assert.equal(off.status, 200);
+    assert.equal((await off.json() as any).needsYouNotifications, false);
+    assert.deepEqual(needsYouBody(owner.userId), { ...before, nativeNotifications: 'off' });
+    assert.equal((await (await call(other)).json() as any).needsYouNotifications, true);
+    assert.equal((await call(owner, { askBeforeComputer: true })).status, 200);
+    assert.equal(needsYouNotificationsEnabled(owner.userId), false, 'unrelated preferences do not reset the choice');
+    const reopened = new Database(process.env.DB_PATH!, { readonly: true });
+    assert.equal(reopened.prepare('SELECT needs_you FROM notification_preferences WHERE user_id=?').pluck().get(owner.userId), 0);
+    reopened.close();
+    assert.equal((await call(owner, { needsYouNotifications: 'false' })).status, 400);
+    assert.equal((await call(owner, { needsYouNotifications: false, userId: other.userId })).status, 400);
+    assert.equal((await app.request('/api/account/preferences', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ needsYouNotifications: true }) })).status, 401);
+    assert.equal(needsYouNotificationsEnabled(owner.userId), false);
+    setOverride(owner.userId, 'native_notifications', 'off');
+    setOverride(owner.userId, 'remote_push', 'off');
+    assert.ok(!('needsYouNotifications' in await (await call(owner)).json() as any));
+    assert.deepEqual(needsYouBody(owner.userId), before, 'flag off retains the original needs-you response');
+    assert.equal((await call(owner, { needsYouNotifications: true })).status, 400);
+    setOverride(owner.userId, 'native_notifications', 'on');
+    assert.equal((await (await call(owner)).json() as any).needsYouNotifications, false, 'rollout changes preserve the saved choice');
+    assert.equal((await call(owner, { needsYouNotifications: true })).status, 200);
+    assert.equal(needsYouBody(owner.userId).nativeNotifications, 'on');
+  });
+});

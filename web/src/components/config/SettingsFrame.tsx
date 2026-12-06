@@ -7,6 +7,7 @@ import { NAV, deviceNavFilter, matches, SettingsNavButton } from './settingsNavi
 import { navigation, useConfigUI, type AppSection } from '../../configStore';
 import { useStore } from '../../store';
 import { useCompactLayout } from '../../lib/useCompactLayout';
+import { api } from '../../lib/api';
 import '../../styles/config.css';
 import '../../styles/settings.css';
 import '../../styles/access-settings.css';
@@ -42,7 +43,16 @@ function restoreSettingsFocus(caller: HTMLElement | null) {
 /** Settings fills the shell with its own section navigation. */
 export function AppSettings({ onBackToChat }: { onBackToChat: () => void }) {
   const { status: appearanceStatus } = useUiConfig();
-  const availableNav = NAV.map(group => ({ ...group, items: group.items.filter(item => deviceNavFilter(item) && (appearanceStatus !== 'disabled' || item.id !== 'appearance')) }));
+  const accountId = useStore(s => s.user?.id);
+  const [notificationsAvailable, setNotificationsAvailable] = useState(false);
+  useEffect(() => {
+    let active = true;
+    setNotificationsAvailable(false);
+    api.preferences().then(p => { if (active) setNotificationsAvailable(p.needsYouNotifications !== undefined); }).catch(() => {});
+    return () => { active = false; };
+  }, [accountId]);
+  const availableNav = NAV.map(group => ({ ...group, items: group.items.filter(item => deviceNavFilter(item) && (appearanceStatus !== 'disabled' || item.id !== 'appearance'))
+    .map(item => notificationsAvailable && item.id === 'general' ? { ...item, keywords: `${item.keywords} notifications needs you alerts mac iphone ios` } : item) }));
   const section = useConfigUI((s) => s.appSettings);
   const currentScreen = navigation.screen;
   const aboutUse = currentScreen?.kind === 'settings' && currentScreen.use;
