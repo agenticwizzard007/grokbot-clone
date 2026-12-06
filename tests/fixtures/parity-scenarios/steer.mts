@@ -3,7 +3,7 @@
 // bubbles read "Steered" and "Sent as a new message"; the composer offers Steer and Queue while a turn
 // runs (Enter steers and Cmd+Enter queues on a hardware keyboard, the Queue button on touch).
 // tests/composer-steer-ui.mjs drives the keys and buttons (touch at 390 included); this scenario covers the
-// web check and the Mac smoke. The iOS test (testSteerAndQueueOnTouch) lands with a regenerated Xcode project.
+// web check and the Mac smoke. On iOS, steer-touch.mts extends it with a running turn (testSteerAndQueueOnTouch, S26).
 import type { Scenario } from './registry.mts';
 
 export const STEERED = 'Also compare the free tiers.';
