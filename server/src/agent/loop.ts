@@ -78,6 +78,7 @@ import { isVaultApprovalKey, scrubToolResult } from '../vault/fill.js';
 import { scrubVaultDeep } from '../vault/redact.js';
 import { audit as vaultAudit } from '../vault/store.js';
 import { routineFollowupContext } from '../routines/followups.js';
+import { backupAfterLimit } from '../providers/backup-plan.js';
 
 // A native CLI generation can span the entire agent workflow, including tool
 // calls. Let it finish or be cancelled; an API request keeps its own deadline.
@@ -743,6 +744,8 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
     } else if (getBotRow(botId)?.generation === bot.generation) appendRow(botId, 'notice', { type: 'notice', text: rateLimitText ?? msg, tone: userStopped ? 'info' : needsAccess ? 'warn' : 'error', terminal: true, ...(credits ? { credits } : {}), ...stalled,
       ...(needsAccess ? { code: NEEDS_MODEL_ACCESS } : overflowEnd ? { code: CONTEXT_OVERFLOW } : {}),
       ...(!userStopped && !needsAccess && !overflowEnd && trigger.type === 'user' ? { retry: { text: trigger.text } } : {}), ...audience });
+    // S21 (backup_plan on, off by default): an opted-in Bot's own request runs on the account's other plan. Never an API.
+    if (hold && getBotRow(botId)?.generation === bot.generation) backupAfterLimit({ userId, botId, jobId, hold, trigger, toolDispatched: toolRows.length > 0, replyShown: replyShown.has(ctx), enqueue: t => enqueue(botId, t) });
     if (ctrl.signal.aborted) console.warn('[agent] turn interrupted', { botId, jobId, source: ctrl.signal.reason instanceof TurnInterruption ? ctrl.signal.reason.source : 'unknown', ...failure });
     else console.error('[agent] turn failed', botId, failure ?? {});
     throw new Error('Task did not complete. Review its activity before retrying.');

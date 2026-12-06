@@ -18,6 +18,7 @@ import { SkillHistory, SkillReview, MemoryEvidence, ConversationSearch, MemoryAr
 import { RoutineHistory } from './RoutineHistory';
 import { RunStrip } from './RunStrip';
 import { FollowUpsList } from './FollowUpsList';
+import { BotBackupPlan } from './BotBackupPlan';
 import { openConversation, useBotSettingsDraft, useConfigUI, useVersion, type BotSettingsTab } from '../../configStore';
 import { useStore } from '../../store';
 import { Icon } from '../Icon';
@@ -221,6 +222,7 @@ function GeneralTab({ bot, onClose, draft: generalDraft, setDraft }: { bot: Bot;
     <Field label="Model"><BotModelField value={draft.model} onChange={chooseModel} detail={supportedEfforts.length && selectedEffort ? effortLabel(selectedEffort, modelInfo) : ''} /></Field>
     <BotRunsOn bot={bot} />
     <BotPlanAccount bot={bot} />
+    <BotBackupPlan bot={bot} />
     <Field label="Instructions" htmlFor="cfg-instructions"><textarea id="cfg-instructions" className="text-input cfg-textarea" rows={4} value={draft.instructions} maxLength={8000} onChange={e => put('instructions', e.target.value)} /></Field>
     <Row className="pb-approvals-row" title="Approvals" trailing={<button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => useConfigUI.getState().openAppSettings('permissions')}>Permissions</button>} />
     <details className="pb-disclosure"><summary>More</summary>

@@ -14,6 +14,8 @@ import { defaultModel, hasModelAccess, llmProvider, openrouterModels, type Model
 import { verifyDirectKey } from './settings.js';
 import { getBotRow } from './store.js';
 import { ANALYTICS_RANGES, botAnalytics, type AnalyticsRange } from './analytics.js';
+import { agentCli } from './cli/catalog.js';
+import { backupPlanOn, backupSettingView, isBackupChoice, setBotBackupChoice } from './providers/backup-plan.js';
 
 /**
  * /api/models: the composer's model picker (every signed-in user, not just the owner): the models the
@@ -193,6 +195,27 @@ modelsApi.put('/bots/:id/binding', async (c) => {
   // Only new runs read it: a running run keeps the binding it was admitted with.
   setBotBilling(user.id, b.id, p.billing);
   return c.json(await botBindingView(user.id, b.id));
+});
+
+// ---------- a Bot's plan backup (S21, flag backup_plan; MPR-03.7) ----------
+
+/** "If this plan hits its limit". With the flag off or log: { enabled: false } and no UI. */
+modelsApi.get('/bots/:id/backup-plan', (c) => {
+  const user = c.get('user');
+  const b = getBotRow(c.req.param('id'));
+  if (!b || b.user_id !== user.id) return c.json({ error: 'not found' }, 404);
+  c.header('Cache-Control', 'no-store');
+  return c.json(backupSettingView(user.id, b.id, agentCli(user.id, b.id)));
+});
+
+modelsApi.put('/bots/:id/backup-plan', async (c) => {
+  const user = c.get('user');
+  const b = getBotRow(c.req.param('id'));
+  if (!b || b.user_id !== user.id || !backupPlanOn(user.id)) return c.json({ error: 'not found' }, 404);
+  const p = await c.req.json().catch(() => null) as { choice?: unknown } | null;
+  if (!p || !isBackupChoice(p.choice)) return c.json({ error: 'choice must be wait or other_plan' }, 400);
+  setBotBackupChoice(user.id, b.id, p.choice);
+  return c.json(backupSettingView(user.id, b.id, agentCli(user.id, b.id)));
 });
 
 // ---------- a Bot's analytics ----------
