@@ -65,6 +65,7 @@ import { flowStore } from '../flow/summary.js';
 import { VAULT_TOOLS, maybeVaultFill, vaultPolicy } from '../vault/fill.js';
 import { COMPUTER_JOB_TOOLS, COMPUTER_JOB_TOOL_NAMES } from './computer-job-tools.js';
 import { SHOW_FILE_TOOLS, saveScreenshot } from './show-file-tools.js';
+import { registerEffects, type EffectClass } from './effects.js';
 
 configureHandoffTools(handoffService);
 configureFlowTools(flowStore, handoffService);
@@ -112,6 +113,13 @@ export interface ToolDef {
   activity: ActivityKind;
   label: string;
   impl: Impl;
+  /** What a call changes (agent/effects.ts). Every built-in sets it; a missing tag resolves to 'write'. */
+  effect?: EffectClass;
+}
+
+/** Tags tools defined in other modules with their effect class. A tool missing from the map keeps no tag (write). */
+function withEffects(tools: readonly ToolDef[], effects: Record<string, EffectClass>): ToolDef[] {
+  return tools.map(tool => Object.hasOwn(effects, tool.name) ? { ...tool, effect: effects[tool.name] } : tool);
 }
 
 const obj = (properties: Record<string, unknown>, required: string[] = []) => ({ type: 'object', properties, required, additionalProperties: false });
@@ -138,43 +146,47 @@ async function shot(ctx: ToolCtx, caption: string, actedScreen?: BotScreen, show
 
 const onScreen = async (ctx: ToolCtx) => computers.screen(ctx.userId, ctx.botId);
 
+/** Skills, memory and procedures (knowledge-tools.ts and learning-tools.ts). */
+const KNOWLEDGE_EFFECTS: Record<string, EffectClass> = { list_skills: 'read', read_skill: 'read', apply_procedure: 'local', propose_skill: 'write_queryable', session_search: 'read', remember: 'write_queryable', recall: 'read', correct_memory: 'write_queryable', forget_memory: 'write_queryable', manage_skill: 'write_queryable', manage_memory: 'write_queryable' };
+
 const botTargetProperties = {
   bot_id: { type: 'string', description: 'Immutable Bot ID from the team roster or disambiguation choices. Preferred; takes precedence over bot_name.' },
   bot_name: { type: 'string', description: 'Legacy display name. Only accepted when exactly one visible owned Bot matches, ignoring case.' },
 };
 
 export const TOOLS: ToolDef[] = [
-  ...COORDINATION_TOOLS,
-  ...CENTRAL_SETUP_TOOLS,
-  ...APP_CONNECTION_TOOLS,
-  ...DISCOVERY_TOOLS,
-  ...PROGRAM_TOOLS,
-  ...KNOWLEDGE_TOOLS.map(tool => ['list_skills', 'read_skill'].includes(tool.name)
+  ...withEffects(COORDINATION_TOOLS, { get_team_state: 'read', get_team_records: 'read', read_team_source: 'read', read_team_job: 'read' }),
+  ...withEffects(CENTRAL_SETUP_TOOLS, { inspect_teammate_setup: 'read', prepare_teammate_setup: 'write_queryable' }),
+  ...withEffects(APP_CONNECTION_TOOLS, { list_app_connections: 'read', search_apps: 'read', request_app_connection: 'local' }),
+  ...withEffects(DISCOVERY_TOOLS, { tool_search: 'read', tool_describe: 'read', tool_call: 'write' }),
+  ...withEffects(PROGRAM_TOOLS, { execute_code: 'local' }),
+  ...withEffects(KNOWLEDGE_TOOLS, KNOWLEDGE_EFFECTS).map(tool => ['list_skills', 'read_skill'].includes(tool.name)
     ? { ...tool, impl: (args: any, ctx: ToolCtx) => appearanceSkillResult(tool.name, args, ctx, () => tool.impl(args, ctx)) }
     : tool),
-  ...LEARNING_TOOLS,
-  ...WORKFLOW_TOOLS,
-  ...WORKFLOW_PLAN_TOOLS,
-  ...DELIVERABLE_TOOLS,
+  ...withEffects(LEARNING_TOOLS, KNOWLEDGE_EFFECTS),
+  ...withEffects(WORKFLOW_TOOLS, { create_goal: 'write_queryable', control_goal: 'write_idempotent', verify_goal: 'write_queryable', get_workflows: 'read', create_workflow: 'write_queryable', start_workflow: 'write_queryable', control_workflow: 'write_idempotent', add_workflow_dependency: 'write_queryable', delegate_workflow_task: 'write_queryable', complete_workflow_task: 'write_queryable' }),
+  ...withEffects(WORKFLOW_PLAN_TOOLS, { get_workflow_plans: 'read', save_workflow_plan: 'write_queryable' }),
+  ...withEffects(DELIVERABLE_TOOLS, { list_deliverables: 'read', routine_history: 'read', deliver_artifact: 'write', retry_delivery: 'write' }),
   // Public pages and files without a computer (see web-fetch.ts for SSRF limits).
-  ...WEB_FETCH_TOOLS,
-  ...UI_TOOLS,
-  ...HANDOFF_TOOLS.map(tool => tool.name === 'start_loop' ? { ...tool, parameters: { ...tool.parameters, examples: [{
+  ...withEffects(WEB_FETCH_TOOLS, { fetch_url: 'read', download_file: 'write_queryable' }),
+  ...withEffects(UI_TOOLS, { list_dashboards: 'read', duplicate_dashboard: 'local', reorder_dashboards: 'local', add_agent_widget: 'local', get_ui_config: 'read', list_ui_options: 'read', preview_ui_patch: 'local', apply_ui_patch: 'write_queryable', discard_ui_preview: 'local', undo_ui_change: 'write_queryable', reset_ui: 'local', apply_preset: 'local', save_preset: 'write_queryable', set_accent: 'local', create_dashboard: 'local', add_widget: 'local', update_widget: 'local', remove_widget: 'local', move_widget: 'local', delete_dashboard: 'local', rename_dashboard: 'local' }),
+  ...withEffects(HANDOFF_TOOLS, { submit_output: 'write_queryable', handoff_to_agent: 'write', read_handoff: 'read', list_handoffs: 'read', submit_verdict: 'write_queryable', start_loop: 'write_queryable' }).map(tool => tool.name === 'start_loop' ? { ...tool, parameters: { ...tool.parameters, examples: [{
     goal: 'Review a placeholder draft.', exit: { mode: 'verdict' },
     steps: [{ id: 'maker', botId: 'bot_maker', role: 'maker', instruction: 'Draft the result.' },
       { id: 'checker', botId: 'bot_checker', role: 'checker', instruction: 'Review the result.' }],
     limits: { maxIterations: 4, maxMinutes: 30, stepTimeoutMinutes: 10 },
   }] } } : tool),
-  ...FLOW_TOOLS,
-  ...UI_REQUIREMENTS_TOOLS,
-  ...VAULT_TOOLS,
+  ...withEffects(FLOW_TOOLS, { write_flow_summary: 'write_idempotent' }),
+  ...withEffects(UI_REQUIREMENTS_TOOLS, { get_requirements: 'read', update_requirements: 'write_queryable', reset_requirements: 'write_idempotent', preview_adaptation: 'local' }),
+  ...withEffects(VAULT_TOOLS, { vault_list: 'read', vault_fill: 'write', vault_request_login: 'local' }),
   // Chat fixes (t205u): MCP servers from chat (approval card) and the takeover card.
-  ...MCP_CHAT_TOOLS,
-  ...TAKEOVER_TOOLS,
+  ...withEffects(MCP_CHAT_TOOLS, { add_mcp_server: 'write_queryable', list_mcp_servers: 'read' }),
+  ...withEffects(TAKEOVER_TOOLS, { request_takeover: 'local' }),
   // Images and files from the Bot's computer, shown in the chat (fix 1205-b).
-  ...SHOW_FILE_TOOLS,
+  ...withEffects(SHOW_FILE_TOOLS, { show_image: 'local', attach_file: 'local' }),
   {
     name: 'get_platform_state',
+    effect: 'read',
     description: 'Read authoritative Swarm configuration: this agent’s text model and provider, separate voice model, subscription CLI connection, recorded usage and optionally the model catalog or fresh connected-service status (include_connections). Use this for questions about this app; never browse Swarm or ask for a browser login to inspect its own configuration. Unknown subscription tiers or remaining provider allowance must not be guessed.',
     parameters: obj({ range: { type: 'string', enum: ['today', '7d', '30d', 'month'] }, include_models: { type: 'boolean' }, include_connections: { type: 'boolean' } }),
     activity: 'working', label: 'Reading app configuration',
@@ -185,6 +197,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'save_agent_setup',
+    effect: 'write_idempotent',
     description: 'Save your own agent specification during the setup interview. Incorporate the user’s answers into the brief, working style, workflows and boundaries. Save after each substantive answer. Author each workflow graph with connected starts, sources, actions, decisions and output destinations so the user can visually review the plan. Use stage review only when the specification is complete and open_questions is empty. The user opens Review agent on the setup card in this conversation to review and activate; you cannot activate yourself.',
     parameters: (() => { const { $schema, ...schema } = z.toJSONSchema(setupDraftSchema, { io: 'input' }); return schema; })(),
     activity: 'working', label: 'Updating agent configuration',
@@ -195,6 +208,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'computer_screenshot',
+    effect: 'read',
     description: "Take a screenshot of your own computer screen (a Linux desktop that only you use). Use this before acting on the screen.",
     parameters: obj({}),
     activity: 'on_its_computer',
@@ -203,6 +217,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'computer_click',
+    effect: 'write',
     description: 'Click at pixel coordinates on your screen. Returns a fresh screenshot.',
     parameters: obj({ x: { type: 'integer' }, y: { type: 'integer' }, button: { type: 'string', enum: ['left', 'right', 'middle'] }, double: { type: 'boolean' } }, ['x', 'y']),
     activity: 'on_its_computer',
@@ -215,6 +230,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'computer_type',
+    effect: 'write',
     description: 'Type text into the focused element on your screen. Returns a fresh screenshot.',
     parameters: obj({ text: { type: 'string' } }, ['text']),
     activity: 'on_its_computer',
@@ -231,6 +247,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'computer_key',
+    effect: 'write',
     description: 'Press a key or key combination using X11 keysym names joined by "+", e.g. "Return", "ctrl+l", "ctrl+shift+t", "BackSpace", "Escape", "Page_Down".',
     parameters: obj({ keys: { type: 'string' } }, ['keys']),
     activity: 'on_its_computer',
@@ -244,6 +261,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'computer_scroll',
+    effect: 'local',
     description: 'Scroll the mouse wheel at a position on your screen.',
     parameters: obj({ x: { type: 'integer' }, y: { type: 'integer' }, direction: { type: 'string', enum: ['up', 'down'] }, amount: { type: 'integer' } }, ['x', 'y', 'direction']),
     activity: 'on_its_computer',
@@ -256,6 +274,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'computer_drag',
+    effect: 'write',
     description: 'Drag with the left mouse button from one point to another on your screen.',
     parameters: obj({ start_x: { type: 'integer' }, start_y: { type: 'integer' }, end_x: { type: 'integer' }, end_y: { type: 'integer' } }, ['start_x', 'start_y', 'end_x', 'end_y']),
     activity: 'on_its_computer',
@@ -268,6 +287,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'open_browser',
+    effect: 'local',
     description: 'Open a URL in a Chrome window on your screen (your own logged-in browser profile persists between uses). Returns a screenshot.',
     parameters: obj({ url: { type: 'string' } }, ['url']),
     activity: 'browsing_web',
@@ -281,6 +301,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'save_file',
+    effect: 'write_queryable',
     description: 'Save a report, notes, CSV, code or markdown as an immutable saved file. Confirms the filename and links to Artifacts. Use list_deliverables to find its ID before deliver_artifact.',
     parameters: obj({ filename: { type: 'string', description: 'e.g. briefing-2026-11-09.md' }, content: { type: 'string' } }, ['filename', 'content']),
     activity: 'drafting_file',
@@ -296,6 +317,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'shell',
+    effect: 'write',
     description: 'Run a bash command on your own Linux computer (as root). Use for files, scripts, CLIs and quick data work. Output is truncated to 20k characters.',
     parameters: obj({ command: { type: 'string' }, timeout_seconds: { type: 'integer' } }, ['command']),
     activity: 'running_commands',
@@ -308,10 +330,11 @@ export const TOOLS: ToolDef[] = [
       return { output: JSON.stringify({ exit_code: r.exit_code, output: out }), summary: `exit ${r.exit_code}` };
     },
   },
-  ...COMPUTER_JOB_TOOLS,
+  ...withEffects(COMPUTER_JOB_TOOLS, { computer_job_start: 'write', computer_job_poll: 'read', computer_job_tail: 'read', computer_job_cancel: 'write_idempotent', computer_job_list: 'read' }),
   // Native Mac only (capabilities.apps / capabilities.files, see computers/local.ts).
   {
     name: 'open_app',
+    effect: 'local',
     description: 'Open an app on the user\'s Mac by name, or bring it to the front if it is already running, e.g. "Safari", "Notes", "Microsoft Excel", "System Settings". Use list_apps to see installed and running apps. Returns a screenshot.',
     parameters: obj({ app: { type: 'string', description: 'The app name as shown in Finder, without ".app".' } }, ['app']),
     activity: 'on_its_computer',
@@ -325,6 +348,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'list_apps',
+    effect: 'read',
     description: "List the apps on the user's Mac: the running apps (and which one is in front) and the installed apps you can open with open_app.",
     parameters: obj({}),
     activity: 'on_its_computer',
@@ -338,6 +362,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'copy_file_to_mac',
+    effect: 'write_queryable',
     description: "Copy a file from Swarm onto the user's Mac, into ~/Downloads/Swarm, so you can open it in a Mac app. Give either a Library path (e.g. \"Library/Uploads/abc123-report.pdf\", as shown when the user attached a file) or a saved artifact_id. Never overwrites: a file with the same name gets a numbered copy. Returns the path on the Mac. Up to 10 MB.",
     parameters: obj({ path: { type: 'string', description: 'A Library path such as Library/Uploads/abc123-report.pdf.' }, artifact_id: { type: 'string', description: 'A saved file id from list_deliverables.' } }),
     activity: 'drafting_file',
@@ -361,6 +386,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'create_routine',
+    effect: 'write_queryable',
     description: 'Create a recurring routine you will run on a schedule. `schedule` is a 5-field cron expression (minute hour day-of-month month day-of-week), e.g. "0 8 * * 1-5" for weekdays at 8:00. `prompt` is the instruction you will follow each time it runs.',
     parameters: obj({ name: { type: 'string' }, prompt: { type: 'string' }, schedule: { type: 'string' }, timezone: { type: 'string', description: 'IANA timezone, e.g. America/New_York' } }, ['name', 'prompt', 'schedule']),
     activity: 'working',
@@ -382,6 +408,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'list_event_triggers',
+    effect: 'read',
     description: 'List the event triggers a connected app offers (e.g. new email, new Slack message, new GitHub PR), with each trigger\'s config fields. Use before create_event_routine.',
     parameters: obj({ toolkit: { type: 'string', description: 'Composio toolkit slug, e.g. gmail, slack, github, googlecalendar' } }, ['toolkit']),
     activity: 'connecting_service',
@@ -390,6 +417,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'create_event_routine',
+    effect: 'write_queryable',
     description: 'Create a routine that runs whenever an event happens in a connected app (instead of on a schedule). `trigger_slug` comes from list_event_triggers; `config_json` is a JSON object string with that trigger\'s config fields (use "{}" if none). `prompt` is what you will do each time, given the event payload.',
     parameters: obj({ name: { type: 'string' }, prompt: { type: 'string' }, trigger_slug: { type: 'string' }, config_json: { type: 'string' } }, ['name', 'prompt', 'trigger_slug']),
     activity: 'working',
@@ -411,6 +439,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'stay_silent',
+    effect: 'local',
     description: 'End this turn without sending the user anything. Use during check-ins, routines or bot-to-bot exchanges when there is nothing worth telling the user.',
     parameters: obj({ reason: { type: 'string' } }),
     activity: 'working',
@@ -419,6 +448,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'set_checkins',
+    effect: 'write_idempotent',
     description: "Turn proactive check-ins on or off and set when they happen (only the primary Bot does check-ins). times are local 24h 'HH:MM' strings; timezone is IANA (e.g. America/Los_Angeles). Ask the user for their timezone if you don't know it.",
     parameters: obj({ enabled: { type: 'boolean' }, times: { type: 'array', items: { type: 'string' } }, timezone: { type: 'string' } }, ['enabled']),
     activity: 'working',
@@ -434,6 +464,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'list_routines',
+    effect: 'read',
     description: 'List your routines.',
     parameters: obj({}),
     activity: 'working',
@@ -442,6 +473,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'update_routine',
+    effect: 'write_idempotent',
     description: 'Change or pause one of your routines.',
     parameters: obj({ routine_id: { type: 'string' }, name: { type: 'string' }, prompt: { type: 'string' }, schedule: { type: 'string' }, timezone: { type: 'string' }, enabled: { type: 'boolean' } }, ['routine_id']),
     activity: 'working',
@@ -462,6 +494,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'delete_routine',
+    effect: 'write_idempotent',
     description: 'Delete one of your routines.',
     parameters: obj({ routine_id: { type: 'string' } }, ['routine_id']),
     activity: 'working',
@@ -479,6 +512,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'create_task',
+    effect: 'write_queryable',
     description: 'Track a piece of work the user asked for as a task (use one per request when asked for several things at once).',
     parameters: obj({ title: { type: 'string' } }, ['title']),
     activity: 'working',
@@ -492,6 +526,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'update_task',
+    effect: 'write_idempotent',
     description: 'Update a task: state is working, needs_input, or done.',
     parameters: obj({ task_id: { type: 'string' }, state: { type: 'string', enum: ['working', 'needs_input', 'done'] }, note: { type: 'string' } }, ['task_id', 'state']),
     activity: 'working',
@@ -510,6 +545,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'send_to_bot',
+    effect: 'write',
     description: "Send a message to another Bot on the user's team using bot_id from the team roster to delegate work or ask a question. A unique bot_name is accepted for compatibility. If names are ambiguous, ask the user to choose before retrying by ID. Their reply will arrive later as a new message to you.",
     parameters: obj({ ...botTargetProperties, message: { type: 'string' } }, ['message']),
     activity: 'messaging_named',
@@ -525,6 +561,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'create_bot',
+    effect: 'write_queryable',
     description: 'Create a permanent teammate directly from the master chat. Build a focused, self-contained brief from the user’s specifications and corrections. Saves identity, AGENTS.md, context, resources, handoffs and a portable setup, then prepares its separate browser/screen. Only the current primary Bot can create teammates. Use this for durable Bots; spawn_subagent is temporary.',
     parameters: (() => { const { $schema, ...schema } = z.toJSONSchema(creationSchema, { io: 'input' }); return schema; })(),
     activity: 'working',
@@ -533,18 +570,21 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'replicate_bot',
+    effect: 'write_queryable',
     description: 'Create another permanent teammate from an existing Bot’s complete saved role and configuration, with a new name and fresh browser profile. Does not copy browser logins, running tasks, schedules or chat history. Primary Bot only.',
     parameters: obj({ ...botTargetProperties, new_name: { type: 'string' } }, ['new_name']),
     activity: 'working', label: 'Replicating a teammate', impl: replicateTeammate,
   },
   {
     name: 'retry_bot_setup',
+    effect: 'write_idempotent',
     description: 'Finish or retry a saved teammate’s computer setup after a connection or provisioning failure. Reuses the same Bot; never creates a duplicate. Primary Bot only.',
     parameters: obj(botTargetProperties),
     activity: 'working', label: 'Preparing a teammate’s computer', impl: retryTeammate,
   },
   {
     name: 'spawn_subagent',
+    effect: 'write',
     description: 'Start a temporary helper with its own context and computer to work on an independent part of the task in parallel. Include the relevant context, ownership boundaries and expected evidence. Use merge_instructions to explain how its result will combine with the other work; consolidate required results before claiming completion. Subscription helpers can delegate again with no fixed helper-count or nesting-depth limit. API billing retains its helper and depth limits. Native goal/workflow runs use structured workflow delegation to preserve their budgets.',
     parameters: obj({ goal: { type: 'string', description: 'Self-contained task with everything the subagent needs to know' }, label: { type: 'string', description: 'Short name, e.g. "Acme research"' }, merge_instructions: { type: 'string', description: 'Expected result, evidence and how the parent should combine it with its own work or other helpers. Does not authorize publishing or a Git merge.' } }, ['goal']),
     activity: 'messaging_named',
@@ -566,6 +606,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'list_subagents',
+    effect: 'read',
     description: 'List your subagents with their status and latest message.',
     parameters: obj({}),
     activity: 'working',
@@ -574,6 +615,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'message_subagent',
+    effect: 'write',
     description: 'Send a follow-up instruction to one of your subagents.',
     parameters: obj({ subagent_id: { type: 'string' }, message: { type: 'string' } }, ['subagent_id', 'message']),
     activity: 'messaging_named',
@@ -587,6 +629,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'stop_subagent',
+    effect: 'write_idempotent',
     description: 'Stop and remove one of your temporary helpers and all of its nested helpers. Keep needed results before removing the subtree.',
     parameters: obj({ subagent_id: { type: 'string' } }, ['subagent_id']),
     activity: 'working',
@@ -602,6 +645,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'create_group',
+    effect: 'write_queryable',
     description: "Create a group chat between the user and several Bots using bot_ids from the team roster. Unique bot_names are accepted for compatibility. Ask the user to disambiguate duplicate names before retrying by ID. It appears in the user's sidebar; when the user posts there, the relevant Bots answer.",
     parameters: obj({ name: { type: 'string' }, bot_ids: { type: 'array', items: { type: 'string' }, description: 'Immutable Bot IDs. Preferred; takes precedence over bot_names.' }, bot_names: { type: 'array', items: { type: 'string' }, description: 'Legacy unique display names.' } }, ['name']),
     activity: 'working',
@@ -627,6 +671,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'post_to_group',
+    effect: 'write',
     description: 'Post a message into a group chat you are a member of.',
     parameters: obj({ group_name: { type: 'string' }, text: { type: 'string' } }, ['group_name', 'text']),
     activity: 'messaging_named',
@@ -638,6 +683,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'update_profile',
+    effect: 'write_idempotent',
     description: "Save the user's name and/or IANA time zone (e.g. \"America/New_York\") to their account, and mark onboarding complete when the first-chat setup is done. Primary Bot only. Only change the account time zone when the user explicitly asks in this chat.",
     parameters: obj({ name: { type: 'string' }, timezone: { type: 'string' }, onboarding_complete: { type: 'boolean' } }),
     activity: 'remembering',
@@ -658,6 +704,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'wait_for_browser_access',
+    effect: 'local',
     description: 'When a page in your running browser requires the user to sign in or complete MFA, show the takeover card (your live screen with a Take over button) once and watch for the access screen to clear. First try available connected apps or authorized existing sessions. Preserve progress in checkpoint; never include passwords or codes. Does not enter credentials. Never use it when the browser itself did not start: no person can fix that. If the wait expires, ends the turn; the user can reply to resume.',
     parameters: obj({
       reason: { type: 'string', description: 'The specific action only the user can perform, without secrets.' },
@@ -718,6 +765,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'present_draft',
+    effect: 'local',
     description: 'Show a copyable draft only when the user explicitly asks for text only or says they will copy and send it themselves (an email, Slack or chat message). Nothing is sent or saved in an app and no approval is requested. Otherwise, for an email draft when Gmail is connected, use its draft action through SWARM_APPS_SEARCH and SWARM_APPS_EXECUTE.',
     parameters: obj({
       channel: { type: 'string', enum: ['email', 'slack', 'message'] },
@@ -741,6 +789,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'ask_user',
+    effect: 'local',
     description: 'Ask the user a multiple-choice question when you need a decision before continuing. Ends your turn; their answer arrives as their next message. Set takeover: true when the question asks the user to sign in or act on your screen: the card then shows your live screen with a Take over button. Never paste screen links.',
     parameters: obj({ question: { type: 'string' }, options: { type: 'array', items: { type: 'string' } }, takeover: { type: 'boolean', description: 'The user must sign in or act on your screen; show your live screen with Take over.' } }, ['question', 'options']),
     activity: 'waiting_for_you',
@@ -755,12 +804,24 @@ export const TOOLS: ToolDef[] = [
 
 ];
 
+/**
+ * Playwright browser tools by effect. Moving around the Bot's own browser is local; anything that can submit,
+ * type, upload or run script on a page is a write. A regenerated tool missing here stays untagged (write).
+ */
+const BROWSER_EFFECTS: Record<string, EffectClass> = {
+  browser_navigate: 'local', browser_navigate_back: 'local', browser_snapshot: 'read', browser_click: 'write', browser_type: 'write',
+  browser_fill_form: 'write', browser_select_option: 'write', browser_press_key: 'write', browser_hover: 'local', browser_drag: 'write',
+  browser_file_upload: 'write', browser_handle_dialog: 'write', browser_tabs: 'local', browser_wait_for: 'read',
+  browser_take_screenshot: 'read', browser_find: 'read', browser_evaluate: 'write', browser_console_messages: 'read',
+};
+
 // Playwright browser tools (cloud VMs): every web action runs on the Bot's own Chrome through Playwright MCP.
 // Registered always; offered to Bots only when the computer provider has them (functionSchemas).
 {
   for (const b of BROWSER_TOOLS) {
     TOOLS.push({
       name: b.name,
+      ...(Object.hasOwn(BROWSER_EFFECTS, b.name) ? { effect: BROWSER_EFFECTS[b.name] } : {}),
       description: b.description,
       parameters: b.parameters,
       activity: 'browsing_web',
@@ -824,6 +885,7 @@ export const TOOLS: ToolDef[] = [
 }
 
 export const toolMap = new Map(TOOLS.map((t) => [t.name, t]));
+registerEffects(toolMap);
 
 // Setup readiness reads the live computer without bot-setup importing the providers.
 bindComputerStateSource((userId) => computers.state(userId));
