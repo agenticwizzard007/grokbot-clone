@@ -1,7 +1,7 @@
 name: iOS TestFlight
 # Archives the iPhone app and, with dry_run=false, signs it and uploads it to TestFlight.
 # Dry runs (the default) build an unsigned archive, verify it and upload it as an artifact;
-# they need no secrets. Manual only (owner rule t243u).
+# they need no secrets. Pushes to main upload when all repository secrets exist.
 #
 # Secrets (Settings > Secrets and variables > Actions > Repository secrets):
 #   APP_STORE_CONNECT_KEY_ID      App Store Connect API key ID
@@ -10,6 +10,11 @@ name: iOS TestFlight
 #   APPLE_TEAM_ID                 10 character Apple Developer Team ID
 # See docs/ios-testflight.md.
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'apple/**'
+      - '.github/workflows/ios-testflight.yml'
   workflow_dispatch:
     inputs:
       dry_run:
@@ -23,7 +28,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ios-testflight-${{ github.ref }}
+  group: ios-testflight-upload
   cancel-in-progress: false
 defaults:
   run:
@@ -31,11 +36,12 @@ defaults:
 
 jobs:
   archive:
-    name: ${{ (github.event_name == 'workflow_dispatch' && !inputs.dry_run) && 'Archive, sign and upload to TestFlight' || 'Dry run (unsigned archive)' }}
+    name: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.dry_run)) && 'Archive, sign and upload to TestFlight' || 'Dry run (unsigned archive)' }}
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: macos-15
     timeout-minutes: 60
     env:
-      DRY_RUN: ${{ (github.event_name == 'workflow_dispatch' && !inputs.dry_run) && 'false' || 'true' }}
+      DRY_RUN: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.dry_run)) && 'false' || 'true' }}
       BUILD_NUMBER_OFFSET: ${{ inputs.build_number_offset || 0 }}
     steps:
       - uses: actions/checkout@v4
@@ -60,6 +66,12 @@ jobs:
           echo "Build number: $BUILD_NUMBER. Dry run: $DRY_RUN."
           echo "::notice title=Signing secrets::Present: ${present[*]:-none}. Missing: ${missing[*]:-none}."
           if [ "$DRY_RUN" = false ] && [ ${#missing[@]} -gt 0 ]; then
+            if [ "$GITHUB_EVENT_NAME" = push ]; then
+              echo "::notice::Skipping TestFlight upload. Missing repository secrets: ${missing[*]}."
+              echo 'SKIP_RELEASE=true' >> "$GITHUB_ENV"
+              echo 'TestFlight upload skipped because repository signing secrets are missing.' >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
             echo "::error title=Missing secrets::Add these repository secrets before a real TestFlight run: ${missing[*]}. See docs/ios-testflight.md."
             exit 1
           fi
@@ -69,24 +81,26 @@ jobs:
           fi
 
       - name: Show Xcode
+        if: env.SKIP_RELEASE != 'true'
         run: xcodebuild -version
 
       - name: Generate the Xcode project
+        if: env.SKIP_RELEASE != 'true'
         run: scripts/apple-xcodegen.sh
 
       - name: Archive (unsigned dry run)
-        if: env.DRY_RUN == 'true'
+        if: env.SKIP_RELEASE != 'true' && env.DRY_RUN == 'true'
         working-directory: apple
         run: |
           set -o pipefail
           xcodebuild archive -project Swarm.xcodeproj -scheme Swarm-iOS -configuration Release \
             -destination 'generic/platform=iOS' -archivePath "$ARCHIVE" -derivedDataPath build-archive \
             CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
-            | tee "$RUNNER_TEMP/archive.log" | grep -E "error:|warning: .*Swarm/|ARCHIVE|\*\*|Release Info.plist" || true
+            2>&1 | python3 ../scripts/apple-release-redact.py | tee "$RUNNER_TEMP/archive.log" | grep -E "error:|warning: .*Swarm/|ARCHIVE|\*\*|Release Info.plist" || true
           grep -q "ARCHIVE SUCCEEDED" "$RUNNER_TEMP/archive.log"
 
       - name: Write the App Store Connect API key
-        if: env.DRY_RUN == 'false'
+        if: env.SKIP_RELEASE != 'true' && env.DRY_RUN == 'false'
         env:
           APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           APP_STORE_CONNECT_KEY_P8: ${{ secrets.APP_STORE_CONNECT_KEY_P8 }}
@@ -94,14 +108,13 @@ jobs:
           umask 077
           dir="$RUNNER_TEMP/private_keys"
           mkdir -p "$dir"
-          key="$dir/AuthKey_${APP_STORE_CONNECT_KEY_ID}.p8"
+          key="$dir/AuthKey.p8"
           printf '%s' "$APP_STORE_CONNECT_KEY_P8" | base64 --decode > "$key"
-          while IFS= read -r line; do [ -n "$line" ] && echo "::add-mask::$line"; done < "$key"
           grep -q "BEGIN PRIVATE KEY" "$key" || { echo "::error title=APP_STORE_CONNECT_KEY_P8::The secret is not a base64 encoded .p8 file. Encode it with: base64 -i AuthKey_XXXX.p8"; rm -f "$key"; exit 1; }
           echo "ASC_KEY_PATH=$key" >> "$GITHUB_ENV"
 
       - name: Archive and sign
-        if: env.DRY_RUN == 'false'
+        if: env.SKIP_RELEASE != 'true' && env.DRY_RUN == 'false'
         working-directory: apple
         env:
           APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
@@ -115,14 +128,15 @@ jobs:
             -allowProvisioningUpdates -authenticationKeyPath "$ASC_KEY_PATH" \
             -authenticationKeyID "$APP_STORE_CONNECT_KEY_ID" -authenticationKeyIssuerID "$APP_STORE_CONNECT_ISSUER_ID" \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
-            | tee "$RUNNER_TEMP/archive.log" | grep -E "error:|warning: .*Swarm/|ARCHIVE|\*\*|Signing|Provisioning" || true
+            2>&1 | python3 ../scripts/apple-release-redact.py | tee "$RUNNER_TEMP/archive.log" | grep -E "error:|warning: .*Swarm/|ARCHIVE|\*\*|Signing|Provisioning" || true
           grep -q "ARCHIVE SUCCEEDED" "$RUNNER_TEMP/archive.log"
 
       - name: Verify the archive
+        if: env.SKIP_RELEASE != 'true'
         run: scripts/apple-ios-verify-archive.sh "$ARCHIVE" "$BUILD_NUMBER"
 
       - name: Export and upload to TestFlight
-        if: env.DRY_RUN == 'false'
+        if: env.SKIP_RELEASE != 'true' && env.DRY_RUN == 'false'
         env:
           APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
@@ -140,13 +154,13 @@ jobs:
               -c "Add :signingStyle string automatic" \
               -c "Add :manageAppVersionAndBuildNumber bool false" \
               -c "Add :uploadSymbols bool true" \
-              "$options" >/dev/null
+              "$options" >/dev/null 2>&1
           }
           export_archive() {
             xcodebuild -exportArchive -archivePath "$ARCHIVE" -exportOptionsPlist "$options" -exportPath "$RUNNER_TEMP/export" \
               -allowProvisioningUpdates -authenticationKeyPath "$ASC_KEY_PATH" \
               -authenticationKeyID "$APP_STORE_CONNECT_KEY_ID" -authenticationKeyIssuerID "$APP_STORE_CONNECT_ISSUER_ID" \
-              2>&1 | tee -a "$RUNNER_TEMP/export.log"
+              2>&1 | python3 scripts/apple-release-redact.py | tee -a "$RUNNER_TEMP/export.log"
           }
           # Preferred: export uploads straight to App Store Connect.
           write_options upload
@@ -160,21 +174,22 @@ jobs:
           export_archive
           ipa=$(ls "$RUNNER_TEMP"/export/*.ipa | head -1)
           mkdir -p ~/.appstoreconnect/private_keys
-          cp "$ASC_KEY_PATH" ~/.appstoreconnect/private_keys/
+          cp "$ASC_KEY_PATH" ~/.appstoreconnect/private_keys/"AuthKey_${APP_STORE_CONNECT_KEY_ID}.p8"
           xcrun altool --upload-app --type ios --file "$ipa" \
-            --apiKey "$APP_STORE_CONNECT_KEY_ID" --apiIssuer "$APP_STORE_CONNECT_ISSUER_ID"
+            --apiKey "$APP_STORE_CONNECT_KEY_ID" --apiIssuer "$APP_STORE_CONNECT_ISSUER_ID" \
+            2>&1 | python3 scripts/apple-release-redact.py
           echo "::notice title=TestFlight::Build $BUILD_NUMBER uploaded with altool."
 
       - name: Remove the API key
-        if: always()
+        if: env.SKIP_RELEASE != 'true' && always()
         run: rm -rf "$RUNNER_TEMP/private_keys" ~/.appstoreconnect/private_keys
 
       - name: Package the unsigned archive
-        if: env.DRY_RUN == 'true'
+        if: env.SKIP_RELEASE != 'true' && env.DRY_RUN == 'true'
         run: ditto -c -k --sequesterRsrc --keepParent "$ARCHIVE" "$RUNNER_TEMP/Swarm-iOS-unsigned-$BUILD_NUMBER.xcarchive.zip"
 
       - name: Upload the unsigned archive
-        if: env.DRY_RUN == 'true'
+        if: env.SKIP_RELEASE != 'true' && env.DRY_RUN == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: Swarm-iOS-unsigned-xcarchive
@@ -183,7 +198,7 @@ jobs:
           retention-days: 14
 
       - name: Upload logs
-        if: failure()
+        if: env.SKIP_RELEASE != 'true' && failure()
         uses: actions/upload-artifact@v4
         with:
           name: ios-testflight-logs-${{ github.run_attempt }}

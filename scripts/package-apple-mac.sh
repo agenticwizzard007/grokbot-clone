@@ -21,7 +21,7 @@ case "$mode" in
     esac
     payload="$repo/apple/build/MacControlPayload"
     node "$repo/scripts/stage-apple-mac.mjs" --check --arch "$arch"
-    if command -v xcodegen >/dev/null; then (cd "$repo/apple" && xcodegen generate); fi
+    bash "$repo/scripts/apple-xcodegen.sh"
     # Optional: SWARM_VERSION / SWARM_BUILD stamp CFBundleShortVersionString / CFBundleVersion.
     version_settings=()
     if [[ -n "${SWARM_VERSION:-}" ]]; then version_settings+=("MARKETING_VERSION=$SWARM_VERSION"); fi

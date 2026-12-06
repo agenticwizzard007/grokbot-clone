@@ -5,8 +5,13 @@ live web app at https://swarm-team-app.fly.dev. This page covers the audit, CI, 
 TestFlight release workflow, screenshots, the App Review demo account plan and the owner
 steps that only the Apple account holder can do.
 
-Once the four GitHub secrets below exist, one run of **Actions > iOS TestFlight > Run
-workflow** with `dry_run` unchecked archives, signs and uploads a build to TestFlight.
+Each push to `main` that changes `apple/**` or `.github/workflows/ios-testflight.yml`
+archives, signs and uploads to TestFlight when all four repository secrets exist:
+`APPLE_TEAM_ID`, `APP_STORE_CONNECT_KEY_ID`, `APP_STORE_CONNECT_ISSUER_ID` and
+`APP_STORE_CONNECT_KEY_P8` (base64 of the `.p8` file). A push with missing secrets emits
+an `::notice::` naming the missing secrets and skips the archive and upload with a green
+job. No secret values are logged. Manual dispatch remains available with `dry_run` on
+by default. One upload runs at a time, across all refs, without cancelling an active run.
 
 ## Audit
 
@@ -15,14 +20,14 @@ workflow** with `dry_run` unchecked archives, signs and uploads a build to TestF
 | Item | Value |
 | --- | --- |
 | Project type | XcodeGen spec `apple/project.yml`, generated `apple/Swarm.xcodeproj` committed |
-| XcodeGen | pinned to 2.49.0 by `scripts/apple-xcodegen.sh` (CI fails if the committed project differs) |
+| XcodeGen | pinned to 2.49.0 by `scripts/apple-xcodegen.sh` (release workflows regenerate without a committed-project comparison) |
 | iPhone target | `Swarm-iOS`, bundle ID `so.swarms.app`, product `Swarm`, display name "Swarm" |
 | Devices | iPhone and iPad (`TARGETED_DEVICE_FAMILY = 1,2`), no Mac Catalyst |
 | Deployment target | iOS 17.0 (macOS 14.0 for the Mac target) |
 | Other targets | `Swarm-macOS` (`so.swarms.app.macos`), `Swarm-iOSTests`, `Swarm-macOSTests`, `Swarm-iOSUITests` (new) |
 | Version | `MARKETING_VERSION` in `project.yml` (1.0.0); build number set at archive time to the workflow run number |
 | Team | `DEVELOPMENT_TEAM` is `A77YW376ZH` in `project.yml`; the release workflow overrides it with the `APPLE_TEAM_ID` secret |
-| Dependencies | none: no Swift packages, CocoaPods or third party SDKs. Apple frameworks only (SwiftUI, WebKit, AuthenticationServices, AppIntents, Network, CryptoKit) |
+| Dependencies | The iOS target uses Apple frameworks only (SwiftUI, WebKit, AuthenticationServices, AppIntents, Network, CryptoKit). The macOS target alone links Sparkle 2.10.1 |
 | Entitlements | `com.apple.developer.applesignin` (Default) only |
 | Encryption | only standard HTTPS through Apple's networking and WebKit, so `ITSAppUsesNonExemptEncryption = false` |
 | Private APIs | none. No JavaScript to native bridge is exposed to the page |
@@ -98,23 +103,17 @@ the Mac shows, or type its code) and to control the linked Mac. Hooks prepared f
 * Sign in with Apple is offered next to Google (guideline 4.8) once the server has the iOS
   client configured (owner steps).
 
-## CI: `.github/workflows/ios-ci.yml`
+## Native checks and project generation
 
-Runs on pull requests that touch `apple/**`, `scripts/apple*` or the workflow, and on manual
-dispatch. All jobs run on `macos-15` with the default Xcode and need no secrets.
-
-| Job | What it does |
-| --- | --- |
-| Xcode project matches project.yml | Regenerates with XcodeGen 2.49.0 and fails if `apple/Swarm.xcodeproj` differs. On failure the regenerated project is uploaded as `xcodeproj-regenerated` |
-| Build, unit tests and UI launch test | Debug simulator build, `Swarm-iOSTests` on an iPhone 16 simulator, the `Swarm-iOSUITests` launch test (app launches, shows the reconnect or sign-in screen, the native menu and settings open, no crash), then an unsigned Release device build that must contain no ATS exception and no test hooks. Result bundles are uploaded on failure |
-| Screenshots | Manual dispatch, or a pull request with the `ios-screenshots` label. See below |
-
-After editing `apple/project.yml`, run `scripts/apple-xcodegen.sh` on a Mac and commit the
-regenerated project.
+There are no pull request CI checks. `ios-build.yml`, `ios-ci.yml` and `mac-build.yml`
+are being disabled and are not part of this release pipeline. `staging.yml` is unchanged.
+The TestFlight workflow regenerates the project from `apple/project.yml` with the pinned
+`scripts/apple-xcodegen.sh`; it does not require the committed project to match. On a Mac,
+run that script and commit the regenerated project after changing the spec.
 
 ## Release: `.github/workflows/ios-testflight.yml` ("iOS TestFlight")
 
-**Run it**: Actions > iOS TestFlight > Run workflow. Inputs:
+**Automatic run**: push a matching change to `main`. **Manual run**: Actions > iOS TestFlight > Run workflow. Inputs:
 
 * `dry_run` (default on): unsigned `xcodebuild archive` for `generic/platform=iOS`, archive
   checks, and the zipped archive uploaded as the `Swarm-iOS-unsigned-xcarchive` artifact.
@@ -122,11 +121,13 @@ regenerated project.
 * `build_number_offset` (default 0): added to the run number. Raise it if App Store Connect
   rejects a build number that was already used.
 
-Real run (`dry_run` off):
+Real run (a push, or manual `dry_run` off):
 
-1. Fails immediately, naming exactly the missing secrets, if any of the four is absent.
-2. Decodes `APP_STORE_CONNECT_KEY_P8` to a temporary `AuthKey_<id>.p8` (owner only
-   permissions, masked in logs, deleted at the end of the job).
+1. Checks the four repository secrets. A push with missing secrets skips cleanly with a
+   notice listing only names. A manual real run with missing secrets fails immediately.
+2. Decodes `APP_STORE_CONNECT_KEY_P8` to a temporary `AuthKey.p8` with owner-only
+   permissions, never prints it, and deletes it in an `always()` cleanup step. Native tool
+   output is redacted before it is printed or saved as a log.
 3. `xcodebuild archive` with `-allowProvisioningUpdates` and the API key,
    `DEVELOPMENT_TEAM=$APPLE_TEAM_ID`, `CODE_SIGN_STYLE=Automatic`,
    `CURRENT_PROJECT_VERSION=<run number + offset>`. Xcode creates or updates the App ID
@@ -144,12 +145,12 @@ The build then appears in App Store Connect > TestFlight after Apple's processin
 10 to 30 minutes). Internal testers can install it right away; external testers need a
 Beta App Review the first time.
 
-Pull requests that change the workflow or `scripts/apple-ios-*` run the dry run
-automatically.
+Pull requests do not trigger this workflow. Push Notifications and APNs are not added by
+this release pipeline. TestFlight delivery still depends on Apple processing and tester approval.
 
 ## Screenshots
 
-The screenshots job in iOS CI captures the main screens on **iPhone 16 Plus** (6.7 inch,
+The existing screenshot tooling (outside this release pipeline) captures the main screens on **iPhone 16 Plus** (6.7 inch,
 1290 x 2796) and **iPhone 16** (6.1 inch, 1179 x 2556) and uploads them as the
 `ios-screenshots` artifact. Screens: sign-in, chat home (the Coordinator conversation with the composer), a chat with
 its run log open (web search, browser and shell steps), bots, jobs and tasks, computer, connected apps, settings, usage.
@@ -174,8 +175,8 @@ How it signs in without a real account:
 It never touches the live app or its database. The connected apps screen shows "No
 connections" because no Composio account is used.
 
-Run it: Actions > iOS CI > Run workflow (screenshots checked), or add the
-`ios-screenshots` label to a pull request.
+The disabled iOS CI workflow is not re-enabled by this release pipeline. Its screenshot
+tooling can be run separately on a Mac when preparing an App Store submission.
 
 ## App Review demo account (plan only)
 
@@ -246,7 +247,8 @@ App Review must be able to sign in. Do not use a real person's account. Plan:
    * `APP_STORE_CONNECT_ISSUER_ID`: the Issuer ID
    * `APP_STORE_CONNECT_KEY_P8`: output of `base64 -i AuthKey_<KEYID>.p8` (one line)
    * `APPLE_TEAM_ID`: the Team ID
-9. **Run**: Actions > iOS TestFlight > Run workflow on `main`, uncheck `dry_run`. Then in
+9. **Run**: push an Apple app change to `main`, or use Actions > iOS TestFlight > Run
+   workflow on `main` with `dry_run` unchecked. Then in
    App Store Connect > TestFlight add internal testers, or fill in "What to test" and
    submit for Beta App Review for external testers. Export compliance is already answered
    by `ITSAppUsesNonExemptEncryption = false`.
