@@ -8,8 +8,8 @@ import '../styles/model-access.css';
 /** No connected plan and no API key, once the catalog has answered (never while it loads). */
 export const useModelAccessMissing = () => useModels(s => s.status === 'ready' && s.access === 'none');
 
-// The dock overlays the end of the thread. The thread reserves the same space below its content
-// (outside its Page box), so the latest message can always scroll clear of the prompt.
+// Reserve the dock's height below both the scroll viewport and Jump to latest,
+// so neither messages nor the jump control can sit behind the prompt.
 const dockHeights = new Map<string, number>();
 const dockListeners = new Set<() => void>();
 const publishDock = (botId: string, height: number) => {
@@ -18,7 +18,7 @@ const publishDock = (botId: string, height: number) => {
   for (const listener of dockListeners) listener();
 };
 const subscribeDock = (listener: () => void) => { dockListeners.add(listener); return () => { dockListeners.delete(listener); }; };
-/** Space the thread keeps below its last item while this Bot's composer shows the docked prompt. */
+/** Space below the scroll viewport and jump control while this Bot shows the docked prompt. */
 export const useModelAccessDockSpace = (botId: string) => useSyncExternalStore(subscribeDock, () => dockHeights.get(botId) ?? 0, () => 0);
 /** The dock sits 8px above the composer. */
 const DOCK_GAP = 8;

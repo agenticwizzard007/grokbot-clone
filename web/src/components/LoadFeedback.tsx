@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { RefreshCw, WifiOff } from 'lucide-react';
 import { Page, Card, Row, ButtonGroup } from './layout';
 import { ProviderMark } from './ProviderMark';
@@ -38,6 +38,32 @@ export function RosterFeedback() {
   return <LoadFeedback label="Bots" error={error} loading={loading || (!loaded && !error)} stale={loaded || hasBots} onRetry={() => { void useStore.getState().loadBots().catch(() => {}); }} />;
 }
 
+/** Keep the notice layer at zero height, reserving its content in the thread's top border. */
+export function ChatNotices() {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const content = ref.current;
+    const chat = content?.closest<HTMLElement>('.chat');
+    if (!content || !chat) return;
+    const measure = () => {
+      const height = Math.ceil(content.getBoundingClientRect().height);
+      const previous = parseFloat(chat.style.getPropertyValue('--chat-notices-height')) || 0;
+      if (height === previous) return;
+      const transcript = chat.querySelector<HTMLElement>('.transcript');
+      const top = transcript?.scrollTop ?? 0;
+      const atBottom = transcript && transcript.scrollHeight - top - transcript.clientHeight < 40;
+      chat.style.setProperty('--chat-notices-height', `${height}px`);
+      // Absorb the border change before paint, keeping the visible messages in place.
+      if (transcript) transcript.scrollTop = atBottom ? transcript.scrollHeight : top + height - previous;
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(content);
+    return () => { observer.disconnect(); chat.style.removeProperty('--chat-notices-height'); };
+  }, []);
+  return <div className="chat__notices"><div ref={ref} className="chat__notice-content"><RosterFeedback /><ConnectionFeedback /></div></div>;
+}
+
 /** True once live updates have been down for 5 seconds; brief reconnects stay quiet. */
 export function useConnectionLost() {
   const connected = useStore(s => s.sseConnected);
@@ -50,7 +76,7 @@ export function useConnectionLost() {
   return lost;
 }
 
-/** Pinned under the chat header, over the top of the thread (never in its flow, see .chat__notices). */
+/** Under the chat header, with its height reserved before the thread (see .chat__notices). */
 export function ConnectionFeedback() {
   const lost = useConnectionLost();
   if (!lost) return null;

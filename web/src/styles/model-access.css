@@ -12,7 +12,7 @@
 .model-access__actions { flex: none; display: flex; gap: 8px; }
 .model-access__actions .btn { height: 32px; padding: 6px 14px; }
 
-/* Docked above the composer: it overlays the end of the thread, so showing or clearing it never moves the conversation or the composer. */
+/* Docked above the composer, in the space reserved below the transcript and jump control. */
 .model-access--dock { position: absolute; left: 0; right: 0; bottom: calc(100% + 8px); z-index: 7; box-shadow: var(--shadow-popover), var(--shadow-card); }
 
 /* In the transcript: where the request ended, centered like other notices. */
@@ -25,5 +25,5 @@
   .model-access__actions .btn { flex: 1 1 0; }
 }
 
-/* Reserved below the thread's Page while the dock shows, so its last item can scroll above the prompt. */
+/* Outside the scroll viewport, after Jump to latest: neither can overlap the dock. */
 .transcript__dock-space { flex: none; pointer-events: none; }

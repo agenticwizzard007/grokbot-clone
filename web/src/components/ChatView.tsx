@@ -19,7 +19,7 @@ import { Transcript } from './Transcript';
 import { VoiceCallBar } from './VoiceCallBar';
 import { useFreshConversation } from '../lib/useFreshConversation';
 import { shortcutLabel } from '../lib/shortcuts';
-import { RosterFeedback, ConnectionFeedback, useConnectionLost } from './LoadFeedback';
+import { ChatNotices, RosterFeedback, useConnectionLost } from './LoadFeedback';
 import { handoffApi, type RunOutput } from '../handoffs/api';
 import { useHandoffResource } from '../handoffs/useHandoffs';
 import { useJobOutput } from '../handoffs/useJobOutput';
@@ -118,8 +118,8 @@ function BotChat({ bot }: { accountId: string; bot: Bot }) {
       </div>
     </header></ShellHeaderSlot>
     {bot.kind === 'room' && <RoomMembersHeader room={bot} />}
-    {/* Roster and connection notices lie over the top of the thread, so showing or clearing them never moves it. */}
-    <div className="chat__notices"><RosterFeedback /><ConnectionFeedback /></div>
+    {/* Visible notices reserve space above the thread so they cannot cover messages. */}
+    <ChatNotices />
     <Transcript key={generation} bot={bot} generation={generation} rows={rows} live={live} loaded={!!currentTranscript?.loaded}
       messageActions={policy.data?.settings?.enabled ? row => <MessageHandoff row={row} final={lastReplies.get(row.body.jobId) === row.seq} onSend={onSend} /> : undefined} />
     {send && <Suspense fallback={null}><SendSheet open senderId={send.output.botId} output={send.output} roomId={bot.kind === 'room' ? bot.id : undefined} roomMemberIds={bot.kind === 'room' ? members.data?.members.map(member => member.id) ?? [] : undefined} initialTargetId={send.targetId} onClose={() => setSend(null)}

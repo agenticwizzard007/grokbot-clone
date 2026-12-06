@@ -810,7 +810,6 @@ export const Transcript = memo(function Transcript({ bot, generation, rows, live
         {!pendingResponse && showActivity && live && <ActivityLine bot={bot} live={live} rows={visibleRows} secondary={running && <HeartbeatLine botId={bot.id} live={live} inline />} />}
         {loaded && !settled && !paging?.error && <MessageSkeleton />}
       </div></Page>
-      {dockSpace > 0 && <div className="transcript__dock-space" style={{ height: dockSpace }} aria-hidden />}
     </div>
       {showJump && (
         <div className="transcript__jump">
@@ -819,6 +818,7 @@ export const Transcript = memo(function Transcript({ bot, generation, rows, live
           </button>
         </div>
       )}
+      {dockSpace > 0 && <div className="transcript__dock-space" style={{ height: dockSpace }} aria-hidden />}
     </div>
   );
 });
