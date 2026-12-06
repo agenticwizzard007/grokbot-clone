@@ -7,6 +7,7 @@ import { publishNativeEvent } from '../native/events.js';
 import { appendRow, getBotRow, getRow, updateRow } from '../store.js';
 import type { NoticeBody, RowBody } from '../types.js';
 import { resumableComputerWait, type ComputerJobRow } from '../computers/job-store.js';
+import { convertSteersOnRecovery } from './steer.js';
 db.exec(`CREATE TABLE IF NOT EXISTS agent_jobs (
   id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE, trigger TEXT NOT NULL,
@@ -70,6 +71,7 @@ export function recoverJobs() {
     }
     // Commit the notice and terminal states together, so another restart cannot lose or duplicate the notice.
     db.prepare(`UPDATE agent_jobs SET state='uncertain',finished_at=? WHERE state='running' AND json_extract(trigger,'$.type')!='learning-review' AND (${jobs})`).run(recoveredAt);
+    convertSteersOnRecovery(acceptJob); // MPR-13.4: unapplied steers become one queued turn per Bot, never lost.
     return db.prepare(`SELECT id,user_id,bot_id,trigger FROM agent_jobs WHERE state='queued' AND json_extract(trigger,'$.type')!='learning-review' AND (${jobs}) ORDER BY created_at,id`).all() as { id: string; user_id: string; bot_id: string; trigger: string }[];
   })();
 }

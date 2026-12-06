@@ -19,6 +19,7 @@
     "test:parity": "node --import tsx --test --test-concurrency=1 tests/parity/parity.test.mts",
     "test:routine-occurrences": "node --import tsx --test --test-concurrency=1 tests/routine-occurrences.test.mts",
     "test:stop-gates": "node --import tsx --test --test-concurrency=1 tests/stop-gates.test.mts",
+    "test:turn-steer": "node --import tsx --test --test-concurrency=1 tests/turn-steer.test.mts",
     "test:feature-flags": "node --import tsx --test --test-concurrency=1 tests/feature-flags.test.mts",
     "test:parity-platform": "node --import tsx --test --test-concurrency=1 tests/parity-platform.test.mts",
     "test:parity-platform-web": "npm run build -w web && node --import tsx tests/parity-platform-web.mjs",

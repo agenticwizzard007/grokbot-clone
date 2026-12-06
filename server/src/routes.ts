@@ -3,6 +3,7 @@ import { isEffort } from './types.js';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { activityApi } from './routes-activity.js';
+import { steerApi } from './routes-steer.js';
 import { checkRoutineCreate } from './routine-limits.js';
 import { stream } from 'hono/streaming';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
@@ -153,6 +154,8 @@ api.route('/mac', macControlApi);
 api.route('/', appSuggestionsApi);
 // Live tool activity: replay after a cursor and per Bot history (session required above).
 api.route('/', activityApi);
+// Steering a running turn (flag turn_steer); hands every request on to the routes below when off.
+api.route('/', steerApi);
 
 // The standalone service routers return records. Add the UI envelopes here while
 // retaining the record fields for existing API clients and the service tests.
