@@ -36,6 +36,14 @@ For restore, the new host stays held while downloading only its assigned encrypt
 
 Recovery clears session/pairing/login attempts, disables restored native-computer consent and advances its revision. MCP connections are disabled, lose Bot grants/discovery/saved MCP approvals, and require explicit review; MCP OAuth must reconnect. Recovered queued/running tasks, pending inbox items and queued/sending replies remain `uncertain`. A snapshot can predate a successful external write. Reconcile provider outcomes before resubmitting such work; do not change those records back to queued wholesale.
 
+## Tenant feature flag updates
+
+Set `SWARM_FLAG_*` on the provisioner process before creating a tenant or queueing an update. Only uppercase flag names with exact lowercase `off`, `log` or `on` values are forwarded; malformed entries are omitted. The Fly and Docker drivers copy those values into new tenant hosts, and the host copies them into the nested application. Unset flags keep the application's existing defaults. Platform and gateway environment settings alone do not configure tenant applications, and provider/database credentials are never copied by this forwarding policy.
+
+Both the provisioner image and the qualified tenant host image must contain flag forwarding. Build and qualify the new host digest before selecting it as `TENANT_HOST_IMAGE`. No running tenant is reconfigured automatically when provisioner flags change, and restarting an existing machine does not refresh its environment.
+
+For an existing tenant, activate the desired provisioner environment, then use the reviewed `--kind update --image REGISTRY_IMAGE_AT_SHA256` plan and queue procedure above. The replacement preserves the owned volume, receives the current flag modes and must pass normal readiness checks. Review explicit `off` values for rollback instead of assuming removal will change existing machines. This procedure is operator initiated; the flag forwarding change performs no rollout.
+
 ## Retry, rollback and deletion
 
 Worker attempts persist phase, lease, fence and sanitized error codes. Normal retries inspect cloud resources before creating anything. A lost response is not proof that a create failed.

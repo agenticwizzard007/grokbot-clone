@@ -1,6 +1,7 @@
 import {request as httpRequest} from 'node:http';
 import {setTimeout as delay} from 'node:timers/promises';
 import {TenantNames} from './tenant-names.js';
+import { forwardedFlags, isFlagEnvironmentEntry } from '../lib/flag-env.js';
 import type {BeforeCreate, TenantMachine} from './fly-tenants.js';
 import {pinnedImage} from '../runtime/container-policy.js';
 import {tenantMeteringEnabled} from '../runtime/meter-contract.js';
@@ -77,7 +78,7 @@ export class DockerTenants extends TenantNames {
     const env:Record<string,string> = {};
     for (const item of c.Env ?? []) {
       const n = typeof item === 'string' ? item.indexOf('=') : -1, key = item.slice(0,n);
-      if (n < 1 || !tenantEnvironment.has(key) || Object.hasOwn(env,key)) throw new Error('Unsafe Docker tenant environment.');
+      if (n < 1 || !(tenantEnvironment.has(key) || isFlagEnvironmentEntry(key,item.slice(n+1))) || Object.hasOwn(env,key)) throw new Error('Unsafe Docker tenant environment.');
       env[key] = item.slice(n+1);
     }
     const guest:TenantGuest = {cpu_kind:labels[label('cpu-kind')], cpus:Number(labels[label('cpus')]), memory_mb:Number(labels[label('memory-mb')])};
@@ -209,7 +210,7 @@ export class DockerTenants extends TenantNames {
       const url = new URL(origin);
       if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) throw new Error('Docker host service origins require credential-free HTTPS.');
     }
-    const env = {SWARM_TENANT_ID:tenant,SWARM_VOLUME_ID:volume,SWARM_RUNTIME_GENERATION:generation,
+    const env = {...forwardedFlags(),SWARM_TENANT_ID:tenant,SWARM_VOLUME_ID:volume,SWARM_RUNTIME_GENERATION:generation,
       ...(process.env.PLATFORM_URL ? {PLATFORM_URL:process.env.PLATFORM_URL}:{}),
       ...(process.env.COMPOSIO_GATEWAY_URL ? {COMPOSIO_GATEWAY_URL:process.env.COMPOSIO_GATEWAY_URL}:{}),
       ...(usageCollectionEnabled(process.env.TENANT_USAGE_COLLECTION) ? {TENANT_USAGE_COLLECTION:'1'}:{}),
