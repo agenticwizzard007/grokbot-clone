@@ -1,12 +1,12 @@
 // Jobs scenario (S15, PAR-55, B10.1 and B10.2): a background job's note and its wake on exit in the chat, written
 // the way computers/job-notify.ts writes them (the event rows use its copy functions), with the Bot's replies after.
-// Flag job_notify is on for this account only. Web only for now: the iOS testJobNoteAppears case and the Mac smoke
-// case "jobs" come with S26 and S27.
+// Flag job_notify is on for this account only. Web and the Mac smoke case "jobs" (S27) run it; the iOS
+// testJobNoteAppears case comes with S26.
 import type { Scenario } from './registry.mts';
 
 export default {
   name: 'jobs',
-  platforms: ['web'],
+  platforms: ['web', 'mac'],
   async seed(h) {
     const { userId } = await h.createUser({ id: 'parity-jobs-owner', name: 'Alex Demo' });
     h.db.prepare("INSERT INTO feature_overrides(user_id,flag,mode,updated_at) VALUES (?,'job_notify','on',?)").run(userId, h.now);

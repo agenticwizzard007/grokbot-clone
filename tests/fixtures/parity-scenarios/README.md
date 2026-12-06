@@ -114,6 +114,13 @@ npm run build -w web && scripts/mac-release/unsigned-build.sh parity-smoke limit
 Results go to `.context/mac-parity/<name>/` (or `SWARM_PARITY_OUT`). The hook is compiled only
 in Debug macOS builds; `unsigned-build.sh parity-absent` checks the Release binary.
 
+The Mac verification cases (S27, PAR-62) are listed in `scripts/mac-release/parity-summary.mjs`:
+limit, steer, waits, strip, jobs, connect (`connect`, `connect-plan`), notify and plan (`plan`,
+`plan-accounts`). A full run (no scenario named) fails before the build when one of those
+scenarios does not list `mac`, fails when one misses a text or leaves no screenshot, and writes
+`parity-summary.json` (the commit, each case and its screenshot) next to the results. In CI the
+same table goes to the job summary and the folder is uploaded as `mac-parity-<run>`.
+
 ## When the checks run in CI
 
 `ios-ci.yml` job `parity` and `mac-build.yml` job `parity-smoke` run on pull requests that touch

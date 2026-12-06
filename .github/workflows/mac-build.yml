@@ -169,9 +169,12 @@ jobs:
       - name: Generate the Xcode project
         run: cd apple && xcodegen generate
 
+      # Every scenario for mac, including each Mac verification case (S27, scripts/mac-release/parity-summary.mjs).
+      # parity-summary.json and the step summary name the tested commit and each case's screenshot.
       - name: Parity smoke (every scenario for mac)
         env:
           SWARM_PARITY_OUT: ${{ runner.temp }}/mac-parity
+          SWARM_PARITY_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: scripts/mac-release/unsigned-build.sh parity-smoke
 
       - name: Upload results and screenshots
