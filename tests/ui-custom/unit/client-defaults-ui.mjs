@@ -18,7 +18,9 @@ if (requestedRoutes?.some(name => !ROUTES.some(route => route.name === name))) t
 const selected = ROUTES.filter(route => !requestedRoutes || requestedRoutes.includes(route.name));
 const total = selected.length * baselineSpec.widths.length * baselineSpec.themes.length;
 if (!requestedRoutes && total !== baselineSpec.routeViews) throw new Error(`Expected ${baselineSpec.routeViews} route views, configured ${total}`);
-const fingerprint = createHash('sha256').update(fs.readFileSync(new URL(import.meta.url))).update(JSON.stringify(baselineSpec)).digest('hex');
+// Review expectations affect comparison, not the pinned checkout's capture.
+const { reviewedDifferences: _reviews, ...captureSpec } = baselineSpec;
+const fingerprint = createHash('sha256').update(fs.readFileSync(new URL(import.meta.url))).update(JSON.stringify(captureSpec)).digest('hex');
 const recorded = fs.existsSync(path.join(output, 'baseline.json')) ? JSON.parse(fs.readFileSync(path.join(output, 'baseline.json'), 'utf8')) : null;
 const validBaseline = recorded?.fingerprint === fingerprint && recorded?.passed === baselineSpec.routeViews;
 
@@ -65,8 +67,8 @@ try {
     const pending = new Set(); let lastRequest = 0;
     page.on('request', request => {
       const url = new URL(request.url());
-      if (url.origin === server.base && (['/api/handoff-settings', '/api/handoff-task-links'].includes(url.pathname)
-        || /^\/api\/bots\/[^/]+\/flow$/.test(url.pathname))) {
+      if (url.origin === server.base && url.pathname.startsWith('/api/')
+        && ['fetch', 'xhr'].includes(request.resourceType())) {
         pending.add(request); lastRequest = Date.now();
       }
     });
@@ -119,11 +121,11 @@ try {
           await markdown.scrollIntoViewIfNeeded();
           await markdown.locator('h1, h2, p').first().waitFor();
         }
-        // HO-I enables task and message actions after its policy request resolves.
-        // Wait for Flow and handoff responses and their renders before measuring boxes.
+        // Measure completed route data, including settings panels whose loading
+        // placeholders are plain text. EventSource stays open and is not tracked.
         const deadline = Date.now() + 15000;
         while (pending.size || Date.now() - lastRequest < 500) {
-          if (Date.now() > deadline) throw new Error(`${key}: Flow and handoff data did not settle`);
+          if (Date.now() > deadline) throw new Error(`${key}: route data did not settle`);
           await page.waitForTimeout(50);
         }
         // Artifact cards load separately from their route; their placeholders also
