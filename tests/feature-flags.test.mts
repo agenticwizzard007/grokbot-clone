@@ -37,7 +37,7 @@ test('registry lists every slice flag; all default to off except boot recording'
   assert.equal(FLAGS.boot, 'on');
   assert.equal(flagMode('boot'), 'on');
   const expected = ['turn_retry', 'plan_limit_hold', 'bot_waits', 'routine_occurrences', 'routine_overlap', 'routine_strip', 'routine_recovery',
-    'limit_schedules', 'routine_quiet', 'routine_checks', 'routine_followups', 'stop_gates', 'job_notify', 'per_bot_binding', 'turn_steer',
+    'limit_schedules', 'routine_quiet', 'routine_checks', 'routine_followups', 'stop_gates', 'job_notify', 'per_bot_binding', 'turn_steer', 'enter_steers',
     'overflow_recovery', 'window_compaction', 'routine_test_run', 'dst_unified', 'backup_plan', 'multi_plan_accounts', 'tenant_stream'];
   assert.deepEqual(Object.keys(FLAGS).sort(), [...expected, 'boot'].sort());
   for (const name of expected) {

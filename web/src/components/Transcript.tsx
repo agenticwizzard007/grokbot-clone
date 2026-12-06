@@ -53,6 +53,7 @@ import { StepApp, StepDetail } from '../activity/StepExtras';
 import { LiveStepLine } from '../activity/LiveStepLine';
 import { HeartbeatLine } from '../activity/HeartbeatLine';
 import { redactText } from '@shared/activity/redact';
+import { SteerTag } from './SteerTag';
 
 type Item =
   | { kind: 'exchange'; key: string; group: ExchangeGroup }
@@ -170,6 +171,7 @@ const Bubble = memo(function Bubble({ row, side, pos, botName, savedFileLinks, f
         <div className="bubble__sender">{side === 'right' ? 'You' : clean(b.from?.name || botName)}</div>
         {side === 'right' ? (b.text || !b.attachments?.length) && <div className="bubble__plain">{b.text}</div> : <Markdown text={clean(b.text) || ' '} savedFileLinks={savedFileLinks} />}
         {b.attachments && b.attachments.length > 0 && <MessageAttachments attachments={b.attachments} />}
+        {side === 'right' && <SteerTag row={row} />}
         {b.interrupted && <div className="bubble__interrupted">Interrupted reply</div>}
         {b.citations && b.citations.length > 0 && (
           <div className="bubble__cites">

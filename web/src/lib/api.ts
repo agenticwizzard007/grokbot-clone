@@ -3,6 +3,7 @@ import type { PlanUsageSummary } from '@shared/plan-usage-types';
 import { isNativeApp } from './native';
 import { requireActiveSession, revalidateSession } from './session';
 import { readDeadline } from './readDeadline';
+import { takeComposerFlags, type ComposerFlags, type SteerStatus } from './steerFlags';
 
 export class ApiError extends Error {
   constructor(public status: number, message: string, public code?: string) { super(message); }
@@ -50,15 +51,17 @@ export const api = {
   logout: () => req<{ ok: true }>('POST', '/auth/logout'),
   deleteAccount: (expectedUserId: string) => req<{ ok: true }>('DELETE', '/account', { confirmation: 'DELETE', expectedUserId }),
 
-  bots: () => readDeadline(signal => req<{ bots: Bot[]; live: LiveState[] }>('GET', '/bots', undefined, signal)),
+  bots: () => readDeadline(signal => req<{ bots: Bot[]; live: LiveState[]; composer?: ComposerFlags }>('GET', '/bots', undefined, signal)).then(takeComposerFlags),
   createBot: (b: Pick<Bot, 'name' | 'avatarShape' | 'avatarColor' | 'mode'> & { expectedUserId?: string }) => req<{ bot: Bot }>('POST', '/bots', b),
   markRead: (id: string) => req<{ ok: true }>('POST', `/bots/${id}/read`),
   rows: (id: string, beforeSeq?: number) => req<RowPage>('GET', `/bots/${id}/rows?${beforeSeq === undefined ? `limit=${INITIAL_ROW_PAGE_SIZE}` : `beforeSeq=${beforeSeq}&limit=${ROW_PAGE_SIZE}`}`),
   rowChanges: (id: string, afterRev: number, throughRev: number, minSeq: number) => req<{ generation: number; rows: Row[]; nextRev: number | null }>('GET', `/bots/${id}/row-changes?afterRev=${afterRev}&throughRev=${throughRev}&minSeq=${minSeq}`),
   /** Runs a failed request again on its original message (keyed by its failure notice, so a double tap starts one run). */
   retryRow: (id: string, seq: number) => req<{ jobIds: string[]; replayed: boolean }>('POST', `/bots/${id}/rows/${seq}/retry`),
-  send: (id: string, text: string, submissionId: string, expectedGeneration?: number, attachments: string[] = []) => req<{ row: Row; jobIds: string[]; submissionId: string }>('POST', `/bots/${id}/messages`, { text, submissionId, ...(expectedGeneration === undefined ? {} : { expectedGeneration }), ...(attachments.length ? { attachments } : {}) }),
-  interrupt: (id: string) => req<{ ok: true }>('POST', `/bots/${id}/interrupt`),
+  /** `mode` (S18, flag turn_steer) steers or queues into a running turn; omitted it is main's request. */
+  send: (id: string, text: string, submissionId: string, expectedGeneration?: number, attachments: string[] = [], mode?: 'steer' | 'queue') => req<{ row: Row; jobIds: string[]; submissionId: string; steerId?: string; status?: SteerStatus }>('POST', `/bots/${id}/messages`, { text, submissionId, ...(expectedGeneration === undefined ? {} : { expectedGeneration }), ...(attachments.length ? { attachments } : {}), ...(mode ? { mode } : {}) }),
+  /** With turn_steer on, `restore` holds the text of the steers and queued messages Stop dropped (B12.4). */
+  interrupt: (id: string) => req<{ ok: true; restore?: { text: string } }>('POST', `/bots/${id}/interrupt`),
   fresh: (id: string) => req<{ ok: true }>('POST', `/bots/${id}/fresh`),
 
   approve: (approvalId: string, decision: 'allow' | 'always' | 'deny') => req<{ ok: true; status: ApprovalStatus }>('POST', `/approvals/${approvalId}`, { decision }),

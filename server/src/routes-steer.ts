@@ -4,7 +4,7 @@ import { flagMode, isOn, observe } from './lib/flags.js';
 import { appendRow, emitBot, getBotRow } from './store.js';
 import { currentTrigger } from './agent/loop.js';
 import { acceptMessage, SubmissionConflict } from './agent/message-receipts.js';
-import { dropPendingSteers, insertSteer, publishSteers, steerStatus, steerTarget, stopWithRestore } from './agent/steer.js';
+import { dropPendingSteers, insertSteer, liveSteers, publishSteers, steerStatus, steerTarget, stopWithRestore } from './agent/steer.js';
 
 /**
  * Steering a running turn (MPR-13.3, 13.4; flag turn_steer). Mounted before the main conversation
@@ -15,6 +15,9 @@ import { dropPendingSteers, insertSteer, publishSteers, steerStatus, steerTarget
  *   POST /bots/:id/interrupt  Stop also drops pending steers; the response adds `restore` with the
  *     text of the dropped steers and queued messages so the composer can put it back.
  *   POST /bots/:id/fresh     A cleared conversation drops pending steers.
+ *   GET  /bots               (S18) adds `composer: { turnSteer, enterSteers }` so the composer can
+ *     offer Steer and Queue, and with turn_steer on fills each Bot's live `steers` after a restart.
+ *     With both flags off the response is main's, byte for byte.
  * With the flag off (or in log mode, which only records) every request reaches the main handler.
  */
 export const steerApi = new Hono<AuthVars>();
@@ -104,4 +107,23 @@ steerApi.post('/bots/:id/fresh', async (c, next) => {
   const b = isOn(FLAG, userId) ? ownBot(userId, c.req.param('id')) : null;
   if (b) dropPendingSteers(b.id);
   return next();
+});
+
+/** S18: the composer's flag modes, and the bubble tags' steer statuses after a restart (live state is memory only). */
+steerApi.get('/bots', async (c, next) => {
+  await next();
+  const userId = c.get('user').id;
+  const turnSteer = flagMode(FLAG, userId), enterSteers = flagMode('enter_steers', userId);
+  if ((turnSteer === 'off' && enterSteers === 'off') || c.res.status !== 200) return;
+  const body = await c.res.clone().json().catch(() => null) as { live?: unknown } | null;
+  if (!body || typeof body !== 'object' || !Array.isArray(body.live)) return;
+  const live = turnSteer !== 'on' ? body.live : body.live.map((state: { botId?: string; steers?: unknown } | null) => {
+    if (!state || state.steers || typeof state.botId !== 'string') return state;
+    const steers = liveSteers(state.botId);
+    return steers.length ? { ...state, steers } : state;
+  });
+  const headers = new Headers(c.res.headers);
+  headers.delete('content-length');
+  c.res = undefined;
+  c.res = new Response(JSON.stringify({ ...body, live, composer: { turnSteer, enterSteers } }), { status: 200, headers });
 });
