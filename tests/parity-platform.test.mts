@@ -70,6 +70,13 @@ describe('scenario registry', () => {
     assert.throws(() => checkResult('x', { expect: [''] }), /non-empty list/);
     assert.throws(() => checkResult('x', { fragment: 'a b', expect: ['Hi'] }), /must not contain spaces/);
   });
+
+  it('validates web-specific expectations instead of silently ignoring malformed checks', async () => {
+    const dir = tempDir();
+    const file = path.join(dir, 'web-invalid.mts');
+    fs.writeFileSync(file, "export default { name: 'web-invalid', web: { expect: ['Ready'], absent: [''] }, async seed() { return { expect: ['Native'] }; } };\n");
+    await assert.rejects(loadScenario('web-invalid', dir), /web.absent must list non-empty texts/);
+  });
 });
 
 describe('scenario seeding', () => {
@@ -141,6 +148,14 @@ describe('demo server', { skip: !fs.existsSync(path.join(root, 'web/dist/index.h
     assert.equal(run.status, 1, run.stdout + run.stderr);
     assert.match(run.stderr, /smoke-390-light: not visible: "Text that is not on this page"/);
     assert.doesNotMatch(run.stderr, /"Smoke Bot"/);
+  });
+
+  it('the web check fails when a forbidden text is visible', { skip: !fs.existsSync(process.env.CHROME_PATH || '/usr/bin/google-chrome') && 'no Chrome' }, () => {
+    const run = spawnSync(process.execPath, ['--import', 'tsx', 'tests/parity-platform-web.mjs', '--scenario', 'connect', '--view', '390-light', '--also-absent', 'Connect a plan to start chatting'],
+      { cwd: root, encoding: 'utf8', timeout: 300_000 });
+    assert.equal(run.status, 1, run.stdout + run.stderr);
+    assert.match(run.stderr, /connect-390-light: unexpectedly visible: "Connect a plan to start chatting"/);
+    assert.doesNotMatch(run.stderr, /not visible:/, 'web expectations replace the native probe texts');
   });
 });
 

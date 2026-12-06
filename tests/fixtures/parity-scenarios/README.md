@@ -50,6 +50,10 @@ export default {
 
 - `fragment` is the hash route the app opens (`bot/<slug>`, `settings/usage`, ...).
 - `expect` lists texts that must be visible once the page renders. Keep them short and unique.
+- Optional scenario-level `web: { expect, absent?, readySelector?, setup? }` overrides the seed's text
+  expectations for the browser only. `absent` texts must not be visible. Use `readySelector` to
+  wait for a rendered ready state before asserting absence; native checks keep the seed's `expect`.
+  `setup(base)` can connect a local fixture to the demo server and returns its cleanup function.
 - Helpers (`helpers.mts`): `createUser`, `createBot`, `activateBot`, `message`, `appendRow`,
   `getBotRow`, `botSlug`, `chatFragment`, `db`, `now`. Write rows the way the server does.
 - Seed it by hand: `npm run build -w web && node scripts/apple-screenshot-server.mjs --scenario limit-notice --info .context/limit.json`,
@@ -68,6 +72,16 @@ It fails when an expected text is not visible at 390 or 1280 wide, light or dark
 to `.context/parity-platform-web/`. A slice that needs more than visible text (a click, a
 layout measure) adds its own `tests/<slice>-ui.mjs` that starts the same server with
 `--scenario <name>` and reads the info file.
+
+The PAR-56 `connect` and `connect-plan` scenarios run on all three platforms. Web checks
+`web/src/components/ModelAccessPrompt.tsx`: “Connect a plan to start chatting”, the explanation,
+and the plan/API-key actions with no plan; with a plan it waits for the composer's Claude plan
+access label and checks that the prompt is absent. Each scenario runs at 390/1280, light/dark
+(eight views). `connect-plan` connects a demo computer bridge that supplies status and a Claude
+catalog through the real server routes, so a loading/error state cannot pass as plan access.
+Native checks retain their Debug probe expectations. The separate
+`node tests/plan-connections-ui.mjs` covers the picker, “Continue with Claude/ChatGPT” login,
+disconnect/API fallback, and pairing-secret masking at 320/390/1280, light/dark.
 
 ## 3. iOS test (subclass ParityUITestCase)
 
@@ -123,8 +137,6 @@ same table goes to the job summary and the folder is uploaded as `mac-parity-<ru
 
 ## When the checks run in CI
 
-`ios-ci.yml` job `parity` and `mac-build.yml` job `parity-smoke` run on pull requests that touch
-`apple/**` or this directory (and the workflows' other paths), when the `parity-platforms` label
-is added to such a pull request, nightly on `main`, and on manual dispatch. They do not run on
-pull requests outside those paths; for a web-only branch, run the workflows by hand with
-"Run workflow" on that branch.
+`ios-ci.yml` job `parity` and `mac-build.yml` job `parity-smoke` are manual-only under owner rule
+t243u. Opening or labeling a pull request does not run them. Local commands above provide the
+checks without dispatching CI; run a workflow only when the owner explicitly requests it.

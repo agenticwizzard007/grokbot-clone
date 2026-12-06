@@ -4,11 +4,15 @@
 // buttons; the Mac smoke checks the Debug-only probe line the Mac prompt writes into the page,
 // because the shared Mac check reads the page's text and the prompt itself is a native view.
 // Its partner scenario connect-plan is the same account with a plan, where the prompt is absent.
+// Web checks the actual ModelAccessPrompt copy, not the native Debug probe.
 import type { Scenario } from './registry.mts';
 
 export default {
   name: 'connect',
-  platforms: ['ios', 'mac'],
+  platforms: ['web', 'ios', 'mac'],
+  web: {
+    expect: ['Planner', 'Connect a plan to start chatting', 'Planner needs a Claude or ChatGPT plan, or your own API key, to reply.', 'Connect a plan', 'Add an API key'],
+  },
   async seed(h) {
     const { userId } = await h.createUser({ id: 'parity-connect-owner', name: 'Alex Demo' });
     const { setOverride } = await import('../../../server/src/lib/flags.js');

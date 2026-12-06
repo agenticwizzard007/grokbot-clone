@@ -177,6 +177,9 @@ describe('Mac launch smoke script and workflow', () => {
     assert.match(job, /SWARM_PARITY_SHA: \$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.sha \}\}/);
     assert.match(job, /npm run build -w web/);
     assert.match(job, /if: always\(\)\n\s+uses: actions\/upload-artifact@v4\n\s+with:\n\s+name: mac-parity-\$\{\{ github\.run_number \}\}\n\s+path: \$\{\{ runner\.temp \}\}\/mac-parity\//);
-    for (const p of ["'apple/**'", "'scripts/mac-release/**'", "'tests/fixtures/parity-scenarios/**'"]) assert.ok(wf.slice(0, wf.indexOf('  push:')).includes(p), p);
+    // Owner rule t243u: these checks remain available only by explicit manual dispatch.
+    const triggers = wf.slice(wf.indexOf('\non:'), wf.indexOf('\npermissions:'));
+    assert.match(triggers, /\n  workflow_dispatch:/);
+    assert.deepEqual([...triggers.matchAll(/^  ([a-z_]+):/gm)].map(m => m[1]), ['workflow_dispatch']);
   });
 });

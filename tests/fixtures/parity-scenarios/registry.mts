@@ -6,6 +6,8 @@
 //   name       the file name without .mts (lower case letters, digits and dashes)
 //   platforms  optional, where the shared platform checks run it: any of 'web', 'ios', 'mac'
 //              (default all three)
+//   web        optional web-specific visible/absent texts and a readySelector to wait for
+//              before checking them (the native checks still use the seed's expect list)
 //   seed       async (helpers) => ({ fragment?, expect }) where helpers write a throwaway local
 //              database (see helpers.mts), fragment is the hash route to open (for example
 //              "bot/smoke-bot") and expect lists texts that must be visible once it renders.
@@ -17,7 +19,12 @@ import type { SeedHelpers } from './helpers.mts';
 export type ScenarioResult = { fragment?: string; expect: string[] };
 export const PLATFORMS = ['web', 'ios', 'mac'] as const;
 export type Platform = typeof PLATFORMS[number];
-export type Scenario = { name: string; platforms?: Platform[]; seed: (helpers: SeedHelpers) => Promise<ScenarioResult> };
+export type WebExpectations = {
+  expect: string[]; absent?: string[]; readySelector?: string;
+  /** Optional local fixture connection; returns cleanup, called before the demo server stops. */
+  setup?: (base: string) => Promise<() => void>;
+};
+export type Scenario = { name: string; platforms?: Platform[]; web?: WebExpectations; seed: (helpers: SeedHelpers) => Promise<ScenarioResult> };
 
 export const scenarioDir = import.meta.dirname;
 /** Harness files that live next to the scenarios but are not scenarios. */
@@ -39,6 +46,16 @@ function check(value: unknown, file: string): Scenario {
   if (typeof scenario.seed !== 'function') throw new Error(`${file}: seed must be a function`);
   if (scenario.platforms !== undefined && (!Array.isArray(scenario.platforms) || scenario.platforms.some(p => !PLATFORMS.includes(p)))) {
     throw new Error(`${file}: platforms must list some of ${PLATFORMS.join(', ')}`);
+  }
+  if (scenario.web !== undefined) {
+    checkResult(`${expected} web`, scenario.web);
+    if (scenario.web.absent !== undefined && (!Array.isArray(scenario.web.absent) || scenario.web.absent.some(t => typeof t !== 'string' || !t.trim()))) {
+      throw new Error(`${file}: web.absent must list non-empty texts`);
+    }
+    if (scenario.web.readySelector !== undefined && (typeof scenario.web.readySelector !== 'string' || !scenario.web.readySelector.trim())) {
+      throw new Error(`${file}: web.readySelector must be a non-empty selector`);
+    }
+    if (scenario.web.setup !== undefined && typeof scenario.web.setup !== 'function') throw new Error(`${file}: web.setup must be a function`);
   }
   return scenario;
 }
