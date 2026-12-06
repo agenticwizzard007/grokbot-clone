@@ -47,6 +47,8 @@ export const FLAGS = {
   tenant_stream: 'off',
   // PAR-57: GET /api/needs-you tells the iOS and Mac apps to post local notifications ('log': they only record it).
   native_notifications: 'off',
+  // PAR-56: GET /api/native/connect-prompt tells the iOS and Mac apps to show "Connect a plan to start" (log: record only).
+  native_connect_prompt: 'off',
   // PAR-35: records why the process started (lib/boot-reason.ts). Recording only, no behavior gate; 'off' skips it.
   boot: 'on',
 } as const satisfies Record<string, FlagMode>;

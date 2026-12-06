@@ -38,6 +38,11 @@ describe('scenario registry', () => {
     const all = await loadScenarios();
     assert.deepEqual(all.map(s => s.name), scenarioNames());
     for (const platform of ['web', 'mac'] as const) assert.ok((await scenariosFor(platform)).includes('smoke'), platform);
+    // A scenario without platforms runs on all three; slices may add scenarios limited to some.
+    for (const platform of ['web', 'ios', 'mac'] as const) {
+      const listed = await scenariosFor(platform);
+      for (const s of all) assert.equal(listed.includes(s.name), (s.platforms ?? ['web', 'ios', 'mac']).includes(platform), `${s.name} on ${platform}`);
+    }
     assert.ok((await scenariosFor('ios')).includes('smoke'));
   });
 
