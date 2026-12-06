@@ -401,7 +401,7 @@ export const TOOLS: ToolDef[] = [
       // R2F-017: without an explicit zone a new routine follows the account time zone, not UTC.
       const timezone = a.timezone || accountTimezone(ctx.userId);
       // PAR-06 (limit_schedules on): limit:<provider>:once|every runs when that plan limit resets, not on a cron.
-      try { if (!isLimitScheduleFor(ctx.botId, a.schedule)) new Cron(a.schedule, { paused: true, timezone }); } catch (e: any) { return { output: `Invalid schedule: ${e.message}` }; }
+      try { if (!isLimitScheduleFor(ctx.botId, a.schedule)) new Cron(a.schedule, { paused: true, timezone }); } catch (e: any) { return { output: `Invalid schedule: ${e.message}`, isError: true }; }
       const limit = checkRoutineCreate(ctx.botId, a.schedule, { timezone });
       if (limit) return { output: limit, summary: 'Routine not created' };
       const id = newId('rt');
@@ -487,9 +487,9 @@ export const TOOLS: ToolDef[] = [
     label: 'Updating a routine',
     impl: async (a, ctx) => {
       const cur = db.prepare('SELECT * FROM routines WHERE id=? AND bot_id=?').get(a.routine_id, ctx.botId) as any;
-      if (!cur) return { output: 'No such routine.' };
+      if (!cur) return { output: 'No such routine.', isError: true };
       const next = { ...cur, name: a.name ?? cur.name, prompt: a.prompt ?? cur.prompt, schedule: a.schedule ?? cur.schedule, timezone: a.timezone ?? cur.timezone, enabled: a.enabled === undefined ? cur.enabled : a.enabled ? 1 : 0 };
-      try { new Cron(next.schedule, { paused: true, timezone: next.timezone }); } catch (e: any) { return { output: `Invalid schedule: ${e.message}` }; }
+      try { new Cron(next.schedule, { paused: true, timezone: next.timezone }); } catch (e: any) { return { output: `Invalid schedule: ${e.message}`, isError: true }; }
       db.prepare('UPDATE routines SET name=?,prompt=?,schedule=?,timezone=?,enabled=? WHERE id=?').run(next.name, next.prompt, next.schedule, next.timezone, next.enabled, cur.id);
       const r = toRoutine(db.prepare('SELECT * FROM routines WHERE id=?').get(cur.id));
       if (r.enabled) await scheduleRoutine(r);
@@ -509,7 +509,7 @@ export const TOOLS: ToolDef[] = [
     impl: async (a, ctx) => {
       const id = String(a.routine_id);
       const routine = db.prepare('SELECT r.id,r.name FROM routines r JOIN bots b ON b.id=r.bot_id WHERE r.id=? AND r.bot_id=? AND b.user_id=?').get(id, ctx.botId, ctx.userId) as { id: string; name: string } | undefined;
-      if (!routine) return { output: 'No such routine.' };
+      if (!routine) return { output: 'No such routine.', isError: true };
       await unscheduleRoutine(id);
       await deleteEventTrigger(id);
       db.prepare('DELETE FROM routines WHERE id=? AND bot_id=?').run(id, ctx.botId);
@@ -629,7 +629,7 @@ export const TOOLS: ToolDef[] = [
     label: 'Checking with a helper',
     impl: async (a, ctx) => {
       const sub = db.prepare('SELECT id FROM bots WHERE id=? AND parent_bot_id=?').get(a.subagent_id, ctx.botId) as any;
-      if (!sub) return { output: 'No such subagent.' };
+      if (!sub) return { output: 'No such subagent.', isError: true };
       ctx.enqueueBotMessage(ctx.botId, sub.id, String(a.message), ctx.depth + 1);
       return { output: 'Sent.' };
     },
@@ -645,9 +645,9 @@ export const TOOLS: ToolDef[] = [
       const { interrupt } = await import('./loop.js');
       const id = String(a.subagent_id);
       const child = db.prepare('SELECT id FROM bots WHERE id=? AND parent_bot_id=? AND user_id=?').get(id, ctx.botId, ctx.userId);
-      if (!child) return { output: 'No such subagent.' };
+      if (!child) return { output: 'No such subagent.', isError: true };
       for (const descendantId of subagentTree(ctx.botId, id)) interrupt(descendantId);
-      return { output: deleteSubagent(ctx.botId, id) ? 'Stopped and removed.' : 'No such subagent.' };
+      return deleteSubagent(ctx.botId, id) ? { output: 'Stopped and removed.' } : { output: 'No such subagent.', isError: true };
     },
   },
   {
@@ -685,7 +685,8 @@ export const TOOLS: ToolDef[] = [
     label: 'Posting to the group',
     impl: async (a, ctx) => {
       const out = postToRoom(ctx.botId, String(a.group_name), String(a.text));
-      return { output: out, summary: `Posted to ${a.group_name}`, endTurn: out === 'Posted to the group.' };
+      const posted = out === 'Posted to the group.';
+      return posted ? { output: out, summary: `Posted to ${a.group_name}`, endTurn: true } : { output: out, summary: `Could not post to ${a.group_name}`, isError: true };
     },
   },
   {

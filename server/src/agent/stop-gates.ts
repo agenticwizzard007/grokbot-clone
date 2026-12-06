@@ -217,7 +217,7 @@ const ACTIVE_CLAIM = new RegExp(String.raw`\b(?:i|we)(?:'ve|\s+have|\s+had)?\s+$
 const PASSIVE_CLAIM = new RegExp(String.raw`\b(?:(?:has|have|had)\s+${CLAIM_ADV}been|(?:was|were)\s+(?:just\s+|successfully\s+|already\s+)+|(?:is|are)\s+now|it's\s+now)\s+${CLAIM_ADV}(${VERB_ALT})\b`, 'i');
 /** "Your reminder is set for 3pm": a schedule subject with a present state is a claim too. */
 const SCHEDULE_STATE = /\b(?:reminder|reminders|routine|routines|check-?in|check-?ins|follow-?up|alarm|schedule|alert)s?\s+(?:is|are)\s+(?:all\s+|now\s+)?(set up|set|scheduled|in place|created)\b/i;
-const LEAD_CLAIM = /^(?:done|all done|all set|finished|success)?[\s!.,:-]*(sent|saved|scheduled|posted|booked|created|added|updated|deleted|done|all set)\s*(?:[!.:]|$|\s+(?:to|for|as|in|on|your|the|it|them|a|an|this|that)\b)/i;
+const LEAD_CLAIM = /^(?:done|all done|all set|finished|success)?[\s!.,:-]*(sent|saved|scheduled|posted|booked|created|added|updated|deleted|done|all set)\s*(?:[!.:,]|$|\s+(?:to|for|as|in|on|your|the|it|them|a|an|this|that)\b)/i;
 const SCHEDULE_WORDS = /\b(?:remind|reminder|routine|schedule|scheduled|recurring|every|daily|weekly|hourly|monthly|check-?in|cron|follow-?up)\b/i;
 const HYPOTHETICAL = /\b(?:if|once|when|after|before|until|whether|unless|would|could|should|might|will|won't|can|to be|in case|as soon as)\b/i;
 const EARLIER = /\b(?:yesterday|earlier|previously|last (?:week|month|night|time))\b/i;
@@ -236,7 +236,8 @@ function findClaims(list: string[]): Claim[] {
   for (const sentence of list) {
     if (/\?\s*$/.test(sentence) || EARLIER.test(sentence)) continue;
     const lead = sentence.match(LEAD_CLAIM);
-    if (lead) {
+    // "Done, Standup now runs at 9:00." is a claim; "Done, but I couldn't find it." is not.
+    if (lead && !(lead[0].endsWith(',') && NEGATION.test(sentence.slice(lead[0].length)))) {
       const verb = lead[1].toLowerCase();
       const kind = verb === 'done' || verb === 'all set' ? 'any' : CLAIM_VERBS[verb] ?? 'any';
       claims.push({ sentence, kind: kind === 'schedule' || (SCHEDULE_WORDS.test(sentence) && ['update', 'create', 'any'].includes(kind)) ? 'schedule' : kind });
