@@ -1086,3 +1086,4 @@ api.delete('/policies/:tool', (c) => {
 });
 
 api.route('/voice', voiceApi);
+api.route('/', (await import('./push/routes.js')).pushApi); // S28: remote push device registration (flag remote_push)

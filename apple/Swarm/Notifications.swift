@@ -26,6 +26,15 @@ import AppKit
 // what it would have posted). Debug builds can force it on with -NeedsYouNotificationsForceOn YES.
 // With the flag off the app shows no settings row, asks nothing and posts nothing; it checks the
 // flag again every five minutes.
+//
+// Remote push (PAR-58, S28), iOS only: once notifications are allowed, the poller asks
+// GET /api/push/config (at most every six hours). That route exists only while the server's
+// remote_push flag is on for the account (off by default, so the request ends in a 404 and nothing
+// else happens). On 'on' the app registers for remote notifications and sends its device token to
+// POST /api/push/devices. A remote push carries the item's id, so the poller treats it as that
+// item's notification: no second local one, and it is removed when the item is resolved. The token
+// is never logged or stored by the app. Real sends need the Push Notifications capability and an
+// Apple push key on the server; until then registration fails quietly.
 
 @MainActor
 final class NeedsYouNotifier: ObservableObject {
@@ -173,7 +182,42 @@ final class NeedsYouNotifier: ObservableObject {
         if !plan.post.isEmpty || !plan.remove.isEmpty {
             AppLog.write("Needs you: \(response.items.count) waiting, \(plan.post.count) new, \(plan.remove.count) cleared")
         }
+        #if os(iOS)
+        if permission == .allowed { await checkRemotePush(address) }
+        #endif
     }
+
+    #if os(iOS)
+    // MARK: Remote push (S28)
+
+    private var remoteCheckedAt: Date?
+
+    /// Asks the server whether to register for remote pushes. 404 (remote_push off) ends it here.
+    private func checkRemotePush(_ address: ServerAddress) async {
+        if let last = remoteCheckedAt, Date().timeIntervalSince(last) < RemotePush.recheckSeconds { return }
+        guard let result = await send(address, path: "api/push/config") else { return }
+        remoteCheckedAt = Date()
+        guard result.status == 200, let config = try? JSONDecoder().decode(RemotePushConfig.self, from: result.data), config.shouldRegister else { return }
+        UIApplication.shared.registerForRemoteNotifications()
+    }
+
+    /// The device token from the app delegate, sent to the server for this account. 409 means
+    /// another account on the server holds this device; the app does nothing more about it.
+    func registerRemoteToken(_ token: Data) async {
+        #if DEBUG
+        let sandbox = true
+        #else
+        let sandbox = false
+        #endif
+        guard let body = try? JSONSerialization.data(withJSONObject: RemotePush.registrationBody(token: token, sandbox: sandbox)) else { return }
+        guard let result = await send(currentAddress(), path: "api/push/devices", method: "POST", body: body) else { return }
+        switch result.status {
+        case 200, 201: AppLog.write("Remote notifications registered")
+        case 409: AppLog.write("Remote notifications: this device is registered to another account")
+        default: AppLog.write("Remote notifications not registered (\(result.status))")
+        }
+    }
+    #endif
 
     private var canPrompt: Bool {
         #if os(iOS)
@@ -191,13 +235,25 @@ final class NeedsYouNotifier: ObservableObject {
 
     /// GET /api/needs-you with the web view's session cookie. No cookie, no request.
     private func fetch(_ address: ServerAddress) async -> NeedsYouResponse? {
+        guard let result = await send(address, path: "api/needs-you"), result.status == 200 else { return nil }
+        return try? JSONDecoder().decode(NeedsYouResponse.self, from: result.data)
+    }
+
+    /// One request to the server's own origin with the web view's session cookie. No cookie, no
+    /// request. Returns the body and status, or nil when it failed or the server address changed.
+    private func send(_ address: ServerAddress, path: String, method: String = "GET", body: Data? = nil) async -> (data: Data, status: Int)? {
         let store = model?.webView.configuration.websiteDataStore.httpCookieStore ?? WKWebsiteDataStore.default().httpCookieStore
         let cookies = await store.allCookies()
         guard let host = address.url.host,
               let cookie = cookies.first(where: { $0.name == "swarm_session" && $0.domain.trimmingCharacters(in: CharacterSet(charactersIn: ".")) == host }) else { return nil }
-        var request = URLRequest(url: address.url.appendingPathComponent("api/needs-you"), cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+        var request = URLRequest(url: address.url.appendingPathComponent(path), cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+        request.httpMethod = method
         request.setValue("swarm_session=\(cookie.value)", forHTTPHeaderField: "Cookie")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let body {
+            request.httpBody = body
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
@@ -207,9 +263,9 @@ final class NeedsYouNotifier: ObservableObject {
         do {
             // Redirects are refused, so the cookie only ever goes to the server's own origin.
             let (data, response) = try await session.data(for: request, delegate: NeedsYouNoRedirect())
-            guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+            guard let http = response as? HTTPURLResponse,
                   let url = http.url, address.contains(url), currentAddress() == address else { return nil }
-            return try JSONDecoder().decode(NeedsYouResponse.self, from: data)
+            return (data: data, status: http.statusCode)
         } catch {
             return nil
         }
@@ -332,6 +388,8 @@ protocol NeedsYouPoster: AnyObject {
 @MainActor
 final class SystemNeedsYouPoster: NeedsYouPoster {
     private let center = UNUserNotificationCenter.current()
+    /// Request identifiers of delivered remote pushes, by the item identifier they stand for (S28).
+    private var remoteRequests: [String: [String]] = [:]
 
     func permission() async -> NeedsYouPermission {
         switch await center.notificationSettings().authorizationStatus {
@@ -345,8 +403,18 @@ final class SystemNeedsYouPoster: NeedsYouPoster {
         (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
     }
 
+    /// A remote push is listed under its item's identifier (RemotePush.noticeIdentifier).
     func delivered() async -> [String] {
-        await center.deliveredNotifications().map { $0.request.identifier }
+        var remote: [String: [String]] = [:]
+        var identifiers: [String] = []
+        for notification in await center.deliveredNotifications() {
+            let request = notification.request
+            let identifier = RemotePush.noticeIdentifier(requestIdentifier: request.identifier, userInfo: request.content.userInfo)
+            if identifier != request.identifier { remote[identifier, default: []].append(request.identifier) }
+            identifiers.append(identifier)
+        }
+        remoteRequests = remote
+        return identifiers
     }
 
     func post(identifier: String, title: String, body: String, thread: String, userInfo: [String: Any]) async throws {
@@ -360,7 +428,8 @@ final class SystemNeedsYouPoster: NeedsYouPoster {
     }
 
     func remove(_ identifiers: [String]) {
-        center.removeDeliveredNotifications(withIdentifiers: identifiers)
+        let all = identifiers + identifiers.flatMap { remoteRequests[$0] ?? [] }
+        center.removeDeliveredNotifications(withIdentifiers: all)
         center.removePendingNotificationRequests(withIdentifiers: identifiers)
     }
 }
@@ -381,6 +450,20 @@ final class NeedsYouNotificationDelegate: NSObject, UNUserNotificationCenterDele
         completionHandler()
     }
 }
+
+#if os(iOS)
+/// Receives the Apple device token (S28). Installed by SwarmApp with UIApplicationDelegateAdaptor.
+/// Registration only starts when the server's remote_push flag is on (NeedsYouNotifier.checkRemotePush).
+final class RemotePushAppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        Task { @MainActor in await NeedsYouNotifier.shared.registerRemoteToken(deviceToken) }
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        AppLog.write("Remote notifications not available (\((error as NSError).code))")
+    }
+}
+#endif
 
 /// Keeps the session cookie on the server's origin: redirects are not followed.
 final class NeedsYouNoRedirect: NSObject, URLSessionTaskDelegate {

@@ -150,12 +150,17 @@ struct NeedsYouPlan: Equatable {
     var skip: [String] = []
     var remove: [String] = []
 
-    /// `items` comes newest first from the server. `delivered` holds notification identifiers.
+    /// `items` comes newest first from the server. `delivered` holds notification identifiers (a
+    /// remote push for an item is listed under the item's identifier, RemotePush.noticeIdentifier).
+    /// An item whose notification is already shown, for example by a remote push, is marked seen
+    /// without a second one.
     static func make(items: [NeedsYouItem], notified: NotifiedIDs, delivered: [String], maxPerPass: Int = NeedsYouNotice.maxPerPass) -> NeedsYouPlan {
         var plan = NeedsYouPlan()
         var current = Set<String>()
+        let shown = Set(delivered)
         for item in items where current.insert(item.id).inserted && !notified.contains(item.id) {
-            if plan.post.count < maxPerPass { plan.post.append(item) } else { plan.skip.append(item.id) }
+            if shown.contains(NeedsYouNotice.identifier(for: item.id)) { plan.skip.append(item.id) }
+            else if plan.post.count < maxPerPass { plan.post.append(item) } else { plan.skip.append(item.id) }
         }
         plan.remove = delivered.filter { identifier in
             guard let id = NeedsYouNotice.itemID(fromIdentifier: identifier) else { return false }
@@ -241,5 +246,44 @@ enum NeedsYouPermission: Equatable {
         case .notDetermined: return NeedsYouCopy.asksFirst
         default: return nil
         }
+    }
+}
+
+// MARK: Remote push (PAR-58, S28)
+//
+// The server's remote_push flag (off by default) lets a closed iOS app still alert: the app
+// registers its Apple device token with POST /api/push/devices and the server pushes each
+// needs-you item once. GET /api/push/config exists only while the flag is 'log' or 'on' for the
+// account; the app registers only on 'on' and only once notifications are allowed.
+
+/// The body of GET /api/push/config.
+struct RemotePushConfig: Decodable, Equatable {
+    let remotePush: String
+
+    /// Register for remote notifications only when the server sends them ('on'); 'log' records only.
+    var shouldRegister: Bool { remotePush == "on" }
+}
+
+enum RemotePush {
+    /// How often the app asks the server again whether to register (and refreshes its token).
+    static let recheckSeconds: TimeInterval = 6 * 3600
+
+    /// The Apple device token as lowercase hex, the form POST /api/push/devices takes.
+    static func hex(_ token: Data) -> String {
+        token.map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// The registration body. Debug builds talk to Apple's sandbox, TestFlight and App Store builds to production.
+    static func registrationBody(token: Data, sandbox: Bool) -> [String: String] {
+        ["token": hex(token), "platform": "ios", "environment": sandbox ? "sandbox" : "production"]
+    }
+
+    /// The identifier the plan uses for a delivered notification. A remote push carries the item id
+    /// in its user info (the same keys as NeedsYouTarget.userInfo) and is listed under that item's
+    /// local identifier, so the poller neither posts it again nor fails to clear it.
+    static func noticeIdentifier(requestIdentifier: String, userInfo: [AnyHashable: Any]) -> String {
+        if requestIdentifier.hasPrefix(NeedsYouNotice.prefix) { return requestIdentifier }
+        if let item = userInfo["needsYouItem"] as? String, !item.isEmpty, item.count <= 300 { return NeedsYouNotice.identifier(for: item) }
+        return requestIdentifier
     }
 }

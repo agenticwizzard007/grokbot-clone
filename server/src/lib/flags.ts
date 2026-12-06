@@ -51,6 +51,8 @@ export const FLAGS = {
   native_notifications: 'off',
   // PAR-56: GET /api/native/connect-prompt tells the iOS and Mac apps to show "Connect a plan to start" (log: record only).
   native_connect_prompt: 'off',
+  // PAR-58 (S28): remote pushes for needs-you items to registered iOS devices (log: record only). Real sends need an Apple push key.
+  remote_push: 'off',
   // PAR-35: records why the process started (lib/boot-reason.ts). Recording only, no behavior gate; 'off' skips it.
   boot: 'on',
 } as const satisfies Record<string, FlagMode>;
