@@ -160,10 +160,9 @@ describe('parity scenarios connect and connect-plan', () => {
     });
   }
 
-  it('lists both for ios and mac, not for the shared web check', () => {
+  it('lists both for web, ios and mac', () => {
     const list = (platform: string) => execFileSync(process.execPath, ['--import', 'tsx', 'tests/fixtures/parity-scenarios/seed.mts', '--list', platform], { cwd: root, encoding: 'utf8' }).split('\n');
-    for (const platform of ['ios', 'mac']) for (const name of ['connect', 'connect-plan']) assert.ok(list(platform).includes(name), `${name} on ${platform}`);
-    assert.ok(!list('web').includes('connect') && !list('web').includes('connect-plan'));
+    for (const platform of ['web', 'ios', 'mac']) for (const name of ['connect', 'connect-plan']) assert.ok(list(platform).includes(name), `${name} on ${platform}`);
   });
 });
 

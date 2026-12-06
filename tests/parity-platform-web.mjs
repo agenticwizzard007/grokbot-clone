@@ -2,11 +2,13 @@
 // platforms include web by default, or the ones named with --scenario), starts
 // scripts/apple-screenshot-server.mjs --scenario <name> on a free localhost port, signs in with the
 // seeded session and opens base#fragment at 390 and 1280 wide, light and dark. Every expected
-// text must be visible. Screenshots go to .context/parity-platform-web/. No network, no keys.
+// text must be visible; web.absent texts must not be visible. Screenshots go to
+// .context/parity-platform-web/. No network, no keys.
 //
 //   npm run build -w web && node --import tsx tests/parity-platform-web.mjs [--scenario smoke ...]
 //   [--view 390-light ...]   only these width-theme views
 //   [--also-expect <text>]   one more text to require (the harness test uses it to prove a miss fails)
+//   [--also-absent <text>]   one more text to forbid (the harness test proves presence fails)
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -14,14 +16,14 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { chromium } from 'playwright';
-import { scenariosFor } from './fixtures/parity-scenarios/registry.mts';
+import { loadScenario, scenariosFor } from './fixtures/parity-scenarios/registry.mts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const evidence = path.join(root, '.context/parity-platform-web');
 fs.mkdirSync(evidence, { recursive: true });
 const args = process.argv.slice(2);
 const values = name => args.flatMap((a, i) => (a === name && i + 1 < args.length ? [args[i + 1]] : []));
-const picked = values('--scenario'), views = values('--view'), alsoExpect = values('--also-expect');
+const picked = values('--scenario'), views = values('--view'), alsoExpect = values('--also-expect'), alsoAbsent = values('--also-absent');
 const names = picked.length ? picked : await scenariosFor('web');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function freePort() { const s = net.createServer(); await new Promise(r => s.listen(0, '127.0.0.1', r)); const p = s.address().port; await new Promise(r => s.close(r)); return p; }
@@ -68,12 +70,16 @@ let checks = 0;
 assert.ok(names.length, 'No parity scenarios for web');
 try {
   for (const name of names) {
+    const { web } = await loadScenario(name);
     const server = await startServer(name);
+    let cleanup;
     try {
+      cleanup = await web?.setup?.(server.base);
       assert.equal(server.scenario, name);
       assert.ok(Array.isArray(server.expect) && server.expect.length, `${name}: no expected texts in the info file`);
       const url = server.fragment ? `${server.base}/#${server.fragment}` : `${server.base}/`;
-      const expect = [...server.expect, ...alsoExpect];
+      const expect = [...(web?.expect ?? server.expect), ...alsoExpect];
+      const absent = [...(web?.absent ?? []), ...alsoAbsent];
       for (const width of [390, 1280]) for (const theme of ['light', 'dark']) {
         if (views.length && !views.includes(`${width}-${theme}`)) continue;
         const view = `${name}-${width}-${theme}`;
@@ -83,17 +89,21 @@ try {
         const errors = [];
         page.on('pageerror', e => errors.push(String(e)));
         await page.goto(url, { waitUntil: 'domcontentloaded' });
+        if (web?.readySelector) await page.locator(web.readySelector).waitFor({ state: 'visible', timeout: 20_000 });
         let missing = expect;
         for (let i = 0; i < 100 && missing.length; i++) { await sleep(200); missing = await page.evaluate(missingTexts, expect); }
+        const notVisible = await page.evaluate(missingTexts, absent);
+        const unexpected = absent.filter(text => !notVisible.includes(text));
         const dark = await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches);
         await page.screenshot({ path: path.join(evidence, `${view}.png`) });
         checks++;
         if (dark !== (theme === 'dark')) failures.push(`${view}: color scheme is not ${theme}`);
         if (missing.length) failures.push(`${view}: not visible: ${missing.map(t => JSON.stringify(t)).join(', ')}${errors.length ? ` (page errors: ${errors.join('; ')})` : ''}`);
-        else console.log(`ok ${view}: ${expect.length} texts visible`);
+        if (unexpected.length) failures.push(`${view}: unexpectedly visible: ${unexpected.map(t => JSON.stringify(t)).join(', ')}`);
+        if (!missing.length && !unexpected.length) console.log(`ok ${view}: ${expect.length} texts visible${absent.length ? `, ${absent.length} texts absent` : ''}`);
         await context.close();
       }
-    } finally { await server.stop(); }
+    } finally { cleanup?.(); await server.stop(); }
   }
 } finally { await browser.close(); }
 if (!checks) failures.push('No views were checked (see --view)');

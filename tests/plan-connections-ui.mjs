@@ -137,11 +137,11 @@ ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(
       await page.getByRole('button', { name: `Connect ${label} plan`, exact: true }).click();
       const connection = page.getByRole('dialog', { name: `Connect ${label}`, exact:true });
       await connection.waitFor();
-      await connection.getByRole('button', { name: 'Sign in', exact: true }).click();
+      await connection.getByRole('button', { name: `Continue with ${label}`, exact: true }).click();
       await page.getByRole('region', { name: /login terminal$/ }).waitFor();
       assert.equal(loginProvider, provider);
       loginComplete = true;
-      await connection.getByText('Connected', { exact: true }).first().waitFor();
+      await connection.getByRole('heading', { name: `${provider === 'claude' ? 'Claude Code' : 'Codex'} connected`, exact: true }).waitFor();
       assert.equal(status.selected,provider);
       await page.getByRole('button', { name: 'Done', exact: true }).click();
       await closeSettings();
@@ -150,7 +150,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(
       assert.equal(await page.locator('.mm-row__main').filter({ hasText: 'API model' }).count(), 0);
       if (provider === 'codex') {
         await page.locator('.mm-row__name').getByText('Codex', { exact: true }).waitFor();
-        assert.equal(await page.locator('.mm-row .model-billing').innerText(), 'Plan');
+        assert.equal(await page.locator('.mm-summary__plan').innerText(), 'Codex CLI');
         assert.equal(await page.getByRole('button', { name: 'Effort', exact: true }).count(), 0);
       }
       assert.equal(await page.getByRole('button', { name: 'Connect plan', exact: true }).count(), 0);
@@ -164,7 +164,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(
       }
       await connection.getByRole('button', { name: 'Disconnect', exact: true }).click();
       await connection.getByText('Connected', { exact: true }).waitFor();
-      await connection.locator('summary').filter({hasText:'Learn more'}).click();
+      await connection.locator('summary').filter({hasText:'Connection options'}).click();
       await connection.getByText(/^Your Bots currently use API providers;/).waitFor();
       assert.equal(status.providers[provider].authenticated, true);
       assert.ok(!mutations.some(m => m.path === '/api/cli/reset' || (m.path === '/api/cli/pair' && m.method === 'DELETE')), 'disconnect must not remove CLI credentials');
@@ -174,10 +174,10 @@ ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(
 
     await page.getByRole('button', { name: 'Back to models', exact: true }).click();
     await page.getByRole('button', { name: 'Manage API keys', exact: true }).click();
-    await page.getByRole('heading', { name: 'Default API model', exact:true }).waitFor();
+    await page.getByRole('button', { name: /^Default API model:/ }).waitFor();
     assert.equal(await page.evaluate(() => window.settingsSection()), 'keys');
     await page.evaluate(async () => (await import('/src/configStore.ts')).useConfigUI.getState().openAppSettings('subscriptions','claude'));
-    await page.getByRole('dialog').locator('summary').filter({hasText:'Learn more'}).click();
+    await page.getByRole('dialog').locator('summary').filter({hasText:'Connection options'}).click();
     await page.getByRole('button', { name: 'Generate connect command', exact: true }).click();
     await page.getByLabel('Connect command, secret hidden', { exact: true }).waitFor();
     assert.equal((await page.content()).includes(pairingSecret), false, 'pairing secret must stay out of rendered HTML');
@@ -190,7 +190,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(
     status = { ...status, runtime: 'server', connected: true, providers: { ...status.providers, claude: { installed: false, authenticated: false, subscription: false } } };
     await openPlans(); await page.getByText('Not connected', { exact: true }).first().waitFor();
     await page.getByRole('button', { name: 'Connect Claude plan', exact: true }).click();
-    assert.equal(await page.getByRole('dialog').getByRole('button', { name: 'Sign in', exact: true }).isEnabled(), true, 'a missing Claude install keeps the explicit connect flow available');
+    assert.equal(await page.getByRole('dialog').getByRole('button', { name: 'Continue with Claude', exact: true }).isEnabled(), true, 'a missing Claude install keeps the explicit connect flow available');
     await closeSettings();
     status = { ...status, runtime: 'bridge', connected: false };
     await openPlans(); await page.getByText('Unavailable', { exact: true }).first().waitFor();
