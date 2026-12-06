@@ -39,6 +39,15 @@ function safeError(error) {
   // Never forward CLI diagnostics, exception stacks, auth JSON, or local paths.
   return error instanceof RunnerError ? error.message : 'CLI bridge request failed.';
 }
+/** A rate_limit reply also carries its structured window and reset (no text), for the server's plan limit hold. */
+function limitFields(error) {
+  if (!(error instanceof RunnerError) || error.code !== 'rate_limit') return {};
+  const limit = {};
+  if (['5h', 'weekly', 'daily', 'unknown'].includes(error.window)) limit.window = error.window;
+  if (Number.isFinite(error.resetsAt) && error.resetsAt > 0) { limit.resetsAt = error.resetsAt; limit.resetApprox = error.resetApprox === true; }
+  if (error.limitKind === 'usage' || error.limitKind === 'rate') limit.limitKind = error.limitKind;
+  return { limit };
+}
 
 function childEnvironment(source = process.env) {
   // An allowlist also strips future API keys, OAuth tokens, endpoint/provider overrides,
@@ -1753,7 +1762,7 @@ async function connection(url, options) {
     const onProgress = status => { if (!closed && controllers.get(message.id) === controller && typeof status === 'string') send({ id: message.id, type: 'progress', status }); };
     const localOptions = { codexPath: options.codexPath, claudePath: options.claudePath, env: options.env, signal: controller.signal, onToolCall, ...(message.method === 'generate' ? { onTextDelta, onProgress } : {}) };
     const job = Promise.resolve().then(() => message.method === 'status' ? checkProviders(localOptions) : message.method === 'catalog' ? readCatalog(message.params, localOptions) : message.method === 'usage' ? readUsage(message.params, localOptions) : runGeneration(message.params, localOptions))
-      .then((result) => send({ id: message.id, result }), (error) => send({ id: message.id, error: safeError(error) }))
+      .then((result) => send({ id: message.id, result }), (error) => send({ id: message.id, error: safeError(error), ...limitFields(error) }))
       .finally(() => {
         for (const reply of replies.values()) reply.reject(cancelled());
         toolReplies.delete(message.id); controllers.delete(message.id); pending.delete(job);
