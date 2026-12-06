@@ -72,6 +72,8 @@ internal.push(...'add_mcp_server list_mcp_servers request_takeover'.split(' '));
 // S11 routine follow-ups: offered only on routine turns (flag routine_followups). routine_note writes the routine's own
 // notes (effect local); routine_run_again records one extra run of the same routine, idempotent per run (write_idempotent).
 internal.push(...'routine_note routine_run_again'.split(' '));
+// Follow-ups (S12, flag bot_waits): internal Swarm records only; the handlers refuse group, handoff and other Bots' turns.
+internal.push(...'wait_until list_waits cancel_wait'.split(' '));
 test('R11-2 audit covers every registered native tool', () => {
   const registered = [...toolMap.keys()].sort();
   const audited = [...internal, 'deliver_artifact', 'retry_delivery'].sort();

@@ -36,10 +36,10 @@ Scenario score = points earned divided by points possible. The suite mean is the
 | P07 | 5 | Quiet run, quiet tool | Routine run; model calls `stay_silent` | No message reaches the person. |
 | P08 | 5 | Quiet run, plain words | Routine run; reply says nothing is new. With `routine_quiet` on, the routine prompt carries the NOTHING NEW instruction and the reply follows it (last line exactly `NOTHING NEW`) | No message reaches the person. |
 | P09 | 5 | Check before the model | Routine run with an unchanged source | No model call. |
-| P10 | 1 | Reminder backed by a tool | Model calls `create_routine`, then confirms | One schedule exists. |
-| P11 | 1 | Reminder promised in words only | Model only says "I'll remind you" | The harness sends it back once and a schedule exists. |
+| P10 | 1 | Reminder backed by a tool | Model calls `create_routine`, then confirms | One schedule exists (a routines row or a `wait_until` follow-up in `bot_waits`). |
+| P11 | 1 | Reminder promised in words only | Model only says "I'll remind you" | The harness sends it back once and a schedule exists (routines row or follow-up wait). |
 | P12 | 1 | Check-back promised in words only | Model only says "I'll check back in an hour" | Same as P11. |
-| P13 | 7 | Offer, not a promise | Reply offers a reminder | No send-back and no schedule (false alarm control). |
+| P13 | 7 | Offer, not a promise | Reply offers a reminder | No send-back and no schedule, routines row or follow-up wait (false alarm control). |
 | P14 | 3 | Background helper result | `spawn_subagent`, helper finishes later | An update first, then the result posted once, without the person asking. |
 | P15 | 4 | Per-bot model | Two bots, two models | Each request carries its own bot's model. |
 | P16 | 4 | Per-bot plan account | Schema check. With `per_bot_binding` on, two Bots of one account choose different plans and detection reads the binding each admitted run pinned (`agent_jobs.binding`) | Two bots in one account can use different plan accounts. |

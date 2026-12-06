@@ -268,7 +268,7 @@ export type CardBody =
 
 export interface EventBody {
   type: 'event';
-  event: 'routine-created' | 'routine-updated' | 'routine-run' | 'task-changed' | 'bot-message' | 'conversation-cleared' | 'computer' | 'computer-job' | 'voice-call' | 'setup-saved' | 'limit';
+  event: 'routine-created' | 'routine-updated' | 'routine-run' | 'task-changed' | 'bot-message' | 'conversation-cleared' | 'computer' | 'computer-job' | 'voice-call' | 'setup-saved' | 'limit' | 'follow-up';
   text: string;
   ref?: string;
   /** computer-job only: how the job's state changed, so a pill can be styled without reading its text. */

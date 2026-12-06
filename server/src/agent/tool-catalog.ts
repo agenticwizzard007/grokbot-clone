@@ -20,7 +20,9 @@ const CORE = new Set(['ask_user', 'get_platform_state', 'remember', 'recall', 's
   'list_app_connections', 'search_apps', 'request_app_connection', 'SWARM_APPS_SEARCH',
   'SWARM_APPS_EXECUTE', 'save_file', 'execute_code', 'save_agent_setup',
   // Never deferred, so every Bot (API and CLI bridge) always sees how to show images and files in chat (fix 1205-b).
-  'show_image', 'attach_file']);
+  'show_image', 'attach_file',
+  // Follow-ups (S12): offered only with flag bot_waits on; never deferred so a promised reminder can be kept.
+  'wait_until']);
 export const TOOL_VALIDATION_LIMITS = Object.freeze({ schemaBytes: 256_000, argumentBytes: 1_000_000, depth: 32, nodes: 50_000, timeoutMs: 1500, concurrent: 4, queued: 64 });
 
 /** Iterative host-side JSON bounds only: no schema interpretation or regex.
