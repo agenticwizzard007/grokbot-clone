@@ -6,8 +6,9 @@ import { DeliverableError, type RoutineRun, type RoutineRunStatus } from './type
 import { legacyWritableRows } from '../platform/legacy-database-fence.js';
 import { pinRoutineBinding } from '../agent/binding.js';
 import { accountAgentCli } from '../cli/catalog.js';
-import { withRunOutcomes } from '../routines/strip.js';
+import { stripOn, withRunOutcomes } from '../routines/strip.js';
 import { routineOwnerLost, routineRunFinishing } from '../routine-recovery.js';
+import { checkHistory, checksOn, settleCheckCursor } from '../routines/checks.js';
 
 interface RunRow {
   id: string; user_id: string; bot_id: string; routine_id: string; routine_name: string;
@@ -31,7 +32,20 @@ export function listRoutineRuns(userId: string, botId: string, routineId?: strin
   const runs = (db.prepare('SELECT * FROM routine_executions WHERE user_id=? AND bot_id=? AND (? IS NULL OR routine_id=?) ORDER BY created_at DESC,id DESC LIMIT ?')
     .all(userId, botId, routineId ?? null, routineId ?? null, max) as RunRow[]).map(view);
   // S7 (routine_strip): truthful outcomes, running progress and skipped occurrences. Off: unchanged.
-  return withRunOutcomes(userId, botId, routineId, runs, max);
+  return withCheckRows(userId, botId, routineId, withRunOutcomes(userId, botId, routineId, runs, max), max);
+}
+
+/** S10 (routine_checks on): checks that did not become a run join the history (B7.3, B7.5, B7.6). Off: unchanged. */
+function withCheckRows(userId: string, botId: string, routineId: string | undefined, runs: RoutineRun[], max: number): RoutineRun[] {
+  if (!checksOn(userId)) return runs;
+  const checks = checkHistory(userId, botId, routineId, max);
+  if (!checks.length) return runs;
+  const strip = stripOn(userId);
+  const kind = { unchanged: 'checked', failed: 'failed', capped: 'skipped' } as const;
+  const rows: RoutineRun[] = checks.map(c => ({ id: `check:${c.id}`, botId, routineId: c.routineId, routineName: c.routineName, jobId: null, kind: 'check',
+    status: 'cancelled', error: c.outcome === 'failed' ? c.note : null, createdAt: c.at, startedAt: null, finishedAt: c.at, note: c.note,
+    occurrence: true, ...(strip ? { outcome: { kind: kind[c.outcome], at: c.at, label: c.note } } : {}) }));
+  return [...runs, ...rows].sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0)).slice(0, max);
 }
 
 /** Called inside the same transaction as durable job acceptance; duplicate fire slots never enqueue. */
@@ -153,13 +167,19 @@ export function onJobFinished(input: { jobId: string; botId: string; status: 'wa
   if (input.status === 'waiting' || input.status === 'completed' && (pendingDecision(id, input.botId, j.user_id) || descendant)) {
     db.prepare("UPDATE routine_executions SET status=?,finished_at=NULL WHERE id=? AND status IN ('queued','running','waiting')")
       .run(descendant?.state === 'running' ? 'running' : 'waiting', id);
-    return getRoutineRun(j.user_id, id);
+    return getRoutineRun(j.user_id, id); // S10: a run waiting on a person keeps its check cursor pending
   }
   // S8 (routine_recovery): a failure handled by cause (hold, skip or retry row) settles the run itself. Off = as main.
-  if (routineRunFinishing({ jobId: input.jobId, botId: input.botId, userId: j.user_id, runId: id, status: input.status })) return getRoutineRun(j.user_id, id);
+  if (routineRunFinishing({ jobId: input.jobId, botId: input.botId, userId: j.user_id, runId: id, status: input.status })) return settledCheck(j.user_id, id);
   db.prepare("UPDATE routine_executions SET status=?,error=?,finished_at=? WHERE id=? AND status IN ('queued','running','waiting')")
     .run(input.status, input.error?.slice(0, 500) ?? null, now(), id);
-  return getRoutineRun(j.user_id, id);
+  return settledCheck(j.user_id, id);
+}
+
+/** S10 (PAR-09): commit the run's check cursor when it completed, release it on failed, unknown or cancelled. No pending cursor: nothing. */
+function settledCheck(userId: string, runId: string): RoutineRun {
+  try { settleCheckCursor(userId, runId); } catch (e) { console.warn('[routines] check cursor', runId, (e as Error).message); }
+  return getRoutineRun(userId, runId);
 }
 
 export function recoverRoutineRuns() {
@@ -177,7 +197,9 @@ export function recoverRoutineRuns() {
     // S8 (routine_recovery): held runs wait for the due tick; on, B6.5 settles the run (retry row only without writes).
     if (routineOwnerLost(r, writable)) continue;
     // No re-enqueue: after a crash, an external action may already have happened.
-    count += db.prepare(`UPDATE routine_executions SET status='unknown',error='Execution owner was lost; work was not replayed.',finished_at=? WHERE id=? AND status IN ('queued','running','waiting') AND ${writable}`).run(now(), r.id).changes;
+    const lost = db.prepare(`UPDATE routine_executions SET status='unknown',error='Execution owner was lost; work was not replayed.',finished_at=? WHERE id=? AND status IN ('queued','running','waiting') AND ${writable}`).run(now(), r.id).changes;
+    if (lost) settledCheck(r.user_id, r.id); // S10: an unknown run releases its check cursor
+    count += lost;
   }
   return count;
 }

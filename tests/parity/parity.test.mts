@@ -272,9 +272,21 @@ test('P08 nothing new, model says so in words: the harness keeps it quiet', asyn
 });
 test('P09 check before the model: an unchanged source does not call the model', async () => {
   const id = bot();
-  const { v } = await routineRun(id, () => ({ output: [call('stay_silent', { reason: 'unchanged' })] }));
+  // S10: the routine is check-first. Its source is another routine's completed runs (read in plain code, no
+  // network), unchanged since the check was set. With routine_checks on, the scheduled run reads the source
+  // first and records a quiet check tick; off and log run as main. Detection (model calls) is unchanged.
+  const checks = await import('../../server/src/routines/checks.js');
+  model.use(() => ({ output: [call('stay_silent', { reason: 'unchanged' })] }));
+  const ins = db.prepare("INSERT INTO routines(id,bot_id,name,prompt,schedule,timezone,enabled,created_at) VALUES (?,?,?,?,?,?,1,?)");
+  const rt = 'rt_' + Math.random().toString(36).slice(2, 10), watched = 'rt_' + Math.random().toString(36).slice(2, 10);
+  ins.run(watched, id, 'Invoice import', 'Import invoices.', '30 * * * *', 'UTC', Date.now());
+  ins.run(rt, id, 'Inbox check', 'Check for new invoices and tell me only if there is something new.', '0 * * * *', 'UTC', Date.now());
+  checks.setRoutineChecks(user.id, rt, [{ source: 'routine_runs', routineId: watched }]);
+  const r = routines.runRoutine(rt, 'schedule', { fireKey: `parity:${rt}` });
+  await checks.settleRoutineChecks(); await settleAgentJobs();
+  const tick = db.prepare('SELECT outcome,note FROM routine_check_ticks WHERE routine_id=? ORDER BY checked_at DESC LIMIT 1').get(rt) as { outcome: string; note: string } | undefined;
   record({ id: 'P09', item: 5, title: 'pre-model check skips an unchanged source', finished: 1, promise_kept: null, clarity: null, quiet: model.requests.length === 0 ? 1 : 0, no_duplicate: 1,
-    notes: `model calls ${model.requests.length} (no routine-level check exists to skip the model)` });
+    notes: `model calls ${model.requests.length}; ${tick ? `check ${tick.outcome}: ${tick.note}` : r.ok ? 'no check ran (routine_checks off or log runs the model as main)' : `not run: ${r.reason}`}` });
 });
 
 // ================= Item 6: restart and catch-up =================
