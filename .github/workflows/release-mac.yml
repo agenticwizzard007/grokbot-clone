@@ -102,6 +102,11 @@ jobs:
         run: |
           bash scripts/package-apple-mac.sh stage --arch "$RELEASE_ARCH"
           SWARM_VERSION="$RELEASE_VERSION" SWARM_BUILD="$RELEASE_BUILD" bash scripts/package-apple-mac.sh build "$RELEASE_ARCH"
+      - name: Verify legacy ad-hoc signing after Xcode strips Sparkle headers
+        if: env.RELEASE_DRY_RUN == 'true' && env.RELEASE_ARCH == 'universal'
+        run: |
+          bash scripts/mac-release/unsigned-build.sh sign
+          bash scripts/mac-release/unsigned-build.sh verify "$RELEASE_VERSION" "$RELEASE_BUILD"
       - name: Sign app and DMG, notarize, staple and assess (or unsigned fallback)
         id: sign
         env:

@@ -275,6 +275,50 @@ class PublicationTests(unittest.TestCase):
             publish.verify(self.folder, self.tag, self.sha)
 
 class SigningSequenceTests(unittest.TestCase):
+    def test_legacy_adhoc_reseals_sparkle_helpers_before_framework_and_app(self):
+        # A post-Xcode bundle has no Headers/PrivateHeaders. Replacing only the outer
+        # app signature leaves Sparkle's upstream resource seal invalid (mac-5).
+        with tempfile.TemporaryDirectory() as folder:
+            app = Path(folder) / "Swarm.app"
+            native = {"Contents/MacOS/Swarm": ["arm64", "x86_64"]}
+            for arch, cpu in (("arm64", "arm64"), ("x64", "x86_64")):
+                for name in ("node", "control-host"):
+                    native[f"Contents/Resources/MacControl/{arch}/{name}"] = [cpu]
+            native.update({release.SPARKLE + rel: ["arm64", "x86_64"] for rel in release.SPARKLE_CODE})
+            native.update({release.SPARKLE + f"XPCServices/{name}.xpc/Contents/MacOS/{name}": ["arm64", "x86_64"] for name in release.SPARKLE_XPC})
+            calls, entitlements = [], {}
+            def command(*args):
+                args = tuple(str(a) for a in args)
+                calls.append(args)
+                if "--sign" in args:
+                    entitlements[args[-1]] = plistlib.loads(Path(args[args.index("--entitlements") + 1]).read_bytes())
+                return b""
+            with patch.object(release.sys, "argv", ["release.py", "adhoc-sign", "--app", str(app)]), patch.object(release.sys, "platform", "darwin"), patch.object(release, "inventory", return_value=native) as inventory, patch.object(release, "signature_check") as check, patch.object(release, "run", side_effect=command):
+                release.main()
+            inventory.assert_called_once_with(app, "universal")
+            signs = [args for args in calls if "--sign" in args]
+            targets = [args[-1] for args in signs]
+            framework = str(app / "Contents/Frameworks/Sparkle.framework")
+            for name in ("Autoupdate", "Updater.app", "XPCServices/Downloader.xpc", "XPCServices/Installer.xpc"):
+                self.assertLess(targets.index(str(app / release.SPARKLE / name)), targets.index(framework))
+            self.assertLess(targets.index(framework), targets.index(str(app)))
+            self.assertEqual(len(signs), len(native))
+            self.assertTrue(all("--deep" not in args and args[args.index("--sign") + 1] == "-" and "--timestamp=none" in args and "runtime" in args for args in signs))
+            self.assertEqual(calls[-1], ("codesign", "--verify", "--deep", "--strict", "--verbose=2", str(app)))
+            self.assertEqual(entitlements[str(app / release.SPARKLE / "XPCServices/Downloader.xpc")], release.DOWNLOADER_ENTITLEMENTS)
+            self.assertEqual(entitlements[str(app / "Contents/Resources/MacControl/arm64/node")], {"com.apple.security.cs.allow-jit": True, "com.apple.security.cs.allow-unsigned-executable-memory": True})
+            self.assertFalse(any(key.startswith("com.apple.developer.") for key in entitlements[str(app)]))
+            self.assertEqual(check.call_count, len(native))
+
+    def test_shared_signer_rejects_invalid_resource_seal(self):
+        with tempfile.TemporaryDirectory() as folder:
+            def invalid_seal(*args):
+                if "--verify" in args:
+                    raise ValueError("codesign failed (exit 1); no release produced")
+                return b""
+            with patch.object(release, "run", side_effect=invalid_seal), patch.object(release, "signature_check"), self.assertRaisesRegex(ValueError, "codesign failed"):
+                release.sign_bundle(Path(folder) / "Swarm.app", {"Contents/MacOS/Swarm": ["arm64"]}, Path(folder), {})
+
     def test_synthetic_developer_id_signing_notary_and_staple_order(self):
         # Synthetic subprocess receipts exercise control flow only, never Apple services.
         with tempfile.TemporaryDirectory() as folder:

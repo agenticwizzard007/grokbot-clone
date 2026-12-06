@@ -29,25 +29,10 @@ if [[ "${1:-}" != parity-smoke ]]; then
   [[ -f "$app/Contents/MacOS/Swarm" ]] || fail "No built app at $app. Run scripts/package-apple-mac.sh build universal first."
 fi
 
-is_macho() { file -b "$1" | grep -q 'Mach-O'; }
-
 sign() {
-  local signed=0
-  # Inside out: every nested Mach-O first (Node with its JIT entitlements), then the app.
-  while IFS= read -r -d '' item; do
-    is_macho "$item" || continue
-    if [[ "$(basename "$item")" == node ]]; then
-      codesign --force --sign - --identifier so.swarms.app.macos.node --timestamp=none --options runtime --entitlements "$repo/apple/Configuration/Node.entitlements" "$item"
-    elif [[ "$(basename "$item")" == control-host ]]; then
-      codesign --force --sign - --identifier so.swarms.app.macos.control-host --timestamp=none --options runtime "$item"
-    else
-      codesign --force --sign - --timestamp=none --options runtime "$item"
-    fi
-    signed=$((signed + 1))
-  done < <(find "$payload" -type f -print0)
-  echo "Signed $signed nested executables."
-  codesign --force --sign - --timestamp=none --options runtime --entitlements "$repo/apple/Configuration/Swarm-adhoc.entitlements" "$app"
-  echo "Signed $app (ad-hoc, hardened runtime)."
+  # Share the release signer's complete inventory and inside-out Sparkle resealing.
+  # Xcode strips upstream framework headers, invalidating Sparkle's original seal.
+  python3 "$repo/scripts/mac-release/release.py" adhoc-sign --app "$app"
 }
 
 verify() {

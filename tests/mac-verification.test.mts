@@ -199,3 +199,19 @@ it('the legacy Mac workflow has no public publisher or write permission', () => 
   assert.equal(publisher.jobs.publish.permissions.contents, 'write');
   assert.equal(publisher.concurrency['cancel-in-progress'], false);
 });
+
+// mac-5: both build paths must replace Sparkle's upstream seal after Xcode strips headers.
+it('the legacy signer shares release signing and dry runs verify its resulting seal', () => {
+  const script = read('scripts/mac-release/unsigned-build.sh');
+  const sign = script.slice(script.indexOf('sign() {'), script.indexOf('verify() {'));
+  assert.match(sign, /release\.py" adhoc-sign --app "\$app"/);
+  assert.doesNotMatch(sign, /codesign|find "\$payload"/);
+  assert.match(script, /codesign --verify --deep --strict --verbose=2 "\$app"/);
+  const workflow = YAML.parse(read('.github/workflows/release-mac.yml'));
+  const steps = workflow.jobs.package.steps;
+  const verification = steps.findIndex((step: any) => step.name === 'Verify legacy ad-hoc signing after Xcode strips Sparkle headers');
+  const signing = steps.findIndex((step: any) => step.id === 'sign');
+  assert.ok(verification > 0 && verification < signing);
+  assert.equal(steps[verification].if, "env.RELEASE_DRY_RUN == 'true' && env.RELEASE_ARCH == 'universal'");
+  assert.match(steps[verification].run, /unsigned-build\.sh sign\n.*unsigned-build\.sh verify/);
+});
