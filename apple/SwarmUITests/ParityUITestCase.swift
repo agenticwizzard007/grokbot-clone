@@ -60,10 +60,44 @@ class ParityUITestCase: XCTestCase {
         let target = route ?? fragment
         if !target.isEmpty { app.launchArguments += ["-SwarmUITestFragment", target] }
         app.launchArguments += arguments
-        app.launch()
         self.app = app
-        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30), "Swarm did not reach the foreground")
+        XCTAssertTrue(launchWithRetry(app), "Swarm did not reach the foreground after \(Self.launchAttempts) launch attempts")
         return app
+    }
+
+    /// Launch attempts per test. On a CI simulator that is still settling, XCTest can time out while
+    /// launching the app ("Failed to launch ... Timed out while launching application via Xcode")
+    /// before any test step runs; a later attempt then starts normally.
+    static let launchAttempts = 3
+
+    /// Launches `app`, and when a launch fails (or the app never reaches the foreground) terminates it,
+    /// waits 3 seconds and tries again, up to `launchAttempts` times. A failed attempt is logged and,
+    /// when a later attempt succeeds, recorded as an expected failure, so only a launch that never
+    /// works fails the test.
+    private func launchWithRetry(_ app: XCUIApplication) -> Bool {
+        let stopOnFailure = continueAfterFailure
+        continueAfterFailure = true
+        defer { continueAfterFailure = stopOnFailure }
+        for attempt in 1...Self.launchAttempts {
+            var launched = false
+            let options = XCTExpectedFailure.Options()
+            options.isStrict = false
+            options.issueMatcher = { $0.compactDescription.localizedCaseInsensitiveContains("launch") }
+            XCTExpectFailure("Launch attempt \(attempt) of \(Self.launchAttempts) for scenario \(scenario)", options: options) {
+                app.launch()
+                launched = app.wait(for: .runningForeground, timeout: 30)
+            }
+            if launched {
+                if attempt > 1 { print("ParityUITestCase: Swarm launched on attempt \(attempt) of \(Self.launchAttempts) (scenario \(scenario))") }
+                return true
+            }
+            print("ParityUITestCase: launch attempt \(attempt) of \(Self.launchAttempts) failed (scenario \(scenario), state \(app.state.rawValue))")
+            if attempt < Self.launchAttempts {
+                app.terminate()
+                Thread.sleep(forTimeInterval: 3)
+            }
+        }
+        return false
     }
 
     /// Waits until every text (the scenario's expected texts by default) is on screen, attaches a
