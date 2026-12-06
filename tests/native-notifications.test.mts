@@ -116,7 +116,7 @@ describe('Apple sources', () => {
 
   it('never prompts at launch and reads the session from the web view cookie store only', () => {
     const notifier = swift('Notifications.swift');
-    assert.equal(notifier.match(/requestAuthorization/g)?.length, 1);
+    assert.equal(notifier.match(/center\.requestAuthorization/g)?.length, 1);
     assert.match(notifier, /permission == \.notDetermined, !response\.items\.isEmpty/);
     assert.match(notifier, /httpCookieStore/);
     assert.doesNotMatch(notifier, /Keychain|SecItem|UserDefaults\.standard\.set\([^)]*cookie/i);

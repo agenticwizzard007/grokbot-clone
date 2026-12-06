@@ -37,7 +37,8 @@ enum NeedsYouDebug {
 /// The Mac notify smoke (PAR-57, PAR-65), run by `scripts/mac-release/unsigned-build.sh parity-smoke notify`.
 /// With the demo account's page loaded it:
 ///   1. closes the window (the app keeps running in the menu bar),
-///   2. gets provisional notification permission (no prompt on a CI runner),
+///   2. gets provisional notification permission (no prompt on a CI runner); when macOS refuses it
+///      because the Debug build is unsigned, posts to RecordingNeedsYouPoster and says so in the result,
 ///   3. polls needs-you once: one notification is posted and delivered for the seeded question,
 ///   4. polls again: nothing new is posted (once per item id),
 ///   5. answers the question the way the web app does (POST /api/bots/:id/cards/:seq/answer),
@@ -45,6 +46,21 @@ enum NeedsYouDebug {
 ///   7. reopens the window, writes notify-result.json next to parity-result.json and adds
 ///      "Notification posted and cleared" to the page, which the shared smoke expects. On a failure
 ///      it adds "Notify smoke failed: <reason>" instead, so the shared smoke fails with that on screen.
+/// Stands in for the system center when macOS refuses an unsigned Debug build: keeps what was
+/// posted and removed, so the smoke still checks the poller, dedupe and clearing end to end.
+@MainActor
+final class RecordingNeedsYouPoster: NeedsYouPoster {
+    private(set) var shown: [String: (title: String, body: String)] = [:]
+
+    func permission() async -> NeedsYouPermission { .allowed }
+    func requestAuthorization() async -> Bool { true }
+    func delivered() async -> [String] { Array(shown.keys) }
+    func post(identifier: String, title: String, body: String, thread: String, userInfo: [String: Any]) async throws {
+        shown[identifier] = (title, body)
+    }
+    func remove(_ identifiers: [String]) { identifiers.forEach { shown[$0] = nil } }
+}
+
 @MainActor
 enum NeedsYouMacSmoke {
     static let passed = "Notification posted and cleared"
@@ -82,9 +98,16 @@ enum NeedsYouMacSmoke {
         result["windowClosed"] = closed
         guard closed else { return await finish("the window did not close") }
 
-        // 2. Provisional permission delivers quietly to Notification Center without a prompt.
+        // 2. Provisional permission delivers quietly to Notification Center without a prompt. macOS
+        // refuses any permission to an unsigned build (the runner builds the Debug app with
+        // CODE_SIGNING_ALLOWED=NO): then the notifier posts to a recording center instead, and the
+        // result says that system delivery was not checked.
         do {
             result["provisional"] = try await center.requestAuthorization(options: [.alert, .sound, .provisional])
+            result["systemDelivery"] = "checked"
+        } catch let error as NSError where error.domain == UNErrorDomain && error.code == UNError.Code.notificationsNotAllowed.rawValue {
+            notifier.poster = RecordingNeedsYouPoster()
+            result["systemDelivery"] = "not checked: macOS refused notifications to this unsigned Debug build (UNErrorDomain 1); posted to a recording center"
         } catch {
             return await finish("notification permission: \(error.localizedDescription)")
         }
@@ -101,7 +124,7 @@ enum NeedsYouMacSmoke {
         result["item"] = item.id
         result["title"] = NeedsYouNotice.title(botName: item.botName)
         result["body"] = NeedsYouNotice.body(item.title)
-        guard await waitFor(10, { await delivered(center).contains(identifier) }) else { return await finish("the notification was not delivered") }
+        guard await waitFor(10, { await notifier.poster.delivered().contains(identifier) }) else { return await finish("the notification was not delivered") }
         result["deliveredWithWindowClosed"] = true
 
         // 4. Once per item id.
@@ -121,7 +144,7 @@ enum NeedsYouMacSmoke {
         // 6. The next poll removes the delivered notification.
         await notifier.pass()
         guard notifier.clearedCount == 1 else { return await finish("cleared \(notifier.clearedCount) notifications, expected 1") }
-        guard await waitFor(10, { !(await delivered(center).contains(identifier)) }) else { return await finish("the notification was still delivered") }
+        guard await waitFor(10, { !(await notifier.poster.delivered().contains(identifier)) }) else { return await finish("the notification was still delivered") }
         await finish(nil)
     }
 
@@ -132,10 +155,6 @@ enum NeedsYouMacSmoke {
             try? await Task.sleep(nanoseconds: 500_000_000)
         } while Date() < deadline
         return false
-    }
-
-    private static func delivered(_ center: UNUserNotificationCenter) async -> [String] {
-        await center.deliveredNotifications().map { $0.request.identifier }
     }
 
     private static func pageText(_ webView: WKWebView) async -> String {

@@ -53,7 +53,9 @@ final class NeedsYouNotifier: ObservableObject {
     private var loggedNew: Set<String> = []
     private var observers: [NSObjectProtocol] = []
     private let delegate = NeedsYouNotificationDelegate()
-    private let center = UNUserNotificationCenter.current()
+    /// The system notification center. The Debug Mac smoke swaps in a recording one when macOS
+    /// refuses an unsigned Debug build (NotificationsDebug.swift).
+    var poster: NeedsYouPoster = SystemNeedsYouPoster()
     private static var installed = false
 
     /// Called once from SwarmApp.init, before launch finishes, so a tap that launches the app reaches
@@ -138,31 +140,25 @@ final class NeedsYouNotifier: ObservableObject {
 
         await refreshPermission()
         if permission == .notDetermined, !response.items.isEmpty, canPrompt {
-            let granted = (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+            let granted = await poster.requestAuthorization()
             AppLog.write(granted ? "Notifications allowed" : "Notifications not allowed")
             await refreshPermission()
         }
 
-        let delivered = await center.deliveredNotifications().map { $0.request.identifier }
+        let delivered = await poster.delivered()
         let defaults = UserDefaults.standard
         var notified = NotifiedIDs.load(from: defaults)
         let plan = NeedsYouPlan.make(items: response.items, notified: notified, delivered: delivered)
         if !plan.remove.isEmpty {
-            center.removeDeliveredNotifications(withIdentifiers: plan.remove)
-            center.removePendingNotificationRequests(withIdentifiers: plan.remove)
+            poster.remove(plan.remove)
             clearedCount += plan.remove.count
         }
         if permission == .allowed {
             for item in plan.post {
                 guard let target = NeedsYouTarget(item: item) else { notified.insert(item.id); continue }
-                let content = UNMutableNotificationContent()
-                content.title = NeedsYouNotice.title(botName: item.botName)
-                content.body = NeedsYouNotice.body(item.title)
-                content.sound = .default
-                content.threadIdentifier = NeedsYouNotice.prefix + target.botID
-                content.userInfo = Dictionary(uniqueKeysWithValues: target.userInfo.map { (AnyHashable($0.key), $0.value) })
                 do {
-                    try await center.add(UNNotificationRequest(identifier: NeedsYouNotice.identifier(for: item.id), content: content, trigger: nil))
+                    try await poster.post(identifier: NeedsYouNotice.identifier(for: item.id), title: NeedsYouNotice.title(botName: item.botName),
+                                          body: NeedsYouNotice.body(item.title), thread: NeedsYouNotice.prefix + target.botID, userInfo: target.userInfo)
                     notified.insert(item.id)
                     postedCount += 1
                     lastPosted = item
@@ -225,12 +221,7 @@ final class NeedsYouNotifier: ObservableObject {
         #if DEBUG
         if NeedsYouDebug.assumeDenied { permission = .denied; return }
         #endif
-        let status = await center.notificationSettings().authorizationStatus
-        switch status {
-        case .notDetermined: permission = .notDetermined
-        case .denied: permission = .denied
-        default: permission = .allowed
-        }
+        permission = await poster.permission()
     }
 
     // MARK: Opening a card
@@ -324,6 +315,54 @@ final class NeedsYouNotifier: ObservableObject {
         }
     }
     #endif
+}
+
+/// Where notifications go: the system notification center in the app.
+@MainActor
+protocol NeedsYouPoster: AnyObject {
+    func permission() async -> NeedsYouPermission
+    func requestAuthorization() async -> Bool
+    /// Identifiers of the notifications still shown.
+    func delivered() async -> [String]
+    func post(identifier: String, title: String, body: String, thread: String, userInfo: [String: Any]) async throws
+    /// Removes delivered and pending notifications.
+    func remove(_ identifiers: [String])
+}
+
+@MainActor
+final class SystemNeedsYouPoster: NeedsYouPoster {
+    private let center = UNUserNotificationCenter.current()
+
+    func permission() async -> NeedsYouPermission {
+        switch await center.notificationSettings().authorizationStatus {
+        case .notDetermined: return .notDetermined
+        case .denied: return .denied
+        default: return .allowed
+        }
+    }
+
+    func requestAuthorization() async -> Bool {
+        (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+    }
+
+    func delivered() async -> [String] {
+        await center.deliveredNotifications().map { $0.request.identifier }
+    }
+
+    func post(identifier: String, title: String, body: String, thread: String, userInfo: [String: Any]) async throws {
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        content.threadIdentifier = thread
+        content.userInfo = Dictionary(uniqueKeysWithValues: userInfo.map { (AnyHashable($0.key), $0.value) })
+        try await center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil))
+    }
+
+    func remove(_ identifiers: [String]) {
+        center.removeDeliveredNotifications(withIdentifiers: identifiers)
+        center.removePendingNotificationRequests(withIdentifiers: identifiers)
+    }
 }
 
 /// Shows needs-you notifications while the app is in front, and routes taps.

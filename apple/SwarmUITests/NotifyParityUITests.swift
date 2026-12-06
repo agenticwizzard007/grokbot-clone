@@ -74,9 +74,12 @@ final class NotifyParityUITests: ParityUITestCase {
         }
         attachScreenshot(named: "notify-settings-off")
         XCTAssertTrue(line.exists, "Server settings does not say notifications are off")
-        let row = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", "Notifications")).firstMatch
-        XCTAssertTrue(row.exists)
-        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@ OR value == %@", "Off", "Off")).firstMatch.exists, "The Notifications row does not read Off")
+        // LabeledContent is one element whose label (and on some versions value) carries both texts.
+        let row = app.descendants(matching: .any).matching(identifier: "notifications-status").firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "The Notifications row is missing")
+        let text = "\(row.label) \(row.value as? String ?? "")"
+        let off = app.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] %@ OR label ENDSWITH[c] %@", "Off", ", Off")).firstMatch
+        XCTAssertTrue(text.contains("Off") || off.exists, "The Notifications row does not read Off: \(text)")
     }
 
     private func tapCenter(of element: XCUIElement) {
