@@ -57,7 +57,7 @@ targets:
   Swarm-iOSTests:
     type: bundle.unit-test
     platform: iOS
-    sources: [SwarmTests, Swarm/ServerAddress.swift, Swarm/DownloadPolicy.swift, Swarm/AppLog.swift, Swarm/SignInAttempt.swift, Swarm/VoiceShortcut.swift, Swarm/VoiceShortcutIntent.swift, Swarm/iOS/MacLink.swift, Swarm/NotificationsLogic.swift]
+    sources: [SwarmTests, Swarm/ServerAddress.swift, Swarm/DownloadPolicy.swift, Swarm/AppLog.swift, Swarm/SignInAttempt.swift, Swarm/VoiceShortcut.swift, Swarm/VoiceShortcutIntent.swift, Swarm/iOS/MacLink.swift, Swarm/NotificationsLogic.swift, Swarm/ConnectPromptVisibility.swift]
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
@@ -76,7 +76,7 @@ targets:
   Swarm-macOSTests:
     type: bundle.unit-test
     platform: macOS
-    sources: [SwarmTests, Swarm/ServerAddress.swift, Swarm/DownloadPolicy.swift, Swarm/AppLog.swift, Swarm/SignInAttempt.swift, Swarm/VoiceShortcut.swift, Swarm/MacControlPolicy.swift, Swarm/MacControlTokenStore.swift, Swarm/MacControlProcessLifecycle.swift, Swarm/NotificationsLogic.swift]
+    sources: [SwarmTests, Swarm/ServerAddress.swift, Swarm/DownloadPolicy.swift, Swarm/AppLog.swift, Swarm/SignInAttempt.swift, Swarm/VoiceShortcut.swift, Swarm/MacControlPolicy.swift, Swarm/MacControlTokenStore.swift, Swarm/MacControlProcessLifecycle.swift, Swarm/NotificationsLogic.swift, Swarm/ConnectPromptVisibility.swift]
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES

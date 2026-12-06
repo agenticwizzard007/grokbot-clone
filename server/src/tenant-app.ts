@@ -122,6 +122,7 @@ app.route('/api', api);
 app.route('/api', configApi);
 app.route('/api/usage', usageApi);
 app.route('/api', modelsApi);
+app.route('/api', (await import('./routes-connect-prompt.js')).connectPromptApi);
 app.route('/api/mcp/servers', mcpApi);
 
 // Serve the built web app in production.

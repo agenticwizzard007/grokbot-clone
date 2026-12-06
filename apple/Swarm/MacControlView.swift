@@ -242,6 +242,7 @@ final class MacControlSettingsHost: NSObject, WKScriptMessageHandler {
         let scripts = webView.configuration.userContentController
         scripts.add(self, contentWorld: .defaultClient, name: "swarmComputerSettings")
         scripts.addUserScript(WKUserScript(source: Self.script, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
+        ConnectPromptMacHost.shared.install(on: webView, address: address) // PAR-56: ConnectPromptView.swift
     }
 
     func hide() { clip.removeFromSuperview() }

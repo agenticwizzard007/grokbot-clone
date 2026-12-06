@@ -28,6 +28,8 @@ struct IOSShell: ViewModifier {
             .onAppear { WebViewRefresh.install(on: model) }
             // Link this phone to a Mac: the camera scanner (MacLinking.swift); so.swarms.app://link links arrive in openURL above.
             .modifier(MacLinking(model: model))
+            // PAR-56: "Connect a plan to start" when the account has no plan (ConnectPromptView.swift).
+            .modifier(ConnectPromptMount(model: model))
             // When the connection comes back while the reconnect screen is showing,
             // try again without waiting for a tap.
             .onChange(of: network.isOnline) { _, online in

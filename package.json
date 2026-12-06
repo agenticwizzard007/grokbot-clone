@@ -27,6 +27,7 @@
     "test:composer-steer": "node --import tsx --test --test-concurrency=1 tests/composer-steer.test.mts && node tests/composer-steer-ui.mjs",
     "test:feature-flags": "node --import tsx --test --test-concurrency=1 tests/feature-flags.test.mts",
     "test:native-notifications": "node --import tsx --test --test-concurrency=1 tests/native-notifications.test.mts",
+    "test:native-connect-prompt": "node --import tsx --test --test-concurrency=1 tests/native-connect-prompt.test.mts",
     "test:parity-platform": "node --import tsx --test --test-concurrency=1 tests/parity-platform.test.mts",
     "test:parity-platform-web": "npm run build -w web && node --import tsx tests/parity-platform-web.mjs",
     "test:failure-cause": "node --import tsx --test --test-concurrency=1 tests/failure-cause.test.mts",
