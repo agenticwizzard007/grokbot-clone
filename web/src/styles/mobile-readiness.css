@@ -113,7 +113,8 @@
   :root .model-menu .mm-foot__edit { min-width: 44px; min-height: 44px; justify-content: center; }
 
   /* Chat card disclosures */
-  :root :is(.tool-preview__details, .recovery-activity) > summary { min-height: 44px; padding-block: 12px; line-height: 20px; box-sizing: border-box; }
+  :root :is(.tool-preview__details, .approval-details__raw, .recovery-activity) > summary { min-height: 44px; padding-block: 12px; line-height: 20px; box-sizing: border-box; }
+  :root .approval-details__more { display: flex; align-items: center; min-height: 44px; min-width: 44px; margin-top: 0; }
 
   /* Search, Artifacts and Tasks controls */
   :root .paper-shell .route-surface .search-modal__field input { min-height: 44px; }
