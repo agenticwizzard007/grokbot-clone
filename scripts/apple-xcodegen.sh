@@ -20,6 +20,8 @@ if [[ -z "$bin" || "$("$bin" --version 2>/dev/null | awk '{print $NF}')" != "$VE
   fi
   bin="$cache/xcodegen/bin/xcodegen"
 fi
+# Keep later build steps and toolchain reporting on this same pinned executable.
+if [[ -n "${GITHUB_PATH:-}" ]]; then dirname "$bin" >> "$GITHUB_PATH"; fi
 echo "Using $("$bin" --version)"
 (cd "$repo/apple" && "$bin" generate --quiet)
 if [[ "${1:-}" == "--check" ]]; then

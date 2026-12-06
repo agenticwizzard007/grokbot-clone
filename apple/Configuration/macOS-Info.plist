@@ -48,5 +48,17 @@
 	<string>When you enable Use this Mac, Swarm shares your screen with the bots you approve so they can see what they are doing. Stop control at any time with Control+Option+Command+Esc.</string>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>When you enable Use this Mac, Swarm may automate apps and browsers you approve to carry out your bots’ tasks.</string>
+	<key>SUFeedURL</key>
+	<string>https://github.com/agenticwizzard007/grokbot-clone/releases/download/mac-latest/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>7YWsuMf86ge6eBXwQ98Ieh+04/LgeNuUNdouCMusV0g=</string>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<key>SUScheduledCheckInterval</key>
+	<integer>86400</integer>
+	<key>SUAutomaticallyUpdate</key>
+	<true/>
+	<key>SwarmSignedRelease</key>
+	<false/>
 </dict>
 </plist>

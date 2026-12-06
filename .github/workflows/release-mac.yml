@@ -1,21 +1,34 @@
 name: Mac direct download
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'apple/**'
+      - 'companion/**'
+      - 'scripts/mac-release/**'
+      - 'scripts/package-apple-mac.sh'
+      - 'scripts/apple*.sh'
+      - '.github/workflows/release-mac.yml'
   workflow_dispatch:
     inputs:
       ref:
-        description: 'Full Git SHA or release tag (mac-vVERSION)'
-        required: true
+        description: 'Source SHA or Mac tag (blank uses the workflow source; arbitrary refs only in dry runs)'
+        required: false
         type: string
       version:
-        description: 'App version: major.minor.patch'
-        required: true
-        default: '1.0.0'
+        description: 'Version override: major.minor.patch (blank uses apple/project.yml)'
+        required: false
         type: string
       build_number:
-        description: 'Positive, increasing build number'
-        required: true
+        description: 'Legacy positive build override (blank uses run number plus offset)'
+        required: false
         type: string
+      build_number_offset:
+        description: 'Added to run number; MAC_BUILD_NUMBER_OFFSET is the default for future pushes'
+        required: false
+        type: number
+        default: 0
       server_origin:
         description: 'Default HTTPS server origin for new installations'
         required: true
@@ -33,51 +46,53 @@ on:
         default: true
         type: boolean
 
-# Native app work is deferred: builds/releases run only when explicitly dispatched.
-
 permissions:
   contents: read
 
+# Serialize the complete pipeline, including stable-feed publication.
 concurrency:
-  group: mac-distribution-${{ github.event_name }}-${{ inputs.version || github.ref }}
+  group: mac-direct-download
   cancel-in-progress: false
 
 jobs:
   package:
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: macos-15
-    timeout-minutes: 90
-    # Configure required reviewers and a mac-v* tag-only deployment rule for mac-release.
-    # PRs never enter that environment or evaluate its secret values.
-    environment: ${{ github.event_name == 'workflow_dispatch' && !inputs.dry_run && 'mac-release' || 'mac-release-dry-run' }}
+    timeout-minutes: 120
     outputs:
       publish: ${{ steps.sign.outputs.publish }}
       tag: ${{ steps.sign.outputs.tag }}
       sha: ${{ steps.sign.outputs.sha }}
     env:
       RELEASE_REF: ${{ inputs.ref || github.sha }}
-      RELEASE_VERSION: ${{ inputs.version || '0.0.0' }}
-      RELEASE_BUILD: ${{ inputs.build_number || '1' }}
+      RELEASE_VERSION: ${{ inputs.version || '' }}
+      RELEASE_BUILD: ${{ inputs.build_number || '' }}
+      RELEASE_BUILD_OFFSET: ${{ inputs.build_number_offset || vars.MAC_BUILD_NUMBER_OFFSET || 0 }}
       RELEASE_ORIGIN: ${{ inputs.server_origin || 'https://swarm-team-app.fly.dev' }}
       RELEASE_ARCH: ${{ inputs.architectures || 'universal' }}
-      RELEASE_DRY_RUN: ${{ github.event_name != 'workflow_dispatch' || inputs.dry_run }}
+      RELEASE_DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'true' || 'false' }}
     steps:
       - uses: actions/checkout@v4
         with:
-          # Credentialed requests always check out the workflow's own tag commit.
-          # An arbitrary input ref can run only in a credential-free dry run.
+          # Credentialed builds always use the workflow source, which policy checks against main.
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && inputs.ref || github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Validate inputs and synthetic release policy tests
+      - name: Resolve version and build number
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/mac-release/prepare.py
+      - name: Validate inputs and release policy
         run: |
           python3 scripts/mac-release/release.py validate
-          python3 -m unittest discover -s scripts/mac-release -p 'test_*.py' -v
-      - name: Install XcodeGen
-        run: brew install xcodegen
+          python3 -m unittest discover -s scripts/mac-release -p 'test_*.py'
+      - name: Generate the Xcode project
+        # Regenerate from project.yml; do not compare the committed project on this path.
+        run: bash scripts/apple-xcodegen.sh
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Native policy tests (including server-origin override)
+      - name: Native policy tests
         run: bash scripts/apple.sh test
       - uses: actions/cache@v4
         with:
@@ -86,21 +101,40 @@ jobs:
       - name: Stage pinned dependencies and build complete unsigned app
         run: |
           bash scripts/package-apple-mac.sh stage --arch "$RELEASE_ARCH"
-          bash scripts/package-apple-mac.sh build "$RELEASE_ARCH"
-      - name: Sign, optionally notarize, and verify
+          SWARM_VERSION="$RELEASE_VERSION" SWARM_BUILD="$RELEASE_BUILD" bash scripts/package-apple-mac.sh build "$RELEASE_ARCH"
+      - name: Sign app and DMG, notarize, staple and assess (or unsigned fallback)
         id: sign
         env:
-          # Never load credentials for a PR, even for same-repository PRs.
-          APPLE_DEVELOPER_ID_P12: ${{ github.event_name == 'workflow_dispatch' && !inputs.dry_run && secrets.APPLE_DEVELOPER_ID_P12 || '' }}
-          APPLE_DEVELOPER_ID_P12_PASSWORD: ${{ github.event_name == 'workflow_dispatch' && !inputs.dry_run && secrets.APPLE_DEVELOPER_ID_P12_PASSWORD || '' }}
-          APPLE_DEVELOPER_ID_PROFILE: ${{ github.event_name == 'workflow_dispatch' && !inputs.dry_run && secrets.APPLE_DEVELOPER_ID_PROFILE || '' }}
-          APPLE_ASC_KEY_ID: ${{ github.event_name == 'workflow_dispatch' && !inputs.dry_run && secrets.APPLE_ASC_KEY_ID || '' }}
-          APPLE_ASC_ISSUER_ID: ${{ github.event_name == 'workflow_dispatch' && !inputs.dry_run && secrets.APPLE_ASC_ISSUER_ID || '' }}
-          APPLE_ASC_PRIVATE_KEY: ${{ github.event_name == 'workflow_dispatch' && !inputs.dry_run && secrets.APPLE_ASC_PRIVATE_KEY || '' }}
+          # Repository secrets only. There is no environment approval gate and no PR trigger.
+          APPLE_TEAM_ID: ${{ env.RELEASE_DRY_RUN == 'false' && secrets.APPLE_TEAM_ID || '' }}
+          APP_STORE_CONNECT_KEY_ID: ${{ env.RELEASE_DRY_RUN == 'false' && secrets.APP_STORE_CONNECT_KEY_ID || '' }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ env.RELEASE_DRY_RUN == 'false' && secrets.APP_STORE_CONNECT_ISSUER_ID || '' }}
+          APP_STORE_CONNECT_KEY_P8: ${{ env.RELEASE_DRY_RUN == 'false' && secrets.APP_STORE_CONNECT_KEY_P8 || '' }}
+          APPLE_DEVELOPER_ID_P12: ${{ env.RELEASE_DRY_RUN == 'false' && secrets.APPLE_DEVELOPER_ID_P12 || '' }}
+          APPLE_DEVELOPER_ID_P12_PASSWORD: ${{ env.RELEASE_DRY_RUN == 'false' && secrets.APPLE_DEVELOPER_ID_P12_PASSWORD || '' }}
+          APPLE_DEVELOPER_ID_PROFILE: ${{ env.RELEASE_DRY_RUN == 'false' && secrets.APPLE_DEVELOPER_ID_PROFILE || '' }}
+          SPARKLE_ED_PRIVATE_KEY: ${{ env.RELEASE_DRY_RUN == 'false' && secrets.SPARKLE_ED_PRIVATE_KEY || '' }}
+          APPLE_ASC_KEY_ID: ${{ env.RELEASE_DRY_RUN == 'false' && secrets.APPLE_ASC_KEY_ID || '' }}
+          APPLE_ASC_ISSUER_ID: ${{ env.RELEASE_DRY_RUN == 'false' && secrets.APPLE_ASC_ISSUER_ID || '' }}
+          APPLE_ASC_PRIVATE_KEY: ${{ env.RELEASE_DRY_RUN == 'false' && secrets.APPLE_ASC_PRIVATE_KEY || '' }}
         run: python3 scripts/mac-release/release.py sign
-      - name: Remove temporary signing material (also on cancellation/failure)
+      - name: Fetch pinned Sparkle tools
+        if: steps.sign.outputs.signed == 'true'
+        run: |
+          curl --fail --location --retry 3 https://github.com/sparkle-project/Sparkle/releases/download/2.10.1/Sparkle-2.10.1.tar.xz -o "$RUNNER_TEMP/Sparkle.tar.xz"
+          echo '1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27  '"$RUNNER_TEMP/Sparkle.tar.xz" | shasum -a 256 --check
+          mkdir -p "$RUNNER_TEMP/Sparkle"
+          tar -xf "$RUNNER_TEMP/Sparkle.tar.xz" -C "$RUNNER_TEMP/Sparkle"
+      - name: Sign the immutable ZIP and generate appcast
+        if: steps.sign.outputs.signed == 'true'
+        env:
+          SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
+        run: python3 scripts/mac-release/appcast.py "$RUNNER_TEMP/Sparkle"
+      - name: Remove temporary signing material
         if: always()
-        run: python3 scripts/mac-release/release.py cleanup
+        run: |
+          rm -f "$RUNNER_TEMP/sparkle-private-key.txt"
+          python3 scripts/mac-release/release.py cleanup
       - name: Smoke signed runtime after credential cleanup
         run: python3 scripts/mac-release/release.py smoke
       - uses: actions/upload-artifact@v4
@@ -111,19 +145,21 @@ jobs:
           retention-days: 14
       - name: Record artifact status
         env:
-          PUBLISH: ${{ steps.sign.outputs.publish }}
+          SIGNED: ${{ steps.sign.outputs.signed }}
         run: |
-          if [[ "$PUBLISH" == true ]]; then
-            echo 'Developer ID / notarization / stapling / Gatekeeper passed. Release publication follows.' >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$RELEASE_DRY_RUN" == true ]]; then
+            echo 'Manual dry run: ad-hoc DMG and ZIP artifacts only. No public release or appcast.' >> "$GITHUB_STEP_SUMMARY"
+          elif [[ "$SIGNED" == true ]]; then
+            echo 'App and DMG signed, notarized, stapled and assessed. Sparkle signature verified. Publication follows.' >> "$GITHUB_STEP_SUMMARY"
           else
-            echo 'DRY RUN ONLY: ad-hoc archive; no Developer ID, Apple sign-in provisioning, notarization or public release.' >> "$GITHUB_STEP_SUMMARY"
+            echo 'Missing credentials: unsigned fallback DMG and ZIP will be published without an appcast.' >> "$GITHUB_STEP_SUMMARY"
           fi
 
   publish:
     needs: package
-    if: github.event_name == 'workflow_dispatch' && !inputs.dry_run && needs.package.outputs.publish == 'true'
+    if: needs.package.outputs.publish == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:
@@ -136,7 +172,7 @@ jobs:
         with:
           name: mac-distribution-${{ github.run_id }}-${{ github.run_attempt }}
           path: release-assets
-      - name: Verify archive provenance and publish a new versioned release
+      - name: Verify provenance, publish immutable version and refresh mac-latest
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.package.outputs.tag }}

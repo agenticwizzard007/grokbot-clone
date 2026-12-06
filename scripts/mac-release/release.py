@@ -22,9 +22,17 @@ from urllib.parse import urlsplit
 
 TEAM = "A77YW376ZH"
 BUNDLE = "so.swarms.app.macos"
-SECRET_NAMES = ("APPLE_DEVELOPER_ID_P12", "APPLE_DEVELOPER_ID_P12_PASSWORD",
+LEGACY_SECRET_NAMES = ("APPLE_DEVELOPER_ID_P12", "APPLE_DEVELOPER_ID_P12_PASSWORD",
                 "APPLE_DEVELOPER_ID_PROFILE", "APPLE_ASC_KEY_ID", "APPLE_ASC_ISSUER_ID",
                 "APPLE_ASC_PRIVATE_KEY")
+SIGNING_SECRET_NAMES = ("APPLE_TEAM_ID", "APP_STORE_CONNECT_KEY_ID", "APP_STORE_CONNECT_ISSUER_ID",
+                        "APP_STORE_CONNECT_KEY_P8", "APPLE_DEVELOPER_ID_P12",
+                        "APPLE_DEVELOPER_ID_P12_PASSWORD", "APPLE_DEVELOPER_ID_PROFILE", "SPARKLE_ED_PRIVATE_KEY")
+SECRET_NAMES = tuple(set(LEGACY_SECRET_NAMES + SIGNING_SECRET_NAMES))
+SPARKLE = "Contents/Frameworks/Sparkle.framework/Versions/B/"
+SPARKLE_CODE = ("Sparkle", "Autoupdate", "Updater.app/Contents/MacOS/Updater")
+SPARKLE_XPC = ("Downloader", "Installer")
+DOWNLOADER_ENTITLEMENTS = {"com.apple.security.app-sandbox": True, "com.apple.security.network.client": True}
 ROOT = Path(__file__).resolve().parents[2]
 APP = ROOT / "apple/build-distribution/Build/Products/Release/Swarm.app"
 OUTPUT = ROOT / "apple/build-release"
@@ -65,38 +73,60 @@ def inputs(env):
             and "?" not in origin and "#" not in origin, "Server origin must be HTTPS, without credentials, path, query or fragment")
     require(parsed.port is None or 1 <= parsed.port <= 65535, "Invalid server port")
     return {"version": version, "build": build, "origin": origin.rstrip("/") + "/", "architectures": arch,
-            "requested_ref": ref, "tag": "mac-v" + version}
+            "requested_ref": ref, "tag": "mac-v" + version + "-" + build}
+
+
+def team_id(env=None):
+    value = (os.environ if env is None else env).get("APPLE_TEAM_ID") or TEAM
+    require(re.fullmatch(r"[A-Z0-9]{10}", value), "Invalid APPLE_TEAM_ID")
+    return value
+
+
+def missing_secrets(env):
+    aliases = {"APP_STORE_CONNECT_KEY_ID": "APPLE_ASC_KEY_ID", "APP_STORE_CONNECT_ISSUER_ID": "APPLE_ASC_ISSUER_ID",
+               "APP_STORE_CONNECT_KEY_P8": "APPLE_ASC_PRIVATE_KEY"}
+    # Older manual setups can keep the default team and raw PEM key.
+    return [key for key in SIGNING_SECRET_NAMES if not env.get(key)
+            and not env.get(aliases.get(key, "")) and not (key == "APPLE_TEAM_ID" and env.get("APPLE_ASC_PRIVATE_KEY"))]
 
 
 def signing_mode(env):
-    # PRs and explicit dry runs ignore credentials, including partially configured ones.
-    if env.get("GITHUB_EVENT_NAME") != "workflow_dispatch" or env.get("RELEASE_DRY_RUN", "true") != "false":
+    if env.get("GITHUB_EVENT_NAME") not in ("push", "workflow_dispatch") or env.get("RELEASE_DRY_RUN", "true") != "false":
         return "dry-run"
-    present = [bool(env.get(key)) for key in SECRET_NAMES]
-    require(not any(present) or all(present), "Partial signing configuration; supply all six secrets or use explicit dry-run")
-    return "developer-id" if all(present) else "dry-run"
+    missing = missing_secrets(env)
+    if missing:
+        partial = any(env.get(key) for key in SECRET_NAMES)
+        print("::notice::Skipping Developer ID signing. Missing repository secrets: " + ", ".join(missing))
+        if partial:
+            print("::warning::Partial release credentials; publishing the unsigned fallback without an appcast.")
+        return "unsigned"
+    return "developer-id"
 
 
 def verify_ref(config, env):
     sha = run("git", "rev-parse", "HEAD").decode().strip()
     require(re.fullmatch(r"[0-9a-f]{40}", sha), "Invalid checked-out SHA")
-    if env.get("GITHUB_EVENT_NAME") == "workflow_dispatch" and env.get("RELEASE_DRY_RUN") == "false":
-        require(env.get("GITHUB_REF") == "refs/tags/" + config["tag"], "Release must be dispatched from its mac-vVERSION tag")
+    if env.get("RELEASE_DRY_RUN") == "false":
+        require(env.get("GITHUB_EVENT_NAME") in ("push", "workflow_dispatch"), "Unsupported publication event")
+        legacy_tag = "mac-v" + config["version"]
+        require(env.get("GITHUB_REF") in ("refs/heads/main", "refs/tags/" + legacy_tag, "refs/tags/" + config["tag"]),
+                "Publication must run from main or its reviewed Mac release tag")
         require(env.get("GITHUB_SHA") == sha, "Workflow and built source must have the same SHA")
-        require(config["requested_ref"] in (sha, config["tag"]), "Release ref must be its full SHA or mac-vVERSION tag")
-        require(run("git", "rev-parse", "refs/tags/" + config["tag"] + "^{commit}").decode().strip() == sha, "Tag does not identify built source")
+        require(config["requested_ref"] in (sha, "main", legacy_tag, config["tag"]), "Release ref must identify the workflow source")
+        require(run("git", "rev-parse", config["requested_ref"] + "^{commit}").decode().strip() == sha, "Release ref does not identify built source")
         run("git", "merge-base", "--is-ancestor", sha, "origin/main")
     return sha
 
 
-def validate_profile(profile, cert_der, now=None):
+def validate_profile(profile, cert_der, now=None, team=None):
+    team = team or team_id()
     now = now or dt.datetime.now(dt.timezone.utc)
     expiry = profile.get("ExpirationDate")
     require(isinstance(expiry, dt.datetime), "Profile has no expiry")
     if expiry.tzinfo is None:
         expiry = expiry.replace(tzinfo=dt.timezone.utc)
     require(expiry > now, "Distribution profile has expired")
-    require(profile.get("TeamIdentifier") == [TEAM], "Wrong profile team")
+    require(profile.get("TeamIdentifier") == [team], "Wrong profile team")
     prefixes = profile.get("ApplicationIdentifierPrefix")
     require(isinstance(prefixes, list) and len(prefixes) == 1 and re.fullmatch(r"[A-Z0-9]{10}", prefixes[0]), "Invalid profile application prefix")
     prefix = prefixes[0]
@@ -106,13 +136,13 @@ def validate_profile(profile, cert_der, now=None):
     allowed = profile.get("Entitlements", {})
     appid = prefix + "." + BUNDLE
     require(allowed.get("com.apple.application-identifier") == appid, "Profile must authorize the explicit Mac app ID")
-    require(allowed.get("com.apple.developer.team-identifier") == TEAM, "Wrong entitlement team")
+    require(allowed.get("com.apple.developer.team-identifier") == team, "Wrong entitlement team")
     require(allowed.get("com.apple.developer.applesignin") == ["Default"], "Profile must authorize Sign in with Apple Default")
     require(allowed.get("get-task-allow", False) is False and allowed.get("com.apple.security.get-task-allow", False) is False, "Debug profiles are forbidden")
     # Do not copy the profile's wildcard keychain group. Request only this app's group.
     groups = allowed.get("keychain-access-groups", [])
     require(isinstance(groups, list) and (appid in groups or prefix + ".*" in groups), "Profile does not authorize this app's keychain group")
-    return {"com.apple.application-identifier": appid, "com.apple.developer.team-identifier": TEAM,
+    return {"com.apple.application-identifier": appid, "com.apple.developer.team-identifier": team,
             "keychain-access-groups": [appid], "com.apple.developer.applesignin": ["Default"],
             "com.apple.security.device.audio-input": True, "com.apple.security.automation.apple-events": True}
 
@@ -133,6 +163,14 @@ def inventory(app, arch):
     for item in arches:
         for name in ("node", "control-host"):
             expected[f"Contents/Resources/MacControl/{item}/{name}"] = ["x86_64" if item == "x64" else item]
+    framework = app / SPARKLE
+    require(framework.is_dir(), "Sparkle framework is missing from the app")
+    for rel in SPARKLE_CODE:
+        expected[SPARKLE + rel] = ["arm64", "x86_64"]
+    for name in SPARKLE_XPC:
+        rel = SPARKLE + f"XPCServices/{name}.xpc/Contents/MacOS/{name}"
+        if (app / rel).exists():
+            expected[rel] = ["arm64", "x86_64"]
     found = set()
     for path in app.rglob("*"):
         if path.is_symlink():
@@ -146,8 +184,29 @@ def inventory(app, arch):
     for rel, cpu in expected.items():
         require(not (app / rel).is_symlink(), "Native executables must not be symlinks")
         actual = run("lipo", "-archs", app / rel).decode().strip().split()
-        require(set(actual) == set(cpu), f"Wrong architecture: {rel}")
+        if rel.startswith(SPARKLE):
+            # Xcode may thin the universal binary package for a single-architecture build.
+            require(set(expected["Contents/MacOS/Swarm"]).issubset(actual) and set(actual).issubset(cpu), f"Wrong architecture: {rel}")
+            expected[rel] = actual
+        else:
+            require(set(actual) == set(cpu), f"Wrong architecture: {rel}")
     return expected
+
+
+def signing_plan(native):
+    """Seal known bundles after their nested code; never use --deep for signing."""
+    targets = {}
+    for rel, cpu in native.items():
+        if rel == "Contents/MacOS/Swarm":
+            continue
+        target = rel
+        if rel.startswith(SPARKLE):
+            if rel.endswith("/Sparkle"):
+                target = "Contents/Frameworks/Sparkle.framework"
+            elif "/Contents/MacOS/" in rel:
+                target = rel.split("/Contents/MacOS/")[0]
+        targets[target] = (rel, cpu)
+    return [(target, *targets[target]) for target in sorted(targets, key=lambda p: (-p.count("/"), p))]
 
 
 def signature_check(path, entitlements, release, cpu):
@@ -157,7 +216,7 @@ def signature_check(path, entitlements, release, cpu):
         details = result.stderr.decode()
         require(result.returncode == 0 and "runtime" in details, "Missing hardened runtime signature")
         if release:
-            require("TeamIdentifier=" + TEAM in details and "Authority=Developer ID Application:" in details and "Timestamp=" in details, "Missing Developer ID team or secure timestamp")
+            require("TeamIdentifier=" + team_id() in details and "Authority=Developer ID Application:" in details and "Timestamp=" in details, "Missing Developer ID team or secure timestamp")
         else:
             require("Signature=adhoc" in details, "Expected ad-hoc dry-run signature")
         effective = run("codesign", "--display", "--arch", arch, "--entitlements", ":-", path)
@@ -179,6 +238,7 @@ def cleanup(directory):
 def sign(config, env, private):
     release = config["mode"] == "developer-id"
     identity = "-"
+    team = team_id(env) if release else TEAM
     keychain_args = []
     app_entitlements = plistlib.loads((ROOT / "apple/Configuration/Swarm.entitlements").read_bytes())
     # Fixed reviewed capability surface, even if source templates later grow.
@@ -196,7 +256,7 @@ def sign(config, env, private):
         run("security", "set-key-partition-list", "-S", "apple-tool:,apple:,codesign:", "-s", "-k", password, keychain)
         identities = run("security", "find-identity", "-v", "-p", "codesigning", keychain).decode()
         matches = re.findall(r'([A-Fa-f0-9]{40}) "(Developer ID Application:[^"\n]+)"', identities)
-        require(len(matches) == 1 and matches[0][1].endswith("(" + TEAM + ")"), "Require exactly one valid Developer ID Application identity for the intended team")
+        require(len(matches) == 1 and matches[0][1].endswith("(" + team + ")"), "Require exactly one valid Developer ID Application identity for the intended team")
         identity, common_name = matches[0]
         pem = run("security", "find-certificate", "-c", common_name, "-p", keychain)
         require(pem.count(b"BEGIN CERTIFICATE") == 1, "Ambiguous signing certificate")
@@ -204,11 +264,11 @@ def sign(config, env, private):
         require(hashlib.sha1(der).hexdigest().upper() == identity.upper(), "Certificate/identity mismatch")
         run("openssl", "x509", "-checkend", "0", "-noout", input=pem)
         subject = run("openssl", "x509", "-subject", "-nameopt", "RFC2253", "-noout", input=pem).decode()
-        require(re.search(r"(?:^|,)OU=" + TEAM + r"(?:,|$)", subject.strip().removeprefix("subject=")), "Wrong certificate organizational unit/team")
+        require(re.search(r"(?:^|,)OU=" + team + r"(?:,|$)", subject.strip().removeprefix("subject=")), "Wrong certificate organizational unit/team")
         certificate = run("openssl", "x509", "-text", "-noout", input=pem).decode()
         require("1.2.840.113635.100.6.1.13" in certificate, "Certificate lacks Developer ID Application extension")
         decoded = plistlib.loads(run("security", "cms", "-D", "-i", profile))
-        app_entitlements = validate_profile(decoded, der)
+        app_entitlements = validate_profile(decoded, der, team=team)
         embedded_profile = APP / "Contents/embedded.provisionprofile"
         shutil.copyfile(profile, embedded_profile)
         embedded_profile.chmod(0o644)  # Public signed resource, readable after an administrator installs the app.
@@ -226,33 +286,36 @@ def sign(config, env, private):
     native = inventory(APP, config["architectures"])
     config["unsigned_sha256"] = {rel: hashlib.sha256((APP / rel).read_bytes()).hexdigest() for rel in native}
     args = ["codesign", "--force", "--options", "runtime", "--timestamp" if release else "--timestamp=none", "--sign", identity, *keychain_args]
-    for rel, cpu in native.items():
-        if rel == "Contents/MacOS/Swarm":
-            continue
-        is_node = rel.endswith("/node")
-        run(*args, *(["--entitlements", node_entitlements_path] if is_node else []), APP / rel)
-        signature_check(APP / rel, node_entitlements if is_node else {}, release, cpu)
+    for target, rel, cpu in signing_plan(native):
+        entitlements = node_entitlements if rel.endswith("/node") else DOWNLOADER_ENTITLEMENTS if target.endswith("/Downloader.xpc") else {}
+        nested_entitlements = private / "nested-entitlements.plist"
+        nested_entitlements.write_bytes(plistlib.dumps(entitlements))
+        run(*args, "--entitlements", nested_entitlements, APP / target)
+        signature_check(APP / target, entitlements, release, cpu)
     run(*args, "--entitlements", entitlement_file, APP)
     run("codesign", "--verify", "--deep", "--strict", "--verbose=2", APP)
     signature_check(APP, app_entitlements, release, native["Contents/MacOS/Swarm"])
     config["signed_sha256"] = {rel: hashlib.sha256((APP / rel).read_bytes()).hexdigest() for rel in native}
     config["entitlements"] = {"app": app_entitlements, "node": node_entitlements, "launcher": {}}
     if release:
-        require(re.fullmatch(r"[A-Z0-9]{10}", env["APPLE_ASC_KEY_ID"]), "Invalid ASC key ID")
-        require(re.fullmatch(r"[0-9a-fA-F-]{36}", env["APPLE_ASC_ISSUER_ID"]), "Invalid ASC issuer ID")
+        key_id = env.get("APP_STORE_CONNECT_KEY_ID") or env.get("APPLE_ASC_KEY_ID", "")
+        issuer = env.get("APP_STORE_CONNECT_ISSUER_ID") or env.get("APPLE_ASC_ISSUER_ID", "")
+        require(re.fullmatch(r"[A-Z0-9]{10}", key_id), "Invalid ASC key ID")
+        require(re.fullmatch(r"[0-9a-fA-F-]{36}", issuer), "Invalid ASC issuer ID")
         key = private / "AuthKey.p8"
-        key.write_text(env["APPLE_ASC_PRIVATE_KEY"])
+        if env.get("APP_STORE_CONNECT_KEY_P8"):
+            decode_secret(env["APP_STORE_CONNECT_KEY_P8"], key)
+        else:
+            key.write_text(env["APPLE_ASC_PRIVATE_KEY"])
         key.chmod(0o600)
         run("openssl", "pkey", "-in", key, "-noout")
         upload = private / "notary-upload.zip"
         run("ditto", "-c", "-k", "--keepParent", APP, upload)
         config["notary_upload_sha256"] = hashlib.sha256(upload.read_bytes()).hexdigest()
-        credentials = ["--key", key, "--key-id", env["APPLE_ASC_KEY_ID"], "--issuer", env["APPLE_ASC_ISSUER_ID"]]
+        credentials = ["--key", key, "--key-id", key_id, "--issuer", issuer]
         submission = json.loads(run("xcrun", "notarytool", "submit", upload, *credentials, "--wait", "--timeout", "45m", "--output-format", "json"))
         require(submission.get("status") == "Accepted" and re.fullmatch(r"[0-9a-fA-F-]{36}", submission.get("id", "")), "Notarization was not Accepted")
         config["notarization"] = {"id": submission["id"], "status": submission["status"]}
-        log = run("xcrun", "notarytool", "log", submission["id"], *credentials)
-        (OUTPUT / "notarization-log.json").write_bytes(log)
         run("xcrun", "stapler", "staple", APP)
         run("xcrun", "stapler", "validate", APP)
         run("codesign", "--verify", "--deep", "--strict", "--verbose=2", APP)
@@ -261,9 +324,25 @@ def sign(config, env, private):
     else:
         config["verification"] = {"codesign": "passed", "stapler": "not-run", "gatekeeper": "not-run"}
     config["runtime_smoke"] = "pending credential-free step"
-    filename = f"Swarm-{config['version']}-macos" + ("" if release else "-ADHOC-DO-NOT-DISTRIBUTE") + ".zip"
-    run("ditto", "-c", "-k", "--keepParent", APP, OUTPUT / filename)
-    config["archive"] = filename
+    config["archive"] = "Swarm-macOS.zip"
+    config["dmg"] = "Swarm-macOS.dmg"
+    run("ditto", "-c", "-k", "--keepParent", APP, OUTPUT / config["archive"])
+    staging = private / "dmg-root"
+    staging.mkdir(exist_ok=True)
+    staging.chmod(0o755)
+    run("ditto", APP, staging / "Swarm.app")
+    (staging / "Applications").symlink_to("/Applications")
+    dmg = OUTPUT / config["dmg"]
+    run("hdiutil", "create", "-volname", "Swarm", "-srcfolder", staging, "-ov", "-format", "UDZO", dmg)
+    if release:
+        run("codesign", "--force", "--timestamp", "--sign", identity, *keychain_args, dmg)
+        run("codesign", "--verify", "--strict", dmg)
+        submission = json.loads(run("xcrun", "notarytool", "submit", dmg, *credentials, "--wait", "--timeout", "45m", "--output-format", "json"))
+        require(submission.get("status") == "Accepted", "DMG notarization was not Accepted")
+        run("xcrun", "stapler", "staple", dmg)
+        run("xcrun", "stapler", "validate", dmg)
+        run("spctl", "--assess", "--type", "open", "--context", "context:primary-signature", "--verbose=2", dmg)
+        config["dmg_notarization"] = {"id": submission["id"], "status": "Accepted"}
     write_manifest(config)
 
 
@@ -303,8 +382,9 @@ def main():
         smoke()
         return
     config = inputs(env)
-    config["mode"] = signing_mode(env)
+    config["mode"] = signing_mode(env) if options.action == "sign" else "pending"
     config["sha"] = verify_ref(config, env)
+    config["run_number"] = int(env.get("GITHUB_RUN_NUMBER", "1"))
     if options.action == "validate":
         print(json.dumps(config, indent=2))
         return
@@ -321,11 +401,12 @@ def main():
         # No tracked source modifications are allowed, except XcodeGen's regenerated project.
         changed = run("git", "diff", "HEAD", "--name-only").decode().splitlines()
         require(all(p == "apple/Swarm.xcodeproj/project.pbxproj" for p in changed), "Tracked release source changed during build")
+        run("bash", "scripts/mac-release/unsigned-build.sh", "parity-absent")
         run("node", "scripts/stage-apple-mac.mjs", "--check", "--arch", config["architectures"], "--output", APP / "Contents/Resources/MacControl")
         info_path = APP / "Contents/Info.plist"
         info = plistlib.loads(info_path.read_bytes())
         require(info.get("CFBundleIdentifier") == BUNDLE, "Wrong app bundle identifier")
-        info.update(CFBundleShortVersionString=config["version"], CFBundleVersion=config["build"], SwarmDefaultServerOrigin=config["origin"])
+        info.update(CFBundleShortVersionString=config["version"], CFBundleVersion=config["build"], SwarmDefaultServerOrigin=config["origin"], SwarmSignedRelease=config["mode"] == "developer-id")
         info_path.write_bytes(plistlib.dumps(info))
         config["toolchain"] = {"xcode": run("xcodebuild", "-version").decode().strip(), "macos": run("sw_vers", "-productVersion").decode().strip(), "xcodegen": run("xcodegen", "--version").decode().strip(), "node": run("node", "--version").decode().strip()}
         sign(config, env, private)
@@ -340,7 +421,7 @@ def main():
             raise
     if env.get("GITHUB_OUTPUT"):
         with open(env["GITHUB_OUTPUT"], "a") as output:
-            output.write(f"publish={'true' if config['mode'] == 'developer-id' else 'false'}\ntag={config['tag']}\nsha={config['sha']}\n")
+            output.write(f"publish={'false' if config['mode'] == 'dry-run' else 'true'}\nsigned={'true' if config['mode'] == 'developer-id' else 'false'}\ntag={config['tag']}\nsha={config['sha']}\n")
     print("Completed " + config["mode"] + " packaging: " + config["archive"])
 
 
