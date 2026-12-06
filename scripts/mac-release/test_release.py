@@ -279,7 +279,7 @@ class SigningSequenceTests(unittest.TestCase):
         # A post-Xcode bundle has no Headers/PrivateHeaders. Replacing only the outer
         # app signature leaves Sparkle's upstream resource seal invalid (mac-5).
         with tempfile.TemporaryDirectory() as folder:
-            app = Path(folder) / "Swarm.app"
+            app = Path(folder).resolve() / "Swarm.app"
             native = {"Contents/MacOS/Swarm": ["arm64", "x86_64"]}
             for arch, cpu in (("arm64", "arm64"), ("x64", "x86_64")):
                 for name in ("node", "control-host"):
