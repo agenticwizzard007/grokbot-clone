@@ -307,8 +307,12 @@ export interface NoticeBody {
   retry?: { text: string };
   /** Set once Retry re-ran this request on its original message; a second Retry returns the same job. */
   retriedJobId?: string;
-  /** Owner-fixable state shown as a connect prompt (see lib/model-access.ts). Never carries retry. */
-  code?: 'needs-model-access';
+  /**
+   * needs-model-access: owner-fixable state shown as a connect prompt (see lib/model-access.ts).
+   * context-overflow: B13.2, shown with "New chat" and "Switch model" (agent/overflow-recovery.ts).
+   * Neither carries retry.
+   */
+  code?: 'needs-model-access' | 'context-overflow';
   credits?: { provider: string; billingUrl?: string; details: string };
   /** A durable snapshot keeps the affected activity available after transcript paging. */
   recovery?: { jobId: string; activity: Pick<ToolCallBody, 'label' | 'status' | 'summary'>[] };

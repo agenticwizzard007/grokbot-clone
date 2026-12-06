@@ -67,7 +67,8 @@ export function prepareCliRequest(body: any, nativeMcp = false) {
     nativeTools: useMcp ? tools.map(({ name, description, parameters }: any) => ({ name, description, parameters })) : undefined,
     actionNames: !useMcp && !outputSchema ? names : undefined };
   // Leave room for RPC metadata within the bridge's 8 MB message limit.
-  if (Buffer.byteLength(JSON.stringify(request)) > 8 * 1024 * 1024 - 4096) throw new Error('Conversation is too large for the CLI bridge. Compact this Bot’s history first.');
+  // Marked as a context overflow (overflow_recovery forces a compaction and retries once). Message unchanged.
+  if (Buffer.byteLength(JSON.stringify(request)) > 8 * 1024 * 1024 - 4096) throw Object.assign(new Error('Conversation is too large for the CLI bridge. Compact this Bot’s history first.'), { contextOverflow: true });
   return request;
 }
 

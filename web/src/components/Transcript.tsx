@@ -6,7 +6,9 @@ import { Page, Card, ButtonGroup } from './layout';
 import { prefillComposer } from './Composer';
 import { ProviderLabel } from './ProviderMark';
 import { api, ApiError } from '../lib/api';
-import { isFailedSendNotice, isModelAccessNotice, isRetriedNotice } from '../lib/noticeKinds';
+import { isContextOverflowNotice, isFailedSendNotice, isModelAccessNotice, isRetriedNotice } from '../lib/noticeKinds';
+import { startFreshConversation } from '../lib/useFreshConversation';
+import { useConfigUI } from '../configStore';
 import { NEEDS_MODEL_ACCESS } from '@shared/lib/model-access';
 import { useModels } from '../lib/models';
 import { ModelAccessPrompt, useModelAccessDockSpace } from './ModelAccessPrompt';
@@ -421,6 +423,10 @@ const SystemRow = memo(function SystemRow({ row }: { row: Row }) {
     </div>}
     {b.retry && <button type="button" className="btn btn--secondary notice__retry" disabled={retrying || retried || running} onClick={() => void retry()}>{retrying ? 'Retrying...' : retried ? 'Retried' : 'Retry'}</button>}
     {retryError && <div role="alert">{retryError}</div>}
+    {isContextOverflowNotice(b) && <div className="notice__actions">
+      <button type="button" className="btn btn--secondary notice__action" onClick={() => void startFreshConversation(row.botId)}>New chat</button>
+      <button type="button" className="btn btn--secondary notice__action" onClick={() => useConfigUI.getState().openBotSettings(row.botId, 'general')}>Switch model</button>
+    </div>}
     {b.recovery && <details className="recovery-activity">
       <summary>Review activity</summary>
       {b.recovery.activity.length ? <ul>{b.recovery.activity.map((step, index) => <li key={index}>

@@ -8,6 +8,7 @@ import { ApiCreditsError, isCreditError } from '../lib/model-request-policy.js';
 import { classifyFailure, type FailureClass } from '../lib/failure-cause.js';
 import { clearPlanHold, recordPlanLimit } from '../providers/plan-holds.js';
 import { TurnRetryEnd, withTurnRetry, type AttemptFacts } from './turn-retry.js';
+import { CONTEXT_OVERFLOW, overflowRecovery, shrinkForRetry } from './overflow-recovery.js';
 import { abortable, currentRun, withRun, type RunScope } from './run-scope.js';
 import { connectedDate, connectionStatusLabel, fallbackAccountLabel, visibleConnections } from '../connection-details.js';
 import { AppToolFailure } from './app-errors.js';
@@ -606,7 +607,11 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
       ctx.learningIteration=iterations;
       // turn_retry (PAR-01, PAR-02): the model call alone is retried, never a tool call. Off = as main.
       const result = await withTurnRetry<{ output: any[] }>({ userId, botId, jobId, signal: ctrl.signal, ...retryProvider(),
-        onWait: detail => setLive(botId, { activity: { kind: 'thinking', detail, since: now() } }) }, async () => {
+        onWait: detail => setLive(botId, { activity: { kind: 'thinking', detail, since: now() } }),
+        // overflow_recovery (MPR-35.3): one forced compaction and one more call. Off = as main.
+        recover: overflowRecovery({ userId, botId, jobId, signal: ctrl.signal, ...retryProvider(),
+          onRecover: detail => setLive(botId, { activity: { kind: 'thinking', detail, since: now() } }),
+          shrink: () => overflowShrunk.add(ctx), modelName: () => runModelNames.get(ctx) || modelSnapshots.get(ctx)?.model || '' }) }, async () => {
         const facts: AttemptFacts = { streamedText: false, toolCall: false };
         const toolsBefore = toolRows.length;
         const ranTool = () => toolRows.length !== toolsBefore || !!nativeBoundary || !!nativeFailure;
@@ -676,6 +681,8 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
     // No plan and no key is owner-fixable: a connect prompt, never an error and never retried.
     const needsAccess = !ctrl.signal.aborted && !credits && isModelAccessRequired(e);
     const msg = ctrl.signal.aborted ? interruptionMessage(ctrl.signal) : credits ? 'Out of API credits' : needsAccess ? MODEL_ACCESS_NOTICE : e instanceof TurnRetryEnd ? e.message : `Something went wrong: ${redactText(String(e?.message ?? e))}`;
+    // B13.2 (overflow_recovery on): "New chat" and "Switch model" instead of a Retry that would overflow again.
+    const overflowEnd = !ctrl.signal.aborted && e instanceof TurnRetryEnd && e.kind === 'overflow';
     // Internal failure metadata (MPR-03.1): only logged. The notice, its copy and retries stay as they are.
     const failure = failureCause(ctrl.signal.aborted ? ctrl.signal.reason ?? e : e instanceof TurnRetryEnd && e.original !== undefined ? e.original : e, { streamedText: replyShown.has(ctx), toolDispatched: toolRows.length > 0 });
     // Plan limit hold (MPR-03.3): recorded only (flag plan_limit_hold, off by default). The notice is unchanged.
@@ -683,8 +690,8 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
     // A stalled run did real work: keep its steps with the error so it is reviewed before a retry.
     const stalled = ctrl.signal.reason instanceof RunStalled ? { recovery: { jobId, activity: toolRows.flatMap(seq => { const step = getRow(botId, seq)?.body; return step?.type === 'tool-call' && step.audience !== 'internal' ? [{ label: step.label, status: step.status, summary: step.summary ? redactText(step.summary) : step.summary }] : []; }) } } : {};
     if (getBotRow(botId)?.generation === bot.generation) appendRow(botId, 'notice', { type: 'notice', text: msg, tone: userStopped ? 'info' : needsAccess ? 'warn' : 'error', terminal: true, ...(credits ? { credits } : {}), ...stalled,
-      ...(needsAccess ? { code: NEEDS_MODEL_ACCESS } : {}),
-      ...(!userStopped && !needsAccess && trigger.type === 'user' ? { retry: { text: trigger.text } } : {}), ...audience });
+      ...(needsAccess ? { code: NEEDS_MODEL_ACCESS } : overflowEnd ? { code: CONTEXT_OVERFLOW } : {}),
+      ...(!userStopped && !needsAccess && !overflowEnd && trigger.type === 'user' ? { retry: { text: trigger.text } } : {}), ...audience });
     if (ctrl.signal.aborted) console.warn('[agent] turn interrupted', { botId, jobId, source: ctrl.signal.reason instanceof TurnInterruption ? ctrl.signal.reason.source : 'unknown', ...failure });
     else console.error('[agent] turn failed', botId, failure ?? {});
     throw new Error('Task did not complete. Review its activity before retrying.');
@@ -1077,9 +1084,13 @@ const imageWarnings = new WeakSet<ToolCtx>();
 const replyShown = new WeakSet<ToolCtx>();
 /** What the model call in flight for a turn has left behind (turn_retry). Set only around a call. */
 const callFacts = new WeakMap<ToolCtx, AttemptFacts>();
+/** Turns that recovered from a context overflow: their model calls send shrinkForRetry input (stored history unchanged). */
+const overflowShrunk = new WeakSet<ToolCtx>();
 const noteShown = (ctx: ToolCtx) => { replyShown.add(ctx); const facts = callFacts.get(ctx); if (facts) facts.streamedText = true; };
 /** The joined output_text of a model output's messages. */
 const replyText = (output: any[]): string => output.filter((item: any) => item.type === 'message').flatMap((item: any) => item.content ?? []).filter((part: any) => part.type === 'output_text').map((part: any) => part.text).join('\n');
+/** History to send: as is, or shortened for a turn that recovered from a context overflow. */
+const overflowInput = (ctx: ToolCtx, items: any[]) => overflowShrunk.has(ctx) ? shrinkForRetry(items) : items;
 /** The provider facts classifyFailure needs to read a model failure. */
 function retryProvider(): { provider: string; billing: 'plan' | 'api' } {
   const p = llmProvider();
@@ -1148,7 +1159,7 @@ async function callModel(ctx: ToolCtx, toolsPromise: Promise<any[]>, signal: Abo
   const { tools, manifest } = assembleToolCatalog(allTools);
   apiRunDiagnostic({ event: 'tools', manifestCount: tools.length });
   // The model is only called when no approval is pending, so every orphaned call can be repaired.
-  let input = [{ role: 'system', content: prompt + (ctx.workflowPrompt ? `\n\n${ctx.workflowPrompt}` : '') + (manifest ? `\n\n## Available tools\n${manifest}` : '') }, ...prepareInput(pruneImages(deduplicateBrowserSnapshots(repairHistory(operational ? operationalHistory(history) : history))), model)];
+  let input = [{ role: 'system', content: prompt + (ctx.workflowPrompt ? `\n\n${ctx.workflowPrompt}` : '') + (manifest ? `\n\n## Available tools\n${manifest}` : '') }, ...prepareInput(overflowInput(ctx, pruneImages(deduplicateBrowserSnapshots(repairHistory(operational ? operationalHistory(history) : history)))), model)];
   input = scrubVaultDeep(input);
   if (setupRetries) input.push({ role: 'system', content: 'The previous response repeated an obsolete setup refusal and was discarded. Answer the latest user request using the active configuration. Setup is already complete.' });
 

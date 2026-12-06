@@ -11,5 +11,8 @@ export const isModelAccessNotice = (b: RowBody) => b.type === 'notice' && (b.cod
 /** A request that failed before any reply: shown on the user's own message, tap to send it again. */
 export const isFailedSendNotice = (b: RowBody) => b.type === 'notice' && b.tone === 'error' && !!b.retry && !b.credits && !b.recovery && !isModelAccessNotice(b);
 
+/** B13.2: a chat too long for the model even after summarizing. Shown with "New chat" and "Switch model". */
+export const isContextOverflowNotice = (b: RowBody) => b.type === 'notice' && b.code === 'context-overflow';
+
 /** A failed request already re-run on its original message. Its bubble no longer shows the failure. */
 export const isRetriedNotice = (b: RowBody) => b.type === 'notice' && !!b.retriedJobId;
