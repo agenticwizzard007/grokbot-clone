@@ -6,11 +6,18 @@ import { chromium } from 'playwright';
 import { layoutServer } from '../../layout-fixture.mjs';
 import { ROUTES } from '../../layout-alignment-ui.mjs';
 import { preparePbeState } from '../../paper-pbe-states.mjs';
+import { defaultPropertyDiffs } from './client-defaults-report.mjs';
 import { compareDefaultView } from './client-defaults-compare.mjs';
 
-const output = path.resolve('.context/ui-custom/defaults'); fs.mkdirSync(output, { recursive: true });
+const output = path.resolve(process.env.CLIENT_OUTPUT || '.context/ui-custom/defaults'); fs.mkdirSync(output, { recursive: true });
 const baseline = process.env.CLIENT_BASELINE === '1';
-const baselineSpec = JSON.parse(fs.readFileSync(new URL('./client-defaults-baseline.json', import.meta.url), 'utf8'));
+const specFile = process.env.CLIENT_BASELINE_SPEC ? path.resolve(process.env.CLIENT_BASELINE_SPEC) : new URL('./client-defaults-baseline.json', import.meta.url);
+const baselineSpec = JSON.parse(fs.readFileSync(specFile, 'utf8'));
+const requestedRoutes = process.env.CLIENT_ROUTES?.split(',');
+if (requestedRoutes?.some(name => !ROUTES.some(route => route.name === name))) throw new Error('CLIENT_ROUTES contains an unknown route');
+const selected = ROUTES.filter(route => !requestedRoutes || requestedRoutes.includes(route.name));
+const total = selected.length * baselineSpec.widths.length * baselineSpec.themes.length;
+if (!requestedRoutes && total !== baselineSpec.routeViews) throw new Error(`Expected ${baselineSpec.routeViews} route views, configured ${total}`);
 const fingerprint = createHash('sha256').update(fs.readFileSync(new URL(import.meta.url))).update(JSON.stringify(baselineSpec)).digest('hex');
 const recorded = fs.existsSync(path.join(output, 'baseline.json')) ? JSON.parse(fs.readFileSync(path.join(output, 'baseline.json'), 'utf8')) : null;
 const validBaseline = recorded?.fingerprint === fingerprint && recorded?.passed === baselineSpec.routeViews;
@@ -28,11 +35,12 @@ if (!baseline && !validBaseline) {
   }
   execFileSync(process.execPath, [new URL(import.meta.url).pathname], { stdio: 'inherit', env: { ...process.env, CLIENT_BASELINE: '1', CLIENT_MAIN_ROOT: checkout } });
 }
-const server = await layoutServer({ root: path.resolve(baseline ? process.env.CLIENT_MAIN_ROOT || '.context/main-baseline' : '.') });
+const server = await layoutServer({ root: path.resolve(baseline ? process.env.CLIENT_MAIN_ROOT || '.context/main-baseline' : process.env.CLIENT_ROOT || '.') });
 const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
-const report = [], reviewed = [];
+const report = [], reviewed = [], failures = [];
+const artifacts = path.join(output, baseline ? 'baseline' : 'actual'); fs.mkdirSync(artifacts, { recursive: true });
 try {
-  for (const width of [390, 1280]) for (const theme of ['light', 'dark']) {
+  for (const width of baselineSpec.widths) for (const theme of baselineSpec.themes) {
     const context = await browser.newContext({ viewport: { width, height: width <= 760 ? 844 : 900 }, reducedMotion: 'reduce', colorScheme: theme,
       locale: 'en-US', timezoneId: 'UTC' });
     // History timestamps come from Date.now() in the local seed. Their digit widths
@@ -61,78 +69,108 @@ try {
     // History routing must not disable caching of this checkout's immutable assets.
     const network = await context.newCDPSession(page);
     await network.send('Network.setCacheDisabled', { cacheDisabled: false });
-    for (const route of ROUTES) {
-      if (process.env.CLIENT_ROUTES && !process.env.CLIENT_ROUTES.split(',').includes(route.name)) continue;
+    for (const route of selected) {
       const key = `${width}-${theme}-${route.name.replaceAll('/', '-')}`;
       if (baseline && validBaseline && process.env.CLIENT_RESUME === '1' && fs.existsSync(path.join(output, `${key}.json`))) { report.push(key); continue; }
-      if (route.signedOut) await context.clearCookies();
-      if (route.code) await page.route('**/api/auth/phone/start', request => request.fulfill({ json: { id: 'layout-code', delivery: 'sent', textNumber: null, line: null } }));
-      const hash = route.hash.replace('{bot}', server.fixture.bot.id).replace('{room}', server.fixture.room);
-      const setups = route.name === 'chat' ? page.waitForResponse(response => new URL(response.url()).pathname === `/api/bots/${server.fixture.bot.id}/coworker-setups`) : null;
-      await page.goto('about:blank'); await page.goto(`${server.base}/${hash.replace(/^\//, '')}`);
-      await page.locator(route.signedOut ? '.signin, .access-signin, .join' : '.shell-header:visible, .app-settings:visible').first().waitFor();
-      if (route.code) { await page.locator('input[type=tel]').fill('+15555550123'); await page.getByRole('button', { name: 'Continue with phone', exact: true }).click(); await page.getByRole('textbox', { name: '6-digit code' }).waitFor(); }
+      try {
+        if (route.signedOut) await context.clearCookies();
+        if (route.code) await page.route('**/api/auth/phone/start', request => request.fulfill({ json: { id: 'layout-code', delivery: 'sent', textNumber: null, line: null } }));
+        const hash = route.hash.replace('{bot}', server.fixture.bot.id).replace('{room}', server.fixture.room);
+        const setups = route.name === 'chat' ? page.waitForResponse(response => new URL(response.url()).pathname === `/api/bots/${server.fixture.bot.id}/coworker-setups`) : null;
+        // Attach a handler immediately: an earlier navigation failure must not leave
+        // this response wait as an unhandled rejection that aborts the remaining views.
+        setups?.catch(() => {});
+        await page.goto('about:blank'); await page.goto(`${server.base}/${hash.replace(/^\//, '')}`);
+        await page.locator(route.signedOut ? '.signin, .access-signin, .join' : '.shell-header:visible, .app-settings:visible').first().waitFor();
+        if (route.code) { await page.locator('input[type=tel]').fill('+15555550123'); await page.getByRole('button', { name: 'Continue with phone', exact: true }).click(); await page.getByRole('textbox', { name: '6-digit code' }).waitFor(); }
 
-      await page.locator('[data-layout="page"]:visible').first().waitFor();
-      // A lazy details route can briefly expose the underlying chat Page.
-      if (route.hash.includes('/details/')) await page.locator('.pb-details [data-layout="page"]:visible').waitFor();
-      if (route.name === 'chat' || route.name === 'room') {
-        await page.locator('.composer__input:not([disabled])').waitFor();
-        await page.waitForFunction(async id => (await import('/src/store.ts')).useStore.getState().transcripts[id]?.loaded,
-          route.name === 'room' ? server.fixture.room : server.fixture.bot.id);
-        await page.locator('.empty-chat').waitFor();
-        if (setups) {
-          const data = await (await setups).json();
-          await page.waitForFunction(count => document.querySelectorAll('.coworker-setup').length === count, data.setups.length);
+        await page.locator('[data-layout="page"]:visible').first().waitFor();
+        // Eager Tasks skeletons also contain a Page. Wait for the actual workspace,
+        // even on cold scoped routes where the lazy chunk takes longer than 400ms.
+        if (/^(scoped-)?(tasks|team|goals|reports)$/.test(route.name)) await page.locator('.tasks-view__inner:visible').waitFor();
+        // A lazy details route can briefly expose the underlying chat Page.
+        if (route.hash.includes('/details/')) await page.locator('.pb-details [data-layout="page"]:visible').waitFor();
+        if (route.name === 'chat' || route.name === 'room') {
+          await page.locator('.composer__input:not([disabled])').waitFor();
+          await page.waitForFunction(async id => (await import('/src/store.ts')).useStore.getState().transcripts[id]?.loaded,
+            route.name === 'room' ? server.fixture.room : server.fixture.bot.id);
+          await page.locator('.empty-chat').waitFor();
+          if (setups) {
+            const data = await (await setups).json();
+            await page.waitForFunction(count => document.querySelectorAll('.coworker-setup').length === count, data.setups.length);
+          }
         }
-      }
-      await page.evaluate(() => document.fonts.ready); await page.waitForTimeout(400);
-      if (route.state) { await page.waitForFunction(async id => (await import('/src/store.ts')).useStore.getState().bots.some(bot => bot.id === id), server.fixture.bot.id); await page.locator('.composer__input:not([disabled])').waitFor(); await page.waitForFunction(async id => (await import('/src/store.ts')).useStore.getState().transcripts[id]?.loaded, server.fixture.bot.id); await preparePbeState(page, route.state, server.fixture.bot.id); await page.waitForTimeout(400); }
-      // ActionPreview is lazy: compare the complete card, never its loading fallback.
-      if (route.state === 'approval' || route.state === 'declined') await page.locator('.approval-card .tool-preview').waitFor();
-      // Configuration Markdown also loads lazily when its file reader enters view.
-      if (route.name === 'bot-setup/files') {
-        const markdown = page.locator('.agent-config__content:not([hidden]) .agent-config__file .md');
-        await markdown.scrollIntoViewIfNeeded();
-        await markdown.locator('h1, h2, p').first().waitFor();
-      }
-      // HO-I enables task and message actions after its policy request resolves.
-      // Wait for Flow and handoff responses and their renders before measuring boxes.
-      const deadline = Date.now() + 15000;
-      while (pending.size || Date.now() - lastRequest < 500) {
-        if (Date.now() > deadline) throw new Error(`${key}: Flow and handoff data did not settle`);
-        await page.waitForTimeout(50);
-      }
-      await page.evaluate(() => document.fonts.ready);
-      const result = await page.evaluate(() => {
-        // Ignore transient chat scroll restoration when comparing structure.
-        for (const element of document.querySelectorAll('*')) if (element.scrollTop) element.scrollTop = 0;
-        const root = getComputedStyle(document.documentElement), tokens = {};
-        // Resolve CSS lengths, so calc(24px * 1) and 24px compare as rendered values.
-        const probe = document.createElement('div'); probe.style.position = 'fixed'; probe.style.visibility = 'hidden'; probe.style.setProperty('transition', 'none', 'important'); document.body.append(probe);
-        for (const name of [...root].filter(name => name.startsWith('--'))) {
-          if (['--font-scale', '--stack-gap', '--card-pad', '--ui-sidebar-width', '--ui-content-width'].includes(name)) continue;
-          const raw = root.getPropertyValue(name).trim();
-          if (/^(--text-|--line-)/.test(name)) { probe.style.width = `var(${name})`; tokens[name] = getComputedStyle(probe).width; }
-          else tokens[name] = raw;
+        await page.evaluate(() => document.fonts.ready); await page.waitForTimeout(400);
+        if (route.state) { await page.waitForFunction(async id => (await import('/src/store.ts')).useStore.getState().bots.some(bot => bot.id === id), server.fixture.bot.id); await page.locator('.composer__input:not([disabled])').waitFor(); await page.waitForFunction(async id => (await import('/src/store.ts')).useStore.getState().transcripts[id]?.loaded, server.fixture.bot.id); await preparePbeState(page, route.state, server.fixture.bot.id); await page.waitForTimeout(400); }
+        // ActionPreview is lazy: compare the complete card, never its loading fallback.
+        if (route.state === 'approval' || route.state === 'declined') await page.locator('.approval-card .tool-preview').waitFor();
+        // Configuration Markdown also loads lazily when its file reader enters view.
+        if (route.name === 'bot-setup/files') {
+          const markdown = page.locator('.agent-config__content:not([hidden]) .agent-config__file .md');
+          await markdown.scrollIntoViewIfNeeded();
+          await markdown.locator('h1, h2, p').first().waitFor();
         }
-        probe.remove();
-        const nodes = [...document.querySelectorAll('[data-layout], .shell-header, .sidebar, .composer, .composer__input, .phone-tabs, h1, h2')].filter(el => el.checkVisibility() && el.getBoundingClientRect().width);
-        return { tokens, nodes: nodes.map(el => { const r = el.getBoundingClientRect(), s = getComputedStyle(el); return { tag: el.tagName, class: el.className, rect: [r.x, r.y, r.width, r.height].map(n => Math.round(n * 100) / 100), font: s.font, background: s.backgroundColor, padding: s.padding, gap: s.gap, radius: s.borderRadius }; }) };
-      });
-      if (baseline) fs.writeFileSync(path.join(output, `${key}.json`), JSON.stringify(result, null, 2));
-      else {
-        const expected = JSON.parse(fs.readFileSync(path.join(output, `${key}.json`), 'utf8'));
-        if (compareDefaultView(key, result, expected, baselineSpec.reviewedDifferences) === 'reviewed') {
-          const reason = baselineSpec.reviewedDifferences[key].reason;
-          reviewed.push({ view: key, reason, before: expected.nodes, after: result.nodes, tokensMatch: true });
-          console.log(`REVIEWED default geometry ${key}: ${reason}`);
-        } else console.log(`PASS default geometry ${key}`);
+        // HO-I enables task and message actions after its policy request resolves.
+        // Wait for Flow and handoff responses and their renders before measuring boxes.
+        const deadline = Date.now() + 15000;
+        while (pending.size || Date.now() - lastRequest < 500) {
+          if (Date.now() > deadline) throw new Error(`${key}: Flow and handoff data did not settle`);
+          await page.waitForTimeout(50);
+        }
+        // Artifact cards load separately from their route; their placeholders also
+        // change Page height. The deliberate chat-loading state remains measurable.
+        await page.locator('.skeleton-page:visible, .skeleton-tasks:visible, .skeleton-tasks-board:visible, .skeleton-details:visible, .skeleton-setup:visible, .settings-page-loading:visible, .artifact-skeleton:visible').first().waitFor({ state: 'hidden' });
+        await page.evaluate(() => document.fonts.ready);
+        const result = await page.evaluate(() => {
+          // Ignore transient chat scroll restoration when comparing structure.
+          for (const element of document.querySelectorAll('*')) if (element.scrollTop) element.scrollTop = 0;
+          const root = getComputedStyle(document.documentElement), tokens = {};
+          // Resolve CSS lengths, so calc(24px * 1) and 24px compare as rendered values.
+          const probe = document.createElement('div'); probe.style.position = 'fixed'; probe.style.visibility = 'hidden'; probe.style.setProperty('transition', 'none', 'important'); document.body.append(probe);
+          for (const name of [...root].filter(name => name.startsWith('--'))) {
+            if (['--font-scale', '--stack-gap', '--card-pad', '--ui-sidebar-width', '--ui-content-width'].includes(name)) continue;
+            const raw = root.getPropertyValue(name).trim();
+            if (/^(--text-|--line-)/.test(name)) { probe.style.width = `var(${name})`; tokens[name] = getComputedStyle(probe).width; }
+            else tokens[name] = raw;
+          }
+          probe.remove();
+          const nodes = [...document.querySelectorAll('[data-layout], .shell-header, .sidebar, .composer, .composer__input, .phone-tabs, h1, h2')].filter(el => el.checkVisibility() && el.getBoundingClientRect().width);
+          return { tokens, nodes: nodes.map(el => { const r = el.getBoundingClientRect(), s = getComputedStyle(el); return { tag: el.tagName, class: el.className, rect: [r.x, r.y, r.width, r.height].map(n => Math.round(n * 100) / 100), font: s.font, background: s.backgroundColor, padding: s.padding, gap: s.gap, radius: s.borderRadius }; }) };
+        });
+        fs.writeFileSync(path.join(artifacts, `${key}.json`), JSON.stringify(result, null, 2));
+        if (process.env.CLIENT_SCREENSHOTS === '1') await page.screenshot({ path: path.join(artifacts, `${key}.png`), fullPage: true });
+        if (baseline) fs.writeFileSync(path.join(output, `${key}.json`), JSON.stringify(result, null, 2));
+        else {
+          const expected = JSON.parse(fs.readFileSync(path.join(output, `${key}.json`), 'utf8'));
+          if (compareDefaultView(key, result, expected, baselineSpec.reviewedDifferences) === 'reviewed') {
+            const reason = baselineSpec.reviewedDifferences[key].reason;
+            reviewed.push({ view: key, reason, before: expected.nodes, after: result.nodes, tokensMatch: true });
+            console.log(`REVIEWED default geometry ${key}: ${reason}`);
+          } else console.log(`PASS default geometry ${key}`);
+        }
+        report.push(key); if (baseline) console.log(`PASS default geometry ${key}`);
+      } catch (error) {
+        const screenshot = path.join(artifacts, `${key}.png`);
+        const failure = { view: key, message: error.message.split('\n')[0],
+          differences: defaultPropertyDiffs(error.expected, error.actual) };
+        try { await page.screenshot({ path: screenshot, fullPage: true, timeout: 5000 }); failure.screenshot = screenshot; }
+        catch (captureError) { failure.screenshotError = captureError.message; }
+        failures.push(failure);
+        console.error(`FAIL default geometry ${key}: ${failure.message}`);
+      } finally {
+        if (route.code) await page.unroute('**/api/auth/phone/start');
       }
-      report.push(key); if (baseline) console.log(`PASS default geometry ${key}`);
     }
     await context.close();
   }
 } finally { await browser.close(); await server.close(); }
-fs.writeFileSync(path.join(output, baseline ? 'baseline.json' : 'comparison.json'), JSON.stringify({ fingerprint, passed: report.length, matched: report.length - reviewed.length, reviewed, views: report }, null, 2));
-console.log(`Default snapshots: ${report.length}/${report.length} passed (${baseline ? 'main recorded' : `${report.length - reviewed.length} matched, ${reviewed.length} reviewed`})`);
+const summary = { fingerprint, baselineCommit: baselineSpec.commit, root: process.env.CLIENT_ROOT || '.', passed: report.length, failed: failures.length, total,
+  matched: report.length - reviewed.length, reviewed, failures, views: report };
+fs.writeFileSync(path.join(output, baseline ? 'baseline.json' : 'comparison.json'), JSON.stringify(summary, null, 2));
+for (const failure of failures) {
+  console.error(`\n${failure.view}: ${failure.message}`);
+  for (const diff of failure.differences) console.error(`  ${diff.property}: ${JSON.stringify(diff.before)} -> ${JSON.stringify(diff.after)}`);
+  if (failure.screenshot) console.error(`  screenshot: ${failure.screenshot}`);
+}
+console.log(`Default snapshots: ${report.length}/${total} passed (${baseline ? 'main recorded' : `${report.length - reviewed.length} matched, ${reviewed.length} reviewed`}); ${failures.length} failed`);
+if (failures.length || report.length !== total) process.exitCode = 1;
