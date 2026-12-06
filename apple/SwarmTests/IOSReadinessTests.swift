@@ -18,8 +18,10 @@ final class IOSReadinessTests: XCTestCase {
             XCTAssertTrue(text.contains("Swarm"), key)
             XCTAssertFalse(text.contains("\u{2014}") || text.contains("\u{2013}"), "\(key) has an em or en dash")
         }
-        // Notifications are not used, so no notification keys or background modes are declared.
-        XCTAssertNil(info["UIBackgroundModes"])
+        // Local notifications need no usage text. The only background mode is the needs-you app
+        // refresh (S24, Notifications.swift), with its one permitted task identifier.
+        XCTAssertEqual(info["UIBackgroundModes"] as? [String], ["fetch"])
+        XCTAssertEqual(info["BGTaskSchedulerPermittedIdentifiers"] as? [String], ["so.swarms.app.needs-you-refresh"])
         XCTAssertEqual(info["ITSAppUsesNonExemptEncryption"] as? Bool, false)
         XCTAssertEqual(info["CFBundleDisplayName"] as? String, "Swarm")
         XCTAssertEqual(info["CFBundleShortVersionString"] as? String, "$(MARKETING_VERSION)")

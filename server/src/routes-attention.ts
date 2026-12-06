@@ -2,6 +2,7 @@ import { approvalDisplayBot } from './agent/approval-display.js';
 import { Hono } from 'hono';
 import { db } from './db.js';
 import { requireUser, type AuthVars } from './lib/auth.js';
+import { flagMode } from './lib/flags.js';
 import { waitingCount } from './needs-you-count.js';
 
 /** One thing waiting for the user (MF-012). `seq` points at the card row in the bot's current conversation. */
@@ -79,4 +80,15 @@ export function needsYouSummary(userId: string): { items: NeedsYouItem[]; count:
   return { items, count: waitingCount(items, tasks) };
 }
 
-attentionApi.get('/needs-you', requireUser, (c) => { c.header('Cache-Control', 'no-store'); return c.json(needsYouSummary(c.get('user').id)); });
+/**
+ * PAR-57: the iOS and Mac apps poll this route for local notifications. With native_notifications
+ * off the body is unchanged; otherwise it adds `nativeNotifications` ('log' or 'on') so the apps
+ * know whether to post ('on') or only record what they would have posted ('log').
+ */
+export function needsYouBody(userId: string): { items: NeedsYouItem[]; count: number; nativeNotifications?: 'log' | 'on' } {
+  const summary = needsYouSummary(userId);
+  const mode = flagMode('native_notifications', userId);
+  return mode === 'off' ? summary : { ...summary, nativeNotifications: mode };
+}
+
+attentionApi.get('/needs-you', requireUser, (c) => { c.header('Cache-Control', 'no-store'); return c.json(needsYouBody(c.get('user').id)); });

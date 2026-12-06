@@ -130,6 +130,8 @@ struct IOSAppMenuItems: View {
 struct IOSSettingsSections: View {
     var body: some View {
         LinkedMacSection()
+        // Needs-you notifications: On or Off, and how to turn them on (Notifications.swift).
+        NotificationsSettingsSection()
         Section {
             LabeledContent("Version", value: AppVersion.display)
                 .accessibilityIdentifier("app-version")

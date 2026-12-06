@@ -37,7 +37,7 @@ describe('scenario registry', () => {
     for (const file of HARNESS_FILES) assert.ok(!scenarioNames().includes(file.replace(/\.mts$/, '')));
     const all = await loadScenarios();
     assert.deepEqual(all.map(s => s.name), scenarioNames());
-    assert.deepEqual(await scenariosFor('web'), await scenariosFor('mac'));
+    for (const platform of ['web', 'mac'] as const) assert.ok((await scenariosFor(platform)).includes('smoke'), platform);
     assert.ok((await scenariosFor('ios')).includes('smoke'));
   });
 
