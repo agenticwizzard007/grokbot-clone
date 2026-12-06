@@ -14,6 +14,36 @@ db.exec(`CREATE TABLE IF NOT EXISTS routine_event_receipts (
 CREATE INDEX IF NOT EXISTS routine_event_pending ON routine_event_receipts(routine_id,received_at)
   WHERE job_id IS NULL;`);
 
+// S15 (MPR-07.2, flag job_notify): a note a background job sends with swarm-notify is retained here before anything
+// else happens, keyed by its delivery id job:<jobId>:<seq>, so the same seq sent twice is one note and one turn.
+// turn_state: pending (waits for its burst to close), told (--tell: posted, never a turn), admitted (wait_id holds the
+// Bot's turn) or dropped (the flag was turned off before its turn). computers/job-notify.ts admits the turns.
+db.exec(`CREATE TABLE IF NOT EXISTS job_note_events (
+  delivery_id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+  job_id TEXT NOT NULL REFERENCES computer_jobs(id) ON DELETE CASCADE,
+  seq INTEGER NOT NULL, text TEXT NOT NULL, tell INTEGER NOT NULL DEFAULT 0,
+  turn_state TEXT NOT NULL, wait_id TEXT, received_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS job_note_events_job ON job_note_events(job_id, received_at);
+CREATE INDEX IF NOT EXISTS job_note_events_pending ON job_note_events(turn_state, received_at);`);
+
+/** The delivery id of a job note (MPR-07.2). */
+export const jobNoteDeliveryId = (jobId: string, seq: number) => `job:${jobId}:${seq}`;
+
+export interface JobNoteReceipt { userId: string; botId: string; jobId: string; seq: number; text: string; tell: boolean; receivedAt: number }
+
+/**
+ * Retains one job note. Synchronous, so the caller can check the hourly limit in the same transaction.
+ * Returns false when this delivery id was already retained (a retry of the same seq): no new row, no new turn.
+ */
+export function retainJobNote(note: JobNoteReceipt): boolean {
+  return db.prepare(`INSERT OR IGNORE INTO job_note_events(delivery_id,user_id,bot_id,job_id,seq,text,tell,turn_state,received_at)
+    VALUES (?,?,?,?,?,?,?,?,?)`).run(jobNoteDeliveryId(note.jobId, note.seq), note.userId, note.botId, note.jobId, note.seq, note.text,
+    note.tell ? 1 : 0, note.tell ? 'told' : 'pending', note.receivedAt).changes === 1;
+}
+
 type Enqueue = (botId: string, trigger: any) => string | void;
 interface Receipt { receipt_id: string; slug: string; payload: string }
 

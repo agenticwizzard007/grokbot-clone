@@ -1,4 +1,5 @@
 import type { ToolDef } from './tools.js';
+import { flagMode } from '../lib/flags.js';
 
 /**
  * Background jobs on the Bot's cloud computer: long-running commands that keep running while the Bot
@@ -10,25 +11,47 @@ const obj = (properties: Record<string, unknown>, required: string[] = []) => ({
 const jobs = () => import('../computers/jobs.js');
 const json = (v: unknown) => JSON.stringify(v);
 
+/**
+ * S15 (flag job_notify): computer_job_start offers wake_on_exit only while the flag is on server wide, so with the flag
+ * off its schema is exactly main's. Tool definitions are static objects shared by reference, so the optional property
+ * is added by a view over the properties object instead of a second schema.
+ */
+const WAKE_ON_EXIT = {
+  type: 'boolean',
+  description: 'Optional. Wake you once when the job ends, with its result. While it runs, the job can also message you with swarm-notify "text" (one turn per note burst) or swarm-notify --tell "text" (shown in the chat, no turn).',
+};
+const wakeOffered = () => flagMode('job_notify') === 'on';
+function withWakeOnExit(properties: Record<string, unknown>): Record<string, unknown> {
+  const key = 'wake_on_exit';
+  return new Proxy(properties, {
+    ownKeys: target => wakeOffered() ? [...Reflect.ownKeys(target), key] : Reflect.ownKeys(target),
+    getOwnPropertyDescriptor: (target, k) => k !== key ? Reflect.getOwnPropertyDescriptor(target, k)
+      : wakeOffered() ? { value: WAKE_ON_EXIT, enumerable: true, configurable: true, writable: false } : undefined,
+    get: (target, k, receiver) => k !== key ? Reflect.get(target, k, receiver) : wakeOffered() ? WAKE_ON_EXIT : undefined,
+    has: (target, k) => k === key ? wakeOffered() : Reflect.has(target, k),
+  });
+}
+
 export const COMPUTER_JOB_TOOL_NAMES = new Set(['computer_job_start', 'computer_job_poll', 'computer_job_tail', 'computer_job_cancel', 'computer_job_list']);
 
 export const COMPUTER_JOB_TOOLS: ToolDef[] = [
   {
     name: 'computer_job_start',
     description: "Start a long-running bash command as a background job on your cloud computer (as the Bots' user, in your own folder). It runs detached, keeps running while you do other work and across app restarts, and keeps the computer awake until it ends. Returns its job_id right away: quote that exact job_id (it starts with bgjob_) when you poll it or tell the user about it. Use it for builds, downloads, data processing or anything over a minute or two; use shell for quick commands. For anything that should stop on its own (a temporary server, a watcher), set time_limit_minutes instead of adding your own timeout.",
-    parameters: obj({
+    parameters: obj(withWakeOnExit({
       command: { type: 'string', description: 'The bash command or script to run.' },
       name: { type: 'string', description: 'A short name shown in Activity, e.g. "Build the site".' },
       time_limit_minutes: { type: 'integer', minimum: 1, maximum: 1440, description: 'Optional. Stop the job after this many minutes (1 to 1440). A job stopped this way reports status timed_out, not failed.' },
-    }, ['command']),
+    }), ['command']),
     activity: 'running_commands',
     label: 'Starting a background job',
     impl: async (a, ctx) => {
       const { startComputerJob, jobView } = await jobs();
       const limit = a.time_limit_minutes === undefined || a.time_limit_minutes === null ? undefined : Number(a.time_limit_minutes);
-      const row = await startComputerJob(ctx, { command: String(a.command ?? ''), name: a.name ? String(a.name) : undefined, timeLimitMinutes: limit });
+      const wake = a.wake_on_exit === true && wakeOffered() ? { wakeOnExit: true } : {};
+      const row = await startComputerJob(ctx, { command: String(a.command ?? ''), name: a.name ? String(a.name) : undefined, timeLimitMinutes: limit, ...wake });
       // A plain sentence first: the id is the one thing the model must repeat exactly.
-      const lead = `Started background job "${row.name}" with job_id ${row.id}.${limit ? ` It stops after ${limit} min.` : ''}`;
+      const lead = `Started background job "${row.name}" with job_id ${row.id}.${limit ? ` It stops after ${limit} min.` : ''}${'wakeOnExit' in wake ? ' You will be woken once when it ends.' : ''}`;
       return { output: `${lead}\n${json({ ...jobView(row), note: 'Check it with computer_job_poll (wait_seconds waits for it to finish) and read output with computer_job_tail, using this exact job_id.' })}`, summary: `Started ${row.name} (${row.id})` };
     },
   },

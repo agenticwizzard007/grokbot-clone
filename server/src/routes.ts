@@ -70,6 +70,7 @@ import { messageRefSchema } from './handoffs/handoff-service.js';
 import { vaultApi } from './vault/routes.js';
 import { limitApi } from './routes-limit.js';
 import { waitsApi } from './routes-waits.js';
+import { jobsNotifyApi } from './routes-jobs.js';
 
 configureFlowRefresh(enqueueSystemRequest);
 
@@ -92,6 +93,7 @@ api.route('/auth/apple', appleAuth);
 api.route('/auth/google', googleAuth);
 api.route('/auth/openrouter', openrouterAuth);
 api.route('/providers', providerApi);
+api.route('/jobs', jobsNotifyApi); // S15: job token auth, so before the session middleware
 
 api.get('/auth/me', (c) => {
   const session = userFromCookieHeader(c.req.header('cookie'));
