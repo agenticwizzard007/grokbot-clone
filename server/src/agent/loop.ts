@@ -630,7 +630,7 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
         const output = state.outputs.find(value => value.call_id === item.call_id)?.output;
         if (paused) nativeBoundary = 'approval';
         else if (state.outputs.some(value => value.__endTurn)) nativeBoundary = 'end';
-        else if (state.replan) nativeBoundary = 'replan';
+        else if (state.replan || state.steerInputs?.length) nativeBoundary = 'replan';
         else if (nativeCount >= CLI_TOOL_CHECKPOINT_INTERVAL) nativeBoundary = 'checkpoint';
         // The agent's own plan and model (agentCli), never the account's plan preference.
         if (!nativeBoundary) setLive(botId, { activity: { kind: 'thinking', detail: modelWaitDetail(agentCli(userId, botId), runModelNames.get(ctx)), since: now() } });
@@ -1108,10 +1108,12 @@ async function processCalls(ctx: ToolCtx, st: PendingState, options: { nested?: 
   steerSafePoint();
   // Batch complete: persist outputs (strip internal markers).
   if (!options.nested) {
-    db.transaction(() => {
+    const persist = () => {
       appendHistory(botId, toolBatchHistory(st));
       db.prepare('DELETE FROM pending_turns WHERE bot_id=?').run(botId);
-    })();
+    };
+    if (st.steerCheckpoint) db.transaction(persist)();
+    else persist();
   }
   if (failure) throw new AppToolFailure(failure);
   setLive(botId, { isRunning: true, activity: { kind: 'thinking', ...(steerNote ? { detail: steerNote } : {}), since: now() }, awaiting: null });

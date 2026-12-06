@@ -38,6 +38,8 @@ const { updateRow } = await import('../server/src/store.js');
 const { insertSteer, applySteers } = await import('../server/src/agent/steer.js');
 const { memoryConfig, maybeCompact, latestAsk } = await import('../server/src/agent/memory.js');
 const { chatRetryState } = await import('../server/src/agent/chat-retry.js');
+const { llmClient } = await import('../server/src/lib/llm.js');
+const { nativeToolHandler } = await import('../server/src/cli/native-tools.js');
 const app = new Hono().route('/api', api);
 const login = await app.request('/api/auth/dev', { method: 'POST', headers: { 'content-type': 'application/json' },
   body: JSON.stringify({ email: 'wizzardagentic@gmail.com', name: 'Local chat regression' }) });
@@ -215,6 +217,36 @@ test('chat-3: checkpoint failure rolls steer consumption back', () => {
   assert.equal(converted.length, 1);
   assert.equal(JSON.parse(converted[0].trigger).text, 'This correction must survive.');
   db.prepare("UPDATE agent_jobs SET state='cancelled' WHERE id=?").run(converted[0].id);
+});
+
+test('chat-3: a native callback checkpoints after a steer and reloads structured human input before more actions', async t => {
+  const id = bot(), text = 'Use the revised native title.';
+  const save = toolMap.get('save_file')!, originalImpl = save.impl;
+  let writes = 0, generations = 0;
+  save.impl = async (_args, ctx) => {
+    writes++;
+    insertSteer(user.id, id, ctx.jobId!, text);
+    return { output: 'Native result.', summary: 'Native result' };
+  };
+  t.mock.method(llmClient(360_000).responses, 'create', async (body: any) => (async function* () {
+    if (++generations === 1) {
+      const handler = nativeToolHandler(user.id)!;
+      const result = await handler({ id: 'native_first', name: 'save_file', arguments: { filename: 'native.txt', content: 'fixture' } });
+      assert.equal(result.stop, true, 'the runner must reload the checkpoint before continuing');
+      const stale = await handler({ id: 'native_stale', name: 'save_file', arguments: { filename: 'stale.txt', content: 'fixture' } });
+      assert.equal(stale.stop, true);
+      yield { type: 'response.completed', response: { output: [] } };
+    } else {
+      assert.equal(body.input.filter((it: any) => it.role === 'user' && String(it.content).includes(text)).length, 1);
+      assert.equal(body.input.filter((it: any) => it.type === 'function_call_output' && it.output === 'Native result.').length, 1);
+      yield { type: 'response.completed', response: { output: [msg('The revised native title is ready.')] } };
+    }
+  })());
+  try {
+    enqueue(id, { type: 'user', text: 'Prepare the native fixture.' }); await settleAgentJobs();
+    assert.equal(generations, 2); assert.equal(writes, 1);
+    assert.equal((db.prepare('SELECT count(*) n FROM tool_dispatches WHERE bot_id=?').get(id) as any).n, 1);
+  } finally { save.impl = originalImpl; }
 });
 
 for (const method of ['summary', 'auto'] as const) test(`chat-4: ${method} compaction keeps the applied steer as verbatim human input`, async () => {

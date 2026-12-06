@@ -5,7 +5,7 @@ import { assertTenant } from '../deployment.js';
 import { selectedCli } from '../cli/store.js';
 import { legacyWritableRows } from '../platform/legacy-database-fence.js';
 import { publishNativeEvent } from '../native/events.js';
-import { appendHistory, appendRow, getBotRow, getRow, loadHistory, updateRow } from '../store.js';
+import { appendRow, getBotRow, getRow, updateRow } from '../store.js';
 import type { NoticeBody, RowBody } from '../types.js';
 import { resumableComputerWait, type ComputerJobRow } from '../computers/job-store.js';
 import { convertSteersOnRecovery, restoreSteerCheckpoint } from './steer.js';
@@ -218,25 +218,12 @@ function restartRecovery(job: InterruptedJob, trigger: any, botId: string, rows:
       : 'This request was interrupted by a restart before the Bot took any action. Any partial reply is incomplete. Use Retry to send the request again.',
     retry: { text }, recovery: { jobId: job.id, activity },
   });
-  if (resume) {
-    // A crash can fall between saving a model's calls and dispatching the first tool.
-    // Close those calls so the resumed provider input has no missing tool results.
-    const open = new Set<string>();
-    for (const item of loadHistory(botId)) {
-      if (item?.type === 'function_call') open.add(item.call_id);
-      if (item?.type === 'function_call_output') open.delete(item.call_id);
-    }
-    const dispatch = db.prepare('SELECT 1 FROM tool_dispatches WHERE bot_id=? AND call_id=?');
-    appendHistory(botId, [...open].map(call_id => ({ type: 'function_call_output', call_id,
-      output: dispatch.get(botId, call_id) ? 'An earlier tool result is unavailable. Check its outcome before taking further action. Do not repeat it automatically.'
-        : 'Interrupted before dispatch by an app restart. Replan from the original request.' })));
-    acceptJob(botId, {
-      type: 'system', parentJobId: job.id, restartOfJobId: job.id, retryText: text,
-      ...(trigger.coordinationRequestId ? { coordinationRequestId: trigger.coordinationRequestId } : {}),
-      ...(trigger.taskId ? { taskId: trigger.taskId } : {}), ...(trigger.goalId ? { goalId: trigger.goalId } : {}),
-      text: 'Automatic continuation after an app restart. Your previous turn on the latest user request was interrupted before you called any tool, so no action ran. Answer that request now from the start. Any partial reply you wrote before the restart is incomplete.',
-    });
-  }
+  if (resume) acceptJob(botId, {
+    type: 'system', parentJobId: job.id, restartOfJobId: job.id, retryText: text,
+    ...(trigger.coordinationRequestId ? { coordinationRequestId: trigger.coordinationRequestId } : {}),
+    ...(trigger.taskId ? { taskId: trigger.taskId } : {}), ...(trigger.goalId ? { goalId: trigger.goalId } : {}),
+    text: 'Automatic continuation after an app restart. Your previous turn on the latest user request was interrupted before you called any tool, so no action ran. Answer that request now from the start. Any partial reply you wrote before the restart is incomplete.',
+  });
   return true;
 }
 export function beginTool(botId: string, callId: string, tool: string, binding: string, jobId?: string) {
