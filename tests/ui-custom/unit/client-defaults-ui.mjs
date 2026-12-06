@@ -121,16 +121,19 @@ try {
           await markdown.scrollIntoViewIfNeeded();
           await markdown.locator('h1, h2, p').first().waitFor();
         }
-        // Measure completed route data, including settings panels whose loading
-        // placeholders are plain text. EventSource stays open and is not tracked.
+        // A lazy route starts its own data reads only after its skeleton leaves.
+        // Settings also use plain status text while loading. Preserve the explicit
+        // chat-loading fixture, but never snapshot a transient settings placeholder.
+        await page.locator('.skeleton-page:visible, .skeleton-tasks:visible, .skeleton-tasks-board:visible, .skeleton-details:visible, .skeleton-setup:visible, .settings-page-loading:visible, .artifact-skeleton:visible').first().waitFor({ state: 'hidden' });
+        if (route.state !== 'loading') await page.getByRole('status').filter({ hasText: /^Loading\b/ }).first().waitFor({ state: 'hidden' });
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        // Wait after the route has rendered and started its effects. EventSource
+        // stays open and is not tracked with the local data requests.
         const deadline = Date.now() + 15000;
         while (pending.size || Date.now() - lastRequest < 500) {
           if (Date.now() > deadline) throw new Error(`${key}: route data did not settle`);
           await page.waitForTimeout(50);
         }
-        // Artifact cards load separately from their route; their placeholders also
-        // change Page height. The deliberate chat-loading state remains measurable.
-        await page.locator('.skeleton-page:visible, .skeleton-tasks:visible, .skeleton-tasks-board:visible, .skeleton-details:visible, .skeleton-setup:visible, .settings-page-loading:visible, .artifact-skeleton:visible').first().waitFor({ state: 'hidden' });
         await page.evaluate(() => document.fonts.ready);
         const result = await page.evaluate(() => {
           // Ignore transient chat scroll restoration when comparing structure.
