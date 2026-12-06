@@ -5,6 +5,7 @@ import { resumeVoiceApproval } from '../voice-action-approvals.js';
 import { asksBeforeEveryAction, MAX_APPROVAL_PREFIX } from './approval-level.js';
 import { currentMessageCreate, currentCreateGuidance, redirectCreateLookup } from './current-message-create.js';
 import { ApiCreditsError, isCreditError } from '../lib/model-request-policy.js';
+import { classifyFailure, type FailureClass } from '../lib/failure-cause.js';
 import { abortable, currentRun, withRun, type RunScope } from './run-scope.js';
 import { connectedDate, connectionStatusLabel, fallbackAccountLabel, visibleConnections } from '../connection-details.js';
 import { AppToolFailure } from './app-errors.js';
@@ -658,13 +659,15 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
     // No plan and no key is owner-fixable: a connect prompt, never an error and never retried.
     const needsAccess = !ctrl.signal.aborted && !credits && isModelAccessRequired(e);
     const msg = ctrl.signal.aborted ? interruptionMessage(ctrl.signal) : credits ? 'Out of API credits' : needsAccess ? MODEL_ACCESS_NOTICE : `Something went wrong: ${redactText(String(e?.message ?? e))}`;
+    // Internal failure metadata (MPR-03.1): only logged. The notice, its copy and retries stay as they are.
+    const failure = failureCause(ctrl.signal.aborted ? ctrl.signal.reason ?? e : e, { streamedText: replyShown.has(ctx), toolDispatched: toolRows.length > 0 });
     // A stalled run did real work: keep its steps with the error so it is reviewed before a retry.
     const stalled = ctrl.signal.reason instanceof RunStalled ? { recovery: { jobId, activity: toolRows.flatMap(seq => { const step = getRow(botId, seq)?.body; return step?.type === 'tool-call' && step.audience !== 'internal' ? [{ label: step.label, status: step.status, summary: step.summary ? redactText(step.summary) : step.summary }] : []; }) } } : {};
     if (getBotRow(botId)?.generation === bot.generation) appendRow(botId, 'notice', { type: 'notice', text: msg, tone: userStopped ? 'info' : needsAccess ? 'warn' : 'error', terminal: true, ...(credits ? { credits } : {}), ...stalled,
       ...(needsAccess ? { code: NEEDS_MODEL_ACCESS } : {}),
       ...(!userStopped && !needsAccess && trigger.type === 'user' ? { retry: { text: trigger.text } } : {}), ...audience });
-    if (ctrl.signal.aborted) console.warn('[agent] turn interrupted', { botId, jobId, source: ctrl.signal.reason instanceof TurnInterruption ? ctrl.signal.reason.source : 'unknown' });
-    else console.error('[agent] turn failed', botId);
+    if (ctrl.signal.aborted) console.warn('[agent] turn interrupted', { botId, jobId, source: ctrl.signal.reason instanceof TurnInterruption ? ctrl.signal.reason.source : 'unknown', ...failure });
+    else console.error('[agent] turn failed', botId, failure ?? {});
     throw new Error('Task did not complete. Review its activity before retrying.');
   } finally {
     run.closed = true;
@@ -1051,6 +1054,18 @@ function turnAudience(ctx: Pick<ToolCtx, 'roomId'>): { audience?: 'internal' } {
 // ---------- model call with streaming into a message row ----------
 
 const imageWarnings = new WeakSet<ToolCtx>();
+/** Turns whose reply text reached the user (a draft, a streamed row or a final message): never safe to retry. */
+const replyShown = new WeakSet<ToolCtx>();
+
+/** The shared failure cause for logs. Pure, and it never throws into the failure path. No message text. */
+function failureCause(error: unknown, facts: { streamedText: boolean; toolDispatched: boolean }): Partial<FailureClass> | undefined {
+  try {
+    const p = llmProvider();
+    const provider = p === 'claude-cli' ? 'claude' : p === 'codex-cli' ? 'codex' : p === 'openrouter' ? 'openrouter' : 'openai';
+    const { cause, retryable, ownerFixable, httpStatus, window, resetsAt, resetApprox } = classifyFailure(error, { ...facts, provider, billing: p.endsWith('-cli') ? 'plan' : 'api' });
+    return { cause, retryable, ownerFixable, provider, ...(httpStatus ? { httpStatus } : {}), ...(window ? { window } : {}), ...(resetsAt ? { resetsAt, resetApprox } : {}) };
+  } catch { return undefined; }
+}
 const planFallbackNotices = new WeakSet<ToolCtx>();
 /** The display name of the model the current generation runs on, for the live status after native tool results. */
 const runModelNames = new WeakMap<ToolCtx, string>();
@@ -1181,6 +1196,7 @@ async function callModel(ctx: ToolCtx, toolsPromise: Promise<any[]>, signal: Abo
     if (draftOff || signal.aborted || draftText === draftSent) return;
     draftSent = draftText;
     drafted = true;
+    replyShown.add(ctx);
     hub.emit(userId, { type: 'draft', botId, text: draftText });
   };
   const draft = (value: string) => {
@@ -1209,6 +1225,7 @@ async function callModel(ctx: ToolCtx, toolsPromise: Promise<any[]>, signal: Abo
     const b: RowBody = { type: 'message', role: 'assistant', text, streaming, ...turnAudience(ctx) };
     if (msgSeq === null) msgSeq = appendRow(botId, 'message', b).seq;
     else updateRow(botId, msgSeq, b);
+    if (text) replyShown.add(ctx);
     lastFlush = Date.now();
   };
 
@@ -1293,6 +1310,7 @@ async function callModel(ctx: ToolCtx, toolsPromise: Promise<any[]>, signal: Abo
       if (item.type !== 'message' || !messageText(item)) continue;
       const citations = (item.content ?? []).flatMap((part: any) => (part.annotations ?? []).filter((a: any) => a.url).map((a: any) => ({ url: a.url, title: a.title })));
       appendRow(botId, 'message', { type: 'message', role: 'assistant', text: messageText(item), streaming: false, citations: citations.length ? citations : undefined, ...turnAudience(ctx) });
+      replyShown.add(ctx);
       if (!ctx.roomId && executionAudience(botId) !== 'internal') db.prepare('UPDATE bots SET unread = unread + 1 WHERE id=?').run(botId);
     }
   }
