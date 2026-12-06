@@ -25,7 +25,7 @@ by default. One upload runs at a time, across all refs, without cancelling an ac
 | Devices | iPhone and iPad (`TARGETED_DEVICE_FAMILY = 1,2`), no Mac Catalyst |
 | Deployment target | iOS 17.0 (macOS 14.0 for the Mac target) |
 | Other targets | `Swarm-macOS` (`so.swarms.app.macos`), `Swarm-iOSTests`, `Swarm-macOSTests`, `Swarm-iOSUITests` (new) |
-| Version | `MARKETING_VERSION` in `project.yml` (1.0.0); build number set at archive time to the workflow run number |
+| Version | `MARKETING_VERSION` in `project.yml` (1.0.0); build number reserved before archive from the run/attempt and the previous reservation/upload high-water marks |
 | Team | `DEVELOPMENT_TEAM` is `A77YW376ZH` in `project.yml`; the release workflow overrides it with the `APPLE_TEAM_ID` secret |
 | Dependencies | The iOS target uses Apple frameworks only (SwiftUI, WebKit, AuthenticationServices, AppIntents, Network, CryptoKit). The macOS target alone links Sparkle 2.10.1 |
 | Entitlements | `com.apple.developer.applesignin` (Default) only |
@@ -118,8 +118,17 @@ run that script and commit the regenerated project after changing the spec.
 * `dry_run` (default on): unsigned `xcodebuild archive` for `generic/platform=iOS`, archive
   checks, and the zipped archive uploaded as the `Swarm-iOS-unsigned-xcarchive` artifact.
   A notice lists which signing secrets are present and missing (names only).
-* `build_number_offset` (default 0): added to the run number. Raise it if App Store Connect
-  rejects a build number that was already used.
+* `build_number_offset` (default 0): a lower bound of run number plus offset. The allocator
+  chooses the maximum of that bound, `run_number * 100 + run_attempt`, the previous
+  reservation plus one, and the highest uploaded App Store Connect build plus one.
+  A real release reads every page of the app's uploaded builds and fails closed if the
+  API is unavailable. Existing non-integer build versions require an allocator migration.
+  Before archiving, the serialized job saves `ios-build-number` as a 90-day reservation
+  artifact, including dry runs. Failed or uncertain uploads consume their number, so
+  reruns and removal of an offset cannot reuse it while Apple is still processing.
+  Do not delete the newest reservation. An expired/unreadable reservation stops the job;
+  recover its high-water mark before retrying. App Store Connect also protects against
+  already uploaded builds if older reservation artifacts have been removed.
 
 Real run (a push, or manual `dry_run` off):
 
@@ -130,7 +139,7 @@ Real run (a push, or manual `dry_run` off):
    output is redacted before it is printed or saved as a log.
 3. `xcodebuild archive` with `-allowProvisioningUpdates` and the API key,
    `DEVELOPMENT_TEAM=$APPLE_TEAM_ID`, `CODE_SIGN_STYLE=Automatic`,
-   `CURRENT_PROJECT_VERSION=<run number + offset>`. Xcode creates or updates the App ID
+   `CURRENT_PROJECT_VERSION=<reserved build number>`. Xcode creates or updates the App ID
    capabilities, the signing certificate and the provisioning profile through the API key.
 4. Verifies the archive (`scripts/apple-ios-verify-archive.sh`): bundle ID, version and
    build, minimum iOS 17, icon, launch screen, privacy manifest, usage strings, URL scheme,
@@ -252,3 +261,17 @@ App Review must be able to sign in. Do not use a real person's account. Plan:
    App Store Connect > TestFlight add internal testers, or fill in "What to test" and
    submit for Beta App Review for external testers. Export compliance is already answered
    by `ITSAppUsesNonExemptEncryption = false`.
+
+## Privacy policy before submission
+
+The owner must review `docs/privacy-policy-draft.md`, complete its deployment-specific
+items, and approve and publish the policy at an owner-controlled HTTPS URL. The draft
+is not served as a live policy. Set `PRIVACY_POLICY_URL` on the public server to the
+approved URL and enter that same URL in App Store Connect. In a platform deployment,
+set it on the public platform service; set it on standalone servers for standalone use.
+
+The optional `privacyPolicyUrl` in public `/api/version` metadata supplies the links on
+the signed-out screen, web Settings and iOS Server settings > About this app. Invalid,
+non-HTTPS, credential-bearing or unset URLs hide the links. No new feature flag is
+introduced. Verify all three links before submission, including on an iPhone. Completing
+this owner step is still required for ios-3 launch readiness.
