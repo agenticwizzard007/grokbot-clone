@@ -69,12 +69,27 @@ final class SteerTouchParityUITests: ParityUITestCase {
         tapPage(element("Queue", type: .button))
         XCTAssertTrue(element("Stop", type: .button).waitForExistence(timeout: 10), "The composer was not cleared after Queue")
         // B12.2: the queued message reads Queued; the steer reads Queued until the turn takes it, then Steered.
+        // With the keyboard up the thread can scroll away from the newest message (the page then offers "Jump to
+        // latest"), and WebKit leaves bubbles that are off screen out of the accessibility tree. So every poll first
+        // closes the keyboard and returns to the newest message.
         let tag = { (label: String) in app.descendants(matching: .staticText).matching(NSPredicate(format: "label ==[c] %@", label)).count }
-        XCTAssertTrue(eventually(timeout: 20) { tag("Queued") >= 2 || (tag("Queued") >= 1 && tag("Steered") >= 2) },
-                      "The steered and queued bubbles are not tagged (Queued \(tag("Queued")), Steered \(tag("Steered")))")
+        let tagged = eventually(timeout: 30) {
+            self.showLatest(in: app)
+            return tag("Queued") >= 2 || (tag("Queued") >= 1 && tag("Steered") >= 2)
+        }
+        attachScreenshot(named: "steer-tags")
+        XCTAssertTrue(tagged, "The steered and queued bubbles are not tagged (Queued \(tag("Queued")), Steered \(tag("Steered")))")
         assertVisible(["Also check the docs.", "Then the changelog."], timeout: 10)
         XCTAssertTrue(isRunning(), "The turn stopped")
         attachScreenshot(named: "steer-and-queue-sent")
+    }
+
+    /// Closes the keyboard (its Done button) and taps "Jump to latest" when the page shows it.
+    private func showLatest(in app: XCUIApplication) {
+        let done = element("Done", type: .button)
+        if done.exists && done.isHittable { done.tap() }
+        let jump = element("Jump to latest", type: .button)
+        if jump.exists && jump.isHittable { jump.tap() }
     }
 
     /// The composer's text box ("Message Research").
