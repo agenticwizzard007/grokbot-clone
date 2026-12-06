@@ -1,6 +1,6 @@
 {
-  "commit": "772c1026a14354d6d8fada7dbe379091fb87a2d9",
-  "description": "Reviewed pre-program UI: shared spacing/Settings, Paper v3, mobile readiness, workflow maps and stable connection notices",
+  "commit": "424ec86978a697c723c3526b52ed0be73674ccdc",
+  "description": "Owner-reviewed UI after #403: chat dock and connection notice clearance, compact phone sign-in, plus the historical shared spacing and Paper v3 review",
   "_comment": "Move this pin only with a reviewed layout change.",
   "historyTimestamp": "2026-11-27T01:11:11.000Z",
   "widths": [
@@ -14,6 +14,6 @@
   "routeViews": 208,
   "reviewedDifferences": {},
   "reviewedFrom": "3dce7eb10f29d8155bb533406e556757616e770b",
-  "reviewNote": "GAP2: reviewed all 208 views and traced the 166 unexpected mismatches to their introducing commits. The old 24 matching reviewed overrides are absorbed into this pin. Every token and measured node is still compared exactly. See docs/client-defaults-ui-review.md for causes, view inventory, evidence and scope.",
+  "reviewNote": "GAP2: preserve the 166-view historical audit, superseding the 772c1026 candidate with owner-reviewed #403 fixes for chat dock overlap, connection notice overlap and sign-in spacing. No reviewed differences or tolerances: every token and measured node compares exactly. See docs/client-defaults-ui-review.md for causes, affected views and before/after screenshots.",
   "reviewReference": "docs/client-defaults-ui-review.md"
 }
