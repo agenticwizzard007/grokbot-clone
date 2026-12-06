@@ -13,6 +13,9 @@ import { setBackgroundJobSource, vmFor } from './cloudvm.js';
 import { noteAgentComputerUse } from './agent-use.js';
 import { ComputerError, type BotScreen } from './types.js';
 import { getComputerJob, isActiveJob, JOB_STALE_MS, runningComputerJobs, type ComputerJobRow, type ComputerJobStatus } from './job-store.js';
+import { flagMode, observe } from '../lib/flags.js';
+import { JOB_NOTE_START_REFUSAL, startedByJobNote } from '../agent/job-note-guard.js';
+import { drainJobNotes, mintJobToken, noteJobEnded } from './job-notify.js';
 
 /**
  * Background computer jobs (computer_job_start, _poll, _tail, _cancel, _list): long-running commands that
@@ -162,7 +165,11 @@ function apply(row: ComputerJobRow, st: VmJobStatus, extra: { excerpt?: string |
   const next = getComputerJob(row.id)!;
   if (isActiveJob(row.status) && !isActiveJob(next.status)) {
     const end = endEvent(next);
-    event(next, end.text, end.outcome);
+    // S15 (job_notify): revoke the job's notify token; a wake_on_exit job posts B10.2 instead and wakes the Bot once.
+    let ended: string | null = null;
+    try { ended = noteJobEnded(next, end.outcome); } catch (e: any) { console.warn('[computer-jobs] notify end failed', e?.message ?? e); }
+    event(next, ended ?? end.text, end.outcome);
+    if (ended) void drainJobNotes();
   }
   if (next.status !== row.status || next.heartbeat_at !== row.heartbeat_at || next.excerpt !== row.excerpt) emit(next);
   return next;
@@ -209,7 +216,12 @@ export function jobView(row: ComputerJobRow) {
   };
 }
 
-export async function startComputerJob(ctx: { userId: string; botId: string; jobId?: string | null }, input: { command: string; name?: string; timeLimitMinutes?: number | null }) {
+export async function startComputerJob(ctx: { userId: string; botId: string; jobId?: string | null }, input: { command: string; name?: string; timeLimitMinutes?: number | null; wakeOnExit?: boolean }) {
+  // MPR-07.5: a turn a job note (or a wake on exit) started never starts another background job.
+  if (ctx.jobId && startedByJobNote(ctx.jobId)) {
+    observe({ flag: 'job_notify', kind: 'job_start', decision: 'refused', userId: ctx.userId, botId: ctx.botId, jobId: ctx.jobId });
+    throw new ComputerError(JOB_NOTE_START_REFUSAL, 403);
+  }
   const command = String(input.command ?? '');
   if (!command.trim()) throw new ComputerError('command is required.', 400);
   const limit = input.timeLimitMinutes ?? null;
@@ -227,9 +239,11 @@ export async function startComputerJob(ctx: { userId: string; botId: string; job
   db.prepare(`INSERT INTO computer_jobs(id,user_id,bot_id,agent_job_id,name,command,status,time_limit_sec,created_at,updated_at) VALUES (?,?,?,?,?,?,'starting',?,?,?)`)
     .run(id, ctx.userId, ctx.botId, ctx.jobId ?? null, redactJobText(name), redactJobText(command).slice(0, 2000), limit ? limit * 60 : null, now(), now());
   let row = getComputerJob(id)!;
+  // S15 (MPR-07.1): with job_notify on, the job gets a notify URL and its own token (stored only as a hash).
+  const notifyEnv = flagMode('job_notify', ctx.userId) === 'on' ? mintJobToken(row, { wakeOnExit: input.wakeOnExit === true }) : null;
   emit(row);
   try {
-    const st = await rpc(screen, 'start', { jobId: id, command: script }, 45_000) as VmJobStatus;
+    const st = await rpc(screen, 'start', { jobId: id, command: script, ...(notifyEnv ? { env: notifyEnv } : {}) }, 45_000) as VmJobStatus;
     if (st.state !== 'missing') event(row, `Background job started: ${row.name} (${row.id})`, 'started');
     row = apply(row, st.state === 'missing' ? { state: 'failed' } : st, st.state === 'missing' ? { error: 'The computer did not start the job.' } : {});
   } catch (e: any) {
@@ -323,6 +337,8 @@ export const botComputerJobs = (userId: string, botId: string, limit = 20) =>
  * continue when an agent wakes it. Never wakes a VM.
  */
 export async function reconcileComputerJobs(): Promise<void> {
+  // S15: closed note bursts and due wakes (no-op unless a job_notify job left notes or a wake). Not a new timer.
+  await drainJobNotes();
   const active = db.prepare("SELECT * FROM computer_jobs WHERE status IN ('starting','running') ORDER BY created_at").all() as ComputerJobRow[];
   const byUser = new Map<string, ComputerJobRow[]>();
   for (const r of active) byUser.set(r.user_id, [...(byUser.get(r.user_id) ?? []), r]);

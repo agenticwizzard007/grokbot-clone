@@ -1791,21 +1791,29 @@ const localBrowser = DESKTOP && !MULTI ? new DesktopBrowser({
 // Older servers never send these methods; older companions answer "Unknown method", which the server reports.
 
 const JOB_LAUNCH = String.raw`set -e
-dir=$1; cwd=$2; hb=$3; cmd=$4; runner=$5
+dir=$1; cwd=$2; hb=$3; cmd=$4; runner=$5; notify_url=$6; notify_token=$7; notify_script=$8; bin=$9
 mkdir -p "$dir"
 if [ -e "$dir/command" ]; then echo "This job already exists." >&2; exit 3; fi
 printf '%s\n' "$cmd" > "$dir/command"
+if [ -n "$notify_token" ]; then
+  ( umask 077; printf '%s' "$notify_url" > "$dir/notify_url"; printf '%s' "$notify_token" > "$dir/notify_token" )
+  mkdir -p "$bin"; tmp="$bin/.swarm-notify.$$"
+  printf '%s\n' "$notify_script" > "$tmp" && chmod 755 "$tmp" && mv -f "$tmp" "$bin/swarm-notify"
+fi
 cat /proc/sys/kernel/random/boot_id > "$dir/boot_id" 2>/dev/null || true
 date +%s%3N > "$dir/started_at"
 date +%s%3N > "$dir/heartbeat"
 cd "$cwd" 2>/dev/null || cd "$HOME" 2>/dev/null || cd /
-setsid bash -c "$runner" swarm-job "$dir" "$hb" </dev/null >/dev/null 2>&1 &
+setsid bash -c "$runner" swarm-job "$dir" "$hb" "$bin" </dev/null >/dev/null 2>&1 &
 pid=$!
 echo "$pid" > "$dir/pid"
 echo "$pid"`;
 
 const JOB_RUNNER = String.raw`dir=$1; hb=$2
 ms() { date +%s%3N; }
+if [ -f "$dir/notify_token" ]; then
+  export SWARM_JOB_NOTIFY_URL="$(cat "$dir/notify_url")" SWARM_JOB_TOKEN="$(cat "$dir/notify_token")" SWARM_JOB_DIR="$dir" SWARM_NOTIFY="$3/swarm-notify" PATH="$3:$PATH"
+fi
 bash -l "$dir/command" >"$dir/stdout.log" 2>"$dir/stderr.log" </dev/null &
 child=$!
 ( while kill -0 "$child" 2>/dev/null; do ms >"$dir/.heartbeat" && mv -f "$dir/.heartbeat" "$dir/heartbeat"; sleep "$hb"; done ) &
@@ -1842,6 +1850,61 @@ kill -KILL -- "-$pid" 2>/dev/null || true`;
 const JOB_LIST = String.raw`ls -1 "$1" 2>/dev/null || true`;
 
 const JOB_ID = /^[A-Za-z0-9_-]{1,64}$/;
+const JOB_TOKEN = /^sjt_[A-Za-z0-9_-]{20,100}$/;
+
+/**
+ * swarm-notify (S15, server flag job_notify): a background job messages the Bot that started it.
+ *   swarm-notify "Price dropped to $412"    the Bot gets one turn with the note (notes within 10 s share one turn)
+ *   swarm-notify --tell "Halfway there"     shown in the chat as is, no turn
+ * Installed in <agent home>/.local/bin (on the Bots' PATH) when a job with a notify token starts; it reads the job's
+ * SWARM_JOB_NOTIFY_URL and SWARM_JOB_TOKEN. Each call takes the next seq from the job folder and retries a network
+ * failure with the same seq, so the server counts it once. Exit 0 when Swarm accepted the note, 1 when it refused
+ * (the server's reason is printed, for example "Too many notes this hour (60). Next allowed at 4:10 PM."), 2 for misuse.
+ */
+export const SWARM_NOTIFY_SCRIPT = String.raw`#!/usr/bin/env node
+const fs = require('node:fs'), path = require('node:path');
+const usage = 'Usage: swarm-notify [--tell] "text"   (inside a background job a Bot started)';
+let tell = false, seq = null; const words = [];
+const argv = process.argv.slice(2);
+for (let i = 0; i < argv.length; i++) {
+  const a = argv[i];
+  if (a === '--') { words.push(...argv.slice(i + 1)); break; }
+  if (a === '--tell') tell = true;
+  else if (a === '--seq') seq = Number(argv[++i]);
+  else if (a === '-h' || a === '--help') { console.log(usage); process.exit(0); }
+  else words.push(a);
+}
+let text = words.join(' ');
+if (!text.trim() && !process.stdin.isTTY) { try { text = fs.readFileSync(0, 'utf8'); } catch {} }
+text = text.replace(/\s+$/, '');
+const url = process.env.SWARM_JOB_NOTIFY_URL, token = process.env.SWARM_JOB_TOKEN;
+if (!url || !token) { console.error('swarm-notify works only inside a background job a Bot started (SWARM_JOB_TOKEN is not set).'); process.exit(2); }
+if (!text.trim()) { console.error(usage); process.exit(2); }
+if (seq === null || !Number.isSafeInteger(seq) || seq < 0) {
+  const dir = path.join(process.env.SWARM_JOB_DIR || process.cwd(), 'notes');
+  fs.mkdirSync(dir, { recursive: true });
+  let n = 0; try { n = Number(fs.readFileSync(path.join(dir, 'last'), 'utf8')) || 0; } catch {}
+  for (n += 1; ; n++) { try { fs.mkdirSync(path.join(dir, String(n))); break; } catch (e) { if (e.code !== 'EEXIST') throw e; } }
+  try { fs.writeFileSync(path.join(dir, 'last'), String(n)); } catch {}
+  seq = n;
+}
+const body = JSON.stringify({ text, tell, seq });
+(async () => {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token }, body, signal: AbortSignal.timeout(20000) });
+      if (res.status === 202) process.exit(0);
+      if (res.status >= 500 && attempt < 3) throw new Error('HTTP ' + res.status);
+      let msg = ''; try { msg = (await res.json()).error || ''; } catch {}
+      console.error(msg || 'Swarm did not accept the note (HTTP ' + res.status + ').');
+      process.exit(1);
+    } catch (e) {
+      if (attempt >= 3) { console.error('Could not reach Swarm: ' + (e && e.message || e)); process.exit(1); }
+      await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
+    }
+  }
+})();
+`;
 
 /** Parse job.status output into a state the server stores: running, succeeded, failed, cancelled, lost or missing. */
 export function jobState(text) {
@@ -1879,11 +1942,15 @@ export function createJobRunner({ home, asAgent: as = (cmd, args) => [cmd, args]
   const sh = (script, args, timeoutMs = 30_000) => { const [c, a] = as('bash', ['-c', script, 'swarm-job', ...args.map(String)]); return exec(c, a, { timeoutMs }); };
   const status = async ({ botId, jobId }) => ({ jobId, ...jobState((await sh(JOB_STATUS, [jobDir(botId, jobId)])).toString()) });
   return {
-    async start({ botId, jobId, command }) {
+    async start({ botId, jobId, command, env }) {
       if (typeof command !== 'string' || !command.trim()) throw new Error('command is required');
       if (command.length > 100_000) throw new Error('command is too long');
       const dir = jobDir(botId, jobId);
-      await sh(JOB_LAUNCH, [dir, botDir(botId), Math.max(1, Math.min(60, Math.round(heartbeatSec))), command, JOB_RUNNER]);
+      // S15: a job may carry its notify URL and token (never logged); otherwise the launch is unchanged.
+      const url = env?.SWARM_JOB_NOTIFY_URL, token = env?.SWARM_JOB_TOKEN;
+      const notify = typeof url === 'string' && /^https?:\/\/\S{1,2000}$/.test(url) && typeof token === 'string' && JOB_TOKEN.test(token)
+        ? [url, token, SWARM_NOTIFY_SCRIPT, path.join(home, '.local', 'bin')] : [];
+      await sh(JOB_LAUNCH, [dir, botDir(botId), Math.max(1, Math.min(60, Math.round(heartbeatSec))), command, JOB_RUNNER, ...notify]);
       return status({ botId, jobId });
     },
     status,
