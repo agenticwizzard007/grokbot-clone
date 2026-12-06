@@ -12,11 +12,19 @@
  * set up; an 'uncertain' dispatch never backs a claim. Text in quotes, block quotes and code is ignored, negations
  * do not fire, and a reply that is not in English fails open (pass) with its detected language recorded.
  *
- * observeStopGates is the accept point hook in agent/loop.ts. It only records gate_observations rows (flag
- * stop_gates, one row per evaluated kind) and never changes the reply. Mode 'on' records the same way in this
- * slice. With every kind off it returns before reading anything.
+ * stopGatesAtAccept is the accept point hook in agent/loop.ts (S14, MPR-11.4). Each kind resolves its own mode:
+ * stop_gates_<kind> (account override, then env SWARM_FLAG_STOP_GATES_<KIND>), falling back to stop_gates (see
+ * lib/flags.ts). So stop_gates=on turns every kind on unless a kind is set to log or off, and one kind can be on
+ * while the parent stays log.
+ *   off  nothing is read or written: the reply is accepted exactly as on main.
+ *   log  the reply is accepted unchanged and one gate_observations row per kind is written (B9.3, as in S13).
+ *   on   a kind that fires sends one hidden note (B9.2) and the same turn continues; the tripped reply is hidden
+ *        from the person, who sees only the final reply (B9.1). At most 2 notes per turn, and a kind that already
+ *        sent its note is accepted as is when it trips again.
+ * observeStopGates is the record only form (S13), kept for callers that must never change the reply.
  */
 import { db } from '../db.js';
+import { getRow, updateRow } from '../store.js';
 import { flagMode, observe, type FlagMode } from '../lib/flags.js';
 import { findMcpTool } from '../mcp/store.js';
 import { effectOf, isWriteClass, type EffectClass } from './effects.js';
@@ -150,7 +158,8 @@ const HOLD_ON = /\b(?:one moment|one sec(?:ond)?|give me a (?:sec(?:ond)?|moment
 // ---------- dispatch kinds ----------
 
 type ActionKind = 'send' | 'save' | 'schedule' | 'create' | 'update' | 'delete' | 'any';
-const SCHEDULING_TOOLS = new Set(['create_routine', 'create_event_routine', 'wait_until', 'routine_run_again']);
+/** MPR-11.5: calls that back a follow_up promise. wait_until (S12) and routine_run_again (S11) count like a routine. */
+export const SCHEDULING_TOOLS: ReadonlySet<string> = new Set(['create_routine', 'create_event_routine', 'wait_until', 'routine_run_again']);
 const SEND_TOOLS = new Set(['send_to_bot', 'post_to_group', 'message_subagent', 'deliver_artifact', 'retry_delivery', 'handoff_to_agent']);
 const SAVE_TOOLS = new Set(['save_file', 'download_file', 'remember', 'manage_memory', 'correct_memory', 'copy_file_to_mac', 'submit_output', 'save_workflow_plan', 'save_preset', 'save_agent_setup', 'propose_skill', 'manage_skill', 'write_flow_summary', 'update_requirements']);
 /** Computer, browser and shell actions can do anything on a page or machine, so they back any kind. */
@@ -382,16 +391,12 @@ export function turnLedger(userId: string, botId: string, jobId: string, toolRow
 export interface AcceptPoint { userId: string; botId: string; jobId: string; replyText: string; toolRows: readonly number[] }
 
 /**
- * Accept point hook (agent/loop.ts): records one gate_observations row per kind that is not off. Never throws and
- * never changes the reply. Returns the results it recorded (empty when every kind is off).
+ * Record only form of the accept point hook (S13): one gate_observations row per kind that is not off. Never throws
+ * and never changes the reply, even for a kind that is on. Returns the results it recorded (empty when every kind is off).
  */
 export function observeStopGates(point: AcceptPoint): GateResult[] {
   try {
-    const modes = new Map<GateKind, FlagMode>();
-    for (const kind of GATE_KINDS) {
-      const mode = flagMode(`stop_gates_${kind}`, point.userId);
-      if (mode !== 'off') modes.set(kind, mode);
-    }
+    const modes = stopGateModes(point.userId);
     if (!modes.size) return [];
     const ledger = turnLedger(point.userId, point.botId, point.jobId, point.toolRows);
     const results = evaluateStopGates({ replyText: point.replyText, ...ledger }, [...modes.keys()]);
@@ -403,5 +408,94 @@ export function observeStopGates(point: AcceptPoint): GateResult[] {
   } catch (e) {
     console.warn('[stop-gates] not evaluated:', (e as Error)?.message ?? String(e));
     return [];
+  }
+}
+
+// ---------- on path (S14) ----------
+
+/** B9.2: the hidden note per kind. The model reads it; the person never sees it. */
+export const STOP_GATE_NOTES: Readonly<Record<GateKind, string>> = {
+  follow_up: "[Swarm: your reply promises to do something later (remind, check back, follow up), but nothing in this turn set that up, so it would never happen. Set it up now with a wait or a routine, then confirm in one short line. If you can't, say so plainly.]",
+  unbacked_claim: '[Swarm: your reply says something was done or sent, but no tool in this turn did it. Do it now with your tools, or correct the reply to say what is not done yet.]',
+  announced_action: '[Swarm: your reply says you will check or do something now, but the turn ended without doing it. Do it now, then answer.]',
+  open_checklist: '[Swarm: your checklist still has open items and nobody asked you to stop. Do them now, then give a short final update without repeating your earlier reply.]',
+};
+/** B9.1: at most this many hidden notes in one turn. */
+export const MAX_STOP_GATE_NOTES = 2;
+
+/** Per turn state of the on path: notes sent and the kinds that sent them. One per runScopedTurn. */
+export interface StopGateTurn { notes: number; noted: GateKind[]; hiddenThrough: number }
+export const newStopGateTurn = (): StopGateTurn => ({ notes: 0, noted: [], hiddenThrough: 0 });
+
+/** Resolved mode of every kind for an account, without the kinds that are off. */
+export function stopGateModes(userId: string): Map<GateKind, FlagMode> {
+  const modes = new Map<GateKind, FlagMode>();
+  for (const kind of GATE_KINDS) {
+    const mode = flagMode(`stop_gates_${kind}`, userId);
+    if (mode !== 'off') modes.set(kind, mode);
+  }
+  return modes;
+}
+
+/** What the on path does with a fired kind, recorded as detail.action. */
+type OnAction = 'note' | 'accepted_repeat' | 'accepted_cap' | 'deferred';
+
+/**
+ * Hides this turn's tripped reply: the assistant message rows of the job after its last tool call (and after any
+ * reply hidden earlier) become internal, so the person sees only the final reply. A row that already reached a
+ * text channel stays delivered there; nothing is deleted.
+ */
+function hideTrippedReply(point: AcceptPoint, turn: StopGateTurn) {
+  const bot = db.prepare('SELECT generation FROM bots WHERE id=? AND user_id=?').get(point.botId, point.userId) as { generation: number } | undefined;
+  if (!bot) return;
+  const after = Math.max(turn.hiddenThrough, ...point.toolRows, 0);
+  const rows = db.prepare(`SELECT seq FROM rows WHERE bot_id=? AND generation=? AND kind='message' AND seq>?
+    AND json_extract(body,'$.jobId')=? AND json_extract(body,'$.role')='assistant' AND json_extract(body,'$.from') IS NULL ORDER BY seq`)
+    .all(point.botId, bot.generation, after, point.jobId) as { seq: number }[];
+  let unread = 0;
+  for (const { seq } of rows) {
+    const body = getRow(point.botId, seq)?.body;
+    if (!body || body.type !== 'message') continue;
+    if (body.audience !== 'internal') { unread++; updateRow(point.botId, seq, { ...body, audience: 'internal' }); }
+    turn.hiddenThrough = Math.max(turn.hiddenThrough, seq);
+  }
+  if (unread) db.prepare('UPDATE bots SET unread = MAX(unread - ?, 0) WHERE id=? AND user_id=?').run(unread, point.botId, point.userId);
+}
+
+/**
+ * Accept point hook (agent/loop.ts). Returns the hidden note to send before the turn continues, or null to accept
+ * the reply. Off: returns null before reading anything. Log: records and returns null. On: see the header. Never
+ * throws; on any error the reply is accepted.
+ */
+export function stopGatesAtAccept(point: AcceptPoint & { turn: StopGateTurn }): string | null {
+  try {
+    const modes = stopGateModes(point.userId);
+    if (!modes.size) return null;
+    const ledger = turnLedger(point.userId, point.botId, point.jobId, point.toolRows);
+    const results = evaluateStopGates({ replyText: point.replyText, ...ledger }, [...modes.keys()]);
+    const { turn } = point;
+    let noteKind: GateKind | undefined;
+    const actions = new Map<GateKind, OnAction>();
+    for (const r of results) {
+      if (r.decision !== 'fire' || modes.get(r.kind) !== 'on') continue;
+      if (turn.noted.includes(r.kind)) actions.set(r.kind, 'accepted_repeat');
+      else if (turn.notes >= MAX_STOP_GATE_NOTES) actions.set(r.kind, 'accepted_cap');
+      else if (noteKind) actions.set(r.kind, 'deferred');
+      else { noteKind = r.kind; actions.set(r.kind, 'note'); }
+    }
+    for (const r of results) {
+      const action = actions.get(r.kind);
+      observe({ flag: 'stop_gates', kind: r.kind, decision: r.decision, mode: modes.get(r.kind), userId: point.userId, botId: point.botId, jobId: point.jobId,
+        detail: { reason: r.reason, language: r.language, ...(r.snippet ? { snippet: r.snippet } : {}), evidence: r.evidence,
+          ...(action ? { action, note: turn.notes + (action === 'note' ? 1 : 0) } : {}) } });
+    }
+    if (!noteKind) return null;
+    turn.notes++;
+    turn.noted.push(noteKind);
+    hideTrippedReply(point, turn);
+    return STOP_GATE_NOTES[noteKind];
+  } catch (e) {
+    console.warn('[stop-gates] not evaluated:', (e as Error)?.message ?? String(e));
+    return null;
   }
 }

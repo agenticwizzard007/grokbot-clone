@@ -20,6 +20,7 @@
     "test:run-strip": "node --import tsx --test --test-concurrency=1 tests/run-strip.test.mts && npm run build -w web && node tests/run-strip-ui.mjs",
     "test:routine-occurrences": "node --import tsx --test --test-concurrency=1 tests/routine-occurrences.test.mts",
     "test:stop-gates": "node --import tsx --test --test-concurrency=1 tests/stop-gates.test.mts",
+    "test:stop-gates-on": "node --import tsx --test --test-concurrency=1 tests/stop-gates-on.test.mts",
     "test:turn-steer": "node --import tsx --test --test-concurrency=1 tests/turn-steer.test.mts",
     "test:quiet-runs": "node --import tsx --test --test-concurrency=1 tests/quiet-runs.test.mts",
     "test:dst-overlap": "node --import tsx --test --test-concurrency=1 tests/dst-overlap.test.mts",

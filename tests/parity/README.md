@@ -62,6 +62,12 @@ stored in `routine_followups` and admitted as `again:<run_id>` rows in `routine_
 `routines` rows, and the tools are offered only on routine turns. P10 to P13 are chat turns, so their
 detection (counting `routines` rows) and pass criteria are unchanged.
 
+Stop gates on (S14, flag `stop_gates`, per kind `stop_gates_<kind>`): the send-back is the hidden B9.2 note for the
+kind, added to model history, and the same turn continues. P11 and P12 detect it by its words ("promises") and set
+the schedule once; P21 and P23 also accept the unbacked_claim note ("no tool in this turn did it"). The tripped reply
+stays as an internal row, so `said` lists it before the final reply; scenarios read the final reply (`last`).
+Pass criteria are unchanged.
+
 `tunnel-stream.measure.mts` is a separate measurement. It sends timed server-sent events through
 the real `TunnelBroker` and prints arrival times, direct and tunneled.
 
