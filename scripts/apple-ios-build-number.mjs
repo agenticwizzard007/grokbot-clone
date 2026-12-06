@@ -57,12 +57,17 @@ export async function uploadedHighWater(token, request = fetch) {
 // and uncertain upload outcomes. App Store Connect is a second high-water mark after expiration.
 export async function reservationRun(token, repository, request = fetch) {
   const origin = 'https://api.github.com';
-  const result = await json(`${origin}/repos/${repository}/actions/artifacts?name=ios-build-number&per_page=100`, token, origin, request);
-  const artifacts = result.artifacts;
-  if (!Array.isArray(artifacts)) throw new Error('Invalid build reservation response.');
-  const latest = artifacts.sort((a, b) => b.id - a.id)[0];
-  if (latest?.expired) throw new Error('The latest build reservation expired. Recover its high-water mark before releasing.');
-  return latest ? { id: latest.id, run: latest.workflow_run.id } : null;
+  // GitHub lists newest first. Walk past unrelated artifacts without deleting a prior
+  // reservation on rerun; an interrupted artifact upload must leave the old mark intact.
+  for (let page = 1; ; page++) {
+    const result = await json(`${origin}/repos/${repository}/actions/artifacts?per_page=100&page=${page}`, token, origin, request);
+    const artifacts = result.artifacts;
+    if (!Array.isArray(artifacts)) throw new Error('Invalid build reservation response.');
+    const latest = artifacts.filter(a => /^ios-build-number-\d+-\d+$/.test(a.name)).sort((a, b) => b.id - a.id)[0];
+    if (latest?.expired) throw new Error('The latest build reservation expired. Recover its high-water mark before releasing.');
+    if (latest) return { id: latest.id, run: latest.workflow_run.id };
+    if (artifacts.length < 100) return null;
+  }
 }
 
 async function main() {

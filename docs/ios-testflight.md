@@ -123,9 +123,10 @@ run that script and commit the regenerated project after changing the spec.
   reservation plus one, and the highest uploaded App Store Connect build plus one.
   A real release reads every page of the app's uploaded builds and fails closed if the
   API is unavailable. Existing non-integer build versions require an allocator migration.
-  Before archiving, the serialized job saves `ios-build-number` as a 90-day reservation
+  Before archiving, the serialized job saves `ios-build-number-<run id>-<attempt>` as a 90-day reservation
   artifact, including dry runs. Failed or uncertain uploads consume their number, so
   reruns and removal of an offset cannot reuse it while Apple is still processing.
+  Each attempt has its own artifact; saving a new reservation never deletes the old one.
   Do not delete the newest reservation. An expired/unreadable reservation stops the job;
   recover its high-water mark before retrying. App Store Connect also protects against
   already uploaded builds if older reservation artifacts have been removed.

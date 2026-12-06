@@ -63,7 +63,7 @@ test('JWT is a valid ES256 signature with the App Store Connect audience and a s
 });
 
 test('reservation lookup uses the newest artifact, including failed-run reservations', async () => {
-  const artifacts = [{ id: 3, workflow_run: { id: 70 } }, { id: 9, workflow_run: { id: 80 } }];
+  const artifacts = [{ id: 3, name: 'ios-build-number-70-1', workflow_run: { id: 70 } }, { id: 9, name: 'ios-build-number-80-2', workflow_run: { id: 80 } }];
   assert.deepEqual(await reservationRun('test-only', 'owner/repo', async () => Response.json({ artifacts })), { id: 9, run: 80 });
   assert.equal(await reservationRun('test-only', 'owner/repo', async () => Response.json({ artifacts: [] })), null);
   await assert.rejects(reservationRun('test-only', 'owner/repo', async () => Response.json({ artifacts: [{ ...artifacts[0], expired: true }] })), /expired/);
@@ -73,7 +73,18 @@ test('workflow saves reservation before any archive and keeps masking, skip and 
   const workflow = readFileSync('.github/workflows/ios-testflight.yml', 'utf8');
   assert.ok(workflow.indexOf('Save the build reservation before archiving') < workflow.indexOf('- name: Archive (unsigned dry run)'));
   assert.match(workflow, /group: ios-testflight-upload\n  cancel-in-progress: false/);
+  assert.match(workflow, /name: ios-build-number-\$\{\{ github.run_id \}\}-\$\{\{ github.run_attempt \}\}/);
+  assert.doesNotMatch(workflow, /overwrite: true/);
   assert.match(workflow, /::add-mask::\$line/);
   assert.match(workflow, /SKIP_RELEASE=true/);
   assert.match(workflow, /if: env.SKIP_RELEASE != 'true' && always\(\)/);
+});
+
+test('reservation lookup pages past unrelated artifacts and ignores their values', async () => {
+  let calls = 0;
+  const result = await reservationRun('test-only', 'owner/repo', async () => Response.json({ artifacts: calls++ === 0
+    ? Array.from({ length: 100 }, (_, id) => ({ id: 200 + id, name: 'other-artifact' }))
+    : [{ id: 9, name: 'ios-build-number-80-1', workflow_run: { id: 80 } }] }));
+  assert.deepEqual(result, { id: 9, run: 80 });
+  assert.equal(calls, 2);
 });

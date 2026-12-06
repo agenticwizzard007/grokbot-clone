@@ -128,10 +128,9 @@ jobs:
         if: env.SKIP_RELEASE != 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: ios-build-number
+          name: ios-build-number-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/build-number.txt
           if-no-files-found: error
-          overwrite: true
           retention-days: 90
 
       - name: Show Xcode
