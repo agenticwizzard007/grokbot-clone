@@ -3,8 +3,11 @@ name: Mac build
 # Unsigned (ad-hoc signed) Swarm for Mac test builds. No Apple Developer ID and no
 # secrets: pull requests build, test, verify and upload an artifact; pushes to main
 # (and manual runs with publish) also refresh the mac-latest prerelease.
+# The parity-smoke job (PAR-60, tests/fixtures/parity-scenarios) runs on pull requests in the
+# paths below, when the parity-platforms label is added, nightly on main and on manual dispatch.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - 'apple/**'
       - 'companion/**'
@@ -12,6 +15,8 @@ on:
       - 'scripts/package-apple-mac.sh'
       - 'scripts/mac-release/**'
       - '.github/workflows/mac-build.yml'
+      - 'scripts/apple-screenshot-server.mjs'
+      - 'tests/fixtures/parity-scenarios/**'
   push:
     branches: [main]
     paths:
@@ -31,17 +36,26 @@ on:
         description: 'Publish to the mac-latest prerelease'
         type: boolean
         default: false
+      parity:
+        description: 'Run the parity launch smoke (Debug app, local demo server)'
+        type: boolean
+        default: true
+  schedule:
+    - cron: '41 6 * * *'
 
 permissions:
   contents: read
 
 concurrency:
-  group: mac-build-${{ github.event.pull_request.number || github.ref }}
+  # A label event must not cancel the build run for the same commit.
+  group: mac-build-${{ github.event.pull_request.number || github.ref }}-${{ github.event.action == 'labeled' && format('label-{0}', github.event.label.name) || github.event_name == 'schedule' && 'nightly' || 'build' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
     name: Build, test and package (unsigned)
+    # A label event only starts parity-smoke; the nightly run is parity-smoke only.
+    if: github.event.action != 'labeled' && github.event_name != 'schedule'
     runs-on: macos-15
     timeout-minutes: 60
     env:
@@ -93,6 +107,9 @@ jobs:
       - name: Release build (universal arm64 + x86_64)
         run: scripts/package-apple-mac.sh build universal
 
+      - name: Debug-only parity hook is absent from the Release binary
+        run: scripts/mac-release/unsigned-build.sh parity-absent
+
       - name: Ad-hoc sign (nested executables, then the app)
         run: scripts/mac-release/unsigned-build.sh sign
 
@@ -124,6 +141,47 @@ jobs:
           path: dist/*
           retention-days: 30
           if-no-files-found: error
+
+  parity-smoke:
+    name: Parity launch smoke (Debug app, local demo server)
+    if: >-
+      github.event_name == 'schedule' ||
+      (github.event_name == 'workflow_dispatch' && inputs.parity) ||
+      (github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name == 'parity-platforms'))
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install and build the web app
+        run: npm ci && npm run build -w web
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate the Xcode project
+        run: cd apple && xcodegen generate
+
+      - name: Parity smoke (every scenario for mac)
+        env:
+          SWARM_PARITY_OUT: ${{ runner.temp }}/mac-parity
+        run: scripts/mac-release/unsigned-build.sh parity-smoke
+
+      - name: Upload results and screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-parity-${{ github.run_number }}
+          path: ${{ runner.temp }}/mac-parity/
+          retention-days: 14
+          if-no-files-found: warn
 
   publish:
     name: Publish mac-latest prerelease

@@ -46,6 +46,10 @@ struct SwarmApp: App {
     private var content: some View {
         ContentView(model: model)
             .onChange(of: scenePhase) { _, phase in if phase == .active { model.resume() } }
+            #if DEBUG && os(macOS)
+            // Debug only: the parity launch smoke (--parity-server ...); does nothing without those arguments.
+            .task { await MacParityLaunch.run(model: model) }
+            #endif
             #if os(iOS)
             .modifier(IOSShell(model: model))
             .onReceive(VoiceShortcutCenter.shared.$pending) { request in
