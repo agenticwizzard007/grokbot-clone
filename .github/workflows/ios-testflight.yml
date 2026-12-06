@@ -110,6 +110,7 @@ jobs:
           mkdir -p "$dir"
           key="$dir/AuthKey.p8"
           printf '%s' "$APP_STORE_CONNECT_KEY_P8" | base64 --decode > "$key"
+          while IFS= read -r line; do [ -n "$line" ] && echo "::add-mask::$line"; done < "$key"
           grep -q "BEGIN PRIVATE KEY" "$key" || { echo "::error title=APP_STORE_CONNECT_KEY_P8::The secret is not a base64 encoded .p8 file. Encode it with: base64 -i AuthKey_XXXX.p8"; rm -f "$key"; exit 1; }
           echo "ASC_KEY_PATH=$key" >> "$GITHUB_ENV"
 
