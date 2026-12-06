@@ -48,6 +48,10 @@ export interface RunnerOptions {
   onTextDelta?: (text: string) => void;
   /** Progress from a CLI that cannot stream reply text (Codex exec). */
   onProgress?: (status: string) => void;
+  /** tenant_stream on: Codex names each action in plain words (status keys mapped in cli/bridge.ts). */
+  plainProgress?: boolean;
+  /** tenant_stream on: the isolated tenant runner sends reply previews and progress before its result. */
+  tenantStream?: boolean;
   cols?: number;
   rows?: number;
 }
@@ -156,7 +160,7 @@ export async function hostedGenerate(userId: string, params: unknown, signal?: A
     const callbacks = new ToolCallbacks(params, onToolCall);
     const close = () => callbacks.close();
     opts.signal?.addEventListener('abort', close, { once: true });
-    try { return await runner.runGeneration(params, { ...opts, ...(onToolCall ? { onToolCall: call => callbacks.run(call) } : {}), ...streamOptions(onEvent) }); }
+    try { return await runner.runGeneration(params, { ...opts, ...(onToolCall ? { onToolCall: call => callbacks.run(call) } : {}), ...streamOptions(onEvent, userId) }); }
     finally { callbacks.close(); opts.signal?.removeEventListener('abort', close); }
   });
 }

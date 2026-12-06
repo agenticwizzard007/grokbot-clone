@@ -36,6 +36,20 @@ const onToolCall = call => {
   send({ type: 'tool_call', call });
   return promise;
 };
+// Live previews for a generation the application asked to stream (tenant_stream): the reply text so far,
+// coalesced to one message per 50 ms, and progress, at most one message per 250 ms. Only plain strings
+// cross; the final result still carries the whole reply, so a dropped preview loses nothing.
+const liveStream = plain => {
+  let text, textTimer, status, statusTimer, statusAt = 0;
+  const flushText = () => { textTimer = undefined; if (generationActive && !controller.signal.aborted) send({ type: 'delta', text }); };
+  const flushStatus = () => { statusTimer = undefined; statusAt = Date.now(); if (generationActive && !controller.signal.aborted) send({ type: 'progress', status }); };
+  return {
+    options: { ...(plain ? { plainProgress: true } : {}),
+      onTextDelta: value => { if (typeof value !== 'string' || value.length > 2_000_000) return; text = value; textTimer ??= setTimeout(flushText, 50); },
+      onProgress: value => { if (typeof value !== 'string' || value.length > 128) return; status = value; statusTimer ??= setTimeout(flushStatus, Math.max(0, 250 - (Date.now() - statusAt))); } },
+    stop: () => { clearTimeout(textTimer); clearTimeout(statusTimer); textTimer = statusTimer = undefined; },
+  };
+};
 const executable = (pkg, command) => {
   const manifest = require.resolve(`${pkg}/package.json`);
   return resolve(dirname(manifest), require(manifest).bin[command]);
@@ -98,8 +112,9 @@ input.on('line', async line => {
       const timeout = Number.isSafeInteger(message.params.timeoutMs) && message.params.timeoutMs > 0 ? Math.min(message.params.timeoutMs, 900_000) : 900_000;
       generationTimer = message.params.timeoutMs === 0 ? undefined : setTimeout(() => controller.abort(), timeout);
       const native = Array.isArray(message.params.nativeTools) && message.params.nativeTools.length > 0;
-      try { result = await runner.runGeneration(message.params, { ...options, ...(native ? { onToolCall } : {}) }); }
-      finally { closeTools(); }
+      const live = message.stream === true ? liveStream(message.plainProgress === true) : undefined;
+      try { result = await runner.runGeneration(message.params, { ...options, ...(native ? { onToolCall } : {}), ...live?.options }); }
+      finally { live?.stop(); closeTools(); }
     } else if (message.operation === 'login') {
       login = await runner.startLogin(message.provider, options);
       loginReady = true; send({ type: 'ready' });
