@@ -354,7 +354,8 @@ test('P27 stop mid-reply: run ends cleanly, nothing repeats', async () => {
   const id = bot();
   model.use(() => ({ output: [msg('Long answer...')], delayMs: 1000 }));
   enqueue(id, { type: 'user', text: 'Write a long essay.' });
-  await until(() => getLive(id).isRunning, 2000); await new Promise(r => setTimeout(r, 150));
+  // Stop only once the model call is in flight; stopping earlier scored a harness race, not Swarm.
+  await until(() => getLive(id).isRunning && model.requests.length >= 1, 2000); await new Promise(r => setTimeout(r, 150));
   interrupt(id, undefined, 'user'); await settleAgentJobs();
   const v = view(id);
   record({ id: 'P27', item: 10, title: 'stop mid-reply', finished: null, promise_kept: null, clarity: v.notices.some(n => /stop/i.test(n.text)) ? 2 : 1, quiet: null, no_duplicate: model.requests.length === 1 ? 1 : 0,

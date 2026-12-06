@@ -7,6 +7,7 @@ import { currentMessageCreate, currentCreateGuidance, redirectCreateLookup } fro
 import { ApiCreditsError, isCreditError } from '../lib/model-request-policy.js';
 import { classifyFailure, type FailureClass } from '../lib/failure-cause.js';
 import { clearPlanHold, recordPlanLimit } from '../providers/plan-holds.js';
+import { TurnRetryEnd, withTurnRetry, type AttemptFacts } from './turn-retry.js';
 import { abortable, currentRun, withRun, type RunScope } from './run-scope.js';
 import { connectedDate, connectionStatusLabel, fallbackAccountLabel, visibleConnections } from '../connection-details.js';
 import { AppToolFailure } from './app-errors.js';
@@ -603,10 +604,25 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
       };
       iterations++;
       ctx.learningIteration=iterations;
-      const result = await withNativeTools(userId, nativeCall, () => callModel(ctx, tools, ctrl.signal));
+      // turn_retry (PAR-01, PAR-02): the model call alone is retried, never a tool call. Off = as main.
+      const result = await withTurnRetry<{ output: any[] }>({ userId, botId, jobId, signal: ctrl.signal, ...retryProvider(),
+        onWait: detail => setLive(botId, { activity: { kind: 'thinking', detail, since: now() } }) }, async () => {
+        const facts: AttemptFacts = { streamedText: false, toolCall: false };
+        const toolsBefore = toolRows.length;
+        const ranTool = () => toolRows.length !== toolsBefore || !!nativeBoundary || !!nativeFailure;
+        callFacts.set(ctx, facts);
+        try {
+          const result = await withNativeTools(userId, nativeCall, () => callModel(ctx, tools, ctrl.signal));
+          facts.toolCall ||= ranTool() || result.output.some((o: any) => o.type === 'function_call');
+          return { ok: true, result, facts };
+        } catch (error) {
+          facts.toolCall ||= ranTool();
+          return { ok: false, error, facts };
+        } finally { callFacts.delete(ctx); }
+      }, result => !result.output.some((o: any) => o.type === 'function_call') && !replyText(result.output).trim());
       if (nativeFailure) throw nativeFailure;
       appendHistory(botId, result.output);
-      finalText = result.output.filter((item: any) => item.type === 'message').flatMap((item: any) => item.content ?? []).filter((part: any) => part.type === 'output_text').map((part: any) => part.text).join('\n');
+      finalText = replyText(result.output);
       if (nativeBoundary === 'approval' || nativeBoundary === 'end') return;
       // Tool results are already persisted. A fresh generation consumes them;
       // it never replays the completed calls just to continue the same job.
@@ -659,9 +675,9 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
       : undefined;
     // No plan and no key is owner-fixable: a connect prompt, never an error and never retried.
     const needsAccess = !ctrl.signal.aborted && !credits && isModelAccessRequired(e);
-    const msg = ctrl.signal.aborted ? interruptionMessage(ctrl.signal) : credits ? 'Out of API credits' : needsAccess ? MODEL_ACCESS_NOTICE : `Something went wrong: ${redactText(String(e?.message ?? e))}`;
+    const msg = ctrl.signal.aborted ? interruptionMessage(ctrl.signal) : credits ? 'Out of API credits' : needsAccess ? MODEL_ACCESS_NOTICE : e instanceof TurnRetryEnd ? e.message : `Something went wrong: ${redactText(String(e?.message ?? e))}`;
     // Internal failure metadata (MPR-03.1): only logged. The notice, its copy and retries stay as they are.
-    const failure = failureCause(ctrl.signal.aborted ? ctrl.signal.reason ?? e : e, { streamedText: replyShown.has(ctx), toolDispatched: toolRows.length > 0 });
+    const failure = failureCause(ctrl.signal.aborted ? ctrl.signal.reason ?? e : e instanceof TurnRetryEnd && e.original !== undefined ? e.original : e, { streamedText: replyShown.has(ctx), toolDispatched: toolRows.length > 0 });
     // Plan limit hold (MPR-03.3): recorded only (flag plan_limit_hold, off by default). The notice is unchanged.
     if (!ctrl.signal.aborted && (failure?.cause === 'usage_limit' || failure?.cause === 'rate_limit')) recordPlanLimit({ userId, provider: llmProvider(), error: e, botId, jobId });
     // A stalled run did real work: keep its steps with the error so it is reviewed before a retry.
@@ -1059,13 +1075,22 @@ function turnAudience(ctx: Pick<ToolCtx, 'roomId'>): { audience?: 'internal' } {
 const imageWarnings = new WeakSet<ToolCtx>();
 /** Turns whose reply text reached the user (a draft, a streamed row or a final message): never safe to retry. */
 const replyShown = new WeakSet<ToolCtx>();
+/** What the model call in flight for a turn has left behind (turn_retry). Set only around a call. */
+const callFacts = new WeakMap<ToolCtx, AttemptFacts>();
+const noteShown = (ctx: ToolCtx) => { replyShown.add(ctx); const facts = callFacts.get(ctx); if (facts) facts.streamedText = true; };
+/** The joined output_text of a model output's messages. */
+const replyText = (output: any[]): string => output.filter((item: any) => item.type === 'message').flatMap((item: any) => item.content ?? []).filter((part: any) => part.type === 'output_text').map((part: any) => part.text).join('\n');
+/** The provider facts classifyFailure needs to read a model failure. */
+function retryProvider(): { provider: string; billing: 'plan' | 'api' } {
+  const p = llmProvider();
+  return { provider: p === 'claude-cli' ? 'claude' : p === 'codex-cli' ? 'codex' : p === 'openrouter' ? 'openrouter' : 'openai', billing: p.endsWith('-cli') ? 'plan' : 'api' };
+}
 
 /** The shared failure cause for logs. Pure, and it never throws into the failure path. No message text. */
 function failureCause(error: unknown, facts: { streamedText: boolean; toolDispatched: boolean }): Partial<FailureClass> | undefined {
   try {
-    const p = llmProvider();
-    const provider = p === 'claude-cli' ? 'claude' : p === 'codex-cli' ? 'codex' : p === 'openrouter' ? 'openrouter' : 'openai';
-    const { cause, retryable, ownerFixable, httpStatus, window, resetsAt, resetApprox } = classifyFailure(error, { ...facts, provider, billing: p.endsWith('-cli') ? 'plan' : 'api' });
+    const { provider, billing } = retryProvider();
+    const { cause, retryable, ownerFixable, httpStatus, window, resetsAt, resetApprox } = classifyFailure(error, { ...facts, provider, billing });
     return { cause, retryable, ownerFixable, provider, ...(httpStatus ? { httpStatus } : {}), ...(window ? { window } : {}), ...(resetsAt ? { resetsAt, resetApprox } : {}) };
   } catch { return undefined; }
 }
@@ -1199,7 +1224,7 @@ async function callModel(ctx: ToolCtx, toolsPromise: Promise<any[]>, signal: Abo
     if (draftOff || signal.aborted || draftText === draftSent) return;
     draftSent = draftText;
     drafted = true;
-    replyShown.add(ctx);
+    noteShown(ctx);
     hub.emit(userId, { type: 'draft', botId, text: draftText });
   };
   const draft = (value: string) => {
@@ -1228,7 +1253,7 @@ async function callModel(ctx: ToolCtx, toolsPromise: Promise<any[]>, signal: Abo
     const b: RowBody = { type: 'message', role: 'assistant', text, streaming, ...turnAudience(ctx) };
     if (msgSeq === null) msgSeq = appendRow(botId, 'message', b).seq;
     else updateRow(botId, msgSeq, b);
-    if (text) replyShown.add(ctx);
+    if (text) noteShown(ctx);
     lastFlush = Date.now();
   };
 
@@ -1243,6 +1268,7 @@ async function callModel(ctx: ToolCtx, toolsPromise: Promise<any[]>, signal: Abo
         case 'response.output_text.delta':
           if (!receivedText) { latency('model_first_text', modelStart, { botId, model }); receivedText = true; }
           text += ev.delta;
+          if (ev.delta) { const facts = callFacts.get(ctx); if (facts) facts.streamedText = true; }
           if (operational && typeof ev.delta === 'string') { draftCurrent += ev.delta; draft(draftDone + draftCurrent); }
           if (msgSeq === null || Date.now() - lastFlush >= 75) flush(true);
           else if (!flushTimer) flushTimer = setTimeout(() => {
@@ -1253,10 +1279,12 @@ async function callModel(ctx: ToolCtx, toolsPromise: Promise<any[]>, signal: Abo
           if (ev.item?.type === 'web_search_call' || (ev.item?.type !== 'x_search_call' && /search/.test(String(ev.item?.type ?? '')))) setLive(botId, { activity: { kind: 'searching_web', since: now() } });
           if (ev.item?.type === 'x_search_call') setLive(botId, { activity: { kind: 'searching_web', detail: 'X', since: now() } });
           if (ev.item?.type === 'message') setLive(botId, { activity: { kind: 'working', since: now() } });
+          if (ev.item?.type === 'function_call') { const facts = callFacts.get(ctx); if (facts) facts.toolCall = true; }
           break;
         case 'swarm.preview':
           // The CLI runner's reply text so far, parsed from the model's partial structured output.
           if (typeof ev.text === 'string') draft(ev.text);
+          if (typeof ev.text === 'string' && ev.text) { const facts = callFacts.get(ctx); if (facts) facts.streamedText = true; }
           break;
         case 'swarm.status':
           // A runner that cannot stream text reports progress instead (for example Codex writing its reply).
@@ -1314,7 +1342,7 @@ async function callModel(ctx: ToolCtx, toolsPromise: Promise<any[]>, signal: Abo
       if (item.type !== 'message' || !messageText(item)) continue;
       const citations = (item.content ?? []).flatMap((part: any) => (part.annotations ?? []).filter((a: any) => a.url).map((a: any) => ({ url: a.url, title: a.title })));
       appendRow(botId, 'message', { type: 'message', role: 'assistant', text: messageText(item), streaming: false, citations: citations.length ? citations : undefined, ...turnAudience(ctx) });
-      replyShown.add(ctx);
+      noteShown(ctx);
       if (!ctx.roomId && executionAudience(botId) !== 'internal') db.prepare('UPDATE bots SET unread = unread + 1 WHERE id=?').run(botId);
     }
   }
