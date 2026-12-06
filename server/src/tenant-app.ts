@@ -1,3 +1,4 @@
+import { publicVersion } from './public-config.js';
 import { startTenantMeter } from './runtime/tenant-meter.js';
 import { isTenant, tenantId } from './deployment.js';
 import { startTenantTunnel } from './runtime/tunnel-client.js';
@@ -84,13 +85,7 @@ app.use('/api/*', (c, next) => withUsage({ resolveUser: () => userFromCookieHead
 // Public health check: no provider, model, key presence or feature details (MF-001).
 app.get('/api/health', publicHealth);
 app.get('/api/health/details', requireUser, (c) => c.json({ ok: true, provider: env.llmProvider, model: defaultModel(), computers: computers.kind, desktop: env.localDesktop, apps: env.composioEnabled, features: { botCreation: true, botSetupVersion: 2, guidedSetup: true, messaging: true } }));
-const releaseManifest = new URL('./release-manifest.json', import.meta.url);
-app.get('/api/version', (c) => {
-  c.header('Cache-Control', 'no-store');
-  if (!fs.existsSync(releaseManifest)) return c.json({ revision: null }, 503);
-  const { revision, builtAt, frontendSha256, serverSha256 } = JSON.parse(fs.readFileSync(releaseManifest, 'utf8'));
-  return c.json({ revision, builtAt, frontendSha256, serverSha256 });
-});
+app.get('/api/version', publicVersion);
 // The companion program for local computers (public: it holds no secrets; the pairing token does).
 const companionScript = new URL('../../companion/swarm-companion.mjs', import.meta.url);
 app.get('/api/companion/script', (c) => {

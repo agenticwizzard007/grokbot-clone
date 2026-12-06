@@ -1,3 +1,4 @@
+import { publicVersion } from '../public-config.js';
 import { TenantMeter } from './meter.js';
 import { meterRoutes } from './meter-routes.js';
 import { tenantMeteringEnabled } from '../runtime/meter-contract.js';
@@ -89,6 +90,7 @@ export async function startPlatform() {
   platformRequestMiddleware(app);
   app.onError((_e,c)=>c.json({error:'The platform could not complete this request.'},503));
   app.get('/api/health',c=>c.json({ok:broker.ready,role:'platform'},broker.ready?200:503));
+  app.get('/api/version', publicVersion);
   for (const [route, file] of [['companion','swarm-companion.mjs'],['cli','cli-bridge.mjs']]) {
     app.get(`/api/${route}/script`, c => c.body(fs.readFileSync(new URL(`../../../companion/${file}`,import.meta.url),'utf8'),200,{'content-type':'text/javascript; charset=utf-8'}));
   }

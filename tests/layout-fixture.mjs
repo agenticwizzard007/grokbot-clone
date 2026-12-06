@@ -6,7 +6,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 
-export async function layoutServer({ root = path.resolve(new URL('..', import.meta.url).pathname), customization = false, dist, seed = 'tests/fixtures/layout.seed.mts', server = 'server/src/index.ts', allFlags = false } = {}) {
+export async function layoutServer({ root = path.resolve(new URL('..', import.meta.url).pathname), customization = false, dist, seed = 'tests/fixtures/layout.seed.mts', server = 'server/src/index.ts', allFlags = false, privacyPolicyUrl } = {}) {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-layout-'));
   async function port() { const s = net.createServer(); s.listen(0, '127.0.0.1'); await once(s, 'listening'); const p = s.address().port; await new Promise(r => s.close(r)); return p; }
   const apiPort = await port(), uiPort = await port(), base = `http://127.0.0.1:${uiPort}`;
@@ -20,6 +20,8 @@ export async function layoutServer({ root = path.resolve(new URL('..', import.me
     const source = fs.readFileSync(path.join(root, 'server/src/lib/flags.ts'), 'utf8').split('export const FLAGS = {')[1].split('} as const')[0];
     for (const [, name] of source.matchAll(/^\s+(\w+): '(?:off|on|log)',/gm)) env[`SWARM_FLAG_${name.toUpperCase()}`] = 'on';
   }
+  if (privacyPolicyUrl !== undefined) env.PRIVACY_POLICY_URL = privacyPolicyUrl;
+
   const children = [], logs = [];
   const preload = path.join(temp, 'offline.mjs');
   fs.writeFileSync(preload, `const fetchLocal = globalThis.fetch; globalThis.fetch = (input, init) => { const u = new URL(input instanceof Request ? input.url : input); if (['127.0.0.1', 'localhost'].includes(u.hostname)) return fetchLocal(input, init); return Promise.resolve(Response.json({ data: [], items: [] })); };`);

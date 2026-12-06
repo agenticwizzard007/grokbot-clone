@@ -1,3 +1,4 @@
+import { PrivacyPolicyLink } from '../PrivacyPolicy';
 import { SETTINGS_LABELS } from '../../lib/navigation';
 import { useUiConfig } from '../../customization';
 import { Page, Section, Card } from '../layout';
@@ -129,6 +130,7 @@ export function AppSettings({ onBackToChat }: { onBackToChat: () => void }) {
           </Card>
         </Section>
       ))}
+      <PrivacyPolicyLink />
       {!groups.length && <div className="settings-nav__empty" role="status">No settings match “{q}”.</div>}
     </nav>
   );

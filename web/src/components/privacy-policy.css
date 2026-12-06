@@ -1,0 +1,6 @@
+.privacy-policy-entry { display: contents; }
+.privacy-policy-entry--visible { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.privacy-policy-entry--visible > main { flex: 1; min-height: 0; overflow-y: auto; }
+.privacy-policy-footer { flex: none; text-align: center; padding: 4px 16px max(8px, env(safe-area-inset-bottom)); }
+.privacy-policy-link { display: inline-flex; align-items: center; min-height: 44px; color: var(--color-text-secondary); text-decoration: underline; text-underline-offset: 3px; }
+.settings-nav > .privacy-policy-link { margin: 0 16px; }

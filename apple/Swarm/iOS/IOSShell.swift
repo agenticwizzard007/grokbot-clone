@@ -130,6 +130,9 @@ struct IOSAppMenuItems: View {
 ///
 /// Extension point: a "Linked Mac" section (status, unlink) belongs here.
 struct IOSSettingsSections: View {
+    @AppStorage("serverAddress") private var serverAddress = ServerAddress.defaultURL.absoluteString
+    @State private var privacyPolicy: URL?
+
     var body: some View {
         LinkedMacSection()
         // Needs-you notifications: On or Off, and how to turn them on (Notifications.swift).
@@ -137,9 +140,31 @@ struct IOSSettingsSections: View {
         Section {
             LabeledContent("Version", value: AppVersion.display)
                 .accessibilityIdentifier("app-version")
+            if let privacyPolicy {
+                Link("Privacy policy", destination: privacyPolicy)
+                    .accessibilityIdentifier("privacy-policy")
+            }
         } header: { Text("About this app") }
+        .task(id: serverAddress) {
+            privacyPolicy = nil
+            guard let server = try? ServerAddress(serverAddress, allowLocalHTTP: AppModel.allowsLocalHTTP) else { return }
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.httpCookieStorage = nil
+            configuration.httpShouldSetCookies = false
+            let session = URLSession(configuration: configuration)
+            defer { session.finishTasksAndInvalidate() }
+            let request = URLRequest(url: server.url.appendingPathComponent("api/version"), cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+            guard let (data, response) = try? await session.data(for: request), !Task.isCancelled,
+                  let http = response as? HTTPURLResponse, [200, 503].contains(http.statusCode),
+                  let value = try? JSONDecoder().decode(PublicPolicy.self, from: data),
+                  let text = value.privacyPolicyUrl, let url = URL(string: text),
+                  url.scheme == "https", url.host != nil, url.user == nil, url.password == nil else { return }
+            privacyPolicy = url
+        }
     }
 }
+
+private struct PublicPolicy: Decodable { let privacyPolicyUrl: String? }
 
 enum AppVersion {
     static var display: String {
