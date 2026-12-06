@@ -8,11 +8,12 @@ import { legacyWritableRows } from '../platform/legacy-database-fence.js';
 interface RunRow {
   id: string; user_id: string; bot_id: string; routine_id: string; routine_name: string;
   job_id: string | null; kind: string; status: RoutineRunStatus; error: string | null;
-  created_at: number; started_at: number | null; finished_at: number | null;
+  created_at: number; started_at: number | null; finished_at: number | null; history_note?: string | null;
 }
+// note is only present on rows written while routine_occurrences is on, so the response is unchanged otherwise.
 const view = (r: RunRow): RoutineRun => ({ id: r.id, botId: r.bot_id, routineId: r.routine_id,
   routineName: r.routine_name, jobId: r.job_id, kind: r.kind, status: r.status, error: r.error,
-  createdAt: r.created_at, startedAt: r.started_at, finishedAt: r.finished_at });
+  createdAt: r.created_at, startedAt: r.started_at, finishedAt: r.finished_at, ...(r.history_note ? { note: r.history_note } : {}) });
 
 export function getRoutineRun(userId: string, runId: string): RoutineRun {
   const r = db.prepare('SELECT * FROM routine_executions WHERE id=? AND user_id=?').get(runId, userId) as RunRow | undefined;
@@ -27,9 +28,11 @@ export function listRoutineRuns(userId: string, botId: string, routineId?: strin
 }
 
 /** Called inside the same transaction as durable job acceptance; duplicate fire slots never enqueue. */
-export function reserveRoutineRun(input: { userId: string; botId: string; routineId: string; name: string; kind: string; fireKey: string }) {
+export function reserveRoutineRun(input: { userId: string; botId: string; routineId: string; name: string; kind: string; fireKey: string;
+  occurrenceKey?: string; definitionRev?: number; reportState?: string; historyNote?: string }) {
   writeOwner(input.userId, input.botId);
-  if (!db.prepare('SELECT 1 FROM routines WHERE id=? AND bot_id=?').get(input.routineId, input.botId)) throw new DeliverableError('Routine not found.', 404);
+  const routine = db.prepare('SELECT revision FROM routines WHERE id=? AND bot_id=?').get(input.routineId, input.botId) as { revision: number | null } | undefined;
+  if (!routine) throw new DeliverableError('Routine not found.', 404);
   const existing = db.prepare('SELECT * FROM routine_executions WHERE routine_id=? AND fire_key=?').get(input.routineId, input.fireKey) as RunRow | undefined;
   if (existing) {
     if (existing.user_id !== input.userId || existing.bot_id !== input.botId) throw new DeliverableError('Not found.', 404);
@@ -38,9 +41,24 @@ export function reserveRoutineRun(input: { userId: string; botId: string; routin
   const active = db.prepare("SELECT 1 FROM routine_executions WHERE routine_id=? AND status IN ('queued','running','waiting')").get(input.routineId);
   if (active) throw new DeliverableError('its previous run is still going', 409);
   const id = newId('routine_run');
-  db.prepare("INSERT INTO routine_executions(id,user_id,bot_id,routine_id,routine_name,fire_key,kind,status,created_at) VALUES(?,?,?,?,?,?,?,'queued',?)")
-    .run(id, input.userId, input.botId, input.routineId, input.name, input.fireKey, input.kind, now());
+  // The run pins the routine revision it was admitted under (MPR-02.1); a later edit does not change it.
+  db.prepare(`INSERT INTO routine_executions(id,user_id,bot_id,routine_id,routine_name,fire_key,kind,status,created_at,occurrence_key,definition_rev,report_state,history_note)
+    VALUES(?,?,?,?,?,?,?,'queued',?,?,?,?,?)`)
+    .run(id, input.userId, input.botId, input.routineId, input.name, input.fireKey, input.kind, now(),
+      input.occurrenceKey ?? null, input.definitionRev ?? routine.revision ?? 1, input.reportState ?? null, input.historyNote ?? null);
   return { run: getRoutineRun(input.userId, id), created: true };
+}
+
+/**
+ * A history row for scheduled runs that did not happen (routine_occurrences on only). It is never a run:
+ * no job, already finished, status cancelled (the status list is unchanged), kind 'missed'.
+ * Idempotent on (routine_id, fire_key) with fire_key missed:<occurrence_key>.
+ */
+export function recordMissedRun(input: { userId: string; botId: string; routineId: string; name: string; occurrenceKey: string; definitionRev: number; note: string; at: number }) {
+  writeOwner(input.userId, input.botId);
+  db.prepare(`INSERT OR IGNORE INTO routine_executions(id,user_id,bot_id,routine_id,routine_name,fire_key,kind,status,created_at,finished_at,occurrence_key,definition_rev,report_state,history_note)
+    VALUES(?,?,?,?,?,?,'missed','cancelled',?,?,?,?,'missed',?)`)
+    .run(newId('routine_run'), input.userId, input.botId, input.routineId, input.name, `missed:${input.occurrenceKey}`, input.at, input.at, input.occurrenceKey, input.definitionRev, input.note);
 }
 
 function jobOwner(jobId: string, botId: string) {

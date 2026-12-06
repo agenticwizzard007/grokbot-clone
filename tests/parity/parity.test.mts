@@ -290,12 +290,18 @@ test('P02 routine due while the server was down: it runs once on start', async (
   // due every minute, last ran 10 minutes ago: at least one occurrence was missed
   db.prepare("INSERT INTO routines(id,bot_id,name,prompt,schedule,timezone,enabled,created_at,last_run_at) VALUES (?,?,?,?,?,?,1,?,?)").run(rt, id, 'Minute check', 'Say tick.', `${(new Date().getUTCMinutes() + 30) % 60} * * * *`, 'UTC', Date.now() - 3600_000, Date.now() - 3600_000);
   model.use(() => ({ output: [msg('tick')] }));
+  // S5: with routine_occurrences on, the due scan in tickProactive replaces croner timers. The server saw the
+  // routine before it went down (discovered_through 1h ago); the immediate tick on start is the detection point.
+  const { flagMode } = await import('../../server/src/lib/flags.js');
+  const occurrences = flagMode('routine_occurrences', user.id) === 'on';
+  if (occurrences) db.prepare('UPDATE routines SET discovered_through=? WHERE id=?').run(Date.now() - 3600_000, rt);
   routines.initRoutines(enqueue);
+  if (occurrences) { routines.scanRoutineOccurrences(Date.now()); routines.scanRoutineOccurrences(Date.now() + 60_000); }
   await new Promise(r => setTimeout(r, 1500)); await settleAgentJobs();
-  const runs = (db.prepare('SELECT COUNT(*) n FROM routine_executions WHERE routine_id=?').get(rt) as any).n;
+  const runs = (db.prepare("SELECT COUNT(*) n FROM routine_executions WHERE routine_id=? AND kind<>'missed'").get(rt) as any).n;
   routines.unscheduleRoutine(rt);
   record({ id: 'P02', item: 6, title: 'missed routine runs once after start', finished: runs >= 1 ? 1 : 0, promise_kept: runs >= 1 ? 1 : 0, clarity: null, quiet: null, no_duplicate: runs <= 1 ? 1 : 0,
-    notes: `occurrence 30 min ago (last ran 1h ago); runs after start ${runs}` });
+    notes: `occurrence 30 min ago (last ran 1h ago); runs after start ${runs}; detection ${occurrences ? 'occurrence scan' : 'croner timers'}` });
 });
 test('P03 restart while a write was in flight: no silent replay', async () => {
   const id = bot();

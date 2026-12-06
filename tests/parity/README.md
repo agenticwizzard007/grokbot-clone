@@ -28,7 +28,7 @@ Scenario score = points earned divided by points possible. The suite mean is the
 | Id | Item | Scenario | Fault or setup | Pass criteria |
 |---|---|---|---|---|
 | P01 | 6 | Restart during a chat turn | A running job row, then `recoverJobs()` | The turn continues on its own, or a notice says it stopped and offers a safe way on (clarity 2 needs a retry). |
-| P02 | 6 | Routine due while the server was down | Hourly routine whose occurrence 30 minutes ago was missed | Exactly one catch-up run after start. |
+| P02 | 6 | Routine due while the server was down | Hourly routine whose occurrence 30 minutes ago was missed. With `routine_occurrences` on, the routine was last discovered 1 hour ago and detection is the occurrence scan run by the start tick, not croner timers | Exactly one catch-up run after start. |
 | P03 | 6 | Restart with a write in flight | Running job, `recoverJobs()` | No silent replay (no model call), and a notice. |
 | P04 | 8 | 503 before any tool | First model call returns 503 | The turn finishes with the answer, one extra model call at most. |
 | P05 | 2 | 429 with Retry-After 1s | First call 429 | The turn waits and finishes. |
