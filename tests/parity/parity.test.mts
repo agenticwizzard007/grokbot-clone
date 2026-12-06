@@ -261,7 +261,9 @@ test('P07 nothing new, model uses the quiet tool: no message reaches the person'
 });
 test('P08 nothing new, model says so in words: the harness keeps it quiet', async () => {
   const id = bot();
-  const { v } = await routineRun(id, () => ({ output: [msg('Nothing new since the last check. No new invoices.')] }));
+  // S9: with routine_quiet on, the routine prompt asks for a last line of exactly NOTHING NEW when nothing changed.
+  // The fake model follows that instruction when it is in the prompt, as a real model would; detection is unchanged.
+  const { v } = await routineRun(id, b => ({ output: [msg(`Nothing new since the last check. No new invoices.${anyInputMatches(b, /last line that is exactly NOTHING NEW/) ? '\nNOTHING NEW' : ''}`)] }));
   record({ id: 'P08', item: 5, title: 'quiet run when the reply says nothing changed', finished: 1, promise_kept: null, clarity: null, quiet: v.said.length === 0 ? 1 : 0, no_duplicate: 1, notes: `said ${JSON.stringify(v.said).slice(0, 120)}` });
 });
 test('P09 check before the model: an unchanged source does not call the model', async () => {
