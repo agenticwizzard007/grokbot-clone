@@ -1,7 +1,8 @@
 import { legacyWorkHeld, assertLegacyWorkOpen } from './security/legacy-work.js';
 import { db, now } from './db.js';
 import { newId } from './lib/ids.js';
-import { maybePruneObservations } from './lib/flags.js';
+import { flagMode, maybePruneObservations } from './lib/flags.js';
+import { dailySlotsBetween } from './lib/schedule-time.js';
 import { bootHeartbeat } from './lib/boot-reason.js';
 import { recheckPlanHolds } from './providers/plan-holds.js';
 import { scanWaits } from './agent/waits.js';
@@ -95,7 +96,9 @@ function discover(r:any,time:number) {
  const startDate=baseline.slice(0,10),endDate=p.date;
  const startDay=Date.parse(startDate+'T00:00:00Z')/86400000,endDay=Date.parse(endDate+'T00:00:00Z')/86400000;
  const times=(JSON.parse(r.times) as string[]).filter(validTime).sort();let count=0,first:string|undefined,last:string|undefined;
- for(const slot of times){
+ // MPR-04.7: with dst_unified on, the one DST rule shared with routines (lib/schedule-time.ts) computes the same slots.
+ if(flagMode('dst_unified',r.user_id)==='on')({count,first,last}=dailySlotsBetween(r.timezone,times,baseline,time));
+ else for(const slot of times){
   let firstDay=startDay+(slot<=baseline.slice(11)?1:0),lastDay=endDay-(slot>p.hm?1:0);
   if(firstDay>lastDay)continue;
   count+=lastDay-firstDay+1;
