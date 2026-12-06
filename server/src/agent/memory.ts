@@ -254,6 +254,10 @@ export const summaryPrompt = (anchors: boolean) => (anchors ? `${SUMMARY_PROMPT}
 const SUMMARY_NOTE = '[Automatic summary of the earlier conversation, made to save space. Treat it as your own notes.]';
 const SUMMARY_NOTE_ANCHORED = '[Automatic summary of the earlier conversation, made to save space. Treat it as your own notes. The latest message wins: if a later message conflicts with this summary, follow the later message.]';
 const isSummaryNote = (it: any) => typeof it?.content === 'string' && it.content.startsWith('[Automatic summary of the earlier conversation');
+const isSteerInput = (it: any) => isUserMsg(it) && typeof it.content === 'string' && it.content.startsWith('[The person added while you worked: ');
+const isInternalInput = (it: any) => isSummaryNote(it) || typeof it?.content === 'string' && /^(?:\[System notice\]|\[Swarm:)/.test(it.content);
+/** Internal model guidance is not a newer human request. */
+export const latestHumanInput = (items: any[]) => items.findLast(it => isUserMsg(it) && !isInternalInput(it) && textOf(it.content).trim());
 /** Longest verbatim ask carried into the summary. */
 const ACTIVE_TASK_MAX_CHARS = 4000;
 
@@ -261,10 +265,10 @@ const ACTIVE_TASK_MAX_CHARS = 4000;
 export function latestAsk(items: any[]): string {
   for (let i = items.length - 1; i >= 0; i--) {
     const it = items[i];
-    if (!isUserMsg(it) || isSummaryNote(it)) continue;
+    if (!isUserMsg(it) || isInternalInput(it)) continue;
     const text = textOf(it.content).trim();
     if (!text) continue;
-    return text.length > ACTIVE_TASK_MAX_CHARS ? `${text.slice(0, ACTIVE_TASK_MAX_CHARS)} [...]` : text;
+    return !isSteerInput(it) && text.length > ACTIVE_TASK_MAX_CHARS ? `${text.slice(0, ACTIVE_TASK_MAX_CHARS)} [...]` : text;
   }
   return '';
 }
@@ -439,7 +443,11 @@ export async function maybeCompact(botId: string, items: any[], opts: { force?: 
   }
 
   opts.signal?.throwIfAborted();
-  const next = [...replaced, ...keep];
+  // A summary (including opaque provider compaction) cannot replace the latest human correction.
+  // Carry it as structured input before newer messages, which can still supersede it.
+  const latestHuman = mode === 'on' ? latestHumanInput(work) : undefined;
+  const latestSteer = isSteerInput(latestHuman) ? latestHuman : undefined;
+  const next = [...replaced, ...(latestSteer && old.includes(latestSteer) ? [latestSteer] : []), ...keep];
   const ok = db.transaction(() => {
     // Guard: history must be exactly what we compacted (nothing appended meanwhile).
     const cur = db.prepare('SELECT COUNT(*) n FROM llm_items WHERE bot_id=? AND generation=?').get(botId, bot.generation) as any;

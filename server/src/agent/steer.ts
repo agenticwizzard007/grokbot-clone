@@ -3,9 +3,9 @@
  *
  * A message sent with mode 'steer' while a chat turn runs is stored here as a pending steer
  * instead of a queued turn. At the safe point after each recorded tool result (agent/loop.ts
- * processCalls) pending steers are attached, in created order, to that newest tool result's
- * output as "[The person added while you worked: <text>]" and marked applied in one
- * transaction, so the next model call sees each steer exactly once.
+ * processCalls) pending steers are stored, in created order, as human input beside the tool
+ * batch checkpoint and marked applied in the same transaction. The next model call sees
+ * each steer exactly once, after the batch's paired tool results.
  *
  * Steers that never reached a safe point are never lost: when the turn ends they become one
  * queued user turn (the normal queue path), and after a restart recovery does the same. Stop
@@ -18,7 +18,7 @@ import { assertTenant } from '../deployment.js';
 import { isOn, observe } from '../lib/flags.js';
 import { describeTool } from '../activity/describe.js';
 import { legacyWritableRows } from '../platform/legacy-database-fence.js';
-import { emitBot, getBotRow, getLive, setLive } from '../store.js';
+import { appendHistory, emitBot, getBotRow, getLive, setLive } from '../store.js';
 
 db.exec(`CREATE TABLE IF NOT EXISTS turn_steers (
   id TEXT PRIMARY KEY,
@@ -84,31 +84,40 @@ export function stepLabel(name: string, args: unknown, label: string, userId?: s
   }
 }
 
-function withSteers(output: unknown, lines: string[]): string | any[] {
-  const note = lines.join('\n');
-  if (Array.isArray(output)) return [...output, { type: 'input_text', text: note }];
-  const base = typeof output === 'string' ? output : output === undefined || output === null ? '' : JSON.stringify(output);
-  return base ? `${base}\n\n${note}` : note;
+export type SteerInput = { role: 'user'; content: string };
+type SteerBatch = { outputs: any[]; steerInputs?: SteerInput[]; calls: { call_id: string }[] };
+
+/** Keep human input outside truncatable tool payloads and after all paired tool results. */
+export function toolBatchHistory(state: SteerBatch, interrupted = false): any[] {
+  return [...state.outputs.map(({ __endTurn, ...output }: any) => output),
+    ...(interrupted ? state.calls.map(call => ({ type: 'function_call_output', call_id: call.call_id,
+      output: 'Interrupted by a restart. This action may not have run or its result may be unknown. Check its durable activity before taking any further action. Do not repeat it automatically.' })) : []),
+    ...(state.steerInputs ?? [])];
+}
+
+/** recoverJobs owns the transaction that restores this checkpoint and removes pending_turns. */
+export function restoreSteerCheckpoint(botId: string, state: SteerBatch & { steerCheckpoint?: boolean }): void {
+  if (state.steerCheckpoint) appendHistory(botId, toolBatchHistory(state, true));
 }
 
 /**
- * The safe point. Attaches every pending steer of this job, oldest first, to `item` (the newest
- * function_call_output that goes to the model) and marks them applied in the same transaction.
- * `step` describes the call that produced `item`; it is only read when something was applied.
+ * The safe point. Persist the caller's tool result/checkpoint and human inputs in the same
+ * transaction as consumption. No applied status is published before durable delivery exists.
  * Returns the activity line, or undefined when nothing was applied. With the flag off it does
  * nothing and reads nothing.
  */
-export function applySteers(input: { userId: string; botId: string; jobId?: string; callId: string; item: { output: unknown }; step: () => { name?: string; args?: unknown; label?: string } | undefined }): string | undefined {
-  const { userId, botId, jobId, callId, item } = input;
+export function applySteers(input: { userId: string; botId: string; jobId?: string; callId: string; checkpoint: (instructions: SteerInput[]) => void; step: () => { name?: string; args?: unknown; label?: string } | undefined }): string | undefined {
+  const { userId, botId, jobId, callId } = input;
   if (!jobId || !isOn(FLAG, userId)) return undefined;
   const at = now();
   const applied = db.transaction(() => {
     const pending = db.prepare(`SELECT id,text FROM turn_steers WHERE job_id=? AND bot_id=? AND status='pending' ${ORDER}`).all(jobId, botId) as { id: string; text: string }[];
     const mark = db.prepare("UPDATE turn_steers SET status='applied',decided_at=?,applied_after=? WHERE id=? AND status='pending'");
-    return pending.filter(s => mark.run(at, callId, s.id).changes === 1);
+    const consumed = pending.filter(s => mark.run(at, callId, s.id).changes === 1);
+    if (consumed.length) input.checkpoint(consumed.map(s => ({ role: 'user', content: steerLine(s.text) })));
+    return consumed;
   })();
   if (!applied.length) return undefined;
-  item.output = withSteers(item.output, applied.map(s => steerLine(s.text)));
   const step = input.step();
   const note = appliedNote(stepLabel(step?.name ?? '', step?.args, step?.label ?? '', userId));
   publishSteers(botId, Object.fromEntries(applied.map(s => [s.id, note])));

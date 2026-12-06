@@ -13,3 +13,8 @@ CREATE TABLE IF NOT EXISTS tool_dispatches (
   bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE, call_id TEXT NOT NULL,
   tool TEXT NOT NULL, arguments_hash TEXT NOT NULL, state TEXT NOT NULL,
   created_at INTEGER NOT NULL, finished_at INTEGER, PRIMARY KEY(bot_id,call_id));`);
+
+// Preserve dispatch ownership across retries with fresh provider call IDs. Legacy rows are reconciled conservatively.
+if (!(db.prepare('PRAGMA table_info(tool_dispatches)').all() as { name: string }[]).some(column => column.name === 'job_id')) {
+  db.exec('ALTER TABLE tool_dispatches ADD COLUMN job_id TEXT');
+}

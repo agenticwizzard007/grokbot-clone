@@ -5,10 +5,10 @@ import { assertTenant } from '../deployment.js';
 import { selectedCli } from '../cli/store.js';
 import { legacyWritableRows } from '../platform/legacy-database-fence.js';
 import { publishNativeEvent } from '../native/events.js';
-import { appendRow, getBotRow, getRow, updateRow } from '../store.js';
+import { appendHistory, appendRow, getBotRow, getRow, loadHistory, updateRow } from '../store.js';
 import type { NoticeBody, RowBody } from '../types.js';
 import { resumableComputerWait, type ComputerJobRow } from '../computers/job-store.js';
-import { convertSteersOnRecovery } from './steer.js';
+import { convertSteersOnRecovery, restoreSteerCheckpoint } from './steer.js';
 import { pinJobBinding, resumedNotice } from './binding.js';
 import { accountAgentCli } from '../cli/catalog.js';
 import { routineRecoveryChat } from '../routine-recovery.js';
@@ -66,11 +66,22 @@ export function recoverJobs() {
     // Commit the notice and terminal states together, so another restart cannot lose or duplicate the notice.
     db.prepare(`UPDATE agent_jobs SET state='uncertain',finished_at=? WHERE state='running' AND json_extract(trigger,'$.type')!='learning-review' AND (${jobs})`).run(recoveredAt);
     convertSteersOnRecovery(acceptJob); // MPR-13.4: unapplied steers become one queued turn per Bot, never lost.
-    return db.prepare(`SELECT id,user_id,bot_id,trigger FROM agent_jobs WHERE state='queued' AND json_extract(trigger,'$.type')!='learning-review' AND (${jobs}) ORDER BY created_at,id`).all() as { id: string; user_id: string; bot_id: string; trigger: string }[];
+    const queued = db.prepare(`SELECT id,user_id,bot_id,trigger FROM agent_jobs WHERE state='queued' AND json_extract(trigger,'$.type')!='learning-review' AND (${jobs}) ORDER BY created_at,id`).all() as { id: string; user_id: string; bot_id: string; trigger: string }[];
+    // A continuation occupies the interrupted turn's place, ahead of messages accepted while it ran.
+    const priority = (job: typeof queued[number]) => isOn('chat_restart_recovery', job.user_id) && JSON.parse(job.trigger).restartOfJobId ? 0 : 1;
+    return queued.sort((a, b) => priority(a) - priority(b));
   })();
 }
 
 interface InterruptedJob { id: string; bot_id: string; trigger: string; started_at: number }
+
+/** Rebuild the original human input, including attachments, even if the crash preceded history admission. */
+export function restartSource(botId: string, trigger: { type: string; restartOfJobId?: string }) {
+  if (trigger.type !== 'system' || !trigger.restartOfJobId || !isOn('chat_restart_recovery', getBotRow(botId)?.user_id)) return undefined;
+  const original = db.prepare('SELECT trigger FROM agent_jobs WHERE id=? AND bot_id=?').get(trigger.restartOfJobId, botId) as { trigger: string } | undefined;
+  const source = original && JSON.parse(original.trigger);
+  return source?.type === 'user' ? source : undefined;
+}
 
 /** Only chat turns the user watches resume automatically (the same turns that get a recovery notice). */
 function resumableTrigger(job: InterruptedJob) {
@@ -155,6 +166,7 @@ function recoverChat(job: InterruptedJob, recoveredAt: number) {
       const body = getRow(bot.id, approval.row_seq)?.body;
       if (body?.type === 'card' && body.card === 'approval') updateRow(bot.id, approval.row_seq, { ...body, status: 'expired' });
     }
+    restoreSteerCheckpoint(bot.id, state);
     db.prepare('DELETE FROM pending_turns WHERE bot_id=?').run(bot.id);
   }
   const uncertain = activity.some(step => step.status === 'uncertain');
@@ -206,16 +218,29 @@ function restartRecovery(job: InterruptedJob, trigger: any, botId: string, rows:
       : 'This request was interrupted by a restart before the Bot took any action. Any partial reply is incomplete. Use Retry to send the request again.',
     retry: { text }, recovery: { jobId: job.id, activity },
   });
-  if (resume) acceptJob(botId, {
-    type: 'system', parentJobId: job.id, restartOfJobId: job.id, retryText: text,
-    ...(trigger.coordinationRequestId ? { coordinationRequestId: trigger.coordinationRequestId } : {}),
-    ...(trigger.taskId ? { taskId: trigger.taskId } : {}), ...(trigger.goalId ? { goalId: trigger.goalId } : {}),
-    text: 'Automatic continuation after an app restart. Your previous turn on the latest user request was interrupted before you called any tool, so no action ran. Answer that request now from the start. Any partial reply you wrote before the restart is incomplete.',
-  });
+  if (resume) {
+    // A crash can fall between saving a model's calls and dispatching the first tool.
+    // Close those calls so the resumed provider input has no missing tool results.
+    const open = new Set<string>();
+    for (const item of loadHistory(botId)) {
+      if (item?.type === 'function_call') open.add(item.call_id);
+      if (item?.type === 'function_call_output') open.delete(item.call_id);
+    }
+    const dispatch = db.prepare('SELECT 1 FROM tool_dispatches WHERE bot_id=? AND call_id=?');
+    appendHistory(botId, [...open].map(call_id => ({ type: 'function_call_output', call_id,
+      output: dispatch.get(botId, call_id) ? 'An earlier tool result is unavailable. Check its outcome before taking further action. Do not repeat it automatically.'
+        : 'Interrupted before dispatch by an app restart. Replan from the original request.' })));
+    acceptJob(botId, {
+      type: 'system', parentJobId: job.id, restartOfJobId: job.id, retryText: text,
+      ...(trigger.coordinationRequestId ? { coordinationRequestId: trigger.coordinationRequestId } : {}),
+      ...(trigger.taskId ? { taskId: trigger.taskId } : {}), ...(trigger.goalId ? { goalId: trigger.goalId } : {}),
+      text: 'Automatic continuation after an app restart. Your previous turn on the latest user request was interrupted before you called any tool, so no action ran. Answer that request now from the start. Any partial reply you wrote before the restart is incomplete.',
+    });
+  }
   return true;
 }
-export function beginTool(botId: string, callId: string, tool: string, binding: string) {
-  return db.prepare("INSERT OR IGNORE INTO tool_dispatches(bot_id,call_id,tool,arguments_hash,state,created_at) VALUES(?,?,?,?,'dispatching',?)").run(botId, callId, tool, binding, now()).changes === 1;
+export function beginTool(botId: string, callId: string, tool: string, binding: string, jobId?: string) {
+  return db.prepare("INSERT OR IGNORE INTO tool_dispatches(bot_id,call_id,tool,arguments_hash,state,created_at,job_id) VALUES(?,?,?,?,'dispatching',?,?)").run(botId, callId, tool, binding, now(), jobId ?? null).changes === 1;
 }
 export function finishTool(botId: string, callId: string, successful: boolean) {
   db.prepare("UPDATE tool_dispatches SET state=?,finished_at=? WHERE bot_id=? AND call_id=?").run(successful ? 'completed' : 'uncertain', now(), botId, callId);
