@@ -70,6 +70,17 @@ test('successful review advances only through fully presented sources',()=>{
  const f=fixture();for(let i=0;i<9;i++)human(f,`User requirement ${i}`);const j=review(f);const p=parsed(f,j.jobId);assert.equal(p.sources.length,6);assert.equal(p.sourcePage.hasMore,true);
  finish(f,j);assert.equal(sources.humanSourceState(f.userId).pending,3);const next=review(f);parsed(f,next.jobId);finish(f,next);assert.equal(sources.humanSourceState(f.userId).pending,0);
 });
+
+test('chat-W3: failed reviews never generate new source work, but new human input still wakes Quinn',()=>{
+ const f=fixture();human(f,'Review this source');const first=review(f);
+ assert.match(first.trigger.text,/call stay_silent to finish without a reply/);
+ jobs.beginJob(first.jobId);jobs.finishJob(first.jobId,false);
+ c.onCoordinationJobFinished({userId:f.userId,botId:f.chief.id,jobId:first.jobId,status:'failed',finalText:'',trigger:first.trigger});
+ assert.equal(sources.humanSourceState(f.userId).pending,1,'failure never acknowledges unread input');
+ for(let scan=0;scan<6;scan++)assert.equal(review(f).jobId,first.jobId,'even after cooldown, failed work cannot wake itself');
+ assert.equal(enqueued.filter(j=>j.botId===f.chief.id).length,1);
+ human(f,'A new instruction');assert.notEqual(review(f).jobId,first.jobId);
+});
 test('long sources stay pending until every contiguous fragment is actually presented',()=>{
  const f=fixture();human(f,'x'.repeat(12000));const j=review(f),p=parsed(f,j.jobId),event=p.sources[0].eventSeq;
  assert.equal(p.sources[0].complete,false);sources.readHumanSource(f.userId,f.chief.id,event,8000,4000,j.jobId);finish(f,j);assert.equal(sources.humanSourceState(f.userId).pending,1);

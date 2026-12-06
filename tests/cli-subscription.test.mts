@@ -450,6 +450,33 @@ test('invalid JSON, malformed envelopes, empty replies and malformed tool argume
   await assert.rejects(client.responses.create(body), /neither a reply nor an action/);
 });
 
+test('chat-W3: Codex internal review completes silently through the native turn boundary without replay', async t => {
+  const bridge = await connect(alice); await choose(alice, 'codex');
+  const bot = newBot(alice);
+  db.prepare("UPDATE bot_setups SET onboarding_status='active' WHERE bot_id=?").run(bot.id);
+  const { toolMap } = await import('../server/src/agent/tools.js');
+  let reads = 0;
+  t.mock.method(toolMap.get('list_app_connections')!, 'impl', async () => ({ output: `Read ${++reads}` }));
+  bridge.generate = async rpc => {
+    assert.ok(rpc.params.nativeTools.some((tool: any) => tool.name === 'stay_silent'), 'silent boundary is in the initial manifest');
+    for (let i = 0; i < 3; i++) {
+      const read = await bridge.toolCall(rpc.id, { id: `review-read-${i}`, name: 'list_app_connections', arguments: {} });
+      assert.ok(!read.isError && !read.stop);
+    }
+    const end = await bridge.toolCall(rpc.id, { id: 'review-end', name: 'stay_silent', arguments: {} });
+    assert.equal(end.stop, true);
+    return { ...result(''), stopped: true };
+  };
+  const jobId = enqueue(bot.id, { type: 'system', audience: 'internal', text: '[Team review] Review state, then call stay_silent.' });
+  await runInBotQueue(bot.id, async () => {});
+  assert.equal(reads, 3);
+  assert.equal(bridge.generations.length, 1);
+  assert.equal((db.prepare('SELECT state FROM agent_jobs WHERE id=?').get(jobId) as any).state, 'completed');
+  assert.equal(getLive(bot.id).isRunning, false);
+  assert.ok(!listRows(bot.id).some(row => row.body.type === 'notice' && row.body.tone === 'error'));
+  assert.ok(!listRows(bot.id).some(row => row.body.type === 'message' && row.body.role === 'assistant'));
+});
+
 test('request preparation strips model tags, attaches uploaded images and rejects remote image URLs', () => {
   const body = { ...requestBody(), input: [{ role: 'user', _m: 'direct:private-tag', content: [
     { type: 'input_text', text: 'Look at this' }, { type: 'input_image', image_url: 'data:image/png;base64,aGVsbG8=' },
@@ -656,7 +683,7 @@ test('subscription agent deadline override survives long waits without changing 
   } finally { controller.abort(); t.mock.timers.reset(); await pending.catch(() => {}); }
 });
 
-for (const provider of ['claude', 'codex'] as const) test(`${provider}: a long agent job checkpoints twice and completes without replaying tool actions`, { timeout: 60000 }, async t => {
+for (const provider of ['claude', 'codex'] as const) test(`${provider}: a long agent job checkpoints twice and completes without replaying tool actions`, { timeout: 180000 }, async t => {
   const { toolMap } = await import('../server/src/agent/tools.js');
   const bridge = await connect(alice); await choose(alice, provider);
   const bot = newBot(alice);

@@ -30,6 +30,7 @@ const { setOverride, flagMode, FLAGS } = await import('../server/src/lib/flags.j
 const { createBot } = await import('../server/src/bots.js');
 const { listRows } = await import('../server/src/store.js');
 const { enqueue, settleAgentJobs } = await import('../server/src/agent/loop.js');
+const { hub } = await import('../server/src/lib/hub.js');
 
 after(async () => { await settleAgentJobs(); await model.close(); db.close(); fs.rmSync(temp, { recursive: true, force: true }); });
 
@@ -269,6 +270,75 @@ test('a backed reply sends no note in on mode (false alarm control)', async () =
     assert.deepEqual(v.shown, ['Saved your note as on.txt.']);
     assert.ok(observations(id).every(r => r.decision === 'pass'));
   });
+});
+
+test('chat-5: completed text answers and a packing list need no tool dispatch or hidden retry', async () => {
+  await withModes({ stop_gates: 'on' }, async () => {
+    for (const [ask, reply] of [
+      ['Make this shorter.', 'Done. Here is the shorter version: Please review this draft.'],
+      ['Write a three-line poem.', 'I created a three-line poem:\nRoses are red.\nViolets are blue.\nThis poem is for you.'],
+      ['Summarize the answer.', 'Let me summarize. The answer is four.'],
+      ['Give me a packing list.', 'Packing list:\n- [ ] Passport\n- [ ] Toothbrush'],
+    ]) {
+      const id = bot();
+      const v = await turn(id, ask, () => ({ output: [msg(reply)] }));
+      assert.equal(v.requests.length, 1, reply);
+      assert.deepEqual(v.shown, [reply]);
+      assert.deepEqual(v.hidden, []);
+      assert.ok(observations(id).every(r => r.decision === 'pass'));
+    }
+  });
+});
+
+test('chat-5: inline text never backs sending, saving, scheduling or creating an external document', () => {
+  for (const reply of [
+    'Done. Here is the draft: Hello. I sent it to Bob.',
+    'I saved the poem: Roses are red.',
+    'I created a draft in Gmail: Hello Bob.',
+    'Here is the summary: Four. I scheduled a reminder for tomorrow.',
+    'I created a poem: Roses are red. I saved it to Drive.',
+    'Done.',
+  ]) assert.equal(evaluateStopGates({ replyText: reply, dispatches: [] }, ['unbacked_claim'])[0].decision, 'fire', reply);
+  assert.equal(evaluateStopGates({ replyText: 'The answer is four. Let me check the source.', dispatches: [] }, ['announced_action'])[0].decision, 'fire');
+  assert.equal(evaluateStopGates({ replyText: 'Remaining work:\n- [ ] Send the summary', dispatches: [] }, ['open_checklist'])[0].decision, 'fire');
+});
+
+test('chat-6: rejected final rows are internal from their first publication, including during setup', async () => {
+  await withModes({ stop_gates: 'on' }, async () => {
+    for (const configuring of [false, true]) {
+      const id = configuring ? createBot(userId, { name: 'New gate bot' }).id : bot();
+      const published: any[] = [];
+      const unsubscribe = hub.subscribe(userId, event => {
+        if ('botId' in event && event.botId === id && event.type === 'rows') published.push(...structuredClone(event.rows));
+      });
+      try {
+        const v = await turn(id, 'Save the notes.', (_body, i) => ({ output: [msg(i ? 'The notes are not saved.' : 'I saved the notes.')] }));
+        const messages = published.filter(row => row.body.type === 'message' && row.body.role === 'assistant');
+        assert.ok(messages.length > 0);
+        assert.deepEqual(messages.filter(row => row.body.audience !== 'internal' && row.audience !== 'internal').map(row => row.body.text), ['The notes are not saved.']);
+        assert.ok(messages.filter(row => row.body.text === 'I saved the notes.').every(row => row.body.audience === 'internal'));
+        assert.deepEqual(v.hidden, ['I saved the notes.']);
+        assert.equal(v.requests.length, 2);
+        assert.equal((db.prepare('SELECT unread FROM bots WHERE id=?').get(id) as any).unread, 1);
+      } finally { unsubscribe(); }
+    }
+  });
+});
+
+test('chat-6: setup stream cuts retain main behavior with gates off and retry unpublished text with gates on', async () => {
+  setOverride(userId, 'turn_retry', 'on');
+  try {
+    for (const mode of ['off', 'on'] as const) {
+      await withModes({ stop_gates: mode }, async () => {
+        const id = createBot(userId, { name: 'Setup stream gate bot' }).id;
+        const v = await turn(id, 'Write one sentence about tea.', (_body, i) => i === 0
+          ? { breakAfterText: 'Tea is ' } : { output: [msg('Tea is warm.')] });
+        assert.deepEqual(v.shown, [mode === 'off' ? 'Tea is ' : 'Tea is warm.']);
+        assert.equal(v.requests.length, mode === 'off' ? 1 : 2);
+        assert.deepEqual(v.tools, [], 'only model text is retried');
+      });
+    }
+  } finally { setOverride(userId, 'turn_retry', null); }
 });
 
 test('the on path hook never throws and accepts on error', () => {

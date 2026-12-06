@@ -21,6 +21,11 @@ test('large catalogs keep prompt schemas and the manifest bounded', () => {
   assert.equal(searchToolCatalog(catalog, 'mcp_catalog_1_action_4095')[0].name, 'mcp_catalog_1_action_4095');
 });
 
+test('chat-W3: silent completion stays available in a large native tool manifest', () => {
+  const catalog = [tool('stay_silent', 'Finish without a reply'), ...Array.from({ length: 100 }, (_, i) => tool(`action_${i}`, 'Action'))];
+  assert.ok(assembleToolCatalog(catalog).tools.some(t => t.name === 'stay_silent'));
+});
+
 test('untrusted regex validation times out in a disposable worker while the host stays responsive', async () => {
   const evil = { type: 'function' as const, name: 'mcp_regex', parameters: { type: 'object', properties: { text: { type: 'string', pattern: '^(a+)+$' } }, required: ['text'] } };
   let ticks = 0; const tick = setInterval(() => ticks++, 20); const started = Date.now();

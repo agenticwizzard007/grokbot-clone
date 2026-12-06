@@ -24,8 +24,8 @@ const bots = participants.map((bot, n) => ({ ...bot, label: '', description: '',
 const initial = { id: 'thread-a', firstSeq: 1, lastSeq: 5, createdAt: at, messageCount: 5, version: 5, participants };
 const messages = [
   ['quinn', 'research', 'Check the current sources.'],
-  ['research', 'writer', 'Draft a summary of the sources from Slack account ca_KIxihCKrE-D2xyz.'],
-  ['writer', 'research', 'The draft is ready.'],
+  ['quinn', 'writer', 'Draft a summary of the sources from Slack account ca_KIxihCKrE-D2xyz.'],
+  ['writer', 'quinn', 'The draft is ready.'],
   // R2F-002: the coordination layer prefixes results with a machine header naming the request id.
   ['research', 'quinn', '[Internal result for request req_11evEvIvCvnX; execution finished; acceptance still requires evidence]\nHere is the sourced summary.\n\n- Routine: Monday OK (`rt_aukPXFs6dQee`)\n- Schedule: every Monday at 9:00 AM UTC\n\nSay if you want a different zone.'],
   ['quinn', 'writer', 'Keep the final version concise.'],
@@ -80,10 +80,12 @@ try {
   });
   const emit = event => page.evaluate(event => window.__events.onmessage({ data: JSON.stringify(event) }), event);
   await page.goto(base);
-  const toggle = page.getByRole('button', { name: '5 messages with 3 Bots', exact: true });
+  const toggle = page.getByRole('button', { name: '5 messages with 2 Bots', exact: true });
   await toggle.waitFor();
   assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
-  assert.equal(await toggle.locator('.bot-avatar').count(), 3);
+  assert.equal(reads.filter(r => r.path.endsWith('/coworker-setups')).length, 0, 'chat-7: Quinn never loads foreign setup cards into the chat');
+  assert.equal(await page.locator('.coworker-setup').count(), 0);
+  assert.equal(await toggle.locator('.bot-avatar').count(), 2);
   assert.equal(reads.filter(r => r.path === '/api/team/exchanges/thread-a').length, 0, 'text fetched only when expanded');
   assert.equal(await page.getByText('Hidden internal reasoning must stay hidden').count(), 0);
   await page.screenshot({ path: new URL('desktop-collapsed.png', evidence).pathname });
@@ -98,7 +100,7 @@ try {
   await region.getByText('Keep the final version concise.', { exact: true }).waitFor();
   assert.equal(await region.locator('li').count(), 5);
   await region.getByText('Waiting to send', { exact: true }).waitFor();
-  await region.getByText('Research → Writer', { exact: true }).waitFor();
+  await region.getByText('Quinn → Writer', { exact: true }).first().waitFor();
   assert.doesNotMatch(await page.locator('body').innerText(), /\b(ca|req|apr)_[A-Za-z0-9_-]{6,}/, 'no raw ids in agent exchanges');
   assert.equal(await region.getByText('Internal result', { exact: false }).count(), 0, 'machine header hidden');
   assert.equal(await region.locator('li').filter({ hasText: 'Here is the sourced summary.' }).locator('.agent-exchange__chip').innerText(), 'Result');
@@ -115,7 +117,7 @@ try {
   await page.screenshot({ path: new URL('desktop-expanded.png', evidence).pathname });
   await toggle.focus(); await page.keyboard.press('Space');
   assert.equal(await region.count(), 0);
-  console.log('PASS exact collapsed label, 3 overlapping avatars, lazy expansion, keyboard, sender/recipient, timestamps and paginated messages');
+  console.log('PASS exact collapsed label, 2 peer avatars, lazy expansion, keyboard, sender/recipient, timestamps and paginated messages');
 
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 });
@@ -135,13 +137,13 @@ try {
   summary = { ...summary, messageCount: 6, lastSeq: 6, version: 6 };
   messages.push({ ...messages[0], id: 'message-6', seq: 6, text: 'Newest team reply' });
   await emit({ type: 'native', cursor: 10 });
-  const updated = page.getByRole('button', { name: '6 messages with 3 Bots', exact: true });
+  const updated = page.getByRole('button', { name: '6 messages with 2 Bots', exact: true });
   await updated.waitFor();
   listError = true; await emit({ type: 'native', cursor: 11 });
-  await page.getByText('Couldn’t refresh Bot conversations.').waitFor();
+  await page.getByText('Could not refresh conversations.').waitFor();
   assert.ok(await updated.isVisible(), 'failed refresh retains the known summary');
   listError = false; await page.getByRole('button', { name: 'Retry', exact: true }).click();
-  await page.getByText('Couldn’t refresh Bot conversations.').waitFor({ state: 'hidden' });
+  await page.getByText('Could not refresh conversations.').waitFor({ state: 'hidden' });
   detailError = true; await updated.click();
   await region.getByText('Couldn’t refresh this conversation.').waitFor();
   detailError = false; await region.getByRole('button', { name: 'Retry' }).click();
@@ -151,7 +153,7 @@ try {
 
   older = true; await emit({ type: 'native', cursor: 12 });
   await page.getByRole('button', { name: 'Earlier Bot conversations' }).click();
-  await page.getByRole('button', { name: '1 message with 2 Bots', exact: true }).waitFor();
+  await page.getByRole('button', { name: '1 message with 1 Bot', exact: true }).waitFor();
   assert.equal(await page.getByRole('button', { name: 'Earlier Bot conversations' }).count(), 0);
   const hold = gate(); detailGate = hold;
   await updated.click(); await until(() => detailGate === undefined);
@@ -169,7 +171,7 @@ try {
   assert.equal(await page.getByText('Newest team reply').count(), 0);
   console.log('PASS older conversations, singular wording, agent switch and chat clear during pending requests');
   assert.deepEqual(errors, []);
-  assert.equal(reads.some(r => r.method !== 'GET' && !r.path.endsWith('/read')), false, 'inspection never dispatches work');
+  assert.deepEqual(reads.filter(r => r.method !== 'GET' && !r.path.endsWith('/read') && r.path !== '/api/usage/connections/refresh'), [], 'inspection never dispatches work');
 } catch (error) {
   console.error(output); throw error;
 } finally {

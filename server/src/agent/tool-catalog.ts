@@ -15,7 +15,7 @@ export interface FunctionSchema {
   parameters: Record<string, unknown>; [key: string]: unknown;
 }
 const BRIDGES = new Set(['tool_search', 'tool_describe', 'tool_call']);
-const CORE = new Set(['ask_user', 'get_platform_state', 'remember', 'recall', 'search_history',
+const CORE = new Set(['ask_user', 'stay_silent', 'get_platform_state', 'remember', 'recall', 'search_history',
   'read_history', 'session_search', 'search_skills', 'read_skill', 'apply_procedure', 'list_skills', 'propose_skill',
   'list_app_connections', 'search_apps', 'request_app_connection', 'SWARM_APPS_SEARCH',
   'SWARM_APPS_EXECUTE', 'save_file', 'execute_code', 'save_agent_setup',

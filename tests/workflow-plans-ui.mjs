@@ -52,7 +52,7 @@ try {
     assert.deepEqual(audit.violations.map(v => ({ id: v.id, targets: v.nodes.map(n => n.target) })), []);
 
     // Both setup tabs show the same real saved graph, including the final review.
-    await page.goto(origin + '/#bot/coordinator');
+    await page.goto(origin + '/#bot/research-bot');
     await page.getByRole('button', { name: 'Review agent: QA Test Bot', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: /Set up QA Test Bot/ });
     await dialog.getByRole('tab', { name: 'How it works', exact: true }).click();

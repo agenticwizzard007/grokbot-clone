@@ -101,7 +101,7 @@ try {
   page.on('request', request => {
     if (request.method() !== 'POST') return;
     const url = new URL(request.url());
-    if (url.pathname === `/api/bots/${f.chief.id}/messages`) correctionRequests.push(request.postDataJSON());
+    if (url.pathname === `/api/bots/${f.worker.id}/messages`) correctionRequests.push(request.postDataJSON());
     if (url.pathname.endsWith('/setup/activate')) activationRequests.push({ path: url.pathname, body: request.postDataJSON() });
   });
   const workerSetup = async () => {
@@ -111,10 +111,9 @@ try {
   };
 
   let incomplete = true;
-  await page.route(`**/api/bots/${f.chief.id}/coworker-setups`, async route => {
+  await page.route(`**/api/bots/${f.worker.id}/setup`, async route => {
     const response = await route.fetch(), data = await response.json();
-    for (const setup of data.setups ?? []) {
-      if (setup.botId !== f.worker.id) continue;
+    for (const setup of [data]) {
       const { brief } = setup.manifest;
       // R2F-002: older stored briefs may still hold raw IDs before server redaction.
       brief.shared_resources.push('Slack account ca_KIxihCKrE-D2xyz', 'Gmail account ca_pESfPrEqcgnN');
@@ -134,7 +133,7 @@ try {
     }
     await route.fulfill({ response, json: data });
   });
-  const card = page.getByRole('region', { name: 'Coworker setup reviews' }).getByRole('article', { name: 'Nia setup' });
+  const card = page.getByRole('article', { name: 'Nia setup' });
   const openReview = card.getByRole('button', { name: /^(Review agent|Continue setup): Nia$/ });
   const dialog = page.getByRole('dialog', { name: 'Set up Nia' });
   const goalTab = dialog.getByRole('tab', { name: 'Goal', exact: true });
@@ -144,6 +143,9 @@ try {
   const activate = revision => dialog.getByRole('button', { name: `Activate Nia · revision ${revision}`, exact: true });
 
   await page.goto(base);
+  await page.locator('.composer__input:not([disabled])').waitFor();
+  assert.equal(await card.count(), 0, 'chat-7: Quinn does not pin another bot setup');
+  await page.goto(`${base}/#bot/${f.worker.id}`);
   await card.getByText('0 of 3 essentials defined').waitFor();
   await openReview.click();
   await dialog.getByRole('heading', { name: 'What should your agent achieve?' }).waitFor();
@@ -157,8 +159,8 @@ try {
   await dialog.getByText('Who should receive the summary?', { exact: true }).waitFor();
   assert.doesNotMatch(await dialog.textContent(), /Help the user with their assigned work|Define the work this agent should own|Deliver the outcome agreed with the user|No detailed brief has been supplied yet/);
   assert.equal(await dialog.getByRole('button', { name: /^Activate Nia/ }).count(), 0);
-  await dialog.getByRole('button', { name: 'Finish with Quinn', exact: true }).click();
-  await dialog.getByRole('textbox', { name: 'What would you like Quinn to know?' }).waitFor();
+  // The own-bot setup opens its answer editor directly.
+  await dialog.getByRole('textbox', { name: 'What would you like Nia to know?' }).waitFor();
   assert.deepEqual(correctionRequests, [], 'opening the answer editor does not send a message');
   assert.deepEqual(activationRequests, [], 'incomplete setup cannot start activation');
 
@@ -218,7 +220,7 @@ try {
   const correction = 'Return the four bullets in this chat and ask me if the notes are ambiguous.';
   const sendError = 'The request timed out. Try sending again.';
   let firstDelivery;
-  await page.route(`**/api/bots/${f.chief.id}/messages`, async route => {
+  await page.route(`**/api/bots/${f.worker.id}/messages`, async route => {
     const response = await route.fetch();
     if (firstDelivery) return route.fulfill({ response });
     // Lose the first response after the real server accepts the message.
@@ -227,8 +229,8 @@ try {
   });
   const requestChanges = dialog.getByRole('button', { name: 'Request changes', exact: true });
   await requestChanges.click();
-  const answer = dialog.getByRole('textbox', { name: 'What would you like Quinn to change?' });
-  const send = dialog.getByRole('button', { name: 'Send to Quinn', exact: true });
+  const answer = dialog.getByRole('textbox', { name: 'What would you like Nia to change?' });
+  const send = dialog.getByRole('button', { name: 'Send to Nia', exact: true });
   assert.equal(await send.isDisabled(), true);
   assert.equal(await activate(1).isDisabled(), true, 'editing blocks activation');
   await answer.fill(correction);
@@ -247,16 +249,16 @@ try {
   const niaChat = page.locator('.sidebar .bot-list').getByRole('button', { name: /^Nia\b/ });
   const sidebar = page.locator('.sidebar');
   const quinnChat = sidebar.getByRole('button').and(sidebar.getByTitle('Quinn', { exact: true }));
-  await niaChat.click();
-  await page.locator('.chat__pill-name').filter({ hasText: /^Nia$/ }).waitFor();
-  await card.waitFor({ state: 'detached' });
   await quinnChat.click();
   await page.locator('.chat__pill-name').filter({ hasText: /^Quinn$/ }).waitFor();
+  await card.waitFor({ state: 'detached' });
+  await niaChat.click();
+  await page.locator('.chat__pill-name').filter({ hasText: /^Nia$/ }).waitFor();
   await openReview.click();
   await dialog.getByRole('button', { name: 'Retry sending changes', exact: true }).click();
-  assert.equal(await answer.inputValue(), correction, 'the unconfirmed correction survives leaving and returning to Quinn');
+  assert.equal(await answer.inputValue(), correction, 'the unconfirmed correction survives leaving and returning to Nia');
   assert.deepEqual(correctionRequests, [firstRequest], 'returning to the draft does not resend it');
-  const retryResponse = page.waitForResponse(response => response.url() === `${base}/api/bots/${f.chief.id}/messages` && response.request().method() === 'POST');
+  const retryResponse = page.waitForResponse(response => response.url() === `${base}/api/bots/${f.worker.id}/messages` && response.request().method() === 'POST');
   await send.click();
   const retried = await retryResponse;
   assert.equal(retried.status(), 200);
@@ -264,9 +266,9 @@ try {
   const receipt = await retried.json();
   assert.deepEqual(receipt, firstDelivery.receipt, 'the actual server replays the same receipt');
   await dialog.waitFor({ state: 'hidden' });
-  await card.getByText('Sent to Quinn. Review the updated setup before activating.').waitFor();
-  const coordinatorRows = await (await api(`/bots/${f.chief.id}/rows`)).json();
-  assert.equal(coordinatorRows.rows.filter(row => row.body.role === 'user' && row.body.text === firstRequest.text).length, 1, 'the coordinator stores one correction row');
+  await card.getByText('Sent to Nia. Review the updated setup before activating.').waitFor();
+  const coordinatorRows = await (await api(`/bots/${f.worker.id}/rows`)).json();
+  assert.equal(coordinatorRows.rows.filter(row => row.body.role === 'user' && row.body.text === firstRequest.text).length, 1, 'the selected bot stores one correction row');
   assert.deepEqual(activationRequests, [], 'reviewing and sending corrections never auto-activate');
   const beforeLabelChange = await workerSetup();
   assert.deepEqual([beforeLabelChange.onboarding.status, beforeLabelChange.onboarding.revision], ['review', 1]);
@@ -323,13 +325,13 @@ try {
   await activateLatest.click();
   await until(async () => (await workerSetup()).onboarding.status === 'active', 'exact revision activation');
   await dialog.waitFor({ state: 'hidden' });
-  await page.getByRole('status').filter({ hasText: 'Nia activated.' }).first().waitFor();
-  const expectedActivation = { path: `/api/bots/${f.worker.id}/setup/activate`, body: { revision: latest.onboarding.revision, coordinatorId: f.chief.id } };
+  await page.getByRole('status').filter({ hasText: 'Nia is ready' }).first().waitFor();
+  const expectedActivation = { path: `/api/bots/${f.worker.id}/setup/activate`, body: { revision: latest.onboarding.revision } };
   assert.deepEqual(activationRequests, [expectedActivation, expectedActivation]);
   assert.equal((await (await api('/bots')).json()).bots.find(b => b.id === f.chief.id).isPrimary, true);
-  assert.equal(await page.locator('.chat__pill-name').innerText(), 'Quinn');
+  assert.equal(await page.locator('.chat__pill-name').innerText(), 'Nia');
   const rows = await (await api(`/bots/${f.worker.id}/rows`)).json();
-  assert.ok(!JSON.stringify(rows).includes('"role":"user"'), 'no synthetic specialist answers');
+  assert.equal(rows.rows.filter(row => row.body.role === 'user').length, 1, 'only the actual correction is in the specialist chat');
   const exportResponse = await api(`/bots/${f.worker.id}/setup/bot-setup.json`);
   assert.equal(exportResponse.status, 200);
   const exported = await exportResponse.text();

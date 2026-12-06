@@ -82,7 +82,7 @@ try {
         if (route.signedOut) await context.clearCookies();
         if (route.code) await page.route('**/api/auth/phone/start', request => request.fulfill({ json: { id: 'layout-code', delivery: 'sent', textNumber: null, line: null } }));
         const hash = route.hash.replace('{bot}', server.fixture.bot.id).replace('{room}', server.fixture.room);
-        const setups = route.name === 'chat' ? page.waitForResponse(response => new URL(response.url()).pathname === `/api/bots/${server.fixture.bot.id}/coworker-setups`) : null;
+        const setups = baseline && route.name === 'chat' ? page.waitForResponse(response => new URL(response.url()).pathname === `/api/bots/${server.fixture.bot.id}/coworker-setups`) : null;
         // Attach a handler immediately: an earlier navigation failure must not leave
         // this response wait as an unhandled rejection that aborts the remaining views.
         setups?.catch(() => {});

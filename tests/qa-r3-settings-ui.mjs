@@ -13,7 +13,7 @@ const bot = {
   generation: 1, unread: 0, lastPreview: null, lastActivityAt: 1, createdAt: 1, onboarding: { status: 'active' },
 };
 const duplicate = { ...bot, id: 'bot_duplicate_fixture', isPrimary: false };
-const worker = { ...bot, id: 'settings-worker', name: 'Worker Bot', isPrimary: false };
+const worker = { ...bot, id: 'settings-worker', name: 'Worker Bot', isPrimary: false, onboarding: { status: 'review', revision: 1 } };
 const computer = (status, provider = 'cloudvm') => ({ status, provider, screens: [], orgoId: null, error: null, desktop: false });
 const settings = {
   enabled: true, automaticReview: true, memoryReview: true, skillReview: true, skillApproval: true,
@@ -85,11 +85,11 @@ await context.route('**/api/**', async route => {
     computer: { ...state.computer, status: 'running' }, screens: [], hibernation: { idleMinutes: 10 },
     pairing: { paired: false }, localComputer: { enabled: false }, thisComputer: { available: false, active: false },
   });
-  if (url.pathname === '/api/cli') return send({ selected: null, connected: false, providers: {} });
+  if (url.pathname === '/api/cli') return send({ selected: null, connected: false, providers: { claude: { installed: false, authenticated: false, subscription: false }, codex: { installed: false, authenticated: false, subscription: false } } });
   if (url.pathname === '/api/providers/openrouter') return send({ active: false, defaultModel: 'x-ai/grok-4.7' });
   if (url.pathname === '/api/tasks') return send({ tasks: [] });
   if (url.pathname === '/api/needs-you') return send({ items: [] });
-  if (url.pathname === '/api/models') return send({ provider: 'direct', billing: 'api', models: [], favourites: [], canFast: false });
+  if (url.pathname === '/api/models') return send({ provider: 'direct', billing: 'api', defaultModel: 'x-ai/grok-4.7', models: [{ id: 'x-ai/grok-4.7', name: 'Grok 4.7', short: 'Grok 4.7', billing: 'api', author: 'x-ai', efforts: null }], favourites: [], canFast: false });
   if (url.pathname === '/api/apps') return send({ apps: [], connected: [], connectedApps: [], categories: [] });
   if (url.pathname === '/api/apps/connections') return send({ connections: [] });
   if (url.pathname === '/api/settings/keys') return send({ isolated: true });
@@ -134,8 +134,9 @@ const assertPhoneList = async () => {
 };
 
 try {
-  await reload();
-  await card.waitFor();
+  await reload(`#bot/${bot.id}`);
+  await page.locator('.composer__input:not([disabled])').waitFor();
+  assert.equal(await card.count(), 0, 'chat-7: another bot setup is absent from the selected chat');
   // R3 follow-up: copied settings links work without saved selection or a route cache.
   await openBot('learning');
   const settingsUrl = page.url();
@@ -191,7 +192,7 @@ try {
     assert.equal(new URL(page.url()).hash, hash);
     assert.ok(!page.url().includes('bot_'));
   }
-  await reload();
+  await reload(`#bot/${worker.id}`);
   await card.waitFor();
   await card.getByRole('button', { name: 'Continue setup: Worker Bot' }).click();
   const review = page.getByRole('dialog', { name: 'Set up Worker Bot' });
@@ -209,7 +210,7 @@ try {
     { sourceRefs: [], messages: [], interviewMessages: [{ generation: 1, seq: 5, text: 'Keep the interview context.' }] },
     { sourceRefs: [], messages: [] },
   ]) {
-    state.source = source; await reload();
+    state.source = source; await reload(`#bot/${worker.id}`);
     await card.getByRole('button', { name: 'Continue setup: Worker Bot' }).click();
     await review.getByRole('tab', { name: 'Review & activate' }).click();
     const verified = !!source.sourceRefs[0]?.text.trim();
@@ -227,6 +228,7 @@ try {
   await liveComputer(computer('suspended'));
   await review.locator('.coworker-setup__readiness').filter({ hasText: 'Computer: Asleep.' }).waitFor();
   await review.getByRole('button', { name: 'Close review' }).click();
+  await reload(`#bot/${bot.id}`);
   await page.getByRole('button', { name: 'Show details', exact: true }).click();
   assert.equal(await details.getByRole('button', { name: 'Open computer', exact: true }).locator('small').innerText(), 'Asleep');
   assert.equal(await details.getByRole('button', { name: 'Open computer', exact: true }).locator('strong').innerText(), "Bot's computer");
