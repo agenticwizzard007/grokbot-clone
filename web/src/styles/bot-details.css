@@ -38,6 +38,13 @@
 .pb-activity-stats strong { font: 600 24px/32px var(--font-heading); }
 .pb-activity-stats :is(span, small) { color: var(--color-text-2); font-size: 12px; }
 .pb-disclosure > summary { cursor: pointer; min-height: var(--control-h); display: flex; align-items: center; color: var(--color-text-2); }
+.routine-history-disclosure > summary { gap: var(--space-2); list-style: none; }
+.routine-history-disclosure > summary::-webkit-details-marker { display: none; }
+.routine-history-disclosure > summary svg { flex-shrink: 0; }
+.routine-history-disclosure[open] > summary { color: var(--color-primary); font-weight: 600; }
+.routine-history-disclosure[open] > summary svg { transform: rotate(90deg); }
+.routine-test-run { margin-top: var(--space-3); }
+.routine-test-drafts pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
 .pb-details .details__sections { padding: 0; }
 @media (max-width: 760px) {
   .pb-bot-tabs { display: flex; gap: 0; }

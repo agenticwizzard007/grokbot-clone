@@ -7,6 +7,8 @@ import { DeliverableError, getRoutineRun, listArtifacts, listDeliveries, listRou
   getArtifact, getDelivery, getDeliveryTarget, requestDelivery, retryDelivery, sendDelivery, prepareDeliveryAction, deliveryDestinationSchema, deliveryByKey, deliveryCommand, recordDeliveryCommand, reconcileDelivery, targetIdentity } from './deliverables/index.js';
 
 import { imageInfo } from './deliverables/images.js';
+import { flagMode } from './lib/flags.js';
+import { listTestRunDrafts } from './routines/test-run.js';
 import { artifactLibrary, collaborationArtifact, sharedArtifactContent, artifactMembers, setArtifactMember, artifactComments, addArtifactComment } from './deliverables/collaboration.js';
 
 /** Owner-only delivery actions; artifact reads and discussions also honor explicit team access. */
@@ -52,7 +54,9 @@ deliverablesApi.get('/bots/:botId', (c) => {
 deliverablesApi.get('/bots/:botId/runs', (c) => c.json({ runs: listRoutineRuns(c.get('user').id, c.req.param('botId'), c.req.query('routineId')) }));
 deliverablesApi.get('/runs/:runId', (c) => {
   const userId = c.get('user').id, run = getRoutineRun(userId, c.req.param('runId'));
-  return c.json({ run, artifacts: listArtifacts(userId, run.botId, run.id) });
+  return c.json({ run, artifacts: listArtifacts(userId, run.botId, run.id),
+    ...(run.kind === 'test' && flagMode('routine_test_run', userId) === 'on' ? { testDrafts: listTestRunDrafts(userId, run.id) } : {}),
+  });
 });
 deliverablesApi.get('/artifacts/:artifactId/download', (c) => {
   const { artifact, content } = sharedArtifactContent(c.get('user').id, c.req.param('artifactId'));

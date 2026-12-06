@@ -16,6 +16,7 @@ export type Screen =
   | { kind: 'dashboards' }
   | { kind: 'dash'; dashboard: string }
   | { kind: 'loops' }
+  | { kind: 'routines' }
   | { kind: 'loop' | 'handoff'; id: string }
   | { kind: 'output'; id: string; part?: string; send?: boolean }
   | { kind: 'chat'; bot: string }
@@ -41,6 +42,7 @@ export function parseScreen(hash: string): Screen | null {
   if (hash === '#dashboards') return { kind: 'dashboards' };
   if (hash === '#bots') return { kind: 'bots' };
   if (hash === '#loops') return { kind: 'loops' };
+  if (hash === '#routines') return { kind: 'routines' };
   const item = hash.match(/^#(loop|handoff|output)\/([A-Za-z0-9_-]{1,256})(?:\?([^#]*))?$/);
   if (item) {
     const kind = item[1] as 'loop' | 'handoff' | 'output';
@@ -98,6 +100,7 @@ export function screenHash(screen: Screen): string {
     case 'dashboards': return '#dashboards';
     case 'dash': return `#dash/${encodeURIComponent(screen.dashboard)}`;
     case 'loops': return '#loops';
+    case 'routines': return '#routines';
     case 'loop': case 'handoff': return `#${screen.kind}/${encodeURIComponent(screen.id)}`;
     case 'output': {
       const query = new URLSearchParams();
@@ -151,6 +154,7 @@ export function settingsReferenceParts(text: string): SettingsReferencePart[] | 
 /** Structural parents never depend on how a screen was opened. */
 export function parentScreen(screen: Screen): Screen | null {
   switch (screen.kind) {
+    case 'routines': return { kind: 'bots' };
     case 'loops': return { kind: 'work', route: { tab: 'Tasks' } };
     case 'loop': return { kind: 'loops' };
     case 'handoff': case 'output': return { kind: 'bots' };
@@ -169,7 +173,14 @@ export function parentScreen(screen: Screen): Screen | null {
 }
 
 /** Delay scoped links until the roster arrives; never resolve across accounts. */
-export function resolveScreen(screen: Screen, bots: { id: string; name: string }[], loaded: boolean): Screen | null {
+export function resolveScreen(screen: Screen, bots: { id: string; name: string; isPrimary?: boolean; kind?: string; hidden?: boolean }[], loaded: boolean): Screen | null {
+  if (screen.kind === 'routines') {
+    if (!loaded) return null;
+    // Routines belong to Bot settings. Resolve identically on cold entry and from Loops.
+    const candidates = bots.filter(bot => bot.kind !== 'room' && !bot.hidden).sort((a, b) => a.id.localeCompare(b.id));
+    const bot = candidates.find(bot => bot.isPrimary) ?? candidates[0];
+    return bot ? { kind: 'bot-settings', bot: botSlug(bot), tab: 'routines' } : { kind: 'bots' };
+  }
   if ('bot' in screen) {
     const bot = routeBot(screen.bot, bots);
     if (!bot) return loaded ? { kind: 'bots' } : null;
@@ -196,7 +207,7 @@ export function backLabel(screen: Screen, bots: NavigationBot[] = []): string {
   if (screen.kind === 'details') return screen.flow ? 'Back to Flow' : screen.tab === 'library' ? 'Back to artifacts' : screen.tab === 'configuration' ? 'Back to setup' : 'Back to details';
   const names: Record<Screen['kind'], string> = {
     'first-run': 'model setup',
-    loops: 'Loops', loop: 'loop', handoff: 'handoff', output: 'output',
+    routines: 'Routines', loops: 'Loops', loop: 'loop', handoff: 'handoff', output: 'output',
     dashboards: 'Dashboards', dash: 'dashboard', work: 'Tasks', details: 'details', bots: 'Bots', create: 'create a Bot', group: 'new group chat',
     'bot-settings': 'Bot settings', settings: 'Settings', chat: 'chat', search: 'search', apps: 'apps',
   };
@@ -218,6 +229,7 @@ export function screenTitle(screen: Screen, bots: NavigationBot[] = [], loaded =
     case 'dash': title = 'Dashboard'; break;
     case 'dashboards': title = 'Dashboards'; break;
     case 'loops': title = 'Loops'; break;
+    case 'routines': title = 'Routines'; break;
     case 'loop': title = 'Loop'; break;
     case 'handoff': title = 'Handoff'; break;
     case 'output': title = 'Output'; break;

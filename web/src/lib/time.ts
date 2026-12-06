@@ -41,3 +41,18 @@ export function relativeShort(ts: number, now = Date.now()): string {
   if (s < 172800) return 'Yesterday';
   return `${Math.floor(s / 86400)}d`;
 }
+
+/** Routine history: elapsed within 24 hours, then calendar day and local 24-hour time. */
+export function routineHistoryTime(ts: number, now = Date.now()): string {
+  const age = now - ts;
+  if (age >= 0 && age < 86_400_000) {
+    if (age < 60_000) return 'Just now';
+    if (age < 3_600_000) return `${Math.floor(age / 60_000)}m ago`;
+    return `${Math.floor(age / 3_600_000)}h ago`;
+  }
+  const date = new Date(ts), yesterday = new Date(now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  const time = date.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  const day = sameDay(date, yesterday) ? 'Yesterday' : date.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
+  return `${day} ${time}`;
+}

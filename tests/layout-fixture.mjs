@@ -6,7 +6,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 
-export async function layoutServer({ root = path.resolve(new URL('..', import.meta.url).pathname), customization = false, dist, seed = 'tests/fixtures/layout.seed.mts' } = {}) {
+export async function layoutServer({ root = path.resolve(new URL('..', import.meta.url).pathname), customization = false, dist, seed = 'tests/fixtures/layout.seed.mts', server = 'server/src/index.ts', allFlags = false } = {}) {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-layout-'));
   async function port() { const s = net.createServer(); s.listen(0, '127.0.0.1'); await once(s, 'listening'); const p = s.address().port; await new Promise(r => s.close(r)); return p; }
   const apiPort = await port(), uiPort = await port(), base = `http://127.0.0.1:${uiPort}`;
@@ -16,6 +16,10 @@ export async function layoutServer({ root = path.resolve(new URL('..', import.me
     DB_PATH: path.join(temp, 'app.db'), FILES_DIR: path.join(temp, 'files'), CLI_PROFILES_DIR: path.join(temp, 'profiles'),
     SWARM_ROLE: 'standalone', SWARM_NO_SCHEDULER: '1', SESSION_SECRET: 'layout-test', COMPUTER_PROVIDER: 'local',
     INKBOX_TUNNEL: '0', DEV_LOGIN: '1', PORT: String(apiPort), APP_URL: base, SERVER_URL: base, WHATSAPP_DISABLED: '1' };
+  if (allFlags) {
+    const source = fs.readFileSync(path.join(root, 'server/src/lib/flags.ts'), 'utf8').split('export const FLAGS = {')[1].split('} as const')[0];
+    for (const [, name] of source.matchAll(/^\s+(\w+): '(?:off|on|log)',/gm)) env[`SWARM_FLAG_${name.toUpperCase()}`] = 'on';
+  }
   const children = [], logs = [];
   const preload = path.join(temp, 'offline.mjs');
   fs.writeFileSync(preload, `const fetchLocal = globalThis.fetch; globalThis.fetch = (input, init) => { const u = new URL(input instanceof Request ? input.url : input); if (['127.0.0.1', 'localhost'].includes(u.hostname)) return fetchLocal(input, init); return Promise.resolve(Response.json({ data: [], items: [] })); };`);
@@ -35,7 +39,7 @@ export async function layoutServer({ root = path.resolve(new URL('..', import.me
   try {
     const seeding = start(['--import', 'tsx', path.resolve(seed)]);
     assert.equal((await once(seeding, 'exit'))[0], 0, logs.join(''));
-    await ready(`http://127.0.0.1:${apiPort}/api/health`, start(['--import', preload, '--import', 'tsx', 'server/src/index.ts']));
+    await ready(`http://127.0.0.1:${apiPort}/api/health`, start(['--import', preload, '--import', 'tsx', server]));
     const preview = dist ? ['preview', '--outDir', path.resolve(root, dist)] : [];
     await ready(base, start([path.join(root, 'web/node_modules/vite/bin/vite.js'), ...preview, '--host', '127.0.0.1', '--port', String(uiPort), '--strictPort'], path.join(root, 'web'), { SWARM_API: `http://127.0.0.1:${apiPort}` }));
     // api also serves web/dist directly (the production static handler), when it was built.
