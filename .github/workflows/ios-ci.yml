@@ -1,19 +1,8 @@
 name: iOS CI
 # iPhone app checks: project in sync with project.yml, simulator build, unit tests,
 # UI launch test, and an unsigned Release device build. No signing secrets are used.
-# The screenshots job runs on manual dispatch, or on a pull request labeled ios-screenshots.
-# The parity job (PAR-60, tests/fixtures/parity-scenarios) runs on pull requests in the paths
-# below, when the parity-platforms label is added, nightly on main and on manual dispatch.
+# Manual only (owner rule t243u); inputs control screenshots and parity scenarios.
 on:
-  pull_request:
-    types: [opened, synchronize, reopened, labeled]
-    paths:
-      - 'apple/**'
-      - '.github/workflows/ios-ci.yml'
-      - 'scripts/apple*'
-      - 'tests/fixtures/parity-scenarios/**'
-  schedule:
-    - cron: '23 6 * * *'
   workflow_dispatch:
     inputs:
       screenshots:

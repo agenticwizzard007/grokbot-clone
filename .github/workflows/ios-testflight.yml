@@ -1,7 +1,7 @@
 name: iOS TestFlight
 # Archives the iPhone app and, with dry_run=false, signs it and uploads it to TestFlight.
 # Dry runs (the default) build an unsigned archive, verify it and upload it as an artifact;
-# they need no secrets. Pull requests that change this workflow or its scripts run a dry run.
+# they need no secrets. Manual only (owner rule t243u).
 #
 # Secrets (Settings > Secrets and variables > Actions > Repository secrets):
 #   APP_STORE_CONNECT_KEY_ID      App Store Connect API key ID
@@ -20,10 +20,6 @@ on:
         description: Added to the run number to form the build number (raise it if Apple reports a duplicate build)
         type: number
         default: 0
-  pull_request:
-    paths:
-      - '.github/workflows/ios-testflight.yml'
-      - 'scripts/apple-ios-*'
 permissions:
   contents: read
 concurrency:
