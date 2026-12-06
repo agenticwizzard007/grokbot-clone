@@ -18,6 +18,8 @@ import { computerKindFor, computers } from './computers/index.js';
 import { catalog, connectedToolkits, connectionsDetail, manageConnection, removeExpiredConnection, ExpiredConnectionRemovalError, disconnect, invalidateComposioSession, connectFailureStatus, toolkitInfo, enabledNoAuthToolkits } from './composio.js';
 import { ConnectionCardChanged, pendingConnectionCards, reconcileConnectionCards, startCardConnect } from './agent/connection-cards.js';
 import { runRoutine, scheduleRoutine, unscheduleRoutine } from './routines.js';
+import { stripOn, withRunStrips } from './routines/strip.js';
+import { listRoutineRuns } from './deliverables/runs.js';
 import { deleteEventTrigger, isEventSchedule } from './triggers.js';
 import { dispatchRoomMessage } from './agent/rooms.js';
 import { acceptMessage, SubmissionConflict } from './agent/message-receipts.js';
@@ -777,7 +779,16 @@ api.post('/bots/:id/cards/:seq/dismiss', (c) => {
 
 api.get('/bots/:id/routines', (c) => {
   const b = ownBot(c.get('user').id, c.req.param('id'));
-  return b ? c.json({ routines: listRoutines(b.id) }) : c.json({ error: 'not found' }, 404);
+  // S7 (routine_strip): withRunStrips adds strip, week, nextAt, nextLabel and checkedAt; off returns the list unchanged.
+  return b ? c.json({ routines: withRunStrips(c.get('user').id, listRoutines(b.id)) }) : c.json({ error: 'not found' }, 404);
+});
+
+// S7 (routine_strip): one routine's run rows merged with its skipped and missed occurrences. Off: not found, as on main.
+api.get('/routines/:id/runs', (c) => {
+  const userId = c.get('user').id;
+  const r = db.prepare('SELECT r.id,r.bot_id FROM routines r JOIN bots b ON b.id=r.bot_id WHERE r.id=? AND b.user_id=?').get(c.req.param('id'), userId) as { id: string; bot_id: string } | undefined;
+  if (!r || !stripOn(userId)) return c.json({ error: 'not found' }, 404);
+  return c.json({ runs: listRoutineRuns(userId, r.bot_id, r.id) });
 });
 
 api.patch('/routines/:id', async (c) => {

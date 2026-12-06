@@ -8,6 +8,10 @@ export interface RoutineRun {
   createdAt: number; startedAt: number | null; finishedAt: number | null;
   /** Catch-up or missed-run copy (routine_occurrences on only). */
   note?: string;
+  /** S7 (routine_strip on only): the truthful outcome (B2.1, B2.3), a running row's last step (B2.2), and true on a skipped or missed occurrence that never became a run. */
+  outcome?: import('../routines/strip-types.js').StripOutcome;
+  progress?: import('../routines/strip-types.js').RunProgress;
+  occurrence?: true;
 }
 export interface Artifact {
   id: string; botId: string; runId: string | null; jobId: string | null;

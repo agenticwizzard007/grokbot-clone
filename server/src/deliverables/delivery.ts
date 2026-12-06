@@ -7,6 +7,7 @@ import { DeliverableError, DeliveryNotSentError, type Artifact, type ArtifactDel
 import { publishNativeEvent } from '../native/events.js';
 import { legacyWritableRows } from '../platform/legacy-database-fence.js';
 import { holdQuietDelivery } from '../routines/quiet.js';
+import { noteReportDelivery } from '../routines/strip.js';
 
 export interface DeliveryTarget { channel: DeliveryChannel; transport?: string; phone?: string | null; chatRef?: string | null; revision?: string }
 export const targetIdentity = (target: DeliveryTarget) => JSON.stringify([target.channel, target.transport ?? null, target.phone ?? null, target.chatRef ?? null, target.revision ?? null]);
@@ -115,6 +116,7 @@ export async function sendDelivery(userId: string, deliveryId: string, adapter?:
       db.prepare("UPDATE artifact_deliveries SET status=?,error=?,updated_at=? WHERE id=? AND status='sending'").run(status,error,now(),deliveryId);
       const artifact=getArtifact(userId,r.artifact_id);
       publishNativeEvent({userId,botId:artifact.botId,kind:status==='delivered'?'delivery.acknowledged':'delivery.'+status,sourceType:'delivery',sourceId:deliveryId,sourceRevision:claimed.attemptId,jobId:artifact.jobId,data:{status,acknowledgement:status==='delivered'?(r.channel==='library'?'library':'provider'):null}});
+      noteReportDelivery({ userId, artifactId: r.artifact_id, deliveryId, status }); // S7 (routine_strip): delivery receipt -> run outcome
     }
   })();
   return getDelivery(userId, deliveryId);
@@ -187,6 +189,7 @@ export function reconcileDelivery(userId:string,deliveryId:string,input:{outcome
   db.prepare('INSERT INTO artifact_delivery_reconciliations(id,user_id,delivery_id,attempt_id,outcome,evidence,created_at) VALUES(?,?,?,?,?,?,?)').run(newId('reconcile'),userId,deliveryId,latest.id,input.outcome,input.evidence.trim(),now());
   db.prepare('UPDATE artifact_deliveries SET status=?,error=?,updated_at=? WHERE id=?').run(input.outcome==='delivered'?'delivered':'failed',input.outcome==='not_sent'?'Owner verified this attempt was not sent. Explicit retry is available.':null,now(),deliveryId);
   // Keep the original attempt unknown: this is an owner attestation, not a fabricated provider receipt.
+  noteReportDelivery({ userId, artifactId: a.id, deliveryId, status: input.outcome === 'delivered' ? 'delivered' : 'failed' }); // S7 (routine_strip)
   publishNativeEvent({userId,botId:a.botId,kind:'delivery.reconciled',sourceType:'delivery',sourceId:deliveryId,sourceRevision:latest.id,jobId:a.jobId,data:{outcome:input.outcome,actor:'owner'}});
   return getDelivery(userId,deliveryId);
  })();

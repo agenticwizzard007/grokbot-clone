@@ -15,6 +15,7 @@ import { LearningSettingsPanel } from './LearningSettings';
 import { configApi, type BotPatch, type BotSettingsBundle, type KnowledgeSkill, type KnowledgeMemory } from '../../lib/configApi';
 import { SkillHistory, SkillReview, MemoryEvidence, ConversationSearch, MemoryArchive } from './KnowledgePanels';
 import { RoutineHistory } from './RoutineHistory';
+import { RunStrip } from './RunStrip';
 import { openConversation, useBotSettingsDraft, useConfigUI, useVersion, type BotSettingsTab } from '../../configStore';
 import { useStore } from '../../store';
 import { Icon } from '../Icon';
@@ -483,6 +484,7 @@ function RoutineItem({ r, onFlash }: { r: Routine; onFlash: (t: string) => void 
       <div className="cfg-item__text">
         <div className="cfg-item__title">{r.name}</div>
         <div className="cfg-item__sub">{enabled ? r.description || r.schedule : 'Paused'}</div>
+        <RunStrip routine={r} />
         {r.activationPending && <div className="cfg-item__sub" role="status">Updating event subscription...</div>}
         {r.activationError && <div className="cfg-error" role="alert">{r.activationError} <button type="button" disabled={busy} onClick={() => void toggle(r.activationTarget ?? !enabled)}>Retry</button></div>}
 <details><summary>Manage</summary><p>{r.prompt}</p><p>{nextRunLabel(r.nextRunAt, r.timezone)}</p><ButtonGroup><button type="button" className="cfg-btn cfg-btn--secondary" disabled={busy} onClick={() => void runNow()}>Run now</button><button type="button" className="cfg-btn cfg-btn--danger" disabled={busy} onClick={() => void remove()}>Delete</button></ButtonGroup></details>

@@ -6,6 +6,7 @@ import { configApi } from '../../lib/configApi';
 import { confirmDialog } from '../../lib/confirmDialog';
 import { useStore } from '../../store';
 import { RoutineHistory } from './RoutineHistory';
+import { RunStrip } from './RunStrip';
 import { openWorkChat, useWorkLifetime, workBotKey } from './workScope';
 
 export function WorkRoutines({ bot, onReports }: { bot: Bot; onReports: () => void }) {
@@ -59,7 +60,7 @@ export function WorkRoutines({ bot, onReports }: { bot: Bot; onReports: () => vo
     {history === undefined && <>
       {routines?.length === 0 && <p className="work-meta">No routines yet. Ask {bot.name} in chat to set one up.</p>}
       {routines?.map(routine => <article key={routine.id} className="work-row">
-        <div className="work-row__body"><div><h3>{routine.name}</h3><p className="work-meta">{routine.enabled ? `${routine.description || routine.schedule}${routine.nextRunAt ? ` · Next run ${new Date(routine.nextRunAt).toLocaleString(undefined, { timeZone: routine.timezone })} ${routine.timezone}` : ' · No next run recorded'}` : 'Paused · No next run until you resume.'}</p></div>
+        <div className="work-row__body"><div><h3>{routine.name}</h3><p className="work-meta">{routine.enabled ? `${routine.description || routine.schedule}${routine.nextRunAt ? ` · Next run ${new Date(routine.nextRunAt).toLocaleString(undefined, { timeZone: routine.timezone })} ${routine.timezone}` : ' · No next run recorded'}` : 'Paused · No next run until you resume.'}</p><RunStrip routine={routine} /></div>
           <label className="work-routine-toggle"><input type="checkbox" role="switch" aria-label={`Schedule on: ${routine.name}`} checked={routine.enabled} disabled={disabled || routine.activationPending} onChange={event => void mutate(routine, event.currentTarget.checked ? 'resume' : 'pause')} /> Schedule on</label>
         </div>
         {routine.activationPending && <p role="status">Updating event subscription...</p>}
