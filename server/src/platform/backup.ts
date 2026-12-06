@@ -17,6 +17,14 @@ const keyFor = (master: Buffer, tenant: string, id: string) => {
   if (master.length !== 32) throw new Error('Invalid backup key.');
   return Buffer.from(hkdfSync('sha256', master, id, `swarm-backup:${tenant}:v1`, 32));
 };
+/** Tables a restored snapshot empties: they hold login or pairing secrets, which must never come back. */
+export const RESTORE_DISCARDED_TABLES = ['auth_sessions','companion_tokens','cli_pairings','mcp_oauth_attempts','openrouter_login_attempts','apple_login_attempts','google_oidc_attempts','native_login_attempts','phone_logins','login_tokens','messaging_codes'] as const;
+/**
+ * CLI and plan account tables a restored snapshot keeps as they are. Their rows hold no credentials: cli_accounts (S22)
+ * names plan account profiles by directory key only, and the profile directories follow the subscriptions/ policy.
+ * tests/plan-accounts.test.mts fails when a cli_* table is in neither list.
+ */
+export const RESTORE_KEPT_CLI_TABLES = ['cli_accounts','cli_approval_runs','cli_last_runs','cli_preferences','cli_provider_runs','cli_runtimes','cli_status_history','cli_usage_history'] as const;
 interface Entry { path: string; blob: string; size: number; hash: string; iv: string; tag: string }
 interface Manifest { version: 1 | 2; tenant: string; id: string; createdAt: string; scope?: 'database'|'environment'; entries: Entry[]; directories?: string[] }
 
@@ -152,7 +160,7 @@ export async function restoreEnvironment(bundle: string, destination: string, te
     try {
       const has=(table:string)=>!!restored.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table);
       restored.transaction(()=>{
-        for(const table of ['auth_sessions','companion_tokens','cli_pairings','mcp_oauth_attempts','openrouter_login_attempts','apple_login_attempts','google_oidc_attempts','native_login_attempts','phone_logins','login_tokens','messaging_codes'])if(has(table))restored.exec(`DELETE FROM ${table}`);
+        for(const table of RESTORE_DISCARDED_TABLES)if(has(table))restored.exec(`DELETE FROM ${table}`);
         // A backup can predate a successful external write. Even a job that was
         // queued at snapshot time may have completed before the source failed;
         // preserve it for reconciliation instead of replaying it automatically.

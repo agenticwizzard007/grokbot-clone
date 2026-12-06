@@ -53,6 +53,10 @@ const ownershipRules: Readonly<Record<string, Rule>> = Object.freeze({
   artifact_members: keepTarget('artifact_id'),
   auth_sessions: discard,
   bots: move,
+  // S22: plan account rows name profile directories under the source account's own profile path, which stays on disk
+  // (mergeFileNotices asks the person to reconnect). Like cli_pairings they never move; moved Bots keep their reference
+  // and show the removed account blocker until the person picks another account.
+  cli_accounts: discard,
   cli_approval_runs: move,
   cli_last_runs: keepTarget(),
   cli_pairings: discard,

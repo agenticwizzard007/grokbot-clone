@@ -54,9 +54,13 @@ const executable = (pkg, command) => {
   const manifest = require.resolve(`${pkg}/package.json`);
   return resolve(dirname(manifest), require(manifest).bin[command]);
 };
-const env = { PATH: '/usr/local/bin:/usr/bin:/bin', HOME: '/home/runner', USERPROFILE: '/home/runner', LANG: 'C.UTF-8',
-  CODEX_HOME: '/home/runner/.codex', CLAUDE_CONFIG_DIR: '/home/runner/.claude',
-  XDG_CONFIG_HOME: '/home/runner/.config', XDG_CACHE_HOME: '/tmp/cache', XDG_STATE_HOME: '/home/runner/.state' };
+// S22 (multi_plan_accounts): a plan account key selects its own folder under the provider profile, so a run for one
+// account never has another account's directories in its environment. No key: today's profile, exactly as before.
+const ACCOUNT_KEY = /^[a-z0-9][a-z0-9-]{0,39}$/;
+const accountEnv = home => ({ PATH: '/usr/local/bin:/usr/bin:/bin', HOME: home, USERPROFILE: home, LANG: 'C.UTF-8',
+  CODEX_HOME: `${home}/.codex`, CLAUDE_CONFIG_DIR: `${home}/.claude`,
+  XDG_CONFIG_HOME: `${home}/.config`, XDG_CACHE_HOME: '/tmp/cache', XDG_STATE_HOME: `${home}/.state` });
+let env = accountEnv('/home/runner');
 input.on('line', async line => {
   try {
     if (Buffer.byteLength(line) > 8 * 1024 * 1024) throw new Error('Input limit exceeded.');
@@ -93,6 +97,14 @@ input.on('line', async line => {
       return;
     }
     if (!['claude', 'codex'].includes(message.provider)) throw new Error('Invalid provider.');
+    if (message.account !== undefined && message.account !== 'legacy') {
+      // A malformed key fails closed; it never falls back to the default profile.
+      if (typeof message.account !== 'string' || !ACCOUNT_KEY.test(message.account)) throw new Error('Invalid account.');
+      if (message.params?.account !== undefined && message.params.account !== message.account) throw new Error('Account mismatch.');
+      const { mkdirSync } = await import('node:fs');
+      env = accountEnv(`/home/runner/accounts/${message.account}`);
+      for (const dir of [env.HOME, env.CODEX_HOME, env.CLAUDE_CONFIG_DIR, env.XDG_CONFIG_HOME, env.XDG_STATE_HOME]) mkdirSync(dir, { recursive: true, mode: 0o700 });
+    } else if (message.params?.account !== undefined && message.params.account !== 'legacy') throw new Error('Account mismatch.');
     const runner = await import('../../companion/cli-bridge.mjs');
     let loginReady = message.operation !== 'login';
     const initialOutput = [];

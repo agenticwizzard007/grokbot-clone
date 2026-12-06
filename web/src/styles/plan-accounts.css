@@ -1,0 +1,16 @@
+/* Plan accounts (S22, PAR-44, PAR-59): Settings list and the Bot's account picker. Works from 390 wide up. */
+.plan-accounts__title { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.plan-accounts__label { min-width: 0; overflow-wrap: anywhere; }
+.plan-accounts__command { display: block; margin-top: 4px; font-size: 12px; line-height: 16px; overflow-wrap: anywhere; white-space: normal; }
+.plan-accounts__edit form { display: grid; gap: 8px; min-width: 0; }
+.plan-accounts__confirm p { margin: 0 0 8px; overflow-wrap: anywhere; }
+.bot-plan-account__select { width: 100%; min-height: 44px; max-width: 100%; }
+.bot-plan-account__blocked {
+  margin-top: 10px; padding: 12px 14px; border-radius: 14px; min-width: 0;
+  background: var(--color-bg-pane); color: var(--color-text-primary); box-shadow: var(--shadow-card);
+}
+.bot-plan-account__blocked p { margin: 0 0 10px; font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+.bot-plan-account__blocked .btn { min-height: 32px; padding: 6px 14px; }
+@media (max-width: 560px) {
+  .bot-plan-account__blocked .btn { width: 100%; min-height: 44px; }
+}

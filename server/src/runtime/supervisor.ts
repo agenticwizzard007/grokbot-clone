@@ -35,6 +35,20 @@ const docker: SupervisorDriver = {
   },
 };
 
+/** S22: one plan account's folder, or (legacy) today's profile without the accounts folder. Never follows a link. */
+async function removeAccountProfile(dir: string, account: string) {
+  if (await fs.realpath(dir) !== dir) throw new Error('Unsafe profile.');
+  if (account === 'legacy') {
+    for (const name of await fs.readdir(dir)) if (name !== 'accounts') await fs.rm(path.join(dir, name), { recursive: true, force: true });
+    return;
+  }
+  const parent = path.join(dir, 'accounts');
+  const real = await fs.realpath(parent).catch(() => null);
+  if (real === null) return;
+  if (real !== parent) throw new Error('Unsafe profile.');
+  await fs.rm(path.join(parent, account), { recursive: true, force: true });
+}
+
 /** Attach only to the host's private socket, after startSupervisor verifies its boundary. */
 export function attachSupervisor(server: http.Server, policy: HostPolicy, driver: SupervisorDriver = docker,
   options: { mounts?: { driver: FolderMountDriver; root?: string }; onBoundaryFailure?: () => void } = {}) {
@@ -106,9 +120,12 @@ export function attachSupervisor(server: http.Server, policy: HostPolicy, driver
             // Explicit sign-in/disconnect stops this provider's work; ordinary requests never wait.
             if (exclusive) await Promise.all(previous.map(job => job.stop()));
             if (closed) return;
+            // S22: a plan account key names a folder under the provider profile; a malformed key is refused.
+            const account = message.account === undefined ? undefined : typeof message.account === 'string' && /^[a-z0-9][a-z0-9-]{0,39}$/.test(message.account) ? message.account as string : null;
+            if (account === null) throw new Error('Invalid account.');
             if (message.operation === 'delete') {
               const dir = path.join(policy.root, 'subscriptions', provider);
-              mutation = driver.resetProfile(dir);
+              mutation = account === undefined ? driver.resetProfile(dir) : removeAccountProfile(dir, account);
               await mutation;
               if (closed) return;
               ws.send(JSON.stringify({ type: 'ready' }));

@@ -13,6 +13,7 @@ import type { NativeToolHandler } from './native-tools.js';
 import { hasNativeTools, ToolCallbacks } from './tool-callback.js';
 import { clearPlanStatus, savePlanStatus } from './status-history.js';
 import { invalidateSignedOutCliCatalogs } from './catalog.js';
+import { accountProfileDir, deleteAccountProfile, LEGACY_PROFILE_KEY, PROFILE_KEY, type PlanAccount } from '../providers/plan-accounts.js';
 
 const require = createRequire(import.meta.url);
 // Claude uses OS Keychain on macOS; deleting a profile directory would leave
@@ -26,6 +27,10 @@ const statuses = new Map<string, CliProviders>();
 const active = new Map<string, Set<AbortController>>();
 const signingIn = new Set<string>();
 const deleting = new Set<string>();
+/** S22: the plan account profile key each running request uses (absent: today's profile). */
+const requestAccount = new WeakMap<AbortController, string>();
+/** S22: `${userId}\0${profileKey}` while that account's credentials are being removed. */
+const deletingAccounts = new Set<string>();
 
 export interface LoginHandle {
   write(data: string): void;
@@ -35,6 +40,8 @@ export interface LoginHandle {
 }
 export interface RunnerOptions {
   tenantUserId?: string;
+  /** S22 (multi_plan_accounts): the plan account's profile key. Absent: today's profile (the legacy account). */
+  planAccount?: string;
   env: NodeJS.ProcessEnv;
   codexPath: string;
   claudePath: string;
@@ -80,16 +87,34 @@ export function profilePath(userId: string): string {
   return path.resolve(root, sha256(userId));
 }
 
-/** One credential home per account, never the server process's home or another user's CLI state. */
-export async function hostedOptions(userId: string): Promise<RunnerOptions> {
+/**
+ * The plan account a request names (params.account, set by cliRequest with multi_plan_accounts on). undefined: the
+ * legacy profile. A malformed key fails closed instead of running on another profile.
+ */
+export function requestPlanAccount(params: unknown): string | undefined {
+  const key = (params as { account?: unknown } | null | undefined)?.account;
+  if (key === undefined || key === null || key === LEGACY_PROFILE_KEY) return undefined;
+  if (typeof key !== 'string' || !PROFILE_KEY.test(key)) throw new Error('This plan account is not available. Choose another account to continue. No other account was used.');
+  return key;
+}
+
+/**
+ * One credential home per account, never the server process's home or another user's CLI state. With a plan account
+ * key (S22) the home is profilePath(userId)/accounts/<key>, so a run for one plan account never sees another's files.
+ */
+export async function hostedOptions(userId: string, planAccount?: string): Promise<RunnerOptions> {
   assertLegacyWorkOpen(userId);
   assertTenant(userId);
   if (!serverLoginAvailable()) throw new Error('Server CLI login is disabled on this server. Open Settings > Models & access and use Connect your computer, or ask the server owner to enable server login.');
   if (!db.prepare('SELECT 1 FROM users WHERE id=?').get(userId)) throw new Error('Account no longer exists.');
   if (deleting.has(userId)) throw new Error('This CLI profile is being disconnected. Please try again shortly.');
-  if (isTenant) return { tenantUserId: userId, env: {}, codexPath: '', claudePath: '' };
-  const home = profilePath(userId);
-  await fs.mkdir(path.dirname(home), { recursive: true, mode: 0o700 });
+  if (planAccount !== undefined && (!PROFILE_KEY.test(planAccount) || planAccount === LEGACY_PROFILE_KEY)) throw new Error('This plan account is not available. Choose another account to continue. No other account was used.');
+  if (planAccount && deletingAccounts.has(`${userId}\0${planAccount}`)) throw new Error('This plan account is being signed out. Please try again shortly.');
+  if (isTenant) return { tenantUserId: userId, env: {}, codexPath: '', claudePath: '', ...(planAccount ? { planAccount } : {}) };
+  const root = profilePath(userId);
+  const home = planAccount ? accountProfileDir(root, planAccount) : root;
+  await fs.mkdir(path.dirname(root), { recursive: true, mode: 0o700 });
+  if (planAccount) for (const dir of [root, path.join(root, 'accounts')]) { await fs.mkdir(dir, { recursive: true, mode: 0o700 }); await fs.chmod(dir, 0o700); }
   for (const dir of [home, ...['.codex', '.claude', '.config', '.cache', '.local/share', '.local/state'].map((p) => path.join(home, p))]) {
     assertLegacyWorkOpen(userId);
     await fs.mkdir(dir, { recursive: true, mode: 0o700 });
@@ -113,20 +138,21 @@ export async function hostedOptions(userId: string): Promise<RunnerOptions> {
 export const hostedStatus = (userId: string) => ({ connected: statuses.has(userId) && serverLoginAvailable(), providers: statuses.get(userId) ?? emptyCliProviders() });
 export const setHostedSigningIn = (userId: string, value: boolean) => { if (value) signingIn.add(userId); else signingIn.delete(userId); };
 
-async function job<T>(userId: string, signal: AbortSignal | undefined, fn: (options: RunnerOptions) => Promise<T>): Promise<T> {
-  return withLegacyWork(userId, () => admittedJob(userId, signal, fn));
+async function job<T>(userId: string, signal: AbortSignal | undefined, fn: (options: RunnerOptions) => Promise<T>, planAccount?: string): Promise<T> {
+  return withLegacyWork(userId, () => admittedJob(userId, signal, fn, planAccount));
 }
 
-async function admittedJob<T>(userId: string, signal: AbortSignal | undefined, fn: (options: RunnerOptions) => Promise<T>): Promise<T> {
+async function admittedJob<T>(userId: string, signal: AbortSignal | undefined, fn: (options: RunnerOptions) => Promise<T>, planAccount?: string): Promise<T> {
   if (signal?.aborted) throw new Error('CLI request cancelled.');
   const jobs = active.get(userId) ?? new Set<AbortController>();
   const controller = new AbortController();
   // Track every request for cancellation; subscription work has no app-level slot limit.
   active.set(userId, jobs); jobs.add(controller);
+  if (planAccount) requestAccount.set(controller, planAccount);
   const abort = () => controller.abort();
   signal?.addEventListener('abort', abort, { once: true });
   try {
-    const options = await hostedOptions(userId);
+    const options = await hostedOptions(userId, planAccount);
     assertLegacyWorkOpen(userId);
     if (controller.signal.aborted) throw new Error('CLI request cancelled.');
     return await fn({ ...options, signal: controller.signal });
@@ -154,6 +180,7 @@ export async function refreshHosted(userId: string, signal?: AbortSignal, status
 export async function hostedGenerate(userId: string, params: unknown, signal?: AbortSignal, onToolCall?: NativeToolHandler, onEvent?: CliStreamHandler) {
   if (hasNativeTools(params) && !onToolCall) throw new Error('Native CLI tool callback is unavailable.');
   if (signingIn.has(userId)) throw new Error('CLI sign-in is in progress. Finish or cancel it before starting a model request.');
+  const planAccount = requestPlanAccount(params);
   return job(userId, signal, async (opts) => {
     const runner = await hostedRunner(); assertLegacyWorkOpen(userId);
     if (opts.signal?.aborted) throw new Error('CLI request cancelled.');
@@ -162,7 +189,7 @@ export async function hostedGenerate(userId: string, params: unknown, signal?: A
     opts.signal?.addEventListener('abort', close, { once: true });
     try { return await runner.runGeneration(params, { ...opts, ...(onToolCall ? { onToolCall: call => callbacks.run(call) } : {}), ...streamOptions(onEvent, userId) }); }
     finally { callbacks.close(); opts.signal?.removeEventListener('abort', close); }
-  });
+  }, planAccount);
 }
 
 export async function hostedCatalog(userId: string, params: unknown, signal?: AbortSignal) {
@@ -178,6 +205,42 @@ export async function hostedUsage(userId: string, params: unknown, signal?: Abor
 
 export function stopHostedJobs(userId: string) {
   for (const controller of active.get(userId) ?? []) controller.abort();
+}
+
+/** S22: true while a request runs on this plan account's profile (legacy: a request on today's profile). */
+export function hostedAccountBusy(userId: string, profileKey: string): boolean {
+  const key = profileKey === LEGACY_PROFILE_KEY ? undefined : profileKey;
+  return [...active.get(userId) ?? []].some(controller => requestAccount.get(controller) === key);
+}
+
+/** S22: a status check of one plan account's own profile (not the legacy profile's cached status). */
+export async function refreshHostedAccount(userId: string, profileKey: string, signal?: AbortSignal, statusTimeoutMs?: number): Promise<CliProviders> {
+  const planAccount = profileKey === LEGACY_PROFILE_KEY ? undefined : profileKey;
+  if (!planAccount) return refreshHosted(userId, signal, statusTimeoutMs);
+  return job(userId, signal, async (opts) => {
+    const runner = await hostedRunner(); assertLegacyWorkOpen(userId);
+    if (opts.signal?.aborted) throw new Error('CLI request cancelled.');
+    return runner.checkProviders({ ...opts, statusTimeoutMs });
+  }, planAccount);
+}
+
+/**
+ * S22 (PAR-47): removes one plan account's credentials after its own requests stopped. Other accounts' requests and
+ * files are untouched. The legacy account removes only its provider's files in today's profile.
+ */
+export async function deleteHostedAccountProfile(userId: string, account: Pick<PlanAccount, 'profileKey' | 'provider'>) {
+  const legacy = account.profileKey === LEGACY_PROFILE_KEY;
+  const mark = `${userId}\0${account.profileKey}`;
+  deletingAccounts.add(mark);
+  try {
+    const mine = () => [...active.get(userId) ?? []].filter(controller => requestAccount.get(controller) === (legacy ? undefined : account.profileKey));
+    for (const controller of mine()) controller.abort();
+    for (let i = 0; mine().length && i < 100; i++) await new Promise((resolve) => setTimeout(resolve, 20));
+    if (mine().length) throw new Error('A CLI request is still stopping. Please try again shortly.');
+    if (legacy) { statuses.delete(userId); clearPlanStatus(userId); }
+    if (isTenant) await isolatedRunner.deleteAccountProfile({ tenantUserId: userId, env: {}, codexPath: '', claudePath: '' }, account.provider, account.profileKey);
+    else await deleteAccountProfile(profilePath(userId), account);
+  } finally { deletingAccounts.delete(mark); }
 }
 
 export async function stopHostedJobsAndWait(userId: string) {

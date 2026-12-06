@@ -325,6 +325,8 @@ export interface NoticeBody {
 }
 export interface LimitNoticeInfo {
   provider: 'claude' | 'codex';
+  /** S22 (multi_plan_accounts on): the plan account that is held. Absent: the provider's default. */
+  accountRef?: string;
   window: string;
   /** UTC ms, or null when the plan did not say. */
   resetsAt: number | null;

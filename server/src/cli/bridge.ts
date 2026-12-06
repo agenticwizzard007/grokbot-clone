@@ -2,7 +2,7 @@ import type { Server } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
 import { authenticateCli, cliRuntime, selectedCli, type CliProvider } from './store.js';
-import { hostedCatalog, hostedGenerate, hostedStatus, hostedUsage, refreshHosted, serverLoginAvailable } from './hosted.js';
+import { hostedCatalog, hostedGenerate, hostedStatus, hostedUsage, refreshHosted, refreshHostedAccount, serverLoginAvailable } from './hosted.js';
 import { legacyWorkHeld, withLegacyWork } from '../security/legacy-work.js';
 import { clearCliCatalog, invalidateSignedOutCliCatalogs, noteCliRunFinished } from './catalog.js';
 import { hub } from '../lib/hub.js';
@@ -14,6 +14,7 @@ import { withCliDiagnostics } from './diagnostics.js';
 import { attribution } from '../usage-context.js';
 import { isOn } from '../lib/flags.js';
 import { recordCliRun } from './run-diagnostics.js';
+import { LEGACY_PROFILE_KEY, PlanAccountBlocked, requirePlanAccount, type PlanAccount } from '../providers/plan-accounts.js';
 
 export interface CliAuthStatus { installed: boolean; authenticated: boolean; subscription: boolean; error?: string }
 export type CliProviders = Record<CliProvider, CliAuthStatus>;
@@ -60,7 +61,7 @@ export function streamOptions(onEvent?: CliStreamHandler, userId?: string): { on
   const stream = validatedStream(onEvent, plain);
   return { onTextDelta: text => stream({ type: 'delta', text }), onProgress: status => stream({ type: 'progress', status }), ...(plain ? { plainProgress: true as const, tenantStream: true as const } : {}) };
 }
-interface Connection { ws: WebSocket; device: string; nativeMcp: boolean; noGenerationDeadline: boolean; codexExecOnly: boolean; codexUltra: boolean; codexUsage: boolean; claudeLivePreview: boolean; providers: CliProviders; pending: Map<string, Pending> }
+interface Connection { ws: WebSocket; device: string; nativeMcp: boolean; noGenerationDeadline: boolean; codexExecOnly: boolean; codexUltra: boolean; codexUsage: boolean; claudeLivePreview: boolean; planAccounts?: boolean; providers: CliProviders; pending: Map<string, Pending> }
 const connections = new Map<string, Connection>();
 const LEGACY_GENERATION_TIMEOUT_MS = 360_000;
 const missing = (): CliProviders => ({
@@ -100,6 +101,10 @@ export function cliRequest(userId: string, method: 'status' | 'generate' | 'cata
     const ultra = cliRuntime(userId) !== 'bridge' || connections.get(userId)?.codexUltra === true;
     return Promise.all([status, codexModelList()]).then(([providers, bundled]) => codexDefaultCatalog(providers.codex, ultra ? bundled : withoutUltra(bundled)));
   }
+  if (method === 'generate') {
+    // S22 (multi_plan_accounts on): the run's pinned plan account. A blocked account rejects here, before any CLI starts.
+    try { params = withPlanAccount(userId, params); } catch (error) { return Promise.reject(error); }
+  }
   const work = () => withLegacyWork(userId, () => admittedRequest(userId, method, params, timeoutMs, signal, onToolCall, method === 'generate' ? onEvent : undefined));
   if (method !== 'generate') return work();
   const result = withCliDiagnostics(params, cliRuntime(userId), work, attribution(), recordCliRun(userId));
@@ -107,8 +112,45 @@ export function cliRequest(userId: string, method: 'status' | 'generate' | 'cata
   const provider = (params as { provider?: unknown })?.provider;
   // A Claude turn also reports its plan windows (planUsage, from its rate_limit_event); that reading is kept at once.
   if (provider === 'claude' || provider === 'codex') void result.then(value => finished((value as { planUsage?: unknown } | null)?.planUsage), () => finished());
-  function finished(planUsage?: unknown) { noteCliRunFinished(userId, provider as CliProvider, () => hub.emit(userId, { type: 'usage' }), planUsage); }
+  // S22: a run on another plan account reports that account's windows; they never replace today's profile's reading.
+  const ownAccount = typeof (params as { account?: unknown })?.account === 'string';
+  function finished(planUsage?: unknown) { noteCliRunFinished(userId, provider as CliProvider, () => hub.emit(userId, { type: 'usage' }), ownAccount ? undefined : planUsage); }
   return result;
+}
+
+/**
+ * S22: adds the plan account's profile key to a generation. The legacy account (today's profile) adds nothing, so its
+ * requests are byte for byte those of main. A bridge without plan accounts never receives a key it would ignore.
+ */
+function withPlanAccount(userId: string, params: unknown): unknown {
+  const provider = (params as { provider?: unknown })?.provider;
+  if (provider !== 'claude' && provider !== 'codex') return params;
+  const account = requirePlanAccount(userId, provider);
+  if (!account || account.profileKey === LEGACY_PROFILE_KEY) return params;
+  const runtime = cliRuntime(userId);
+  if (account.location !== runtime) throw new PlanAccountBlocked(`The plan account "${account.label}" signs in on ${account.location === 'server' ? 'the Swarm server' : 'your computer'}. Choose another account to continue. No other account was used.`, 'missing');
+  if (runtime === 'bridge' && connections.get(userId) && !connections.get(userId)!.planAccounts) throw new PlanAccountBlocked('Update your computer bridge in Models & access to use more than one plan account. No other account was used.', 'missing');
+  return { ...(params as Record<string, unknown>), account: account.profileKey };
+}
+
+/**
+ * S22: checks one plan account's own sign-in (its own profile on the server, or its own folder on the computer).
+ * True when that account is signed in with a subscription. Never reads another account's profile.
+ */
+export async function checkPlanAccount(userId: string, account: Pick<PlanAccount, 'provider' | 'profileKey' | 'location'>, signal?: AbortSignal): Promise<boolean> {
+  let providers: CliProviders;
+  if (account.profileKey === LEGACY_PROFILE_KEY) providers = (await refreshCli(userId, signal, 14_000)).providers;
+  else if (account.location === 'server') {
+    if (cliRuntime(userId) !== 'server') return false;
+    providers = await refreshHostedAccount(userId, account.profileKey, signal, 25_000);
+  } else {
+    const c = connections.get(userId);
+    if (cliRuntime(userId) !== 'bridge' || !c) return false;
+    if (!c.planAccounts) throw new PlanAccountBlocked('Update your computer bridge in Models & access to use more than one plan account. No other account was used.', 'missing');
+    providers = await withLegacyWork(userId, () => admittedRequest(userId, 'status', { account: account.profileKey }, 14_000, signal));
+  }
+  const auth = providers?.[account.provider];
+  return !!(auth?.installed && auth.authenticated && auth.subscription);
 }
 
 function admittedRequest(userId: string, method: 'status' | 'generate' | 'catalog' | 'usage', params: unknown, timeoutMs: number, signal?: AbortSignal, onToolCall?: NativeToolHandler, onEvent?: CliStreamHandler): Promise<any> {
@@ -209,7 +251,7 @@ export function attachCliSocket(server: Server) {
           if (!userId || legacyWorkHeld(userId)) return ws.close(4401, 'invalid or expired pairing token');
           clearTimeout(handshake);
           disconnectCli(userId);
-          connection = { ws, device: String(msg.device ?? 'My computer').slice(0, 100), nativeMcp: msg.nativeMcp === true, noGenerationDeadline: msg.noGenerationDeadline === true, codexExecOnly: msg.codexExecOnly === true, codexUltra: msg.codexUltra === true, claudeLivePreview: msg.claudeLivePreview === true, codexUsage: msg.codexUsage === true, providers: missing(), pending: new Map() };
+          connection = { ws, device: String(msg.device ?? 'My computer').slice(0, 100), nativeMcp: msg.nativeMcp === true, noGenerationDeadline: msg.noGenerationDeadline === true, codexExecOnly: msg.codexExecOnly === true, codexUltra: msg.codexUltra === true, claudeLivePreview: msg.claudeLivePreview === true, codexUsage: msg.codexUsage === true, planAccounts: msg.planAccounts === true, providers: missing(), pending: new Map() };
           connections.set(userId, connection);
           ws.send(JSON.stringify({ type: 'welcome' }));
           void refreshCli(userId).catch(() => {});

@@ -83,6 +83,8 @@ export async function inventoryLegacySource(input: LegacyInventoryInput) {
   const db = new Database(input.sourceSnapshot, { readonly: true, fileMustExist: true });
   const table = (name: string) => !!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name);
   let bots: string[], knownBots: Set<string>, volume: string | null = null, cliRuntime = 'server', pendingProviderOperations = 0;
+  // S22: plan account rows (no credentials) name their own profile folders under accounts/<profile_key>.
+  let planAccounts: { provider: 'claude' | 'codex'; profileKey: string; location: string }[] = [];
   try {
     if (table('tenant_identity') || !db.prepare('SELECT 1 FROM users WHERE id=?').get(input.tenant)) throw new Error('Legacy source owner is absent or already isolated.');
     const rows = table('bots') ? db.prepare('SELECT id,user_id FROM bots ORDER BY id').all() as { id: string; user_id: string }[] : [];
@@ -99,6 +101,8 @@ export async function inventoryLegacySource(input: LegacyInventoryInput) {
     if (table('cli_pairings') && db.prepare('SELECT 1 FROM cli_pairings WHERE user_id=?').get(input.tenant)) cliRuntime = 'bridge';
     if (table('cli_runtimes')) cliRuntime = (db.prepare('SELECT location FROM cli_runtimes WHERE user_id=?').get(input.tenant) as { location: string } | undefined)?.location ?? cliRuntime;
     if (!['server', 'bridge'].includes(cliRuntime)) throw new Error('Unknown subscription runtime.');
+    if (table('cli_accounts')) planAccounts = (db.prepare("SELECT provider,profile_key profileKey,location FROM cli_accounts WHERE user_id=? AND status!='removed' AND profile_key!='legacy' ORDER BY provider,profile_key").all(input.tenant) as typeof planAccounts)
+      .filter(a => (a.provider === 'claude' || a.provider === 'codex') && /^[a-z0-9][a-z0-9-]{0,39}$/.test(a.profileKey));
   } finally { db.close(); }
 
   const entries: LegacyInventoryEntry[] = [], issues: { code: string; location: string }[] = [];
@@ -153,9 +157,21 @@ export async function inventoryLegacySource(input: LegacyInventoryInput) {
   if (!input.cliProfilesRoot) issues.push({ code: 'missing_cli_profiles_root', location: 'cliProfilesRoot' });
   else {
     const owner = hash(input.tenant);
+    const credentialProvider = (name: string) => name === '.codex' ? 'codex' as const : name === '.claude' || name === '.claude.json' ? 'claude' as const : null;
     if (exists(path.join(input.cliProfilesRoot, owner))) for (const name of children(input.cliProfilesRoot, owner)) {
-      const provider = name === '.codex' ? 'codex' : name === '.claude' || name === '.claude.json' ? 'claude' : null;
+      if (name === 'accounts') continue;
+      const provider = credentialProvider(name);
       await walk('cliProfilesRoot', `${owner}/${name}`, provider ? `subscriptions/${provider}/${name}` : null, provider ?? 'claude');
+    }
+    // S22: a registered plan account's credentials map into its provider's tenant profile at accounts/<profile_key>
+    // (what infra/tenant-host/worker.mjs reads). Anything else under accounts/ is reported for review, never discarded.
+    if (exists(path.join(input.cliProfilesRoot, owner, 'accounts'))) for (const key of children(input.cliProfilesRoot, `${owner}/accounts`)) {
+      const account = planAccounts.find(a => a.profileKey === key && a.location === 'server');
+      if (!account) { await walk('cliProfilesRoot', `${owner}/accounts/${key}`, null, 'claude'); continue; }
+      for (const name of children(input.cliProfilesRoot, `${owner}/accounts/${key}`)) {
+        const provider = credentialProvider(name);
+        await walk('cliProfilesRoot', `${owner}/accounts/${key}/${name}`, provider === account.provider ? `subscriptions/${provider}/accounts/${key}/${name}` : null, account.provider);
+      }
     }
   }
   if (volume && !input.desktopSnapshot) issues.push({ code: 'missing_desktop_snapshot', location: 'desktopSnapshot' });
@@ -179,7 +195,7 @@ export async function inventoryLegacySource(input: LegacyInventoryInput) {
   const facts = {
     version: 1 as const, boundary: 'observed-files-only' as const, tenant: input.tenant,
     sourceSnapshot: input.sourceSnapshot, snapshot, roots, bots, desktopVolume: volume,
-    cliRuntime, pendingProviderOperations, entries, issues, totalBytes,
+    cliRuntime, pendingProviderOperations, entries, issues, totalBytes, ...(planAccounts.length ? { planAccounts } : {}),
   };
   return { ...facts, inventoryHash: hash(JSON.stringify(facts)), requiresFileInventory: issues.length > 0,
     requiredHostEvidence: ['all-source-processes-and-pending-starts', 'open-file-descriptors-and-writable-mounts', 'remote-cli-shutdown-or-explicit-exclusion', 'provider-resource-inventory-and-stop', 'monotonic-maintenance-fence'] };

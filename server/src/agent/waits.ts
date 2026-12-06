@@ -139,16 +139,18 @@ registerWaitKind<{ at: number }>('time', {
  * attempt 2 is the one re-arm after a reset that was still limited (B5.6). held: the person's message sent during the
  * hold (B5.5), otherwise the request "Continue when it resets" carries on. Its onFire lives in agent/limit-notice.ts.
  */
-export type LimitResetSpec = { provider: 'claude' | 'codex'; attempt?: 2; held?: true };
+/** accountRef (S22, multi_plan_accounts on): the plan account whose hold the wait follows. Absent: the provider's default ('default'). */
+export type LimitResetSpec = { provider: 'claude' | 'codex'; attempt?: 2; held?: true; accountRef?: string };
 registerWaitKind<LimitResetSpec>('limit_reset', {
   parse(spec: any) {
     const provider = planProvider(spec?.provider);
     if (!provider) throw new Error('A limit reset wait needs a plan provider (claude or codex).');
-    return { provider, ...(spec?.attempt === 2 ? { attempt: 2 as const } : {}), ...(spec?.held === true ? { held: true as const } : {}) };
+    const accountRef = typeof spec?.accountRef === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(spec.accountRef) && spec.accountRef !== 'default' ? spec.accountRef : undefined;
+    return { provider, ...(spec?.attempt === 2 ? { attempt: 2 as const } : {}), ...(spec?.held === true ? { held: true as const } : {}), ...(accountRef ? { accountRef } : {}) };
   },
   firstCheckAt: (_spec, ctx) => ctx.now,
   check(spec, ctx) {
-    const hold = planHoldFor(ctx.userId, spec.provider);
+    const hold = planHoldFor(ctx.userId, spec.provider, spec.accountRef);
     if (!hold) return { fire: true };
     if (hold.resetsAt !== null) return hold.resetsAt <= ctx.now ? { fire: true } : { fire: false, nextCheckAt: hold.resetsAt };
     return { fire: false, nextCheckAt: Math.max(ctx.now + 60_000, hold.nextCheckAt ?? ctx.now + PLAN_HOLD_RECHECK_MS) };

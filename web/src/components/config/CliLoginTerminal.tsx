@@ -41,8 +41,10 @@ function terminalTheme(element: HTMLElement) {
   };
 }
 
-export function CliLoginTerminal({ provider, onConnected, onClose, onDone, onStateChange, onSessionRequired }: {
+export function CliLoginTerminal({ provider, accountId, onConnected, onClose, onDone, onStateChange, onSessionRequired }: {
   provider: CliProvider;
+  /** S22: sign in one plan account's own profile instead of the provider's ordinary sign-in. */
+  accountId?: string;
   onConnected: () => void;
   onClose: () => void;
   onDone: () => void;
@@ -221,7 +223,7 @@ export function CliLoginTerminal({ provider, onConnected, onClose, onDone, onSta
     // Deferring creation avoids duplicate sessions during React StrictMode's effect rehearsal.
     const start = setTimeout(async () => {
       try {
-        const next = await cliApi.startLogin(provider, terminal.cols, terminal.rows);
+        const next = accountId ? await cliApi.startAccountLogin(accountId, terminal.cols, terminal.rows) : await cliApi.startLogin(provider, terminal.cols, terminal.rows);
         if (disposed) { cancel(next.id); return; }
         await apply(next);
         if (disposed) return;
