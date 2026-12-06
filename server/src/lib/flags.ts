@@ -45,6 +45,8 @@ export const FLAGS = {
   multi_plan_accounts: 'off',
   // PAR-30, PAR-33: reply previews from tenant hosts and plain Codex progress words.
   tenant_stream: 'off',
+  // PAR-57: GET /api/needs-you tells the iOS and Mac apps to post local notifications ('log': they only record it).
+  native_notifications: 'off',
   // PAR-35: records why the process started (lib/boot-reason.ts). Recording only, no behavior gate; 'off' skips it.
   boot: 'on',
 } as const satisfies Record<string, FlagMode>;

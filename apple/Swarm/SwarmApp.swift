@@ -12,6 +12,9 @@ struct SwarmApp: App {
     @Environment(\.openWindow) private var openWindow
     #endif
 
+    // Needs-you notifications (Notifications.swift): the tap delegate and the iOS background refresh.
+    init() { NeedsYouNotifier.install() }
+
     var body: some Scene {
         #if os(macOS)
         Window("Swarm", id: "main") { content }
@@ -46,6 +49,7 @@ struct SwarmApp: App {
     private var content: some View {
         ContentView(model: model)
             .onChange(of: scenePhase) { _, phase in if phase == .active { model.resume() } }
+            .modifier(NotificationsMount(model: model))
             #if DEBUG && os(macOS)
             // Debug only: the parity launch smoke (--parity-server ...); does nothing without those arguments.
             .task { await MacParityLaunch.run(model: model) }
@@ -165,6 +169,8 @@ struct ServerSettings: View {
                 } footer: { Text("Removes saved sessions and website settings from this app for every server. Your bots and conversations are kept.") }
                 #if os(iOS)
                 IOSSettingsSections()
+                #else
+                NotificationsSettingsSection()
                 #endif
                 Section {
                     Text("Swarm · Swarms.so").foregroundStyle(.secondary)
