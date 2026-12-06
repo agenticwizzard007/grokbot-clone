@@ -193,7 +193,7 @@ export function attachCliSocket(server: Server) {
         if (msg.type === 'delta') { if (typeof msg.text === 'string') pending.stream?.({ type: 'delta', text: msg.text }); return; }
         if (msg.type === 'progress') { if (typeof msg.status === 'string') pending.stream?.({ type: 'progress', status: msg.status }); return; }
         if (msg.type !== undefined && msg.type !== 'result' && msg.type !== 'error') return;
-        pending.finish(typeof msg.error === 'string' ? new Error(msg.error.slice(0, 1000)) : undefined, msg.result);
+        pending.finish(typeof msg.error === 'string' ? bridgeError(msg.error, msg.limit) : undefined, msg.result);
       });
       ws.on('close', () => {
         clearTimeout(handshake);
@@ -204,4 +204,15 @@ export function attachCliSocket(server: Server) {
     });
   });
   server.on('close', () => { for (const c of connections.values()) c.ws.terminate(); wss.close(); });
+}
+
+/** A bridge error. A newer bridge's rate_limit reply carries the limit's structured window and reset; the message is unchanged. */
+export function bridgeError(message: string, limit?: unknown): Error {
+  const error = new Error(message.slice(0, 1000));
+  if (!limit || typeof limit !== 'object') return error;
+  const l = limit as { window?: unknown; resetsAt?: unknown; resetApprox?: unknown; limitKind?: unknown };
+  return Object.assign(error,
+    typeof l.window === 'string' && ['5h', 'weekly', 'daily', 'unknown'].includes(l.window) ? { window: l.window } : {},
+    typeof l.resetsAt === 'number' && Number.isFinite(l.resetsAt) && l.resetsAt > 0 ? { resetsAt: l.resetsAt, resetApprox: l.resetApprox === true } : {},
+    l.limitKind === 'usage' || l.limitKind === 'rate' ? { limitKind: l.limitKind } : {});
 }

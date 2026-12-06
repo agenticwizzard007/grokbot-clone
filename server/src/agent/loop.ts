@@ -6,6 +6,7 @@ import { asksBeforeEveryAction, MAX_APPROVAL_PREFIX } from './approval-level.js'
 import { currentMessageCreate, currentCreateGuidance, redirectCreateLookup } from './current-message-create.js';
 import { ApiCreditsError, isCreditError } from '../lib/model-request-policy.js';
 import { classifyFailure, type FailureClass } from '../lib/failure-cause.js';
+import { clearPlanHold, recordPlanLimit } from '../providers/plan-holds.js';
 import { abortable, currentRun, withRun, type RunScope } from './run-scope.js';
 import { connectedDate, connectionStatusLabel, fallbackAccountLabel, visibleConnections } from '../connection-details.js';
 import { AppToolFailure } from './app-errors.js';
@@ -661,6 +662,8 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
     const msg = ctrl.signal.aborted ? interruptionMessage(ctrl.signal) : credits ? 'Out of API credits' : needsAccess ? MODEL_ACCESS_NOTICE : `Something went wrong: ${redactText(String(e?.message ?? e))}`;
     // Internal failure metadata (MPR-03.1): only logged. The notice, its copy and retries stay as they are.
     const failure = failureCause(ctrl.signal.aborted ? ctrl.signal.reason ?? e : e, { streamedText: replyShown.has(ctx), toolDispatched: toolRows.length > 0 });
+    // Plan limit hold (MPR-03.3): recorded only (flag plan_limit_hold, off by default). The notice is unchanged.
+    if (!ctrl.signal.aborted && (failure?.cause === 'usage_limit' || failure?.cause === 'rate_limit')) recordPlanLimit({ userId, provider: llmProvider(), error: e, botId, jobId });
     // A stalled run did real work: keep its steps with the error so it is reviewed before a retry.
     const stalled = ctrl.signal.reason instanceof RunStalled ? { recovery: { jobId, activity: toolRows.flatMap(seq => { const step = getRow(botId, seq)?.body; return step?.type === 'tool-call' && step.audience !== 'internal' ? [{ label: step.label, status: step.status, summary: step.summary ? redactText(step.summary) : step.summary }] : []; }) } } : {};
     if (getBotRow(botId)?.generation === bot.generation) appendRow(botId, 'notice', { type: 'notice', text: msg, tone: userStopped ? 'info' : needsAccess ? 'warn' : 'error', terminal: true, ...(credits ? { credits } : {}), ...stalled,
@@ -1296,6 +1299,7 @@ async function callModel(ctx: ToolCtx, toolsPromise: Promise<any[]>, signal: Abo
   latency('model_complete', modelStart, { botId, model });
   if (final.usage?.input_tokens) noteUsage(botId, final.usage.input_tokens, history.length);
   await recordModelUsage({ userId, botId, kind: 'chat', model, response: final });
+  clearPlanHold(userId, llmProvider(), { botId, jobId: ctx.jobId });
   signal.throwIfAborted();
   if (operational !== !isConfiguring(botId) || (!isConfiguring(botId) &&
       (isSetupRefusal(text) || (final.output ?? []).some((item: any) => isSetupRefusal(messageText(item)))))) {
