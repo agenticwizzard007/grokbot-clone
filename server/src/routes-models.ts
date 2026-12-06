@@ -5,7 +5,8 @@ import { cliPlanUsageReport } from './plan-usage.js';
 import type { CliProvider } from './cli/store.js';
 import { createHash } from 'node:crypto';
 import { MetadataCache } from './lib/metadata-cache.js';
-import { selectedCli } from './cli/store.js';
+import { cliRuntime, selectedCli } from './cli/store.js';
+import { LEGACY_PROFILE_KEY, runPlanAccount } from './providers/plan-accounts.js';
 import { Hono } from 'hono';
 import { db } from './db.js';
 import { env } from './env.js';
@@ -165,7 +166,10 @@ async function botBindingView(userId: string, botId: string) {
     const known = apiProviderFor(userId) === 'openrouter' ? (await openrouterModels().catch(() => [] as ModelInfo[])).find(m => m.id === id) : undefined;
     model = known ? shortName(known) : id;
   }
-  const signedIn = connectedCliProviders(userId);
+  const account = plan ? runPlanAccount(userId, plan, botId, null) : undefined;
+  const signedIn = account && (!account.ok || account.account.profileKey !== LEGACY_PROFILE_KEY)
+    ? account.ok && account.account.location === cliRuntime(userId)
+    : !!plan && connectedCliProviders(userId).includes(plan);
   return {
     enabled: true as const,
     billing: choice,
@@ -173,7 +177,7 @@ async function botBindingView(userId: string, botId: string) {
     options: [{ value: null, label: accountDefaultLabel(accountPlan) }, ...BOT_BILLINGS.map(value => ({ value, label: CHOICE_LABEL[value] }))],
     runsOn: { billing: plan ? 'plan' as const : 'api' as const, plan },
     detail: modelEffortText(model, effortName(bot.effort, plan)),
-    blocked: plan && !signedIn.includes(plan) ? { plan, text: blockedText(bot.name, plan) } : null,
+    blocked: plan && !signedIn ? { plan, text: blockedText(bot.name, plan) } : null,
   };
 }
 

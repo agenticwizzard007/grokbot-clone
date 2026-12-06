@@ -8,7 +8,7 @@ import { requireUser, type AuthVars } from './lib/auth.js';
 import { transactionWithEffects } from './lib/commit-effects.js';
 import { emitBot } from './store.js';
 import { enqueue } from './agent/loop.js';
-import { continueAfterReset, dismissLimitNotice, LimitActionError, limitWaitsOn, pausedState, releaseHeld } from './agent/limit-notice.js';
+import { continueAfterReset, dismissLimitNotice, LimitActionError, limitNoticeState, limitWaitsOn, pausedState, releaseHeld } from './agent/limit-notice.js';
 
 export const limitApi = new Hono<AuthVars>();
 
@@ -23,6 +23,19 @@ limitApi.get('/bots/:id/limit', requireUser, c => {
   if (!ownAgent(userId, botId)) return c.json({ error: 'not found' }, 404);
   c.header('Cache-Control', 'private, no-store');
   return c.json(pausedState(userId, botId));
+});
+
+/** Current meaning of a historical notice. Account/profile details stay scoped to the owner. */
+limitApi.get('/bots/:id/limit/:seq', requireUser, c => {
+  const userId = c.get('user').id, botId = c.req.param('id'), seq = seqOf(c.req.param('seq'));
+  if (!ownAgent(userId, botId) || seq === null) return c.json({ error: 'not found' }, 404);
+  try {
+    c.header('Cache-Control', 'private, no-store');
+    return c.json(limitNoticeState(userId, botId, seq));
+  } catch (error) {
+    const f = failed(error); if (f) return c.json(f.body, f.status);
+    throw error;
+  }
 });
 
 /** "Continue when it resets": one wait per notice; a replay returns the same wait. */

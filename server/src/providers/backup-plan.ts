@@ -27,10 +27,11 @@ import { assertTenant, isTenant, tenantId } from '../deployment.js';
 import { flagMode, observe } from '../lib/flags.js';
 import { newId } from '../lib/ids.js';
 import { transactionWithEffects } from '../lib/commit-effects.js';
-import { isCliProvider, type CliProvider } from '../cli/store.js';
+import { cliRuntime, isCliProvider, type CliProvider } from '../cli/store.js';
 import { connectedCliProviders } from '../cli/catalog.js';
 import { planHoldFor, type PlanHold } from './plan-holds.js';
-import { getPlanAccount, LEGACY_ACCOUNT_REF, planDisplayName, runHoldRef, runPlanAccount } from './plan-accounts.js';
+import { getPlanAccount, holdRef, LEGACY_ACCOUNT_REF, LEGACY_PROFILE_KEY, planDisplayName, runPlanAccount } from './plan-accounts.js';
+import { pinBackupBinding } from '../agent/binding.js';
 import { accountTimeZone, dismissLimitNotice, planLabel, resetWhen } from '../agent/limit-notice.js';
 import { appendRow, getBotRow, getRow, updateRow } from '../store.js';
 import { backupPlanOn, backupRunOf, toRun, type BackupReason, type BackupRun, type RunRow } from './backup-plan-runs.js';
@@ -78,13 +79,25 @@ export interface BackupRequest {
 const ownRequest = (t: BackupRequest) => t.type === 'user' && !t.roomId && t.audience !== 'internal' && !t.voiceAssignment;
 
 export type BackupDecision =
-  | { switch: true; from: CliProvider; to: CliProvider; optedIn: true }
+  | { switch: true; from: CliProvider; to: CliProvider; accountRef: string; optedIn: true }
   | { switch: false; reason: 'not_plan' | 'not_own_request' | 'tool_dispatched' | 'reply_shown' | 'backup_run' | 'not_opted_in' | 'other_plan_missing' | 'other_plan_held'; from?: CliProvider; to?: CliProvider; optedIn: boolean };
 
 /**
  * Whether this request may run on the other plan now. Pure apart from reads; ignores the flag mode (callers apply it).
  * The other plan must be a signed-in subscription without an active hold of its own.
  */
+function backupAccount(userId: string, botId: string, provider: CliProvider): { accountRef: string; holdRef: string } | null {
+  const resolved = runPlanAccount(userId, provider, botId, null);
+  if (resolved) {
+    if (!resolved.ok || resolved.account.location !== cliRuntime(userId)) return null;
+    if (resolved.account.profileKey !== LEGACY_PROFILE_KEY)
+      return { accountRef: resolved.account.id, holdRef: holdRef(resolved.account) };
+  }
+  // Only the legacy profile uses the provider-wide connection status.
+  if (!connectedCliProviders(userId).includes(provider)) return null;
+  return { accountRef: resolved?.account?.id ?? LEGACY_ACCOUNT_REF, holdRef: LEGACY_ACCOUNT_REF };
+}
+
 export function decideBackup(i: { userId: string; botId: string; jobId: string; hold: Pick<PlanHold, 'provider'>; trigger: BackupRequest; toolDispatched?: boolean; replyShown?: boolean; time?: number }): BackupDecision {
   const optedIn = botBackupChoice(i.userId, i.botId) === 'other_plan';
   const from = isCliProvider(i.hold.provider) ? i.hold.provider : null;
@@ -96,14 +109,11 @@ export function decideBackup(i: { userId: string; botId: string; jobId: string; 
   if (i.replyShown) return no('reply_shown');
   if (backupRunOf(i.userId, i.botId, i.jobId)) return no('backup_run');
   if (!optedIn) return no('not_opted_in');
-  if (!connectedCliProviders(i.userId).includes(to)) return no('other_plan_missing');
-  // S22 (multi_plan_accounts on): the other plan's account this Bot would use (its saved one, else the default) must be signed in.
-  const account = runPlanAccount(i.userId, to, i.botId, null);
-  if (account && !account.ok) return no('other_plan_missing');
+  const account = backupAccount(i.userId, i.botId, to);
+  if (!account) return no('other_plan_missing');
   const time = i.time ?? clock();
-  const held = planHoldFor(i.userId, to, runHoldRef(i.userId, to, i.botId, null));
-  if (held && (held.resetsAt === null || held.resetsAt > time)) return no('other_plan_held');
-  return { switch: true, from, to, optedIn: true };
+  if (planHoldFor(i.userId, to, account.holdRef, time)) return no('other_plan_held');
+  return { switch: true, from, to, accountRef: account.accountRef, optedIn: true };
 }
 
 function note(userId: string, botId: string, jobId: string, reason: BackupReason, decision: BackupDecision, hold: PlanHold, acted: boolean) {
@@ -113,17 +123,21 @@ function note(userId: string, botId: string, jobId: string, reason: BackupReason
 }
 
 function record(userId: string, botId: string, fromJobId: string, jobId: string, d: Extract<BackupDecision, { switch: true }>, reason: BackupReason, hold: PlanHold, time: number): boolean {
-  return db.prepare(`INSERT INTO backup_plan_runs(id,user_id,bot_id,from_job_id,job_id,from_provider,to_provider,reason,window,resets_at,created_at)
+  return db.transaction(() => {
+    const added = db.prepare(`INSERT INTO backup_plan_runs(id,user_id,bot_id,from_job_id,job_id,from_provider,to_provider,reason,window,resets_at,created_at)
     VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id,from_job_id) DO NOTHING`)
     .run(newId('bkp'), userId, botId, fromJobId, jobId, d.from, d.to, reason, hold.window, hold.resetsAt, time).changes > 0;
+    if (added) pinBackupBinding(userId, botId, jobId, d.to, d.accountRef);
+    return added;
+  })();
 }
 
 /** S22: 'Claude plan "Work"' when the provider has more than one account; otherwise "Claude plan". */
 function planNames(userId: string, botId: string, d: Extract<BackupDecision, { switch: true }>, hold: PlanHold): { from?: string; to?: string } {
   try {
     const from = hold.accountRef && hold.accountRef !== LEGACY_ACCOUNT_REF ? getPlanAccount(userId, hold.accountRef) : null;
-    const to = runPlanAccount(userId, d.to, botId, null);
-    return { ...(from ? { from: planDisplayName(userId, d.from, from) } : {}), ...(to?.ok ? { to: planDisplayName(userId, d.to, to.account) } : {}) };
+    const to = getPlanAccount(userId, d.accountRef);
+    return { ...(from ? { from: planDisplayName(userId, d.from, from) } : {}), ...(to ? { to: planDisplayName(userId, d.to, to) } : {}) };
   } catch { return {}; }
 }
 
@@ -247,7 +261,7 @@ export function backupUsage(userId: string, o: { botId?: string; since?: number;
 export function backupSettingView(userId: string, botId: string, plan: CliProvider | null) {
   if (!backupPlanOn(userId)) return { enabled: false as const };
   const other = plan ? otherPlan(plan) : null;
-  const ready = !!other && connectedCliProviders(userId).includes(other);
+  const ready = !!other && !!backupAccount(userId, botId, other);
   return {
     enabled: true as const,
     choice: botBackupChoice(userId, botId),

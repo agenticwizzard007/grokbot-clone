@@ -17,7 +17,7 @@ const input = await new Promise(resolve => {
   process.stdin.on('data', chunk => { text += chunk; });
   process.stdin.on('end', () => resolve(text));
 });
-fs.appendFileSync(new URL('codex-calls.log', dir), JSON.stringify({ input }) + '\n');
+fs.appendFileSync(new URL('codex-calls.log', dir), JSON.stringify({ input, home: process.env.HOME, configDir: process.env.CODEX_HOME }) + '\n');
 // List the native Swarm MCP tools, as Codex does when it starts its configured MCP server (loopback only).
 try {
   const config = args.find(a => a.startsWith('mcp_servers={swarm='));

@@ -661,7 +661,7 @@ api.post('/bots/:id/rows/:seq/retry', (c) => {
       if (row?.body.type !== 'notice' || !row.body.retry || row.body.code) throw new NotRetryable('This request can no longer be retried.');
       if (row.body.retriedJobId) return { jobIds: [row.body.retriedJobId], replayed: true };
       // Checked inside the admission so a replay above still returns its job after access changes.
-      if (!hasModelAccess(userId)) throw new ModelAccessRequired();
+      if (!hasModelAccess(userId, b.id)) throw new ModelAccessRequired();
       const text = row.body.retry.text, jobIds: string[] = [];
       if (b.kind === 'room') dispatchRoomMessage(b.id, text, (id, trigger) => { jobIds.push(enqueue(id, { ...trigger, retryOf: seq })); });
       else jobIds.push(enqueue(b.id, { type: 'user', text, retryOf: seq }));

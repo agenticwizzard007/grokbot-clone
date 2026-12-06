@@ -2,14 +2,15 @@ import { asksBeforeEveryAction } from '../agent/approval-level.js';
 import { attributedResponseCreate } from '../usage-key-kind.js';
 import { boundedResponseCreate } from './model-request-policy.js';
 import { normalizeModelEfforts } from './model-efforts.js';
-import { activeCli, catalogModelId, cliModelCatalog } from '../cli/catalog.js';
+import { activeCli, agentCli, connectedCliProviders, catalogModelId, cliModelCatalog } from '../cli/catalog.js';
 import { isTenant, assertTenant } from '../deployment.js';
 import { privateKey } from '../providers/private-keys.js';
 import OpenAI from 'openai';
 import { env } from '../env.js';
-import { currentUserId } from '../usage-context.js';
-import { selectedCli } from '../cli/store.js';
-import { planBilled } from '../agent/binding.js';
+import { currentBotId, currentUserId } from '../usage-context.js';
+import { cliRuntime, selectedCli } from '../cli/store.js';
+import { bindingOn, planBilled } from '../agent/binding.js';
+import { LEGACY_PROFILE_KEY, listPlanAccounts, planAccountsOn } from '../providers/plan-accounts.js';
 import { cliResponsesClient } from '../cli/responses.js';
 import { openrouterConnection, personalOpenRouterKey, usesPersonalOpenRouter } from '../providers/openrouter.js';
 import { hasPrivateKey } from '../providers/private-keys.js';
@@ -74,7 +75,13 @@ export function llmClient(timeout: number, options: { subscriptionTimeoutMs?: nu
  * reading any secret: a selected plan, a personal OpenRouter connection, or the key llmClient
  * would use. A selected plan that is signed out still counts; that state has its own Reconnect prompt.
  */
-export function hasModelAccess(userId: string | null | undefined): boolean {
+export function hasModelAccess(userId: string | null | undefined, botId = currentUserId() === userId ? currentBotId() : null): boolean {
+  if (userId) {
+    // A Bot's chosen or pinned plan can differ from the account default. Signed-out plans retain their own blocker.
+    if (bindingOn(userId) && (botId ? agentCli(userId, botId) : connectedCliProviders(userId).length)) return true;
+    // Named sign-ins do not select the legacy account preference. They still count for web/native readiness.
+    if (planAccountsOn(userId) && listPlanAccounts(userId).some(a => a.profileKey !== LEGACY_PROFILE_KEY && a.status === 'connected' && a.location === cliRuntime(userId))) return true;
+  }
   if (userId && (selectedCli(userId) || usesPersonalOpenRouter(userId))) return true;
   if (isTenant) return !!userId && hasPrivateKey(userId, 'direct');
   return !!(env.llmProvider === 'openrouter' ? env.openrouterKey : env.directKey);

@@ -12,7 +12,7 @@
  * behavior. on records the same; the gate that acts on a hold (MPR-03.4) belongs to a later slice.
  * planHoldFor() is the only reader. No timer: rechecks ride tickProactive.
  */
-import { db, now as clock } from '../db.js';
+import { addColumn, db, now as clock } from '../db.js';
 import { assertTenant, isTenant, tenantId } from '../deployment.js';
 import { flagMode, observe } from '../lib/flags.js';
 import { classifyFailure, parseCliReset } from '../lib/failure-cause.js';
@@ -31,6 +31,8 @@ export interface PlanHold {
   resetsAt: number | null;
   resetApprox: boolean;
   observedAt: number;
+  /** Start of this uninterrupted hold, so re-observing it does not retire its notices. */
+  startedAt?: number | null;
   source: HoldSource;
   nextCheckAt: number | null;
 }
@@ -55,13 +57,15 @@ db.exec(`CREATE TABLE IF NOT EXISTS plan_limit_holds (
   PRIMARY KEY (user_id, provider, account_ref, window));
 CREATE INDEX IF NOT EXISTS plan_limit_holds_due ON plan_limit_holds(cleared_at, next_check_at);`);
 
+addColumn('plan_limit_holds', 'started_at', 'INTEGER');
+
 interface HoldRow {
   user_id: string; provider: string; account_ref: string; window: string; resets_at: number | null; reset_approx: number;
-  observed_at: number; source: string; cleared_at: number | null; next_check_at: number | null;
+  started_at: number | null; observed_at: number; source: string; cleared_at: number | null; next_check_at: number | null;
 }
 const toHold = (r: HoldRow): PlanHold => ({
   userId: r.user_id, provider: r.provider as CliProvider, accountRef: r.account_ref, window: r.window as HoldWindow,
-  resetsAt: r.resets_at, resetApprox: r.reset_approx === 1, observedAt: r.observed_at, source: r.source as HoldSource, nextCheckAt: r.next_check_at,
+  resetsAt: r.resets_at, resetApprox: r.reset_approx === 1, observedAt: r.observed_at, startedAt: r.started_at, source: r.source as HoldSource, nextCheckAt: r.next_check_at,
 });
 
 /** 'claude' or 'codex' for a plan CLI provider name ('claude-cli', 'codex'), else null. API providers never hold. */
@@ -200,13 +204,15 @@ function writeHold(h: { userId: string; provider: CliProvider; accountRef: strin
     if (resetsAt === null && prior && prior.cleared_at === null && prior.resets_at !== null && prior.resets_at > h.time) {
       resetsAt = prior.resets_at; resetApprox = prior.reset_approx === 1; source = prior.source as HoldSource;
     }
+    const startedAt = prior && prior.cleared_at === null && (prior.resets_at === null || prior.resets_at > h.time)
+      ? prior.started_at : h.time;
     const nextCheckAt = resetsAt ?? h.time + PLAN_HOLD_RECHECK_MS;
-    db.prepare(`INSERT INTO plan_limit_holds(user_id,provider,account_ref,window,resets_at,reset_approx,observed_at,source,cleared_at,next_check_at)
-      VALUES (?,?,?,?,?,?,?,?,NULL,?)
+    db.prepare(`INSERT INTO plan_limit_holds(user_id,provider,account_ref,window,resets_at,reset_approx,observed_at,source,cleared_at,next_check_at,started_at)
+      VALUES (?,?,?,?,?,?,?,?,NULL,?,?)
       ON CONFLICT(user_id,provider,account_ref,window) DO UPDATE SET resets_at=excluded.resets_at,reset_approx=excluded.reset_approx,
-        observed_at=excluded.observed_at,source=excluded.source,cleared_at=NULL,next_check_at=excluded.next_check_at`)
-      .run(h.userId, h.provider, h.accountRef, h.window, resetsAt, resetApprox ? 1 : 0, h.time, source, nextCheckAt);
-    return { userId: h.userId, provider: h.provider, accountRef: h.accountRef, window: h.window, resetsAt, resetApprox, observedAt: h.time, source, nextCheckAt };
+        observed_at=excluded.observed_at,source=excluded.source,cleared_at=NULL,next_check_at=excluded.next_check_at,started_at=excluded.started_at`)
+      .run(h.userId, h.provider, h.accountRef, h.window, resetsAt, resetApprox ? 1 : 0, h.time, source, nextCheckAt, startedAt);
+    return { userId: h.userId, provider: h.provider, accountRef: h.accountRef, window: h.window, resetsAt, resetApprox, observedAt: h.time, startedAt, source, nextCheckAt };
   })();
 }
 
@@ -239,12 +245,16 @@ export function clearPlanHold(userId: string, provider: string, o: { botId?: str
  * The only reader: the account's active hold on this plan provider, or null. With several windows held, the one that
  * holds longest (latest known reset, then an unknown reset) is returned. Off mode always returns null.
  */
-export function planHoldFor(userId: string, provider: string, accountRef = DEFAULT_ACCOUNT_REF): PlanHold | null {
+export function planHoldFor(userId: string, provider: string, accountRef = DEFAULT_ACCOUNT_REF, time?: number, window?: string): PlanHold | null {
   const plan = planProvider(provider);
   if (!plan || modeFor(userId) === 'off') return null;
   assertTenant(userId);
+  // Acting callers pass their clock: an expired window must not hide another window that still blocks work.
+  // Without a clock this remains the stored observation reader, including in log mode.
   const row = db.prepare(`SELECT * FROM plan_limit_holds WHERE user_id=? AND provider=? AND account_ref=? AND cleared_at IS NULL
-    ORDER BY resets_at IS NULL, resets_at DESC, observed_at DESC LIMIT 1`).get(userId, plan, accountRef) as HoldRow | undefined;
+    AND (? IS NULL OR resets_at IS NULL OR resets_at>?)
+    AND (? IS NULL OR window=?)
+    ORDER BY resets_at IS NULL, resets_at DESC, observed_at DESC LIMIT 1`).get(userId, plan, accountRef, time ?? null, time ?? null, window ?? null, window ?? null) as HoldRow | undefined;
   return row ? toHold(row) : null;
 }
 
