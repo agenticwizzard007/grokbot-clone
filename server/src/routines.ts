@@ -12,7 +12,7 @@ import { gapRunNote, scheduleSlotsBetween } from './lib/schedule-time.js';
 import { lastScheduledRunAt, overlapGate, personFireKey } from './routines/overlap.js';
 import { testRunNote } from './routines/test-run.js';
 import { assertTenant, isTenant, tenantId } from './deployment.js';
-import { promoteDueFollowups } from './routines/followups.js';
+import { followupsOn, promisedFollowup, promoteDueFollowups } from './routines/followups.js';
 import { configureRoutineRecovery } from './routine-recovery.js';
 import { configureRoutineChecks, routineCheckGate } from './routines/checks.js';
 export { onJobStarted, onJobFinished } from './deliverables/runs.js';
@@ -120,18 +120,21 @@ export function runRoutine(id: string, kind: 'schedule' | 'manual' | 'test' = 'm
   if (legacyWorkHeld(owner)) return { ok: false, reason: 'account migration in progress' };
   if (!owner || (kind === 'schedule' && !r.enabled)) return { ok: false, reason: 'routine is disabled or unavailable' };
   // S10 (routine_checks): a scheduled run of a check-first routine reads its sources first. off and log proceed as main.
-  const gate = routineCheckGate({ userId: owner, routine: r, kind, options });
+  const promised = kind === 'schedule' && promisedFollowup(owner, id, options.occurrenceKey);
+  const gate = promised ? { action: 'proceed' as const } : routineCheckGate({ userId: owner, routine: r, kind, options });
   if (gate.action === 'defer') return { ok: false, reason: gate.reason, deferred: true };
   try {
     const result = db.transaction(() => {
       const fireKey = options.fireKey ?? (kind === 'schedule' ? `schedule:${Math.floor(now() / 60_000)}` : personFireKey(kind));
+      if (promised && db.prepare("SELECT 1 FROM routine_executions WHERE routine_id=? AND fire_key<>? AND status IN ('queued','running','waiting')").get(id, fireKey))
+        return { ok: false as const, reason: 'waiting for the previous run to finish', deferred: true };
       // S6 overlap policy (flag routine_overlap): off returns proceed, so this equals main.
       const overlap = kind === 'schedule' ? overlapGate({ userId: owner, routine: r, fireKey, occurrenceKey: options.occurrenceKey }) : { action: 'proceed' as const };
       if (overlap.action !== 'proceed') return { ok: false as const, reason: overlap.reason, deferred: overlap.action === 'defer' };
       const reserved = reserveRoutineRun({ userId: owner, botId: r.bot_id, routineId: id, name: r.name, kind, fireKey,
         occurrenceKey: options.occurrenceKey, definitionRev: options.definitionRev, historyNote: options.historyNote, reportState: options.reportState });
       if (!reserved.created) return { ok: true as const, runId: reserved.run.id, jobId: reserved.run.jobId ?? undefined, created: false, settle: overlap.settle };
-      const check = checkRoutineRun({ ...r, last_run_at: lastScheduledRunAt(owner, r, kind, reserved.run.id) }, kind === 'test' ? 'manual' : kind);
+      const check = checkRoutineRun({ ...r, last_run_at: lastScheduledRunAt(owner, r, kind, reserved.run.id) }, kind === 'test' ? 'manual' : kind, promised);
       if (!check.ok) throw new DeliverableError(check.reason, 409);
       // A test run is not a run of the schedule: it leaves the schedule's last run time alone.
       if (kind !== 'test') db.prepare('UPDATE routines SET last_run_at=? WHERE id=?').run(now(), id);
@@ -233,14 +236,23 @@ function scanRoutine(id: string, userId: string, mode: 'log' | 'on', time: numbe
   return db.transaction(() => {
     const r = db.prepare('SELECT r.* FROM routines r JOIN bots b ON b.id=r.bot_id WHERE r.id=? AND b.user_id=?').get(id, userId) as any;
     if (!r || isEventSchedule(r.schedule)) return false;
-    const pendingOff = (reason: string) => db.prepare("UPDATE routine_occurrences SET status='skipped',reason=?,decided_at=? WHERE routine_id=? AND status='pending'").run(reason, time, id);
+    const pendingOff = (reason: 'paused' | 'edited', revision?: number) => {
+      const where = "routine_id=? AND status='pending' AND (? IS NULL OR definition_rev<>?)";
+      if (followupsOn(userId)) for (const p of db.prepare(`SELECT occurrence_key FROM routine_occurrences WHERE ${where}`).all(id, revision ?? null, revision ?? null) as { occurrence_key: string }[]) {
+        if (promisedFollowup(userId, id, p.occurrence_key)) appendRow(r.bot_id, 'notice', {
+          type: 'notice', tone: 'warn', text: `The promised follow-up for "${r.name}" could not run: ${reason === 'edited' ? 'the routine changed' : 'the routine was paused'}.`,
+        });
+      }
+      db.prepare(`UPDATE routine_occurrences SET status=?,reason=?,decided_at=? WHERE ${where}`)
+        .run(reason === 'edited' ? 'superseded' : 'skipped', reason, time, id, revision ?? null, revision ?? null);
+    };
     if (!r.enabled) {
       pendingOff('paused');
       if (r.discovered_through !== null) db.prepare('UPDATE routines SET discovered_through=NULL WHERE id=?').run(id);
       return false;
     }
     const rev = r.revision ?? 1, tz = r.timezone || 'UTC', oneTime = isOneTimeSchedule(r.schedule);
-    db.prepare("UPDATE routine_occurrences SET status='superseded',reason='edited',decided_at=? WHERE routine_id=? AND status='pending' AND definition_rev<>?").run(time, id, rev);
+    pendingOff('edited', rev);
     if (r.discovered_through === null || r.discovered_through === undefined) {
       db.prepare('UPDATE routines SET discovered_through=? WHERE id=?').run(time, id);
     } else if (time > r.discovered_through) {
@@ -252,7 +264,7 @@ function scanRoutine(id: string, userId: string, mode: 'log' | 'on', time: numbe
         const allowed = Math.max(oneTime ? ONE_TIME_GRACE_MS : windowMinutes * 60_000, ON_TIME_GRACE_MS);
         const admit = time - slots.last <= allowed;
         if (admit) {
-          db.prepare("UPDATE routine_occurrences SET status='superseded',reason='newer occurrence',decided_at=? WHERE routine_id=? AND status='pending'").run(time, id);
+          db.prepare("UPDATE routine_occurrences SET status='superseded',reason='newer occurrence',decided_at=? WHERE routine_id=? AND status='pending' AND (?=0 OR occurrence_key NOT LIKE 'again:%')").run(time, id, Number(followupsOn(userId)));
           db.prepare("INSERT OR IGNORE INTO routine_occurrences(user_id,routine_id,occurrence_key,scheduled_at,definition_rev,status,reason,created_at) VALUES(?,?,?,?,?,'pending',?,?)")
             .run(userId, id, iso(slots.last), slots.last, rev, mode === 'log' ? 'log' : null, time);
         }
@@ -276,7 +288,7 @@ function scanRoutine(id: string, userId: string, mode: 'log' | 'on', time: numbe
     }
     promoteDueFollowups(id, userId, mode, time); // S11: due run-again requests become pending occurrences again:<run_id>
     if (!mayAdmit) return false;
-    const p = db.prepare("SELECT * FROM routine_occurrences WHERE routine_id=? AND status='pending' ORDER BY scheduled_at DESC LIMIT 1").get(id) as any;
+    const p = db.prepare("SELECT * FROM routine_occurrences WHERE routine_id=? AND status='pending' ORDER BY (?=1 AND occurrence_key LIKE 'again:%') DESC,scheduled_at DESC LIMIT 1").get(id, Number(followupsOn(userId))) as any;
     if (!p) return false;
     occurrenceTestHooks.beforeAdmit?.(id);
     if (mode === 'on' && p.reason === 'log') {
@@ -292,6 +304,9 @@ function scanRoutine(id: string, userId: string, mode: 'log' | 'on', time: numbe
     const result = runRoutine(id, 'schedule', { fireKey: `schedule:${p.occurrence_key}`, occurrenceKey: p.occurrence_key, definitionRev: p.definition_rev,
       historyNote: late ? catchUpNote(time, p.scheduled_at, tz, oneTime) : dstGapNote(userId, r.schedule, tz, p.scheduled_at), reportState: late ? 'catch_up' : undefined });
     if (result.deferred) return false; // S6: another run is going; the occurrence stays pending and runs after it
+    if (!result.ok && promisedFollowup(userId, id, p.occurrence_key)) appendRow(r.bot_id, 'notice', {
+      type: 'notice', tone: 'warn', text: `The promised follow-up for "${r.name}" could not run: ${result.reason}.`,
+    });
     db.prepare('UPDATE routine_occurrences SET status=?,run_id=?,reason=?,decided_at=? WHERE routine_id=? AND occurrence_key=? AND status=\'pending\'')
       .run(result.ok ? 'admitted' : 'skipped', result.ok ? result.runId ?? null : null, result.ok ? null : result.reason, time, id, p.occurrence_key);
     return true;

@@ -32,6 +32,7 @@ import { flagMode, observe } from '../lib/flags.js';
 import { redactText } from '../activity/redact.js';
 import { assertTenant } from '../deployment.js';
 import { currentRun } from '../agent/run-scope.js';
+import { appendRow } from '../store.js';
 import { isEventSchedule } from '../triggers.js';
 import '../deliverables/schema.js';
 
@@ -120,6 +121,11 @@ export const noteCopy = (chars: number) => `Saved a note for the next run (${tho
 export function followupsOn(userId: string | undefined) {
   if (!userId) return false;
   return flagMode(FLAG, userId) === 'on' && flagMode('routine_occurrences', userId) === 'on';
+}
+
+/** Only an accepted, persisted promise can bypass ordinary periodic checks. */
+export function promisedFollowup(userId: string, routineId: string, key?: string) {
+  return !!key && followupsOn(userId) && !!db.prepare("SELECT 1 FROM routine_followups WHERE user_id=? AND routine_id=? AND occurrence_key=? AND status='queued'").get(userId, routineId, key);
 }
 
 /** The routine run a job belongs to, when it is a real run (not an S6 test run) of a scheduled (not event) routine. */
@@ -215,8 +221,11 @@ export function promoteDueFollowups(routineId: string, userId: string, occurrenc
   const rev = r.revision ?? 1;
   const due = db.prepare("SELECT * FROM routine_followups WHERE user_id=? AND routine_id=? AND status='waiting' AND due_at<=? ORDER BY due_at").all(userId, routineId, time) as any[];
   const windowMs = Math.max(FOLLOWUP_GRACE_MS, Math.max(0, Number(r.catch_up_minutes ?? 720) || 0) * 60_000);
-  const decide = (f: any, status: string, reason: string | null) =>
-    db.prepare('UPDATE routine_followups SET status=?,reason=?,decided_at=? WHERE routine_id=? AND source_run_id=? AND status=\'waiting\'').run(status, reason, time, routineId, f.source_run_id);
+  const decide = (f: any, status: string, reason: string | null) => {
+    const changed = db.prepare('UPDATE routine_followups SET status=?,reason=?,decided_at=? WHERE routine_id=? AND source_run_id=? AND status=\'waiting\'').run(status, reason, time, routineId, f.source_run_id).changes;
+    if (changed && status === 'dropped') appendRow(r.bot_id, 'notice', { type: 'notice', tone: 'warn',
+      text: `The promised follow-up for "${r.name}" could not run: ${reason === 'edited' ? 'the routine changed' : 'its catch-up window passed'}.` });
+  };
   for (const f of due) {
     if (f.definition_rev !== rev) { decide(f, 'dropped', 'edited'); continue; }
     if (time - f.due_at > windowMs) { decide(f, 'dropped', 'too_late'); continue; }

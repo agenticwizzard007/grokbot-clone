@@ -220,7 +220,27 @@ function appItems(data: unknown, path?: string): Record<string, unknown>[] {
   return [];
 }
 
-function seenNext(newIds: string[], prior: string[]) { return [...new Set([...newIds, ...prior])].slice(0, SEEN_MAX); }
+function seenNext(newIds: string[], prior: string[], present: string[] = newIds) {
+  const current = new Set(present);
+  // Keep receipts for every item still in this bounded source response. Evicting
+  // them at 500 would make a large feed alternate between already delivered batches.
+  return [...new Set([...newIds, ...prior])].filter((id, i) => i < SEEN_MAX || current.has(id));
+}
+function freshItems<T extends { id: string }>(items: T[], prior: string[], pending: unknown): T[] {
+  const backlog = Array.isArray(pending) ? pending.filter(item => isObj(item) && typeof item.id === 'string') as T[] : [];
+  const seen = new Set(prior);
+  return [...new Map([...backlog, ...items].map(item => [item.id, item])).values()].filter(item => !seen.has(item.id));
+}
+
+/** Provider pagination has no shared request contract. Fail visibly rather than
+ * acknowledge a partial page and silently move the time cursor past unseen pages. */
+function hasMorePages(data: unknown, depth = 0): boolean {
+  if (!isObj(data) || depth > 3) return false;
+  return Object.entries(data).some(([key, value]) =>
+    /^(next_page_token|nextPageToken|next_cursor|nextCursor|next_page|nextPage|has_more|hasMore)$/.test(key)
+      ? value !== null && value !== undefined && value !== '' && value !== false && value !== 0
+      : isObj(value) && hasMorePages(value, depth + 1));
+}
 
 async function readSource(userId: string, s: CheckSource, cursor: Cursor | undefined, time: number): Promise<ReadResult> {
   try {
@@ -235,8 +255,9 @@ async function readSource(userId: string, s: CheckSource, cursor: Cursor | undef
       const entries = parseFeed(r.body);
       const prior = Array.isArray(cursor?.seen) ? cursor!.seen as string[] : null;
       if (!prior) return { ok: true, items: [], next: { seen: seenNext(entries.map(e => e.id), []) } };
-      const seen = new Set(prior), fresh = entries.filter(e => !seen.has(e.id));
-      return { ok: true, items: fresh.slice(0, ITEMS_MAX), next: { seen: seenNext(fresh.map(e => e.id), prior) } };
+      const fresh = freshItems(entries, prior, cursor?.pending);
+      const delivered = fresh.slice(0, ITEMS_MAX);
+      return { ok: true, items: delivered, next: { seen: seenNext(delivered.map(e => e.id), prior, entries.map(e => e.id)), pending: fresh.slice(ITEMS_MAX) } };
     }
     if (s.source === 'app_new') {
       const args = { ...(s.arguments ?? {}) };
@@ -245,23 +266,31 @@ async function readSource(userId: string, s: CheckSource, cursor: Cursor | undef
       const result = checkTestHooks.app ? await checkTestHooks.app(userId, input)
         : await (await import('../composio.js')).executeComposio(userId, 'SWARM_APPS_EXECUTE', { connectionId: s.connectionId, revision: 1, tool_slug: s.toolSlug, arguments: args }, { readOnly: true });
       if (result.successful === false || result.error) return { ok: false, reason: 'the app returned an error' };
+      if (hasMorePages(result.data)) return { ok: false, reason: 'the app returned a partial page; this check needs a complete result' };
       const idField = s.idField ?? 'id';
       const items = appItems(result.data, s.itemsPath).map(item => ({ item, id: String(pathValue(item, idField) ?? createHash('sha256').update(JSON.stringify(item)).digest('hex').slice(0, 24)) }));
       const since = new Date(time).toISOString();
       const prior = Array.isArray(cursor?.seen) ? cursor!.seen as string[] : null;
       if (!prior) return { ok: true, items: [], next: { since, seen: seenNext(items.map(i => i.id), []) } };
-      const seen = new Set(prior), fresh = items.filter(i => !seen.has(i.id));
-      return { ok: true, items: fresh.slice(0, ITEMS_MAX).map(i => i.item), next: { since, seen: seenNext(fresh.map(i => i.id), prior) } };
+      const fresh = freshItems(items, prior, cursor?.pending);
+      const delivered = fresh.slice(0, ITEMS_MAX);
+      // Keep the original query boundary until the fetched batch has been drained.
+      // Otherwise its undelivered tail falls before the next `since` query forever.
+      return { ok: true, items: delivered.map(i => i.item), next: {
+        since: fresh.length > delivered.length ? cursor?.since : since,
+        seen: seenNext(delivered.map(i => i.id), prior, items.map(i => i.id)), pending: fresh.slice(ITEMS_MAX),
+      } };
     }
     // routine_runs: completed runs of the watched routine (same account) since the cursor.
     const after = typeof cursor?.after === 'number' ? cursor.after : null;
     if (after === null) return { ok: true, items: [], next: { after: time } };
     const rows = db.prepare(`SELECT id,routine_name,finished_at,history_note FROM routine_executions
-      WHERE user_id=? AND routine_id=? AND status='completed' AND finished_at>? ORDER BY finished_at,id LIMIT ?`)
-      .all(userId, s.routineId, after, ITEMS_MAX) as { id: string; routine_name: string; finished_at: number; history_note: string | null }[];
-    if (!rows.length) return { ok: true, items: [], next: { after } };
+      WHERE user_id=? AND routine_id=? AND status='completed'
+        AND (finished_at>? OR (finished_at=? AND ? IS NOT NULL AND id>?)) ORDER BY finished_at,id LIMIT ?`)
+      .all(userId, s.routineId, after, after, cursor?.afterId ?? null, cursor?.afterId ?? null, ITEMS_MAX) as { id: string; routine_name: string; finished_at: number; history_note: string | null }[];
+    if (!rows.length) return { ok: true, items: [], next: { after, ...(cursor?.afterId ? { afterId: cursor.afterId } : {}) } };
     return { ok: true, items: rows.map(r => ({ runId: r.id, routine: r.routine_name, finishedAt: new Date(r.finished_at).toISOString(), ...(r.history_note ? { note: r.history_note } : {}) })),
-      next: { after: rows[rows.length - 1].finished_at } };
+      next: { after: rows[rows.length - 1].finished_at, afterId: rows[rows.length - 1].id } };
   } catch (e) {
     return readFailure(e);
   }

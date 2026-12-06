@@ -315,7 +315,7 @@ export function routineOwnerLost(r: { id: string; user_id: string; bot_id: strin
     if (run.status === 'queued' && run.hold_until !== null) return true;
     if (run.status === 'queued' && db.prepare("SELECT 1 FROM routine_execution_jobs x JOIN agent_jobs j ON j.id=x.job_id WHERE x.run_id=? AND j.state='queued'").get(run.id)) return true;
     const mode = modeFor(run.user_id);
-    if (mode === 'off' || run.kind === 'test') return false;
+    if (mode === 'off') return false;
     const dispatches = runDispatches(run, time);
     const decision = decideRestart({ writes: writeDispatched(dispatches), isRetry: !!run.retry_of });
     observe({ flag: FLAG, kind: 'owner_lost', decision: decision.action, userId: run.user_id, botId: run.bot_id, jobId: run.job_id,
@@ -372,7 +372,7 @@ function admitHeld(id: string, time: number): boolean {
     const run = execRow(id);
     if (!run || run.status !== 'queued' || run.hold_until === null || run.hold_until > time) return false;
     const routine = db.prepare('SELECT r.*,b.name bot FROM routines r JOIN bots b ON b.id=r.bot_id WHERE r.id=? AND b.id=? AND b.user_id=?').get(run.routine_id, run.bot_id, run.user_id) as any;
-    if (!routine || !routine.enabled) { // deleted or paused while held
+    if (!routine || !routine.enabled && run.kind !== 'test') { // tests may run a paused schedule
       db.prepare("UPDATE routine_executions SET status='cancelled',hold_until=NULL,finished_at=? WHERE id=? AND status='queued'").run(time, id);
       return false;
     }

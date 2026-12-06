@@ -33,14 +33,16 @@ export interface QuietParse {
   content: string;
 }
 
-const STRUCTURE = /^\s*([-*+•#>|]|\d+[.)]\s)|https?:\/\/|```/;
+// Only recognize complete, mechanical check receipts. Arbitrary short prose can
+// contain an urgent finding, so length and lack of Markdown are not evidence of silence.
+const CHECK_RECEIPT = /^Checked(?: \d+ (?:emails?|messages?|items?|pages?|feeds?|tasks?|events?))?\.$/;
 
-/** True when the text is only a short note of what was checked, with no list, heading, table or link. */
+/** True only for empty text or complete check receipts with no findings attached. */
 export function isNarration(text: string): boolean {
   const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
   if (!lines.length) return true;
   if (lines.length > NARRATION_MAX_LINES || lines.join(' ').length > NARRATION_MAX_CHARS) return false;
-  return !lines.some(l => STRUCTURE.test(l));
+  return lines.every(l => CHECK_RECEIPT.test(l));
 }
 
 /** B7.1 and B7.2. Pure. */

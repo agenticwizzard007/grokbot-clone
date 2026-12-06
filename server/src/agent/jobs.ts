@@ -125,7 +125,8 @@ function resumeComputerWait(job: InterruptedJob, wait: ComputerJobRow, recovered
 
 function recoverChat(job: InterruptedJob, recoveredAt: number) {
   const trigger = JSON.parse(job.trigger);
-  if (!(['user', 'system', 'resume'].includes(trigger.type) || trigger.type === 'routine' && routineRecoveryChat(job.bot_id)) || trigger.audience === 'internal'
+  const followUp = trigger.type === 'wait' && isOn('bot_waits', getBotRow(job.bot_id)?.user_id);
+  if (!(['user', 'system', 'resume'].includes(trigger.type) || trigger.type === 'routine' && routineRecoveryChat(job.bot_id) || followUp) || trigger.audience === 'internal'
     || trigger.roomId || trigger.workflowId || trigger.proactiveSlotKey) return;
   const bot = getBotRow(job.bot_id);
   if (!bot) return;
@@ -168,6 +169,19 @@ function recoverChat(job: InterruptedJob, recoveredAt: number) {
     db.prepare('DELETE FROM pending_turns WHERE bot_id=?').run(bot.id);
   }
   const uncertain = activity.some(step => step.status === 'uncertain');
+  if (followUp) {
+    // The wait was already claimed and must not fire again. Surface the interrupted
+    // outcome atomically with recovery, including a dispatch with no transcript row.
+    const dispatched = db.prepare('SELECT 1 FROM tool_dispatches WHERE bot_id=? AND created_at>=? LIMIT 1').get(bot.id, job.started_at ?? 0);
+    appendRow(bot.id, 'notice', {
+      type: 'notice', tone: 'warn', audience: 'user', jobId: job.id,
+      text: uncertain || dispatched
+        ? 'This follow-up was interrupted by a restart. An action may have completed. Check the affected app and activity before asking the Bot to continue. Nothing was automatically retried.'
+        : 'This follow-up was interrupted by a restart and did not finish. Ask the Bot to continue if it is still needed. Nothing was automatically retried.',
+      recovery: { jobId: job.id, activity },
+    });
+    return;
+  }
   if (isOn('chat_restart_recovery', bot.user_id) && restartRecovery(job, trigger, bot.id, rows, activity, !!ownsPending)) return;
   appendRow(bot.id, 'notice', {
     type: 'notice', tone: 'warn', audience: 'user', jobId: job.id,

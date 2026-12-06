@@ -93,14 +93,14 @@ function lastUserActivity(userId: string): number {
 }
 
 /** May this routine run now? Records the run when it may. */
-export function checkRoutineRun(r: { id: string; bot_id: string; last_run_at: number | null }, kind: RunKind): RunCheck {
+export function checkRoutineRun(r: { id: string; bot_id: string; last_run_at: number | null }, kind: RunKind, promisedFollowup = false): RunCheck {
   const userId = userOfBot(r.bot_id);
   if (!userId) return { ok: false, reason: 'its Bot no longer exists' };
   const L = routineLimits;
   const t = now();
   const started = inflight.get(r.id);
   if (started && t - started < INFLIGHT_MAX_MS) return { ok: false, reason: 'its previous run is still going' };
-  if (kind === 'schedule' && L.minIntervalMin && r.last_run_at && t - r.last_run_at < L.minIntervalMin * 60_000 - 60_000) {
+  if (kind === 'schedule' && !promisedFollowup && L.minIntervalMin && r.last_run_at && t - r.last_run_at < L.minIntervalMin * 60_000 - 60_000) {
     return { ok: false, reason: `routines run at most every ${L.minIntervalMin} minutes` };
   }
   if (kind === 'event' && L.eventGapSec && r.last_run_at && t - r.last_run_at < L.eventGapSec * 1000) {

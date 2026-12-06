@@ -9,6 +9,8 @@ import { accountAgentCli } from '../cli/catalog.js';
 import { stripOn, withRunOutcomes } from '../routines/strip.js';
 import { routineOwnerLost, routineRunFinishing } from '../routine-recovery.js';
 import { checkHistory, checksOn, settleCheckCursor } from '../routines/checks.js';
+import { flagMode } from '../lib/flags.js';
+import { isOneTimeSchedule } from '../lib/schedule-time.js';
 
 interface RunRow {
   id: string; user_id: string; bot_id: string; routine_id: string; routine_name: string;
@@ -179,7 +181,24 @@ export function onJobFinished(input: { jobId: string; botId: string; status: 'wa
 /** S10 (PAR-09): commit the run's check cursor when it completed, release it on failed, unknown or cancelled. No pending cursor: nothing. */
 function settledCheck(userId: string, runId: string): RoutineRun {
   try { settleCheckCursor(userId, runId); } catch (e) { console.warn('[routines] check cursor', runId, (e as Error).message); }
+  retireOneTime(userId, runId);
   return getRoutineRun(userId, runId);
+}
+
+/** Retire only the successfully completed scheduled definition, preserving any
+ * promised follow-up. Manual/test runs and edited definitions owe their own slot. */
+function retireOneTime(userId: string, runId: string) {
+  if (flagMode('routine_occurrences', userId) !== 'on') return;
+  const r = db.prepare(`SELECT r.id,r.schedule FROM routines r JOIN routine_executions e ON e.routine_id=r.id
+    WHERE e.id=? AND e.user_id=? AND e.status='completed' AND e.kind='schedule'
+      AND e.definition_rev=r.revision AND r.enabled=1`).get(runId, userId) as { id: string; schedule: string } | undefined;
+  if (!r || !isOneTimeSchedule(r.schedule)) return;
+  // Some embedded deliverable consumers do not load the optional scheduler tables.
+  const tables = db.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE type='table' AND name IN ('routine_followups','routine_occurrences')").get() as { n: number };
+  if (tables.n === 2 && db.prepare(`SELECT 1 FROM routine_followups f WHERE f.routine_id=? AND
+    (f.status='waiting' OR (f.status='queued' AND EXISTS (SELECT 1 FROM routine_occurrences o
+      WHERE o.routine_id=f.routine_id AND o.occurrence_key=f.occurrence_key AND o.status='pending')))` ).get(r.id)) return;
+  db.prepare('UPDATE routines SET enabled=0 WHERE id=?').run(r.id);
 }
 
 export function recoverRoutineRuns() {

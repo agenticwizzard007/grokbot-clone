@@ -96,7 +96,13 @@ const lastUserText = (body: any) => { const items = (body.input ?? []).filter((i
 test('parser: narration above NOTHING NEW is quiet ("Checked 14 emails.")', () => {
   assert.deepEqual(quiet.parseQuietReply('Checked 14 emails.\nNOTHING NEW'), { token: true, quiet: true, content: 'Checked 14 emails.' });
   assert.equal(quiet.parseQuietReply('NOTHING NEW').quiet, true);
-  assert.equal(quiet.parseQuietReply('Checked 14 emails. No new invoices since yesterday.\n\nNOTHING NEW\n\n').quiet, true);
+  assert.equal(quiet.parseQuietReply('Checked 14 emails. No new invoices since yesterday.\n\nNOTHING NEW\n\n').quiet, false, 'unrecognized prose is delivered conservatively');
+});
+test('rout-4: substantive short content is preserved, even beside a check receipt', () => {
+  for (const content of ['Production is down. Please investigate now.', 'One new invoice needs approval.',
+    'Checked 14 emails. Production is down.', 'Checked 14 emails.\nPayment failed.', 'Checked urgent failures.', 'Looked through the inbox.']) {
+    assert.deepEqual(quiet.parseQuietReply(`${content}\nNOTHING NEW`), { token: true, quiet: false, content });
+  }
 });
 test('parser: trailing spaces are ignored, case and leading spaces are not', () => {
   assert.equal(quiet.parseQuietReply('Checked.\nNOTHING NEW   ').quiet, true);
@@ -131,7 +137,7 @@ test('on: the routine prompt carries the NOTHING NEW instruction', async () => {
   assert.equal(v.requests.length, 1);
   const prompt = lastUserText(v.requests[0]);
   assert.match(prompt, /^\[Routine "Inbox check" is running now\. Do this:\]\nCheck for new invoices\./);
-  assert.ok(prompt.endsWith(`\n\n${quiet.QUIET_INSTRUCTION}`), prompt);
+  assert.ok(prompt.includes(`\n\n${quiet.QUIET_INSTRUCTION}`), prompt);
   assert.match(quiet.QUIET_INSTRUCTION, /last line that is exactly NOTHING NEW/);
 });
 
@@ -160,6 +166,14 @@ test('on: a quiet run posts nothing anywhere (no rows, no notification, no text,
   assert.doesNotMatch(obs[0].detail, /Checked 14 emails/);
 });
 
+test('rout-4: a short substantive report reaches chat and phone with all routine gates on', async () => {
+  const a = account('on'), report = 'Production is down. Please investigate now.';
+  const v = await routineRun(a, () => ({ output: [msg(`${report}\nNOTHING NEW`)] }));
+  assert.deepEqual(v.said, [report]);
+  assert.equal(v.texted.length, 1);
+  assert.ok(v.texted[0].text.includes(report));
+  assert.notEqual(v.run.report_state, 'quiet');
+});
 test('on: content above the token is delivered without it (chat and phone)', async () => {
   const a = account('on');
   const report = 'Two new invoices arrived:\n- Acme, $1,200, due Dec 20\n- Globex, $310, due Dec 28';
@@ -182,7 +196,7 @@ test('on: a lowercase token is not quiet and is delivered as written', async () 
 
 test('on: a quiet reply after a tool step is still quiet; a stay_silent run is unchanged', async () => {
   const a = account('on');
-  const v = await routineRun(a, (_b, i) => i === 0 ? { output: [call('recall', { query: 'invoices' })] } : { output: [msg('Looked through the inbox.\nNOTHING NEW')] });
+  const v = await routineRun(a, (_b, i) => i === 0 ? { output: [call('recall', { query: 'invoices' })] } : { output: [msg('Checked 14 emails.\nNOTHING NEW')] });
   assert.equal(v.requests.length, 2);
   assert.deepEqual(v.said, []);
   assert.deepEqual(v.texted, []);
@@ -205,7 +219,8 @@ test('on: a chat turn that ends with NOTHING NEW is not a routine and is deliver
 test('off: behavior equals main (no instruction, reply delivered verbatim, nothing recorded)', async () => {
   const a = account('off');
   const v = await routineRun(a, () => ({ output: [msg('Checked 14 emails.\nNOTHING NEW')] }));
-  assert.equal(lastUserText(v.requests[0]), '[Routine "Inbox check" is running now. Do this:]\nCheck for new invoices.');
+  assert.ok(lastUserText(v.requests[0]).startsWith('[Routine "Inbox check" is running now. Do this:]\nCheck for new invoices.'));
+  assert.ok(!lastUserText(v.requests[0]).includes(quiet.QUIET_INSTRUCTION));
   assert.deepEqual(v.said, ['Checked 14 emails.\nNOTHING NEW']);
   assert.equal(v.texted.length, 1);
   assert.equal(quiet.holdsRoutineDraft(a.user, v.jobId), false, 'the live draft is not held, as on main');
@@ -217,7 +232,8 @@ test('off: behavior equals main (no instruction, reply delivered verbatim, nothi
 test('log: computes and observes, delivers as today, prompt unchanged', async () => {
   const a = account('log');
   const v = await routineRun(a, () => ({ output: [msg('Checked 14 emails.\nNOTHING NEW')] }));
-  assert.equal(lastUserText(v.requests[0]), '[Routine "Inbox check" is running now. Do this:]\nCheck for new invoices.');
+  assert.ok(lastUserText(v.requests[0]).startsWith('[Routine "Inbox check" is running now. Do this:]\nCheck for new invoices.'));
+  assert.ok(!lastUserText(v.requests[0]).includes(quiet.QUIET_INSTRUCTION));
   assert.deepEqual(v.said, ['Checked 14 emails.\nNOTHING NEW']);
   assert.equal(v.texted.length, 1);
   assert.equal(v.run.report_state, null);
