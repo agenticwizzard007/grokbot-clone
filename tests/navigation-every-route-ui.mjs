@@ -361,7 +361,9 @@ try {
     await page.goBack(); await hashIs(canonical(from));
     await page.goForward(); await hashIs(canonical(hash));
     if (parentScreen(current) && current.kind !== 'settings') {
-      await back.click(); await hashIs(canonical(screenHash(parentScreen(current))));
+      // #408 makes Routines return to its opener, including after browser history navigation.
+      const destination = current.kind === 'bot-settings' && current.tab === 'routines' ? from : screenHash(parentScreen(current));
+      await back.click(); await hashIs(canonical(destination));
     }
    }
    assert.deepEqual(errors, [], `${hash}: no page errors`);

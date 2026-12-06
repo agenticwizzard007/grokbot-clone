@@ -3,6 +3,11 @@ import { smallComputerUsage } from './fixtures/usage-small-computer.mjs';
 
 export async function shellFixture(browser, width = 1280, theme = 'light') {
   const f = await fixturePage(browser, { width, height: width <= 760 ? 844 : 900 }, { colorScheme: theme });
+  // #410 reads public release metadata for Device access. Keep navigation fully local.
+  await f.page.route('https://api.github.com/repos/agenticwizzard007/grokbot-clone/releases/tags/mac-latest', route => route.fulfill({ json: {
+    tag_name: 'mac-latest', draft: false, name: 'Swarm for Mac 1.0.0 (88), unsigned fallback',
+    assets: [{ name: 'Swarm-macOS.dmg', state: 'uploaded' }, { name: 'release-manifest.json', state: 'uploaded' }],
+  } }));
   await f.page.addInitScript(theme => {
     if (location.origin === 'null') return; // Cold navigation starts at about:blank.
     localStorage.setItem('swarm.theme', theme);
