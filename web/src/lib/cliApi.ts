@@ -168,7 +168,26 @@ export const cliApi = {
   loginInput: async (id: string, data: string, signal?: AbortSignal): Promise<void> => { await request('POST', `/login/${encodeURIComponent(id)}/input`, { data }, signal); },
   resizeLogin: async (id: string, cols: number, rows: number, signal?: AbortSignal): Promise<void> => { await request('POST', `/login/${encodeURIComponent(id)}/resize`, { cols, rows }, signal); },
   cancelLogin: async (id: string): Promise<void> => { await request('DELETE', `/login/${encodeURIComponent(id)}`, undefined, undefined, true); },
+  // S22 (multi_plan_accounts): plan accounts. With the flag off the list answers { enabled: false }.
+  accounts: (signal?: AbortSignal): Promise<PlanAccountsView> => jsonRequest('GET', '/accounts', undefined, signal),
+  addAccount: (provider: CliProvider, label: string): Promise<PlanAccountsView & { account: string }> => jsonRequest('POST', '/accounts', { provider, label }),
+  renameAccount: (id: string, label: string): Promise<PlanAccountsView> => jsonRequest('PATCH', `/accounts/${encodeURIComponent(id)}`, { label }),
+  defaultAccount: (id: string): Promise<PlanAccountsView> => jsonRequest('POST', `/accounts/${encodeURIComponent(id)}/default`),
+  checkAccount: (id: string): Promise<PlanAccountsView> => jsonRequest('POST', `/accounts/${encodeURIComponent(id)}/check`),
+  signOutAccount: (id: string): Promise<PlanAccountsView> => jsonRequest('POST', `/accounts/${encodeURIComponent(id)}/sign-out`),
+  removeAccount: (id: string, confirm: boolean): Promise<PlanAccountsView | PlanAccountRemoval> => jsonRequest('DELETE', `/accounts/${encodeURIComponent(id)}${confirm ? '?confirm=1' : ''}`),
+  startAccountLogin: (id: string, cols: number, rows: number): Promise<LoginSession> => jsonRequest('POST', `/accounts/${encodeURIComponent(id)}/login`, { cols, rows }),
+  botAccount: (botId: string, signal?: AbortSignal): Promise<BotPlanAccountView> => jsonRequest('GET', `/accounts/bots/${encodeURIComponent(botId)}`, undefined, signal),
+  setBotAccount: (botId: string, account: string | null): Promise<BotPlanAccountView> => jsonRequest('PUT', `/accounts/bots/${encodeURIComponent(botId)}`, { account }),
 };
+
+export interface PlanAccountItem {
+  id: string; provider: CliProvider; label: string; isDefault: boolean; location: 'server' | 'bridge'; status: 'connected' | 'signed_out';
+  statusText: string; legacy: boolean; signInCommand?: string; held?: { resetsAt: number | null; window: string };
+}
+export type PlanAccountsView = { enabled: false } | { enabled: true; max: number; providers: { provider: CliProvider; name: string; accounts: PlanAccountItem[] }[] };
+export interface PlanAccountRemoval { needsConfirm: true; confirm: string; bots: string[]; queued: number }
+export type BotPlanAccountView = { enabled: false } | { enabled: true; provider: CliProvider | null; show: boolean; value: string | null; options: { value: string | null; label: string }[]; blocked: string | null };
 
 async function readStatus(refresh: boolean, signal?: AbortSignal): Promise<CliStatus> {
   const accountId = useStore.getState().user?.id;

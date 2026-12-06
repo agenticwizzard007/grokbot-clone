@@ -169,7 +169,9 @@ export function recordPlanLimit(input: PlanLimitInput): PlanHold | null {
     if (structured.resetsAt !== undefined && structured.resetsAt > time) {
       resetsAt = structured.resetsAt; approx = structured.approx === true;
     } else {
-      const stored = storedReset(storedReading(input.userId, provider), window, time);
+      // The stored usage reading is today's profile's (the default account). S22: another plan account's hold never borrows it.
+      const accountRef = input.accountRef ?? DEFAULT_ACCOUNT_REF;
+      const stored = accountRef === DEFAULT_ACCOUNT_REF ? storedReset(storedReading(input.userId, provider), window, time) : null;
       if (stored) { resetsAt = stored.resetsAt; window = stored.window; source = 'plan_usage'; }
       else {
         // Last resort. Text parsing scored poorly on real CLI output, so the reset is approximate.
@@ -268,8 +270,15 @@ export function recheckPlanHolds(time = clock(), options: RecheckOptions = {}): 
       const provider = planProvider(row.provider);
       if (!provider) continue;
       const window = row.window as HoldWindow;
-      const reading = read(row.user_id, provider);
+      // S22: only the default account's hold is read against the stored usage reading (today's profile).
+      const reading = row.account_ref === DEFAULT_ACCOUNT_REF ? read(row.user_id, provider) : null;
       const resetPassed = row.resets_at === null || row.resets_at <= time;
+      // S22: another plan account has no stored reading to show room; its hold ends at its reset, or (no reset known)
+      // after one recheck interval, so its next run tries again and records a new hold if the plan is still out of room.
+      if (row.account_ref !== DEFAULT_ACCOUNT_REF && (row.resets_at === null ? time - row.observed_at >= PLAN_HOLD_RECHECK_MS : row.resets_at <= time)) {
+        cleared += clearOne(row, time);
+        continue;
+      }
       if (resetPassed && readingShowsRoom(reading, window, Math.max(row.observed_at, row.resets_at ?? 0))) {
         cleared += clearOne(row, time);
         continue;

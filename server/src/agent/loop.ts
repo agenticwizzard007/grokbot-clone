@@ -7,6 +7,7 @@ import { currentMessageCreate, currentCreateGuidance, redirectCreateLookup } fro
 import { ApiCreditsError, isCreditError } from '../lib/model-request-policy.js';
 import { classifyFailure, type FailureClass } from '../lib/failure-cause.js';
 import { clearPlanHold, recordPlanLimit } from '../providers/plan-holds.js';
+import { planAccountBlockedText, runHoldRef } from '../providers/plan-accounts.js';
 import { noteRoutineFailure, routineSpendGuard } from '../routine-recovery.js';
 import { TurnRetryEnd, withTurnRetry, type AttemptFacts } from './turn-retry.js';
 import { rateLimitNotice } from './rate-limit-notice.js';
@@ -720,7 +721,7 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
       : undefined;
     // No plan and no key is owner-fixable: a connect prompt, never an error and never retried.
     const needsAccess = !ctrl.signal.aborted && !credits && isModelAccessRequired(e);
-    const msg = ctrl.signal.aborted ? interruptionMessage(ctrl.signal) : credits ? 'Out of API credits' : needsAccess ? MODEL_ACCESS_NOTICE : e instanceof TurnRetryEnd ? e.message : `Something went wrong: ${redactText(String(e?.message ?? e))}`;
+    const msg = ctrl.signal.aborted ? interruptionMessage(ctrl.signal) : credits ? 'Out of API credits' : needsAccess ? MODEL_ACCESS_NOTICE : planAccountBlockedText(e) ?? (e instanceof TurnRetryEnd ? e.message : `Something went wrong: ${redactText(String(e?.message ?? e))}`);
     // B13.2 (overflow_recovery on): "New chat" and "Switch model" instead of a Retry that would overflow again.
     const overflowEnd = !ctrl.signal.aborted && e instanceof TurnRetryEnd && e.kind === 'overflow';
     // Internal failure metadata (MPR-03.1): only logged. The notice, its copy and retries stay as they are.
@@ -730,7 +731,7 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
     noteRunFailure(userId, botId, jobId, failure?.cause); // S16 per_bot_binding on: a signed-out plan run can say B11.3 once fixed
     // Plan limit hold (MPR-03.3), off by default. With plan_limit_hold on the notice names the limit and its reset
     // (B5.1 to B5.3) and offers to continue then; a turn a limit wait started re-arms once instead (B5.6).
-    const hold = !ctrl.signal.aborted && (failure?.cause === 'usage_limit' || failure?.cause === 'rate_limit') ? recordPlanLimit({ userId, provider: llmProvider(), error: original, botId, jobId }) : null;
+    const hold = !ctrl.signal.aborted && (failure?.cause === 'usage_limit' || failure?.cause === 'rate_limit') ? recordPlanLimit({ userId, provider: llmProvider(), error: original, botId, jobId, accountRef: runHoldRef(userId, llmProvider(), botId, jobId) }) : null;
     const planLimit = hold ? afterPlanLimit({ userId, botId, jobId, hold, trigger: trigger as Parameters<typeof afterPlanLimit>[0]['trigger'] }) : null;
     // G1 (P19, plan_limit_hold on): an API request rate limit with a long known reset names when to try again. No hold row.
     const rateLimitText = !ctrl.signal.aborted && !hold && !(e instanceof TurnRetryEnd) ? rateLimitNotice({ userId, botId, jobId, failure }) : null;
@@ -1402,7 +1403,7 @@ async function callModel(ctx: ToolCtx, toolsPromise: Promise<any[]>, signal: Abo
   latency('model_complete', modelStart, { botId, model });
   if (final.usage?.input_tokens) noteUsage(botId, final.usage.input_tokens, history.length);
   await recordModelUsage({ userId, botId, kind: 'chat', model, response: final });
-  clearPlanHold(userId, llmProvider(), { botId, jobId: ctx.jobId });
+  clearPlanHold(userId, llmProvider(), { botId, jobId: ctx.jobId, accountRef: runHoldRef(userId, llmProvider(), botId, ctx.jobId) });
   signal.throwIfAborted();
   if (operational !== !isConfiguring(botId) || (!isConfiguring(botId) &&
       (isSetupRefusal(text) || (final.output ?? []).some((item: any) => isSetupRefusal(messageText(item)))))) {

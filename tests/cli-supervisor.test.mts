@@ -167,6 +167,26 @@ test('sign-in cancels its provider workers and waits for container removal befor
   await Promise.all([a.closed, b.closed, other.closed, next.closed]);
 });
 
+test('S22: a plan account sign-in stops and locks only that account; a malformed account key is refused', async t => {
+  const f = await fixture(t);
+  const legacy = await f.connect(), work = await f.connect({ account: 'work1', params: { provider: 'codex', account: 'work1' } }), personal = await f.connect({ account: 'personal1', params: { provider: 'codex', account: 'personal1' } });
+  await until(() => f.workers.length === 3);
+  const login = await f.connect({ operation: 'login', account: 'work1' });
+  await until(() => f.removed.length === 1);
+  assert.equal(f.workers[1].killed, true, 'the account being signed in stops');
+  assert.equal(f.workers[0].killed, false, 'today\'s profile continues');
+  assert.equal(f.workers[2].killed, false, 'another plan account continues');
+  const blocked = await f.connect({ account: 'work1', params: { provider: 'codex', account: 'work1' } }); await blocked.closed;
+  const allowed = await f.connect({ account: 'personal1', params: { provider: 'codex', account: 'personal1' } });
+  await until(() => f.workers.length === 5);
+  assert.equal(f.workers[4].messages[0].account, 'personal1', 'other accounts are admitted during the sign-in');
+  const bad = await f.connect({ account: '../escape' }); await bad.closed;
+  assert.equal(f.workers.length, 5, 'a malformed key never starts a worker');
+  f.workers[3].reply({ type: 'result', result: { exitCode: 0 } }); await login.closed;
+  for (const i of [0, 2, 4]) f.workers[i].reply({ type: 'result', result: {} });
+  await Promise.all([legacy.closed, work.closed, personal.closed, allowed.closed]);
+});
+
 test('disconnect waits for all provider workers and keeps the profile exclusive through cancelled deletion', async t => {
   const f = await fixture(t);
   const generation = await f.connect(); await until(() => f.workers.length === 1);

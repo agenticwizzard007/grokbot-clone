@@ -22,6 +22,7 @@ import { isCliProvider, selectedCli, type CliProvider } from '../cli/store.js';
 import { openrouterConnection, usesPersonalOpenRouter } from '../providers/openrouter.js';
 import { cachedCliCatalog, catalogModelId, connectedCliProviders } from '../cli/catalog.js';
 import { appendRow } from '../store.js';
+import { pinnedAccountRef, planAccountsMode } from '../providers/plan-accounts.js';
 
 export type BotBilling = 'plan_claude' | 'plan_codex' | 'api';
 export const BOT_BILLINGS: readonly BotBilling[] = ['plan_claude', 'plan_codex', 'api'];
@@ -188,6 +189,16 @@ function inherited(userId: string, botId: string, t: TriggerLike): RunBinding | 
   return null;
 }
 
+/** S22: a plan binding names the concrete account (the provider's default resolved now), so a later default change never moves it. */
+function pinAccount(userId: string, botId: string, binding: RunBinding, accountRule?: CliProvider | null): void {
+  // per_bot_binding off: the run follows the account rule, not a saved Bot choice, so the account is pinned for that plan.
+  if (accountRule !== undefined && accountRule !== null && bindingPlan(binding) !== accountRule) {
+    Object.assign(binding, { provider: accountRule, billing: 'plan', account_ref: botChoiceRow(userId, botId)?.plan_account_ref ?? 'default' });
+  }
+  const plan = bindingPlan(binding);
+  if (plan) binding.account_ref = pinnedAccountRef(userId, plan, binding.account_ref === 'default' ? null : binding.account_ref);
+}
+
 const clean = (b: RunBinding): RunBinding => { const { blocked: _b, resumed: _r, ...rest } = b; return rest; };
 
 /**
@@ -196,13 +207,18 @@ const clean = (b: RunBinding): RunBinding => { const { blocked: _b, resumed: _r,
  */
 export function pinJobBinding(jobId: string, userId: string, botId: string, trigger: unknown, accountPlan: (userId: string, botId: string) => CliProvider | null, onResume?: (b: RunBinding) => void): void {
   const mode = bindingMode(userId);
-  if (mode === 'off') return;
+  // S22 (multi_plan_accounts on): the plan account is pinned even while per_bot_binding is off. Only the account is
+  // read from such a binding (providers/plan-accounts.ts); provider, model and billing stay the account rule.
+  const accounts = planAccountsMode(userId) === 'on';
+  if (mode === 'off' && !accounts) return;
   try {
     const t = (trigger && typeof trigger === 'object' ? trigger : {}) as TriggerLike;
     const from = inherited(userId, botId, t);
     const binding = from ? clean(from) : resolveBinding(userId, botId, accountPlan);
     if (!binding) return;
+    if (accounts && !from) pinAccount(userId, botId, binding, mode === 'off' ? accountPlan(userId, botId) : undefined);
     db.prepare('UPDATE agent_jobs SET binding=? WHERE id=? AND user_id=?').run(JSON.stringify(binding), jobId, userId);
+    if (mode === 'off') return;
     if (mode === 'log') {
       const main = accountPlan(userId, botId);
       const decision = (bindingPlan(binding) ?? 'api') === (main ?? 'api') ? 'same' : 'differs';
@@ -217,9 +233,11 @@ export function pinJobBinding(jobId: string, userId: string, botId: string, trig
 
 /** reserveRoutineRun: pins the routine run's binding (mode log or on). The run's jobs inherit it. */
 export function pinRoutineBinding(runId: string, userId: string, botId: string, accountPlan: (userId: string, botId: string) => CliProvider | null): void {
-  if (bindingMode(userId) === 'off') return;
+  const accounts = planAccountsMode(userId) === 'on';
+  if (bindingMode(userId) === 'off' && !accounts) return;
   try {
     const binding = resolveBinding(userId, botId, accountPlan);
+    if (binding && accounts) pinAccount(userId, botId, binding, bindingMode(userId) === 'off' ? accountPlan(userId, botId) : undefined);
     if (binding) db.prepare('UPDATE routine_executions SET binding=? WHERE id=? AND user_id=? AND binding IS NULL').run(JSON.stringify(binding), runId, userId);
   } catch (e) {
     console.warn('[binding] routine run not pinned:', (e as Error)?.message ?? String(e));

@@ -3,7 +3,7 @@
 import { spawn } from 'node:child_process';
 import { constants } from 'node:fs';
 import { mkdir, mkdtemp, open, rm, stat, writeFile } from 'node:fs/promises';
-import { hostname, tmpdir } from 'node:os';
+import { homedir, hostname, tmpdir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -756,6 +756,28 @@ export async function readCatalog(params, options = {}) {
 export const CODEX_USAGE = true;
 /** Claude replies stream while written (fine-grained tool input streaming). Bridges without it need a fresh download. */
 export const CLAUDE_LIVE_PREVIEW = true;
+/** S22: this bridge runs a named plan account in its own profile folder (params.account). Older bridges lack it. */
+export const PLAN_ACCOUNTS = true;
+const PLAN_ACCOUNT_KEY = /^[a-z0-9][a-z0-9-]{0,39}$/;
+
+/**
+ * S22 (multi_plan_accounts): the environment for a plan account on this computer. Each account has its own folder
+ * (SWARM_PLAN_ACCOUNTS_DIR, default ~/.swarm/plan-accounts/<key>) holding HOME, CLAUDE_CONFIG_DIR, CODEX_HOME and the
+ * XDG folders. No key or 'legacy': the base environment, as before. A malformed key, or an account this computer never
+ * signed in, fails closed and never runs on the default profile. On macOS Claude Code keeps its sign-in in the
+ * Keychain, shared by every folder, so a second Claude account cannot be told apart there: it is refused.
+ */
+export async function planAccountEnvironment(account, base = process.env, provider = undefined, platform = process.platform) {
+  if (account === undefined || account === null || account === 'legacy') return undefined;
+  if (typeof account !== 'string' || !PLAN_ACCOUNT_KEY.test(account)) throw new RunnerError('This plan account is not available. Choose another account to continue. No other account was used.', 'configuration');
+  if (provider === 'claude' && platform === 'darwin') throw new RunnerError('On a Mac, Claude Code keeps one sign-in in the Keychain, so a second Claude account cannot run on this computer. Sign it in on the Swarm server instead. No other account was used.', 'configuration');
+  const root = base.SWARM_PLAN_ACCOUNTS_DIR || join(base.HOME || homedir(), '.swarm', 'plan-accounts');
+  const home = join(root, account);
+  const info = await stat(home).catch(() => null);
+  if (!info?.isDirectory()) throw new RunnerError('This computer has no sign-in for this plan account. Sign in to it on this computer, or choose another account to continue. No other account was used.', 'configuration');
+  return { ...base, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: join(home, '.claude'), CODEX_HOME: join(home, '.codex'),
+    XDG_CONFIG_HOME: join(home, '.config'), XDG_CACHE_HOME: join(home, '.cache'), XDG_DATA_HOME: join(home, '.local/share'), XDG_STATE_HOME: join(home, '.local/state') };
+}
 export async function readUsage(params, options = {}) {
   if (params?.provider !== 'codex') throw new RunnerError('Usage reads are available for Codex only.');
   return deadline(options.signal, 25_000, async signal => {
@@ -1820,7 +1842,8 @@ async function connection(url, options) {
     const onProgress = status => { if (!closed && controllers.get(message.id) === controller && typeof status === 'string') send({ id: message.id, type: 'progress', status }); };
     // A server with plain progress on asks for it per generation; status keys stay short, never event text.
     const localOptions = { codexPath: options.codexPath, claudePath: options.claudePath, env: options.env, signal: controller.signal, onToolCall, ...(message.method === 'generate' ? { onTextDelta, onProgress, ...(message.progress === 'plain' ? { plainProgress: true } : {}) } : {}) };
-    const job = Promise.resolve().then(() => message.method === 'status' ? checkProviders(localOptions) : message.method === 'catalog' ? readCatalog(message.params, localOptions) : message.method === 'usage' ? readUsage(message.params, localOptions) : runGeneration(message.params, localOptions))
+    // S22: a plan account named by the server runs in its own folder on this computer, or fails closed.
+    const job = planAccountEnvironment(message.params?.account, options.env ?? process.env, message.params?.provider ?? (message.params?.account ? 'claude' : undefined)).then(accountEnv => { if (accountEnv) localOptions.env = accountEnv; }).then(() => message.method === 'status' ? checkProviders(localOptions) : message.method === 'catalog' ? readCatalog(message.params, localOptions) : message.method === 'usage' ? readUsage(message.params, localOptions) : runGeneration(message.params, localOptions))
       .then((result) => send({ id: message.id, result }), (error) => send({ id: message.id, error: safeError(error), ...limitFields(error), ...(error instanceof RunnerError && error.contextOverflow === true ? { contextOverflow: true } : {}) }))
       .finally(() => {
         for (const reply of replies.values()) reply.reject(cancelled());
@@ -1836,7 +1859,7 @@ async function connection(url, options) {
     socket.addEventListener('open', () => {
       if (closed) { try { socket.close(); } catch {} return; }
       clearTimeout(handshake); openedAt = Date.now();
-      send({ type: 'hello', token: options.token, version: 1, device: hostname(), nativeMcp: true, noGenerationDeadline: true, codexExecOnly: CODEX_EXEC_ONLY, codexUltra: CODEX_ULTRA, codexUsage: CODEX_USAGE, claudeLivePreview: CLAUDE_LIVE_PREVIEW });
+      send({ type: 'hello', token: options.token, version: 1, device: hostname(), nativeMcp: true, noGenerationDeadline: true, codexExecOnly: CODEX_EXEC_ONLY, codexUltra: CODEX_ULTRA, codexUsage: CODEX_USAGE, claudeLivePreview: CLAUDE_LIVE_PREVIEW, planAccounts: PLAN_ACCOUNTS });
     });
     socket.addEventListener('message', receive);
     socket.addEventListener('close', (event) => {

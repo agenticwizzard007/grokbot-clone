@@ -43,7 +43,8 @@ function connect(options: RunnerOptions, message: Record<string, unknown>) {
     options.signal?.addEventListener('abort', abort, { once: true });
     ws.once('open', () => {
       if (options.signal?.aborted) return abort();
-      ws.send(JSON.stringify({ ...message, ...stream, tenantId: options.tenantUserId, cols: options.cols, rows: options.rows }));
+      // S22: the plan account's profile key crosses the boundary; absent means today's profile, exactly as before.
+      ws.send(JSON.stringify({ ...message, ...stream, ...(options.planAccount ? { account: options.planAccount } : {}), tenantId: options.tenantUserId, cols: options.cols, rows: options.rows }));
     });
     const toolReply = (id: string, reply: Record<string, unknown>) => {
       if (settled || ws.readyState !== WebSocket.OPEN) return;
@@ -118,6 +119,10 @@ export const isolatedRunner = {
   },
   async deleteProfiles(options: RunnerOptions) {
     for (const provider of ['codex', 'claude']) await connect(options, { operation: 'delete', provider }).done;
+  },
+  /** S22: one plan account's credentials ('legacy': today's profile without the accounts folder). */
+  async deleteAccountProfile(options: RunnerOptions, provider: CliProvider, profileKey: string) {
+    await connect({ ...options, planAccount: undefined }, { operation: 'delete', provider, account: profileKey }).done;
   },
 };
 

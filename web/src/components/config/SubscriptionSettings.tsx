@@ -12,6 +12,7 @@ import { cliApi, getCachedCliStatus, type CliProvider, type CliProviderStatus, t
 import { modelAccessStatus } from '../../lib/modelAccessStatus';
 import { refreshModels } from './ModelPicker';
 import { CliLoginTerminal } from './CliLoginTerminal';
+import { PlanAccounts } from './PlanAccounts';
 import { ApiError } from '../../lib/api';
 import { usePlanUsage } from '../../lib/planUsage';
 import { PlanUsageContent } from '../PlanUsageContent';
@@ -342,6 +343,7 @@ function AccountSubscriptionSettings({ accountId, accountEmail }: { accountId: s
           ]} /> : <button type="button" className="cfg-btn cfg-btn--primary" disabled={!!busy || authLocked || loginRunning} onClick={() => { tabPicked.current = true; setProviderTab(id); setSheet(true); }}>Connect</button>} />;
       })}
     </Card></Section>
+    <PlanAccounts />
     {confirmReset && <Card><p>Reset both saved plan logins and the computer bridge?</p><ButtonGroup>
       <button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => setConfirmReset(false)}>Cancel</button>
       <button type="button" className="cfg-btn cfg-btn--danger" disabled={authLocked || !!busy} onClick={reset}>Confirm reset</button>

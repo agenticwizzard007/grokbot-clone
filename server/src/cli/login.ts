@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { cliRuntime, selectCli, setCliRuntime, type CliProvider } from './store.js';
-import { hostedOptions, hostedRunner, refreshHosted, setHostedSigningIn, stopHostedJobsAndWait, type LoginHandle } from './hosted.js';
+import { hostedOptions, hostedRunner, refreshHosted, refreshHostedAccount, setHostedSigningIn, stopHostedJobsAndWait, type LoginHandle } from './hosted.js';
 import { currentSessionHash } from '../security/request-context.js';
 import { onSessionRevoked } from '../security/session-lifecycle.js';
 import { assertLegacyWorkOpen } from '../security/legacy-work.js';
@@ -54,7 +54,13 @@ export function readLoginSession(userId: string, id: string, cursor = 0) {
   return snapshot(own(userId, id), cursor);
 }
 
-export async function startLoginSession(userId: string, provider: CliProvider, cols: number, rows: number) {
+/**
+ * S22 (multi_plan_accounts): a sign-in for one plan account's own profile. It does not change the account's runtime,
+ * its selected plan or any other account's requests; the legacy account uses the ordinary sign-in.
+ */
+export interface AccountLogin { profileKey: string; onConnected: () => void }
+
+export async function startLoginSession(userId: string, provider: CliProvider, cols: number, rows: number, account?: AccountLogin) {
   assertLegacyWorkOpen(userId);
   if ([...sessions.values()].some((s) => s.userId === userId && !s.settled)) throw new CliLoginError('A sign-in terminal is already running. Close it before starting another.', 409);
   if ([...sessions.values()].filter((s) => !s.settled).length >= 16) throw new CliLoginError('Sign-in runners are busy. Please try again shortly.', 503);
@@ -62,8 +68,7 @@ export async function startLoginSession(userId: string, provider: CliProvider, c
   if (recent.length >= 6) throw new CliLoginError('Too many sign-in attempts. Please wait a few minutes.', 429);
   attempts.set(userId, [...recent, Date.now()]);
   // Explicit Login switches execution to this account's server profile, never to API billing.
-  setCliRuntime(userId, 'server');
-  setHostedSigningIn(userId, true);
+  if (!account) { setCliRuntime(userId, 'server'); setHostedSigningIn(userId, true); }
   const controller = new AbortController();
   const s: LoginSession = {
     id: randomUUID(), userId, provider, state: 'running', output: '', base: 0, cursor: 0, controller, settled: false, sessionHash: currentSessionHash(),
@@ -81,9 +86,9 @@ export async function startLoginSession(userId: string, provider: CliProvider, c
   // Register the entire lifecycle immediately, including asynchronous profile/PTY
   // setup. Cancellation must wait for startup before deleting any credentials.
   const starting = (async () => {
-    await stopHostedJobsAndWait(userId);
+    if (!account) await stopHostedJobsAndWait(userId);
     if (controller.signal.aborted) return;
-    const options = await hostedOptions(userId);
+    const options = await hostedOptions(userId, account?.profileKey);
     if (controller.signal.aborted) return;
     const runner = await hostedRunner();
     if (controller.signal.aborted) return;
@@ -100,13 +105,13 @@ export async function startLoginSession(userId: string, provider: CliProvider, c
       s.state = 'failed'; s.error = 'The CLI did not finish signing in. Review the terminal output and try again.'; return;
     }
     s.state = 'verifying';
-    const providers = await refreshHosted(userId, controller.signal);
+    const providers = account ? await refreshHostedAccount(userId, account.profileKey, controller.signal) : await refreshHosted(userId, controller.signal);
     if (controller.signal.aborted || !isRunning(s) || cliRuntime(userId) !== 'server') return;
     const auth = providers[provider];
     if (!auth.installed || !auth.authenticated || !auth.subscription || auth.error) {
       s.state = 'failed'; s.error = 'The CLI could not verify a subscription login. Use your ChatGPT or Claude subscription account.'; return;
     }
-    selectCli(userId, provider);
+    if (account) account.onConnected(); else selectCli(userId, provider);
     s.state = 'connected';
   }).catch(fail).finally(() => retire(s));
   await starting;

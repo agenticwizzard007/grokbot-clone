@@ -3,6 +3,7 @@ import { providerBrand } from '../../lib/providerBrand';
 import { useModels, effortsFor, effectiveEffort, effortLabel, defaultEffortFor, modelSelection } from '../../lib/models';
 import { BotModelField } from './BotModelField';
 import { BotRunsOn } from './BotRunsOn';
+import { BotPlanAccount } from './BotPlanAccount';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { AvatarColor, AvatarShape, Bot, Routine } from '@shared/types';
 import { BotAvatar } from '../../avatar/BotAvatar';
@@ -219,6 +220,7 @@ function GeneralTab({ bot, onClose, draft: generalDraft, setDraft }: { bot: Bot;
     <Field label="Role" htmlFor="cfg-label"><input id="cfg-label" className="text-input" value={draft.label} maxLength={40} onChange={e => put('label', e.target.value)} /></Field>
     <Field label="Model"><BotModelField value={draft.model} onChange={chooseModel} detail={supportedEfforts.length && selectedEffort ? effortLabel(selectedEffort, modelInfo) : ''} /></Field>
     <BotRunsOn bot={bot} />
+    <BotPlanAccount bot={bot} />
     <Field label="Instructions" htmlFor="cfg-instructions"><textarea id="cfg-instructions" className="text-input cfg-textarea" rows={4} value={draft.instructions} maxLength={8000} onChange={e => put('instructions', e.target.value)} /></Field>
     <Row className="pb-approvals-row" title="Approvals" trailing={<button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => useConfigUI.getState().openAppSettings('permissions')}>Permissions</button>} />
     <details className="pb-disclosure"><summary>More</summary>

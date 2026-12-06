@@ -17,6 +17,7 @@ import { env } from '../env.js';
 import { isTenant } from '../deployment.js';
 import { flagMode } from '../lib/flags.js';
 import { planHoldFor, storedWindowKey, type PlanHold } from '../providers/plan-holds.js';
+import { getPlanAccount, LEGACY_ACCOUNT_REF, planDisplayName, runHoldRef } from '../providers/plan-accounts.js';
 import { hasPrivateKey } from '../providers/private-keys.js';
 import { usesPersonalOpenRouter } from '../providers/openrouter.js';
 import { agentCli } from '../cli/catalog.js';
@@ -72,19 +73,21 @@ export interface LimitCopyInput {
   hasApiKey: boolean;
   timeZone: string;
   now: number;
+  /** S22: 'Claude plan "Work"' when the provider has more than one account. Absent: "Claude plan". */
+  planName?: string;
 }
 
 /** B5.1 (known reset) or B5.2 (no reset), plus B5.3 when the account also has an API key. */
 export function limitNoticeText(i: LimitCopyInput): string {
-  const plan = planLabel(i.provider);
+  const plan = i.planName ?? `${planLabel(i.provider)} plan`;
   let text: string;
-  if (i.resetsAt === null) text = `Your ${plan} plan has reached a usage limit and didn't say when it resets. Swarm checks again every 15 minutes.`;
+  if (i.resetsAt === null) text = `Your ${plan} has reached a usage limit and didn't say when it resets. Swarm checks again every 15 minutes.`;
   else {
     const what = i.window === 'five_hour' ? 'its 5-hour usage limit'
       : i.window === 'weekly' ? 'its weekly usage limit'
       : i.window.startsWith('model:') ? `its weekly limit for ${i.modelName || modelLabel(i.window.slice(6))}`
       : 'a usage limit';
-    text = `Your ${plan} plan has reached ${what}. It resets ${resetWhen(i.resetsAt, i.timeZone, i.now).at}.`;
+    text = `Your ${plan} has reached ${what}. It resets ${resetWhen(i.resetsAt, i.timeZone, i.now).at}.`;
   }
   return i.hasApiKey ? `${text} No API fallback was used.` : text;
 }
@@ -140,19 +143,28 @@ function modelNameFor(userId: string, provider: PlanName, window: string): strin
 export function noticeFor(userId: string, hold: PlanHold, o: { jobId?: string; actions: boolean; time?: number }): { text: string; limit: LimitNoticeInfo } {
   const time = o.time ?? clock();
   const provider = hold.provider as PlanName;
+  const account = held(hold) ? getPlanAccount(userId, hold.accountRef) : null;
   const text = limitNoticeText({ provider, window: hold.window, resetsAt: hold.resetsAt, modelName: modelNameFor(userId, provider, hold.window),
-    hasApiKey: accountHasApiKey(userId), timeZone: accountTimeZone(userId), now: time });
-  return { text, limit: { provider, window: hold.window, resetsAt: hold.resetsAt, actions: o.actions, ...(o.jobId ? { jobId: o.jobId } : {}) } };
+    hasApiKey: accountHasApiKey(userId), timeZone: accountTimeZone(userId), now: time, ...(account ? { planName: planDisplayName(userId, provider, account) } : {}) });
+  return { text, limit: { provider, ...accountSpec(hold), window: hold.window, resetsAt: hold.resetsAt, actions: o.actions, ...(o.jobId ? { jobId: o.jobId } : {}) } };
 }
 
 // ---------- the active hold ----------
 
-/** The hold that pauses this Bot's plan now (both flags on, reset still ahead or unknown), else null. */
-export function activeHold(userId: string, botId: string, time = clock()): PlanHold | null {
+/** S22: a hold on a named plan account (not the provider's default). */
+const held = (hold: Pick<PlanHold, 'accountRef'>) => !!hold.accountRef && hold.accountRef !== LEGACY_ACCOUNT_REF;
+/** S22: the account a wait or notice follows; nothing for the default, so with the flag off the spec is unchanged. */
+const accountSpec = (hold: Pick<PlanHold, 'accountRef'>): { accountRef?: string } => (held(hold) ? { accountRef: hold.accountRef } : {});
+
+/**
+ * The hold that pauses this Bot's plan now (both flags on, reset still ahead or unknown), else null. With
+ * multi_plan_accounts on it is the hold of the Bot's own plan account (its job's pinned account when jobId is given).
+ */
+export function activeHold(userId: string, botId: string, time = clock(), jobId?: string | null): PlanHold | null {
   if (!limitWaitsOn(userId)) return null;
   const provider = agentCli(userId, botId);
   if (!provider) return null;
-  const hold = planHoldFor(userId, provider);
+  const hold = planHoldFor(userId, provider, runHoldRef(userId, provider, botId, jobId ?? null));
   return hold && (hold.resetsAt === null || hold.resetsAt > time) ? hold : null;
 }
 
@@ -163,10 +175,10 @@ const limitReason = 'Carry on when the plan limit resets.';
  * Returns the wait, or null when the turn should run as usual (no hold, flags off, or the wait could not be saved).
  */
 export function holdMessage(userId: string, botId: string, jobId: string, time = clock()): BotWait | null {
-  const hold = activeHold(userId, botId, time);
+  const hold = activeHold(userId, botId, time, jobId);
   if (!hold) return null;
   try {
-    return createWait({ userId, botId, kind: 'limit_reset', spec: { provider: hold.provider, held: true }, originJobId: jobId, reason: limitReason, now: time });
+    return createWait({ userId, botId, kind: 'limit_reset', spec: { provider: hold.provider, held: true, ...accountSpec(hold) }, originJobId: jobId, reason: limitReason, now: time });
   } catch (e) {
     console.warn('[limit] message not held:', (e as Error)?.message ?? String(e));
     return null;
@@ -190,7 +202,7 @@ export function afterPlanLimit(i: { userId: string; botId: string; jobId: string
       const spec = wait.spec as LimitResetSpec;
       if (spec.attempt !== 2 && waits) {
         try {
-          createWait({ userId: i.userId, botId: i.botId, kind: 'limit_reset', spec: { provider: i.hold.provider, attempt: 2, ...(spec.held ? { held: true } : {}) }, originJobId: wait.originJobId, reason: limitReason, now: time });
+          createWait({ userId: i.userId, botId: i.botId, kind: 'limit_reset', spec: { provider: i.hold.provider, attempt: 2, ...(spec.held ? { held: true } : {}), ...accountSpec(i.hold) }, originJobId: wait.originJobId, reason: limitReason, now: time });
           return { event: carryOnText(getBotRow(i.botId)?.name ?? '', i.hold.provider as PlanName, i.hold.resetsAt, accountTimeZone(i.userId), time) };
         } catch (e) { console.warn('[limit] wait not re-armed:', (e as Error)?.message ?? String(e)); }
       }
@@ -220,9 +232,9 @@ export function continueAfterReset(userId: string, botId: string, seq: number, t
   const limit = row.body.limit;
   if (limit.waitId) return { waitId: limit.waitId, replayed: true };
   if (!limit.actions || !limit.jobId || !limitWaitsOn(userId)) throw new LimitActionError('This request cannot continue automatically. Send it again after the reset.');
-  const hold = planHoldFor(userId, limit.provider);
+  const hold = planHoldFor(userId, limit.provider, limit.accountRef);
   const resetsAt = hold ? hold.resetsAt : limit.resetsAt;
-  const wait = createWait({ userId, botId, kind: 'limit_reset', spec: { provider: limit.provider }, originJobId: limit.jobId, reason: limitReason, now: time });
+  const wait = createWait({ userId, botId, kind: 'limit_reset', spec: { provider: limit.provider, ...(limit.accountRef ? { accountRef: limit.accountRef } : {}) }, originJobId: limit.jobId, reason: limitReason, now: time });
   updateRow(botId, seq, { ...row.body, limit: { ...limit, status: 'continuing', waitId: wait.id } });
   appendRow(botId, 'event', { type: 'event', event: 'limit', text: carryOnText(getBotRow(botId)?.name ?? '', limit.provider, resetsAt !== null && resetsAt > time ? resetsAt : null, accountTimeZone(userId), time), audience: 'user' });
   return { waitId: wait.id, replayed: false };
