@@ -17,10 +17,11 @@ import { enqueue, interrupt, resolveApproval, runInBotQueue } from './agent/loop
 import { computerKindFor, computers } from './computers/index.js';
 import { catalog, connectedToolkits, connectionsDetail, manageConnection, removeExpiredConnection, ExpiredConnectionRemovalError, disconnect, invalidateComposioSession, connectFailureStatus, toolkitInfo, enabledNoAuthToolkits } from './composio.js';
 import { ConnectionCardChanged, pendingConnectionCards, reconcileConnectionCards, startCardConnect } from './agent/connection-cards.js';
-import { runRoutine, scheduleRoutine, unscheduleRoutine } from './routines.js';
+import { runRoutine, scheduleRoutine, testRunRoutine, unscheduleRoutine } from './routines.js';
 import { stripOn, withRunStrips } from './routines/strip.js';
 import { listRoutineRuns } from './deliverables/runs.js';
 import { deleteEventTrigger, isEventSchedule } from './triggers.js';
+import { flagMode } from './lib/flags.js';
 import { dispatchRoomMessage } from './agent/rooms.js';
 import { acceptMessage, SubmissionConflict } from './agent/message-receipts.js';
 import { JobCapacityError } from './agent/jobs.js';
@@ -816,6 +817,17 @@ api.post('/routines/:id/run', (c) => {
   const run = runRoutine(r.id, 'manual');
   if (!run.ok) return c.json({ error: `Not run: ${run.reason}.` }, 429);
   return c.json({ ok: true });
+});
+
+// S6 B14.1: a test run turns every outbound action into a draft. Only exists while routine_test_run is on.
+api.post('/routines/:id/test-run', (c) => {
+  const user = c.get('user').id;
+  if (flagMode('routine_test_run', user) !== 'on') return c.json({ error: 'not found' }, 404);
+  const r = db.prepare('SELECT r.* FROM routines r JOIN bots b ON b.id=r.bot_id WHERE r.id=? AND b.user_id=?').get(c.req.param('id'), user) as any;
+  if (!r || isEventSchedule(r.schedule)) return c.json({ error: 'not found' }, 404);
+  const run = testRunRoutine(r.id);
+  if (!run.ok) return c.json({ error: `Not run: ${run.reason}.` }, 429);
+  return c.json({ ok: true, runId: run.runId });
 });
 
 api.delete('/routines/:id', async (c) => {

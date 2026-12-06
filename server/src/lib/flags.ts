@@ -38,6 +38,7 @@ export const FLAGS = {
   overflow_recovery: 'off',
   window_compaction: 'off',
   routine_test_run: 'off',
+  dst_unified: 'off',
   backup_plan: 'off',
   multi_plan_accounts: 'off',
   // PAR-30, PAR-33: reply previews from tenant hosts and plain Codex progress words.

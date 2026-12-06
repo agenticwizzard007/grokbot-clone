@@ -300,7 +300,8 @@ test('P02 routine due while the server was down: it runs once on start', async (
   routines.initRoutines(enqueue);
   if (occurrences) { routines.scanRoutineOccurrences(Date.now()); routines.scanRoutineOccurrences(Date.now() + 60_000); }
   await new Promise(r => setTimeout(r, 1500)); await settleAgentJobs();
-  const runs = (db.prepare("SELECT COUNT(*) n FROM routine_executions WHERE routine_id=? AND kind<>'missed'").get(rt) as any).n;
+  // S6: 'skipped' rows (routine_overlap on) are history notes, not runs, like 'missed'.
+  const runs = (db.prepare("SELECT COUNT(*) n FROM routine_executions WHERE routine_id=? AND kind NOT IN ('missed','skipped')").get(rt) as any).n;
   routines.unscheduleRoutine(rt);
   record({ id: 'P02', item: 6, title: 'missed routine runs once after start', finished: runs >= 1 ? 1 : 0, promise_kept: runs >= 1 ? 1 : 0, clarity: null, quiet: null, no_duplicate: runs <= 1 ? 1 : 0,
     notes: `occurrence 30 min ago (last ran 1h ago); runs after start ${runs}; detection ${occurrences ? 'occurrence scan' : 'croner timers'}` });

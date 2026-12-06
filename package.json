@@ -22,6 +22,7 @@
     "test:stop-gates": "node --import tsx --test --test-concurrency=1 tests/stop-gates.test.mts",
     "test:turn-steer": "node --import tsx --test --test-concurrency=1 tests/turn-steer.test.mts",
     "test:quiet-runs": "node --import tsx --test --test-concurrency=1 tests/quiet-runs.test.mts",
+    "test:dst-overlap": "node --import tsx --test --test-concurrency=1 tests/dst-overlap.test.mts",
     "test:feature-flags": "node --import tsx --test --test-concurrency=1 tests/feature-flags.test.mts",
     "test:parity-platform": "node --import tsx --test --test-concurrency=1 tests/parity-platform.test.mts",
     "test:parity-platform-web": "npm run build -w web && node --import tsx tests/parity-platform-web.mjs",

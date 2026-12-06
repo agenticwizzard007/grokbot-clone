@@ -11,6 +11,7 @@ import { validateMcpFolders } from './folders.js';
 import { isConfiguring } from '../bot-setup.js';
 import { assertMcpCapacity, assertMcpToolCount, findMcpTool, getMcpServer, mcpForBot, mcpToolName, type McpServer, type McpTool } from './store.js';
 import { assertLegacyWorkOpen, legacyWorkHeld, withLegacyWork } from '../security/legacy-work.js';
+import { testRunDraft } from '../routines/test-run.js';
 
 const sessions = new Map<string, { serverId: string; promise: Promise<Client>; touched: number }>();
 // Include tests and handshakes, not just cached Bot sessions, in revocation.
@@ -147,6 +148,7 @@ export function mcpSchemas(userId: string, botId: string) {
 }
 
 export async function runMcpTool(userId: string, botId: string, name: string, args: Record<string, unknown>) {
+  const draft = testRunDraft({ userId, botId }, name, args); if (draft) return draft; // S6: a test run never calls an MCP tool
   return withLegacyWork(userId, () => runAdmittedTool(userId, botId, name, args));
 }
 async function runAdmittedTool(userId: string, botId: string, name: string, args: Record<string, unknown>) {

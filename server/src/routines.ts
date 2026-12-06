@@ -7,8 +7,10 @@ import { checkRoutineRun, noteSkipped, type RunCheck } from './routine-limits.js
 import { legacyWorkHeld } from './security/legacy-work.js';
 import { bindRoutineJob, recordMissedRun, reserveRoutineRun } from './deliverables/runs.js';
 import { DeliverableError } from './deliverables/types.js';
-import { newId } from './lib/ids.js';
 import { flagMode, observe, type FlagMode } from './lib/flags.js';
+import { gapRunNote, scheduleSlotsBetween } from './lib/schedule-time.js';
+import { lastScheduledRunAt, overlapGate, personFireKey } from './routines/overlap.js';
+import { testRunNote } from './routines/test-run.js';
 import { assertTenant, isTenant, tenantId } from './deployment.js';
 export { onJobStarted, onJobFinished } from './deliverables/runs.js';
 export { recordArtifact } from './deliverables/artifacts.js';
@@ -58,7 +60,8 @@ function arm(r: Pick<Routine, 'id' | 'botId' | 'schedule' | 'timezone'>) {
       // The flag was turned on after this timer was armed: the proactive scan owns the routine now.
       if (mode === 'on') return;
       const firedAt = Date.now();
-      const result = runRoutine(r.id, 'schedule', { fireKey: `schedule:${job.previousRun()?.getTime() ?? Date.now()}` });
+      const firedFor = job.previousRun()?.getTime() ?? Date.now();
+      const result = runRoutine(r.id, 'schedule', { fireKey: `schedule:${firedFor}`, historyNote: dstGapNote(owner, r.schedule, r.timezone || 'UTC', firedFor) });
       if (mode === 'log' && owner) observe({ flag: FLAG, kind: 'croner_fire', decision: result.ok ? 'fired' : 'skipped', userId: owner,
         detail: { routineId: r.id, firedAt, runId: result.ok ? result.runId ?? null : null, reason: result.ok ? null : result.reason } });
     });
@@ -99,9 +102,13 @@ export function unscheduleRoutine(id: string) {
 export function armedRoutineIds() { return [...jobs.keys()].sort(); }
 
 type RunOptions = { fireKey?: string; occurrenceKey?: string; definitionRev?: number; historyNote?: string; reportState?: string };
+type RunResult = RunCheck & { runId?: string; jobId?: string; deferred?: boolean };
 
-/** Run a routine now (on its schedule, or "run now" from the app), within the guardrails in routine-limits.ts. */
-export function runRoutine(id: string, kind: 'schedule' | 'manual' = 'manual', options: RunOptions = {}): RunCheck & { runId?: string; jobId?: string } {
+/**
+ * Run a routine now (on its schedule, "Run now" from the app, or a "Test run"), within the guardrails in
+ * routine-limits.ts. Runs a person starts have their own fire keys and never mark an occurrence done (S6).
+ */
+export function runRoutine(id: string, kind: 'schedule' | 'manual' | 'test' = 'manual', options: RunOptions = {}): RunResult {
   const r = db.prepare('SELECT * FROM routines WHERE id=?').get(id) as any;
   if (!r || !enqueueFn) return { ok: false, reason: 'routine not found' };
   const owner = (db.prepare('SELECT user_id FROM bots WHERE id=?').get(r.bot_id) as { user_id: string } | undefined)?.user_id;
@@ -109,17 +116,23 @@ export function runRoutine(id: string, kind: 'schedule' | 'manual' = 'manual', o
   if (!owner || (kind === 'schedule' && !r.enabled)) return { ok: false, reason: 'routine is disabled or unavailable' };
   try {
     const result = db.transaction(() => {
-      const reserved = reserveRoutineRun({ userId: owner, botId: r.bot_id, routineId: id, name: r.name, kind,
-        fireKey: options.fireKey ?? (kind === 'schedule' ? `schedule:${Math.floor(now() / 60_000)}` : newId('manual')),
+      const fireKey = options.fireKey ?? (kind === 'schedule' ? `schedule:${Math.floor(now() / 60_000)}` : personFireKey(kind));
+      // S6 overlap policy (flag routine_overlap): off returns proceed, so this equals main.
+      const overlap = kind === 'schedule' ? overlapGate({ userId: owner, routine: r, fireKey, occurrenceKey: options.occurrenceKey }) : { action: 'proceed' as const };
+      if (overlap.action !== 'proceed') return { ok: false as const, reason: overlap.reason, deferred: overlap.action === 'defer' };
+      const reserved = reserveRoutineRun({ userId: owner, botId: r.bot_id, routineId: id, name: r.name, kind, fireKey,
         occurrenceKey: options.occurrenceKey, definitionRev: options.definitionRev, historyNote: options.historyNote, reportState: options.reportState });
-      if (!reserved.created) return { ok: true as const, runId: reserved.run.id, jobId: reserved.run.jobId ?? undefined, created: false };
-      const check = checkRoutineRun(r, kind);
+      if (!reserved.created) return { ok: true as const, runId: reserved.run.id, jobId: reserved.run.jobId ?? undefined, created: false, settle: overlap.settle };
+      const check = checkRoutineRun({ ...r, last_run_at: lastScheduledRunAt(owner, r, kind, reserved.run.id) }, kind === 'test' ? 'manual' : kind);
       if (!check.ok) throw new DeliverableError(check.reason, 409);
-      db.prepare('UPDATE routines SET last_run_at=? WHERE id=?').run(now(), id);
+      // A test run is not a run of the schedule: it leaves the schedule's last run time alone.
+      if (kind !== 'test') db.prepare('UPDATE routines SET last_run_at=? WHERE id=?').run(now(), id);
       const jobId = enqueueFn!(r.bot_id, { type: 'routine', routineId: id, routineRunId: reserved.run.id, name: r.name, prompt: r.prompt });
       if (jobId) bindRoutineJob(owner, reserved.run.id, jobId);
-      return { ok: true as const, runId: reserved.run.id, jobId: jobId || undefined, created: true };
+      return { ok: true as const, runId: reserved.run.id, jobId: jobId || undefined, created: true, settle: overlap.settle };
     })();
+    if (!result.ok) return { ok: false, reason: result.reason, ...(result.deferred ? { deferred: true } : {}) };
+    result.settle?.();
     if (result.created) appendRow(r.bot_id, 'event', { type: 'event', event: 'routine-run', text: `Running routine: ${r.name}`, ref: id });
     if (result.created && !result.jobId) {
       // Compatibility for embedded/legacy enqueue callbacks without durable receipts.
@@ -178,6 +191,30 @@ function slotsBetween(schedule: string, tz: string, from: number, to: number) {
 
 const iso = (t: number) => new Date(t).toISOString();
 
+/** MPR-04.7: the one DST rule (lib/schedule-time.ts) when dst_unified is on; log compares it with croner. */
+function occurrenceSlots(userId: string, schedule: string, tz: string, from: number, to: number) {
+  const mode = flagMode('dst_unified', userId);
+  if (mode === 'on') return scheduleSlotsBetween(schedule, tz, from, to);
+  const slots = slotsBetween(schedule, tz, from, to);
+  if (mode === 'log') {
+    let unified: ReturnType<typeof scheduleSlotsBetween> | 'error';
+    try { unified = scheduleSlotsBetween(schedule, tz, from, to); } catch { unified = 'error'; }
+    if (JSON.stringify(unified) !== JSON.stringify(slots)) observe({ flag: 'dst_unified', kind: 'routine_slots', decision: 'differs', userId, detail: { schedule, tz, from, to, croner: slots, unified } });
+  }
+  return slots;
+}
+
+/** B3.3 copy for a run at the first valid minute after a spring gap (dst_unified on only). */
+function dstGapNote(userId: string | undefined, schedule: string, tz: string, instant: number) {
+  if (!userId || flagMode('dst_unified', userId) !== 'on') return undefined;
+  try { return gapRunNote(schedule, tz, instant); } catch { return undefined; }
+}
+
+/** B14.1: "Test run" from the app (flag routine_test_run, checked by the route). Outbound actions become drafts. */
+export function testRunRoutine(id: string) {
+  return runRoutine(id, 'test', { historyNote: testRunNote(0), reportState: 'test_run' });
+}
+
 /** Test seam: called inside each routine's transaction just before admission. */
 export const occurrenceTestHooks: { beforeAdmit?: (routineId: string) => void } = {};
 
@@ -198,7 +235,7 @@ function scanRoutine(id: string, userId: string, mode: 'log' | 'on', time: numbe
       db.prepare('UPDATE routines SET discovered_through=? WHERE id=?').run(time, id);
     } else if (time > r.discovered_through) {
       let slots: ReturnType<typeof slotsBetween>;
-      try { slots = slotsBetween(r.schedule, tz, r.discovered_through, time); }
+      try { slots = occurrenceSlots(userId, r.schedule, tz, r.discovered_through, time); }
       catch { return false; } // a bad schedule is never armed by croner either
       if (slots) {
         const windowMinutes = Math.max(0, Number(r.catch_up_minutes ?? 720) || 0);
@@ -242,7 +279,8 @@ function scanRoutine(id: string, userId: string, mode: 'log' | 'on', time: numbe
     }
     const late = p.created_at - p.scheduled_at > ON_TIME_GRACE_MS;
     const result = runRoutine(id, 'schedule', { fireKey: `schedule:${p.occurrence_key}`, occurrenceKey: p.occurrence_key, definitionRev: p.definition_rev,
-      historyNote: late ? catchUpNote(time, p.scheduled_at, tz, oneTime) : undefined, reportState: late ? 'catch_up' : undefined });
+      historyNote: late ? catchUpNote(time, p.scheduled_at, tz, oneTime) : dstGapNote(userId, r.schedule, tz, p.scheduled_at), reportState: late ? 'catch_up' : undefined });
+    if (result.deferred) return false; // S6: another run is going; the occurrence stays pending and runs after it
     db.prepare('UPDATE routine_occurrences SET status=?,run_id=?,reason=?,decided_at=? WHERE routine_id=? AND occurrence_key=? AND status=\'pending\'')
       .run(result.ok ? 'admitted' : 'skipped', result.ok ? result.runId ?? null : null, result.ok ? null : result.reason, time, id, p.occurrence_key);
     return true;

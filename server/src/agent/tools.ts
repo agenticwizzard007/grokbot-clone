@@ -66,6 +66,7 @@ import { VAULT_TOOLS, maybeVaultFill, vaultPolicy } from '../vault/fill.js';
 import { COMPUTER_JOB_TOOLS, COMPUTER_JOB_TOOL_NAMES } from './computer-job-tools.js';
 import { SHOW_FILE_TOOLS, saveScreenshot } from './show-file-tools.js';
 import { registerEffects, type EffectClass } from './effects.js';
+import { testRunDraft, withTestRunDrafts } from '../routines/test-run.js';
 
 configureHandoffTools(handoffService);
 configureFlowTools(flowStore, handoffService);
@@ -884,7 +885,8 @@ const BROWSER_EFFECTS: Record<string, EffectClass> = {
   }
 }
 
-export const toolMap = new Map(TOOLS.map((t) => [t.name, t]));
+// S6 test runs: an outbound call in a test run becomes a draft (routines/test-run.ts); other runs are unchanged.
+export const toolMap = new Map(TOOLS.map((t) => [t.name, withTestRunDrafts(t)]));
 registerEffects(toolMap);
 
 // Setup readiness reads the live computer without bot-setup importing the providers.
@@ -1063,6 +1065,7 @@ export function humanizeSlug(slug: string) {
 }
 
 export async function runComposioTool(ctx: ToolCtx, name: string, args: any): Promise<ToolResult> {
+  const draft = testRunDraft(ctx, name, args); if (draft) return draft;
   const app = String(args?.tool_slug ?? '').startsWith('GMAIL_') || args?.toolkit === 'gmail' ? 'Gmail' : 'The connected app';
   const caution = name === 'SWARM_APPS_EXECUTE' && !ctx.readOnlyApps ? ' Check the app for changes before repeating this action.' : '';
   const failed = (error: unknown): ToolResult => {

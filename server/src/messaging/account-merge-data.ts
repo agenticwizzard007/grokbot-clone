@@ -146,6 +146,7 @@ const ownershipRules: Readonly<Record<string, Rule>> = Object.freeze({
   routine_executions: move,
   routine_occurrences: move,
   routine_runs: move,
+  routine_test_drafts: move,
   run_outputs: move,
   screens: move,
   server_settings: { ...move, columns: ['updated_by'] },
