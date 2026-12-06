@@ -259,6 +259,14 @@ test('pinning: each job binding names its own account; a settings change mid-run
   assert.equal(pinned.account_ref, personal.id);
   assert.equal(withUsage({ userId: a.userId, botId: lark.id, jobId: job.id, kind: 'chat' }, () => pa.requirePlanAccount(a.userId, 'claude'))!.id, personal.id);
   db.prepare("UPDATE agent_jobs SET state='cancelled' WHERE id=?").run(job.id);
+  // per_bot_binding off: a saved Bot billing choice left from S16 is not what runs; the account rule's plan is pinned.
+  db.prepare("UPDATE bots SET billing='api' WHERE id=?").run(lark.id);
+  const ruled = acceptJob(lark.id, { type: 'user', text: 'queued under the account rule' });
+  pa.makeDefaultPlanAccount(a.userId, personal.id);
+  const ruledBinding = binding(db.prepare('SELECT binding FROM agent_jobs WHERE id=?').pluck().get(ruled.id) as string);
+  assert.deepEqual([ruledBinding.provider, ruledBinding.account_ref], ['claude', work.id]);
+  assert.equal(withUsage({ userId: a.userId, botId: lark.id, jobId: ruled.id, kind: 'chat' }, () => pa.requirePlanAccount(a.userId, 'claude'))!.id, work.id);
+  db.prepare("UPDATE agent_jobs SET state='cancelled' WHERE id=?").run(ruled.id);
 });
 
 // ---------- PAR-43, PAR-46: routing and per-account holds ----------
@@ -404,6 +412,10 @@ test('tenant and bridge boundary: the key selects its own profile, a bad or miss
   const envB = await planAccountEnvironment('bkey', base);
   for (const name of ['HOME', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME']) assert.ok(envB[name].startsWith(path.join(bridgeRoot, 'bkey')), name);
   await assert.rejects(planAccountEnvironment('missing', base), /no sign-in for this plan account/);
+  // macOS keeps one Claude sign-in in the Keychain for every folder: a second Claude account is refused there, Codex is not.
+  await assert.rejects(planAccountEnvironment('bkey', base, 'claude', 'darwin'), /Keychain/);
+  assert.ok((await planAccountEnvironment('bkey', base, 'codex', 'darwin')).CODEX_HOME.startsWith(path.join(bridgeRoot, 'bkey')));
+  assert.ok((await planAccountEnvironment('bkey', base, 'claude', 'linux')).CLAUDE_CONFIG_DIR.startsWith(path.join(bridgeRoot, 'bkey')));
   await assert.rejects(planAccountEnvironment('../x', base), /No other account was used/);
   // Tenant fixture: the isolated worker refuses a malformed key before any CLI starts.
   const worker = spawn(process.execPath, [new URL('../infra/tenant-host/worker.mjs', import.meta.url).pathname, 'cli'], { stdio: ['pipe', 'pipe', 'ignore'] });

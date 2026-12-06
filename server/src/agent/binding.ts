@@ -190,7 +190,11 @@ function inherited(userId: string, botId: string, t: TriggerLike): RunBinding | 
 }
 
 /** S22: a plan binding names the concrete account (the provider's default resolved now), so a later default change never moves it. */
-function pinAccount(userId: string, binding: RunBinding): void {
+function pinAccount(userId: string, botId: string, binding: RunBinding, accountRule?: CliProvider | null): void {
+  // per_bot_binding off: the run follows the account rule, not a saved Bot choice, so the account is pinned for that plan.
+  if (accountRule !== undefined && accountRule !== null && bindingPlan(binding) !== accountRule) {
+    Object.assign(binding, { provider: accountRule, billing: 'plan', account_ref: botChoiceRow(userId, botId)?.plan_account_ref ?? 'default' });
+  }
   const plan = bindingPlan(binding);
   if (plan) binding.account_ref = pinnedAccountRef(userId, plan, binding.account_ref === 'default' ? null : binding.account_ref);
 }
@@ -212,7 +216,7 @@ export function pinJobBinding(jobId: string, userId: string, botId: string, trig
     const from = inherited(userId, botId, t);
     const binding = from ? clean(from) : resolveBinding(userId, botId, accountPlan);
     if (!binding) return;
-    if (accounts && !from) pinAccount(userId, binding);
+    if (accounts && !from) pinAccount(userId, botId, binding, mode === 'off' ? accountPlan(userId, botId) : undefined);
     db.prepare('UPDATE agent_jobs SET binding=? WHERE id=? AND user_id=?').run(JSON.stringify(binding), jobId, userId);
     if (mode === 'off') return;
     if (mode === 'log') {
@@ -233,7 +237,7 @@ export function pinRoutineBinding(runId: string, userId: string, botId: string, 
   if (bindingMode(userId) === 'off' && !accounts) return;
   try {
     const binding = resolveBinding(userId, botId, accountPlan);
-    if (binding && accounts) pinAccount(userId, binding);
+    if (binding && accounts) pinAccount(userId, botId, binding, bindingMode(userId) === 'off' ? accountPlan(userId, botId) : undefined);
     if (binding) db.prepare('UPDATE routine_executions SET binding=? WHERE id=? AND user_id=? AND binding IS NULL').run(JSON.stringify(binding), runId, userId);
   } catch (e) {
     console.warn('[binding] routine run not pinned:', (e as Error)?.message ?? String(e));

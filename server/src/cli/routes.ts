@@ -212,7 +212,7 @@ cliApi.delete('/pair', async (c) => {
 
 const PLAN_NAME = { claude: 'Claude', codex: 'Codex' } as const;
 /** The command that signs a computer bridge account in, in its own folder on that computer. */
-const bridgeSignIn = (a: PlanAccount) => `HOME="$HOME/.swarm/plan-accounts/${a.profileKey}" ${a.provider === 'claude' ? 'claude' : 'codex login'}`;
+const bridgeSignIn = (a: PlanAccount) => `D="$HOME/.swarm/plan-accounts/${a.profileKey}"; mkdir -p "$D" && HOME="$D" XDG_CONFIG_HOME="$D/.config" ${a.provider === 'claude' ? 'CLAUDE_CONFIG_DIR="$D/.claude" claude' : 'CODEX_HOME="$D/.codex" codex login'}`;
 
 function accountView(userId: string, a: PlanAccount, connected: string[]) {
   // The legacy account mirrors today's single sign-in.

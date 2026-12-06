@@ -100,7 +100,9 @@ export function requestPlanAccount(params: unknown): string | undefined {
 
 /**
  * One credential home per account, never the server process's home or another user's CLI state. With a plan account
- * key (S22) the home is profilePath(userId)/accounts/<key>, so a run for one plan account never sees another's files.
+ * key (S22) the home is profilePath(userId)/accounts/<key>, so a run for that plan account never sees another's files.
+ * The legacy account keeps today's home (profilePath itself), which contains accounts/: a legacy run is not walled off
+ * from the same person's other plan accounts (never another person's).
  */
 export async function hostedOptions(userId: string, planAccount?: string): Promise<RunnerOptions> {
   assertLegacyWorkOpen(userId);

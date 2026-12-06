@@ -147,7 +147,7 @@ export async function checkPlanAccount(userId: string, account: Pick<PlanAccount
     const c = connections.get(userId);
     if (cliRuntime(userId) !== 'bridge' || !c) return false;
     if (!c.planAccounts) throw new PlanAccountBlocked('Update your computer bridge in Models & access to use more than one plan account. No other account was used.', 'missing');
-    providers = await withLegacyWork(userId, () => admittedRequest(userId, 'status', { account: account.profileKey }, 14_000, signal));
+    providers = await withLegacyWork(userId, () => admittedRequest(userId, 'status', { account: account.profileKey, provider: account.provider }, 14_000, signal));
   }
   const auth = providers?.[account.provider];
   return !!(auth?.installed && auth.authenticated && auth.subscription);

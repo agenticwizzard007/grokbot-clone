@@ -53,7 +53,7 @@ async function removeAccountProfile(dir: string, account: string) {
 export function attachSupervisor(server: http.Server, policy: HostPolicy, driver: SupervisorDriver = docker,
   options: { mounts?: { driver: FolderMountDriver; root?: string }; onBoundaryFailure?: () => void } = {}) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX });
-  interface Job { kind: 'cli' | 'mcp'; provider: string; stop: () => Promise<void> }
+  interface Job { kind: 'cli' | 'mcp'; provider: string; account?: string; stop: () => Promise<void> }
   const active = new Map<string, Job>();
   // Generation and status share the profile. Only credential mutations are exclusive.
   const writers = new Map<string, string>();
@@ -64,7 +64,7 @@ export function attachSupervisor(server: http.Server, policy: HostPolicy, driver
     wss.handleUpgrade(req, socket, head, ws => {
       const id = randomUUID();
       let child: ReturnType<typeof spawn> | undefined;
-      let name = '', provider = '', ready = false, starting = false, closed = false, finalizing = false;
+      let name = '', provider = '', writerKey = '', ready = false, starting = false, closed = false, finalizing = false;
       let mutation: Promise<void> | undefined;
       let folders: McpFolderLease | undefined;
       let stopping: Promise<void> | undefined;
@@ -76,7 +76,7 @@ export function attachSupervisor(server: http.Server, policy: HostPolicy, driver
         finally { child?.kill('SIGKILL'); }
         await folders?.close();
         active.delete(id);
-        if (writers.get(provider) === id) writers.delete(provider);
+        if (writerKey && writers.get(writerKey) === id) writers.delete(writerKey);
       })().catch(error => {
         // Retain ownership until removal succeeds; a later stop can retry.
         stopping = undefined;
@@ -111,18 +111,20 @@ export function attachSupervisor(server: http.Server, policy: HostPolicy, driver
           if (req.url === '/cli') {
             if (!['claude', 'codex'].includes(message.provider) || !['status', 'catalog', 'usage', 'generate', 'login', 'delete'].includes(message.operation)) throw new Error('Invalid operation.');
             provider = message.provider;
-            if (writers.has(provider)) throw new Error('Subscription credentials are being changed.');
-            workload = { kind: 'cli', provider: message.provider };
-            const exclusive = message.operation === 'login' || message.operation === 'delete';
-            if (exclusive) writers.set(provider, id);
-            const previous = exclusive ? [...active.values()].filter(job => job.provider === provider) : [];
-            active.set(id, { kind: 'cli', provider, stop });
-            // Explicit sign-in/disconnect stops this provider's work; ordinary requests never wait.
-            if (exclusive) await Promise.all(previous.map(job => job.stop()));
-            if (closed) return;
             // S22: a plan account key names a folder under the provider profile; a malformed key is refused.
             const account = message.account === undefined ? undefined : typeof message.account === 'string' && /^[a-z0-9][a-z0-9-]{0,39}$/.test(message.account) ? message.account as string : null;
             if (account === null) throw new Error('Invalid account.');
+            // A plan account's sign-in or removal (S22) is exclusive for that account only; without a key, for the provider.
+            const named = account !== undefined && account !== 'legacy' ? account : undefined;
+            if (writers.has(provider) || (named && writers.has(`${provider}:${named}`))) throw new Error('Subscription credentials are being changed.');
+            workload = { kind: 'cli', provider: message.provider };
+            const exclusive = message.operation === 'login' || message.operation === 'delete';
+            if (exclusive) { writerKey = named ? `${provider}:${named}` : provider; writers.set(writerKey, id); }
+            const previous = exclusive ? [...active.values()].filter(job => job.provider === provider && (!named || job.account === named)) : [];
+            active.set(id, { kind: 'cli', provider, ...(named ? { account: named } : {}), stop });
+            // Explicit sign-in/disconnect stops this provider's (or this plan account's) work; ordinary requests never wait.
+            if (exclusive) await Promise.all(previous.map(job => job.stop()));
+            if (closed) return;
             if (message.operation === 'delete') {
               const dir = path.join(policy.root, 'subscriptions', provider);
               mutation = account === undefined ? driver.resetProfile(dir) : removeAccountProfile(dir, account);
