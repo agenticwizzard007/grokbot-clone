@@ -4,18 +4,20 @@ import { SettingRow } from './SettingRow';
 import { useEffect, useState } from 'react';
 import { isNativeApp } from '../../lib/native';
 import { isMacPlatform } from './settingsLogic';
+import { MAC_DOWNLOAD_URL } from '../../lib/macRelease';
+import { MacInstallGuidance } from '../mac/MacInstallGuidance';
 import '../../styles/device-access.css';
 
-/** Stable asset on the mac-latest prerelease, refreshed by .github/workflows/mac-build.yml. */
-export const MAC_APP_DOWNLOAD_URL = 'https://github.com/agenticwizzard007/grokbot-clone/releases/download/mac-latest/Swarm-macOS.dmg';
+/** Stable asset owned by release-mac.yml. */
+export const MAC_APP_DOWNLOAD_URL = MAC_DOWNLOAD_URL;
 
-/** Download link for the unsigned Mac test build. Hidden inside the native apps. */
+/** Download and current installation guidance. Hidden inside the native apps. */
 export function MacAppDownload() {
   if (isNativeApp) return null;
   return (
     <div className="device-access-link mac-app-download" data-swarm-mac-download="">
       <a className="cfg-btn cfg-btn--secondary" href={MAC_APP_DOWNLOAD_URL}><Download size={14} aria-hidden />Download the Mac app</a>
-      <span>Unsigned test build. To open it the first time, Control-click Swarm in Applications and choose Open (on macOS 15, click Open Anyway in System Settings, Privacy &amp; Security).</span>
+      <MacInstallGuidance />
     </div>
   );
 }

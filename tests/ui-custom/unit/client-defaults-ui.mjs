@@ -43,6 +43,12 @@ try {
   for (const width of baselineSpec.widths) for (const theme of baselineSpec.themes) {
     const context = await browser.newContext({ viewport: { width, height: width <= 760 ? 844 : 900 }, reducedMotion: 'reduce', colorScheme: theme,
       locale: 'en-US', timezoneId: 'UTC' });
+    // Installation guidance follows public release metadata. Pin unsigned for this layout
+    // comparison so a new GitHub release or network delay cannot change the snapshot.
+    await context.route('https://api.github.com/repos/agenticwizzard007/grokbot-clone/releases/tags/mac-latest', request => request.fulfill({ json: {
+      tag_name: 'mac-latest', draft: false, name: 'Swarm for Mac 1.0.0 (88), unsigned fallback',
+      assets: [{ name: 'Swarm-macOS.dmg', state: 'uploaded' }, { name: 'release-manifest.json', state: 'uploaded' }],
+    } }));
     // History timestamps come from Date.now() in the local seed. Their digit widths
     // can wrap a row onto another line, so both checkouts must render identical data.
     await context.route('**/api/learning/bots/*/history*', async request => {
@@ -101,6 +107,9 @@ try {
           }
         }
         await page.evaluate(() => document.fonts.ready); await page.waitForTimeout(400);
+        if (route.name === 'settings-computer' && await page.locator('[data-mac-release]').count()) {
+          await page.locator('[data-mac-release="unsigned"]').first().waitFor({ state: 'attached' });
+        }
         if (route.state) { await page.waitForFunction(async id => (await import('/src/store.ts')).useStore.getState().bots.some(bot => bot.id === id), server.fixture.bot.id); await page.locator('.composer__input:not([disabled])').waitFor(); await page.waitForFunction(async id => (await import('/src/store.ts')).useStore.getState().transcripts[id]?.loaded, server.fixture.bot.id); await preparePbeState(page, route.state, server.fixture.bot.id); await page.waitForTimeout(400); }
         // ActionPreview is lazy: compare the complete card, never its loading fallback.
         if (route.state === 'approval' || route.state === 'declined') await page.locator('.approval-card .tool-preview').waitFor();

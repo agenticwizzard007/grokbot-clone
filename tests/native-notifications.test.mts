@@ -121,7 +121,24 @@ describe('Apple sources', () => {
     assert.match(notifier, /httpCookieStore/);
     assert.doesNotMatch(notifier, /Keychain|SecItem|UserDefaults\.standard\.set\([^)]*cookie/i);
     assert.match(notifier, /willPerformHTTPRedirection[\s\S]*completionHandler\(nil\)/, 'redirects never carry the cookie elsewhere');
-    assert.match(notifier, /pollSeconds: UInt64 = 30\b/);
+    assert.match(swift('NotificationsLogic.swift'), /pollSeconds: UInt64 = 30\b/);
+    assert.match(notifier, /NeedsYouPolling\.delay\(after: self\.pollMode\)/);
+  });
+
+  it('wakes unknown polling on page load, cookie changes and activation on both platforms', () => {
+    const notifier = swift('Notifications.swift');
+    assert.match(notifier, /webView\.observe\(\\\.isLoading/);
+    assert.match(notifier, /httpCookieStore\.add\(self\)/);
+    assert.match(notifier, /func cookiesDidChange[\s\S]*?pollMode = nil[\s\S]*?wakePolling\(\)/);
+    for (const platform of ['UIApplication', 'NSApplication']) {
+      assert.match(notifier, new RegExp(`${platform}\\.didBecomeActiveNotification[\\s\\S]*?becameActive\\(\\)`));
+    }
+    assert.match(notifier, /func becameActive\(\) \{\s*wakePolling\(\)/);
+    assert.match(notifier, /applicationState == \.active else \{ return \}/, 'no foreground loop while iOS is backgrounded');
+    assert.match(notifier, /loop != nil && \(pollMode == \.off \|\| pollMode == \.log\) \{ return \}/);
+    const tests = read('apple/SwarmTests/NotificationsTests.swift');
+    assert.match(tests, /testUnknownSessionAndFailedFetchRetryWithinThirtySeconds/);
+    assert.match(tests, /testConfirmedOffAndLogKeepTheirExistingPollingCadence/);
   });
 
   it('iOS declares the background refresh it registers', () => {

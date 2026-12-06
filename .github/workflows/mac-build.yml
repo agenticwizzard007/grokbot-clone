@@ -2,7 +2,7 @@ name: Mac build
 
 # Unsigned (ad-hoc signed) Swarm for Mac test builds. No Apple Developer ID and no
 # secrets: manual runs build, test, verify and upload an artifact (owner rule t243u).
-# The publish input refreshes mac-latest; the parity input runs the parity launch smoke.
+# Public releases are owned exclusively by release-mac.yml.
 on:
   workflow_dispatch:
     inputs:
@@ -10,10 +10,6 @@ on:
         description: 'Marketing version (CFBundleShortVersionString)'
         type: string
         default: '1.0.0'
-      publish:
-        description: 'Publish to the mac-latest prerelease'
-        type: boolean
-        default: false
       parity:
         description: 'Run the parity launch smoke (Debug app, local demo server)'
         type: boolean
@@ -161,83 +157,3 @@ jobs:
           path: ${{ runner.temp }}/mac-parity/
           retention-days: 14
           if-no-files-found: warn
-
-  publish:
-    name: Publish mac-latest prerelease
-    needs: build
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish)
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: write
-    concurrency:
-      group: mac-latest-publish
-      cancel-in-progress: false
-    env:
-      GH_TOKEN: ${{ github.token }}
-      VERSION: ${{ needs.build.outputs.version }}
-      BUILD: ${{ needs.build.outputs.build }}
-      NAME: ${{ needs.build.outputs.name }}
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: ${{ needs.build.outputs.name }}
-          path: dist
-
-      - name: Stable copies and checksums
-        run: |
-          cd dist
-          cp "$NAME.dmg" Swarm-macOS.dmg
-          cp "$NAME.zip" Swarm-macOS.zip
-          sha256sum "$NAME.dmg" "$NAME.zip" Swarm-macOS.dmg Swarm-macOS.zip > SHA256SUMS
-          cat SHA256SUMS
-          ls -l
-
-      - name: Release notes
-        run: |
-          cat > notes.md <<NOTES
-          Unsigned test build of Swarm for Mac, version $VERSION (build $BUILD), from commit $GITHUB_SHA.
-          It runs on Apple silicon and Intel Macs with macOS 14 or later.
-
-          This build is not signed with an Apple Developer ID or notarized, so macOS asks you to confirm the first time you open it.
-
-          ## Install
-
-          1. Download [Swarm-macOS.dmg](https://github.com/$GITHUB_REPOSITORY/releases/download/mac-latest/Swarm-macOS.dmg) and open it.
-          2. Drag Swarm into Applications.
-          3. In Applications, Control-click (or right-click) Swarm, choose Open, then choose Open again.
-          4. On macOS 15 or later, if macOS says it cannot verify Swarm: open System Settings, go to Privacy & Security, scroll down and click Open Anyway next to Swarm, then confirm.
-          5. Sign in with Google. To let your Bots use this Mac, open Settings, Computer, and choose Connect this Mac. Swarm asks for Screen Recording and Accessibility; allow both for Swarm in System Settings.
-
-          Stop Mac control at any time with Control+Option+Command+Esc or from the Swarm menu bar icon.
-
-          ## Known limits of an unsigned build
-
-          - Sign in with Apple is not available (it needs an Apple Developer ID). Use Google.
-          - After installing a newer build, macOS may ask again for Screen Recording and Accessibility, because unsigned builds do not keep a stable identity.
-          - There are no automatic updates. Download the newest build from this page.
-
-          Verify a download with SHA256SUMS: \`shasum -a 256 -c SHA256SUMS --ignore-missing\`
-          NOTES
-          cat notes.md
-
-      - name: Publish
-        run: |
-          title="Swarm for Mac $VERSION ($BUILD), unsigned test build"
-          if gh release view mac-latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release edit mac-latest --repo "$GITHUB_REPOSITORY" --title "$title" --notes-file notes.md --prerelease --target "$GITHUB_SHA"
-          else
-            gh release create mac-latest --repo "$GITHUB_REPOSITORY" --title "$title" --notes-file notes.md --prerelease --target "$GITHUB_SHA"
-          fi
-          # Move the tag to this commit so the release always describes what it ships.
-          gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/mac-latest" -f sha="$GITHUB_SHA" -F force=true >/dev/null
-          gh release upload mac-latest --repo "$GITHUB_REPOSITORY" --clobber \
-            "dist/$NAME.dmg" "dist/$NAME.zip" dist/Swarm-macOS.dmg dist/Swarm-macOS.zip dist/SHA256SUMS
-          # Keep only the newest versioned build next to the stable names.
-          gh release view mac-latest --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | while read -r asset; do
-            case "$asset" in
-              Swarm-macOS.dmg|Swarm-macOS.zip|SHA256SUMS|"$NAME.dmg"|"$NAME.zip") ;;
-              *) gh release delete-asset mac-latest "$asset" --repo "$GITHUB_REPOSITORY" --yes ;;
-            esac
-          done
-          gh release view mac-latest --repo "$GITHUB_REPOSITORY" --json url,name,tagName,isPrerelease,assets --jq '{url, name, tagName, isPrerelease, assets: [.assets[] | {name, size}]}'

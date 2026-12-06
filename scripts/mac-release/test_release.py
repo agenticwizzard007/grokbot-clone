@@ -27,6 +27,23 @@ prepare = module("prepare")
 
 
 class ReleasePolicyTests(unittest.TestCase):
+    def test_unsigned_dmg_has_readable_open_instructions_but_signed_dmg_does_not(self):
+        for signed in (False, True):
+            with self.subTest(signed=signed), tempfile.TemporaryDirectory() as folder:
+                staging = Path(folder) / "dmg-root"
+                app = Path(folder) / "Swarm.app"
+                with patch.object(release, "run") as run:
+                    release.stage_dmg(staging, app, signed=signed)
+                    run.assert_called_once_with("ditto", app, staging / "Swarm.app")
+                self.assertEqual((staging / "Applications").readlink(), Path("/Applications"))
+                instructions = staging / "How to open Swarm.txt"
+                self.assertEqual(instructions.exists(), not signed)
+                if not signed:
+                    text = instructions.read_text()
+                    for required in ("macOS 14", "Applications", "Control-click", "macOS 15", "Privacy & Security > Open Anyway"):
+                        self.assertIn(required, text)
+                    self.assertEqual(instructions.stat().st_mode & 0o777, 0o644)
+
     def setUp(self):
         self.env = dict(RELEASE_VERSION="1.2.3", RELEASE_BUILD="42", RELEASE_ORIGIN="https://platform.example.com",
                         RELEASE_ARCH="universal", RELEASE_REF="mac-v1.2.3", GITHUB_EVENT_NAME="workflow_dispatch", RELEASE_DRY_RUN="false")

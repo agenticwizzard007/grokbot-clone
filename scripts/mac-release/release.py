@@ -235,6 +235,25 @@ def cleanup(directory):
             shutil.rmtree(directory)
 
 
+def stage_dmg(staging, app, signed):
+    staging.mkdir(exist_ok=True)
+    staging.chmod(0o755)
+    run("ditto", app, staging / "Swarm.app")
+    (staging / "Applications").symlink_to("/Applications")
+    if not signed:
+        instructions = staging / "How to open Swarm.txt"
+        instructions.write_text(
+            "Swarm for Mac, unsigned build. Requires macOS 14 or later.\n\n"
+            "1. Drag Swarm into Applications.\n"
+            "2. In Applications, Control-click Swarm and choose Open, then confirm.\n"
+            "3. On macOS 15 or later, try opening Swarm, then go to System Settings > "
+            "Privacy & Security > Open Anyway and confirm.\n\n"
+            "This build has no automatic updates. Download newer builds from:\n"
+            "https://github.com/agenticwizzard007/grokbot-clone/releases/tag/mac-latest\n"
+        )
+        instructions.chmod(0o644)
+
+
 def sign(config, env, private):
     release = config["mode"] == "developer-id"
     identity = "-"
@@ -328,10 +347,7 @@ def sign(config, env, private):
     config["dmg"] = "Swarm-macOS.dmg"
     run("ditto", "-c", "-k", "--keepParent", APP, OUTPUT / config["archive"])
     staging = private / "dmg-root"
-    staging.mkdir(exist_ok=True)
-    staging.chmod(0o755)
-    run("ditto", APP, staging / "Swarm.app")
-    (staging / "Applications").symlink_to("/Applications")
+    stage_dmg(staging, APP, signed=release)
     dmg = OUTPUT / config["dmg"]
     run("hdiutil", "create", "-volname", "Swarm", "-srcfolder", staging, "-ov", "-format", "UDZO", dmg)
     if release:

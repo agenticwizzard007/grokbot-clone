@@ -70,6 +70,7 @@
 .link-option__text strong { font-size: 15px; font-weight: 600; }
 .link-option__text span { font-size: 13px; color: var(--color-text-secondary); }
 .link-option__chev { flex: none; color: var(--color-text-tertiary); }
+.link-page__install { margin: 12px 0 0; font-size: 13px; line-height: 1.5; color: var(--color-text-secondary); }
 .link-page__divider { display: flex; align-items: center; gap: 10px; margin: 18px 0; color: var(--color-text-tertiary); font-size: 13px; }
 .link-page__divider::before, .link-page__divider::after { content: ''; flex: 1; height: 1px; background: var(--color-border-secondary); }
 .link-page .btn.link-page__submit { width: 100%; margin-top: 10px; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }

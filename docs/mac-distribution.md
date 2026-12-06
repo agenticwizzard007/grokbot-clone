@@ -1,6 +1,6 @@
 # Mac direct-download releases
 
-`release-mac.yml` releases Swarm after each push to `main` that changes `apple/**`, `companion/**`, `scripts/mac-release/**`, `scripts/package-apple-mac.sh`, `scripts/apple*.sh` or the workflow itself. Manual dispatch remains available. There are no pull request triggers, environment approvals or changes to `mac-build.yml`, `ios-build.yml`, `ios-ci.yml` or `staging.yml`.
+`release-mac.yml` releases Swarm after each push to `main` that changes `apple/**`, `companion/**`, `scripts/mac-release/**`, `scripts/package-apple-mac.sh`, `scripts/apple*.sh` or the workflow itself. Manual dispatch remains available. There are no pull request triggers or environment approvals. `mac-build.yml` only uploads test artifacts and cannot publish or modify public releases.
 
 The stable download used by Settings, Computer is:
 
