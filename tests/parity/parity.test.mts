@@ -321,6 +321,47 @@ test('P03 restart while a write was in flight: no silent replay', async () => {
     notes: `model calls after recovery ${model.requests.length}; ${dispatchNote}` });
 });
 
+// S8 / PAR-34: a restart cuts a routine run. Detection is the routine_executions rows of the run's routine, the chat
+// notices of the run's job and the model calls after recovery (recoverJobs, recoverDeliverables, then the start tick).
+async function cutRoutineRun(withWrite: boolean) {
+  const id = bot();
+  const rt = 'rt_' + Math.random().toString(36).slice(2, 10);
+  db.prepare("INSERT INTO routines(id,bot_id,name,prompt,schedule,timezone,enabled,created_at) VALUES (?,?,?,?,?,?,1,?)").run(rt, id, 'Follow-up', 'Follow up with the person about the invoice.', '10 18 * * *', 'UTC', Date.now());
+  const runsMod = await import('../../server/src/deliverables/runs.js');
+  const { run } = runsMod.reserveRoutineRun({ userId: user.id, botId: id, routineId: rt, name: 'Follow-up', kind: 'schedule', fireKey: `schedule:${rt}` });
+  const job = 'job_parity_' + Math.random().toString(36).slice(2, 8);
+  db.prepare("INSERT INTO agent_jobs(id,user_id,bot_id,state,trigger,created_at,started_at) VALUES(?,?,?,'running',?,?,?)").run(job, user.id, id,
+    JSON.stringify({ type: 'routine', routineId: rt, routineRunId: run.id, name: 'Follow-up', prompt: 'Follow up with the person about the invoice.' }), Date.now() - 14_000, Date.now() - 13_000);
+  runsMod.onJobStarted({ jobId: job, botId: id });
+  db.prepare("UPDATE routine_executions SET owner_birth='lost-owner' WHERE id=?").run(run.id); // the owner process is gone
+  if (withWrite) {
+    const { appendRow } = await import('../../server/src/store.js');
+    appendRow(id, 'tool-call', { type: 'tool-call', callId: `call_${job}`, name: 'GMAIL_SEND_EMAIL', label: 'Sending an email', status: 'running', args: { to: 'client@example.test' }, jobId: job } as any);
+    db.prepare("INSERT INTO tool_dispatches(bot_id,call_id,tool,arguments_hash,state,created_at) VALUES (?,?,?,?,'dispatching',?)").run(id, `call_${job}`, 'GMAIL_SEND_EMAIL', 'h', Date.now() - 12_000);
+  }
+  model.use(() => ({ output: [msg('Followed up about the invoice.')] }));
+  jobsMod.recoverJobs();
+  (await import('../../server/src/deliverables/index.js')).recoverDeliverables();
+  (await import('../../server/src/routine-recovery.js')).tickRoutineRecovery(Date.now());
+  await settleAgentJobs();
+  const rows = db.prepare('SELECT status FROM routine_executions WHERE routine_id=? ORDER BY created_at,rowid').all(rt) as { status: string }[];
+  const said = view(id).notices.filter(n => n.jobId === job || n.recovery?.jobId === job);
+  return { rows, said, calls: model.requests.length };
+}
+test('P29 restart cuts a routine run before any write: it restarts and the person is told', async () => {
+  const { rows, said, calls } = await cutRoutineRun(false);
+  const done = rows.some(r => r.status === 'completed');
+  record({ id: 'P29', item: 6, title: 'restart cuts a routine run (no write)', finished: done ? 1 : 0, promise_kept: done ? 1 : 0,
+    clarity: said.length && /restart/i.test(said[0].text) ? (done ? 2 : 1) : 0, quiet: null, no_duplicate: calls <= 1 && said.length <= 1 ? 1 : 0,
+    notes: `runs ${rows.map(r => r.status).join(',')}; notices ${JSON.stringify(said.map(n => n.text)).slice(0, 160)}; model calls ${calls}` });
+});
+test('P30 restart cuts a routine run after a write: nothing replayed, one notice with a way on', async () => {
+  const { rows, said, calls } = await cutRoutineRun(true);
+  record({ id: 'P30', item: 6, title: 'restart cuts a routine run after a write', finished: null, promise_kept: null,
+    clarity: said.length ? (said[0].rerun && said[0].recovery ? 2 : 1) : 0, quiet: null, no_duplicate: calls === 0 && rows.length === 1 && said.length <= 1 ? 1 : 0,
+    notes: `runs ${rows.map(r => r.status).join(',')}; notices ${JSON.stringify(said.map(n => n.text)).slice(0, 160)}; model calls ${calls}` });
+});
+
 // ================= Item 4: per-bot model =================
 test('P15 two bots with different models: each request uses its own bot model', async () => {
   const a = bot('Model A', { model: 'fixture-model-a' }), b = bot('Model B', { model: 'fixture-model-b' });

@@ -7,6 +7,7 @@ import { currentMessageCreate, currentCreateGuidance, redirectCreateLookup } fro
 import { ApiCreditsError, isCreditError } from '../lib/model-request-policy.js';
 import { classifyFailure, type FailureClass } from '../lib/failure-cause.js';
 import { clearPlanHold, recordPlanLimit } from '../providers/plan-holds.js';
+import { noteRoutineFailure, routineSpendGuard } from '../routine-recovery.js';
 import { TurnRetryEnd, withTurnRetry, type AttemptFacts } from './turn-retry.js';
 import { CONTEXT_OVERFLOW, overflowRecovery, shrinkForRetry } from './overflow-recovery.js';
 import { configureWaitRuntime, waitFire } from './waits.js';
@@ -635,6 +636,7 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
           diagnostic: { tool: resolved?.name ?? call.name, pendingApproval: !!pending, ...(pending ? { approvalId: state.approvalId } : {}) },
           ...(nativeBoundary ? { stop: true } : {}) };
       };
+      routineSpendGuard(userId, botId, jobId); // S8 self cap (MPR-35.1): stops a routine run only while routine_recovery is on
       iterations++;
       ctx.learningIteration=iterations;
       // turn_retry (PAR-01, PAR-02): the model call alone is retried, never a tool call. Off = as main.
@@ -720,6 +722,7 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
     // Internal failure metadata (MPR-03.1): only logged. The notice, its copy and retries stay as they are.
     const original = e instanceof TurnRetryEnd && e.original !== undefined ? e.original : e;
     const failure = failureCause(ctrl.signal.aborted ? ctrl.signal.reason ?? e : original, { streamedText: replyShown.has(ctx), toolDispatched: toolRows.length > 0 });
+    noteRoutineFailure(jobId, failure); // S8: the routine run's cause, read once by onJobFinished
     noteRunFailure(userId, botId, jobId, failure?.cause); // S16 per_bot_binding on: a signed-out plan run can say B11.3 once fixed
     // Plan limit hold (MPR-03.3), off by default. With plan_limit_hold on the notice names the limit and its reset
     // (B5.1 to B5.3) and offers to continue then; a turn a limit wait started re-arms once instead (B5.6).

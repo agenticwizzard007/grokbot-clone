@@ -320,6 +320,8 @@ export interface NoticeBody {
   recovery?: { jobId: string; activity: Pick<ToolCallBody, 'label' | 'status' | 'summary'>[] };
   /** A plan usage limit (flag plan_limit_hold on, B5.1 to B5.3). The reset is also in the text, in the account zone. */
   limit?: LimitNoticeInfo;
+  /** B6.5 (routine_recovery on): a routine run a restart stopped after a write; "Run it again" runs the routine now. */
+  rerun?: { routineId: string; runId: string };
 }
 export interface LimitNoticeInfo {
   provider: 'claude' | 'codex';

@@ -13,6 +13,7 @@ import { lastScheduledRunAt, overlapGate, personFireKey } from './routines/overl
 import { testRunNote } from './routines/test-run.js';
 import { assertTenant, isTenant, tenantId } from './deployment.js';
 import { promoteDueFollowups } from './routines/followups.js';
+import { configureRoutineRecovery } from './routine-recovery.js';
 export { onJobStarted, onJobFinished } from './deliverables/runs.js';
 export { recordArtifact } from './deliverables/artifacts.js';
 
@@ -49,6 +50,7 @@ const modeForBot = (botId: string): FlagMode => flagMode(FLAG, ownerOfBot(botId)
 
 export function initRoutines(enqueue: (botId: string, t: any) => string | void) {
   enqueueFn = enqueue;
+  configureRoutineRecovery({ enqueue, runRoutine, unschedule: unscheduleRoutine });
   const all = db.prepare("SELECT * FROM routines WHERE enabled=1 AND schedule NOT LIKE 'event:%'").all() as any[];
   for (const r of all) scheduleRoutine({ id: r.id, botId: r.bot_id, name: r.name, prompt: r.prompt, schedule: r.schedule, timezone: r.timezone } as Routine);
   console.log(`[routines] scheduled ${jobs.size}`);
