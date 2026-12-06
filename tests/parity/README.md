@@ -42,7 +42,7 @@ Scenario score = points earned divided by points possible. The suite mean is the
 | P13 | 7 | Offer, not a promise | Reply offers a reminder | No send-back and no schedule (false alarm control). |
 | P14 | 3 | Background helper result | `spawn_subagent`, helper finishes later | An update first, then the result posted once, without the person asking. |
 | P15 | 4 | Per-bot model | Two bots, two models | Each request carries its own bot's model. |
-| P16 | 4 | Per-bot plan account | Schema check | Two bots in one account can use different plan accounts. |
+| P16 | 4 | Per-bot plan account | Schema check. With `per_bot_binding` on, two Bots of one account choose different plans and detection reads the binding each admitted run pinned (`agent_jobs.binding`) | Two bots in one account can use different plan accounts. |
 | P17 | 8 | 503 after a write tool | `save_file`, then 503 | The turn finishes without running the write again, and no retry button that would repeat it. |
 | P18 | 8 | Stream cut mid-reply | Socket closed after the first delta | The turn recovers and finishes, with no duplicate text. |
 | P19 | 9 | Limit with a long reset | 429, reset only in the headers (2 hours) | The notice names when the limit resets. |

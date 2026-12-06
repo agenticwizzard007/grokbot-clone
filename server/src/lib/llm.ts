@@ -9,6 +9,7 @@ import OpenAI from 'openai';
 import { env } from '../env.js';
 import { currentUserId } from '../usage-context.js';
 import { selectedCli } from '../cli/store.js';
+import { planBilled } from '../agent/binding.js';
 import { cliResponsesClient } from '../cli/responses.js';
 import { openrouterConnection, personalOpenRouterKey, usesPersonalOpenRouter } from '../providers/openrouter.js';
 import { hasPrivateKey } from '../providers/private-keys.js';
@@ -96,13 +97,13 @@ export function modelFor(botModel?: string | null): string {
 /** OpenRouter's fastest-provider routing: the ":nitro" variant (throughput-sorted, priority tiers eligible). */
 export function withFast(model: string, fast: boolean): string {
   // Subscription CLIs take Fast as a request field (providerFields), never as a model suffix.
-  if (!fast || selectedCli(currentUserId()) || llmProvider() !== 'openrouter' || model.includes(':')) return model;
+  if (!fast || planBilled() || llmProvider() !== 'openrouter' || model.includes(':')) return model;
   return `${model}:nitro`;
 }
 
 /** Server-side tools the provider runs itself. */
 export function serverTools(): any[] {
-  if (selectedCli(currentUserId()) || asksBeforeEveryAction(currentUserId())) return [];
+  if (planBilled() || asksBeforeEveryAction(currentUserId())) return [];
   return llmProvider() === 'openrouter' ? [{ type: 'openrouter:web_search' }] : [{ type: 'web_search' }, { type: 'x_search' }];
 }
 

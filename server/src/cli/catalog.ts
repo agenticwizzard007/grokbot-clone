@@ -6,6 +6,7 @@ import { storedPlanStatus } from './status-history.js';
 import { db } from '../db.js';
 import { currentBotId, currentUserId } from '../usage-context.js';
 import { withRun } from '../agent/run-scope.js';
+import { boundCli, boundToPlan } from '../agent/binding.js';
 import { clearUsageObservation, CLI_USAGE_CURRENT_MS, usageObservation, saveUsageObservation, type CliUsageObservation } from './usage-history.js';
 
 const effort = z.enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
@@ -73,9 +74,15 @@ export function usageCliProviders(userId: string): CliProvider[] {
 /**
  * The plan CLI for one agent. Model, effort and Fast are saved per agent: an agent whose saved model
  * belongs to another connected plan runs on that plan, so choosing it never changes any other agent.
- * Billing mode (plan or API) stays an account setting.
+ * Billing mode (plan or API) stays an account setting; with per_bot_binding on a Bot may choose its own (agent/binding.ts).
  */
 export function agentCli(userId: string | null | undefined, botId: string | null | undefined): CliProvider | null {
+  // per_bot_binding on (S16): a run reads the binding pinned at admission; outside a run, the Bot's own billing choice.
+  const bound = userId && botId ? boundCli(userId, botId) : undefined;
+  return bound !== undefined ? bound : accountAgentCli(userId, botId);
+}
+/** The account rule (main): the account's plan, or another connected plan the Bot's saved model belongs to. */
+export function accountAgentCli(userId: string | null | undefined, botId: string | null | undefined): CliProvider | null {
   const cli = selectedCli(userId);
   if (!cli || !userId || !botId) return cli;
   const model = (db.prepare('SELECT model FROM bots WHERE id=? AND user_id=?').get(botId, userId) as { model: string | null } | undefined)?.model;
@@ -165,7 +172,8 @@ export async function cliModelCatalog(userId: string, provider: CliProvider, sig
 async function selectedCatalog(userId: string, provider: CliProvider, force: boolean, signal: AbortSignal | undefined, maxAgeMs: number) {
   const changed = () => new Error('The model connection changed. Refresh the model picker.');
   // The account's plan, or another connected plan an agent runs on.
-  const usable = () => selectedCli(userId) === provider || (!!selectedCli(userId) && connectedCliProviders(userId).includes(provider));
+  // per_bot_binding on: a run pinned to this plan may read it while the account itself is on API.
+  const usable = () => selectedCli(userId) === provider || (!!selectedCli(userId) && connectedCliProviders(userId).includes(provider)) || boundToPlan(userId, provider);
   if (!usable()) throw changed();
   const value = await loadCatalog(userId, provider, force, signal, maxAgeMs);
   if (!usable()) throw changed();

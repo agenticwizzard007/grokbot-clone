@@ -4,6 +4,8 @@ import { newId } from '../lib/ids.js';
 import { ownBot, ownerAlive, ownerBirth, writeOwner } from './ownership.js';
 import { DeliverableError, type RoutineRun, type RoutineRunStatus } from './types.js';
 import { legacyWritableRows } from '../platform/legacy-database-fence.js';
+import { pinRoutineBinding } from '../agent/binding.js';
+import { accountAgentCli } from '../cli/catalog.js';
 
 interface RunRow {
   id: string; user_id: string; bot_id: string; routine_id: string; routine_name: string;
@@ -46,6 +48,7 @@ export function reserveRoutineRun(input: { userId: string; botId: string; routin
     VALUES(?,?,?,?,?,?,?,'queued',?,?,?,?,?)`)
     .run(id, input.userId, input.botId, input.routineId, input.name, input.fireKey, input.kind, now(),
       input.occurrenceKey ?? null, input.definitionRev ?? routine.revision ?? 1, input.reportState ?? null, input.historyNote ?? null);
+  pinRoutineBinding(id, input.userId, input.botId, accountAgentCli); // S16 per_bot_binding: the run's jobs inherit it (off: nothing written)
   return { run: getRoutineRun(input.userId, id), created: true };
 }
 
