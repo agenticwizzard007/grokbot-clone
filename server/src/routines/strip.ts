@@ -18,6 +18,7 @@ import type { ActivityEvent } from '../activity/types.js';
 import type { RoutineRun } from '../deliverables/types.js';
 import type { Routine } from '../types.js';
 import type { RoutineStripFields, RunProgress, StripKind, StripOutcome } from './strip-types.js';
+import { checkTickTimes } from './checks.js';
 
 export type { RoutineStripFields, RunProgress, StripKind, StripOutcome } from './strip-types.js';
 
@@ -183,12 +184,9 @@ function stripOccurrences(userId: string, routineId: string, limit: number): Str
   return rows.map(r => ({ key: r.k, status: r.status, reason: r.reason, at: r.at, coalesced: r.coalesced }));
 }
 
-/**
- * Check ticks for a routine. None are recorded yet: the routine_checks slice (S8) adds its source
- * here, and the strip and checkedAt pick them up without other changes.
- */
-export function routineCheckTicks(_userId: string, _routineId: string, _since: number): number[] {
-  return [];
+/** Check ticks for a routine: successful checks that started no run (S10, routine_checks; none are written otherwise). */
+export function routineCheckTicks(userId: string, routineId: string, since: number): number[] {
+  return checkTickTimes(userId, routineId, since);
 }
 
 /** MPR-13.1 for one routine. */

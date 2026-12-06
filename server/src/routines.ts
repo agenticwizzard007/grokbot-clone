@@ -14,6 +14,7 @@ import { testRunNote } from './routines/test-run.js';
 import { assertTenant, isTenant, tenantId } from './deployment.js';
 import { promoteDueFollowups } from './routines/followups.js';
 import { configureRoutineRecovery } from './routine-recovery.js';
+import { configureRoutineChecks, routineCheckGate } from './routines/checks.js';
 export { onJobStarted, onJobFinished } from './deliverables/runs.js';
 export { recordArtifact } from './deliverables/artifacts.js';
 
@@ -104,7 +105,8 @@ export function unscheduleRoutine(id: string) {
 /** Test seam: ids of routines with an armed croner timer. */
 export function armedRoutineIds() { return [...jobs.keys()].sort(); }
 
-type RunOptions = { fireKey?: string; occurrenceKey?: string; definitionRev?: number; historyNote?: string; reportState?: string };
+// checkData: S10 fenced new items from the check before the model (routines/checks.ts), appended to the prompt.
+type RunOptions = { fireKey?: string; occurrenceKey?: string; definitionRev?: number; historyNote?: string; reportState?: string; checkData?: string };
 type RunResult = RunCheck & { runId?: string; jobId?: string; deferred?: boolean };
 
 /**
@@ -117,6 +119,9 @@ export function runRoutine(id: string, kind: 'schedule' | 'manual' | 'test' = 'm
   const owner = (db.prepare('SELECT user_id FROM bots WHERE id=?').get(r.bot_id) as { user_id: string } | undefined)?.user_id;
   if (legacyWorkHeld(owner)) return { ok: false, reason: 'account migration in progress' };
   if (!owner || (kind === 'schedule' && !r.enabled)) return { ok: false, reason: 'routine is disabled or unavailable' };
+  // S10 (routine_checks): a scheduled run of a check-first routine reads its sources first. off and log proceed as main.
+  const gate = routineCheckGate({ userId: owner, routine: r, kind, options });
+  if (gate.action === 'defer') return { ok: false, reason: gate.reason, deferred: true };
   try {
     const result = db.transaction(() => {
       const fireKey = options.fireKey ?? (kind === 'schedule' ? `schedule:${Math.floor(now() / 60_000)}` : personFireKey(kind));
@@ -130,7 +135,7 @@ export function runRoutine(id: string, kind: 'schedule' | 'manual' | 'test' = 'm
       if (!check.ok) throw new DeliverableError(check.reason, 409);
       // A test run is not a run of the schedule: it leaves the schedule's last run time alone.
       if (kind !== 'test') db.prepare('UPDATE routines SET last_run_at=? WHERE id=?').run(now(), id);
-      const jobId = enqueueFn!(r.bot_id, { type: 'routine', routineId: id, routineRunId: reserved.run.id, name: r.name, prompt: r.prompt });
+      const jobId = enqueueFn!(r.bot_id, { type: 'routine', routineId: id, routineRunId: reserved.run.id, name: r.name, prompt: options.checkData ? r.prompt + options.checkData : r.prompt });
       if (jobId) bindRoutineJob(owner, reserved.run.id, jobId);
       return { ok: true as const, runId: reserved.run.id, jobId: jobId || undefined, created: true, settle: overlap.settle };
     })();
@@ -152,6 +157,8 @@ export function runRoutine(id: string, kind: 'schedule' | 'manual' | 'test' = 'm
     return { ok: false, reason };
   }
 }
+
+configureRoutineChecks({ runRoutine });
 
 // ---------- occurrence scan (called once per proactive tick) ----------
 

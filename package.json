@@ -26,6 +26,7 @@
     "test:quiet-runs": "node --import tsx --test --test-concurrency=1 tests/quiet-runs.test.mts",
     "test:dst-overlap": "node --import tsx --test --test-concurrency=1 tests/dst-overlap.test.mts",
     "test:routine-followups": "node --import tsx --test --test-concurrency=1 tests/routine-followups.test.mts",
+    "test:routine-checks": "node --import tsx --test --test-concurrency=1 tests/routine-checks.test.mts",
     "test:composer-steer": "node --import tsx --test --test-concurrency=1 tests/composer-steer.test.mts && node tests/composer-steer-ui.mjs",
     "test:feature-flags": "node --import tsx --test --test-concurrency=1 tests/feature-flags.test.mts",
     "test:native-notifications": "node --import tsx --test --test-concurrency=1 tests/native-notifications.test.mts",
