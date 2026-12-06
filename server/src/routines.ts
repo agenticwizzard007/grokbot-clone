@@ -12,6 +12,7 @@ import { gapRunNote, scheduleSlotsBetween } from './lib/schedule-time.js';
 import { lastScheduledRunAt, overlapGate, personFireKey } from './routines/overlap.js';
 import { testRunNote } from './routines/test-run.js';
 import { assertTenant, isTenant, tenantId } from './deployment.js';
+import { promoteDueFollowups } from './routines/followups.js';
 export { onJobStarted, onJobFinished } from './deliverables/runs.js';
 export { recordArtifact } from './deliverables/artifacts.js';
 
@@ -264,6 +265,7 @@ function scanRoutine(id: string, userId: string, mode: 'log' | 'on', time: numbe
       }
       db.prepare('UPDATE routines SET discovered_through=? WHERE id=?').run(time, id);
     }
+    promoteDueFollowups(id, userId, mode, time); // S11: due run-again requests become pending occurrences again:<run_id>
     if (!mayAdmit) return false;
     const p = db.prepare("SELECT * FROM routine_occurrences WHERE routine_id=? AND status='pending' ORDER BY scheduled_at DESC LIMIT 1").get(id) as any;
     if (!p) return false;

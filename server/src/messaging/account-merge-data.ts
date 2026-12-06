@@ -144,6 +144,8 @@ const ownershipRules: Readonly<Record<string, Rule>> = Object.freeze({
   provider_connections: reseal('encrypted_key', ['provider'], r => `provider:${r.provider}`, { legacy: true, nullable: true }),
   provision_jobs: move,
   routine_executions: move,
+  routine_followups: move,
+  routine_notes: move,
   routine_occurrences: move,
   routine_runs: move,
   routine_test_drafts: move,

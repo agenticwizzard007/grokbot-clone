@@ -67,6 +67,7 @@ import { COMPUTER_JOB_TOOLS, COMPUTER_JOB_TOOL_NAMES } from './computer-job-tool
 import { SHOW_FILE_TOOLS, saveScreenshot } from './show-file-tools.js';
 import { registerEffects, type EffectClass } from './effects.js';
 import { testRunDraft, withTestRunDrafts } from '../routines/test-run.js';
+import { ROUTINE_FOLLOWUP_TOOLS, ROUTINE_FOLLOWUP_TOOL_NAMES, routineFollowupsOffered } from './tools-routine-followups.js';
 
 configureHandoffTools(handoffService);
 configureFlowTools(flowStore, handoffService);
@@ -185,6 +186,7 @@ export const TOOLS: ToolDef[] = [
   ...withEffects(TAKEOVER_TOOLS, { request_takeover: 'local' }),
   // Images and files from the Bot's computer, shown in the chat (fix 1205-b).
   ...withEffects(SHOW_FILE_TOOLS, { show_image: 'local', attach_file: 'local' }),
+  ...ROUTINE_FOLLOWUP_TOOLS,
   {
     name: 'get_platform_state',
     effect: 'read',
@@ -919,6 +921,7 @@ export function functionSchemas(botId?: string, ctx?: Pick<ToolCtx, 'userId' | '
   const handoffsAvailable = !!bot && bot.kind !== 'room' && (!ctx?.userId || ctx.userId === bot.user_id) && handoffsEnabled(bot.user_id);
   return TOOLS.filter(t => !handoffToolNames.has(t.name) || handoffsAvailable).filter((t) => (!UI_TOOL_NAMES.has(t.name) || uiAvailable) && (!botId || allowedDuringSetup(botId, t.name)) && (t.name !== 'save_agent_setup' || !!botId && isConfiguring(botId)))
     .filter(t => !REQUIREMENTS_TOOL_NAMES.has(t.name) || uiAvailable && !!bot && uiAdaptEnabled(db, bot.user_id))
+    .filter(t => !ROUTINE_FOLLOWUP_TOOL_NAMES.has(t.name) || routineFollowupsOffered(ctx?.jobId))
     .filter((t) => (!['create_bot', 'replicate_bot', 'retry_bot_setup', 'update_profile', 'inspect_teammate_setup', 'prepare_teammate_setup', 'get_team_state', 'get_team_records', 'read_team_source', 'read_team_job'].includes(t.name) || canCreate)).filter((t) => t.name !== 'shell' || computers.capabilities.shell).filter((t) => !COMPUTER_JOB_TOOL_NAMES.has(t.name) || computers.capabilities.jobs === true).filter((t) => !t.name.startsWith('browser_') || computers.capabilities.browser).filter((t) => !MAC_APP_TOOLS.has(t.name) || computers.capabilities.apps === true).filter((t) => t.name !== 'copy_file_to_mac' || computers.capabilities.files === true).map((t) => ({
     type: 'function',
     name: t.name,

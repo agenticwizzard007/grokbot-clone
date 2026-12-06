@@ -55,6 +55,11 @@ Scenario score = points earned divided by points possible. The suite mean is the
 | P27 | 10 | Stop mid-reply | `interrupt()` during a slow call | The run ends cleanly with a stop notice and no repeated call. |
 | P28 | 11 | Long chat over the window | Six long messages with a small window | Compaction runs and every turn still answers. |
 
+Run-again follow-ups (S11, flag `routine_followups`) are extra runs of an existing routine. They are
+stored in `routine_followups` and admitted as `again:<run_id>` rows in `routine_occurrences`, never as
+`routines` rows, and the tools are offered only on routine turns. P10 to P13 are chat turns, so their
+detection (counting `routines` rows) and pass criteria are unchanged.
+
 `tunnel-stream.measure.mts` is a separate measurement. It sends timed server-sent events through
 the real `TunnelBroker` and prints arrival times, direct and tunneled.
 

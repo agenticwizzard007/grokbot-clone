@@ -74,6 +74,7 @@ import { bindSetupHandoffRuntime, releaseReadySetupHandoffs } from '../bot-setup
 import { isVaultApprovalKey, scrubToolResult } from '../vault/fill.js';
 import { scrubVaultDeep } from '../vault/redact.js';
 import { audit as vaultAudit } from '../vault/store.js';
+import { routineFollowupContext } from '../routines/followups.js';
 
 // A native CLI generation can span the entire agent workflow, including tool
 // calls. Let it finish or be cancelled; an API request keeps its own deadline.
@@ -444,7 +445,7 @@ function triggerItem(t: Trigger): any | null {
       if (!t.images?.length) return { role: 'user', content: text };
       return { role: 'user', content: [{ type: 'input_text', text }, ...t.images.map((url) => ({ type: 'input_image', image_url: url, detail: 'auto' }))] };
     }
-    case 'routine': return { role: 'user', content: `[Routine "${t.name}" is running now. Do this:]\n${t.prompt}${routineQuietInstruction(t.routineId)}` };
+    case 'routine': return { role: 'user', content: `[Routine "${t.name}" is running now. Do this:]\n${t.prompt}${routineQuietInstruction(t.routineId)}${routineFollowupContext(t)}` };
     case 'bot': return { role: 'user', content: `[Message from ${t.fromName}, another Bot on the team. Your final result is returned automatically to the originating request; do not create a redundant reply request.]\n${t.text}` };
     case 'system': return { role: 'user', content: `[System notice] ${t.text}` };
     case 'resume':
