@@ -1,6 +1,7 @@
 import { affordableOutputLimit, isCreditError, modelOutputLimit } from '../lib/model-request-policy.js';
 import { withUsage } from '../usage-context.js';
-import { defaultModel, llmClient, llmProvider } from '../lib/llm.js';
+import { defaultModel, llmClient, llmProvider, modelFor, modelInfo } from '../lib/llm.js';
+import { flagMode, observe, type FlagMode } from '../lib/flags.js';
 import { recordModelUsage } from '../usage.js';
 import { db, now } from '../db.js';
 import '../db-config.js';
@@ -39,6 +40,106 @@ export const memoryConfig = {
   /** Character budget for the memory section of the system prompt. */
   promptMemoryChars: num(process.env.SWARM_PROMPT_MEMORY_CHARS, 4000),
 };
+
+// ---------------------------------------------------------------------------
+// Window-based compaction (PRD MPR-35.4, 35.5, flag window_compaction, slice S20).
+// off: the fixed compactChars rule above, exactly as before. log: that rule still decides, and the
+// point the window rule would trigger at is recorded as a gate observation. on: the window rule
+// decides, old giant tool results shrink at compaction, and the summary carries task anchors.
+// ---------------------------------------------------------------------------
+
+/** Trigger at this share of the model's context window... */
+export const WINDOW_TRIGGER_SHARE = 0.5;
+/** ...clamped to this range of tokens. */
+export const WINDOW_TRIGGER_MIN_TOKENS = 24_000;
+export const WINDOW_TRIGGER_MAX_TOKENS = 150_000;
+/** Trigger when the model's window is not known (the fixed rule). */
+export const UNKNOWN_WINDOW_TRIGGER_TOKENS = 75_000;
+
+export type CompactTrigger = { tokens: number; source: 'env' | 'window' | 'unknown' };
+
+/**
+ * Tokens at which the window rule compacts: 50 percent of a known window, clamped to 24k..150k;
+ * 75k when unknown; SWARM_COMPACT_TOKENS (a positive number) overrides both.
+ */
+export function windowTriggerTokens(contextWindow: number | null | undefined, env: Record<string, string | undefined> = process.env): CompactTrigger {
+  const forced = Number(env.SWARM_COMPACT_TOKENS);
+  if (env.SWARM_COMPACT_TOKENS && Number.isFinite(forced) && forced > 0) return { tokens: forced, source: 'env' };
+  if (typeof contextWindow !== 'number' || !Number.isFinite(contextWindow) || contextWindow <= 0) return { tokens: UNKNOWN_WINDOW_TRIGGER_TOKENS, source: 'unknown' };
+  const tokens = Math.min(WINDOW_TRIGGER_MAX_TOKENS, Math.max(WINDOW_TRIGGER_MIN_TOKENS, Math.floor(contextWindow * WINDOW_TRIGGER_SHARE)));
+  return { tokens, source: 'window' };
+}
+
+/** compactChars as loaded. A value set later in code (or from SWARM_COMPACT_CHARS) is an explicit override. */
+const loadedCompactChars = memoryConfig.compactChars;
+const compactCharsOverridden = () => !!process.env.SWARM_COMPACT_CHARS || memoryConfig.compactChars !== loadedCompactChars;
+
+/** Character limit of the window rule (~4 chars per token). An explicit compactChars still wins. */
+export function windowLimitChars(contextWindow: number | null | undefined): { chars: number; trigger: CompactTrigger } {
+  const trigger = windowTriggerTokens(contextWindow);
+  if (trigger.source !== 'env' && compactCharsOverridden()) return { chars: memoryConfig.compactChars, trigger: { tokens: Math.round(memoryConfig.compactChars / 4), source: 'env' } };
+  return { chars: trigger.tokens * 4, trigger };
+}
+
+/** The bot's model context window in tokens, or undefined when the provider does not report one. */
+async function contextWindowOf(botModel: string | null | undefined, signal?: AbortSignal): Promise<number | undefined> {
+  try {
+    const model = modelFor(botModel);
+    const info = await modelInfo(model, botModel === model, signal);
+    return info?.context && info.context > 0 ? info.context : undefined;
+  } catch { return undefined; }
+}
+
+/** Last log-mode trigger observation per bot, so a bot sitting between the two limits records once. */
+const observedTrigger = new Map<string, string>();
+
+/** A tool result over this size, in a turn before the last 3, shrinks at compaction. */
+export const OLD_RESULT_MAX_BYTES = 48 * 1024;
+export const OLD_RESULT_HEAD_BYTES = 3 * 1024;
+/** Turns at the end of history whose tool results are never shortened. */
+export const OLD_RESULT_KEEP_TURNS = 3;
+
+/** The first 3 KB of a text over 48 KB plus "[shortened: <n> KB]" (n = KB removed). Never splits a character. */
+export function shortenOldText(text: string): string {
+  const buf = Buffer.from(text, 'utf8');
+  if (buf.length <= OLD_RESULT_MAX_BYTES) return text;
+  const head = buf.subarray(0, OLD_RESULT_HEAD_BYTES).toString('utf8').replace(/\uFFFD+$/, '');
+  const removed = buf.length - Buffer.byteLength(head, 'utf8');
+  return `${head}\n[shortened: ${Math.ceil(removed / 1024)} KB]`;
+}
+
+function shortenOldOutput(output: any): any {
+  if (typeof output === 'string') return shortenOldText(output);
+  if (!Array.isArray(output)) return output;
+  let changed = false;
+  const parts = output.map((part: any) => {
+    if (part?.type !== 'input_text' || typeof part.text !== 'string') return part;
+    const text = shortenOldText(part.text);
+    if (text === part.text) return part;
+    changed = true;
+    return { ...part, text };
+  });
+  return changed ? parts : output;
+}
+
+/**
+ * History with tool results over 48 KB in turns before the last 3 cut to their first 3 KB.
+ * Returns a new array (same length, unchanged items shared) and how many results were shortened.
+ */
+export function shortenOldResults(items: any[]): { items: any[]; shortened: number } {
+  const starts: number[] = [];
+  items.forEach((it, i) => { if (isUserMsg(it)) starts.push(i); });
+  const cut = starts.length >= OLD_RESULT_KEEP_TURNS ? starts[starts.length - OLD_RESULT_KEEP_TURNS] : 0;
+  let shortened = 0;
+  const out = items.map((it, i) => {
+    if (i >= cut || it?.type !== 'function_call_output') return it;
+    const output = shortenOldOutput(it.output);
+    if (output === it.output) return it;
+    shortened++;
+    return { ...it, output };
+  });
+  return { items: shortened ? out : items, shortened };
+}
 
 // ---------------------------------------------------------------------------
 // (a) compaction
@@ -139,6 +240,51 @@ Write a dense summary for the assistant itself (not for the user). Keep:
 - open tasks, promises made, and anything the assistant is waiting on
 Drop pleasantries and step-by-step narration. Use short bullet points grouped under a few headings. Stay under 1,500 words.`;
 
+/** window_compaction on: task anchors added to SUMMARY_PROMPT. */
+export const SUMMARY_ANCHORS = `Start the summary with these two sections, in this order:
+## Active task
+The person's latest request, copied word for word from LATEST REQUEST below the transcript. Do not paraphrase it.
+## Pending asks
+Every earlier request that is not finished yet, one bullet each, or "- None".
+Then the other headings. The latest message wins: when a newer message changes, replaces or cancels an earlier ask, follow the newer one and update or drop the older ask.`;
+
+/** The summarizer system prompt for a flag mode. */
+export const summaryPrompt = (anchors: boolean) => (anchors ? `${SUMMARY_PROMPT}\n\n${SUMMARY_ANCHORS}` : SUMMARY_PROMPT);
+
+const SUMMARY_NOTE = '[Automatic summary of the earlier conversation, made to save space. Treat it as your own notes.]';
+const SUMMARY_NOTE_ANCHORED = '[Automatic summary of the earlier conversation, made to save space. Treat it as your own notes. The latest message wins: if a later message conflicts with this summary, follow the later message.]';
+const isSummaryNote = (it: any) => typeof it?.content === 'string' && it.content.startsWith('[Automatic summary of the earlier conversation');
+/** Longest verbatim ask carried into the summary. */
+const ACTIVE_TASK_MAX_CHARS = 4000;
+
+/** The text of the latest user turn (not a summary note), verbatim, for the Active task anchor. */
+export function latestAsk(items: any[]): string {
+  for (let i = items.length - 1; i >= 0; i--) {
+    const it = items[i];
+    if (!isUserMsg(it) || isSummaryNote(it)) continue;
+    const text = textOf(it.content).trim();
+    if (!text) continue;
+    return text.length > ACTIVE_TASK_MAX_CHARS ? `${text.slice(0, ACTIVE_TASK_MAX_CHARS)} [...]` : text;
+  }
+  return '';
+}
+
+/** The summary with an "Active task" section that holds the ask verbatim, whatever the model wrote. */
+export function withActiveTask(summary: string, ask: string): string {
+  if (!ask) return summary;
+  const section = `## Active task\n${ask}`;
+  const heading = /^#{1,6}[ \t]*Active task[ \t]*:?[ \t]*$/im;
+  const m = heading.exec(summary);
+  if (!m) return `${section}\n\n${summary}`;
+  const start = m.index;
+  const rest = summary.slice(start + m[0].length);
+  const next = /^#{1,6}[ \t]+\S/m.exec(rest);
+  const body = next ? rest.slice(0, next.index) : rest;
+  if (body.includes(ask)) return summary;
+  const end = start + m[0].length + (next ? next.index : rest.length);
+  return `${summary.slice(0, start)}${section}\n\n${summary.slice(end).replace(/^\n+/, '')}`.trimEnd();
+}
+
 function textOf(content: any): string {
   if (typeof content === 'string') return content;
   if (Array.isArray(content)) return content.map((c: any) => (c?.type === 'input_image' ? '[screenshot]' : c?.text ?? c?.refusal ?? '')).filter(Boolean).join(' ');
@@ -187,12 +333,12 @@ async function compactWithDirect(botId: string, old: any[], beforeModel?: Before
   return out;
 }
 
-async function compactWithSummary(botId: string, old: any[], beforeModel?: BeforeCompactionModel, signal?: AbortSignal, creditRetryLimit?: number): Promise<any[]> {
+async function compactWithSummary(botId: string, old: any[], beforeModel?: BeforeCompactionModel, signal?: AbortSignal, creditRetryLimit?: number, anchors?: { ask: string }): Promise<any[]> {
   const transcript = renderTranscript(old);
   const budget = compactionOutputLimit(beforeModel);
   const res: any = await llm().responses.create({
     model: defaultModel(),
-    input: [{ role: 'system', content: SUMMARY_PROMPT }, { role: 'user', content: transcript }],
+    input: [{ role: 'system', content: summaryPrompt(!!anchors) }, { role: 'user', content: anchors ? `${transcript}\n\nLATEST REQUEST:\n${anchors.ask || '(none)'}` : transcript }],
     store: false,
     ...lowEffort(),
     ...budget,
@@ -203,19 +349,44 @@ async function compactWithSummary(botId: string, old: any[], beforeModel?: Befor
   if (!text) throw new Error('summary was empty');
   // Earlier direct provider compaction items can't be read back as text, so carry them over unchanged.
   const carried = old.filter((it) => it?.type === 'compaction');
-  return [...carried, { role: 'user', content: `[Automatic summary of the earlier conversation, made to save space. Treat it as your own notes.]\n${text}` }];
+  if (anchors) return [...carried, { role: 'user', content: `${SUMMARY_NOTE_ANCHORED}\n${withActiveTask(text, anchors.ask)}` }];
+  return [...carried, { role: 'user', content: `${SUMMARY_NOTE}\n${text}` }];
 }
 
 const compactCooldown = new Map<string, number>();
+
+/**
+ * window_compaction log: record where the window rule would differ from the fixed rule for this
+ * history size. Once per bot per decision until the next compaction (no row on every model call).
+ */
+function observeTrigger(botId: string, bot: any, contextWindow: number | undefined, next: { chars: number; trigger: CompactTrigger }, size: number) {
+  const fixed = memoryConfig.compactChars;
+  const would = size > next.chars, does = size > fixed;
+  if (would === does) return;
+  const decision = would ? 'would_compact' : 'would_wait';
+  const key = `${bot.generation}:${decision}:${next.chars}`;
+  if (observedTrigger.get(botId) === key) return;
+  observedTrigger.set(botId, key);
+  observe({ flag: 'window_compaction', kind: 'trigger', decision, userId: bot.user_id, botId,
+    detail: { contextWindow: contextWindow ?? null, source: next.trigger.source, windowTriggerTokens: next.trigger.tokens, fixedTriggerTokens: Math.round(fixed / 4), historyTokens: Math.round(size / 4) } });
+}
 
 /**
  * Compact a bot's history if it is over budget. Must run inside the bot's serial queue
  * (it is called from the agent loop before each model call), so it never races a turn.
  * Returns the history to send.
  */
-export async function maybeCompact(botId: string, items: any[], opts: { force?: boolean; beforeModel?: BeforeCompactionModel; signal?: AbortSignal } = {}): Promise<any[]> {
-  const limit = memoryConfig.compactChars;
+export async function maybeCompact(botId: string, items: any[], opts: { force?: boolean; beforeModel?: BeforeCompactionModel; signal?: AbortSignal; contextWindow?: number } = {}): Promise<any[]> {
+  const owner = getBotRow(botId);
+  const mode: FlagMode = owner ? flagMode('window_compaction', owner.user_id) : 'off';
+  let limit = memoryConfig.compactChars;
   const before = historySize(botId, items);
+  if (mode !== 'off') {
+    const window = opts.contextWindow ?? await contextWindowOf(owner.model, opts.signal);
+    const next = windowLimitChars(window);
+    if (mode === 'on') limit = next.chars;
+    else if (!opts.force) observeTrigger(botId, owner, window, next, before);
+  }
   if (!opts.force && before <= limit) return items;
   if (!opts.force && (compactCooldown.get(botId) ?? 0) > now()) return items;
   if (db.prepare('SELECT 1 FROM pending_turns WHERE bot_id=?').get(botId)) return items; // unpaired calls; wait
@@ -225,11 +396,17 @@ export async function maybeCompact(botId: string, items: any[], opts: { force?: 
   const gen = getBotRow(botId)?.generation;
   if (!opts.force && prev && prev.generation === gen && prev.items <= items.length && estimateChars(items.slice(prev.items)) < limit * 0.25) return items;
 
-  const split = pickSplit(items, limit, memoryConfig.keepTurns);
+  // window_compaction on: old giant tool results shrink before the cut (log: count what would shrink).
+  const shrunk = mode === 'off' ? { items, shortened: 0 } : shortenOldResults(items);
+  const work = mode === 'on' ? shrunk.items : items;
+  const split = pickSplit(work, limit, memoryConfig.keepTurns);
   if (split <= 0) return items;
-  const old = items.slice(0, split);
-  const keep = items.slice(split);
-  if (!opts.force && estimateChars(old) < limit * 0.15) return items; // not worth it
+  const old = work.slice(0, split);
+  const keep = work.slice(split);
+  // Not worth it. Measured on the original items: shortening keeps indices, and its savings count.
+  if (!opts.force && estimateChars(items.slice(0, split)) < limit * 0.15) return items;
+  if (mode === 'log' && shrunk.shortened) observe({ flag: 'window_compaction', kind: 'shorten', decision: 'would_shorten', userId: owner.user_id, botId, detail: { results: shrunk.shortened } });
+  const anchors = mode === 'on' ? { ask: latestAsk(items) } : undefined;
 
   const bot = getBotRow(botId);
   const t0 = Date.now();
@@ -250,7 +427,7 @@ export async function maybeCompact(botId: string, items: any[], opts: { force?: 
     console.warn(`[memory] compact via /responses/compact failed for ${botId}: ${e?.message ?? e}; falling back to a summary`);
     method = 'summary';
     try {
-      replaced = await compactWithSummary(botId, old, opts.beforeModel, opts.signal, creditRetryLimit);
+      replaced = await compactWithSummary(botId, old, opts.beforeModel, opts.signal, creditRetryLimit, anchors);
     } catch (e2: any) {
       opts.signal?.throwIfAborted();
       if (e2 instanceof CompactionGuardError) throw e2.rejection;
@@ -277,6 +454,8 @@ export async function maybeCompact(botId: string, items: any[], opts: { force?: 
   if (!ok) return items;
   usage.delete(botId); // indices changed; the next model call measures the compacted history
   lastCompaction.set(botId, { generation: bot.generation, items: next.length });
+  observedTrigger.delete(botId);
+  if (mode === 'on' && shrunk.shortened) observe({ flag: 'window_compaction', kind: 'shorten', decision: 'shortened', userId: bot.user_id, botId, detail: { results: shrunk.shortened } });
   console.log(`[memory] compacted ${bot.name} (${botId}) via ${method}: ${items.length} items/${before} chars -> ${next.length} items/${estimateChars(next)} chars, kept ${keep.length} recent, ${Date.now() - t0}ms`);
   return next;
 }
