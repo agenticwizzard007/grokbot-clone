@@ -17,6 +17,7 @@
     "test:ui-custom": "node tests/ui-custom/run-all.mjs",
     "test:a11y": "node tests/ui-custom/e2e/accessibility-ui.mjs",
     "test:parity": "node --import tsx --test --test-concurrency=1 tests/parity/parity.test.mts",
+    "test:ios-verification": "node --import tsx --test tests/ios-verification.test.mts",
     "test:plan-accounts": "node --import tsx --test --test-concurrency=1 tests/plan-accounts.test.mts && npm run build -w web && node tests/plan-accounts-ui.mjs",
     "test:tool-not-found-errors": "node --import tsx --test --test-concurrency=1 tests/tool-not-found-errors.test.mts",
     "test:run-strip": "node --import tsx --test --test-concurrency=1 tests/run-strip.test.mts && npm run build -w web && node tests/run-strip-ui.mjs",

@@ -1,12 +1,12 @@
 // S4 limit scenario (PAR-51 web part): a Claude plan at its 5-hour limit. The chat shows the B5.1 notice with
 // "Continue when it resets" and "Not now"; a message sent during the hold waits for the reset, so the composer shows
 // the B5.5 paused notice with "Send anyway". Rows and waits are written the way the agent loop and routes write them.
-// iOS (S26) adds its ParityUITestCase and then 'ios' here; until then web and the Mac smoke run it.
+// Web, iOS (LimitNoticeParityUITests.testLimitNoticeShowsResetAndContinue, S26) and the Mac smoke run it.
 import type { Scenario } from './registry.mts';
 
 export default {
   name: 'limit',
-  platforms: ['web', 'mac'],
+  platforms: ['web', 'ios', 'mac'],
   async seed(h) {
     const { userId } = await h.createUser({ id: 'parity-limit-owner', name: 'Alex Demo' });
     const bot = h.createBot(userId, { name: 'Scout', isPrimary: true, avatarShape: 'bird-solo', avatarColor: 'green' });

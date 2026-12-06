@@ -224,7 +224,7 @@ jobs:
       (github.event_name == 'workflow_dispatch' && inputs.parity) ||
       (github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name == 'parity-platforms'))
     runs-on: macos-15
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -276,11 +276,38 @@ jobs:
               -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" -derivedDataPath build-parity \
               -resultBundlePath "$RUNNER_TEMP/results/parity-$name.xcresult" > "$out/$name-test.log" 2>&1 || status=1
             grep -iE "Test case .*(passed|failed|skipped)|error:|Executed" "$out/$name-test.log" || true
+            # S26 (PAR-61): every screenshot the tests attached, as PNG files named <test>-<state>.
+            shots="$out/screenshots/$name"
+            mkdir -p "$shots"
+            if xcrun xcresulttool export attachments --path "$RUNNER_TEMP/results/parity-$name.xcresult" --output-path "$shots" > "$out/$name-export.log" 2>&1; then
+              python3 - "$shots" <<'PY' || echo "::warning::$name: could not name the exported screenshots"
+          import json, os, re, sys
+          folder = sys.argv[1]
+          for test in json.load(open(os.path.join(folder, 'manifest.json'))):
+              name = re.sub(r'[^A-Za-z0-9]+', '', test.get('testIdentifier', 'test').split('/')[-1])
+              for item in test.get('attachments', []):
+                  label = re.sub(r'_[0-9]+_[0-9A-F-]{36}', '', item.get('suggestedHumanReadableName') or item['exportedFileName'])
+                  target = re.sub(r'[^A-Za-z0-9._-]+', '-', f"{name}-{label}")
+                  os.replace(os.path.join(folder, item['exportedFileName']), os.path.join(folder, target))
+          PY
+            else
+              echo "::warning::$name: could not export screenshots from the result bundle (see $name-export.log)"
+            fi
+            echo "$name: $( (ls "$shots"/*.png 2>/dev/null || true) | wc -l | tr -d ' ') screenshots" >> "$out/screenshots/summary.txt"
             passed=$(grep -ciE "Test case .* passed" "$out/$name-test.log" || true)
             if [ "${passed:-0}" = 0 ]; then echo "::error::$name: no ParityUITestCase subclass passed for this scenario (add one, or leave ios out of its platforms)"; status=1; fi
             kill "$server" 2>/dev/null || true; wait "$server" 2>/dev/null || true
           done
+          { echo "### iPhone 16 parity screenshots"; echo; sed 's/^/- /' "$out/screenshots/summary.txt" 2>/dev/null || true; } >> "$GITHUB_STEP_SUMMARY"
           exit $status
+      - name: Upload iPhone screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: parity-ios-screenshots-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/parity/screenshots
+          if-no-files-found: warn
+          retention-days: 30
       - name: Upload screenshots, results and logs
         if: always()
         uses: actions/upload-artifact@v4

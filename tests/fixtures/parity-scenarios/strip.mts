@@ -3,15 +3,14 @@
 // of 8 outcomes drops off), "3 of 7 ran this week" and "Next: <day> <time>". Opening History shows
 // the running row "Running for <n> min, last step <age> ago: Reading Gmail: unread from this week"
 // and the undelivered run "Failed: couldn't deliver the report". tests/run-strip-ui.mjs drives it.
-// Web and the Mac smoke run it. The iOS ParityUITestCase (testRunStripAndRunView) needs the Xcode project
-// regenerated on a Mac (ios-ci.yml checks it), so 'ios' is added together with that test.
+// Web, iOS (RunStripParityUITests.testRunStripAndRunView, S26) and the Mac smoke run it.
 import type { Scenario } from './registry.mts';
 
 export const STEP_LABEL = 'Reading Gmail: unread from this week';
 
 export default {
   name: 'strip',
-  platforms: ['web', 'mac'],
+  platforms: ['web', 'ios', 'mac'],
   async seed(h) {
     await import('../../../server/src/deliverables/index.js');
     await import('../../../server/src/routines.js');

@@ -1,10 +1,11 @@
 // Follow-ups (S12, PAR-17, PAR-53, B8.3 to B8.7): Bot settings list "Follow-ups" with a waiting page follow-up
 // (Cancel) and a fired time follow-up, plus the follow-up event rows in chat. Flag bot_waits is on for this account.
+// Web, iOS (FollowUpsParityUITests.testFollowUpsListAndCancel, S26) and the Mac smoke run it.
 import type { Scenario } from './registry.mts';
 
 export default {
   name: 'waits',
-  platforms: ['web', 'mac'],
+  platforms: ['web', 'ios', 'mac'],
   async seed(h) {
     const { userId } = await h.createUser({ id: 'parity-waits-owner', name: 'Alex Demo' });
     h.db.prepare("INSERT INTO feature_overrides(user_id,flag,mode,updated_at) VALUES (?,'bot_waits','on',?)").run(userId, h.now);
