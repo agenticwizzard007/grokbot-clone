@@ -69,6 +69,9 @@ internal.push(...'open_app list_apps copy_file_to_mac'.split(' '));
 // Chat fixes (t205u): add_mcp_server needs no policy approval because it only shows its own approval card (nothing is
 // saved until the user taps Allow); list_mcp_servers is a read-only status read; request_takeover only shows the takeover card.
 internal.push(...'add_mcp_server list_mcp_servers request_takeover'.split(' '));
+// S11 routine follow-ups: offered only on routine turns (flag routine_followups). routine_note writes the routine's own
+// notes (effect local); routine_run_again records one extra run of the same routine, idempotent per run (write_idempotent).
+internal.push(...'routine_note routine_run_again'.split(' '));
 test('R11-2 audit covers every registered native tool', () => {
   const registered = [...toolMap.keys()].sort();
   const audited = [...internal, 'deliver_artifact', 'retry_delivery'].sort();
