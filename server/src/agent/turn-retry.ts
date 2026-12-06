@@ -20,7 +20,7 @@ export const EMPTY_TWICE = 'The model ended without a reply twice. Try again, or
 
 /** A turn that ended under this slice's rules. Its message is the final user-facing notice text. */
 export class TurnRetryEnd extends Error {
-  constructor(message: string, readonly kind: 'transient' | 'empty', readonly original?: unknown) {
+  constructor(message: string, readonly kind: 'transient' | 'empty' | 'overflow', readonly original?: unknown) {
     super(message, original === undefined ? undefined : { cause: original });
     this.name = 'TurnRetryEnd';
   }
@@ -43,6 +43,11 @@ export interface RetryScope {
   signal: AbortSignal;
   /** Sets the live activity line during a wait. */
   onWait: (detail: string) => void;
+  /**
+   * Context overflow recovery (S19, flag overflow_recovery), asked first on every failed call. Resolves
+   * true to run the call once more; false keeps the rules below. It has its own flag and its own limit.
+   */
+  recover?: (error: unknown, facts: AttemptFacts) => Promise<boolean>;
 }
 
 /** Waits ms, or rejects with the signal's reason the moment it aborts. */
@@ -84,6 +89,7 @@ export async function withTurnRetry<T>(scope: RetryScope, attempt: () => Promise
       continue;
     }
     const { error } = outcome;
+    if (scope.recover && !scope.signal.aborted && await scope.recover(error, facts)) continue;
     if (mode === 'off' || scope.signal.aborted) throw error;
     let cause: string;
     try { cause = classifyFailure(error, { streamedText: facts.streamedText, toolDispatched: facts.toolCall, provider: scope.provider, billing: scope.billing }).cause; }

@@ -193,7 +193,7 @@ export function attachCliSocket(server: Server) {
         if (msg.type === 'delta') { if (typeof msg.text === 'string') pending.stream?.({ type: 'delta', text: msg.text }); return; }
         if (msg.type === 'progress') { if (typeof msg.status === 'string') pending.stream?.({ type: 'progress', status: msg.status }); return; }
         if (msg.type !== undefined && msg.type !== 'result' && msg.type !== 'error') return;
-        pending.finish(typeof msg.error === 'string' ? bridgeError(msg.error, msg.limit) : undefined, msg.result);
+        pending.finish(typeof msg.error === 'string' ? bridgeError(msg.error, msg.limit, msg.contextOverflow === true) : undefined, msg.result);
       });
       ws.on('close', () => {
         clearTimeout(handshake);
@@ -206,9 +206,13 @@ export function attachCliSocket(server: Server) {
   server.on('close', () => { for (const c of connections.values()) c.ws.terminate(); wss.close(); });
 }
 
-/** A bridge error. A newer bridge's rate_limit reply carries the limit's structured window and reset; the message is unchanged. */
-export function bridgeError(message: string, limit?: unknown): Error {
+/**
+ * A bridge error. A newer bridge's rate_limit reply carries the limit's structured window and reset, and
+ * a CLI that rejected the prompt as too long is marked contextOverflow (overflow_recovery). The message is unchanged.
+ */
+export function bridgeError(message: string, limit?: unknown, contextOverflow = false): Error {
   const error = new Error(message.slice(0, 1000));
+  if (contextOverflow) Object.assign(error, { contextOverflow: true });
   if (!limit || typeof limit !== 'object') return error;
   const l = limit as { window?: unknown; resetsAt?: unknown; resetApprox?: unknown; limitKind?: unknown };
   return Object.assign(error,

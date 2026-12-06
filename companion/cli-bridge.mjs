@@ -379,7 +379,17 @@ function limitDetails(provider, output) {
   } catch { return { window: 'unknown' }; }
 }
 
+/** CLI wording for a prompt over the model's context window (Claude "Prompt is too long", Codex context window errors). */
+const CONTEXT_OVERFLOW = /prompt is too long|input is too long|context[_ ]length[_ ]exceeded|maximum context length|context window (?:is )?(?:exceeded|full)|exceeds? the context window|request_too_large/i;
+
+/** The RunnerError for a failed CLI run. A too-long prompt is also marked contextOverflow; its message and code stay as they were. */
 function diagnostic(provider, output, fallback) {
+  const error = cliFailure(provider, output, fallback);
+  if (CONTEXT_OVERFLOW.test(output)) error.contextOverflow = true;
+  return error;
+}
+
+function cliFailure(provider, output, fallback) {
   // Required MCP startup failure is separate from subscription authentication.
   // In particular, a loopback 401/403 must not ask the customer to log in again.
   if (/required MCP servers failed to initialize/i.test(output)) {
@@ -1762,7 +1772,7 @@ async function connection(url, options) {
     const onProgress = status => { if (!closed && controllers.get(message.id) === controller && typeof status === 'string') send({ id: message.id, type: 'progress', status }); };
     const localOptions = { codexPath: options.codexPath, claudePath: options.claudePath, env: options.env, signal: controller.signal, onToolCall, ...(message.method === 'generate' ? { onTextDelta, onProgress } : {}) };
     const job = Promise.resolve().then(() => message.method === 'status' ? checkProviders(localOptions) : message.method === 'catalog' ? readCatalog(message.params, localOptions) : message.method === 'usage' ? readUsage(message.params, localOptions) : runGeneration(message.params, localOptions))
-      .then((result) => send({ id: message.id, result }), (error) => send({ id: message.id, error: safeError(error), ...limitFields(error) }))
+      .then((result) => send({ id: message.id, result }), (error) => send({ id: message.id, error: safeError(error), ...limitFields(error), ...(error instanceof RunnerError && error.contextOverflow === true ? { contextOverflow: true } : {}) }))
       .finally(() => {
         for (const reply of replies.values()) reply.reject(cancelled());
         toolReplies.delete(message.id); controllers.delete(message.id); pending.delete(job);
