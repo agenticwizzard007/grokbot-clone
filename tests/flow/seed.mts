@@ -7,6 +7,7 @@ import { DDL } from '../../server/src/handoffs/schema.js';
 import { saveMcpServer } from '../../server/src/mcp/store.js';
 import { recordFlowConnections } from '../../server/src/flow/cache.js';
 import { fixtures } from './fixtures.mjs';
+import { appendRow } from '../../server/src/store.js';
 initRooms(); initSubagents(); db.exec(DDL);
 export function seedFlow(userId = 'flow-test') {
   db.prepare('INSERT OR IGNORE INTO users(id,email,name,created_at) VALUES(?,?,?,?)').run(userId, `${userId}@example.test`, 'Test account', Date.now());
@@ -19,6 +20,8 @@ export function seedFlow(userId = 'flow-test') {
     for (let n = 0; n < input.knowledge; n++) db.prepare('INSERT OR IGNORE INTO memories(id,bot_id,text,created_at) VALUES(?,?,?,?)').run(`${input.bot.id}-memory-${n}`, input.bot.id, 'Placeholder reference', 1);
     for (const m of input.mcp) saveMcpServer(userId, { name: m.name, transport: 'http', url: 'https://example.test/mcp', botIds: [input.bot.id], enabled: m.enabled });
     if (input.suggestions.length) db.prepare('UPDATE bots SET suggestions_snapshot=? WHERE id=?').run(JSON.stringify({ version: 1, filterVersion: 'purpose-2', computedAt: 1, hasContext: true, suggestions: input.suggestions.filter(s => s.kind === 'app').map(s => ({ slug: s.id, name: s.name, noAuth: false })) }), input.bot.id);
+    // v2 draws only apps this bot actually called, so each fixture app gets one recorded call.
+    if (!db.prepare("SELECT 1 FROM rows WHERE bot_id=? AND kind='tool-call' LIMIT 1").get(input.bot.id)) for (const app of input.apps) appendRow(input.bot.id, 'tool-call', { type: 'tool-call', callId: `seed-${app.id}`, name: 'SWARM_APPS_EXECUTE', args: { tool_slug: `${app.id.toUpperCase()}_LIST_ITEMS` }, status: 'done' } as never);
     for (let n = 0; n < input.outputs.tasks; n++) db.prepare('INSERT OR IGNORE INTO tasks(id,bot_id,title,state,created_at,updated_at) VALUES(?,?,?,?,?,?)').run(`${input.bot.id}-task-${n}`, input.bot.id, 'Placeholder task', 'done', 1, 1);
   }
   for (const link of fixtures.rich.links) db.prepare('INSERT OR IGNORE INTO handoff_links(id,user_id,from_bot_id,to_bot_id,mode,created_at,updated_at) VALUES(?,?,?,?,?,?,?)').run(link.id, userId, link.fromBotId, link.toBotId, link.mode, 1, 1);

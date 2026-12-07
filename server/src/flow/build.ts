@@ -26,6 +26,11 @@ const sorted = <T extends { id: string }>(items: T[]) => [...items].sort((a, b) 
 export const canonical = canonicalJson;
 export const digest = hashValue;
 export const stepHash = (input: FlowInputs) => digest({ steps: stepsHash(input.bot.instructions, input.skills.map(s => ({ id: s.id, name: s.name, bodyHash: digest(s.body) }))), definition: input.definitionHash ?? null });
+/** Nodes per lane. Longer lanes report the remainder in lane.more, so the payload stays small. */
+export const LANE_CAP = 8;
+const STEPS_CAP = 12;
+/** Empty or missing timezones mean UTC, everywhere a schedule is read or shown. */
+export const timezoneOf = (value: unknown): string => typeof value === 'string' && value.trim() ? value.trim() : 'UTC';
 export const bucket = (n: number) => n < 2 ? n : n < 6 ? '2 to 5' : '6+';
 const outputCount = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 export function flowInputsHash(input: FlowInputs): string {
@@ -69,10 +74,12 @@ export function buildFlowModel(input: FlowInputs, meta: { version: number; gener
   for (const r of [...input.routines].sort((a,b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))) {
     add('triggers',r.event?'event':'routine',r.id,r.name,`${base}/settings/routines`, {lastRun:r.lastRun,nextRun:r.nextRun,lastError:r.lastError,lastStatus:r.lastStatus,lastEvent:r.lastEvent,facts:r.facts,
       state:r.activationError?'error':r.activationPending?'attention':!r.enabled?'paused':r.state ?? 'ok', badge:!r.enabled?'Paused':r.event?'Event / webhook':'Schedule',
-      detail:`${scheduleLabel(r.schedule)}${!r.event ? ` · ${r.timezone ?? 'UTC'}` : ''}`,
+      detail:`${scheduleLabel(r.schedule)}${!r.event ? ` · ${timezoneOf(r.timezone)}` : ''}`,
       target:{hash:`${base}/settings/routines`,focus:`routine:${r.id}`}});
   }
+  // Every agent is reachable in chat, so this node always leads the lane.
   add('triggers','message','chat','Messages from you',base,input.message);
+  const message = lanes[0].nodes.pop()!;
   for (const link of sorted(input.links).filter(l => l.toBotId === input.bot.id && l.mode !== 'off')) add('triggers','inbound_handoff',link.id,`From ${link.name}`,`${base}/details/flow?link=${encodeURIComponent(link.id)}`, {lastRun:link.lastRun, detail:link.detail});
   if (!input.routines.length) lanes[0].notes = ['No schedules. This bot runs when you message it.'];
   for (const app of sorted(input.apps)) add('inputs','app',app.id,app.name,'#settings/apps', {
@@ -95,8 +102,11 @@ export function buildFlowModel(input: FlowInputs, meta: { version: number; gener
     logo:{kind:'bot',id:link.fromBotId===input.bot.id?link.toBotId:link.fromBotId}});
   for (const loop of sorted(input.loops)) add('handoffs','loop',loop.id,loop.name,`#loop/${encodeURIComponent(loop.id)}`,{state:loop.state ?? 'ok',lastRun:loop.lastRun,detail:loop.detail});
   for (const lane of lanes) {
-    // Configured plan/act/check/learn precede instruction excerpts. Keep all nodes accessible.
-    lane.nodes = [...(input.runtime?.[lane.id] ?? []), ...lane.nodes].map((node,order) => ({...node,lastRun:node.lastRun??null,nextRun:node.nextRun??null,lastError:node.lastError??null,order}));
+    // Configured plan/act/check/learn precede instruction excerpts. Long lanes keep a count, not every node.
+    const all = [...(lane.id === 'triggers' ? [message] : []), ...(input.runtime?.[lane.id] ?? []), ...lane.nodes];
+    const cap = lane.id === 'steps' ? STEPS_CAP : LANE_CAP;
+    lane.more = Math.max(0, all.length - cap);
+    lane.nodes = all.slice(0, cap).map((node,order) => ({...node,lastRun:node.lastRun??null,nextRun:node.nextRun??null,lastError:node.lastError??null,order}));
   }
   const repeats=input.routines.some(r=>r.enabled&&!r.event)||input.loops.length>0;
   return {v:2,botId:input.bot.id,purpose:flowText(input.outputs.purpose,500),version:meta.version,inputsHash:flowInputsHash(input),generatedAt:meta.generatedAt,

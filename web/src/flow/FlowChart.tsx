@@ -39,6 +39,7 @@ export function FlowChart({model,onNode}: {model:FlowModel;onNode?:(node:FlowNod
             </span>
           </button></Card></li>)}</ol>
         {!lane.nodes.length&&<p className="flow-empty">{lane.emptyText}</p>}
+        {lane.more>0&&<p className="flow-empty flow-more-count">{lane.more} more not shown.</p>}
         {lane.nodes.length>5&&<button type="button" className="flow-more" aria-expanded={open} onClick={()=>setExpanded(current=>open?current.filter(id=>id!==lane.id):[...current,lane.id])}>{open?'Show fewer':`Show ${lane.nodes.length-5} more`}</button>}
       </Section>{index<model.lanes.length-1&&<span className="flow-arrow" aria-hidden><ArrowDown size={18}/></span>}</li>;
     })}</ol>

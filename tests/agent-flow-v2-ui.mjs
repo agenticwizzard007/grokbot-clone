@@ -17,8 +17,12 @@ try {
     const errors=[];page.on('pageerror',e=>errors.push(e.message));
     await page.route('**/*',route=>new URL(route.request().url()).origin===server.base?route.continue():route.abort());
     for(const [name,bot] of [['quinn',server.fixture.quinn],['trading',server.fixture.trading]]) {
+      const flowRequests=[];const count=request=>{if(new URL(request.url()).pathname===`/api/bots/${bot.id}/flow`&&request.method()==="GET")flowRequests.push(request.url());};
+      page.on('request',count);
       await page.goto(`${server.base}/#bot/${bot.id}/details/flow`);
       const chart=page.locator('.flow-chart');await chart.waitFor();
+      await page.waitForTimeout(1500);page.off('request',count);
+      assert.equal(flowRequests.length,1,`one shared flow fetch for ${name}, got ${flowRequests.length}`);
       assert.equal(await chart.locator('.flow-lane').count(),7);
       assert.doesNotMatch(await chart.innerText(),/Gmail/i);
       if(name==='quinn') {assert.match(await chart.innerText(),/No connected apps used yet/);assert.match(await chart.innerText(),/No schedules/);}

@@ -9,7 +9,8 @@ mock.method(globalThis,'fetch',async()=>{throw new Error('No provider calls in f
 const { db }=await import('../server/src/db.js');
 const { seedAgentFlow,insert }=await import('./fixtures/agent-flow-data.mts');
 const f=seedAgentFlow(Date.parse('2026-12-07T12:00:00Z'));
-const { getFlow,readFlowInputs,recordFlowConnections }=await import('../server/src/flow/cache.js');
+const { getFlow,readFlowInputs,recordFlowConnections,clearFlowTimers }=await import('../server/src/flow/cache.js');
+const { getFlowDefinition }=await import('../server/src/flow/definition.js');
 const { readBotDefinition,nextFire }=await import('../server/src/flow/read.js');
 const { buildFlowModel,stepHash }=await import('../server/src/flow/build.js');
 const { referencedToolkits }=await import('../server/src/flow/usage.js');
@@ -23,7 +24,7 @@ const cookie=(id='flow-owner')=>({cookie:`swarm_session=fixture-${id}`});
 const lane=(m:any,id:string)=>m.lanes.find((l:any)=>l.id===id);
 const nodes=(m:any)=>m.lanes.flatMap((l:any)=>l.nodes);
 const at=(id:string)=>readBotDefinition(f.userId,db.prepare('SELECT * FROM bots WHERE id=?').get(id),f.time);
-after(()=>{mock.restoreAll();db.close();fs.rmSync(root,{recursive:true,force:true});});
+after(()=>{mock.restoreAll();clearFlowTimers();db.close();fs.rmSync(root,{recursive:true,force:true});});
 
 test('two bots on one account have different facts in every lane; account Gmail never becomes usage',()=>{
   const q=buildFlowModel(at(f.quinn.id)), t=buildFlowModel(at(f.trading.id));
@@ -221,8 +222,9 @@ test('routine prompt and setup edits invalidate a previously fresh agent summary
 
 test('real output files, reports, deliveries and tasks retain provenance; no purpose output',()=>{
   const model=getFlow(f.userId,f.trading.id),out=lane(model,'outputs').nodes;
-  assert.ok(out.some((n:any)=>n.label==='strategy-report.md'&&n.lastRun===f.time-3000000));
-  assert.ok(out.some((n:any)=>n.kind==='delivery'&&n.detail==='delivered'));
+  assert.ok(out.some((n:any)=>n.label==='Reports'&&n.detail==='1 report. Latest: strategy-report.md'&&n.lastRun===f.time-3000000));
+  assert.ok(out.some((n:any)=>n.kind==='delivery'&&n.detail==='1 delivery. Latest delivered'));
+  assert.ok(!out.some((n:any)=>/flow-artifact|flow-delivery/.test(JSON.stringify(n))),'no artifact or delivery ids');
   assert.ok(out.some((n:any)=>n.kind==='task'&&n.detail==='1 task'));
   assert.ok(!out.some((n:any)=>n.label===model.purpose));
 });
@@ -233,12 +235,13 @@ test('handoff counts, coordination directions, loop state and real run reports s
   for(const kind of ['request','result']) insert('coordination_requests',{id:`coord-${kind}`,user_id:f.userId,from_bot_id:f.trading.id,to_bot_id:f.quinn.id,text:'Review',kind,status:'completed',correlation_id:'fixture',depth:1,idempotency_key:kind,created_at:f.time,updated_at:f.time});
   insert('loops',{id:'flow-loop',user_id:f.userId,owner_bot_id:f.trading.id,name:'Strategy loop',spec:JSON.stringify({steps:[{botId:f.trading.id}]}),status:'paused',initiated_by:'user',idempotency_key:'fixture',created_at:f.time,updated_at:f.time});
   const t=buildFlowModel(at(f.trading.id)),q=buildFlowModel(at(f.quinn.id));
-  assert.equal(nodes(t).find((n:any)=>n.kind==='handoff_to').detail,'1 handoffs in 30 days');
+  assert.equal(nodes(t).find((n:any)=>n.kind==='handoff_to').detail,'1 handoff in 30 days');
+  assert.equal(nodes(t).find((n:any)=>n.id==='handoffs:inbound_handoff:recent').detail,'1 sent, 0 received in 30 days');
   assert.equal(nodes(t).find((n:any)=>n.kind==='handoff_to').lastError,'Review could not finish.');
   assert.equal(nodes(t).find((n:any)=>n.kind==='loop').state,'paused');assert.ok(!nodes(q).some((n:any)=>n.kind==='loop'));
   assert.ok(nodes(t).some((n:any)=>n.label==='Coordination sent'&&n.detail==='1 requests, 1 reports'));
   assert.ok(nodes(q).some((n:any)=>n.label==='Coordination received'));
-  assert.ok(lane(t,'outputs').nodes.some((n:any)=>n.label==='Strategy review'&&n.kind==='report'));
+  assert.ok(lane(t,'outputs').nodes.some((n:any)=>n.label==='Saved results'&&n.kind==='report'&&n.detail==='1 result. Latest: Strategy review'));
 });
 
 test('setup exclusions are not integrations, and response text redacts connection references',async()=>{
@@ -253,6 +256,127 @@ test('app discovery and excluded or ambiguous prose are not evidence of an app b
   const {appendRow}=await import('../server/src/store.js');
   appendRow(f.quinn.id,'tool-call',{type:'tool-call',callId:'app-discovery',name:'SWARM_APPS_SEARCH',args:{toolkit:'gmail',query:'send'},status:'done'});
   assert.equal(readFlowInputs(f.userId,f.quinn.id).apps.length,0);
-  assert.deepEqual(referencedToolkits('Do not use Gmail. Use GitHub. Fit a linear regression to the market outlook.'),['github']);
-  assert.deepEqual(referencedToolkits('Use Linear to track work. Search with SWARM_APPS_SEARCH.'),['linear']);
+  assert.deepEqual(referencedToolkits('Do not use GMAIL_SEND_EMAIL. Use GITHUB_LIST_COMMITS.'),['github']);
+  assert.deepEqual(referencedToolkits('Use Linear to track work. Search with SWARM_APPS_SEARCH.'),[]);
+  assert.deepEqual(referencedToolkits('Compare USD_EUR rates and the API_KEY_ROTATION policy.'),[],'unknown slug prefixes are not apps');
+});
+
+// Owner report: account apps named in prose were drawn as this bot's inputs.
+const PROSE=['Gmail is not an input for this bot','Send me a report every Monday','Build a stripe-like checkout page','Fit a linear regression to the market outlook'];
+test('the four reported prose strings never become apps, in the matcher or end to end',()=>{
+  for(const text of PROSE) assert.deepEqual(referencedToolkits(text),[],text);
+  recordFlowConnections(f.userId,[{id:'gmail',name:'Gmail'},{id:'github',name:'GitHub'},{id:'monday',name:'Monday'},{id:'stripe',name:'Stripe'},{id:'linear',name:'Linear'}]);
+  const prior=(db.prepare('SELECT brief FROM bot_setups WHERE bot_id=?').get(f.quinn.id) as any).brief;
+  db.prepare('UPDATE bot_setups SET brief=? WHERE bot_id=?').run(JSON.stringify({...JSON.parse(prior),purpose:PROSE.join('. '),responsibilities:PROSE,shared_resources:PROSE}),f.quinn.id);
+  insert('skills',{id:'prose-skill',bot_id:f.quinn.id,name:'Prose skill',body:PROSE.join('\n'),created_at:f.time});
+  insert('routines',{id:'prose-routine',bot_id:f.quinn.id,name:'Weekly report',schedule:'0 9 * * 1',prompt:PROSE.join('. '),timezone:'UTC',enabled:1,created_at:f.time});
+  try {
+    const model=getFlow(f.userId,f.quinn.id);
+    assert.equal(lane(model,'inputs').nodes.filter((n:any)=>n.kind==='app').length,0);
+    assert.ok(!lane(model,'sources').nodes.some((n:any)=>/gmail|monday|stripe|linear/i.test(n.label)));
+    assert.deepEqual(readFlowInputs(f.userId,f.quinn.id).apps,[]);
+    assert.deepEqual(getFlowDefinition(f.userId,f.quinn.id).connections,[]);
+  } finally {
+    db.prepare("DELETE FROM routines WHERE id='prose-routine'").run();db.prepare("DELETE FROM skills WHERE id='prose-skill'").run();
+    db.prepare('UPDATE bot_setups SET brief=? WHERE bot_id=?').run(prior,f.quinn.id);
+    recordFlowConnections(f.userId,[{id:'gmail',name:'Gmail'},{id:'github',name:'GitHub'}]);
+  }
+});
+
+test('explicit slugs, declarations, event triggers and check slugs are the only definition evidence',()=>{
+  assert.deepEqual(referencedToolkits('Send with GMAIL_SEND_EMAIL. toolkit: notion'),['gmail','notion']);
+  assert.deepEqual(referencedToolkits('Never call GMAIL_SEND_EMAIL here.'),[]);
+  assert.deepEqual(referencedToolkits('Post with MICROSOFT_TEAMS_SEND_MESSAGE.'),['microsoft_teams']);
+  const ids=readFlowInputs(f.userId,f.trading.id).apps.map(a=>a.id);
+  assert.deepEqual(ids,['github'],'tool calls, routine slug and event trigger all resolve to GitHub only');
+});
+
+test('long lanes are capped with a more count; artifacts and app usage are grouped, not listed',async()=>{
+  const {appendRow}=await import('../server/src/store.js');
+  for(let i=0;i<40;i++) insert('output_artifacts',{id:`cap-artifact-${i}`,user_id:f.userId,bot_id:f.trading.id,filename:`private-name-${i}.${i%2?'md':'png'}`,mime_type:'text/plain',size:1,sha256:'x',source_key:`cap-${i}`,created_at:f.time+i});
+  for(let i=0;i<12;i++) appendRow(f.trading.id,'tool-call',{type:'tool-call',callId:`cap-call-${i}`,name:'SWARM_APPS_EXECUTE',args:{tool_slug:`CAPKIT${i}_DO_WORK`},status:'done'});
+  try {
+    const model=getFlow(f.userId,f.trading.id),out=lane(model,'outputs'),inputs=lane(model,'inputs');
+    assert.deepEqual(out.nodes.filter((n:any)=>n.kind==='report'||n.kind==='files').map((n:any)=>n.label),['Reports','Files','Saved results']);
+    assert.equal(out.nodes.find((n:any)=>n.label==='Reports').detail,'21 reports. Latest: private-name-39.md');
+    assert.equal(out.nodes.find((n:any)=>n.label==='Files').detail,'20 files. Latest: private-name-38.png');
+    assert.doesNotMatch(JSON.stringify(model),/private-name-(?!3[89])/,'only the latest names appear');
+    for(const l of model.lanes) assert.ok(l.nodes.length<=(l.id==='steps'?12:8),l.id);
+    assert.equal(inputs.nodes.length,8);assert.equal(inputs.more,1+12+1-8,'built-ins, 12 used kits and GitHub');
+    assert.equal(lane(model,'triggers').nodes[0].kind,'message','chat trigger leads the lane');
+  } finally {
+    db.prepare("DELETE FROM output_artifacts WHERE id LIKE 'cap-artifact-%'").run();
+    db.prepare("DELETE FROM rows WHERE bot_id=? AND kind='tool-call' AND json_extract(body,'$.callId') LIKE 'cap-call-%'").run(f.trading.id);
+  }
+});
+
+test('an empty routine timezone means UTC in the label and the next run',()=>{
+  const prior=(db.prepare("SELECT timezone FROM routines WHERE id='flow-cron'").get() as any).timezone;
+  db.prepare("UPDATE routines SET timezone='' WHERE id='flow-cron'").run();
+  try {
+    const cron=nodes(buildFlowModel(at(f.trading.id))).find((n:any)=>n.kind==='routine');
+    assert.match(cron.detail,/· UTC$/);assert.equal(cron.nextRun,Date.parse('2026-12-08T09:00:00Z'));
+    assert.equal(cron.facts.find((x:any)=>x.label==='Timezone').value,'UTC');
+    const definition=getFlowDefinition(f.userId,f.trading.id);
+    assert.ok(definition.triggers.some(t=>t.kind==='schedule'&&t.detail==='Weekdays 09:00 · UTC'));
+  } finally { db.prepare("UPDATE routines SET timezone=? WHERE id='flow-cron'").run(prior); }
+});
+
+test('definition projection has configuration only: no ids, timestamps, runtime or errors, and checks ownership',()=>{
+  const d=getFlowDefinition(f.userId,f.trading.id),text=JSON.stringify(d);
+  assert.equal(d.v,1);assert.equal(d.name,'Trading Agent Builder');assert.equal(d.purpose,'Build and verify trading strategies.');
+  assert.deepEqual(d.connections,[{kind:'app',name:'GitHub'}]);
+  assert.deepEqual(d.triggers.map(t=>t.kind),['message','schedule','event']);
+  assert.deepEqual(d.reasoning.skills,[{name:'Strategy validation',revisions:2}]);
+  assert.equal(d.reasoning.effort,'high');assert.equal(d.reasoning.model,'fixture-trading-model');
+  assert.deepEqual(d.handoffs,[{direction:'sends to',peer:'Quinn',mode:'suggest',trigger:'task_done'}]);
+  for(const id of [f.trading.id,f.quinn.id,'flow-cron','flow-event','flow-skill','flow-link','flow-artifact','flow-run']) assert.ok(!text.includes(id),id);
+  assert.doesNotMatch(text,/Market data request failed|strategy-report|lastRun|nextRun|lastError|created|\b1[0-9]{12}\b/);
+  const q=getFlowDefinition(f.userId,f.quinn.id);
+  assert.deepEqual(q.connections,[]);assert.deepEqual(q.triggers.map(t=>t.kind),['message']);
+  assert.throws(()=>getFlowDefinition('flow-other',f.trading.id),/Agent not found/);
+  assert.throws(()=>getFlowDefinition(f.userId,f.foreign.id),/Agent not found/);
+});
+
+test('uncertain jobs show the recorded run error, or a plain fallback',async()=>{
+  const now=f.time+86400000;
+  insert('agent_jobs',{id:'uncertain-job',user_id:f.userId,bot_id:f.trading.id,trigger:'{"type":"user"}',state:'uncertain',created_at:now,started_at:now,finished_at:now+10});
+  insert('agent_jobs',{id:'uncertain-quiet',user_id:f.userId,bot_id:f.trading.id,trigger:'{"type":"user"}',state:'uncertain',created_at:now-1});
+  insert('activity_events',{user_id:f.userId,bot_id:f.trading.id,generation:99,seq:1,data:JSON.stringify({id:999001,key:`${f.trading.id}:99:1`,botId:f.trading.id,generation:99,seq:1,callId:'uncertain-call',runId:'uncertain-job',audience:'user',tool:'shell',app:'Shell',action:'Run a command',args:'',stepText:'',status:'error',summary:'Exchange rejected the order. token=private-fixture'}),created_at:now+5});
+  const body=await (await activityApi.request(`/bots/${f.trading.id}/runs?limit=2`,{headers:cookie()})).json();
+  assert.deepEqual(body.runs.map((r:any)=>r.id),['job:uncertain-job','job:uncertain-quiet']);
+  assert.match(body.runs[0].error,/^Exchange rejected the order/);assert.doesNotMatch(body.runs[0].error,/private-fixture/);
+  assert.equal(body.runs[1].error,'The run ended without a confirmed result.');
+  db.prepare("DELETE FROM activity_events WHERE generation=99 AND bot_id=?").run(f.trading.id);
+  db.prepare("DELETE FROM agent_jobs WHERE id IN ('uncertain-job','uncertain-quiet')").run();
+});
+
+test('bot runs: 20k jobs with 374 uncertain and 2k routine runs page under 50 ms with exact totals',async()=>{
+  const {createBot}=await import('../server/src/bots.js');
+  const bot=createBot(f.userId,{name:'Busy runner'}),base=f.time-30*86400000;
+  const job=db.prepare('INSERT INTO agent_jobs(id,user_id,bot_id,trigger,state,created_at,started_at,finished_at) VALUES(?,?,?,?,?,?,?,?)');
+  const run=db.prepare("INSERT INTO routine_executions(id,user_id,bot_id,routine_id,routine_name,fire_key,kind,job_id,status,created_at,started_at,finished_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)");
+  const event=db.prepare('INSERT INTO activity_events(user_id,bot_id,generation,seq,data,created_at) VALUES(?,?,?,?,?,?)');
+  db.transaction(()=>{
+    for(let i=0;i<20000;i++) {
+      const at=base+i*100,uncertain=i%53===0&&i<374*53;
+      job.run(`busy-${i}`,f.userId,bot.id,'{"type":"user"}',uncertain?'uncertain':'completed',at,at,at+50);
+      if(i%10===1) run.run(`busy-run-${i}`,f.userId,bot.id,'busy-routine','Busy routine',`fire-${i}`,'schedule',`busy-${i}`,'completed',at,at,at+50);
+      event.run(f.userId,bot.id,7,i,JSON.stringify({id:i,botId:bot.id,runId:`busy-${i}`,status:uncertain?'error':'done',summary:uncertain?`Run ${i} failed`:'Done',app:'Shell',action:'Run',args:'',stepText:''}),at+10);
+    }
+  })();
+  assert.equal((db.prepare("SELECT count(*) n FROM agent_jobs WHERE bot_id=? AND state='uncertain'").get(bot.id) as any).n,374);
+  const {botRuns}=await import('../server/src/activity/bot-runs.js');
+  botRuns(f.userId,bot.id,30);
+  const timed=(fn:()=>any)=>{const t=performance.now();const r=fn();return {r,ms:performance.now()-t};};
+  const first=timed(()=>botRuns(f.userId,bot.id,100,undefined,undefined,f.time));
+  assert.equal(first.r.total,20000);assert.equal(first.r.runs.length,100);
+  // Walk to the oldest uncertain jobs, where the old correlated scan was slowest.
+  let cursor=first.r.next,page:any=first.r,slowest=first.ms,pages=1,seen=new Set(first.r.runs.map((r:any)=>r.id));
+  while(cursor){const p=timed(()=>botRuns(f.userId,bot.id,100,cursor,undefined,f.time));slowest=Math.max(slowest,p.ms);page=p.r;cursor=p.r.next;pages++;for(const r of p.r.runs){assert.ok(!seen.has(r.id));seen.add(r.id);}}
+  assert.equal(seen.size,20000);assert.equal(pages,200);
+  const oldest=page.runs.at(-1);assert.equal(oldest.id,'job:busy-0');assert.equal(oldest.error,'Run 0 failed');
+  console.log(`BOT RUNS first=${first.ms.toFixed(2)}ms slowest_page=${slowest.toFixed(2)}ms pages=${pages}`);
+  assert.ok(first.ms<50,`${first.ms}ms`);assert.ok(slowest<50,`${slowest}ms`);
+  db.prepare('DELETE FROM bots WHERE id=?').run(bot.id);
 });

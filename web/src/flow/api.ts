@@ -22,8 +22,9 @@ async function request<T>(path: string, method = 'GET', body?: unknown, signal?:
 export type LinkInput = Pick<HandoffLink, 'toBotId' | 'mode' | 'trigger' | 'template' | 'autoApproveLoops'>;
 export const flowApi = {
   hasRuns: async (id: string, signal?: AbortSignal) => {
-    const response = await fetch(`/api/bots/${encodeURIComponent(id)}/flow`, { credentials: 'include', signal });
-    if (response.status === 503) { const error = await response.json().catch(() => ({})); if (error.code === 'disabled') throw new ApiError(503, error.error, error.code); }
+    // HEAD reads the header without transferring the model; the shared Flow fetch stays the only GET.
+    const response = await fetch(`/api/bots/${encodeURIComponent(id)}/flow`, { method: 'HEAD', credentials: 'include', signal });
+    if (response.status === 503) throw new ApiError(503, 'Agent flow is unavailable.', 'disabled');
     return !response.ok || response.headers.get('X-Flow-Has-Runs') !== '0';
   },
   get: async (id: string, signal?: AbortSignal) => {
@@ -73,4 +74,11 @@ export function restoreFlowFocus(botId: string, root: HTMLElement | null) {
 window.addEventListener('hashchange', announce);
 window.addEventListener('popstate', announce);
 // The shared per-user SSE handler invalidates mounted Flow surfaces.
-export function notifyFlow(botId: string) { useConfigUI.getState().bump(`flow:${botId}`); }
+// A version names the model the server already built, so clients holding it skip the fetch.
+const announced = new Map<string, number>();
+export function notifyFlow(botId: string, version?: number) {
+  announced.set(botId, Math.max(announced.get(botId) ?? -1, typeof version === 'number' ? version : Infinity));
+  useConfigUI.getState().bump(`flow:${botId}`);
+}
+/** Consumes the newest announced version for a bot. Infinity means any newer model. */
+export function announcedFlowVersion(botId: string) { const version = announced.get(botId) ?? Infinity; announced.delete(botId); return version; }

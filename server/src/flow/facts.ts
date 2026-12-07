@@ -3,7 +3,17 @@ import type { FlowNode } from './model-types.js';
 
 export const parse = <T>(raw: string | null | undefined, fallback: T): T => { try { const value = raw ? JSON.parse(raw) : fallback; return (value == null || Array.isArray(fallback) && !Array.isArray(value)) ? fallback : value; } catch { return fallback; } };
 /** Only public display facts leave this boundary. Never expose payloads, URLs or connection identifiers. */
+// Flow reads repeat the same labels every poll. Redaction is pure, so results are memoized (bounded).
+const memo = new Map<string, string>();
 export function safeText(value: string, limit = 240): string {
+  const key = `${limit}:${value}`, hit = memo.get(key);
+  if (hit !== undefined) return hit;
+  if (memo.size >= 4000) memo.clear();
+  const result = redactedText(value, limit);
+  memo.set(key, result);
+  return result;
+}
+function redactedText(value: string, limit: number): string {
   const clean = redactText(value).replace(/\b(?:connectedAccountId|connected_account_id|connection[_ -]?id)["']?\s*[:=]\s*["']?[^\s,"'}]+/gi, 'connection: [redacted]')
     .replace(/\b(?:ca|con|conn)_[A-Za-z0-9_-]+\b/g, '[redacted]').replace(/[\u2013\u2014]/g, ', ').replace(/\s+/g, ' ').trim();
   if (clean.length <= limit) return clean;

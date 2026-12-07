@@ -1,6 +1,7 @@
 {
-  "v": 1,
+  "v": 2,
   "botId": "flow-odd",
+  "purpose": "",
   "version": 1,
   "inputsHash": "24fcc51a6294a8da2654842a8b4cad72994caf3e8a10f3ba60c5b19cf84c6be7",
   "generatedAt": 0,
@@ -9,50 +10,66 @@
     {
       "id": "triggers",
       "label": "Triggers",
+      "emptyText": "No schedules. This bot runs when you message it.",
       "nodes": [
         {
+          "state": "ok",
+          "lastRun": null,
+          "nextRun": null,
+          "lastError": null,
           "id": "triggers:message:chat",
           "kind": "message",
-          "label": "You message me",
+          "label": "Messages from you",
           "target": {
             "hash": "#bot/flow-odd"
           },
-          "state": "ok"
+          "order": 0
         }
       ],
-      "more": 0
+      "more": 0,
+      "notes": [
+        "No schedules. This bot runs when you message it."
+      ]
     },
     {
       "id": "inputs",
-      "label": "Inputs",
+      "label": "Connections and tools",
+      "emptyText": "No connected apps used yet.",
+      "nodes": [],
+      "more": 0
+    },
+    {
+      "id": "sources",
+      "label": "Sources",
+      "emptyText": "No sources configured or ingested yet.",
       "nodes": [],
       "more": 0
     },
     {
       "id": "steps",
-      "label": "Steps",
+      "label": "Reasoning and learning",
+      "emptyText": "No reasoning configuration recorded.",
+      "nodes": [],
+      "more": 0
+    },
+    {
+      "id": "memory",
+      "label": "Memory and knowledge",
+      "emptyText": "No memories or shared knowledge yet.",
+      "nodes": [],
+      "more": 0
+    },
+    {
+      "id": "handoffs",
+      "label": "Handoffs",
+      "emptyText": "No handoffs or loops yet.",
       "nodes": [],
       "more": 0
     },
     {
       "id": "outputs",
       "label": "Outputs",
-      "nodes": [
-        {
-          "id": "outputs:message_out:chat",
-          "kind": "message_out",
-          "label": "Chat messages",
-          "target": {
-            "hash": "#settings/messaging"
-          },
-          "state": "ok"
-        }
-      ],
-      "more": 0
-    },
-    {
-      "id": "handoffs",
-      "label": "Handoffs",
+      "emptyText": "No files, reports, tasks or sent messages yet.",
       "nodes": [],
       "more": 0
     }

@@ -16,7 +16,7 @@ flowApi.get('/bots/:id/flow', c => {
   const model = getFlow(c.get('user').id, c.req.param('id'));
   const etag = `"${model.botId}:${model.version}"`;
   c.header('ETag', etag);
-  c.header('X-Flow-Has-Runs', hasTable('agent_jobs') && db.prepare('SELECT 1 FROM agent_jobs WHERE bot_id=? LIMIT 1').get(model.botId) ? '1' : '0');
+  c.header('X-Flow-Has-Runs', hasTable('agent_jobs') && db.prepare('SELECT 1 FROM agent_jobs WHERE user_id=? AND bot_id=? LIMIT 1').get(c.get('user').id, model.botId) ? '1' : '0');
   if (c.req.header('If-None-Match') === etag) return c.body(null, 304);
   return c.json(model);
 });

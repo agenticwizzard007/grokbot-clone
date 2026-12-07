@@ -2,7 +2,7 @@ export interface FlowModel {
   v: 2; purpose: string; botId: string; version: number;             // version = monotonic per bot
   inputsHash: string;                               // deterministic definition and runtime fingerprint
   generatedAt: number; source: 'auto' | 'agent+auto';
-  lanes: { id: 'triggers'|'inputs'|'sources'|'steps'|'memory'|'outputs'|'handoffs'; label: string; nodes: FlowNode[]; more: number; emptyText?: string; notes?: string[] }[];  // all nodes are retained; the UI expands after five
+  lanes: { id: 'triggers'|'inputs'|'sources'|'steps'|'memory'|'outputs'|'handoffs'; label: string; nodes: FlowNode[]; more: number; emptyText?: string; notes?: string[] }[];  // at most eight nodes (twelve for steps); more counts the rest
   loopBack: { kind: 'repeats' | 'waits'; label: string };
   warnings: string[];                                // e.g. 'No instructions yet'
 }

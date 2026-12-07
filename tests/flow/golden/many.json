@@ -1,6 +1,7 @@
 {
-  "v": 1,
+  "v": 2,
   "botId": "flow-many",
+  "purpose": "",
   "version": 1,
   "inputsHash": "09814ef23adc39aed2297d11ac8263de47379c69e685053fe32c233c3d9b7a1b",
   "generatedAt": 0,
@@ -9,218 +10,413 @@
     {
       "id": "triggers",
       "label": "Triggers",
+      "emptyText": "No schedules. This bot runs when you message it.",
       "nodes": [
         {
-          "id": "triggers:routine:r0",
-          "kind": "routine",
-          "label": "Routine 0",
+          "state": "ok",
+          "lastRun": null,
+          "nextRun": null,
+          "lastError": null,
+          "id": "triggers:message:chat",
+          "kind": "message",
+          "label": "Messages from you",
+          "target": {
+            "hash": "#bot/flow-many"
+          },
+          "order": 0
+        },
+        {
+          "state": "ok",
+          "lastRun": null,
+          "nextRun": null,
+          "lastError": null,
+          "badge": "Schedule",
+          "detail": "Weekdays 08:00 · UTC",
           "target": {
             "hash": "#bot/flow-many/settings/routines",
             "focus": "routine:r0"
           },
-          "state": "ok",
-          "detail": "Weekdays 08:00"
+          "id": "triggers:routine:r0",
+          "kind": "routine",
+          "label": "Routine 0",
+          "order": 1
         },
         {
-          "id": "triggers:routine:r1",
-          "kind": "routine",
-          "label": "Routine 1",
+          "state": "ok",
+          "lastRun": null,
+          "nextRun": null,
+          "lastError": null,
+          "badge": "Schedule",
+          "detail": "Weekdays 08:00 · UTC",
           "target": {
             "hash": "#bot/flow-many/settings/routines",
             "focus": "routine:r1"
           },
-          "state": "ok",
-          "detail": "Weekdays 08:00"
+          "id": "triggers:routine:r1",
+          "kind": "routine",
+          "label": "Routine 1",
+          "order": 2
         },
         {
-          "id": "triggers:routine:r2",
-          "kind": "routine",
-          "label": "Routine 2",
+          "state": "ok",
+          "lastRun": null,
+          "nextRun": null,
+          "lastError": null,
+          "badge": "Schedule",
+          "detail": "Weekdays 08:00 · UTC",
           "target": {
             "hash": "#bot/flow-many/settings/routines",
             "focus": "routine:r2"
           },
-          "state": "ok",
-          "detail": "Weekdays 08:00"
+          "id": "triggers:routine:r2",
+          "kind": "routine",
+          "label": "Routine 2",
+          "order": 3
         },
         {
-          "id": "triggers:routine:r3",
-          "kind": "routine",
-          "label": "Routine 3",
+          "state": "ok",
+          "lastRun": null,
+          "nextRun": null,
+          "lastError": null,
+          "badge": "Schedule",
+          "detail": "Weekdays 08:00 · UTC",
           "target": {
             "hash": "#bot/flow-many/settings/routines",
             "focus": "routine:r3"
           },
-          "state": "ok",
-          "detail": "Weekdays 08:00"
+          "id": "triggers:routine:r3",
+          "kind": "routine",
+          "label": "Routine 3",
+          "order": 4
         },
         {
-          "id": "triggers:routine:r4",
-          "kind": "routine",
-          "label": "Routine 4",
+          "state": "ok",
+          "lastRun": null,
+          "nextRun": null,
+          "lastError": null,
+          "badge": "Schedule",
+          "detail": "Weekdays 08:00 · UTC",
           "target": {
             "hash": "#bot/flow-many/settings/routines",
             "focus": "routine:r4"
           },
+          "id": "triggers:routine:r4",
+          "kind": "routine",
+          "label": "Routine 4",
+          "order": 5
+        },
+        {
           "state": "ok",
-          "detail": "Weekdays 08:00"
+          "lastRun": null,
+          "nextRun": null,
+          "lastError": null,
+          "badge": "Schedule",
+          "detail": "Weekdays 08:00 · UTC",
+          "target": {
+            "hash": "#bot/flow-many/settings/routines",
+            "focus": "routine:r5"
+          },
+          "id": "triggers:routine:r5",
+          "kind": "routine",
+          "label": "Routine 5",
+          "order": 6
+        },
+        {
+          "state": "ok",
+          "lastRun": null,
+          "nextRun": null,
+          "lastError": null,
+          "badge": "Schedule",
+          "detail": "Weekdays 08:00 · UTC",
+          "target": {
+            "hash": "#bot/flow-many/settings/routines",
+            "focus": "routine:r6"
+          },
+          "id": "triggers:routine:r6",
+          "kind": "routine",
+          "label": "Routine 6",
+          "order": 7
         }
       ],
-      "more": 26
+      "more": 23
     },
     {
       "id": "inputs",
-      "label": "Inputs",
+      "label": "Connections and tools",
+      "emptyText": "No connected apps used yet.",
       "nodes": [
         {
-          "id": "inputs:app:app0",
-          "kind": "app",
-          "label": "Connected app 0",
+          "state": "ok",
+          "lastRun": null,
+          "nextRun": null,
+          "lastError": null,
+          "detail": "Status unknown",
+          "logo": {
+            "kind": "toolkit",
+            "id": "app0"
+          },
           "target": {
             "hash": "#settings/apps",
             "focus": "app:app0"
           },
-          "state": "ok",
-          "logo": {
-            "kind": "toolkit",
-            "id": "app0"
-          }
+          "id": "inputs:app:app0",
+          "kind": "app",
+          "label": "Connected app 0",
+          "order": 0
         },
         {
-          "id": "inputs:app:app1",
-          "kind": "app",
-          "label": "Connected app 1",
+          "state": "ok",
+          "lastRun": null,
+          "nextRun": null,
+          "lastError": null,
+          "detail": "Status unknown",
+          "logo": {
+            "kind": "toolkit",
+            "id": "app1"
+          },
           "target": {
             "hash": "#settings/apps",
             "focus": "app:app1"
           },
-          "state": "ok",
-          "logo": {
-            "kind": "toolkit",
-            "id": "app1"
-          }
+          "id": "inputs:app:app1",
+          "kind": "app",
+          "label": "Connected app 1",
+          "order": 1
         },
         {
-          "id": "inputs:app:app10",
-          "kind": "app",
-          "label": "Connected app 10",
+          "state": "ok",
+          "lastRun": null,
+          "nextRun": null,
+          "lastError": null,
+          "detail": "Status unknown",
+          "logo": {
+            "kind": "toolkit",
+            "id": "app10"
+          },
           "target": {
             "hash": "#settings/apps",
             "focus": "app:app10"
           },
-          "state": "ok",
-          "logo": {
-            "kind": "toolkit",
-            "id": "app10"
-          }
+          "id": "inputs:app:app10",
+          "kind": "app",
+          "label": "Connected app 10",
+          "order": 2
         },
         {
-          "id": "inputs:app:app11",
-          "kind": "app",
-          "label": "Connected app 11",
+          "state": "ok",
+          "lastRun": null,
+          "nextRun": null,
+          "lastError": null,
+          "detail": "Status unknown",
+          "logo": {
+            "kind": "toolkit",
+            "id": "app11"
+          },
           "target": {
             "hash": "#settings/apps",
             "focus": "app:app11"
           },
-          "state": "ok",
-          "logo": {
-            "kind": "toolkit",
-            "id": "app11"
-          }
+          "id": "inputs:app:app11",
+          "kind": "app",
+          "label": "Connected app 11",
+          "order": 3
         },
         {
-          "id": "inputs:app:app12",
-          "kind": "app",
-          "label": "Connected app 12",
+          "state": "ok",
+          "lastRun": null,
+          "nextRun": null,
+          "lastError": null,
+          "detail": "Status unknown",
+          "logo": {
+            "kind": "toolkit",
+            "id": "app12"
+          },
           "target": {
             "hash": "#settings/apps",
             "focus": "app:app12"
           },
+          "id": "inputs:app:app12",
+          "kind": "app",
+          "label": "Connected app 12",
+          "order": 4
+        },
+        {
           "state": "ok",
+          "lastRun": null,
+          "nextRun": null,
+          "lastError": null,
+          "detail": "Status unknown",
           "logo": {
             "kind": "toolkit",
-            "id": "app12"
-          }
+            "id": "app13"
+          },
+          "target": {
+            "hash": "#settings/apps",
+            "focus": "app:app13"
+          },
+          "id": "inputs:app:app13",
+          "kind": "app",
+          "label": "Connected app 13",
+          "order": 5
+        },
+        {
+          "state": "ok",
+          "lastRun": null,
+          "nextRun": null,
+          "lastError": null,
+          "detail": "Status unknown",
+          "logo": {
+            "kind": "toolkit",
+            "id": "app14"
+          },
+          "target": {
+            "hash": "#settings/apps",
+            "focus": "app:app14"
+          },
+          "id": "inputs:app:app14",
+          "kind": "app",
+          "label": "Connected app 14",
+          "order": 6
+        },
+        {
+          "state": "ok",
+          "lastRun": null,
+          "nextRun": null,
+          "lastError": null,
+          "detail": "Status unknown",
+          "logo": {
+            "kind": "toolkit",
+            "id": "app15"
+          },
+          "target": {
+            "hash": "#settings/apps",
+            "focus": "app:app15"
+          },
+          "id": "inputs:app:app15",
+          "kind": "app",
+          "label": "Connected app 15",
+          "order": 7
         }
       ],
-      "more": 35
+      "more": 32
+    },
+    {
+      "id": "sources",
+      "label": "Sources",
+      "emptyText": "No sources configured or ingested yet.",
+      "nodes": [],
+      "more": 0
     },
     {
       "id": "steps",
-      "label": "Steps",
+      "label": "Reasoning and learning",
+      "emptyText": "No reasoning configuration recorded.",
       "nodes": [
         {
-          "id": "steps:step:1",
+          "state": "ok",
+          "lastRun": null,
+          "nextRun": null,
+          "lastError": null,
+          "badge": "From instructions",
+          "id": "steps:step:0",
           "kind": "step",
           "label": "Review section 1",
           "target": {
             "hash": "#bot/flow-many/details/setup/responsibilities"
           },
-          "state": "ok",
-          "badge": "Auto"
+          "order": 0
         },
         {
-          "id": "steps:step:2",
+          "state": "ok",
+          "lastRun": null,
+          "nextRun": null,
+          "lastError": null,
+          "badge": "From instructions",
+          "id": "steps:step:1",
           "kind": "step",
           "label": "Review section 2",
           "target": {
             "hash": "#bot/flow-many/details/setup/responsibilities"
           },
-          "state": "ok",
-          "badge": "Auto"
+          "order": 1
         },
         {
-          "id": "steps:step:3",
+          "state": "ok",
+          "lastRun": null,
+          "nextRun": null,
+          "lastError": null,
+          "badge": "From instructions",
+          "id": "steps:step:2",
           "kind": "step",
           "label": "Review section 3",
           "target": {
             "hash": "#bot/flow-many/details/setup/responsibilities"
           },
-          "state": "ok",
-          "badge": "Auto"
+          "order": 2
         },
         {
-          "id": "steps:step:4",
+          "state": "ok",
+          "lastRun": null,
+          "nextRun": null,
+          "lastError": null,
+          "badge": "From instructions",
+          "id": "steps:step:3",
           "kind": "step",
           "label": "Review section 4",
           "target": {
             "hash": "#bot/flow-many/details/setup/responsibilities"
           },
-          "state": "ok",
-          "badge": "Auto"
+          "order": 3
         },
         {
-          "id": "steps:step:5",
+          "state": "ok",
+          "lastRun": null,
+          "nextRun": null,
+          "lastError": null,
+          "badge": "From instructions",
+          "id": "steps:step:4",
           "kind": "step",
           "label": "Review section 5",
           "target": {
             "hash": "#bot/flow-many/details/setup/responsibilities"
           },
-          "state": "ok",
-          "badge": "Auto"
-        }
-      ],
-      "more": 1
-    },
-    {
-      "id": "outputs",
-      "label": "Outputs",
-      "nodes": [
+          "order": 4
+        },
         {
-          "id": "outputs:message_out:chat",
-          "kind": "message_out",
-          "label": "Chat messages",
+          "state": "ok",
+          "lastRun": null,
+          "nextRun": null,
+          "lastError": null,
+          "badge": "From instructions",
+          "id": "steps:step:5",
+          "kind": "step",
+          "label": "Review section 6",
           "target": {
-            "hash": "#settings/messaging"
+            "hash": "#bot/flow-many/details/setup/responsibilities"
           },
-          "state": "ok"
+          "order": 5
         }
       ],
       "more": 0
     },
     {
+      "id": "memory",
+      "label": "Memory and knowledge",
+      "emptyText": "No memories or shared knowledge yet.",
+      "nodes": [],
+      "more": 0
+    },
+    {
       "id": "handoffs",
       "label": "Handoffs",
+      "emptyText": "No handoffs or loops yet.",
+      "nodes": [],
+      "more": 0
+    },
+    {
+      "id": "outputs",
+      "label": "Outputs",
+      "emptyText": "No files, reports, tasks or sent messages yet.",
       "nodes": [],
       "more": 0
     }

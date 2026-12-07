@@ -1,6 +1,7 @@
 {
-  "v": 1,
+  "v": 2,
   "botId": "flow-long",
+  "purpose": "",
   "version": 1,
   "inputsHash": "6009e35bc73a09821e4c236f191f2aac8bdbd8efd4391bd514067e540032cf54",
   "generatedAt": 0,
@@ -9,96 +10,129 @@
     {
       "id": "triggers",
       "label": "Triggers",
+      "emptyText": "No schedules. This bot runs when you message it.",
       "nodes": [
         {
+          "state": "ok",
+          "lastRun": null,
+          "nextRun": null,
+          "lastError": null,
           "id": "triggers:message:chat",
           "kind": "message",
-          "label": "You message me",
+          "label": "Messages from you",
           "target": {
             "hash": "#bot/flow-long"
           },
-          "state": "ok"
+          "order": 0
         }
       ],
-      "more": 0
+      "more": 0,
+      "notes": [
+        "No schedules. This bot runs when you message it."
+      ]
     },
     {
       "id": "inputs",
-      "label": "Inputs",
+      "label": "Connections and tools",
+      "emptyText": "No connected apps used yet.",
       "nodes": [
         {
-          "id": "inputs:app:long",
-          "kind": "app",
-          "label": "An unusually long integration label for",
+          "state": "ok",
+          "lastRun": null,
+          "nextRun": null,
+          "lastError": null,
+          "detail": "Status unknown",
+          "logo": {
+            "kind": "toolkit",
+            "id": "long"
+          },
           "target": {
             "hash": "#settings/apps",
             "focus": "app:long"
           },
-          "state": "ok",
-          "logo": {
-            "kind": "toolkit",
-            "id": "long"
-          }
+          "id": "inputs:app:long",
+          "kind": "app",
+          "label": "An unusually long integration label for wrapping",
+          "order": 0
         }
       ],
       "more": 0
     },
     {
+      "id": "sources",
+      "label": "Sources",
+      "emptyText": "No sources configured or ingested yet.",
+      "nodes": [],
+      "more": 0
+    },
+    {
       "id": "steps",
-      "label": "Steps",
+      "label": "Reasoning and learning",
+      "emptyText": "No reasoning configuration recorded.",
       "nodes": [
         {
+          "state": "ok",
+          "lastRun": null,
+          "nextRun": null,
+          "lastError": null,
+          "badge": "From instructions",
+          "id": "steps:step:0",
+          "kind": "step",
+          "label": "Review the exceptionally detailed collection of…",
+          "target": {
+            "hash": "#bot/flow-long/details/setup/responsibilities"
+          },
+          "order": 0
+        },
+        {
+          "state": "ok",
+          "lastRun": null,
+          "nextRun": null,
+          "lastError": null,
+          "badge": "From instructions",
           "id": "steps:step:1",
           "kind": "step",
-          "label": "Review the exceptionally detailed",
+          "label": "Summarize the research findings with sources",
           "target": {
             "hash": "#bot/flow-long/details/setup/responsibilities"
           },
-          "state": "ok",
-          "badge": "Auto"
+          "order": 1
         },
         {
+          "state": "ok",
+          "lastRun": null,
+          "nextRun": null,
+          "lastError": null,
+          "badge": "From instructions",
           "id": "steps:step:2",
-          "kind": "step",
-          "label": "Summarize the research findings with",
-          "target": {
-            "hash": "#bot/flow-long/details/setup/responsibilities"
-          },
-          "state": "ok",
-          "badge": "Auto"
-        },
-        {
-          "id": "steps:step:3",
           "kind": "step",
           "label": "Send the finished report",
           "target": {
             "hash": "#bot/flow-long/details/setup/responsibilities"
           },
-          "state": "ok",
-          "badge": "Auto"
+          "order": 2
         }
       ],
       "more": 0
     },
     {
-      "id": "outputs",
-      "label": "Outputs",
-      "nodes": [
-        {
-          "id": "outputs:message_out:chat",
-          "kind": "message_out",
-          "label": "Chat messages",
-          "target": {
-            "hash": "#settings/messaging"
-          },
-          "state": "ok"
-        }
-      ],
+      "id": "memory",
+      "label": "Memory and knowledge",
+      "emptyText": "No memories or shared knowledge yet.",
+      "nodes": [],
       "more": 0
     },
     {
       "id": "handoffs",
       "label": "Handoffs",
+      "emptyText": "No handoffs or loops yet.",
+      "nodes": [],
+      "more": 0
+    },
+    {
+      "id": "outputs",
+      "label": "Outputs",
+      "emptyText": "No files, reports, tasks or sent messages yet.",
       "nodes": [],
       "more": 0
     }

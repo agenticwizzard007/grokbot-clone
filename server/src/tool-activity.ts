@@ -17,6 +17,9 @@ export function rememberToolkits(items: readonly { slug?: string; name?: string;
   }
 }
 
+/** True for curated or catalog toolkits. Used to validate explicit action slugs, never to match prose. */
+export const isKnownToolkit = (value: string) => { const key = toolkitKey(value); return !!KNOWN_TOOLKITS[key] || catalogToolkits.has(key); };
+
 /** True when the app catalog has artwork for this toolkit, so its logo can be shown instead of a letter. */
 export const toolkitHasLogo = (value: unknown) => typeof value === 'string' && !!catalogToolkits.get(toolkitKey(value))?.logo;
 

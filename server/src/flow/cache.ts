@@ -1,9 +1,9 @@
 import { readBotDefinition } from './read.js';
-import { hasTable } from './storage.js';
+import { ensureFlowIndexes, hasTable } from './storage.js';
 export { hasTable } from './storage.js';
 import { db } from '../db.js';
 import { hub } from '../lib/hub.js';
-import { transactionWithEffects } from '../lib/commit-effects.js';
+import { afterCommit, transactionWithEffects } from '../lib/commit-effects.js';
 import { assertTenant } from '../deployment.js';
 import { buildFlowModel, flowInputsHash, type FlowInputs } from './build.js';
 import type { FlowModel } from './model-types.js';
@@ -45,31 +45,50 @@ export function recordFlowConnections(userId: string, apps: FlowInputs['apps']) 
   });
 }
 
-/** All input readers are local and run inside the caller's single read/write transaction. */
+/** All input readers are local and run inside the caller's single read transaction. */
 export function readFlowInputs(userId: string, botId: string): FlowInputs {
   return readBotDefinition(userId, ownFlowBot(userId, botId));
 }
 
 export interface CacheRow { inputs_hash: string; model_json: string; version: number; agent_steps_json: string | null; agent_steps_hash: string | null }
+const cacheRow = (botId: string) => db.prepare('SELECT * FROM bot_flow_cache WHERE bot_id=?').get(botId) as CacheRow | undefined;
+const cachedModel = (row: CacheRow | undefined, hash: string): FlowModel | undefined => {
+  if (row?.inputs_hash !== hash || !row.model_json) return undefined;
+  const model = JSON.parse(row.model_json) as FlowModel;
+  return model.v === 2 ? model : undefined;
+};
+/** A deferred (read) transaction: one consistent snapshot without taking the write lock. */
+const readSnapshot = db.transaction((userId: string, botId: string) => {
+  const input = readFlowInputs(userId, botId), hash = flowInputsHash(input);
+  return { input, hash, cached: cachedModel(cacheRow(botId), hash) };
+});
 export function getFlow(userId: string, botId: string): FlowModel {
+  ensureFlowIndexes();
+  const { input, hash, cached } = readSnapshot.deferred(userId, botId);
+  if (cached) return cached;
+  // Write only when the fingerprint changed. Recheck under the write lock in case another writer won.
   return transactionWithEffects(() => {
-    const input = readFlowInputs(userId, botId), hash = flowInputsHash(input);
-    const cached = db.prepare('SELECT * FROM bot_flow_cache WHERE bot_id=?').get(botId) as CacheRow | undefined;
-    if (cached?.inputs_hash === hash && cached.model_json && JSON.parse(cached.model_json).v === 2) return JSON.parse(cached.model_json);
-    const model = buildFlowModel(input, { version: (cached?.version ?? 0) + 1, generatedAt: Date.now(), summary: parse<FlowSummaryInput | undefined>(cached?.agent_steps_json, undefined), summaryHash: cached?.agent_steps_hash ?? undefined });
+    const current = cacheRow(botId), fresh = cachedModel(current, hash);
+    if (fresh) return fresh;
+    const model = buildFlowModel(input, { version: (current?.version ?? 0) + 1, generatedAt: Date.now(), summary: parse<FlowSummaryInput | undefined>(current?.agent_steps_json, undefined), summaryHash: current?.agent_steps_hash ?? undefined });
     db.prepare('INSERT INTO bot_flow_cache(bot_id,inputs_hash,model_json,version,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(bot_id) DO UPDATE SET inputs_hash=excluded.inputs_hash,model_json=excluded.model_json,version=excluded.version,updated_at=excluded.updated_at').run(botId, hash, JSON.stringify(model), model.version, model.generatedAt);
-    hub.emit(userId, { type: 'flow', botId, version: model.version });
+    afterCommit(() => hub.emit(userId, { type: 'flow', botId, version: model.version }));
     return model;
   });
 }
 const pending = new Map<string, ReturnType<typeof setTimeout>>();
+/** Cancels debounced invalidations. Call before closing the database (tests, shutdown). */
+export function clearFlowTimers() { for (const timer of pending.values()) clearTimeout(timer); pending.clear(); }
 /** Writers may call this after a change; hash comparison remains the correctness boundary. */
 export function touchFlow(botId: string) {
   clearTimeout(pending.get(botId));
   const timer = setTimeout(() => {
     pending.delete(botId);
+    // The database may have closed while the timer waited (shutdown or test teardown).
+    if (!db.open) return;
     const row = db.prepare('SELECT b.user_id,coalesce(c.version,0) version FROM bots b LEFT JOIN bot_flow_cache c ON c.bot_id=b.id WHERE b.id=?').get(botId) as { user_id: string; version: number } | undefined;
-    if (row) hub.emit(row.user_id, { type: 'flow', botId, version: row.version });
+    // Something changed after the cached model was built, so clients need a version newer than it.
+    if (row) hub.emit(row.user_id, { type: 'flow', botId, version: row.version + 1 });
   }, 500);
   timer.unref(); pending.set(botId, timer);
 }
