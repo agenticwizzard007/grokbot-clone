@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test, afterEach } from 'node:test';
-import { useModels, MODELS_ERROR, MODEL_LOAD_TIMEOUT_MS, ANSWERED_RETRY_MAX_MS } from '../web/src/lib/models.js';
+import { useModels, MODELS_ERROR, MODEL_LOAD_TIMEOUT_MS, ANSWERED_RETRY_MAX_MS, RECONNECT_GRACE_MS } from '../web/src/lib/models.js';
 import { useStore } from '../web/src/store.js';
 // The connection flag goes first, while signed out, so it does not start a reconnect load itself.
 const account = (id: string | null, sseConnected = false) => { useStore.setState({ user: null, sseConnected }); useStore.setState({ user: id ? { id } as any : null }); };
@@ -105,6 +105,42 @@ test('MP: a provider error is shown at once instead of loading, with its reason'
   await useModels.getState().load(); await settle();
   assert.equal(useModels.getState().status, 'error'); assert.equal(useModels.getState().error, MODELS_ERROR);
   assert.match(useModels.getState().errorDetail ?? '', /Sign in to Codex/);
+});
+
+test('catalog completeness follows empty, loaded, reconnect and error responses without hiding their state', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  account('completeness', true);
+  let response: Record<string, unknown> = { ...catalog, models: [], stale: true, catalogComplete: false };
+  t.mock.method(globalThis, 'fetch', async () => Response.json(response));
+  await useModels.getState().load();
+  assert.equal(useModels.getState().status, 'loading');
+  assert.equal(useModels.getState().catalogComplete, false);
+
+  for (const complete of [true, false, true]) {
+    response = { ...catalog, stale: !complete, catalogComplete: complete };
+    await useModels.getState().load(true);
+    assert.equal(useModels.getState().status, 'ready');
+    assert.equal(useModels.getState().catalogComplete, complete);
+  }
+  const loaded = useModels.getState().models;
+  const reason = 'Sign in to Codex with your ChatGPT plan, then refresh the connection.';
+  response = { ...catalog, models: [], error: reason, catalogComplete: false };
+  useStore.setState({ sseConnected: false }); useStore.setState({ sseConnected: true }); await settle();
+  assert.equal(useModels.getState().status, 'ready', 'the reconnect grace retains the loaded list');
+  assert.equal(useModels.getState().models, loaded);
+  assert.equal(useModels.getState().catalogComplete, false, 'a retained list still carries the new completeness');
+
+  t.mock.timers.tick(RECONNECT_GRACE_MS + 1); await settle();
+  await useModels.getState().load(true);
+  assert.equal(useModels.getState().status, 'error', 'incompleteness must not hide an answered error');
+  assert.equal(useModels.getState().errorDetail, reason);
+  assert.equal(useModels.getState().catalogComplete, false);
+
+  response = catalog;
+  await useModels.getState().retry();
+  assert.equal(useModels.getState().status, 'ready');
+  assert.equal(useModels.getState().error, null);
+  assert.equal(useModels.getState().catalogComplete, true, 'an omitted field retains compatibility with complete catalogs');
 });
 
 // CB-C2 F3: a server restart is transient. "Models unavailable" needs an answer from the server.
