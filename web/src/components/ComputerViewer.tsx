@@ -79,23 +79,27 @@ export function ComputerViewer() {
   }, [mode]);
 
   const statusKey = JSON.stringify([computer?.provider, computer?.status, browserOpen]);
-  const { conn, terminal, manual, retry } = useLiveScreen(screenRef, {
+  const { conn, terminal, manual, kept, retry } = useLiveScreen(screenRef, {
     identity: bot?.id ?? '', mode, expected: !!bot && running, statusKey,
     readStatus: async signal => {
       const before = useStore.getState().computer;
       const { computer: fetched } = await api.computer();
       signal.throwIfAborted();
       const current = useStore.getState().computer === before ? fetched : useStore.getState().computer ?? fetched;
-      // Do not overwrite a newer SSE event with an older status response.
-      if (useStore.getState().computer === before) useStore.setState({ computer: current });
       const open = current.provider !== 'cloudvm' || !!current.screens?.some(s => s.botId === bot?.id);
-      return { ready: current.status === 'running' && open };
+      return {
+        ready: current.status === 'running' && open,
+        // Do not overwrite a newer SSE event with an older status response, nor a live screen
+        // with a read that started before it connected (the hook drops those).
+        commit: () => { if (useStore.getState().computer === before) useStore.setState({ computer: current }); },
+      };
     },
   });
 
   if (!bot) return null;
   const busy = computer?.status === 'starting' || computer?.status === 'resuming' || computer?.status === 'creating';
-  const preparing = busy || (running && conn === 'connecting');
+  // A kept frame (Watch to Take control) stays on screen with a small chip, not the full loading state.
+  const preparing = busy || (running && conn === 'connecting' && !kept);
   // A Bot is waking it: say so instead of a generic loading state.
   const wakingFromSleep = busy && !running && computer?.provider !== 'local';
   const wakingTitle = `Waking ${bot.name}'s computer...`;
@@ -136,14 +140,14 @@ export function ComputerViewer() {
         <div ref={screenRef} className={`viewer__screen${mode === 'control' ? ' is-control' : ''}`} />
         {running ? (
           <>
-            {conn === 'connecting' && !terminal && (
+            {conn === 'connecting' && !terminal && !kept && (
               <div className="viewer__overlay">
                 <WakeProgress local={computer?.provider === 'local'} detail={computer?.provider === 'cloudvm' ? 'Getting Chrome ready…' : 'Connecting to the screen…'} />
               </div>
             )}
-            {(conn === 'reconnecting' || terminal) && (
+            {(conn === 'reconnecting' || terminal || (conn === 'connecting' && kept)) && (
               <div className="live-screen__chip" role="status">
-                <span>{terminal ? viewerTerminalMessage(terminal) : 'Reconnecting...'}</span>
+                <span>{terminal ? viewerTerminalMessage(terminal, bot.name) : conn === 'connecting' ? 'Connecting...' : 'Reconnecting...'}</span>
                 {manual && !terminal && <button type="button" onClick={retry}>Reconnect</button>}
               </div>
             )}

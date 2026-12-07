@@ -29,3 +29,22 @@ export async function readRequest(request: Request, signal?: AbortSignal) {
     }
   } finally { signal?.removeEventListener('abort',cancel); await reader.cancel(); reader.releaseLock(); }
 }
+/** Gateway-only close codes. 4401 is reserved for a real session or pairing revocation. */
+export const RELAY_REVOKED = { code: 4401, reason: 'Session expired or revoked' } as const;
+export const RELAY_RECONNECT = { code: 1012, reason: 'Reconnecting to your environment.' } as const;
+export const RELAY_FAILED = { code: 1011, reason: 'The screen connection was interrupted.' } as const;
+export const RELAY_BUSY = { code: 1013, reason: 'The screen connection is busy. Try again.' } as const;
+/**
+ * A close code the runtime reported for its local socket, made safe to send to the browser.
+ * 1005 and 1006 cannot be sent on the wire, and an older runtime sends no code at all: both
+ * become a retryable 1011, never a terminal code the runtime did not choose.
+ */
+export function relayClose(code: unknown, reason: unknown): { code: number; reason: string } {
+  const valid = Number.isInteger(code) && ((code as number) >= 3000 && (code as number) <= 4999
+    || (code as number) >= 1000 && (code as number) <= 1014 && ![1004, 1005, 1006].includes(code as number));
+  if (!valid) return { ...RELAY_FAILED };
+  let text = typeof reason === 'string' ? reason : '';
+  // RFC 6455 limits the reason to 123 bytes of UTF-8.
+  while (Buffer.byteLength(text) > 123) text = text.slice(0, -1);
+  return { code: code as number, reason: text };
+}
