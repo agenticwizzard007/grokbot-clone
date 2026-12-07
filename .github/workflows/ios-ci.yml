@@ -27,7 +27,7 @@ jobs:
     name: Xcode project matches project.yml
     # A label event only needs to start the screenshots or parity job; the nightly run is parity only.
     if: github.event.action != 'labeled' && github.event_name != 'schedule'
-    runs-on: macos-15
+    runs-on: ${{ fromJSON(vars.APPLE_RUNNER || '"macos-15"') }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -44,7 +44,7 @@ jobs:
   build-test:
     name: Build, unit tests and UI launch test
     if: github.event.action != 'labeled' && github.event_name != 'schedule'
-    runs-on: macos-15
+    runs-on: ${{ fromJSON(vars.APPLE_RUNNER || '"macos-15"') }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -111,7 +111,7 @@ jobs:
       (github.event_name == 'workflow_dispatch' && inputs.screenshots) ||
       (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'ios-screenshots') &&
        (github.event.action != 'labeled' || github.event.label.name == 'ios-screenshots'))
-    runs-on: macos-15
+    runs-on: ${{ fromJSON(vars.APPLE_RUNNER || '"macos-15"') }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -212,7 +212,7 @@ jobs:
       github.event_name == 'schedule' ||
       (github.event_name == 'workflow_dispatch' && inputs.parity) ||
       (github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name == 'parity-platforms'))
-    runs-on: macos-15
+    runs-on: ${{ fromJSON(vars.APPLE_RUNNER || '"macos-15"') }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4

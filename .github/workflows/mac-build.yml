@@ -28,7 +28,7 @@ jobs:
     name: Build, test and package (unsigned)
     # A label event only starts parity-smoke; the nightly run is parity-smoke only.
     if: github.event.action != 'labeled' && github.event_name != 'schedule'
-    runs-on: macos-15
+    runs-on: ${{ fromJSON(vars.APPLE_RUNNER || '"macos-15"') }}
     timeout-minutes: 60
     env:
       SWARM_VERSION: ${{ inputs.version || '1.0.0' }}
