@@ -235,8 +235,8 @@ parity_smoke() {
     fi
     base="$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).base)' "$info")"
     # -serverAddress is read through the argument domain (not saved), so the first load is local too.
-    launch_hidden "$debug_app" "$dir/app.log" -AppleInterfaceStyle "$appearance" -serverAddress "$base" --parity-server "$base" --parity-scenario "$name" \
-      --parity-info "$info" --parity-out "$dir" --parity-timeout 120 &
+    launch_hidden "$debug_app" "$dir/app.log" -serverAddress "$base" --parity-server "$base" --parity-scenario "$name" \
+      -AppleInterfaceStyle "$appearance" --parity-info "$info" --parity-out "$dir" --parity-timeout 120 &
     pid=$!
     waited=0
     while kill -0 "$pid" 2>/dev/null && (( waited < 180 )); do sleep 1; waited=$((waited + 1)); done
