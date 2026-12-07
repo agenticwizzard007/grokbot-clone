@@ -19,6 +19,7 @@ await fs.mkdir(shots, { recursive: true });
 async function port() { const s = http.createServer().listen(0, '127.0.0.1'); await once(s, 'listening'); const n = s.address().port; await new Promise(r => s.close(r)); return n; }
 const apiPort = await port(), uiPort = await port(), modelPort = await port();
 const origin = `http://127.0.0.1:${uiPort}`;
+const RESUMED_LINE = 'Resumed after an app update and restart';
 const FINAL = 'All three reports are merged into one summary. Revenue is up 12 percent and the two open risks are listed at the end.';
 
 // ---------- scripted model, outside the server so it survives the restart ----------
@@ -164,8 +165,13 @@ try {
     await until(async () => await working.count() === 0, 'the working line to finish');
     assert.equal(await page.getByText('Preparing model context').count(), 0, 'no stale model context spinner');
     assert.equal(await page.getByText('Waiting for model response').count(), 0, 'no stale model wait');
-    assert.equal(await page.getByText('Paused for an app update, resumed automatically', { exact: true }).count(), 1, 'the resume notice shows once');
-    assert.equal(await page.getByText(FINAL, { exact: true }).count(), 1, 'the reply shows once');
+    // #467: once the resumed run starts, its notice is one quiet line with no Retry (RESUMED_LINE in
+    // server/src/agent/checkpoints.ts). This run has no tool calls, so it stands alone, not in a run log.
+    await until(async () => await page.locator('[data-resumed-note]').count() === 1, 'the resumed line');
+    assert.equal(await page.getByText(RESUMED_LINE, { exact: true }).count(), 1, 'the resumed line shows once');
+    assert.equal(await page.locator('.transcript').getByRole('button', { name: /Retry/ }).count(), 0, 'no Retry for a run that resumed');
+    assert.equal(await page.getByText(/Paused for an app update/).count(), 0, 'the pause notice collapsed into the resumed line');
+    assert.equal(await page.getByText(FINAL, { exact: true }).count(), 1, 'the reply shows once, never duplicated by the resume');
     assert.equal(documents, loadsBefore, 'the page was never reloaded');
     assert.deepEqual(await page.evaluate(() => { clearInterval(window.__forbiddenTimer); return window.__forbidden; }), [], 'no roster, model or connection error copy at any point');
     assert.equal((await modelLabel.innerText()).trim(), label, 'the model label and selection are kept');
