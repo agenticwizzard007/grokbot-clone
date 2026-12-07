@@ -47,6 +47,7 @@ import { redactText } from '../activity/redact.js';
 import { noteProgress, RunStalled, unwatchRun, watchRun } from '../activity/watchdog.js';
 import { computerFailureHint } from './web-fetch-tools.js';
 import { computerKindFor } from '../computers/index.js';
+import { ComputerNotReady } from '../computers/types.js';
 import { systemPrompt } from './prompt.js';
 import { requestAppConnection, connectionRequiredMessage } from './app-connections.js';
 import { isSetupRefusal, mayBeSetupRefusal, messageText, operationalHistory } from './setup-reply.js';
@@ -1190,7 +1191,9 @@ async function processCalls(ctx: ToolCtx, st: PendingState, options: { nested?: 
         updateRow(botId, c.rowSeq, { ...body, status: successful ? 'done' : 'error', summary: res.summary, savedFile: successful ? res.savedFile : undefined, completedAt: now() });
       } catch (e: any) {
         turnSignal(botId)?.throwIfAborted();
-        thrown = true;
+        // The computer could not take the action (it did not start, or the request was refused first): nothing ran,
+        // a known failure. Any other throw may come after the action reached the computer, so its outcome is unknown.
+        thrown = !(e instanceof ComputerNotReady);
         apiRunDiagnostic({ event: 'tool_result', tool: c.name, admission: 'refused', errorClass: 'tool_or_runner_error' });
 
         res = { output: `Tool error: ${e?.message ?? e}`, isError: true, summary: String(e?.message ?? e).slice(0, 200), replan: /^(?:browser_|computer_|open_browser$|wait_for_browser_access$)/.test(c.name) };
@@ -1209,7 +1212,8 @@ async function processCalls(ctx: ToolCtx, st: PendingState, options: { nested?: 
     // Central redaction: no decrypted vault value leaves a tool result for history, transcripts, SSE or the model.
     res = scrubToolResult(res, botId);
     db.transaction(() => {
-      // A returned error is a known outcome. Only a call with no result (thrown, timed out) stays uncertain.
+      // A returned error, or a computer that could not take the action, is a known outcome. Only a call with no result
+      // (thrown after dispatch, timed out) stays uncertain.
       const outcome = thrown ? 'uncertain' : res.isError || res.summary === 'failed' ? 'failed' : 'completed';
       if (dispatched) finishTool(botId, c.call_id, outcome);
       checkpointToolResult(ctx, c.call_id, c.name, res, { nested: options.nested, outcome });

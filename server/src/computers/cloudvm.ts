@@ -6,7 +6,7 @@ import { hub } from '../lib/hub.js';
 import { newId } from '../lib/ids.js';
 import type { ComputerState } from '../types.js';
 import { keepCloudBrowsersWarm, companionConnected, createPairing, dropCompanion, localProvider, revokeVmTokens, setComputerStateSource, waitForCompanion } from './local.js';
-import { ComputerError, type ComputerProvider } from './types.js';
+import { ComputerError, ComputerNotReady, type ComputerProvider } from './types.js';
 import { BROWSER_TOOLS } from './browser-tools.js';
 import { browserProbeActive } from './browser-probe-lease.js';
 import { vmAllowed } from './vm-access.js';
@@ -235,7 +235,7 @@ function ensureVmOpen(userId: string): Promise<VmRow> {
       const msg = String(e?.message ?? e).slice(0, 300);
       console.warn(`[cloudvm] ensure failed for user=${userId}: ${msg}`);
       if (!legacyWorkHeld(userId)) setStatus(vm.vm_id, 'error', { error: msg });
-      throw new ComputerError(`Your Bots' computer couldn't start: ${msg}`, 503);
+      throw new ComputerNotReady(`Your Bots' computer couldn't start: ${msg}`, 503);
     }
   })();
   inflight.set(userId, p);

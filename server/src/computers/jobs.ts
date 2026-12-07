@@ -11,7 +11,7 @@ import { computers } from './index.js';
 import { companionConnected, localProvider } from './local.js';
 import { setBackgroundJobSource, vmFor } from './cloudvm.js';
 import { noteAgentComputerUse } from './agent-use.js';
-import { ComputerError, type BotScreen } from './types.js';
+import { ComputerError, ComputerNotReady, type BotScreen } from './types.js';
 import { getComputerJob, isActiveJob, JOB_STALE_MS, runningComputerJobs, type ComputerJobRow, type ComputerJobStatus } from './job-store.js';
 import { flagMode, observe } from '../lib/flags.js';
 import { JOB_NOTE_START_REFUSAL, startedByJobNote } from '../agent/job-note-guard.js';
@@ -220,21 +220,21 @@ export async function startComputerJob(ctx: { userId: string; botId: string; job
   // MPR-07.5: a turn a job note (or a wake on exit) started never starts another background job.
   if (ctx.jobId && startedByJobNote(ctx.jobId)) {
     observe({ flag: 'job_notify', kind: 'job_start', decision: 'refused', userId: ctx.userId, botId: ctx.botId, jobId: ctx.jobId });
-    throw new ComputerError(JOB_NOTE_START_REFUSAL, 403);
+    throw new ComputerNotReady(JOB_NOTE_START_REFUSAL, 403);
   }
   const command = String(input.command ?? '');
-  if (!command.trim()) throw new ComputerError('command is required.', 400);
+  if (!command.trim()) throw new ComputerNotReady('command is required.', 400);
   const limit = input.timeLimitMinutes ?? null;
   if (limit !== null && !(Number.isInteger(limit) && limit >= 1 && limit <= MAX_TIME_LIMIT_MINUTES)) {
-    throw new ComputerError(`time_limit_minutes must be a whole number of minutes from 1 to ${MAX_TIME_LIMIT_MINUTES}.`, 400);
+    throw new ComputerNotReady(`time_limit_minutes must be a whole number of minutes from 1 to ${MAX_TIME_LIMIT_MINUTES}.`, 400);
   }
   // The VM runs the wrapped script; the record keeps the command as given.
   const script = limit ? withTimeLimit(command, limit) : command;
-  if (command.length > 100_000 || script.length > 100_000) throw new ComputerError('command is too long (100,000 characters at most).', 400);
-  if (runningComputerJobs(ctx.userId) >= MAX_RUNNING) throw new ComputerError(`${MAX_RUNNING} background jobs are already running on this computer. Wait for one to finish or cancel one.`, 409);
+  if (command.length > 100_000 || script.length > 100_000) throw new ComputerNotReady('command is too long (100,000 characters at most).', 400);
+  if (runningComputerJobs(ctx.userId) >= MAX_RUNNING) throw new ComputerNotReady(`${MAX_RUNNING} background jobs are already running on this computer. Wait for one to finish or cancel one.`, 409);
   const name = (String(input.name ?? '').trim() || command.trim().split('\n')[0]).replace(/\s+/g, ' ').slice(0, 80);
   const screen = await agentScreen(ctx.userId, ctx.botId);
-  if (!screen.job) throw new ComputerError('Background jobs run on the hosted cloud computer, which this account does not use. Use the shell tool instead.', 409);
+  if (!screen.job) throw new ComputerNotReady('Background jobs run on the hosted cloud computer, which this account does not use. Use the shell tool instead.', 409);
   const id = newComputerJobId();
   db.prepare(`INSERT INTO computer_jobs(id,user_id,bot_id,agent_job_id,name,command,status,time_limit_sec,created_at,updated_at) VALUES (?,?,?,?,?,?,'starting',?,?,?)`)
     .run(id, ctx.userId, ctx.botId, ctx.jobId ?? null, redactJobText(name), redactJobText(command).slice(0, 2000), limit ? limit * 60 : null, now(), now());
