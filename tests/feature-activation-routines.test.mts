@@ -161,12 +161,14 @@ test('rollback drains accepted waits and follow-ups while rejecting new waits', 
   routines.runRoutine(f.id, 'schedule', { fireKey: 'promise-source' });
   const run = rows(f.id)[0]; start(run);
   assert.equal(followups.requestRunAgain({ userId: user, botId: f.bot, jobId: run.job_id, inMinutes: 5, time }).ok, true);
+  assert.equal(followups.saveRoutineNote({ userId: user, botId: f.bot, jobId: run.job_id, text: 'Keep this accepted context', time }).ok, true);
   finish(f.id);
   for (const flag of ['bot_waits', 'routine_followups', 'routine_occurrences'] as const) setOverride(user, flag, 'off');
   assert.throws(() => waits.createWait({ userId: user, botId: f.bot, kind: 'time', spec: { at: time + 60000 } }), /not enabled/);
   time += 5 * 60000; await waits.scanWaits(time); routines.scanRoutineOccurrences(time);
   assert.equal(waits.getWait(user, wait.id)?.status, 'fired');
   assert.equal(rows(f.id).filter(r => r.kind === 'schedule').length, 2);
+  assert.match(followups.routineFollowupContext({ routineId: f.id, routineRunId: rows(f.id)[1].id }), /Keep this accepted context/);
   routines.scanRoutineOccurrences(time); await waits.scanWaits(time);
   assert.equal(rows(f.id).filter(r => r.kind === 'schedule').length, 2);
   setOverride(user, 'routine_followups', 'on');

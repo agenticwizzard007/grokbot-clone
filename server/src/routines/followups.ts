@@ -284,8 +284,11 @@ export function routineFollowupContext(t: { routineId: string; routineRunId?: st
     const r = routineFor(t.routineId);
     if (!r || isEventSchedule(r.schedule)) return '';
     const mode = flagMode(FLAG, r.user_id);
-    if (mode === 'off') return '';
-    if (mode === 'log' || !followupsOn(r.user_id)) {
+    const accepted = !!t.routineRunId && !!db.prepare(`SELECT 1 FROM routine_executions e JOIN routine_followups f
+      ON f.routine_id=e.routine_id AND f.occurrence_key=e.occurrence_key AND f.user_id=e.user_id
+      WHERE e.id=? AND e.user_id=? AND f.status='queued'`).get(t.routineRunId, r.user_id);
+    if (mode === 'off' && !accepted) return '';
+    if (!accepted && (mode === 'log' || !followupsOn(r.user_id))) {
       if (mode === 'log') observe({ flag: FLAG, kind: 'routine_turn', decision: 'would_offer', userId: r.user_id, detail: { routineId: r.id, runId: t.routineRunId ?? null } });
       return '';
     }
