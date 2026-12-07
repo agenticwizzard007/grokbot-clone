@@ -2,7 +2,7 @@
  * Fixed-window, in-memory limits for phone control of a Mac, per device and per account,
  * plus brute-force protection (with lockout) for short link codes.
  */
-export type MacLimitKind = 'input' | 'open' | 'session' | 'run' | 'link';
+export type MacLimitKind = 'input' | 'open' | 'session' | 'run' | 'link' | 'wake';
 
 export const MAC_LIMITS: Record<MacLimitKind, { device: number; account: number; windowMs: number }> = {
   // Pointer moves are batched by the viewer; 40 events per second per device is generous for a person.
@@ -10,6 +10,7 @@ export const MAC_LIMITS: Record<MacLimitKind, { device: number; account: number;
   open: { device: 10, account: 20, windowMs: 60_000 },
   session: { device: 20, account: 40, windowMs: 60_000 },
   run: { device: 10, account: 20, windowMs: 60_000 },
+  wake: { device: 3, account: 3, windowMs: 60_000 },
   link: { device: 10, account: 10, windowMs: 60_000 },
 };
 

@@ -16,6 +16,7 @@ const sentence = (text: string) => text ? text.charAt(0).toUpperCase() + text.sl
  * Returns null for keys that already read well, so callers keep their existing wording.
  */
 export function approvalKeyLabel(key: string, options: { userId?: string; toolkitName?: string | null } = {}): string | null {
+  if (key.startsWith('mac-risk:')) return 'Sensitive action on your Mac';
   const tool = approvalKeyTool(key);
   if (isMcpToolName(tool)) {
     const display = mcpToolDisplay(tool, options.userId)!;

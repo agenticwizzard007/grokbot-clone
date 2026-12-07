@@ -42,6 +42,8 @@ try {
   const baseRespond = fixture.respond;
   fixture.respond = request => {
    const path = request.path;
+   if (path === '/api/computers') return { json: { revision: 0, selected: 'cloud', mac: { available: false, stopped: false }, cloud: null, approvals: [] } };
+   if (path === '/api/mac/status') return { json: { linked: false, mac: { selected: false, paired: false, online: false, name: null, stopped: null, activity: [] }, cli: { onMac: false, connected: false }, offlinePolicy: 'wait' } };
    if (/^\/api\/bots\/[^/]+\/flow$/.test(path)) return { headers: { 'X-Flow-Has-Runs': '1' }, json: { ...flow, botId: path.split('/')[3] } };
    if (path === '/api/handoff-settings') return { json: { settings: { enabled: true, agentHandoffs: 'team' } } };
    if (path === '/api/handoff-links') return { json: { links: [] } };

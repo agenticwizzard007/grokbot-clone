@@ -1,3 +1,4 @@
+import { executionComputerFor } from '../computers/index.js';
 import { db, now } from '../db.js';
 import { newId } from '../lib/ids.js';
 import { appendRow, getBotRow, getRow, updateRow } from '../store.js';
@@ -26,7 +27,7 @@ export async function approveReviewAction(ctx: { userId: string; botId: string; 
   if (policy.decision !== 'ask') return policy.decision === 'allow';
   const id = newId('apr'), callId = newId('review_tool');
   const card = db.transaction(() => {
-    const row = appendRow(ctx.botId, 'card', { type: 'card', card: 'approval', approvalId: id, jobId: ctx.jobId,
+    const row = appendRow(ctx.botId, 'card', { type: 'card', card: 'approval', computer: executionComputerFor(ctx.userId), approvalId: id, jobId: ctx.jobId,
       title: `Allow ${getBotRow(ctx.botId).name} to ${policy.title}?`, detail: 'Requested while reviewing memory and skills.', tool: name, args, status: 'pending' });
     db.prepare('INSERT INTO approvals(id,bot_id,row_seq,call_id,tool,status,created_at,binding_hash) VALUES (?,?,?,?,?,?,?,?)').run(id, ctx.botId, row.seq, callId, policy.key, 'pending', now(), approvalBinding(ctx.userId, ctx.botId, callId, name, args));
     db.prepare('INSERT INTO review_action_approvals(approval_id) VALUES (?)').run(id);

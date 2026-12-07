@@ -40,6 +40,8 @@ import { verifyAccessAccount } from '../../lib/accessApi';
 import { ConnectAppsCatalog } from '../modals/ConnectAppsModal';
 import { isNativeApp } from '../../lib/native';
 import { DeviceAccessSection, MacAppDownload } from './DeviceAccessSection';
+import { ComputersSection } from '../mac/ComputersSection';
+import { computersApi } from '../../lib/computersApi';
 import { MacControlSection } from '../mac/MacControlSection';
 import { PhoneSection } from '../mac/PhoneSection';
 import { LinkedDevicesCard } from '../mac/LinkedDevicesCard';
@@ -78,7 +80,8 @@ export function AppSettingsContent() {
             {section === 'keys' && <KeysSection />}
             {section === 'usage' && <UsageSection />}
             {section === 'learning' && <LearningSettingsPanel />}
-            {section === 'computer' && <ComputerSection />}
+            {section === 'computers' && <ComputersSection />}
+            {section === 'computer' && <><Section title="Computers"><Card><p>View your Mac and every Bot screen on your cloud computer.</p><button type="button" className="cfg-btn cfg-btn--primary" onClick={() => useConfigUI.getState().openAppSettings('computers')}>Open Computers</button><p className="cfg-field__hint">Sensitive Mac actions ask first, even when Ask before computer use is off. Saved Always allow and Deny choices still apply.</p></Card></Section><ComputerSection /></>}
             {section === 'messaging' && <MessagingSettings />}
             {section === 'permissions' && <PermissionsSection />}
             {section === 'apps' && <AppsSection />}
@@ -519,14 +522,14 @@ function LocalComputerSection({ details, detailsError, reload }: { details: Comp
     if (!pairing) return;
     try { await navigator.clipboard.writeText(pairing.command); setCopied(true); } catch { setNote('Couldn\'t copy. Select the command and copy it yourself.'); }
   };
-  // One computer per account: switching back from the Mac revokes its pairing, exactly like Disconnect in the Mac app.
+  // Changing the agent target preserves the Mac consent and pairing.
   const useCloud = async () => {
     if (busy || !nativeMac || !accountId || !current()) return;
     setBusy(true); setNote(null);
     try {
       await verifyAccessAccount(accountId);
       if (!current()) return;
-      try { await configApi.useCloudComputer(); } finally { refresh(); }
+      try { const inventory = await computersApi.inventory(); await computersApi.select('cloud', inventory.revision); } finally { refresh(); }
       if (current()) setConfirm(null);
     } catch (err) { if (current()) setNote(err instanceof Error ? err.message : 'Couldn\'t switch computers.'); }
     finally { if (current()) setBusy(false); }
@@ -568,7 +571,7 @@ function LocalComputerSection({ details, detailsError, reload }: { details: Comp
     </Card>{nativeMac && <div className="cfg-field__hint">All your Bots use one computer. Each Bot gets its own browser on it.</div>}</Section>
     {nativeMac && <LinkedDevicesCard />}
     {detailsError && <p className="cfg-error" role="alert">{detailsError} <button type="button" className="cfg-btn cfg-btn--secondary" onClick={reload}>Retry</button></p>}
-    {confirm && <Card><p>{confirm === 'cloud' ? `Switch your Bots to ${fallbackName === 'Your PC' ? 'your PC' : 'the cloud computer'}? This disconnects your Mac. To use your Mac again, choose Connect this Mac in the Swarm Mac app.` : confirm === 'stop' ? 'Stop this computer? Its pairing is kept.' : 'Disconnect this PC? Pair again to reconnect.'}</p><ButtonGroup><button type="button" className="cfg-btn cfg-btn--secondary" disabled={busy} onClick={() => setConfirm(null)}>Cancel</button><button type="button" className={`cfg-btn ${confirm === 'cloud' ? 'cfg-btn--primary' : 'cfg-btn--danger'}`} disabled={busy} onClick={() => void changeConnection()}>{confirm === 'cloud' ? 'Switch' : confirm === 'stop' ? 'Stop' : 'Disconnect'}</button></ButtonGroup></Card>}
+    {confirm && <Card><p>{confirm === 'cloud' ? `Switch your Bots to ${fallbackName === 'Your PC' ? 'your PC' : 'the cloud computer'}? Your Mac stays connected. You can select it again in Computers.` : confirm === 'stop' ? 'Stop this computer? Its pairing is kept.' : 'Disconnect this PC? Pair again to reconnect.'}</p><ButtonGroup><button type="button" className="cfg-btn cfg-btn--secondary" disabled={busy} onClick={() => setConfirm(null)}>Cancel</button><button type="button" className={`cfg-btn ${confirm === 'cloud' ? 'cfg-btn--primary' : 'cfg-btn--danger'}`} disabled={busy} onClick={() => void changeConnection()}>{confirm === 'cloud' ? 'Switch' : confirm === 'stop' ? 'Stop' : 'Disconnect'}</button></ButtonGroup></Card>}
     {pairing && !connected && <Card><p>Run the command on your PC with Node.js.</p><button type="button" className="cfg-btn cfg-btn--primary" onClick={copy}>{copied ? 'Copied' : 'Copy command'}</button><p>Keep it private and leave the program running.</p></Card>}
     {note && <p className="cfg-error" role="alert">{note}</p>}
     <details className="settings-disclosure"><summary>Device access</summary><div className="settings-stack">

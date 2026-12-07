@@ -13,10 +13,10 @@ import { enqueue, interrupt } from '../agent/loop.js';
 import { acceptMessage, SubmissionConflict } from '../agent/message-receipts.js';
 import { JobCapacityError } from '../agent/jobs.js';
 import { nativeLocal } from '../computers/local.js';
-import { setDesktopViewerHandler } from '../computers/index.js';
+import { closeComputerViewers, setDesktopViewerHandler } from '../computers/index.js';
 import { onSessionRevoked } from '../security/session-lifecycle.js';
 import { userFromCookieHeader } from '../lib/auth.js';
-import { localAccess } from '../computers/local-access.js';
+import { localAccess, localGrant } from '../computers/local-access.js';
 import { createCliPairing, revokeCliPairing } from '../cli/store.js';
 import { cliStatus, disconnectCli } from '../cli/bridge.js';
 import { registerCompanion } from '../runtime/companion-registration.js';
@@ -114,12 +114,17 @@ async function connectMacBridge(userId: string) {
 
 nativeLocal.setDeviceHooks({
   hello(userId, info) {
+    if (!nativeLocal.remoteControlAllowed(userId)) endControl(userId, null, 'Remote control is off on your Mac');
     if (info.resume) audit(userId, 'mac_resume', 'ok', null, nativeLocal.deviceInfo(userId)?.name ?? 'Mac');
     if (info.cli && macPreferences(userId).cliOnMac) void connectMacBridge(userId).catch(() => {});
     announced.delete(userId);
     announceController(userId);
   },
   event(userId, msg) {
+    if (msg.event === 'remote-control') {
+      if (msg.allowed === false) { endControl(userId, null, 'Remote control is off on your Mac'); if (localAccess(userId).enabled) closeComputerViewers(userId); }
+      audit(userId, 'remote_control', 'ok', null, msg.allowed ? 'on' : 'off');
+    }
     if (msg.event === 'stopped') {
       // Local Stop always wins: end every phone session now and refuse input until the user reconnects on the Mac.
       endControl(userId, null, 'Stopped on the Mac');
@@ -168,10 +173,11 @@ function limited(c: Context<Vars>, kind: MacLimitKind, what: string, action?: Pa
   return tooMany(c, wait, what);
 }
 
-/** Every relay action needs the Mac selected, online and not stopped. */
+/** Every relay action needs Mac consent, a connection and remote control enabled. */
 function macReady(c: Context<Vars>) {
   const userId = c.get('user').id;
-  if (!localAccess(userId).enabled || !nativeLocal.companionConnected(userId)) return c.json({ error: 'Your Mac is offline. Open the Swarm Mac app and choose Connect this Mac.', code: 'mac_offline' }, 409);
+  if (!nativeLocal.remoteControlAllowed(userId)) return c.json({ error: 'remote_off', code: 'remote_off' }, 409);
+  if (!localGrant(userId).granted || !nativeLocal.companionConnected(userId)) return c.json({ error: 'Your Mac is offline. Open the Swarm Mac app and choose Connect this Mac.', code: 'mac_offline' }, 409);
   const halt = nativeLocal.haltState(userId);
   if (halt) return c.json({ error: halt.by === 'mac' ? 'Control was stopped on your Mac. Choose Connect this Mac in the Swarm Mac app to continue.' : 'Control was stopped. Choose Connect this Mac in the Swarm Mac app to continue.', code: 'mac_stopped' }, 409);
   return null;
@@ -369,13 +375,15 @@ macControlApi.get('/status', (c) => {
   const prefs = macPreferences(userId);
   const bridge = cliStatus(userId) as { runtime: string; connected?: boolean; device?: string | null };
   return c.json({
+    remoteControl: nativeLocal.remoteControlAllowed(userId),
     linked: !!device,
     device: device ? publicDevice(device, device.id) : null,
     mac: {
       selected: enabled,
       paired: nativeLocal.pairingInfo(userId).paired,
-      online: enabled && !!info,
-      name: info?.name ?? null,
+      online: !!info,
+      remoteControl: nativeLocal.remoteControlAllowed(userId),
+      name: info?.name ?? localGrant(userId).name,
       width: info?.width ?? null,
       height: info?.height ?? null,
       stopped: halt ? { by: halt.by, at: halt.at } : null,
@@ -391,6 +399,19 @@ macControlApi.get('/status', (c) => {
 
 const relay = new Hono<Vars>();
 relay.use('*', requireDevice);
+
+relay.post('/takeover/done', async (c) => {
+  const userId = c.get('user').id;
+  const blocked = macReady(c); if (blocked) return blocked;
+  const { finishTakeover } = await import('../agent/takeover.js');
+  const resumed: { id: string; name: string }[] = [];
+  for (const bot of agentBots(userId)) {
+    const result = await finishTakeover(bot.id, undefined, 'mac');
+    if (result.resolved.length) resumed.push(bot);
+  }
+  audit(userId, 'takeover_done', 'ok', deviceRef(c.get('device')), `${resumed.length} bots resumed`);
+  return c.json({ resumed });
+});
 
 relay.get('/apps', async (c) => {
   const userId = c.get('user').id;
@@ -454,6 +475,9 @@ relay.get('/runs', (c) => {
 /** Ask a Bot to do something; with the Mac selected, its computer is this Mac. */
 relay.post('/runs', async (c) => {
   const userId = c.get('user').id, device = c.get('device');
+  if (!nativeLocal.remoteControlAllowed(userId)) return c.json({ error: 'remote_off', code: 'remote_off' }, 409);
+  if (nativeLocal.haltState(userId)) return c.json({ error: 'Control was stopped on your Mac.', code: 'mac_stopped' }, 409);
+  if (!localAccess(userId).enabled) return c.json({ error: 'Select your Mac for agent runs first.', code: 'computer_changed' }, 409);
   const hit = limited(c, 'run', 'tasks started', 'run_start'); if (hit) return hit;
   const body = await c.req.json().catch(() => null) as { botId?: unknown; text?: unknown; submissionId?: unknown } | null;
   // One key per Start tap (reused on retry), like the main message route: a retried request never enqueues twice.
@@ -516,7 +540,7 @@ relay.get('/cli', async (c) => {
   const prefs = macPreferences(userId);
   const bridge = cliStatus(userId) as Record<string, unknown>;
   let mac: unknown = null, error: string | null = null;
-  if (localAccess(userId).enabled && nativeLocal.companionConnected(userId) && !nativeLocal.haltState(userId)) {
+  if (localGrant(userId).granted && nativeLocal.companionConnected(userId) && !nativeLocal.haltState(userId)) {
     try { mac = await nativeLocal.deviceCall(userId, 'cli.status', { botId: nativeLocal.MAC_DESKTOP }, 25_000); }
     catch (e) { error = e instanceof Error ? e.message.slice(0, 200) : 'Could not read CLI status.'; }
   } else error = 'Your Mac is offline.';
@@ -575,7 +599,8 @@ export function authorizeDesktopViewer(userId: string, cookieHeader: string | un
     return { refuse: 'wrong_account' };
   }
   if (device.revokedAt) return { refuse: 'device_revoked' };
-  if (!localAccess(userId).enabled || !nativeLocal.companionConnected(userId)) return { refuse: 'mac_offline' };
+  if (!nativeLocal.remoteControlAllowed(userId)) return { refuse: 'remote_off' };
+  if (!localGrant(userId).granted || !nativeLocal.companionConnected(userId)) return { refuse: 'mac_offline' };
   if (nativeLocal.haltState(userId)) return { refuse: 'mac_stopped' };
   if (macRateLimit('session', userId, device.id)) { audit(userId, 'session_start', 'limited', deviceRef(device)); return { refuse: 'rate_limited' }; }
   audit(userId, 'session_start', 'ok', deviceRef(device), mode === 'control' ? 'take over' : 'watch');
@@ -605,6 +630,7 @@ export function trackDesktopViewer(ws: WebSocket, userId: string, device: Contro
     // Re-checked on every input event, not only at connect.
     const row = db.prepare('SELECT user_id, revoked_at FROM control_devices WHERE id=?').get(device.id) as { user_id: string; revoked_at: number | null } | undefined;
     if (!row || row.user_id !== userId || row.revoked_at) { try { ws.close(4403, 'This device was unlinked'); } catch { /* */ } return false; }
+    if (!nativeLocal.remoteControlAllowed(userId)) { ws.close(4403, 'Remote control is off on your Mac'); return false; }
     if (macRateLimit('input', userId, device.id)) return false;
     noteInput(userId, device);
     return true;
@@ -614,6 +640,7 @@ export function trackDesktopViewer(ws: WebSocket, userId: string, device: Contro
 setDesktopViewerHandler((req, socket, head, userId, mode, wss) => {
   const granted = authorizeDesktopViewer(userId, req.headers.cookie, mode);
   if ('refuse' in granted) {
+    if (granted.refuse === 'remote_off') { wss.handleUpgrade(req, socket, head, client => client.close(4403, 'Remote control is off on your Mac')); return; }
     socket.write(`HTTP/1.1 403 Forbidden\r\nX-Swarm-Refused: ${granted.refuse}\r\n\r\n`);
     socket.destroy();
     return;

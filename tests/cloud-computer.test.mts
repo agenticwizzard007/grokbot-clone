@@ -809,3 +809,39 @@ test('parking during a VM wake preserves the lease without starting browser work
     db.prepare("UPDATE agent_jobs SET state='completed' WHERE id=?").run(jobId);
   }
 });
+
+test('shared Computers inventory never wakes; explicit Wake resumes the same account VM and idle clock, with limits', async () => {
+  const { computersApi } = await import('../server/src/computers/inventory-routes.js');
+  const { resetMacRateLimits, MAC_LIMITS } = await import('../server/src/mac-control/rate-limit.js');
+  const { lastAgentComputerUse } = await import('../server/src/computers/agent-use.js');
+  const { createSession } = await import('../server/src/lib/auth.js');
+  resetMacRateLimits();
+  const api = new Hono().get('/session/:id', c => { createSession(c, c.req.param('id')); return c.json({}); }).route('/api/computers', computersApi);
+  const cookie = (await api.request('/session/vm-sleep')).headers.getSetCookie().find(c => c.startsWith('swarm_session='))!.split(';')[0];
+  const stranger = (await api.request('/session/pc-user')).headers.getSetCookie().find(c => c.startsWith('swarm_session='))!.split(';')[0];
+  const { dropCompanion } = await import('../server/src/computers/local.js');
+  dropCompanion('vm-sleep', 'fixture asleep');
+  db.prepare("UPDATE vms SET status='suspended' WHERE user_id='vm-sleep'").run();
+  const machine = cloud.vmFor('vm-sleep')!.ext_id;
+  mock.method(cloud.driver, 'get', async () => ({ id: machine!, state: 'suspended' as const }));
+  const start = mock.method(cloud.driver, 'start', async (id: string) => {
+    assert.equal(id, machine); await companion(createPairing('vm-sleep', 'vm-vm-sleep'));
+  });
+  const create = mock.method(cloud.driver, 'create', async () => { throw new Error('must reuse existing VM'); });
+  const read = await api.request('/api/computers', { headers: { cookie } });
+  assert.equal(read.status, 200); assert.equal(read.headers.get('Cache-Control'), 'no-store');
+  assert.equal((await read.json()).cloud.status, 'suspended');
+  assert.equal(start.mock.callCount(), 0); assert.equal(create.mock.callCount(), 0);
+  assert.equal((await api.request('/api/computers/cloud/wake', { method: 'POST' })).status, 401);
+  assert.equal((await api.request('/api/computers/cloud/wake', { method: 'POST', headers: { cookie: stranger, 'content-type': 'application/json' }, body: JSON.stringify({ userId: 'vm-sleep' }) })).status, 409);
+  const before = Date.now();
+  for (let i = 0; i < MAC_LIMITS.wake.account; i++) {
+    const res = await api.request('/api/computers/cloud/wake', { method: 'POST', headers: { cookie } });
+    assert.equal(res.status, 200, await res.clone().text());
+  }
+  assert.equal(start.mock.callCount(), 1); assert.equal(create.mock.callCount(), 0);
+  assert.equal(cloud.vmFor('vm-sleep')!.ext_id, machine);
+  assert.ok(lastAgentComputerUse('vm-sleep')! >= before);
+  const limited = await api.request('/api/computers/cloud/wake', { method: 'POST', headers: { cookie } });
+  assert.equal(limited.status, 429); assert.ok(limited.headers.get('Retry-After'));
+});

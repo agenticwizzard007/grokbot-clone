@@ -6,6 +6,7 @@ export interface MacStatus {
   linked: boolean;
   device: ControlDevice | null;
   mac: {
+    remoteControl?: boolean;
     selected: boolean; paired: boolean; online: boolean; name: string | null; width: number | null; height: number | null;
     stopped: { by: 'mac' | 'phone'; at: number } | null;
     controller: string | null;
@@ -39,7 +40,7 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
   });
   if (!res.ok) {
     let msg = res.status === 429 ? 'Too many requests. Try again in a moment.' : res.statusText || 'Something went wrong.', code: string | undefined, retryAfter: number | undefined;
-    try { const b = await res.json(); msg = b.error ?? msg; code = b.code; retryAfter = b.retryAfter; } catch { /* not JSON */ }
+    try { const b = await res.json(); msg = b.error === 'remote_off' ? 'Remote control is off on your Mac. Turn it on in the Swarm Mac app.' : b.error ?? msg; code = b.code; retryAfter = b.retryAfter; } catch { /* not JSON */ }
     throw new MacError(res.status, msg, code, retryAfter);
   }
   return res.json() as Promise<T>;
@@ -81,6 +82,7 @@ export const macApi = {
   openApp: (app: string) => req<{ ok: true }>('POST', '/open-app', { app }),
   openUrl: (url: string) => req<{ ok: true }>('POST', '/open-url', { url }),
   input: (input: MacInput) => req<{ ok: true }>('POST', '/input', input),
+  takeoverDone: () => req<{ resumed: { id: string; name: string }[] }>('POST', '/takeover/done'),
   runs: () => req<{ bots: MacBot[] }>('GET', '/runs'),
   /** One submission id per Start tap, reused on retries, so a retried request never starts the task twice. */
   startRun: (botId: string, text: string) => startRunOnce(botId, text),
@@ -124,6 +126,7 @@ export function cleanCode(text: string): string {
 export const formatCode = (code: string) => (code.length > 4 ? `${code.slice(0, 4)}-${code.slice(4)}` : code);
 
 export const AUDIT_LABEL: Record<string, string> = {
+  computer_select: 'Agent computer changed', cloud_wake: 'Cloud computer woken', remote_control: 'Remote control changed', takeover_done: 'Control handed back',
   link_create: 'Link code created', link_exchange: 'Phone linked with a code', device_pair: 'Device linked', device_revoke: 'Device unlinked',
   cross_account: 'Blocked: another account', session_start: 'Live screen opened', input: 'Remote input', open_app: 'Opened an app', open_url: 'Opened a page',
   list_apps: 'Listed apps', run_start: 'Started a task', run_stop: 'Stopped a task', stop: 'Stop from a phone', local_stop: 'Stopped on the Mac',

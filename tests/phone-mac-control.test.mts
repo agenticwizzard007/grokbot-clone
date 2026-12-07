@@ -13,6 +13,8 @@ import { Hono } from 'hono';
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-phone-mac-'));
 Object.assign(process.env, { DB_PATH: path.join(root, 'test.db'), FILES_DIR: root, SESSION_SECRET: 'phone-mac-test', COMPUTER_PROVIDER: 'cloudvm', VM_ALLOWED_USERS: '*', VM_DRIVER: 'fake', SERVER_URL: 'https://swarm.test', APP_URL: 'https://swarm.test', MAC_OFFLINE_WAIT_MS: '300' });
 const { db } = await import('../server/src/db.js');
+(await import('../server/src/agent/subagents.js')).initSubagents();
+(await import('../server/src/agent/rooms.js')).initRooms();
 const { createSession } = await import('../server/src/lib/auth.js');
 const { attachComputerSockets, computers } = await import('../server/src/computers/index.js');
 const { nativeLocal } = await import('../server/src/computers/local.js');
@@ -32,6 +34,7 @@ const app = new Hono();
 app.get('/session/:id', c => { createSession(c, c.req.param('id')); return c.json({ ok: true }); });
 app.route('/api/computer/local', localComputerApi);
 app.route('/api/mac', macControlApi);
+app.route('/api/computers', (await import('../server/src/computers/inventory-routes.js')).computersApi);
 
 const cookieOf = (res: Response, name: string) => res.headers.getSetCookie().find(v => v.startsWith(`${name}=`) && !v.startsWith(`${name}=;`))?.split(';')[0] ?? null;
 async function sessionFor(id: string) { return cookieOf(await app.request(`/session/${id}`), 'swarm_session')!; }
@@ -503,6 +506,7 @@ const RELAY_ROUTES: { method: string; path: string; url: string; body?: unknown;
   { method: 'GET', path: '/cli', url: '/cli', ok: 200 },
   { method: 'POST', path: '/cli', url: '/cli', body: { enabled: false }, ok: 200 },
   { method: 'POST', path: '/cli/login', url: '/cli/login', body: { provider: 'claude' }, ok: 200 },
+  { method: 'POST', path: '/takeover/done', url: '/takeover/done', ok: 200 },
   // Last: Stop halts the Mac until it reconnects.
   { method: 'POST', path: '/stop', url: '/stop', ok: 200 },
 ];
@@ -615,4 +619,102 @@ test('session-only routes (status, link, devices, audit, preferences) never act 
   assert.equal(nativeLocal.haltState('a'), null);
   mac.ws.close();
   await waitFor(() => !nativeLocal.companionConnected('a'));
+});
+
+const inventory = (cookie: string | null, suffix = '', method = 'GET', body?: unknown) => app.request(`/api/computers${suffix}`, {
+  method, headers: { ...(cookie ? { cookie } : {}), 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+});
+
+test('shared computer inventory is account scoped; selection preserves consent and rejects stale actions', async () => {
+  const { localAccess, localGrant } = await import('../server/src/computers/local-access.js');
+  assert.equal((await inventory(null)).status, 401);
+  const mac = await connectMac();
+  const hash = nativeLocal.pairingHashOf('a');
+  const initial = await (await inventory(sessionA)).json();
+  assert.deepEqual(initial.cloud.screens.map((s: any) => s.botId), ['bot-a']);
+  const other = await (await inventory(sessionB)).json();
+  assert.deepEqual(other.cloud.screens.map((s: any) => s.botId), ['bot-b']);
+  assert.equal(other.mac.available, false);
+  assert.equal((await inventory(sessionB, '/selection', 'PUT', { computer: 'mac', revision: other.revision, userId: 'a' })).status, 409);
+  const screen = await computers.screen('a', 'bot-a');
+  let res = await inventory(sessionA, '/selection', 'PUT', { computer: 'cloud', revision: initial.revision });
+  assert.equal(res.status, 200);
+  assert.equal(localAccess('a').enabled, false);
+  assert.equal(localGrant('a').granted, true);
+  assert.equal(localGrant('a').name, 'Studio Mac');
+  assert.equal(nativeLocal.pairingHashOf('a'), hash);
+  assert.equal(nativeLocal.companionConnected('a'), true);
+  assert.throws(() => screen.click({ x: 1, y: 1 }), /selected computer changed/);
+  assert.equal((await inventory(sessionA, '/selection', 'PUT', { computer: 'mac', revision: initial.revision })).status, 409);
+  res = await inventory(sessionA, '/selection', 'PUT', { computer: 'mac', revision: localAccess('a').revision });
+  assert.equal(res.status, 200);
+  assert.equal((await computers.refresh('a')).executionTarget, 'mac');
+  nativeLocal.halt('a', { by: 'mac', name: 'Studio Mac', at: Date.now() });
+  assert.ok(db.prepare('SELECT 1 FROM mac_control_halts WHERE user_id=?').get('a'), 'Stop survives process restart');
+  await inventory(sessionA, '/selection', 'PUT', { computer: 'cloud', revision: localAccess('a').revision });
+  assert.equal((await inventory(sessionA, '/selection', 'PUT', { computer: 'mac', revision: localAccess('a').revision })).status, 409);
+  assert.ok(auditRows('a').some(r => r.action === 'computer_select' && r.result === 'ok'));
+  mac.ws.close(); await waitFor(() => !nativeLocal.companionConnected('a'));
+});
+
+test('remote control off blocks relay and both viewers immediately, but not agent tools or Stop', async () => {
+  const mac = await connectMac();
+  const phone = await linkPhone(); const cookie = jar(phone.session, phone.deviceCookie);
+  const watch = await openViewer(cookie, 'watch'), control = await openViewer(cookie, 'control');
+  const closed = [once(watch.ws!, 'close'), once(control.ws!, 'close')];
+  mac.ws.send(JSON.stringify({ type: 'remote-control', allowed: false }));
+  await waitFor(() => !nativeLocal.remoteControlAllowed('a'));
+  for (const promise of closed) { const [code, reason] = await promise; assert.equal(code, 4403); assert.match(String(reason), /Remote control is off/); }
+  const status = await (await call('/status', cookie)).json(); assert.equal(status.remoteControl, false);
+  for (const [url, body] of [['/input', { kind: 'tap', x: 0.5, y: 0.5 }], ['/open-app', { app: 'Notes' }], ['/open-url', { url: 'https://example.test' }], ['/runs', { botId: 'bot-a', text: 'Hello', submissionId: 'remote_off_run' }]] as const) {
+    const res = await call(url, cookie, 'POST', body); assert.equal(res.status, 409, url); assert.equal((await res.json()).error, 'remote_off');
+  }
+  for (const mode of ['watch', 'control'] as const) { const result = await openViewer(cookie, mode); const [code] = await once(result.ws!, 'close'); assert.equal(code, 4403); }
+  const screen = await nativeLocal.localProvider.screen('a', 'bot-a');
+  await screen.click({ x: 12, y: 34 });
+  assert.ok(mac.messages.some(m => m.method === 'click'), 'agent chat actions remain available');
+  for (let i = 0; i < 5; i++) assert.equal((await call('/stop', cookie, 'POST')).status, 200, 'Stop is never limited');
+  mac.ws.close(); await waitFor(() => !nativeLocal.companionConnected('a'));
+  const reconnect = await startCompanion(mac.token, { remoteControl: false, resume: false });
+  assert.equal(nativeLocal.remoteControlAllowed('a'), false); assert.ok(nativeLocal.haltState('a'), 'automatic reconnect never clears Stop');
+  reconnect.ws.close(); await waitFor(() => !nativeLocal.companionConnected('a'));
+});
+
+test('Mac hand back resumes only own waiting Mac Bots; needs-you includes and then removes takeover', async () => {
+  const { appendRow, getRow } = await import('../server/src/store.js');
+  const { registerTakeoverWaiter, releaseTakeoverWaiter } = await import('../server/src/agent/takeover.js');
+  const { needsYou } = await import('../server/src/routes-attention.js');
+  const mac = await connectMac(), phone = await linkPhone(); const cookie = jar(phone.session, phone.deviceCookie);
+  const add = (botId: string, computer: 'mac' | 'cloud') => appendRow(botId, 'card', { type: 'card', card: 'takeover', botId, computer, reason: 'Please review my screen', status: 'waiting' });
+  const own = add('bot-a', 'mac'), cloud = add('bot-a', 'cloud'), other = add('bot-b', 'mac');
+  let resumed = 0; registerTakeoverWaiter('bot-a', own.seq, () => resumed++);
+  assert.ok(needsYou('a').some(i => i.type === 'takeover' && i.seq === own.seq));
+  assert.ok(needsYou('a').every(i => i.botId !== 'bot-b'));
+  const result = await (await call('/takeover/done', cookie, 'POST')).json();
+  assert.deepEqual(result.resumed, [{ id: 'bot-a', name: 'Bot a' }]); assert.equal(resumed, 1);
+  assert.equal((getRow('bot-a', cloud.seq)!.body as any).status, 'waiting');
+  assert.equal((getRow('bot-b', other.seq)!.body as any).status, 'waiting');
+  assert.ok(!needsYou('a').some(i => i.type === 'takeover' && i.seq === own.seq));
+  assert.deepEqual((await (await call('/takeover/done', cookie, 'POST')).json()).resumed, []);
+  releaseTakeoverWaiter('bot-a', own.seq);
+  mac.ws.close(); await waitFor(() => !nativeLocal.companionConnected('a'));
+});
+
+test('inventory approvals keep their original computer, fold mirrors and exclude other accounts and resolved cards', async () => {
+  const { appendRow } = await import('../server/src/store.js');
+  const { selectLocalComputer } = await import('../server/src/computers/local-access.js');
+  for (const [id, botId, computer, status] of [['inventory-mac', 'bot-a', 'mac', 'pending'], ['inventory-cloud', 'bot-a', 'cloud', 'pending'], ['inventory-other', 'bot-b', 'mac', 'pending'], ['inventory-done', 'bot-a', 'mac', 'allowed']] as const) {
+    const row = appendRow(botId, 'card', { type: 'card', card: 'approval', computer, approvalId: id, tool: 'shell', title: 'Review action', args: {}, status: status === 'allowed' ? 'allowed' : 'pending' });
+    db.prepare('INSERT INTO approvals(id,bot_id,row_seq,call_id,tool,status,created_at) VALUES (?,?,?,?,?,?,?)').run(id, botId, row.seq, id, 'mac-risk:shell', status, Date.now());
+  }
+  selectLocalComputer('a', false);
+  const result = await (await inventory(sessionA)).json();
+  assert.deepEqual(result.approvals.filter((a: any) => a.row.body.approvalId.startsWith('inventory-')).map((a: any) => [a.row.body.approvalId, a.computer]).sort(), [['inventory-cloud', 'cloud'], ['inventory-mac', 'mac']]);
+  for (const cookie of [null, sessionB]) {
+    const code = await new Promise<number>((resolve, reject) => {
+      const ws = new WebSocket(`${wsOrigin}/api/bots/bot-a/screen?mode=control&computer=cloud`, { headers: cookie ? { cookie } : {} });
+      sockets.add(ws); ws.on('unexpected-response', (_req, res) => { resolve(res.statusCode!); res.resume(); ws.terminate(); }); ws.on('error', () => {}); ws.on('open', () => reject(new Error('Cross-account screen opened')));
+    });
+    assert.equal(code, 401, 'existing screen route refuses both unsigned and other-account access');
+  }
 });

@@ -48,6 +48,7 @@ import { isChannel, lastUserChannel, signUser, verifyUserSig } from './messaging
 import { createAccount, deleteAccount, updateProfile, AccountAuthorizationChanged } from './accounts.js';
 import { adoptAccountTimezone } from './proactive.js';
 import { finishNativeLogin, nativeAuth } from './native-auth.js';
+import { computersApi } from './computers/inventory-routes.js';
 import { macControlApi } from './mac-control/routes.js';
 import { appleAuth } from './auth/apple.js';
 import { appleAvailableForAgent } from './auth/apple-provider.js';
@@ -164,6 +165,7 @@ api.use('/approvals/*', apiBodyLimit);
 api.route('/vault', vaultApi);
 // Phone control of the user's Mac, relayed through this server (docs/phone-mac-control.md).
 api.route('/mac', macControlApi);
+api.route('/computers', computersApi);
 api.route('/', appSuggestionsApi);
 // Live tool activity: replay after a cursor and per Bot history (session required above).
 api.route('/', activityApi);
@@ -773,8 +775,9 @@ api.post('/bots/:id/takeover/done', async (c) => {
   let input: any = {};
   try { const text = await c.req.text(); input = text ? JSON.parse(text) : {}; } catch { return c.json({ error: 'Invalid JSON body' }, 400); }
   if (input?.seq !== undefined && !(Number.isSafeInteger(input.seq) && input.seq >= 0)) return c.json({ error: 'Invalid card.' }, 400);
+  if (input?.computer !== undefined && !['mac', 'cloud'].includes(input.computer)) return c.json({ error: 'Invalid computer.' }, 400);
   const { finishTakeover } = await import('./agent/takeover.js');
-  return c.json({ ok: true, ...await finishTakeover(b.id, input?.seq) });
+  return c.json({ ok: true, ...await finishTakeover(b.id, input?.seq, input?.computer) });
 });
 
 // MCP from chat (t205u): Allow / Don't allow on the add_mcp_server card, or Try again after a failed test.

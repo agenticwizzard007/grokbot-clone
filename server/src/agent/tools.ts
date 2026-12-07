@@ -1,5 +1,6 @@
 import { CHECKPOINT_TOOLS } from './checkpoints.js';
 import { ROUTINE_CHECK_TOOLS } from './tools-routine-checks.js';
+import { isRiskyMacAction, MAC_RISK_TITLE } from '../computers/mac-risk.js';
 import { asksBeforeEveryAction, MAX_APPROVAL_PREFIX } from './approval-level.js';
 import { nativeWebSearchForTurn } from '../cli/native-web-search.js';
 import { db, now } from '../db.js';
@@ -1008,6 +1009,11 @@ export function policyFor(userId: string, toolName: string, args: any, botId?: s
   if (toolMap.has(toolName)) {
     // Bots' own computers run without approval by default. The account can opt in to asking first.
     const family = computerFamily(toolName);
+    if (usesMacFor(userId) && isRiskyMacAction(toolName, args)) {
+      const key = `mac-risk:${toolName}`;
+      const policy = db.prepare('SELECT mode FROM policies WHERE user_id=? AND tool=?').get(userId, key) as { mode: string } | undefined;
+      return { decision: policy?.mode === 'blocked' ? 'block' : policy?.mode === 'always_allow' ? 'allow' : 'ask', key, title: MAC_RISK_TITLE };
+    }
     if (family && accountPreferences(userId).askBeforeComputer) {
       const policy = db.prepare('SELECT mode FROM policies WHERE user_id=? AND tool=?').get(userId, family) as { mode: string } | undefined;
       return { decision: policy?.mode === 'blocked' ? 'block' : policy?.mode === 'always_allow' ? 'allow' : 'ask', key: family, title: computerPolicyTitle(userId, family) };

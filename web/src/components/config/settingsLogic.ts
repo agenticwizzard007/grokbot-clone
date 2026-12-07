@@ -36,6 +36,7 @@ export function needsYouChip(type: NeedsYouItem['type']): string {
     case 'approval': return 'Approval';
     case 'question': return 'Question';
     case 'connect': return 'Connect app';
+    case 'takeover': return 'Take over';
   }
 }
 

@@ -9,7 +9,7 @@ import { needsYouNotificationsEnabled } from './notification-preferences.js';
 /** One thing waiting for the user (MF-012). `seq` points at the card row in the bot's current conversation. */
 export interface NeedsYouItem {
   id: string;
-  type: 'setup_review' | 'approval' | 'question' | 'connect';
+  type: 'setup_review' | 'approval' | 'question' | 'connect' | 'takeover';
   botId: string;
   botName: string;
   title: string;
@@ -28,7 +28,9 @@ export function needsYou(userId: string): NeedsYouItem[] {
     SELECT r.bot_id, r.seq, r.body, r.created_at, b.name AS bot_name
     FROM bots b JOIN rows r ON r.bot_id=b.id AND r.generation=b.generation
     WHERE b.user_id=? AND COALESCE(b.kind,'agent')<>'room' AND r.kind='card'
-      AND json_extract(r.body,'$.status')='pending' AND json_extract(r.body,'$.card') IN ('approval','question','connect')
+      AND ((json_extract(r.body,'$.status')='pending' AND json_extract(r.body,'$.card') IN ('approval','question','connect'))
+        OR (json_extract(r.body,'$.status')='waiting' AND json_extract(r.body,'$.card')='takeover'))
+      AND COALESCE(json_extract(r.body,'$.audience'),'user')<>'internal'
     ORDER BY r.created_at ASC`).all(userId) as { bot_id: string; seq: number; body: string; created_at: number; bot_name: string }[];
   const setups = db.prepare(`
     SELECT s.bot_id, s.onboarding_status, s.updated_at, b.name AS bot_name
@@ -53,6 +55,8 @@ export function needsYou(userId: string): NeedsYouItem[] {
       // A setup interview question is the setup review item for that bot, not a separate question.
       if (interviewing.has(row.bot_id)) { interviewQuestion.set(row.bot_id, { seq: row.seq, question: body.question, createdAt: row.created_at }); continue; }
       items.push({ ...base, id: `question:${row.bot_id}:${row.seq}`, type: 'question', title: short(body.question || 'Answer a question') });
+    } else if (body.card === 'takeover') {
+      items.push({ ...base, id: `takeover:${row.bot_id}:${row.seq}`, type: 'takeover', title: short(body.reason || 'Take over my screen') });
     } else if (body.card === 'connect') {
       items.push({ ...base, id: `connect:${row.bot_id}:${row.seq}`, type: 'connect', title: short(`Connect ${body.toolkitName || body.toolkit || 'an app'}`) });
     }

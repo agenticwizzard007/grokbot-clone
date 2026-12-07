@@ -1,3 +1,4 @@
+import { ComputerTargetCue } from './mac/ComputerTargetCue';
 import { useComponentVisible } from '../customization';
 import { ComposerVisibility } from '../customization/layout/markers';
 import { RoomHeaderActions, RoomMembersHeader, RoomSubtitle, RoomTile } from './MembersCard';
@@ -120,6 +121,7 @@ function BotChat({ bot }: { accountId: string; bot: Bot }) {
     {bot.kind === 'room' && <RoomMembersHeader room={bot} />}
     {/* Visible notices reserve space above the thread so they cannot cover messages. */}
     <ChatNotices />
+    {bot.kind !== 'room' && <ComputerTargetCue />}
     <Transcript key={generation} bot={bot} generation={generation} rows={rows} live={live} loaded={!!currentTranscript?.loaded}
       messageActions={policy.data?.settings?.enabled ? row => <MessageHandoff row={row} final={lastReplies.get(row.body.jobId) === row.seq} onSend={onSend} /> : undefined} />
     {send && <Suspense fallback={null}><SendSheet open senderId={send.output.botId} output={send.output} roomId={bot.kind === 'room' ? bot.id : undefined} roomMemberIds={bot.kind === 'room' ? members.data?.members.map(member => member.id) ?? [] : undefined} initialTargetId={send.targetId} onClose={() => setSend(null)}

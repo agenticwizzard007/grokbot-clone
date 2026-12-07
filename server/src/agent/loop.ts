@@ -3,6 +3,7 @@ import { checkpoint, checkpointToolStart, checkpointToolResult, durableRunsEnabl
 import { toolReason } from '../activity/details.js';
 import { nativeWebSearchForTurn } from '../cli/native-web-search.js';
 import { nativeSearchLog } from './native-search.js';
+import { executionComputerFor } from '../computers/index.js';
 import { textApprovalExpired } from '../messaging/store.js';
 import { isReviewApproval } from './review-approvals.js';
 import { apiRunDiagnostic, withApiRunDiagnostics } from './run-diagnostics.js';
@@ -1084,7 +1085,7 @@ async function processCalls(ctx: ToolCtx, st: PendingState, options: { nested?: 
       const approvalId = newId('apr');
       const mcp = c.name.startsWith('mcp_') ? findMcpTool(userId, c.name, botId) : undefined;
       const card = appendRow(botId, 'card', {
-        type: 'card', card: 'approval', approvalId, audience: 'user', jobId: ctx.jobId, title: repeat ? repeatCheckpointTitle(getBotRow(botId).name, pol.title.replace(/^MCP: /, ''), c.name, repeat.step) : `Allow ${getBotRow(botId).name} to ${pol.title.replace(/^MCP: /, '')}?`, ...(repeat ? { repeatOf: repeat.step } : {}),
+        type: 'card', card: 'approval', computer: executionComputerFor(userId), approvalId, audience: 'user', jobId: ctx.jobId, title: repeat ? repeatCheckpointTitle(getBotRow(botId).name, pol.title.replace(/^MCP: /, ''), c.name, repeat.step) : `Allow ${getBotRow(botId).name} to ${pol.title.replace(/^MCP: /, '')}?`, ...(repeat ? { repeatOf: repeat.step } : {}),
         detail: describeArgs(args, accountLabel), accountLabel, tool: pol.key.startsWith(MAX_APPROVAL_PREFIX) ? pol.key.slice(MAX_APPROVAL_PREFIX.length).replace(/^SWARM_APPS_EXECUTE:/, '') : pol.key, toolkit: pol.toolkit, toolkitName: mcp?.server.config.name ?? appName(pol.toolkit), ...(toolkitHasLogo(pol.toolkit) ? { logo: 'catalog' } : {}), args, status: 'pending',
       });
       db.prepare('INSERT INTO approvals(id,bot_id,row_seq,call_id,tool,status,created_at,binding_hash) VALUES (?,?,?,?,?,?,?,?)').run(approvalId, botId, card.seq, c.call_id, pol.key, 'pending', now(), approvalBinding(userId, botId, c.call_id, c.name, args));

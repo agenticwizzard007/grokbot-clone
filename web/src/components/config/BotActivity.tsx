@@ -16,7 +16,7 @@ import { feedTime } from '../../lib/time';
 import { ActivityFeed } from '../../activity/ActivityFeed';
 import { useActivity } from '../../activity/store';
 
-const ATTENTION_ICON: Record<NeedsYouItem['type'], typeof Check> = { approval: ShieldAlert, question: MessageCircleQuestion, setup_review: ClipboardCheck, connect: Plug };
+const ATTENTION_ICON: Record<NeedsYouItem['type'], typeof Check> = { approval: ShieldAlert, question: MessageCircleQuestion, setup_review: ClipboardCheck, connect: Plug, takeover: CircleAlert };
 const TASK_ICON = { done: [Check, 'success'], working: [CircleDot, 'primary'], needs_input: [CircleAlert, 'warn'] } as const;
 const feedIcon = (Icon: typeof Check, tone: string) => <Icon size={18} className={`pb-status-icon pb-status-icon--${tone}`} aria-hidden />;
 const time = (ts: number) => <span className="pb-feed__time">{feedTime(ts)}</span>;

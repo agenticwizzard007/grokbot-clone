@@ -1,3 +1,4 @@
+import { executionComputerFor } from '../computers/index.js';
 import { db } from '../db.js';
 import { appendRow, getBotRow, getRow, updateRow } from '../store.js';
 import type { CardBody } from '../types.js';
@@ -17,7 +18,7 @@ const clip = (value: unknown, max: number) => String(value ?? '').replace(/\s+/g
 export function postTakeover(botId: string, input: { reason: string; checkpoint?: string; jobId?: string }): number {
   const reason = clip(input.reason, 500) || 'I need you to take over my screen for a moment.';
   const checkpoint = clip(input.checkpoint, 2000);
-  return appendRow(botId, 'card', { type: 'card', card: 'takeover', botId, ...(input.jobId ? { jobId: input.jobId } : {}), reason, ...(checkpoint ? { checkpoint } : {}), status: 'waiting' }).seq;
+  return appendRow(botId, 'card', { type: 'card', card: 'takeover', botId, computer: executionComputerFor(getBotRow(botId)!.user_id), ...(input.jobId ? { jobId: input.jobId } : {}), reason, ...(checkpoint ? { checkpoint } : {}), status: 'waiting' }).seq;
 }
 
 export function settleTakeover(botId: string, seq: number, status: TakeoverCard['status']) {
@@ -43,11 +44,11 @@ export const TAKEOVER_DONE_TEXT = "I'm done";
  * A live wait resumes the agent in the same turn. Otherwise (request_takeover ended its turn, or a follow-up card
  * after an expired wait) the agent continues exactly as if the user had replied "I'm done" in the chat.
  */
-export async function finishTakeover(botId: string, seq?: number): Promise<{ resolved: number[]; continued: 'wait' | 'reply' | 'none' }> {
+export async function finishTakeover(botId: string, seq?: number, computer?: 'mac' | 'cloud'): Promise<{ resolved: number[]; continued: 'wait' | 'reply' | 'none' }> {
   const bot = getBotRow(botId);
   if (!bot) return { resolved: [], continued: 'none' };
-  const rows = db.prepare("SELECT seq FROM rows WHERE bot_id=? AND generation=? AND kind='card' AND json_extract(body,'$.card')='takeover' AND json_extract(body,'$.status')='waiting'" + (seq === undefined ? '' : ' AND seq=?'))
-    .all(...[botId, bot.generation, ...(seq === undefined ? [] : [seq])]) as { seq: number }[];
+  const rows = db.prepare("SELECT seq FROM rows WHERE bot_id=? AND generation=? AND kind='card' AND json_extract(body,'$.card')='takeover' AND json_extract(body,'$.status')='waiting'" + (seq === undefined ? '' : ' AND seq=?') + (computer ? " AND COALESCE(json_extract(body,'$.computer'),?)=?" : ''))
+    .all(...[botId, bot.generation, ...(seq === undefined ? [] : [seq]), ...(computer ? [executionComputerFor(bot.user_id), computer] : [])]) as { seq: number }[];
   const resolved: number[] = [];
   let live = false;
   for (const row of rows) {
