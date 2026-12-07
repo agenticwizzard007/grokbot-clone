@@ -12,6 +12,30 @@ import './viewer-loading.css';
 
 type Mode = 'watch' | 'control';
 
+/** After the app reconnects, how long a computer that was running may take to report again. */
+export const RESTART_GRACE_MS = 30_000;
+/**
+ * A server restart is not a sleeping computer. While the app's live connection is down, and for a
+ * short grace after it returns (the computer's companion reconnects and reports its open browsers
+ * a few seconds after the server), a computer that was running stays shown as running: the last
+ * frame with Reconnecting... and automatic retries, never the asleep or browser closed panel.
+ */
+function useRunningThroughRestart(running: boolean, connected: boolean, state: unknown) {
+  const [holding, setHolding] = useState(false);
+  const wasRunning = useRef(running);
+  // The state on screen when the connection dropped is stale: only a newer one can end the hold.
+  const stale = useRef<unknown>(undefined);
+  useEffect(() => { if (connected && !holding) wasRunning.current = running; }, [connected, running, holding]);
+  useEffect(() => { if (!connected && wasRunning.current) { stale.current = state; setHolding(true); } }, [connected]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (holding && connected && running && state !== stale.current) setHolding(false); }, [holding, connected, running, state]);
+  useEffect(() => {
+    if (!holding || !connected) return;
+    const timer = setTimeout(() => setHolding(false), RESTART_GRACE_MS);
+    return () => clearTimeout(timer);
+  }, [holding, connected]);
+  return { shown: running || holding, holding: holding && !running };
+}
+
 function WakeProgress({ detail, local = false, title }: { detail: string; local?: boolean; title?: string }) {
   return (
     <div className="viewer__wake" role="status" aria-live="polite">
@@ -35,7 +59,9 @@ export function ComputerViewer() {
   // On a cloud VM each Bot has its own browser, closed while idle to save memory: watching never opens it.
   const browserOpen = computer?.provider !== 'cloudvm' || !!computer?.screens?.some((s) => s.botId === bot?.id);
   const awake = computer?.status === 'running';
-  const running = awake && browserOpen;
+  const confirmed = awake && browserOpen;
+  const appConnected = useStore((s) => s.sseConnected);
+  const { shown: running, holding } = useRunningThroughRestart(confirmed, appConnected, computer);
   const minimized = useStore((s) => s.viewerMinimized);
   const close = () => set({ viewerOpen: false, viewerMinimized: false });
   // A takeover card still waiting for this Bot: "I'm done" hands control back and resumes the agent.
@@ -99,11 +125,11 @@ export function ComputerViewer() {
   if (!bot) return null;
   const busy = computer?.status === 'starting' || computer?.status === 'resuming' || computer?.status === 'creating';
   // A kept frame (Watch to Take control) stays on screen with a small chip, not the full loading state.
-  const preparing = busy || (running && conn === 'connecting' && !kept);
+  const preparing = !holding && (busy || (running && conn === 'connecting' && !kept));
   // A Bot is waking it: say so instead of a generic loading state.
   const wakingFromSleep = busy && !running && computer?.provider !== 'local';
   const wakingTitle = `Waking ${bot.name}'s computer...`;
-  const lost = running && conn === 'reconnecting';
+  const lost = running && (conn === 'reconnecting' || holding);
   const openComputerSettings = () => { close(); useConfigUI.getState().openAppSettings('computer'); };
 
   return (
@@ -145,9 +171,9 @@ export function ComputerViewer() {
                 <WakeProgress local={computer?.provider === 'local'} detail={computer?.provider === 'cloudvm' ? 'Getting Chrome ready…' : 'Connecting to the screen…'} />
               </div>
             )}
-            {(conn === 'reconnecting' || terminal || (conn === 'connecting' && kept)) && (
+            {(conn === 'reconnecting' || terminal || (conn === 'connecting' && kept) || (holding && conn !== 'connected')) && (
               <div className="live-screen__chip" role="status">
-                <span>{terminal ? viewerTerminalMessage(terminal, bot.name) : conn === 'connecting' ? 'Connecting...' : 'Reconnecting...'}</span>
+                <span>{terminal ? viewerTerminalMessage(terminal, bot.name) : conn === 'connecting' && !holding ? 'Connecting...' : 'Reconnecting...'}</span>
                 {manual && !terminal && <button type="button" onClick={retry}>Reconnect</button>}
               </div>
             )}
