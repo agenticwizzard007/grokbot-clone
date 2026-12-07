@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { startCustomization } from './customization/runtime';
 import { App } from './App';
 import { PrivacyPolicyEntry } from './components/PrivacyPolicy';
+import { MacDownloadEntry } from './components/mac/MacDownloadEntry';
 import './styles/tokens.css';
 import './styles/base.css';
 import './styles/customization.css';
@@ -22,6 +23,6 @@ installTypingPulse();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <PrivacyPolicyEntry><App /></PrivacyPolicyEntry>
+    <PrivacyPolicyEntry><MacDownloadEntry><App /></MacDownloadEntry></PrivacyPolicyEntry>
   </StrictMode>,
 );

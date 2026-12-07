@@ -1,9 +1,64 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
+import { Hono } from 'hono';
+import { macDownloadRoutes } from '../server/src/downloads.js';
+import { spaFallback } from '../server/src/lib/spa-fallback.js';
 import { macReleaseKind } from '../web/src/lib/macRelease.js';
 import { MAC_RELEASE_API } from '../web/src/lib/macRelease.js';
 process.env.SESSION_SECRET = 'mac-download-test';
-const { connectSources } = await import('../server/src/security/request.js');
+const { connectSources, requestBoundary, securityHeaders, withHeadSupport } = await import('../server/src/security/request.js');
+
+it('public Mac GET and HEAD redirects precede protected routes and SPA fallback', async () => {
+  const app = new Hono();
+  app.use('*', securityHeaders);
+  app.route('/download', macDownloadRoutes());
+  // The platform origin boundary and protected API apply after public downloads.
+  app.use('*', requestBoundary);
+  app.get('/api/*', c => c.json({ error: 'Unauthenticated.' }, 401));
+  app.get('*', spaFallback(() => '<title>App shell</title>'));
+  for (const method of ['GET', 'HEAD']) for (const [path, asset] of [
+    ['/download/mac', 'Swarm-macOS.dmg'], ['/download/mac/checksums', 'SHA256SUMS'],
+  ]) {
+    const response = await withHeadSupport(app.fetch)(new Request(`http://localhost${path}`, {
+      method, headers: { 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate' },
+    }));
+    assert.equal(response.status, 302, `${method} ${path}`);
+    assert.equal(response.headers.get('location'), `https://github.com/agenticwizzard007/grokbot-clone/releases/download/mac-latest/${asset}`);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.equal(response.headers.get('content-length'), '0');
+    assert.equal(response.headers.get('set-cookie'), null);
+    assert.equal(await response.text(), '');
+    const direct = await app.request(path, { method });
+    assert.equal(direct.status, 302, 'platform Hono handler also supports HEAD without the node wrapper');
+    assert.equal(direct.headers.get('location'), response.headers.get('location'));
+    assert.equal(await direct.text(), '');
+  }
+  assert.equal((await app.request('/api/bots')).status, 401, 'protected APIs remain protected');
+  assert.equal((await app.request('/download/unknown')).status, 404);
+  const query = await app.request('/download/mac?repo=other/repo&tag=other&token=ignored');
+  assert.equal(query.headers.get('location'), 'https://github.com/agenticwizzard007/grokbot-clone/releases/download/mac-latest/Swarm-macOS.dmg');
+});
+
+it('Mac redirects support a configured public repository and release tag', async t => {
+  const previousRepo = process.env.SWARM_MAC_RELEASE_REPO, previousTag = process.env.SWARM_MAC_RELEASE_TAG;
+  t.after(() => {
+    if (previousRepo === undefined) delete process.env.SWARM_MAC_RELEASE_REPO; else process.env.SWARM_MAC_RELEASE_REPO = previousRepo;
+    if (previousTag === undefined) delete process.env.SWARM_MAC_RELEASE_TAG; else process.env.SWARM_MAC_RELEASE_TAG = previousTag;
+  });
+  process.env.SWARM_MAC_RELEASE_REPO = 'swarm-public/desktop';
+  process.env.SWARM_MAC_RELEASE_TAG = 'mac/v2.0.0';
+  const routes = macDownloadRoutes();
+  for (const [path, asset] of [['/mac', 'Swarm-macOS.dmg'], ['/mac/checksums', 'SHA256SUMS']]) {
+    const response = await routes.request(path);
+    assert.equal(response.status, 302);
+    assert.equal(response.headers.get('location'), `https://github.com/swarm-public/desktop/releases/download/mac%2Fv2.0.0/${asset}`);
+  }
+  process.env.SWARM_MAC_RELEASE_REPO = 'https://other.example/repo';
+  assert.throws(macDownloadRoutes, /owner\/repository/);
+  process.env.SWARM_MAC_RELEASE_REPO = 'swarm-public/desktop';
+  process.env.SWARM_MAC_RELEASE_TAG = '..';
+  assert.throws(macDownloadRoutes, /release tag/);
+});
 
 const release = (name: string, assets: string[]) => ({
   tag_name: 'mac-latest', draft: false, name,

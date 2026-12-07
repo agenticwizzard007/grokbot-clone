@@ -1,6 +1,6 @@
 {
   "commit": "629f0abd7c354dff241234635f911e1bfed62384",
-  "description": "LR-WEB: stable main baseline with exact reviewed General and API-key geometry",
+  "description": "Stable main baseline with exact reviewed General, API-key and public Mac download geometry",
   "_comment": "Move this pin only with a reviewed layout change.",
   "historyTimestamp": "2026-11-27T01:11:11.000Z",
   "widths": [390, 1280],
@@ -460,10 +460,89 @@
         {"index":6,"class":"layout-row","tag":"DIV","before":[413,363,726,44],"after":[413,549,726,44]},
         {"index":7,"class":"layout-button-group layout-button-group--stack","tag":"DIV","before":[413,423,726,44],"after":[413,609,726,44]}
       ]
+    },
+    "390-light-sign-in": {
+      "reason": "Public homepage Mac download footer reserves space below the existing form.",
+      "reference": "docs/mac-download-ui-review.md",
+      "nodes": [
+        {"tag": "DIV", "class": "layout-page signin-page", "rect": [0, 0, 390, 649.13], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "16px", "gap": "normal", "radius": "0px"},
+        {"tag": "H1", "class": "signin__title", "rect": [142.92, 64.13, 104.16, 32], "font": "600 24px / 32px \"Instrument Sans Variable\", \"Instrument Sans\", Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"}
+      ]
+    },
+    "390-light-sign-in-code": {
+      "reason": "Public homepage Mac download footer reserves space below the existing form.",
+      "reference": "docs/mac-download-ui-review.md",
+      "nodes": [
+        {"tag": "DIV", "class": "layout-page signin-page", "rect": [0, 31.44, 390, 572.13], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "16px", "gap": "normal", "radius": "0px"},
+        {"tag": "H1", "class": "signin__title", "rect": [142.92, 95.56, 104.16, 32], "font": "600 24px / 32px \"Instrument Sans Variable\", \"Instrument Sans\", Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"}
+      ]
+    },
+    "390-dark-sign-in": {
+      "reason": "Public homepage Mac download footer reserves space below the existing form.",
+      "reference": "docs/mac-download-ui-review.md",
+      "nodes": [
+        {"tag": "DIV", "class": "layout-page signin-page", "rect": [0, 0, 390, 649.13], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "16px", "gap": "normal", "radius": "0px"},
+        {"tag": "H1", "class": "signin__title", "rect": [142.92, 64.13, 104.16, 32], "font": "600 24px / 32px \"Instrument Sans Variable\", \"Instrument Sans\", Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"}
+      ]
+    },
+    "390-dark-sign-in-code": {
+      "reason": "Public homepage Mac download footer reserves space below the existing form.",
+      "reference": "docs/mac-download-ui-review.md",
+      "nodes": [
+        {"tag": "DIV", "class": "layout-page signin-page", "rect": [0, 31.44, 390, 572.13], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "16px", "gap": "normal", "radius": "0px"},
+        {"tag": "H1", "class": "signin__title", "rect": [142.92, 95.56, 104.16, 32], "font": "600 24px / 32px \"Instrument Sans Variable\", \"Instrument Sans\", Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"}
+      ]
+    },
+    "1280-light-sign-in": {
+      "reason": "Public homepage Mac download footer reserves space below the existing form.",
+      "reference": "docs/mac-download-ui-review.md",
+      "nodes": [
+        {"tag": "H2", "class": "", "rect": [32, 305.2, 495, 48], "font": "700 40px / 48px \"Instrument Sans\", Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [32, 377.2, 495, 44], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "8px 0px", "gap": "8px", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [32, 421.2, 495, 44], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "8px 0px", "gap": "8px", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [32, 465.2, 495, 44], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "8px 0px", "gap": "8px", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-page signin-page", "rect": [688, 85, 464, 637], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "32px", "gap": "normal", "radius": "0px"},
+        {"tag": "H1", "class": "signin__title", "rect": [859.23, 117, 121.52, 36], "font": "600 28px / 36px \"Instrument Sans Variable\", \"Instrument Sans\", Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"}
+      ]
+    },
+    "1280-light-sign-in-code": {
+      "reason": "Public homepage Mac download footer reserves space below the existing form.",
+      "reference": "docs/mac-download-ui-review.md",
+      "nodes": [
+        {"tag": "H2", "class": "", "rect": [32, 305.2, 495, 48], "font": "700 40px / 48px \"Instrument Sans\", Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [32, 377.2, 495, 44], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "8px 0px", "gap": "8px", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [32, 421.2, 495, 44], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "8px 0px", "gap": "8px", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [32, 465.2, 495, 44], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "8px 0px", "gap": "8px", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-page signin-page", "rect": [688, 123.5, 464, 560], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "32px", "gap": "normal", "radius": "0px"},
+        {"tag": "H1", "class": "signin__title", "rect": [859.23, 155.5, 121.52, 36], "font": "600 28px / 36px \"Instrument Sans Variable\", \"Instrument Sans\", Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"}
+      ]
+    },
+    "1280-dark-sign-in": {
+      "reason": "Public homepage Mac download footer reserves space below the existing form.",
+      "reference": "docs/mac-download-ui-review.md",
+      "nodes": [
+        {"tag": "H2", "class": "", "rect": [32, 305.2, 495, 48], "font": "700 40px / 48px \"Instrument Sans\", Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [32, 377.2, 495, 44], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "8px 0px", "gap": "8px", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [32, 421.2, 495, 44], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "8px 0px", "gap": "8px", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [32, 465.2, 495, 44], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "8px 0px", "gap": "8px", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-page signin-page", "rect": [688, 85, 464, 637], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "32px", "gap": "normal", "radius": "0px"},
+        {"tag": "H1", "class": "signin__title", "rect": [859.23, 117, 121.52, 36], "font": "600 28px / 36px \"Instrument Sans Variable\", \"Instrument Sans\", Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"}
+      ]
+    },
+    "1280-dark-sign-in-code": {
+      "reason": "Public homepage Mac download footer reserves space below the existing form.",
+      "reference": "docs/mac-download-ui-review.md",
+      "nodes": [
+        {"tag": "H2", "class": "", "rect": [32, 305.2, 495, 48], "font": "700 40px / 48px \"Instrument Sans\", Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [32, 377.2, 495, 44], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "8px 0px", "gap": "8px", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [32, 421.2, 495, 44], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "8px 0px", "gap": "8px", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [32, 465.2, 495, 44], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "8px 0px", "gap": "8px", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-page signin-page", "rect": [688, 123.5, 464, 560], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "32px", "gap": "normal", "radius": "0px"},
+        {"tag": "H1", "class": "signin__title", "rect": [859.23, 155.5, 121.52, 36], "font": "600 28px / 36px \"Instrument Sans Variable\", \"Instrument Sans\", Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"}
+      ]
     }
-
   },
   "reviewedFrom": "424ec86978a697c723c3526b52ed0be73674ccdc",
-  "reviewNote": "Ten before/after pairs were visually reviewed for web-3 and web-4. The six General records were corrected and visually reviewed against the stock notification-flags-off fixture after verifier feedback. Exact node snapshots are recorded only for these views, with unchanged token maps and no tolerance increases. The baseline commit is on main so squash merges preserve its availability.",
+  "reviewNote": "Ten before/after pairs were visually reviewed for web-3 and web-4. The six General records were corrected and visually reviewed against the stock notification-flags-off fixture after verifier feedback. Exact node snapshots are recorded only for these views, with unchanged token maps and no tolerance increases. The baseline commit is on main so squash merges preserve its availability. Eight public homepage views were visually reviewed for the Mac download footer using the stock flag-off fixture; existing records, token maps and tolerances are unchanged.",
   "reviewReference": "docs/lr-web-ui-review.md"
 }

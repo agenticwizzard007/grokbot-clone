@@ -1,4 +1,5 @@
 import { publicVersion } from '../public-config.js';
+import { macDownloadRoutes } from '../downloads.js';
 import { TenantMeter } from './meter.js';
 import { meterRoutes } from './meter-routes.js';
 import { tenantMeteringEnabled } from '../runtime/meter-contract.js';
@@ -87,6 +88,8 @@ export async function startPlatform() {
   await notifications.start();
   const app=new Hono();
   app.use('*',tenantRequestLog('platform'));
+  // Public downloads also accept navigation from another site, before API origin checks.
+  app.route('/download', macDownloadRoutes());
   platformRequestMiddleware(app);
   app.onError((_e,c)=>c.json({error:'The platform could not complete this request.'},503));
   app.get('/api/health',c=>c.json({ok:broker.ready,role:'platform'},broker.ready?200:503));

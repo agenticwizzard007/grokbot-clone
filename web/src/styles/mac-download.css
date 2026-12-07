@@ -1,0 +1,9 @@
+.mac-download-entry { display: contents; }
+.mac-download-entry--visible { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.mac-download-entry--visible > main { flex: 1; min-height: 0; overflow-y: auto; }
+.mac-download-footer { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px 24px; padding: 16px max(20px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left)); border-top: 1px solid var(--color-border); background: var(--color-bg-sidebar); }
+.mac-download-footer > a { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; text-decoration: none; }
+.mac-download-footer .mac-install-guidance { max-width: 640px; font-size: 13px; line-height: 20px; color: var(--color-text-secondary); }
+@media (max-width: 760px) {
+  .mac-download-footer { text-align: center; }
+}
