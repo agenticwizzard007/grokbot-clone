@@ -122,6 +122,7 @@ struct ContentView: View {
             .navigationTitle("Swarm")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
+            .modifier(IOSComputerScreenMount(model: model))
             #endif
             .toolbar {
                 ToolbarItemGroup(placement: .automatic) {

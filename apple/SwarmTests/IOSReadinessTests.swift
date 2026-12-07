@@ -11,6 +11,15 @@ final class IOSReadinessTests: XCTestCase {
         try XCTUnwrap(NSDictionary(contentsOf: apple.appendingPathComponent(path)) as? [String: Any], path)
     }
 
+    func testComputerViewerCanRotateOnPhoneAndTablet() throws {
+        let info = try plist("Configuration/iOS-Info.plist")
+        for key in ["UISupportedInterfaceOrientations", "UISupportedInterfaceOrientations~ipad"] {
+            let orientations = try XCTUnwrap(info[key] as? [String])
+            XCTAssertTrue(orientations.contains("UIInterfaceOrientationLandscapeLeft"))
+            XCTAssertTrue(orientations.contains("UIInterfaceOrientationLandscapeRight"))
+        }
+    }
+
     func testInfoPlistDeclaresEveryPromptAndTheReviewKeys() throws {
         let info = try plist("Configuration/iOS-Info.plist")
         for key in ["NSCameraUsageDescription", "NSPhotoLibraryUsageDescription", "NSPhotoLibraryAddUsageDescription", "NSMicrophoneUsageDescription", "NSSpeechRecognitionUsageDescription"] {
