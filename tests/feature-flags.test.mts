@@ -364,7 +364,7 @@ test('boot reason from real processes: SIGKILL, SIGTERM through the shutdown han
     recordBoot({ revision: process.env.BOOT_REV });
     const action = process.env.BOOT_ACTION;
     if (action === 'kill') process.kill(process.pid, 'SIGKILL');
-    if (action === 'sigterm') { await import(${JSON.stringify(path.join(repo, 'server/src/computers/this-computer.ts'))}); process.kill(process.pid, 'SIGTERM'); await new Promise(r => setTimeout(r, 5000)); }
+    if (action === 'sigterm') { const { installShutdown } = await import(${JSON.stringify(path.join(repo, 'server/src/lifecycle/shutdown.ts'))}); installShutdown(); await import(${JSON.stringify(path.join(repo, 'server/src/computers/this-computer.ts'))}); process.kill(process.pid, 'SIGTERM'); await new Promise(r => setTimeout(r, 5000)); }
     if (action === 'reject') Promise.reject(new Error('rejected with Bearer abcdefghijklmnopqrstuvwxyz'));`;
   const run = (action: string, rev: string) => spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], {
     cwd: repo, encoding: 'utf8', timeout: 60_000,

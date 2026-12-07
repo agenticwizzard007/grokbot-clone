@@ -862,6 +862,24 @@
       ]
     },
     {
+      "name": "SWARM_DRAIN_TIMEOUT_MS",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/lifecycle/shutdown.ts"
+      ],
+      "default": 90000,
+      "note": "Shutdown drain deadline; not a product activation target."
+    },
+    {
+      "name": "SWARM_DURABLE_RUNS",
+      "classification": "deployment_availability",
+      "sources": [
+        "server/src/agent/checkpoints.ts"
+      ],
+      "default": "enabled unless 0",
+      "note": "Existing checkpoint mechanism from #445; not a registry mode and not widened by flag propagation."
+    },
+    {
       "name": "SWARM_FETCH_TEST_HOSTS",
       "classification": "test_operational_control",
       "sources": [

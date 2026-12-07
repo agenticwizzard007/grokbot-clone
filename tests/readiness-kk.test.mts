@@ -74,6 +74,12 @@ internal.push(...'add_mcp_server list_mcp_servers request_takeover'.split(' '));
 internal.push(...'routine_note routine_run_again'.split(' '));
 // Follow-ups (S12, flag bot_waits): internal Swarm records only; the handlers refuse group, handoff and other Bots' turns.
 internal.push(...'wait_until list_waits cancel_wait'.split(' '));
+// Checkpoint resolution records evidence on the current job; ownership, unknown-call and
+// verification-only guards remain inside the handler before further writes are allowed.
+internal.push('resolve_checkpoint');
+// C's additive authoring tool is present on the integrated candidate; it changes
+// owned routine check configuration and validates source/account attestation.
+if (toolMap.has('routine_checks')) internal.push('routine_checks');
 test('R11-2 audit covers every registered native tool', () => {
   const registered = [...toolMap.keys()].sort();
   const audited = [...internal, 'deliver_artifact', 'retry_delivery'].sort();
