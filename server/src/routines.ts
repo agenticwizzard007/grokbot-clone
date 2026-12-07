@@ -61,7 +61,8 @@ export function initRoutines(enqueue: (botId: string, t: any) => string | void) 
 function arm(r: Pick<Routine, 'id' | 'botId' | 'schedule' | 'timezone'>) {
   try {
     const job = new Cron(r.schedule, { timezone: r.timezone || 'UTC', protect: true }, () => {
-      if (isDraining()) return;
+      // During a drain the fire is still admitted: runRoutine stores its run and a queued job,
+      // which boot recovery starts. Only execution waits for the next process.
       const owner = ownerOfBot(r.botId), mode = flagMode(FLAG, owner);
       // The flag was turned on after this timer was armed: the proactive scan owns the routine now.
       if (mode === 'on') return;

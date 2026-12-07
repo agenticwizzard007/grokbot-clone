@@ -1,5 +1,5 @@
 import { isDraining } from '../lifecycle/shutdown.js';
-import { durableRunsEnabled, recoverCheckpointJob } from './checkpoints.js';
+import { durableRunsEnabled, recoverCheckpointJob, settleResumedCheckpoint } from './checkpoints.js';
 import './job-schema.js';
 import { db, now } from '../db.js';
 import { newId } from '../lib/ids.js';
@@ -51,6 +51,7 @@ export function finishJob(id: string, successful: boolean) {
   db.transaction(()=>{
     const state=successful?'completed':'uncertain';
     if(!db.prepare("UPDATE agent_jobs SET state=?,finished_at=? WHERE id=? AND state='running'").run(state,now(),id).changes)return;
+    if(successful)settleResumedCheckpoint(id);
     const job=db.prepare('SELECT user_id,bot_id FROM agent_jobs WHERE id=?').get(id) as any;
     publishNativeEvent({userId:job.user_id,botId:job.bot_id,jobId:id,kind:'job.settled',sourceType:'job',sourceId:id,sourceRevision:state});
   })();
@@ -64,7 +65,8 @@ export function recoverJobs() {
     db.prepare(`UPDATE tool_dispatches SET state='uncertain',finished_at=? WHERE state='dispatching' AND (${dispatches})`).run(recoveredAt);
     for (const job of interrupted) {
       // A turn waiting on a background computer job resumes: the job kept running on the VM during the restart.
-      const wait = resumableTrigger(job) ? resumableComputerWait(job) : null;
+      // Durable runs continue the same job and read its background jobs themselves (one continuation).
+      const wait = !durableRunsEnabled() && resumableTrigger(job) ? resumableComputerWait(job) : null;
       if (wait) resumeComputerWait(job, wait, recoveredAt);
       else if (durableRunsEnabled()) recoverCheckpointJob(job.id);
       else recoverChat(job, recoveredAt);
@@ -235,6 +237,11 @@ function restartRecovery(job: InterruptedJob, trigger: any, botId: string, rows:
 export function beginTool(botId: string, callId: string, tool: string, binding: string, jobId?: string) {
   return db.prepare("INSERT OR IGNORE INTO tool_dispatches(bot_id,call_id,tool,arguments_hash,state,created_at,job_id) VALUES(?,?,?,?,'dispatching',?,?)").run(botId, callId, tool, binding, now(), jobId ?? null).changes === 1;
 }
-export function finishTool(botId: string, callId: string, successful: boolean) {
-  db.prepare("UPDATE tool_dispatches SET state=?,finished_at=? WHERE bot_id=? AND call_id=?").run(successful ? 'completed' : 'uncertain', now(), botId, callId);
+/**
+ * completed: returned a result. failed: returned an error, a known outcome. uncertain (or false): no result
+ * came back (thrown, timed out or stopped), so the action may or may not have happened.
+ */
+export function finishTool(botId: string, callId: string, outcome: boolean | 'completed' | 'failed' | 'uncertain') {
+  const state = outcome === true ? 'completed' : outcome === false ? 'uncertain' : outcome;
+  db.prepare("UPDATE tool_dispatches SET state=?,finished_at=? WHERE bot_id=? AND call_id=?").run(state, now(), botId, callId);
 }

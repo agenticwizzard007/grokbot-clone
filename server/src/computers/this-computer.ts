@@ -4,7 +4,7 @@ import { db, now } from '../db.js';
 import { env } from '../env.js';
 import { createPairing } from './local.js';
 import { sealSecret, unsealSecret } from '../settings.js';
-import { registerShutdown } from '../lifecycle/shutdown.js';
+import { installShutdown, registerShutdown } from '../lifecycle/shutdown.js';
 
 /**
  * "Use this computer": when Swarm runs on the user's own Mac/PC, the server starts the companion
@@ -72,3 +72,5 @@ export function resumeThisComputer() {
 const killChild = () => { if (child) { stopping = true; child.kill('SIGINT'); } };
 process.on('exit', killChild);
 registerShutdown({ close: killChild });
+// Any process that can start the companion stops through the shutdown handler: it records the signal and exits 0.
+installShutdown();
