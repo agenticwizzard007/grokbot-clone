@@ -73,7 +73,7 @@ try {
  await page.locator('.sidebar').getByRole('button',{name: /^Tasks(?: \d|$)/}).click();
  await page.getByRole('navigation',{name:'Work sections'}).getByRole('button',{name:'Goals',exact:true}).click();
  const workflows=page.getByRole('region',{name:'Goals and workflows',exact:true});
- await workflows.getByRole('button',{name:'New workflow',exact:true}).click();
+ await workflows.getByRole('button',{name:'New',exact:true}).click();
  await workflows.getByLabel('Workflow name',{exact:true}).fill('Research to report');
  await workflows.getByLabel('Task 1 title',{exact:true}).fill('Research sources');
  await workflows.getByLabel('Task 1 instructions',{exact:true}).fill('Find relevant sources and summarize them.');

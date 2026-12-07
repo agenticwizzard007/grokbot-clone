@@ -166,7 +166,7 @@ try {
     assert.equal(await field.getAttribute('placeholder'), 'No limit');
     assert.equal(await field.evaluate(el => el.required), false);
     assert.equal(await field.evaluate(el => el.checkValidity()), true, 'empty optional field passes native validation');
-    await panel.getByRole('combobox', { name: /^Agent/ }).selectOption(entry.bot.id);
+    await panel.getByRole('combobox', { name: /^Bot/ }).selectOption(entry.bot.id);
     await panel.getByLabel('Goal', { exact: true }).fill(entry.title);
     await panel.getByLabel('Acceptance checks (required)', { exact: true }).fill('Budget acceptance evidence');
     if (entry.expected) await field.fill(String(entry.expected));
@@ -190,7 +190,7 @@ try {
     await until(() => evidenceDb.prepare("SELECT 1 FROM native_workflow_runs WHERE goal_id=? AND status='waiting'").get(created.id), 'actual goal reaches real question tool');
     const saved = (await api('/workflows')).goals.find(g => g.id === created.id);
     assert.equal(saved.maxTurns, entry.expected); assert.equal(saved.turnsUsed, 1);
-    await panel.getByRole('button', { name: 'Back to goals', exact: true }).click();
+    await panel.getByRole('button', { name: 'Close', exact: true }).click();
     await card(entry.title).getByText(entry.expected ? /1 \/ 7 turns/ : /1 turns · No turn limit/).waitFor();
     apiEvidence.push({ source: entry.title, request: payload, response: created, saved, db: dbGoal(created.id) });
     console.log(`PASS UI ${entry.title}: request/API/DB/display maxTurns=${entry.expected}, actual runtime turn=1`);
