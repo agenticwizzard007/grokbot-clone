@@ -31,6 +31,7 @@ class ArchiveTests(unittest.TestCase):
         self.entitlements = {**verify.REQUIRED, 'com.apple.application-identifier': f'{self.team}.{verify.BUNDLE}', 'com.apple.developer.team-identifier': self.team}
         self.profile = {'TeamIdentifier': [self.team], 'Entitlements': dict(self.entitlements), 'ExpirationDate': dt.datetime(2099, 1, 1)}
         self.authority = 'Apple Distribution: Synthetic'
+        self.signature_team = self.team
         self.linked = b'/System/Library/Frameworks/WebKit.framework/WebKit'
         self.commands = []
 
@@ -44,7 +45,7 @@ class ArchiveTests(unittest.TestCase):
         if args[0] == 'strings': return b'App Store client'
         if args[0] == 'security': return plistlib.dumps(self.profile)
         if '--entitlements' in args: return plistlib.dumps(self.entitlements)
-        if '--display' in args: return f'Authority={self.authority}\nTeamIdentifier={self.team}\n'.encode()
+        if '--display' in args: return f'Authority={self.authority}\nTeamIdentifier={self.signature_team}\n'.encode()
         return b''
 
     def check(self, dry=False):
@@ -63,6 +64,17 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual([c[c.index('--arch') + 1] for c in calls], ['arm64', 'x86_64'])
         self.assertIn(('codesign', '--verify', '--deep', '--strict', self.app), self.commands)
 
+    def test_automatic_development_archive_allows_profile_authorized_debugging_before_export(self):
+        self.authority = 'Apple Development: Synthetic'
+        self.entitlements['com.apple.security.get-task-allow'] = True
+        self.profile['Entitlements'] = dict(self.entitlements)
+        self.profile['ProvisionedDevices'] = ['synthetic-build-mac']
+        self.check()
+        calls = [c for c in self.commands if '--entitlements' in c]
+        self.assertEqual([c[c.index('--arch') + 1] for c in calls], ['arm64', 'x86_64'])
+        del self.profile['Entitlements']['com.apple.security.get-task-allow']
+        with self.assertRaisesRegex(ValueError, 'debugger entitlement'): self.check()
+
     def test_rejects_wrong_bundle_build_encryption_and_category(self):
         for key, value in [('CFBundleIdentifier', 'so.swarms.app'), ('CFBundleVersion', '100'), ('ITSAppUsesNonExemptEncryption', True), ('LSApplicationCategoryType', '')]:
             original = self.info[key]; self.info[key] = value; self.save_info()
@@ -75,13 +87,36 @@ class ArchiveTests(unittest.TestCase):
             with self.subTest(key=key), self.assertRaises(ValueError): self.check()
             self.entitlements = original
 
-    def test_rejects_developer_id_and_development_profiles(self):
-        for authority in ('Developer ID Application: Synthetic', 'Apple Development: Synthetic'):
+    def test_rejects_developer_id_adhoc_and_development_profile_on_distribution_archive(self):
+        for authority in ('Developer ID Application: Synthetic', '', 'Unknown: Synthetic'):
             self.authority = authority
             with self.subTest(authority=authority), self.assertRaises(ValueError): self.check()
         self.authority = 'Apple Distribution: Synthetic'
         self.profile['ProvisionedDevices'] = ['synthetic-device']
         with self.assertRaises(ValueError): self.check()
+
+    def test_development_archives_still_require_the_intended_team_bundle_and_sandbox(self):
+        self.authority = 'Apple Development: Synthetic'
+        self.signature_team = 'OTHERTEAM1'
+        with self.assertRaisesRegex(ValueError, 'configured team'): self.check()
+        self.signature_team = self.team
+        for key, value in [('com.apple.application-identifier', f'{self.team}.wrong'),
+                           ('com.apple.developer.team-identifier', 'OTHERTEAM1'),
+                           ('com.apple.security.app-sandbox', False),
+                           ('com.apple.security.automation.apple-events', True)]:
+            original = dict(self.entitlements); self.entitlements[key] = value
+            with self.subTest(key=key), self.assertRaises(ValueError): self.check()
+            self.entitlements = original
+        for key, value in [('TeamIdentifier', ['OTHERTEAM1']), ('ExpirationDate', dt.datetime(2000, 1, 1)),
+                           ('ProvisionsAllDevices', True)]:
+            original = dict(self.profile); self.profile[key] = value
+            with self.subTest(key=key), self.assertRaises(ValueError): self.check()
+            self.profile = original
+        for key in ('com.apple.application-identifier', 'com.apple.developer.team-identifier'):
+            original = self.profile['Entitlements'][key]
+            self.profile['Entitlements'][key] = 'wrong'
+            with self.subTest(key=key), self.assertRaises(ValueError): self.check()
+            self.profile['Entitlements'][key] = original
 
     def test_rejects_embedded_linked_or_configured_sparkle_and_control_payload(self):
         self.info['SUFeedURL'] = 'https://example.invalid/appcast.xml'; self.save_info()
