@@ -24,7 +24,7 @@ export type WebExpectations = {
   /** Optional local fixture connection; returns cleanup, called before the demo server stops. */
   setup?: (base: string) => Promise<() => void>;
 };
-export type Scenario = { name: string; platforms?: Platform[]; web?: WebExpectations; seed: (helpers: SeedHelpers) => Promise<ScenarioResult> };
+export type Scenario = { name: string; platforms?: Platform[]; web?: WebExpectations; setup?: (base: string) => Promise<() => void>; seed: (helpers: SeedHelpers) => Promise<ScenarioResult> };
 
 export const scenarioDir = import.meta.dirname;
 /** Harness files that live next to the scenarios but are not scenarios. */

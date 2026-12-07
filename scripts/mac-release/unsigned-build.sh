@@ -201,6 +201,8 @@ parity_absent() {
 parity_smoke() {
   local debug_app="${SWARM_PARITY_APP:-}" out="${SWARM_PARITY_OUT:-$repo/.context/mac-parity}" port="${SWARM_PARITY_PORT:-8797}"
   local names name dir info base server pid code waited required partial= failed=()
+  local appearance="${SWARM_PARITY_APPEARANCE:-Light}"
+  [[ "$appearance" == Light || "$appearance" == Dark ]] || fail "Appearance must be Light or Dark"
   [[ -f "$repo/web/dist/index.html" ]] || fail 'Build the web app first: npm run build -w web'
   if (( $# )); then names="$*"; partial=--partial; else names="$(cd "$repo" && node --import tsx tests/fixtures/parity-scenarios/seed.mts --list mac)"; fi
   [[ -n "$names" ]] || fail 'No parity scenarios for mac.'
@@ -234,7 +236,7 @@ parity_smoke() {
     base="$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).base)' "$info")"
     # -serverAddress is read through the argument domain (not saved), so the first load is local too.
     launch_hidden "$debug_app" "$dir/app.log" -serverAddress "$base" --parity-server "$base" --parity-scenario "$name" \
-      --parity-info "$info" --parity-out "$dir" --parity-timeout 120 &
+      -AppleInterfaceStyle "$appearance" --parity-info "$info" --parity-out "$dir" --parity-timeout 120 &
     pid=$!
     waited=0
     while kill -0 "$pid" 2>/dev/null && (( waited < 180 )); do sleep 1; waited=$((waited + 1)); done

@@ -14,7 +14,9 @@
 import { Hono } from 'hono';
 import { requireUser, type AuthVars } from './lib/auth.js';
 import { flagMode, observe, type FlagMode } from './lib/flags.js';
-import { hasModelAccess, modelAccessByBot } from './lib/llm.js';
+import { db } from './db.js';
+import { routeBot } from './lib/user-routes.js';
+import { hasModelAccess } from './lib/llm.js';
 
 export const CONNECT_PROMPT_PATH = '/native/connect-prompt';
 /** While the prompt is visible the apps check again this often (and on every return to the foreground). */
@@ -38,7 +40,11 @@ connectPromptApi.use(CONNECT_PROMPT_PATH, requireUser);
 connectPromptApi.get(CONNECT_PROMPT_PATH, (c) => {
   const userId = c.get('user').id;
   const mode = flagMode('native_connect_prompt', userId);
-  const decision = connectPromptDecision(mode, () => hasModelAccess(userId) || Object.values(modelAccessByBot(userId) ?? {}).includes('ready'));
+  const reference = c.req.query('bot');
+  const bots = reference && mode !== 'off' ? db.prepare('SELECT id,name FROM bots WHERE user_id=?').all(userId) as { id: string; name: string }[] : [];
+  const selected = reference ? routeBot(reference, bots) : undefined;
+  if (reference && mode !== 'off' && !selected) return c.json({ error: 'Bot not found.' }, 404);
+  const decision = connectPromptDecision(mode, () => hasModelAccess(userId, selected?.id ?? null));
   const platform = PLATFORMS.has(c.req.query('platform') ?? '') ? c.req.query('platform')! : 'unknown';
   if (decision.record) {
     observe({ flag: 'native_connect_prompt', kind: 'visibility', decision: decision.access === 'none' ? 'would_show' : 'hide', userId, detail: { platform } });

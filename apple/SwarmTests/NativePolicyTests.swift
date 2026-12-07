@@ -146,7 +146,10 @@ final class NativePolicyTests: XCTestCase {
         XCTAssertEqual(entitlements["com.apple.security.automation.apple-events"] as? Bool, true)
         XCTAssertNil(entitlements["com.apple.security.app-sandbox"])
         let adHoc = try XCTUnwrap(NSDictionary(contentsOf: configuration.appendingPathComponent("Swarm-adhoc.entitlements")) as? [String: Any])
-        XCTAssertEqual(Set(adHoc.keys), Set(entitlements.keys).subtracting(["com.apple.developer.applesignin"]))
+        let libraryValidation = "com.apple.security.cs.disable-library-validation"
+        XCTAssertEqual(Set(adHoc.keys), Set(entitlements.keys).subtracting(["com.apple.developer.applesignin"]).union([libraryValidation]))
+        XCTAssertEqual(adHoc[libraryValidation] as? Bool, true)
+        XCTAssertNil(entitlements[libraryValidation], "Production builds must retain library validation")
         XCTAssertEqual(adHoc["com.apple.security.automation.apple-events"] as? Bool, true)
         XCTAssertFalse(adHoc.keys.contains { $0.hasPrefix("com.apple.developer.") }, "Ad-hoc builds cannot carry restricted entitlements")
     }

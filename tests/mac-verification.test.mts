@@ -240,7 +240,7 @@ stop_hidden_app "$1" 99
     assert.ok(build.indexOf('unsigned-build.sh parity-absent') < build.indexOf('unsigned-build.sh sign'));
     assert.match(build, /Swarm-macOSTests/);
     const job = wf.slice(wf.indexOf('\n  parity-smoke:'));
-    assert.match(job, /run: scripts\/mac-release\/unsigned-build\.sh parity-smoke\n/);
+    assert.match(job, /run: \|\n\s+scripts\/mac-release\/unsigned-build\.sh parity-smoke\n/);
     assert.match(job, /SWARM_PARITY_SHA: \$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.sha \}\}/);
     assert.match(job, /npm run build -w web/);
     assert.match(job, /if: always\(\)\n\s+uses: actions\/upload-artifact@v4\n\s+with:\n\s+name: mac-parity-\$\{\{ github\.run_number \}\}\n\s+path: \$\{\{ runner\.temp \}\}\/mac-parity\//);
@@ -287,4 +287,11 @@ it('the legacy signer shares release signing and dry runs verify its resulting s
   assert.equal(steps[verification].env.SWARM_APP, '${{ env.APPLE_RUN_TEMP }}/Swarm-legacy.app');
   assert.match(steps[verification].run, /ditto apple\/build-distribution\/Build\/Products\/Release\/Swarm\.app "\$SWARM_APP"/);
   assert.ok(steps[verification].run.indexOf('ditto ') < steps[verification].run.indexOf('unsigned-build.sh sign'));
+});
+
+it('library validation exception is confined to the unsigned Mac fixture', () => {
+  assert.match(read('apple/Configuration/Swarm-adhoc.entitlements'), /<key>com\.apple\.security\.cs\.disable-library-validation<\/key>\s*<true\/>/);
+  for (const file of ['Swarm.entitlements', 'Swarm-AppStore.entitlements']) {
+    assert.doesNotMatch(read('apple/Configuration/' + file), /disable-library-validation/);
+  }
 });

@@ -1,10 +1,6 @@
-// PAR-56 (S25), no plan: a signed-in account with no connected plan and no API key, with the
-// native_connect_prompt flag on for this account only (the coded default stays off). The iPhone
-// test (apple/SwarmUITests/ConnectPromptParityUITests.swift) checks the native prompt and its
-// buttons; the Mac smoke checks the Debug-only probe line the Mac prompt writes into the page,
-// because the shared Mac check reads the page's text and the prompt itself is a native view.
-// Its partner scenario connect-plan is the same account with a plan, where the prompt is absent.
-// Web checks the actual ModelAccessPrompt copy, not the native Debug probe.
+// Current web clients own the model-access prompt even inside the native shell.
+// Mac parity verifies the native card is hidden and the web prompt is visible.
+// The native flag remains on so this proves ownership, not disabled availability.
 import type { Scenario } from './registry.mts';
 
 export default {
@@ -20,6 +16,6 @@ export default {
     const bot = h.createBot(userId, { name: 'Planner', isPrimary: true, avatarShape: 'bird-solo', avatarColor: 'green' });
     h.activateBot(bot.id);
     h.message(bot.id, 'user', 'Can you help me plan my week?');
-    return { fragment: h.chatFragment(bot.id), expect: ['Planner', 'Native connect prompt: shown'] };
+    return { fragment: h.chatFragment(bot.id), expect: ['Planner', 'Native connect prompt: hidden', 'Connect a plan to start chatting', 'Can you help me plan my week?'] };
   },
 } satisfies Scenario;

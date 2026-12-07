@@ -89,6 +89,12 @@ enum MacParityLaunch {
             return
         }
         started = true
+        // An argument-domain preference alone does not change WKWebView appearance on every macOS.
+        // Apply it only for this Debug parity process and verify the rendered theme below.
+        let expectedTheme = UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark" ? "dark" : "light"
+        let appearance = NSAppearance(named: expectedTheme == "dark" ? .darkAqua : .aqua)
+        NSApp.appearance = appearance
+        model.webView.appearance = appearance
         let began = Date()
         AppLog.write("Parity smoke \(options.scenario) on \(AppLog.origin(of: options.server))")
         // Point the app at the demo server. The launcher also passes -serverAddress (argument domain,
@@ -119,6 +125,7 @@ enum MacParityLaunch {
         let deadline = began.addingTimeInterval(options.timeout)
         var loaded = false
         var missing = options.expect
+        var renderedTheme = ""
         while Date() < deadline {
             try? await Task.sleep(nanoseconds: 500_000_000)
             if !loaded {
@@ -127,11 +134,18 @@ enum MacParityLaunch {
             }
             let text = (await innerText(of: model.webView)).lowercased()
             missing = options.expect.filter { !text.contains($0.lowercased()) }
+            renderedTheme = (try? await model.webView.evaluateJavaScript("document.documentElement.dataset.theme || ''")) as? String ?? ""
+            if renderedTheme != expectedTheme { missing.append("Expected theme: \(expectedTheme), rendered: \(renderedTheme)") }
+            if options.scenario == "connect-plan" {
+                let ready = (try? await model.webView.evaluateJavaScript("!!document.querySelector('.model-pill[aria-busy=\"false\"][aria-label*=\"Uses your Claude\"]')")) as? Bool ?? false
+                if !ready { missing.append("Usable plan catalog") }
+            }
             if missing.isEmpty { break }
         }
         let shot = await snapshot(of: model.webView, to: options.out.appendingPathComponent("parity-\(options.scenario).png"))
         let ok = loaded && missing.isEmpty
         finish(options, result: [
+            "expectedTheme": expectedTheme, "renderedTheme": renderedTheme,
             "ok": ok, "loaded": loaded, "missing": missing, "failure": model.failure.map { $0 as Any } ?? NSNull(),
             "screenshot": shot.map { $0 as Any } ?? NSNull(), "seconds": Int(Date().timeIntervalSince(began)),
         ], code: ok ? 0 : 1)

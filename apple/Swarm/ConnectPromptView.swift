@@ -60,7 +60,8 @@ struct ConnectPromptView: View {
     }
 }
 
-/// Reads the server's answer with the open page's own Swarm session and keeps `visible` current:
+/// Current web clients own their model-access prompt. For older clients, reads the server's
+/// answer with the page's session and keeps the native fallback current:
 /// checked on page loads, on returning to the foreground, on leaving Settings or the Link a Mac page,
 /// and every 30 seconds while visible. Never changes anything on the server.
 @MainActor
@@ -79,6 +80,7 @@ final class ConnectPromptController: ObservableObject {
     private var address: () -> ServerAddress? = { nil }
     private var failure: () -> Bool = { false }
     private var statusServer: ServerAddress?
+    private var statusPage: URL?
     private var lastPage: URL?
     private var observations: [NSKeyValueObservation] = []
     private var foreground: NSObjectProtocol?
@@ -127,11 +129,11 @@ final class ConnectPromptController: ObservableObject {
         guard !checking else { pending = true; return }
         guard let webView, let server = address(), let page = webView.url, server.contains(page), !webView.isLoading else { update(); return }
         checking = true
-        let script = "const r = await fetch(path + '?platform=' + platform, { credentials: 'include', cache: 'no-store' }); return r.ok ? await r.text() : '';"
+
         Task { @MainActor [weak self] in
             let answer: String?
             do {
-                answer = try await webView.callAsyncJavaScript(script, arguments: ["path": ConnectPromptVisibility.path, "platform": self?.platform.rawValue ?? "ios"], contentWorld: .defaultClient) as? String
+                answer = try await webView.callAsyncJavaScript(ConnectPromptVisibility.checkScript, arguments: ["path": ConnectPromptVisibility.path, "platform": self?.platform.rawValue ?? "ios"], contentWorld: .defaultClient) as? String
             } catch {
                 answer = nil
             }
@@ -139,9 +141,10 @@ final class ConnectPromptController: ObservableObject {
             self.checking = false
             // A thrown read (the page navigated away mid-request) is unknown: keep the last answer. A server
             // without the route, a signed out page or an error answers '' and hides the prompt.
-            if let answer, self.address() == server {
+            if let answer, self.address() == server, webView.url == page {
                 self.status = ConnectPromptStatus(json: answer)
                 self.statusServer = server
+                self.statusPage = page
             }
             self.update()
             self.onChecked?()
@@ -152,12 +155,13 @@ final class ConnectPromptController: ObservableObject {
     private func pageChanged(_ page: URL?) {
         let previous = lastPage
         lastPage = page
-        if ConnectPromptVisibility.shouldCheck(.leftConnectRoute(from: previous, to: page)) { check() } else { update() }
+        update()
+        if previous?.fragment != page?.fragment || ConnectPromptVisibility.shouldCheck(.leftConnectRoute(from: previous, to: page)) { check() } else { update() }
     }
 
     private func update() {
         let server = address()
-        if statusServer != server { status = nil; statusServer = nil }
+        if statusServer != server || statusPage != webView?.url { status = nil; statusServer = nil; statusPage = nil }
         let now = ConnectPromptVisibility.visible(status: status, page: webView?.url, server: server, failure: failure())
         if now != visible {
             visible = now

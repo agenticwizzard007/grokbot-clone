@@ -6,6 +6,9 @@ import AppKit
 
 @main
 struct SwarmApp: App {
+    #if os(iOS)
+    @UIApplicationDelegateAdaptor(SwarmPushAppDelegate.self) private var pushDelegate
+    #endif
     @StateObject private var model = AppModel()
     @Environment(\.scenePhase) private var scenePhase
     #if os(macOS)

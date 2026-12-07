@@ -27,20 +27,29 @@ final class NotifyParityUITests: ParityUITestCase {
         let app = launchScenario()
         assertVisible(["Helper Bot"])
 
-        // 1. The permission prompt (absent when an earlier run on this simulator already allowed it).
+        // Watch both states together: an already-authorized simulator can show its banner
+        // immediately, before a wait for an absent permission prompt would finish.
         let allow = springboard.alerts.buttons["Allow"]
-        if allow.waitForExistence(timeout: 45) {
-            attachScreenshot(named: "notify-permission-prompt")
-            allow.tap()
+        let notice = springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", "Notify Bot needs you")).firstMatch
+        let deadline = Date().addingTimeInterval(60)
+        while !notice.exists && Date() < deadline {
+            if allow.exists {
+                attachScreenshot(named: "notify-permission-prompt")
+                allow.tap()
+            }
+            if notice.waitForExistence(timeout: 1) { break }
         }
 
-        // 2. The banner, or Notification Center once the banner is gone.
-        let notice = springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", "Notify Bot needs you")).firstMatch
+        // Use the foreground app's screen coordinates. SpringBoard's frame while the app
+        // is foregrounded is not the screen and can turn this into an app-switcher gesture.
         var openedFrom = "banner"
-        if !notice.waitForExistence(timeout: 45) {
+        if !notice.exists {
             openedFrom = "notification-center"
-            let top = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.005))
-            top.press(forDuration: 0.1, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.7)))
+            let origin = app.coordinate(withNormalizedOffset: .zero)
+            let top = origin.withOffset(CGVector(dx: app.frame.width * 0.3, dy: 1))
+            let bottom = origin.withOffset(CGVector(dx: app.frame.width * 0.3, dy: app.frame.height * 0.8))
+            top.press(forDuration: 0.1, thenDragTo: bottom)
+            attachScreenshot(named: "notify-notification-center")
             XCTAssertTrue(notice.waitForExistence(timeout: 15), "No \"Notify Bot needs you\" notification in the banner or Notification Center")
         }
         attachScreenshot(named: "notify-\(openedFrom)")

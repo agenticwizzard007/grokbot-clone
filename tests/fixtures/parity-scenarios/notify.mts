@@ -30,6 +30,8 @@ export default {
     // Written the way the ask_user tool writes it (server/src/agent/tools.ts).
     h.appendRow(bot.id, 'card', { type: 'card', card: 'question', jobId: 'job_notify_demo', question: NOTIFY_QUESTION, options: ['Harbor Hall', 'Garden Loft'], status: 'pending' } as any);
     h.db.prepare('INSERT INTO feature_overrides(user_id,flag,mode,updated_at) VALUES (?,?,?,?)').run(userId, 'native_notifications', 'on', h.now);
+    // This scenario exercises local OS delivery; APNs has its separate physical-device probe.
+    h.db.prepare('INSERT INTO feature_overrides(user_id,flag,mode,updated_at) VALUES (?,?,?,?)').run(userId, 'remote_push', 'off', h.now);
     return { fragment: h.chatFragment(home.id), expect: ['Helper Bot', 'Notification posted and cleared'] };
   },
 } satisfies Scenario;

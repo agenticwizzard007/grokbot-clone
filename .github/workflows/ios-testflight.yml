@@ -99,6 +99,14 @@ jobs:
         with:
           node-version: '22'
 
+      - name: Verify iOS Push Notifications capability
+        if: env.SKIP_RELEASE != 'true'
+        env:
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_KEY_P8: ${{ secrets.APP_STORE_CONNECT_KEY_P8 }}
+        run: node scripts/apple-push-capability.mjs | tee "$APPLE_RUN_TEMP/push-capability.log"
+
       - name: Write the App Store Connect API key
         if: env.SKIP_RELEASE != 'true' && env.DRY_RUN == 'false'
         env:

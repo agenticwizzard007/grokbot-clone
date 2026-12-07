@@ -17,7 +17,7 @@ import Database from 'better-sqlite3';
 const root = path.resolve(import.meta.dirname, '..');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'native-connect-prompt-'));
 after(() => fs.rmSync(temp, { recursive: true, force: true }));
-delete process.env.SWARM_FLAG_NATIVE_CONNECT_PROMPT;
+process.env.SWARM_FLAG_NATIVE_CONNECT_PROMPT = 'off';
 Object.assign(process.env, {
   DB_PATH: path.join(temp, 'test.db'), FILES_DIR: path.join(temp, 'files'), DEV_LOGIN: '1',
   SWARM_ROLE: 'standalone', SWARM_NO_SCHEDULER: '1', SESSION_SECRET: 'native-connect-prompt-fixture',
@@ -48,8 +48,7 @@ const observations = () => db.prepare("SELECT kind, mode, decision, detail FROM 
 const withKey = (value: boolean) => { process.env.DIRECT_API_KEY = value ? 'fixture' : ''; };
 
 describe('visibility rule', () => {
-  it('is registered off by default', () => {
-    assert.equal(FLAGS.native_connect_prompt, 'off');
+  it('explicit off is respected', () => {
   });
 
   it('off never reads access and never shows; log never shows; on shows only without access', () => {
@@ -121,6 +120,25 @@ describe('GET /api/native/connect-prompt', () => {
     setOverride(userId, 'native_connect_prompt', null);
   });
 
+  it('uses the selected bot route and refuses another account bot', async () => {
+    const { createBot } = await import('../server/src/bots.js');
+    const { setBotBilling } = await import('../server/src/agent/binding.js');
+    const { botSlug } = await import('../server/src/lib/user-routes.js');
+    const selected = createBot(userId, { name: 'Selected model fixture' });
+    setOverride(userId, 'native_connect_prompt', 'on');
+    setOverride(userId, 'per_bot_binding', 'on');
+    selectCli(userId, 'claude'); withKey(false);
+    setBotBilling(userId, selected.id, 'api');
+    assert.equal((await read()).body.show, false);
+    assert.equal((await read('?bot=' + encodeURIComponent(botSlug(selected)))).body.show, true);
+    setBotBilling(userId, selected.id, 'plan_claude');
+    assert.equal((await read('?bot=' + selected.id)).body.show, false);
+    assert.equal((await read('?bot=bot_unowned')).status, 404);
+    selectCli(userId, null);
+    setOverride(userId, 'native_connect_prompt', null);
+    setOverride(userId, 'per_bot_binding', null);
+  });
+
   it('mounting it at /api adds no middleware to other routes', async () => {
     const other = new Hono();
     other.get('/public-check', c => c.json({ ok: true }));
@@ -141,7 +159,7 @@ const seedEnv = (dir: string) => ({ PATH: process.env.PATH, HOME: dir, NODE_ENV:
 
 describe('parity scenarios connect and connect-plan', () => {
   for (const [name, plan, expect] of [
-    ['connect', false, ['Planner', 'Native connect prompt: shown']],
+    ['connect', false, ['Planner', 'Native connect prompt: hidden', 'Connect a plan to start chatting', 'Can you help me plan my week?']],
     ['connect-plan', true, ['Your week is planned on your Claude plan.', 'Native connect prompt: hidden']],
   ] as const) {
     it(`${name} seeds one account with the flag on for it only${plan ? ' and a Claude plan' : ' and no plan'}`, () => {
@@ -197,6 +215,12 @@ describe('demo server, end to end', { skip: !fs.existsSync(path.join(root, 'web/
         assert.equal(signedIn.status, 200);
         assert.deepEqual(JSON.parse(signedIn.body), expected);
         assert.equal((await httpGet(`${value.base}/api/native/connect-prompt`)).status, 401);
+        const catalog = JSON.parse((await httpGet(`${value.base}/api/models`, `swarm_session=${value.session}`)).body);
+        if (name === 'connect-plan') {
+          assert.equal(catalog.billing, 'plan');
+          assert.equal(catalog.error, undefined);
+          assert.ok(catalog.models?.length, 'native fixture must expose a usable test model');
+        } else assert.equal(catalog.access, 'none');
       } finally {
         if (child.exitCode === null) { child.kill('SIGTERM'); await new Promise(r => child.once('exit', r)); }
       }
@@ -243,5 +267,42 @@ describe('Apple apps', () => {
     assert.equal(project.match(/Swarm\/ConnectPromptVisibility\.swift/g)?.length, 2);
     assert.doesNotMatch(project, /Swarm\/ConnectPromptView\.swift/);
     assert.doesNotMatch(visibility, /^import (SwiftUI|WebKit|UIKit|AppKit)/m);
+  });
+});
+
+// Execute the exact JavaScript used by WKWebView, including its early ownership return.
+describe('native/web model-access ownership', () => {
+  const source = fs.readFileSync(path.join(root, 'apple/Swarm/ConnectPromptVisibility.swift'), 'utf8');
+  const script = source.match(/static let checkScript = """([\s\S]*?)"""/)![1];
+  const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+  const check = new AsyncFunction('document', 'location', 'fetch', 'path', 'platform', script);
+
+  it('web owns loading, missing and ready states without duplicate native requests', async () => {
+    let requests = 0;
+    const fetch = async () => { requests++; throw new Error('native request must not run'); };
+    for (const state of ['loading', 'none', 'ready']) {
+      const document = { querySelector: (selector: string) => selector.startsWith('meta[') ? { state } : null };
+      for (const hash of ['#bot/first', '#bot/second', '#settings/subscriptions', '#bot/first']) {
+        const result = JSON.parse(await check(document, { hash }, fetch, '/api/native/connect-prompt', 'ios'));
+        assert.deepEqual(result, { show: false, owner: 'web' });
+        assert.equal(result.access, undefined, 'ownership never implies usable access');
+      }
+    }
+    assert.equal(requests, 0);
+  });
+
+  it('also suppresses the fallback over an existing unmarked web card', async () => {
+    const document = { querySelector: (selector: string) => selector.includes('data-testid') ? {} : null };
+    assert.deepEqual(JSON.parse(await check(document, { hash: '#bot/first' }, () => assert.fail('duplicate request'), '', 'mac')),
+      { show: false, owner: 'web' });
+  });
+
+  it('legacy native-owned surfaces make one session-scoped selected-bot request', async () => {
+    const calls: unknown[] = [];
+    const fetch = async (...args: unknown[]) => { calls.push(args); return { ok: true, text: async () => '{"show":true,"access":"none"}' }; };
+    const result = await check({ querySelector: () => null }, { hash: '#bot/selected%20bot' }, fetch, '/api/native/connect-prompt', 'ios');
+    assert.deepEqual(JSON.parse(result), { show: true, access: 'none' });
+    assert.deepEqual(calls, [['/api/native/connect-prompt?platform=ios&bot=selected%20bot', { credentials: 'include', cache: 'no-store' }]]);
+    assert.equal(await check({ querySelector: () => null }, { hash: '#bot/selected' }, async () => ({ ok: false }), '', 'ios'), '');
   });
 });

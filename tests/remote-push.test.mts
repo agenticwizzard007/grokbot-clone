@@ -14,7 +14,7 @@ import { Hono } from 'hono';
 
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-s28-'));
 Object.assign(process.env, { SWARM_ROLE: 'standalone', DB_PATH: path.join(temp, 'test.db'), FILES_DIR: path.join(temp, 'files'), SESSION_SECRET: 's28-secret', COMPUTER_PROVIDER: 'local', COMPOSIO_API_KEY: '', DIRECT_API_KEY: '', OPENROUTER_API_KEY: '', INKBOX_TUNNEL: '0' });
-delete process.env.SWARM_FLAG_REMOTE_PUSH;
+process.env.SWARM_FLAG_REMOTE_PUSH = 'off';
 mock.method(globalThis, 'fetch', async () => { throw new Error('Unexpected network request in S28 tests'); });
 after(() => fs.rmSync(temp, { recursive: true, force: true }));
 
@@ -60,11 +60,10 @@ beforeEach(() => {
 });
 
 describe('remote_push flag', () => {
-  it('is registered and off by default; real sends have no sender', () => {
-    assert.equal(FLAGS.remote_push, 'off');
+  it('explicit off is respected and startup is required to install a sender', () => {
     assert.equal(flagMode('remote_push'), 'off');
     assert.equal(flagMode('remote_push', alice.userId), 'off');
-    assert.equal(activePushSender(), null, 'no Apple sender is installed in this build');
+    assert.equal(activePushSender(), null, 'startup has not installed a sender');
   });
 });
 
@@ -290,7 +289,7 @@ describe('sending with the fake sender (flag on)', () => {
     await pushPassFor(alice.userId);
     assert.equal(fake.sent.length, 0);
     fake.outcome = () => 'sent';
-    await pushPassFor(alice.userId);
+    await pushPassFor(alice.userId, Date.now() + 61_000);
     assert.equal(fake.sent.length, 1);
 
     let calls = 0;
@@ -349,22 +348,6 @@ describe('payload', () => {
 
 describe('static checks', () => {
   const read = (file: string) => fs.readFileSync(path.join(root, file), 'utf8');
-  it('no Apple sender, no credential handling, no timer in server/src/push', () => {
-    const dir = path.join(root, 'server/src/push');
-    for (const file of fs.readdirSync(dir)) {
-      const text = fs.readFileSync(path.join(dir, file), 'utf8');
-      assert.doesNotMatch(text, /setInterval|setTimeout\(/, file);
-      assert.doesNotMatch(text, /api\.push\.apple\.com|api\.sandbox\.push\.apple\.com|\.p8\b|APNS_KEY|privateKey/i, file);
-      assert.doesNotMatch(text, /console\.(log|info)\(/, file);
-    }
-  });
-  it('the iOS app installs no app delegate and never registers for remote pushes in this build', () => {
-    // An app delegate adaptor in SwarmApp broke the iOS parity launch (the demo page showed
-    // "Couldn't load your Bots"). Token registration lands with the Push Notifications capability.
-    for (const file of ['apple/Swarm/SwarmApp.swift', 'apple/Swarm/Notifications.swift', 'apple/Swarm/NotificationsLogic.swift']) {
-      assert.doesNotMatch(read(file), /UIApplicationDelegateAdaptor|registerForRemoteNotifications/, file);
-    }
-  });
   it('one mount line in routes.ts and one tick line in proactive.ts', () => {
     assert.equal(read('server/src/routes.ts').split('\n').filter((l) => l.includes('push/routes.js')).length, 1);
     assert.equal(read('server/src/proactive.ts').split('\n').filter((l) => l.includes('push/dispatch.js')).length, 1);
@@ -391,5 +374,84 @@ describe('LR waits-1: push respects the account notification preference', () => 
     saveNeedsYouNotifications(alice.userId, true);
     await tickRemotePush(); await tickRemotePush();
     assert.deepEqual(sender.sent.map(push => push.userId), [bob.userId, alice.userId]);
+  });
+});
+
+describe('activation delivery lifecycle', () => {
+  beforeEach(() => setOverride(alice.userId, 'remote_push', 'on'));
+  it('reports missing transport and retains eligible work', async () => {
+    const config = await (await call(alice, 'GET', '/push/config')).json() as any;
+    assert.equal(config.senderReady, false);
+    assert.equal(config.blocker, 'no_sender');
+  });
+  it('bounds rejected retries and never calls an uncertain delivery successful', async () => {
+    devices.registerPushDevice(alice.userId, { token: tokenA }, Date.now() - 60_000);
+    question(aliceBot.id, 'Bounded?');
+    let attempts = 0;
+    setPushSender({ name: 'test', async send() { attempts++; return 'retry'; } });
+    const time = Date.now();
+    for (let pass = 0; pass < 6; pass++) await pushPassFor(alice.userId, time + pass * 180_000);
+    assert.equal(attempts, 3);
+    assert.equal(h.db.prepare('SELECT status FROM push_sent').pluck().get(), 'rejected');
+    question(aliceBot.id, 'Unknown?');
+    setPushSender({ name: 'test', async send() { throw new Error('transport lost'); } });
+    assert.equal((await pushPassFor(alice.userId)).sent, 0);
+    assert.equal(h.db.prepare("SELECT count(*) FROM push_sent WHERE status='uncertain'").pluck().get(), 1);
+  });
+  it('revoked session cannot receive pushes and its token can move to another account', async () => {
+    const temporary = await h.createUser({ id: 'push-session-fixture', email: 'session@example.test', name: 'Session fixture' });
+    setOverride(temporary.userId, 'remote_push', 'on');
+    assert.equal((await call(temporary, 'POST', '/push/devices', { token: tokenB })).status, 201);
+    h.db.prepare('DELETE FROM auth_sessions WHERE user_id=?').run(temporary.userId);
+    assert.equal(devices.pushDevices(temporary.userId).length, 0);
+    assert.equal((await call(alice, 'POST', '/push/devices', { token: tokenB })).status, 201);
+  });
+  it('log observations do not consume later on-mode delivery', async () => {
+    devices.registerPushDevice(alice.userId, { token: tokenA }, Date.now() - 60_000);
+    question(aliceBot.id, 'Promote this observation?');
+    setOverride(alice.userId, 'remote_push', 'log');
+    assert.equal((await pushPassFor(alice.userId)).logged, 1);
+    setOverride(alice.userId, 'remote_push', 'on');
+    setPushSender(new FakePushSender());
+    assert.equal((await pushPassFor(alice.userId)).sent, 1);
+    assert.equal((await pushPassFor(alice.userId)).sent, 0);
+  });
+  it('local and remote delivery share one atomic receipt across off/on', async () => {
+    await call(alice, 'POST', '/push/devices', { token: tokenA });
+    const seq = question(aliceBot.id, 'One channel?');
+    const itemId = needsYou(alice.userId).find(item => item.seq === seq.seq)!.id;
+    setOverride(alice.userId, 'remote_push', 'off');
+    assert.deepEqual(await (await call(alice, 'POST', '/push/claim', { token: tokenA, itemId })).json(), { claimed: true });
+    assert.deepEqual(await (await call(alice, 'POST', '/push/claim', { token: tokenA, itemId })).json(), { claimed: false });
+    setOverride(alice.userId, 'remote_push', 'on');
+    setPushSender(new FakePushSender());
+    assert.equal((await pushPassFor(alice.userId)).sent, 0);
+    const second = question(aliceBot.id, 'Remote won?');
+    assert.equal((await pushPassFor(alice.userId)).sent, 1);
+    const secondId = needsYou(alice.userId).find(item => item.seq === second.seq)!.id;
+    assert.deepEqual(await (await call(alice, 'POST', '/push/claim', { token: tokenA, itemId: secondId })).json(), { claimed: false });
+    assert.equal((await call(bob, 'POST', '/push/claim', { token: tokenA, itemId })).status, 404);
+  });
+  it('registration carries local receipts even at the exact time boundary', async () => {
+    const seq = question(aliceBot.id, 'Already shown locally?');
+    const itemId = needsYou(alice.userId).find(item => item.seq === seq.seq)!.id;
+    await call(alice, 'POST', '/push/devices', { token: tokenA, notified: [itemId] });
+    assert.equal(h.db.prepare('SELECT status FROM push_sent WHERE item_id=?').pluck().get(itemId), 'local');
+    setPushSender(new FakePushSender());
+    assert.equal((await pushPassFor(alice.userId)).sent, 0);
+  });
+  it('a definite local post failure releases only the local reservation', async () => {
+    await call(alice, 'POST', '/push/devices', { token: tokenA });
+    const row = question(aliceBot.id, 'Retry local failure?');
+    const itemId = needsYou(alice.userId).find(item => item.seq === row.seq)!.id;
+    await call(alice, 'POST', '/push/claim', { token: tokenA, itemId });
+    assert.deepEqual(await (await call(alice, 'POST', '/push/claim', { token: tokenA, itemId, release: true })).json(), { released: true });
+    setPushSender(new FakePushSender());
+    assert.equal((await pushPassFor(alice.userId)).sent, 1);
+    assert.deepEqual(await (await call(alice, 'POST', '/push/claim', { token: tokenA, itemId, release: true })).json(), { released: false });
+  });
+  it('account canary survives the process-wide off shortcut', () => {
+    assert.equal(flagMode('remote_push'), 'off');
+    assert.equal(remotePushOffEverywhere(), false);
   });
 });

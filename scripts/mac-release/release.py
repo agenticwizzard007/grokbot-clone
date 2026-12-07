@@ -515,7 +515,8 @@ def main():
         require(not (app / "Contents/embedded.provisionprofile").exists(), "Ad-hoc builds must not include a provisioning profile")
         entitlements = plistlib.loads((ROOT / "apple/Configuration/Swarm-adhoc.entitlements").read_bytes())
         require(entitlements == {"com.apple.security.device.audio-input": True,
-                "com.apple.security.automation.apple-events": True}, "Ad-hoc entitlements need distribution review")
+                "com.apple.security.automation.apple-events": True,
+                "com.apple.security.cs.disable-library-validation": True}, "Ad-hoc entitlements need distribution review")
         with tempfile.TemporaryDirectory(prefix="swarm-adhoc-") as temporary:
             sign_bundle(app, inventory(app, "universal"), Path(temporary), entitlements)
         print("Ad-hoc app and nested Sparkle signatures verified")

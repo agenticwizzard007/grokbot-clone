@@ -11,7 +11,7 @@ import { after, describe, it, mock } from 'node:test';
 
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-s24-'));
 Object.assign(process.env, { DB_PATH: path.join(temp, 'test.db'), FILES_DIR: path.join(temp, 'files'), SESSION_SECRET: 's24-secret', COMPUTER_PROVIDER: 'local', COMPOSIO_API_KEY: '', DIRECT_API_KEY: '', OPENROUTER_API_KEY: '', INKBOX_TUNNEL: '0' });
-delete process.env.SWARM_FLAG_NATIVE_NOTIFICATIONS;
+process.env.SWARM_FLAG_NATIVE_NOTIFICATIONS = 'off';
 mock.method(globalThis, 'fetch', async () => { throw new Error('Unexpected network request in S24 tests'); });
 after(() => fs.rmSync(temp, { recursive: true, force: true }));
 
@@ -29,8 +29,7 @@ const result = checkResult('notify', await scenario.seed(helpers));
 const owner = helpers.users()[0];
 
 describe('native_notifications flag', () => {
-  it('is registered, off by default', () => {
-    assert.equal(FLAGS.native_notifications, 'off');
+  it('explicit off is respected', () => {
     assert.equal(flagMode('native_notifications'), 'off');
   });
 

@@ -27,12 +27,8 @@ import AppKit
 // With the flag off the app shows no settings row, asks nothing and posts nothing; it checks the
 // flag again every five minutes.
 //
-// Remote push (PAR-58, S28): a remote push carries its item's id (the same user info keys as a
-// local notification), so the poller treats it as that item's notification: no second local one,
-// and it is removed when the item is resolved. Device token registration is not wired in this build:
-// it needs the Push Notifications capability, added together with the Apple push key, and an app
-// delegate. Installing that delegate here broke the parity launch (the demo page could not load its
-// Bots), so it waits for that step. The server side (server/src/push/) is behind remote_push, off.
+// iOS registers through the same cookie/origin boundary. A registered device uses remote alerts
+// exclusively so foreground polling cannot race a background APNs alert for the same item.
 
 @MainActor
 final class NeedsYouNotifier: NSObject, ObservableObject, WKHTTPCookieStoreObserver {
@@ -108,6 +104,9 @@ final class NeedsYouNotifier: NSObject, ObservableObject, WKHTTPCookieStoreObser
     /// Observe sign-in completion without changing auth or retaining a session token.
     nonisolated func cookiesDidChange(in cookieStore: WKHTTPCookieStore) {
         Task { @MainActor [weak self] in
+            #if os(iOS)
+            await RemotePushRegistration.shared.cookiesChanged(await cookieStore.allCookies())
+            #endif
             self?.pollMode = nil
             self?.enabled = false
             self?.wakePolling()
@@ -172,13 +171,20 @@ final class NeedsYouNotifier: NSObject, ObservableObject, WKHTTPCookieStoreObser
         #endif
         enabled = mode == .on
         pollMode = mode
+        #if os(iOS)
+        // Refresh registration even when local notifications are off, including explicit opt-out.
+        await RemotePushRegistration.shared.synchronize(model: model, address: address, permission: await poster.permission())
+        #endif
         if mode == .log {
             let fresh = Set(response.items.map(\.id)).subtracting(loggedNew)
             if !fresh.isEmpty { AppLog.write("Needs you: would notify \(fresh.count) new item(s) (log only)") }
             loggedNew.formUnion(fresh)
             return
         }
-        guard mode == .on else { return }
+        guard mode == .on else {
+            poster.remove(await poster.delivered())
+            return
+        }
 
         await refreshPermission()
         guard !Task.isCancelled else { return }
@@ -188,6 +194,9 @@ final class NeedsYouNotifier: NSObject, ObservableObject, WKHTTPCookieStoreObser
             await refreshPermission()
         }
 
+        #if os(iOS)
+        await RemotePushRegistration.shared.synchronize(model: model, address: address, permission: permission)
+        #endif
         let delivered = await poster.delivered()
         guard !Task.isCancelled else { return }
         let defaults = UserDefaults.standard
@@ -197,9 +206,17 @@ final class NeedsYouNotifier: NSObject, ObservableObject, WKHTTPCookieStoreObser
             poster.remove(plan.remove)
             clearedCount += plan.remove.count
         }
-        if permission == .allowed {
+        var useLocalAlerts = true
+        #if os(iOS)
+        useLocalAlerts = !RemotePushRegistration.shared.ownsAlerts
+        #endif
+        if permission == .allowed && useLocalAlerts {
             for item in plan.post {
                 guard let target = NeedsYouTarget(item: item) else { notified.insert(item.id); continue }
+                #if os(iOS)
+                guard await RemotePushRegistration.shared.claimLocal(item.id) else { continue }
+                guard !Task.isCancelled, address == currentAddress() else { return }
+                #endif
                 do {
                     try await poster.post(identifier: NeedsYouNotice.identifier(for: item.id), title: NeedsYouNotice.title(botName: item.botName),
                                           body: NeedsYouNotice.body(item.title), thread: NeedsYouNotice.prefix + target.botID, userInfo: target.userInfo)
@@ -207,12 +224,15 @@ final class NeedsYouNotifier: NSObject, ObservableObject, WKHTTPCookieStoreObser
                     postedCount += 1
                     lastPosted = item
                 } catch {
+                    #if os(iOS)
+                    await RemotePushRegistration.shared.releaseLocal(item.id)
+                    #endif
                     lastError = error.localizedDescription
                     AppLog.write("Could not post a notification (\((error as NSError).domain) \((error as NSError).code))")
                 }
             }
-            for id in plan.skip { notified.insert(id) }
         }
+        if permission == .allowed { for id in plan.skip { notified.insert(id) } }
         notified.save(to: defaults)
         if !plan.post.isEmpty || !plan.remove.isEmpty {
             AppLog.write("Needs you: \(response.items.count) waiting, \(plan.post.count) new, \(plan.remove.count) cleared")
@@ -253,6 +273,8 @@ final class NeedsYouNotifier: NSObject, ObservableObject, WKHTTPCookieStoreObser
             let (data, response) = try await session.data(for: request, delegate: NeedsYouNoRedirect())
             guard let http = response as? HTTPURLResponse, http.statusCode == 200,
                   let url = http.url, address.contains(url), currentAddress() == address else { return nil }
+            let latestCookies = await store.allCookies()
+            guard currentAddress() == address, latestCookies.contains(where: { $0.name == cookie.name && $0.domain == cookie.domain && $0.value == cookie.value }) else { return nil }
             return try JSONDecoder().decode(NeedsYouResponse.self, from: data)
         } catch {
             return nil
@@ -271,6 +293,16 @@ final class NeedsYouNotifier: NSObject, ObservableObject, WKHTTPCookieStoreObser
     // MARK: Opening a card
 
     /// Opens the bot's conversation at the card's row.
+    func isCurrent(_ target: NeedsYouTarget) async -> Bool {
+        guard let response = await fetch(currentAddress()) else { return false }
+        return response.items.contains(where: { $0.id == target.itemID && $0.botId == target.botID })
+    }
+
+    func openValidated(_ target: NeedsYouTarget) async {
+        guard await isCurrent(target) else { return }
+        open(target)
+    }
+
     func open(_ target: NeedsYouTarget) {
         guard let model else { pendingTarget = target; return }
         #if os(macOS)
@@ -426,14 +458,26 @@ final class SystemNeedsYouPoster: NeedsYouPoster {
 final class NeedsYouNotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-        completionHandler(notification.request.identifier.hasPrefix(NeedsYouNotice.prefix) ? [.banner, .list, .sound] : [])
+        guard notification.request.trigger is UNPushNotificationTrigger else {
+            completionHandler(notification.request.identifier.hasPrefix(NeedsYouNotice.prefix) ? [.banner, .list, .sound] : [])
+            return
+        }
+        Task { @MainActor in
+            guard let target = NeedsYouTarget(userInfo: notification.request.content.userInfo) else { completionHandler([]); return }
+            guard await NeedsYouNotifier.shared.isCurrent(target) else { completionHandler([]); return }
+            var notified = NotifiedIDs.load(from: .standard)
+            let duplicate = notified.contains(target.itemID)
+            notified.insert(target.itemID)
+            notified.save(to: .standard)
+            completionHandler(duplicate ? [] : [.banner, .list, .sound])
+        }
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
         if response.actionIdentifier == UNNotificationDefaultActionIdentifier,
            let target = NeedsYouTarget(userInfo: response.notification.request.content.userInfo) {
-            Task { @MainActor in NeedsYouNotifier.shared.open(target) }
+            Task { @MainActor in await NeedsYouNotifier.shared.openValidated(target) }
         }
         completionHandler()
     }
@@ -488,3 +532,139 @@ struct NotificationsSettingsSection: View {
         }
     }
 }
+
+#if os(iOS)
+@MainActor
+final class SwarmPushAppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        RemotePushRegistration.shared.received(token: deviceToken.map { String(format: "%02x", $0) }.joined())
+    }
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        // Do not log device tokens or OS diagnostics that may contain registration details.
+        RemotePushRegistration.shared.registrationFailed()
+        AppLog.write("Remote notification registration unavailable")
+    }
+}
+
+/// Session values are held only in memory, never persisted or logged.
+@MainActor
+final class RemotePushRegistration {
+    static let shared = RemotePushRegistration()
+    private var token: String?
+    private var cookie: String?
+    private var address: ServerAddress?
+    private var registeredToken: String?
+    private var registering = false
+    private var generation = 0
+    private var requestedRegistration = false
+    private var registeredOrigin: String? {
+        get { UserDefaults.standard.string(forKey: "NeedsYouRemoteOrigin") }
+        set { UserDefaults.standard.set(newValue, forKey: "NeedsYouRemoteOrigin") }
+    }
+    private(set) var ownsAlerts = UserDefaults.standard.bool(forKey: "NeedsYouRemoteOwnsAlerts") {
+        didSet { UserDefaults.standard.set(ownsAlerts, forKey: "NeedsYouRemoteOwnsAlerts") }
+    }
+
+    func registrationFailed() { requestedRegistration = false }
+
+    func received(token: String) {
+        self.token = token
+        Task { await NeedsYouNotifier.shared.pass() }
+    }
+
+    func cookiesChanged(_ cookies: [HTTPCookie]) async {
+        guard let address, let cookie else { return }
+        let current = cookies.first { $0.name == "swarm_session" && $0.domain.trimmingCharacters(in: CharacterSet(charactersIn: ".")) == address.url.host }?.value
+        if current != cookie { await sessionChanged() }
+    }
+
+    func sessionChanged() async {
+        generation += 1
+        requestedRegistration = false
+        let oldCookie = cookie, oldAddress = address, oldToken = registeredToken
+        cookie = nil; address = nil; registeredToken = nil
+        UIApplication.shared.unregisterForRemoteNotifications()
+        UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+        UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
+        if let oldCookie, let oldAddress, let oldToken {
+            if await request(oldAddress, cookie: oldCookie, method: "DELETE", path: "api/push/devices", body: ["token": oldToken]) != nil {
+                registeredOrigin = nil; ownsAlerts = false
+            }
+        }
+    }
+
+    func synchronize(model: AppModel?, address: ServerAddress, permission: NeedsYouPermission) async {
+        guard !registering else { return }
+        registering = true
+        defer { registering = false }
+        let store = model?.webView.configuration.websiteDataStore.httpCookieStore ?? WKWebsiteDataStore.default().httpCookieStore
+        let cookies = await store.allCookies()
+        let current = cookies.first { $0.name == "swarm_session" && $0.domain.trimmingCharacters(in: CharacterSet(charactersIn: ".")) == address.url.host }?.value
+        if cookie != current || self.address != address { await sessionChanged() }
+        guard let current else { ownsAlerts = false; return }
+        // A different origin cannot prove that the previous server revoked its device. Keep
+        // system registration disabled until that origin has confirmed removal.
+        if let registeredOrigin, registeredOrigin != address.url.absoluteString { return }
+        cookie = current; self.address = address
+        let version = generation
+        guard let configResult = await request(address, cookie: current, method: "GET", path: "api/push/config"),
+              let config = try? JSONDecoder().decode(RemotePushConfig.self, from: configResult), version == generation else { return }
+        guard config.shouldRegister && permission == .allowed else {
+            if let registeredToken {
+                guard await request(address, cookie: current, method: "DELETE", path: "api/push/devices", body: ["token": registeredToken]) != nil else { return }
+            }
+            registeredToken = nil; registeredOrigin = nil; ownsAlerts = false; requestedRegistration = false
+            UIApplication.shared.unregisterForRemoteNotifications()
+            return
+        }
+        if !requestedRegistration {
+            requestedRegistration = true
+            UIApplication.shared.registerForRemoteNotifications()
+        }
+        guard let token, version == generation else { return }
+        #if DEBUG
+        let environment = "sandbox"
+        #else
+        let environment = "production"
+        #endif
+        if let registeredToken, registeredToken != token {
+            guard await request(address, cookie: current, method: "DELETE", path: "api/push/devices", body: ["token": registeredToken]) != nil else { return }
+        }
+        if await request(address, cookie: current, method: "POST", path: "api/push/devices", body: ["token": token, "platform": "ios", "environment": environment, "notified": NotifiedIDs.load(from: .standard).ids]) != nil, version == generation {
+            registeredToken = token; ownsAlerts = true; registeredOrigin = address.url.absoluteString
+        }
+    }
+
+    func releaseLocal(_ itemID: String) async {
+        guard let token, let cookie, let address else { return }
+        _ = await request(address, cookie: cookie, method: "POST", path: "api/push/claim", body: ["token": token, "itemId": itemID, "release": true])
+    }
+
+    func claimLocal(_ itemID: String) async -> Bool {
+        guard let token, let cookie, let address else { return !ownsAlerts }
+        guard let data = await request(address, cookie: cookie, method: "POST", path: "api/push/claim", body: ["token": token, "itemId": itemID]),
+              let result = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+        return result["claimed"] as? Bool == true
+    }
+
+    private func request(_ address: ServerAddress, cookie: String, method: String, path: String, body: [String: Any]? = nil) async -> Data? {
+        var request = URLRequest(url: address.url.appendingPathComponent(path), cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+        request.httpMethod = method
+        request.setValue("swarm_session=\(cookie)", forHTTPHeaderField: "Cookie")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if let body { request.httpBody = try? JSONSerialization.data(withJSONObject: body) }
+        let config = URLSessionConfiguration.ephemeral
+        config.httpCookieStorage = nil; config.httpShouldSetCookies = false; config.urlCache = nil
+        let session = URLSession(configuration: config)
+        defer { session.finishTasksAndInvalidate() }
+        guard let (data, response) = try? await session.data(for: request, delegate: NeedsYouNoRedirect()),
+              let http = response as? HTTPURLResponse,
+              let url = http.url, address.contains(url) else { return nil }
+        if http.statusCode == 404 && method == "GET" && path == "api/push/config" { return Data("{\"remotePush\":\"off\"}".utf8) }
+        if http.statusCode == 404 && path == "api/push/claim" { return Data("{\"claimed\":true}".utf8) }
+        if http.statusCode == 404 && method == "DELETE" { return Data() }
+        guard (200..<300).contains(http.statusCode) else { return nil }
+        return data
+    }
+}
+#endif

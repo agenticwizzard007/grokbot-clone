@@ -10,8 +10,20 @@ on:
         description: 'Marketing version (CFBundleShortVersionString)'
         type: string
         default: '1.0.0'
+      parity_only:
+        description: 'Run only the Debug native parity smoke'
+        type: boolean
+        default: false
       parity:
         description: 'Run the parity launch smoke (Debug app, local demo server)'
+        type: boolean
+        default: false
+      disk_report:
+        description: 'Only report runner free space and aggregate directory sizes (read only)'
+        type: boolean
+        default: false
+      reclaim_ci_builds:
+        description: 'Only remove generated builds in this runner checkout, without downloading actions'
         type: boolean
         default: false
 
@@ -20,15 +32,56 @@ permissions:
 
 concurrency:
   # A label event must not cancel the build run for the same commit.
-  group: mac-build-${{ github.event.pull_request.number || github.ref }}-${{ github.event.action == 'labeled' && format('label-{0}', github.event.label.name) || github.event_name == 'schedule' && 'nightly' || 'build' }}
+  group: mac-build-${{ inputs.parity_only && 'parity-only' || 'full' }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event.action == 'labeled' && format('label-{0}', github.event.label.name) || github.event_name == 'schedule' && 'nightly' || 'build' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  disk-report:
+    name: Read-only Mac runner disk report
+    if: github.event_name == 'workflow_dispatch' && inputs.disk_report
+    runs-on: ${{ fromJSON(vars.APPLE_RUNNER || '"macos-15"') }}
+    timeout-minutes: 10
+    steps:
+      - name: Report free space and aggregate sizes without downloading actions
+        shell: bash
+        run: |
+          set -eu
+          df -k "$GITHUB_WORKSPACE"
+          for root in "$GITHUB_WORKSPACE" "$RUNNER_TEMP" "$(dirname "$GITHUB_WORKSPACE")/.." \
+            "$HOME/Library/Developer/Xcode" "$HOME/Library/Developer/CoreSimulator" \
+            "$HOME/Library/Caches" "$HOME/.npm" /Applications /Library/Developer; do
+            if [ -d "$root" ]; then du -k -d 1 "$root" 2>/dev/null | sort -n || true; fi
+          done
+          for root in apple/build apple/build-ci apple/build-release apple/build-parity \
+            apple/build-tests apple/build-distribution dist; do
+            if [ -d "$GITHUB_WORKSPACE/$root" ]; then du -k -d 1 "$GITHUB_WORKSPACE/$root" 2>/dev/null | sort -n || true; fi
+          done
+          df -k "$GITHUB_WORKSPACE"
+
+  reclaim:
+    name: Reclaim generated Mac CI builds
+    if: github.event_name == 'workflow_dispatch' && inputs.reclaim_ci_builds && !inputs.disk_report
+    runs-on: ${{ fromJSON(vars.APPLE_RUNNER || '"macos-15"') }}
+    timeout-minutes: 5
+    steps:
+      - name: Remove only this checkout's generated builds
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$GITHUB_WORKSPACE" in
+            */_work/grokbot-clone/grokbot-clone) ;;
+            *) echo 'Unexpected CI checkout path'; exit 1 ;;
+          esac
+          cd "$GITHUB_WORKSPACE"
+          test -f apple/project.yml
+          rm -rf apple/build-tests apple/build-distribution
+          df -h .
+
   build:
     name: Build, test and package (unsigned)
     # A label event only starts parity-smoke; the nightly run is parity-smoke only.
-    if: github.event.action != 'labeled' && github.event_name != 'schedule'
-    runs-on: macos-15
+    if: inputs.parity_only != true && inputs.disk_report != true && inputs.reclaim_ci_builds != true && github.event.action != 'labeled' && github.event_name != 'schedule'
+    runs-on: ${{ fromJSON(vars.APPLE_RUNNER || '"macos-15"') }}
     timeout-minutes: 60
     env:
       SWARM_VERSION: ${{ inputs.version || '1.0.0' }}
@@ -50,6 +103,7 @@ jobs:
           echo "build=$SWARM_BUILD" >> "$GITHUB_OUTPUT"
           echo "name=Swarm-$SWARM_VERSION-$SWARM_BUILD-macOS-universal-unsigned" >> "$GITHUB_OUTPUT"
           sw_vers; uname -m; xcodebuild -version
+          df -h .
 
       - uses: actions/setup-node@v4
         with:
@@ -59,13 +113,35 @@ jobs:
         run: brew install xcodegen
 
       - name: Generate the Xcode project
-        run: cd apple && xcodegen generate
+        run: scripts/apple-xcodegen.sh
+
+      - name: Upload generated Xcode project
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-generated-project-${{ github.run_number }}
+          path: apple/Swarm.xcodeproj
+          retention-days: 7
 
       - name: Unit tests (Swarm-macOSTests)
         run: |
           cd apple
           xcodebuild -project Swarm.xcodeproj -scheme Swarm-macOS -destination 'platform=macOS' \
             -derivedDataPath build-tests CODE_SIGNING_ALLOWED=NO test
+
+      - name: Preserve Mac unit test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-unit-results-${{ github.run_number }}
+          path: apple/build-tests/Logs/Test/
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Remove this job's generated unit build before the universal build
+        if: always()
+        run: |
+          rm -rf apple/build-tests
+          df -h .
 
       - name: Cache pinned Node runtimes
         uses: actions/cache@v4
@@ -114,6 +190,10 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
+      - name: Remove this job's generated build products
+        if: always()
+        run: rm -rf apple/build-tests apple/build-distribution
+
   parity-smoke:
     name: Parity launch smoke (Debug app, local demo server)
     if: github.event_name == 'workflow_dispatch' && inputs.parity
@@ -127,7 +207,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
 
       - name: Install and build the web app
         run: npm ci && npm run build -w web
@@ -144,7 +223,10 @@ jobs:
         env:
           SWARM_PARITY_OUT: ${{ runner.temp }}/mac-parity
           SWARM_PARITY_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: scripts/mac-release/unsigned-build.sh parity-smoke
+        run: |
+          scripts/mac-release/unsigned-build.sh parity-smoke
+          SWARM_PARITY_APPEARANCE=Dark SWARM_PARITY_APP="$PWD/apple/build-parity/Build/Products/Debug/Swarm.app" \
+            SWARM_PARITY_OUT="$RUNNER_TEMP/mac-parity/dark" scripts/mac-release/unsigned-build.sh parity-smoke connect connect-plan
 
       - name: Upload results and screenshots
         if: always()

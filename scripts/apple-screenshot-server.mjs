@@ -53,7 +53,8 @@ function start(argv) {
   for (const stream of [child.stdout, child.stderr]) stream.on('data', d => { logs.push(String(d)); process.stderr.write(d); });
   return child;
 }
-const stop = () => { for (const c of children) c.kill(); fs.rmSync(temp, { recursive: true, force: true }); };
+let cleanup;
+const stop = () => { cleanup?.(); for (const c of children) c.kill(); fs.rmSync(temp, { recursive: true, force: true }); };
 process.on('SIGINT', () => { stop(); process.exit(0); });
 process.on('SIGTERM', () => { stop(); process.exit(0); });
 
@@ -69,6 +70,15 @@ for (let i = 0; i < 600 && !ok; i++) {
   if (!ok) await new Promise(r => setTimeout(r, 100));
 }
 if (!ok) { stop(); throw new Error(`Demo server did not start: ${logs.join('')}`); }
+// Runtime fixtures (for example a paired test computer) serve every client, including native.
+// Only local demo connections are created; production credentials never enter this process.
+if (scenario !== null) {
+  const { tsImport } = await import('tsx/esm/api');
+  const { loadScenario } = await tsImport('../tests/fixtures/parity-scenarios/registry.mts', import.meta.url);
+  const definition = await loadScenario(scenario);
+  try { cleanup = await definition.setup?.(base); }
+  catch (error) { stop(); throw error; }
+}
 const fixture = JSON.parse(fs.readFileSync(fixtureFile, 'utf8'));
 fs.mkdirSync(path.dirname(info), { recursive: true });
 const written = scenario === null
