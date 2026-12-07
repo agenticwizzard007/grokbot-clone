@@ -127,6 +127,10 @@ test('invalid paging and source offsets fail before data access',()=>{
 
 test('canonical cancellation and restart uncertainty wake Quinn without a model completion',()=>{
  const f=fixture(),work=jobs.acceptJob(f.worker.id,{type:'user',text:'Work awaiting recovery'});jobs.beginJob(work.id);
+ // An uncertain external write requires review under checkpoint recovery. A job
+ // with no dispatched action now resumes automatically and is not uncertainty.
+ db.prepare("INSERT INTO tool_dispatches(bot_id,call_id,tool,arguments_hash,state,created_at,job_id) VALUES(?,?,?,'fixture','dispatching',?,?)")
+  .run(f.worker.id,'unknown-write-'+work.id,'GMAIL_SEND_EMAIL',Date.now(),work.id);
  let reviewJob=review(f);parsed(f,reviewJob.jobId);finish(f,reviewJob);
  jobs.recoverJobs();const recovered=review(f);assert.notEqual(recovered.jobId,reviewJob.jobId);
  assert.ok(parsed(f).jobs.some((j:any)=>j.id===work.id&&j.state==='uncertain'));finish(f,recovered);
