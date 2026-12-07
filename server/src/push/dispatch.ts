@@ -72,8 +72,8 @@ export async function pushPassFor(userId: string, time = now()): Promise<PushPas
     let budget = MAX_PER_PASS;
     for (const item of items) {
       const previous = recorded.get(device.id, item.id) as { status: string; attempts: number; retry_at: number } | undefined;
-      if (previous && !(previous.status === 'retry' && previous.retry_at <= time)) continue;
-      if (previous) unrecord.run(userId, device.id, item.id);
+      if (previous && !(previous.status === 'retry' && previous.retry_at <= time) && !(previous.status === 'logged' && mode === 'on')) continue;
+      if (previous && budget <= 0) continue;
       // Waiting before this device registered: the app was open then and showed it.
       if (item.createdAt < device.createdAt || budget <= 0) {
         record.run(userId, device.id, item.id, 'skipped', time);
@@ -81,11 +81,14 @@ export async function pushPassFor(userId: string, time = now()): Promise<PushPas
         continue;
       }
       budget--;
+      if (previous) unrecord.run(userId, device.id, item.id);
       if (mode === 'log') {
         record.run(userId, device.id, item.id, 'logged', time);
         result.logged++;
         continue;
       }
+      // Registration or preference may have changed while the previous delivery was awaited.
+      if (!needsYouNotificationsEnabled(userId) || !pushDevices(userId).some(current => current.id === device.id)) break;
       if (record.run(userId, device.id, item.id, 'sending', time).changes === 0) continue;
       let outcome: PushOutcome;
       try { outcome = await sender!.send(device, pushMessageFor(item)); } catch {

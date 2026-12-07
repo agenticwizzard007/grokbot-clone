@@ -105,7 +105,7 @@ final class NeedsYouNotifier: NSObject, ObservableObject, WKHTTPCookieStoreObser
     nonisolated func cookiesDidChange(in cookieStore: WKHTTPCookieStore) {
         Task { @MainActor [weak self] in
             #if os(iOS)
-            await RemotePushRegistration.shared.sessionChanged()
+            await RemotePushRegistration.shared.cookiesChanged(await cookieStore.allCookies())
             #endif
             self?.pollMode = nil
             self?.enabled = false
@@ -171,16 +171,16 @@ final class NeedsYouNotifier: NSObject, ObservableObject, WKHTTPCookieStoreObser
         #endif
         enabled = mode == .on
         pollMode = mode
+        #if os(iOS)
+        // Refresh registration even when local notifications are off, including explicit opt-out.
+        await RemotePushRegistration.shared.synchronize(model: model, address: address, permission: await poster.permission())
+        #endif
         if mode == .log {
             let fresh = Set(response.items.map(\.id)).subtracting(loggedNew)
             if !fresh.isEmpty { AppLog.write("Needs you: would notify \(fresh.count) new item(s) (log only)") }
             loggedNew.formUnion(fresh)
             return
         }
-        #if os(iOS)
-        // Refresh registration even when local notifications are off, including explicit opt-out.
-        await RemotePushRegistration.shared.synchronize(model: model, address: address, permission: await poster.permission())
-        #endif
         guard mode == .on else {
             poster.remove(await poster.delivered())
             return
@@ -267,7 +267,7 @@ final class NeedsYouNotifier: NSObject, ObservableObject, WKHTTPCookieStoreObser
             guard let http = response as? HTTPURLResponse, http.statusCode == 200,
                   let url = http.url, address.contains(url), currentAddress() == address else { return nil }
             let latestCookies = await store.allCookies()
-            guard latestCookies.contains(where: { $0.name == cookie.name && $0.domain == cookie.domain && $0.value == cookie.value }) else { return nil }
+            guard currentAddress() == address, latestCookies.contains(where: { $0.name == cookie.name && $0.domain == cookie.domain && $0.value == cookie.value }) else { return nil }
             return try JSONDecoder().decode(NeedsYouResponse.self, from: data)
         } catch {
             return nil
@@ -286,8 +286,13 @@ final class NeedsYouNotifier: NSObject, ObservableObject, WKHTTPCookieStoreObser
     // MARK: Opening a card
 
     /// Opens the bot's conversation at the card's row.
+    func isCurrent(_ target: NeedsYouTarget) async -> Bool {
+        guard let response = await fetch(currentAddress()) else { return false }
+        return response.items.contains(where: { $0.id == target.itemID && $0.botId == target.botID })
+    }
+
     func openValidated(_ target: NeedsYouTarget) async {
-        guard let response = await fetch(currentAddress()), response.items.contains(where: { $0.id == target.itemID && $0.botId == target.botID }) else { return }
+        guard await isCurrent(target) else { return }
         open(target)
     }
 
@@ -452,6 +457,7 @@ final class NeedsYouNotificationDelegate: NSObject, UNUserNotificationCenterDele
         }
         Task { @MainActor in
             guard let target = NeedsYouTarget(userInfo: notification.request.content.userInfo) else { completionHandler([]); return }
+            guard await NeedsYouNotifier.shared.isCurrent(target) else { completionHandler([]); return }
             var notified = NotifiedIDs.load(from: .standard)
             let duplicate = notified.contains(target.itemID)
             notified.insert(target.itemID)
@@ -557,6 +563,12 @@ final class RemotePushRegistration {
     func received(token: String) {
         self.token = token
         Task { await NeedsYouNotifier.shared.pass() }
+    }
+
+    func cookiesChanged(_ cookies: [HTTPCookie]) async {
+        guard let address, let cookie else { return }
+        let current = cookies.first { $0.name == "swarm_session" && $0.domain.trimmingCharacters(in: CharacterSet(charactersIn: ".")) == address.url.host }?.value
+        if current != cookie { await sessionChanged() }
     }
 
     func sessionChanged() async {

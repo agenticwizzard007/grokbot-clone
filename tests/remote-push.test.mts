@@ -406,6 +406,16 @@ describe('activation delivery lifecycle', () => {
     assert.equal(devices.pushDevices(temporary.userId).length, 0);
     assert.equal((await call(alice, 'POST', '/push/devices', { token: tokenB })).status, 201);
   });
+  it('log observations do not consume later on-mode delivery', async () => {
+    devices.registerPushDevice(alice.userId, { token: tokenA }, Date.now() - 60_000);
+    question(aliceBot.id, 'Promote this observation?');
+    setOverride(alice.userId, 'remote_push', 'log');
+    assert.equal((await pushPassFor(alice.userId)).logged, 1);
+    setOverride(alice.userId, 'remote_push', 'on');
+    setPushSender(new FakePushSender());
+    assert.equal((await pushPassFor(alice.userId)).sent, 1);
+    assert.equal((await pushPassFor(alice.userId)).sent, 0);
+  });
   it('account canary survives the process-wide off shortcut', () => {
     assert.equal(flagMode('remote_push'), 'off');
     assert.equal(remotePushOffEverywhere(), false);
