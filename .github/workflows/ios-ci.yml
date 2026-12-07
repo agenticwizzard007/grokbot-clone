@@ -122,6 +122,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
       - name: Install and build the web app
         run: npm ci && npm run build -w web
       - name: Start the local demo server (seeded demo account, no network)
@@ -222,7 +223,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
       - name: Install and build the web app
         run: npm ci && npm run build -w web
       - name: Harness tests and web check (390 and 1280 wide, light and dark)
