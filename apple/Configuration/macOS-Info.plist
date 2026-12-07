@@ -51,7 +51,7 @@
 	<key>SUFeedURL</key>
 	<string>https://github.com/agenticwizzard007/grokbot-clone/releases/download/mac-latest/appcast.xml</string>
 	<key>SUPublicEDKey</key>
-	<string>7YWsuMf86ge6eBXwQ98Ieh+04/LgeNuUNdouCMusV0g=</string>
+	<string>lEqFKoa9+LOkuVkL/vT8O9qxGXZlVFwb1/6aaDx7Q7M=</string>
 	<key>SUEnableAutomaticChecks</key>
 	<true/>
 	<key>SUScheduledCheckInterval</key>
