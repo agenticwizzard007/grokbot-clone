@@ -124,7 +124,7 @@ await fs.chown('/run/swarm',0,10001);await fs.chmod('/run/swarm',0o750);
 const supervisorPolicy={tenantId:tenant,root:environmentRoot,runnerImage:release.runnerImage,mcpImage:release.mcpImage,network:'swarm-public'};
 supervisor=await startSupervisor(supervisorPolicy,'/run/swarm/runner.sock',()=>{void failClosed();});
 const basic=['run','--detach','--pull=never',`--label=swarm.tenant=${tenant}`,'--read-only','--user=10001:10001','--cap-drop=ALL','--security-opt=no-new-privileges:true','--pids-limit=512','--memory-swap=1536m','--memory=1536m','--cpus=2','--log-driver=none','--tmpfs=/tmp:rw,nosuid,nodev,size=256m,mode=1777'];
-const appEnv={...forwardedFlags(),NODE_ENV:'production',SWARM_ROLE:'tenant',SWARM_TENANT_ID:tenant,SWARM_VOLUME_ID:volume,SWARM_RUNTIME_GENERATION:generation,
+const appEnv={...forwardedFlags(),SWARM_ACTIVATION_SOCKET:'/data/operator/activation.sock',NODE_ENV:'production',SWARM_ROLE:'tenant',SWARM_TENANT_ID:tenant,SWARM_VOLUME_ID:volume,SWARM_RUNTIME_GENERATION:generation,
   PLATFORM_URL:process.env.PLATFORM_URL!,APP_URL:process.env.PLATFORM_URL!,SERVER_URL:process.env.PLATFORM_URL!,COMPOSIO_GATEWAY_URL:process.env.COMPOSIO_GATEWAY_URL!,
   COMPUTER_PROVIDER:'local',DB_PATH:'/data/swarm.db',FILES_DIR:'/files',PORT:'8787',TENANT_DATA_KEY_FILE:'/run/swarm/data-key',TENANT_MANIFEST_FILE:'/run/swarm/tenant-manifest.json',
   ...(collectMeter?{TENANT_METERING:'1'}:{}),

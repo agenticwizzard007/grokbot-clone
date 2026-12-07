@@ -79,6 +79,13 @@ export function registerLegacyFenceFunctions(db: Database.Database) {
 
 function unownedTable(table: Table) {
   // Google choice rows hold short-lived browser proofs before a local identity is bound.
+  const operatorSchemas: Record<string, string> = {
+    boot_heartbeats: 'singleton,boot_id,revision,started_at,heartbeat_at,info,stop_kind,stop_code,stop_signal,stop_detail,stopped_at',
+    feature_activation_operations: 'id,plan,digest,status,created_at,applied_at,reverted_at,applied_state',
+    feature_activation_events: 'id,operation_id,action,at,reason',
+  };
+  // Process diagnostics and private operator audit records are never tenant-exported.
+  if (operatorSchemas[table.name] && table.foreign.length === 0 && table.columns.join(',') === operatorSchemas[table.name]) return true;
   return table.name === 'server_settings' || (table.name === 'google_phone_choices' &&
     table.foreign.length === 0 && table.columns.join(',') === 'id,proof,expires_at');
 }

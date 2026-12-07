@@ -1,0 +1,252 @@
+{
+  "productFlags": [
+    {
+      "feature": "turn_retry",
+      "desired": "on",
+      "owner": "B",
+      "probe": "A transient failure and short 429 recover; no tool dispatch repeats; Stop interrupts backoff",
+      "dependencies": []
+    },
+    {
+      "feature": "plan_limit_hold",
+      "desired": "on",
+      "owner": "B",
+      "probe": "A real selected plan's hold is scoped correctly, reset is shown, and another account's plan remains usable",
+      "dependencies": []
+    },
+    {
+      "feature": "bot_waits",
+      "desired": "on",
+      "owner": "C",
+      "probe": "A time wait fires once, cancellation prevents it, and queue saturation retains pending work",
+      "dependencies": []
+    },
+    {
+      "feature": "routine_occurrences",
+      "desired": "on",
+      "owner": "C",
+      "probe": "A missed eligible slot catches up once after restart; old/new schedulers do not both admit it",
+      "dependencies": []
+    },
+    {
+      "feature": "routine_overlap",
+      "desired": "on",
+      "owner": "C",
+      "probe": "A newer slot obeys skip/supersede policy without repeating the earlier action",
+      "dependencies": [
+        "routine_occurrences"
+      ]
+    },
+    {
+      "feature": "routine_strip",
+      "desired": "on",
+      "owner": "C",
+      "probe": "Failed delivery never appears as successful; quiet/missed/skipped outcomes are accurate",
+      "dependencies": []
+    },
+    {
+      "feature": "routine_recovery",
+      "desired": "on",
+      "owner": "C",
+      "probe": "Safe interrupted routine restarts once; uncertain write does not replay; pending input/cursor lineage survives",
+      "dependencies": [
+        "routine_occurrences"
+      ]
+    },
+    {
+      "feature": "chat_restart_recovery",
+      "desired": "on",
+      "owner": "B",
+      "probe": "Original request continues once before queued work; second restart and stale Retry do not duplicate actions",
+      "dependencies": []
+    },
+    {
+      "feature": "limit_schedules",
+      "desired": "on",
+      "owner": "C",
+      "probe": "One/every reset schedule admits exactly the promised work when the relevant plan resets",
+      "dependencies": [
+        "plan_limit_hold",
+        "bot_waits",
+        "routine_occurrences"
+      ]
+    },
+    {
+      "feature": "routine_quiet",
+      "desired": "on",
+      "owner": "C",
+      "probe": "An unchanged run sends no user message; a substantive report with a no-change marker still delivers",
+      "dependencies": []
+    },
+    {
+      "feature": "routine_checks",
+      "desired": "on",
+      "owner": "C",
+      "probe": "Unchanged source makes zero model calls; changed items are handled once; failed/partial reads remain visible",
+      "dependencies": []
+    },
+    {
+      "feature": "routine_followups",
+      "desired": "on",
+      "owner": "C",
+      "probe": "Saved note and recent reports reach the next run; accepted extra run executes once within its limits",
+      "dependencies": [
+        "routine_occurrences"
+      ]
+    },
+    {
+      "feature": "stop_gates",
+      "desired": "on",
+      "owner": "B",
+      "probe": "Unsupported claim is corrected before publication, a promise gets durable scheduling, benign text passes",
+      "dependencies": [
+        "bot_waits"
+      ]
+    },
+    {
+      "feature": "job_notify",
+      "desired": "on",
+      "owner": "C",
+      "probe": "A real short background job posts a note and wakes once on exit; replayed notes do not duplicate work",
+      "dependencies": [
+        "bot_waits"
+      ]
+    },
+    {
+      "feature": "per_bot_binding",
+      "desired": "on",
+      "owner": "B",
+      "probe": "Two bots use their selected routes; an admitted run retains its route after settings change",
+      "dependencies": []
+    },
+    {
+      "feature": "turn_steer",
+      "desired": "on",
+      "owner": "B",
+      "probe": "A steer reaches the active turn and survives restart/compaction; duplicate submissions stay single",
+      "dependencies": []
+    },
+    {
+      "feature": "enter_steers",
+      "desired": "on",
+      "owner": "B",
+      "probe": "Desktop Enter steers and Cmd/Ctrl+Enter queues; touch Return remains newline with explicit controls",
+      "dependencies": [
+        "turn_steer"
+      ]
+    },
+    {
+      "feature": "overflow_recovery",
+      "desired": "on",
+      "owner": "B",
+      "probe": "Oversized context gets one safe recovery, with no action replay and a useful failure if still too large",
+      "dependencies": []
+    },
+    {
+      "feature": "window_compaction",
+      "desired": "on",
+      "owner": "B",
+      "probe": "Normal compaction uses the actual model threshold and retains the latest request and applied steers",
+      "dependencies": []
+    },
+    {
+      "feature": "routine_test_run",
+      "desired": "on",
+      "owner": "C",
+      "probe": "Test run persists reviewable drafts, sends nothing externally and survives one safe restart",
+      "dependencies": [
+        "routine_occurrences"
+      ]
+    },
+    {
+      "feature": "dst_unified",
+      "desired": "on",
+      "owner": "C",
+      "probe": "Spring gap and autumn fold produce the intended unique runs for all supported schedule forms",
+      "dependencies": [
+        "routine_occurrences"
+      ]
+    },
+    {
+      "feature": "backup_plan",
+      "desired": "on",
+      "owner": "B",
+      "probe": "Opted-in bot uses the actual alternate profile once, discloses it, and never falls back to paid API",
+      "dependencies": [
+        "plan_limit_hold",
+        "per_bot_binding",
+        "multi_plan_accounts"
+      ]
+    },
+    {
+      "feature": "multi_plan_accounts",
+      "desired": "on",
+      "owner": "B",
+      "probe": "A named second account runs from its own profile; removal/hold/sign-out cannot switch it silently",
+      "dependencies": []
+    },
+    {
+      "feature": "tenant_stream",
+      "desired": "on",
+      "owner": "B",
+      "probe": "Actual tenant reply previews arrive before final result; Codex progress is useful and no unvalidated final claim leaks",
+      "dependencies": []
+    },
+    {
+      "feature": "native_notifications",
+      "desired": "on",
+      "owner": "D",
+      "probe": "An unresolved item notifies once, opens the correct card and is removed when resolved",
+      "dependencies": []
+    },
+    {
+      "feature": "native_connect_prompt",
+      "desired": "on",
+      "owner": "D",
+      "probe": "No-access prompt appears and disappears as access changes, without duplicate requests or false readiness",
+      "dependencies": []
+    },
+    {
+      "feature": "remote_push",
+      "desired": "on",
+      "owner": "D",
+      "probe": "A real iPhone receives one notification while Swarm is not foregrounded, and tap opens the correct item",
+      "dependencies": [
+        "native_notifications"
+      ]
+    }
+  ],
+  "boot": {
+    "feature": "boot",
+    "desired": "on",
+    "owner": "A",
+    "dependencies": [],
+    "probe": "Record process startup identity"
+  },
+  "stopGateKinds": [
+    {
+      "feature": "stop_gates_follow_up",
+      "desired": "on",
+      "owner": "B",
+      "inherits": "stop_gates"
+    },
+    {
+      "feature": "stop_gates_unbacked_claim",
+      "desired": "on",
+      "owner": "B",
+      "inherits": "stop_gates"
+    },
+    {
+      "feature": "stop_gates_announced_action",
+      "desired": "on",
+      "owner": "B",
+      "inherits": "stop_gates"
+    },
+    {
+      "feature": "stop_gates_open_checklist",
+      "desired": "on",
+      "owner": "B",
+      "inherits": "stop_gates"
+    }
+  ]
+}
