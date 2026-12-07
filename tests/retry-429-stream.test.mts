@@ -174,8 +174,10 @@ test('P19 copy: today, tomorrow and a later day use the resetWhen forms', () => 
 
 // ---------- P18: stream cut mid-reply ----------
 
-test('P18: a stream cut after "Tea is " retries and shows only the completed reply', async () => {
+for (const gates of ['off', 'on'] as const) test(`P18: a stream cut retries and shows only the completed reply with stop gates ${gates}`, async t => {
   flags('on');
+  setOverride(user.id, 'stop_gates', gates);
+  t.after(() => setOverride(user.id, 'stop_gates', null));
   const id = bot();
   const drafts: string[] = [];
   const off = hub.subscribe(user.id, (ev: any) => { if (ev.type === 'draft' && ev.botId === id) drafts.push(ev.text); });
@@ -185,9 +187,11 @@ test('P18: a stream cut after "Tea is " retries and shows only the completed rep
   assert.deepEqual(v.said, ['Tea is a calming drink.']);
   assert.equal(v.said.filter(s => s.startsWith('Tea is')).length, 1);
   assert.deepEqual(v.errors, []);
-  // The cut preview was withdrawn before the retry streamed the full reply.
-  const cut = drafts.indexOf('Tea is ');
-  assert.ok(cut >= 0 && drafts.slice(cut + 1).includes(''), JSON.stringify(drafts));
+  if (gates === 'on') assert.deepEqual(drafts, [], 'gated text stays unpublished until accepted');
+  else {
+    const cut = drafts.indexOf('Tea is ');
+    assert.ok(cut >= 0 && drafts.slice(cut + 1).includes(''), 'the cut preview is withdrawn before retry');
+  }
   assert.deepEqual(v.observations.map(o => [o.kind, o.decision]), [['stream_cut', 'retried']]);
 });
 
