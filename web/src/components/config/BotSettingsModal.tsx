@@ -181,6 +181,7 @@ function GeneralTab({ bot, onClose, draft: generalDraft, setDraft }: { bot: Bot;
   const shownEffort = selectedEffort ?? '';
   const [picker, setPicker] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [billingRevision, setBillingRevision] = useState(0);
   const [note, setNote] = useState<{ text: string; tone: 'ok' | 'error' } | null>(null);
 
   const changed = changedFields(draft, base);
@@ -221,9 +222,9 @@ function GeneralTab({ bot, onClose, draft: generalDraft, setDraft }: { bot: Bot;
     <Field label="Name" htmlFor="cfg-name"><input id="cfg-name" className="text-input" value={draft.name} maxLength={60} onChange={e => put('name', e.target.value)} aria-invalid={!nameOk} /></Field>
     <Field label="Role" htmlFor="cfg-label"><input id="cfg-label" className="text-input" value={draft.label} maxLength={40} onChange={e => put('label', e.target.value)} /></Field>
     <Field label="Model"><BotModelField value={draft.model} onChange={chooseModel} detail={supportedEfforts.length && selectedEffort ? effortLabel(selectedEffort, modelInfo) : ''} /></Field>
-    <BotRunsOn bot={bot} />
-    <BotPlanAccount bot={bot} />
-    <BotBackupPlan bot={bot} />
+    <BotRunsOn bot={bot} onChange={() => setBillingRevision(n => n + 1)} />
+    <BotPlanAccount key={`account:${billingRevision}`} bot={bot} />
+    <BotBackupPlan key={`backup:${billingRevision}`} bot={bot} />
     <Field label="Instructions" htmlFor="cfg-instructions"><textarea id="cfg-instructions" className="text-input cfg-textarea" rows={4} value={draft.instructions} maxLength={8000} onChange={e => put('instructions', e.target.value)} /></Field>
     <Row className="pb-approvals-row" title="Approvals" trailing={<button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => useConfigUI.getState().openAppSettings('permissions')}>Permissions</button>} />
     <details className="pb-disclosure"><summary>More</summary>

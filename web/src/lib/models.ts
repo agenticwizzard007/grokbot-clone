@@ -58,6 +58,7 @@ interface ModelsState {
   billing: 'api' | 'plan' | null;
   /** 'none': no connected plan and no API key, so chat shows the connect prompt instead of sending into an error. */
   access: 'ready' | 'none' | null;
+  botAccess: Record<string, 'ready' | 'none'>;
   defaultModel: string | null;
   plan: string | null;
   usage: PlanUsage | null;
@@ -100,7 +101,7 @@ function armDeadline() {
   }, MODEL_LOAD_TIMEOUT_MS);
 }
 function clearDeadline() { clearTimeout(deadlineTimer); deadlineTimer = undefined; }
-const EMPTY = { status: 'idle' as const, stale: false, provider: null, billing: null, access: null, defaultModel: null, plan: null, usage: null, canFast: false, models: [], byId: new Map(), favourites: [], plans: [], error: null, errorDetail: null };
+const EMPTY = { status: 'idle' as const, stale: false, provider: null, billing: null, access: null, botAccess: {}, defaultModel: null, plan: null, usage: null, canFast: false, models: [], byId: new Map(), favourites: [], plans: [], error: null, errorDetail: null };
 export const useModels = create<ModelsState>((set, get) => ({
   ...EMPTY,
   async load(force) {
@@ -115,7 +116,7 @@ export const useModels = create<ModelsState>((set, get) => ({
     const loaded = get().status === 'ready';
     if (!loaded) { if (get().status !== 'error') set({ status: 'loading', error: null }); armDeadline(); }
     try {
-      const r = await readDeadline(signal => req<{ provider: ModelProvider; billing: 'api' | 'plan'; access?: 'ready' | 'none'; defaultModel?: string | null; plan?: string | null; usage?: PlanUsage; canFast: boolean; models: PickerModel[]; favourites: string[]; plans?: OtherPlan[]; stale?: boolean; error?: string }>('GET', '/models', undefined, signal), 5000);
+      const r = await readDeadline(signal => req<{ provider: ModelProvider; billing: 'api' | 'plan'; access?: 'ready' | 'none'; botAccess?: Record<string, 'ready' | 'none'>; defaultModel?: string | null; plan?: string | null; usage?: PlanUsage; canFast: boolean; models: PickerModel[]; favourites: string[]; plans?: OtherPlan[]; stale?: boolean; error?: string }>('GET', '/models', undefined, signal), 5000);
       if (version !== loadVersion) return;
       if (r.error) {
         // The provider answered with a reason: show it now instead of waiting. Retries continue.
@@ -129,7 +130,7 @@ export const useModels = create<ModelsState>((set, get) => ({
         const plans = Array.isArray(r.plans) ? r.plans : [];
         // Other connected plans' models resolve per agent too (an agent can run on any connected plan).
         const byId = new Map([...plans.flatMap(p => p.models), ...r.models].map((m) => [m.id, m]));
-        set({ status: 'ready', stale: !!r.stale, provider: r.provider, billing: r.billing, access: r.access === 'none' ? 'none' : 'ready', defaultModel: r.defaultModel ?? null, plan: r.plan ?? null, usage: r.usage ?? null, canFast: r.canFast, models: r.models, byId, favourites: r.favourites, plans, error: null, errorDetail: null });
+        set({ status: 'ready', stale: !!r.stale, provider: r.provider, billing: r.billing, access: r.access === 'none' ? 'none' : 'ready', botAccess: r.botAccess ?? {}, defaultModel: r.defaultModel ?? null, plan: r.plan ?? null, usage: r.usage ?? null, canFast: r.canFast, models: r.models, byId, favourites: r.favourites, plans, error: null, errorDetail: null });
         if (r.stale) retryLoad(version, true);
         else retryAttempt = 0;
       }

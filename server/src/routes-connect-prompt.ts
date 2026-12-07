@@ -2,8 +2,8 @@
  * PAR-56: whether the iPhone and Mac apps show their native "Connect a plan to start" prompt.
  *
  * The apps read GET /api/native/connect-prompt with the page's own Swarm session. The answer
- * uses the same signal as the web connect prompt (#366): hasModelAccess in lib/llm.ts, which
- * /api/models reports as access 'none'. So the web dock and the native prompt always agree.
+ * uses the same access checks as the web connect prompt: the account default and each Bot
+ * choice. A connected account that no plan selection uses does not dismiss this prompt.
  *
  * Behind the native_connect_prompt flag (lib/flags.ts):
  *   off  answers { show: false } without reading access: the apps stay exactly as before.
@@ -14,7 +14,7 @@
 import { Hono } from 'hono';
 import { requireUser, type AuthVars } from './lib/auth.js';
 import { flagMode, observe, type FlagMode } from './lib/flags.js';
-import { hasModelAccess } from './lib/llm.js';
+import { hasModelAccess, modelAccessByBot } from './lib/llm.js';
 
 export const CONNECT_PROMPT_PATH = '/native/connect-prompt';
 /** While the prompt is visible the apps check again this often (and on every return to the foreground). */
@@ -38,7 +38,7 @@ connectPromptApi.use(CONNECT_PROMPT_PATH, requireUser);
 connectPromptApi.get(CONNECT_PROMPT_PATH, (c) => {
   const userId = c.get('user').id;
   const mode = flagMode('native_connect_prompt', userId);
-  const decision = connectPromptDecision(mode, () => hasModelAccess(userId));
+  const decision = connectPromptDecision(mode, () => hasModelAccess(userId) || Object.values(modelAccessByBot(userId) ?? {}).includes('ready'));
   const platform = PLATFORMS.has(c.req.query('platform') ?? '') ? c.req.query('platform')! : 'unknown';
   if (decision.record) {
     observe({ flag: 'native_connect_prompt', kind: 'visibility', decision: decision.access === 'none' ? 'would_show' : 'hide', userId, detail: { platform } });

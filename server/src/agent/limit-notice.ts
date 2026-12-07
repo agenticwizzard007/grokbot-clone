@@ -165,8 +165,7 @@ export function activeHold(userId: string, botId: string, time = clock(), jobId?
   if (!limitWaitsOn(userId)) return null;
   const provider = agentCli(userId, botId);
   if (!provider) return null;
-  const hold = planHoldFor(userId, provider, runHoldRef(userId, provider, botId, jobId ?? null));
-  return hold && (hold.resetsAt === null || hold.resetsAt > time) ? hold : null;
+  return planHoldFor(userId, provider, runHoldRef(userId, provider, botId, jobId ?? null), time);
 }
 
 const limitReason = 'Carry on when the plan limit resets.';
@@ -219,10 +218,24 @@ export function afterPlanLimit(i: { userId: string; botId: string; jobId: string
 
 export class LimitActionError extends Error { constructor(message: string, public status: 404 | 409 = 409) { super(message); } }
 
-function limitRow(botId: string, seq: number): { body: Extract<RowBody, { type: 'notice' }> & { limit: LimitNoticeInfo } } {
+function limitRow(botId: string, seq: number): { createdAt: number; body: Extract<RowBody, { type: 'notice' }> & { limit: LimitNoticeInfo } } {
   const row = getRow(botId, seq);
   if (row?.body.type !== 'notice' || !row.body.limit) throw new LimitActionError('This notice is no longer available.', 404);
   return row as any;
+}
+
+/** Reconcile the notice's own profile/window, even if this Bot has since chosen a different plan. */
+export function limitNoticeState(userId: string, botId: string, seq: number, time = clock()): { active: boolean | null; text: string; resetsAt: number | null } {
+  const row = limitRow(botId, seq), limit = row.body.limit;
+  if (!limitNoticesOn(userId)) return { active: null, text: row.body.text, resetsAt: limit.resetsAt };
+  const hold = planHoldFor(userId, limit.provider, limit.accountRef, time, limit.window);
+  // A later limit must not revive the actions of an older request.
+  // Older stored holds have no start marker. Keep their actions until that hold clears or expires.
+  const active = !!hold && (hold.startedAt == null || hold.startedAt <= row.createdAt);
+  const account = limit.accountRef ? getPlanAccount(userId, limit.accountRef) : null;
+  const plan = account ? planDisplayName(userId, limit.provider, account) : `${planLabel(limit.provider)} plan`;
+  return { active, resetsAt: active ? hold!.resetsAt : null,
+    text: active ? row.body.text : `This request paused because your ${plan} reached a usage limit. That hold is no longer active.` };
 }
 
 /**
@@ -234,8 +247,9 @@ export function continueAfterReset(userId: string, botId: string, seq: number, t
   const limit = row.body.limit;
   if (limit.waitId) return { waitId: limit.waitId, replayed: true };
   if (!limit.actions || !limit.jobId || !limitWaitsOn(userId)) throw new LimitActionError('This request cannot continue automatically. Send it again after the reset.');
-  const hold = planHoldFor(userId, limit.provider, limit.accountRef);
-  const resetsAt = hold ? hold.resetsAt : limit.resetsAt;
+  const state = limitNoticeState(userId, botId, seq, time);
+  if (!state.active) throw new LimitActionError('This plan hold has ended. Send a new message to continue.');
+  const resetsAt = state.resetsAt;
   const wait = createWait({ userId, botId, kind: 'limit_reset', spec: { provider: limit.provider, ...(limit.accountRef ? { accountRef: limit.accountRef } : {}) }, originJobId: limit.jobId, reason: limitReason, now: time });
   updateRow(botId, seq, { ...row.body, limit: { ...limit, status: 'continuing', waitId: wait.id } });
   appendRow(botId, 'event', { type: 'event', event: 'limit', text: carryOnText(getBotRow(botId)?.name ?? '', limit.provider, resetsAt !== null && resetsAt > time ? resetsAt : null, accountTimeZone(userId), time), audience: 'user' });

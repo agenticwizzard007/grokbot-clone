@@ -392,7 +392,7 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
   const hasDraft = hasText || files.items.length > 0;
   // Before a send: no plan or key, so say how to connect one above the composer. When the thread
   // already ends with that prompt (a request ended there), it is not repeated here.
-  const accessMissing = useModelAccessMissing();
+  const accessMissing = useModelAccessMissing(bot.id);
   const endsWithAccessPrompt = useStore(s => {
     if (!accessMissing) return false;
     const rows = Object.values(s.transcripts[bot.id]?.bySeq ?? {});

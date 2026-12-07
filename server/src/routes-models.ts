@@ -5,12 +5,13 @@ import { cliPlanUsageReport } from './plan-usage.js';
 import type { CliProvider } from './cli/store.js';
 import { createHash } from 'node:crypto';
 import { MetadataCache } from './lib/metadata-cache.js';
-import { selectedCli } from './cli/store.js';
+import { cliRuntime, selectedCli } from './cli/store.js';
+import { LEGACY_PROFILE_KEY, runPlanAccount } from './providers/plan-accounts.js';
 import { Hono } from 'hono';
 import { db } from './db.js';
 import { env } from './env.js';
 import { requireUser, type AuthVars } from './lib/auth.js';
-import { defaultModel, hasModelAccess, llmProvider, openrouterModels, type ModelInfo } from './lib/llm.js';
+import { defaultModel, hasModelAccess, modelAccessByBot, llmProvider, openrouterModels, type ModelInfo } from './lib/llm.js';
 import { verifyDirectKey } from './settings.js';
 import { getBotRow } from './store.js';
 import { ANALYTICS_RANGES, botAnalytics, type AnalyticsRange } from './analytics.js';
@@ -74,6 +75,7 @@ modelsApi.get('/models', async (c) => {
   const user = c.get('user');
   const provider = llmProvider();
   const cli = selectedCli(user.id);
+  const botAccess = modelAccessByBot(user.id);
   if (cli) {
     c.header('Cache-Control', 'no-store');
     try {
@@ -81,8 +83,8 @@ modelsApi.get('/models', async (c) => {
       const ids = new Set(data.models.map(m => m.id));
       const saved = favouritesOf(user.id)?.filter(id => ids.has(id));
       // Plan models carry their own Fast support; canFast says whether any of them has it.
-      return c.json({ provider, billing: 'plan', canFast: data.models.some(m => (m as { fast?: boolean }).fast), ...data, usage: cliPlanUsageReport(user.id, cli), plans: await otherPlans(user.id, cli), favourites: saved?.length ? saved : data.models.slice(0, 12).map(m => m.id) });
-    } catch (e) { return c.json({ provider, billing: 'plan', canFast: false, models: [], favourites: [], plans: await otherPlans(user.id, cli).catch(() => []), error: (e as Error).message }); }
+      return c.json({ provider, botAccess, billing: 'plan', canFast: data.models.some(m => (m as { fast?: boolean }).fast), ...data, usage: cliPlanUsageReport(user.id, cli), plans: await otherPlans(user.id, cli), favourites: saved?.length ? saved : data.models.slice(0, 12).map(m => m.id) });
+    } catch (e) { return c.json({ provider, botAccess, billing: 'plan', canFast: false, models: [], favourites: [], plans: await otherPlans(user.id, cli).catch(() => []), error: (e as Error).message }); }
   }
   let models: (ModelInfo & { short: string })[] = [];
   let error: string | undefined;
@@ -104,7 +106,7 @@ modelsApi.get('/models', async (c) => {
   const saved = favouritesOf(user.id);
   const favourites = (saved ?? SUGGESTED).filter((id) => ids.has(id)).slice(0, 12);
   // access: 'none' when no plan or key can run a model; the composer shows the connect prompt.
-  return c.json({ provider, billing: 'api', access: hasModelAccess(user.id) ? 'ready' : 'none', canFast: provider === 'openrouter', defaultModel: defaultModel(), models: models.map(m => ({ ...m, billing: 'api' })), favourites, suggested: saved === null, error });
+  return c.json({ provider, botAccess, billing: 'api', access: hasModelAccess(user.id) ? 'ready' : 'none', canFast: provider === 'openrouter', defaultModel: defaultModel(), models: models.map(m => ({ ...m, billing: 'api' })), favourites, suggested: saved === null, error });
 });
 
 modelsApi.put('/models/favourites', async (c) => {
@@ -165,7 +167,10 @@ async function botBindingView(userId: string, botId: string) {
     const known = apiProviderFor(userId) === 'openrouter' ? (await openrouterModels().catch(() => [] as ModelInfo[])).find(m => m.id === id) : undefined;
     model = known ? shortName(known) : id;
   }
-  const signedIn = connectedCliProviders(userId);
+  const account = plan ? runPlanAccount(userId, plan, botId, null) : undefined;
+  const signedIn = account && (!account.ok || account.account.profileKey !== LEGACY_PROFILE_KEY)
+    ? account.ok && account.account.location === cliRuntime(userId)
+    : !!plan && connectedCliProviders(userId).includes(plan);
   return {
     enabled: true as const,
     billing: choice,
@@ -173,7 +178,7 @@ async function botBindingView(userId: string, botId: string) {
     options: [{ value: null, label: accountDefaultLabel(accountPlan) }, ...BOT_BILLINGS.map(value => ({ value, label: CHOICE_LABEL[value] }))],
     runsOn: { billing: plan ? 'plan' as const : 'api' as const, plan },
     detail: modelEffortText(model, effortName(bot.effort, plan)),
-    blocked: plan && !signedIn.includes(plan) ? { plan, text: blockedText(bot.name, plan) } : null,
+    blocked: plan && !signedIn ? { plan, text: blockedText(bot.name, plan) } : null,
   };
 }
 

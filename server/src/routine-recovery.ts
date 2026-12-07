@@ -259,7 +259,7 @@ export function routineRunFinishing(input: { jobId: string; botId: string; userI
     if (!run || run.user_id !== input.userId || run.kind === 'test') return false;
     const routine = db.prepare('SELECT r.timezone,b.name bot FROM routines r JOIN bots b ON b.id=r.bot_id WHERE r.id=? AND b.user_id=?').get(run.routine_id, input.userId) as { timezone: string | null; bot: string } | undefined;
     const dispatches = runDispatches(run, time);
-    const hold = failure.cause === 'usage_limit' && !failure.resetsAt && failure.provider ? planHoldFor(input.userId, failure.provider, routineHoldRef(input.userId, run.id, failure.provider)) : null;
+    const hold = failure.cause === 'usage_limit' && !failure.resetsAt && failure.provider ? planHoldFor(input.userId, failure.provider, routineHoldRef(input.userId, run.id, failure.provider), time) : null;
     const decision = decideFailure({ cause: failure.cause, writes: writeDispatched(dispatches), isRetry: !!run.retry_of, holdCount: run.hold_count ?? 0,
       holdSince: run.hold_reason === 'busy' ? run.hold_since : null, time, resetsAt: failure.resetsAt ?? hold?.resetsAt ?? null,
       window: failure.window ?? hold?.window ?? null, provider: failure.provider, botName: routine?.bot ?? 'Your Bot', tz: routine?.timezone || 'UTC' });
@@ -384,7 +384,7 @@ function admitHeld(id: string, time: number): boolean {
       return false;
     }
     const provider = run.hold_reason?.startsWith('usage_limit:') ? run.hold_reason.slice('usage_limit:'.length) : null;
-    const limitHold = provider && planProvider(provider) ? planHoldFor(run.user_id, provider, routineHoldRef(run.user_id, run.id, provider)) : null;
+    const limitHold = provider && planProvider(provider) ? planHoldFor(run.user_id, provider, routineHoldRef(run.user_id, run.id, provider), time) : null;
     if (limitHold && limitHold.resetsAt === null) {
       if (time - (run.hold_since ?? time) >= MAX_UNKNOWN_HOLD_MS) {
         db.prepare("UPDATE routine_executions SET status='failed',hold_until=NULL,finished_at=? WHERE id=? AND status='queued'").run(time, id);
