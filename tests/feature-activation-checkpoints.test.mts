@@ -70,7 +70,7 @@ beforeEach(() => {
 after(async () => { await checks.settleRoutineChecks(); Date.now = realNow; db.close(); fs.rmSync(root, { recursive: true, force: true }); });
 
 
-// This contract runs in the integrated C + CB-A candidate. The standalone support PR has no checkpoint module yet.
+// This contract requires the integrated C + CB-A checkpoint compatibility candidate.
 const checkpointPath = new URL('../server/src/agent/checkpoints.js', import.meta.url);
 const checkpointSource = new URL('../server/src/agent/checkpoints.ts', import.meta.url);
 const checkpoint = fs.existsSync(checkpointSource) ? await import(checkpointPath.href) : null;
@@ -92,6 +92,8 @@ test('CB-A: checked routine resumes once with the same run, job, input and pendi
   start(run); jobs.recoverJobs(); runs.recoverRoutineRuns(); recovery.tickRoutineRecovery(time);
   assert.equal((db.prepare('SELECT state FROM agent_jobs WHERE id=?').get(run.job_id) as any).state, 'uncertain');
   assert.equal(rows(f.id).length, 1);
+  assert.equal(rows(f.id)[0].status, 'waiting');
+  assert.equal(rows(f.id)[0].finished_at, null);
   assert.equal((db.prepare('SELECT pending_cursor FROM routine_check_state WHERE routine_id=?').get(f.id) as any).pending_cursor, pending);
 });
 
@@ -105,8 +107,15 @@ for (const mode of ['write', 'approval'] as const) test(`CB-A: ${mode} keeps che
   else db.prepare('INSERT INTO pending_turns(bot_id,state) VALUES(?,?)').run(f.bot, JSON.stringify({ jobId: run.job_id }));
   jobs.recoverJobs(); runs.recoverRoutineRuns(); recovery.tickRoutineRecovery(time);
   assert.equal(rows(f.id).length, 1);
+  assert.equal(rows(f.id)[0].status, 'waiting');
+  assert.equal(rows(f.id)[0].finished_at, null);
   assert.equal((db.prepare('SELECT state FROM agent_jobs WHERE id=?').get(run.job_id) as any).state, 'uncertain');
   assert.equal(checks.settleCheckCursor(user, run.id), 'pending');
+  const nextSlot = new Date(time + 60000).toISOString();
+  const next = routines.runRoutine(f.id, 'schedule', { fireKey: `schedule:${nextSlot}`, occurrenceKey: nextSlot });
+  assert.equal(next.ok, false, 'a checkpoint review must not be superseded by a later occurrence');
+  assert.equal(rows(f.id).find(r => r.id === run.id)?.status, 'waiting');
+  assert.equal((db.prepare('SELECT pending_run_id FROM routine_check_state WHERE routine_id=?').get(f.id) as any).pending_run_id, run.id);
   assert.ok((db.prepare('SELECT pending_cursor FROM routine_check_state WHERE routine_id=?').get(f.id) as any).pending_cursor);
   assert.equal((db.prepare('SELECT COUNT(*) n FROM agent_jobs WHERE bot_id=?').get(f.bot) as any).n, 1);
 });
