@@ -155,6 +155,34 @@ test('routine automatic recovery resumes once, then retains its run at a checkpo
     assert.match(f.rows().find(row => row.checkpoint?.jobId === execution.job_id).text, /after one restart/);
     const runs = f.db.prepare("SELECT id,job_id,status FROM routine_executions WHERE routine_id='routine-cap-fixture'").all() as any[];
     assert.equal(runs.length, 1); assert.equal(runs[0].id, execution.id); assert.equal(runs[0].job_id, execution.job_id);
-    assert.ok(['queued', 'running', 'waiting'].includes(runs[0].status), 'checkpoint keeps the same run pending for the owner');
+    assert.equal(runs[0].status, 'waiting', 'checkpoint waits for the owner without claiming the routine is executing');
+  } finally { await f.cleanup(); }
+});
+
+test('unknown routine write waits on the same run across boots and manual verification never replays it', async () => {
+  const f = await fixture('4000', { SWARM_FLAG_ROUTINE_RECOVERY: 'on' });
+  try {
+    f.db.prepare('INSERT INTO routines(id,bot_id,name,prompt,schedule,timezone,enabled,created_at) VALUES (?,?,?,?,?,?,0,?)')
+      .run('routine-write-fixture', f.bot.id, 'Fixture routine', 'write-fixture', '0 9 * * *', 'UTC', Date.now());
+    assert.equal((await f.request('/routines/routine-write-fixture/run', {})).status, 200);
+    await f.until(() => f.calls().includes('external-write'), 'routine write dispatched');
+    const execution = f.db.prepare("SELECT * FROM routine_executions WHERE routine_id='routine-write-fixture'").get() as any;
+    const currentRun = () => f.db.prepare('SELECT * FROM routine_executions WHERE id=?').get(execution.id) as any;
+    const modelCalls = f.calls().filter(call => call === 'model').length;
+    for (let boot = 0; boot < 2; boot++) {
+      await f.stop(); await f.start();
+      await f.until(() => currentRun().status === 'waiting', 'checkpoint waiting for owner');
+      assert.equal(currentRun().job_id, execution.job_id); assert.equal(currentRun().finished_at, null);
+      assert.equal(f.job(execution.job_id).state, 'uncertain');
+      assert.equal(f.calls().filter(call => call === 'model').length, modelCalls, 'no automatic continuation past the unknown write');
+      const notices = f.rows().filter(row => row.checkpoint?.jobId === execution.job_id);
+      assert.equal(notices.length, 1); assert.equal(notices[0].checkpoint.resumable, true);
+      assert.equal(notices[0].rerun, undefined, 'review must not offer a fresh routine run');
+    }
+    assert.equal((await f.request(`/bots/${f.bot.id}/checkpoints/${execution.job_id}/resume`, {})).status, 200);
+    await f.until(() => f.calls().filter(call => call === 'model').length > modelCalls && currentRun().status === 'waiting', 'manual verification waits for confirmation');
+    assert.equal(f.calls().filter(call => call === 'external-write').length, 1);
+    assert.equal((f.db.prepare("SELECT count(*) n FROM routine_executions WHERE routine_id='routine-write-fixture'").get() as any).n, 1);
+    assert.equal(currentRun().job_id, execution.job_id); assert.equal(currentRun().finished_at, null);
   } finally { await f.cleanup(); }
 });

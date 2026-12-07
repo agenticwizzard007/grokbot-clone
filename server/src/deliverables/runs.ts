@@ -215,7 +215,12 @@ export function recoverRoutineRuns() {
     if (job?.state === 'queued' && db.prepare('SELECT 1 FROM agent_jobs WHERE id=? AND resume_mode IS NOT NULL').get(r.job_id)) continue;
     if (r.status === 'queued' && job?.state === 'queued') continue;
     // A checkpoint card owns this interrupted run. Do not replace it with legacy recovery or admit a duplicate.
-    if (job?.state === 'uncertain' && db.prepare('SELECT 1 FROM job_checkpoints WHERE job_id=?').get(r.job_id)) continue;
+    if (job?.state === 'uncertain' && db.prepare('SELECT 1 FROM job_checkpoints WHERE job_id=?').get(r.job_id)) {
+      // The process is gone and the checkpoint needs review. Keep its cursor pending,
+      // but do not present this run as executing while it waits for the owner.
+      db.prepare(`UPDATE routine_executions SET status='waiting',finished_at=NULL WHERE id=? AND ${writable}`).run(r.id);
+      continue;
+    }
     // S8 (routine_recovery): held runs wait for the due tick; on, B6.5 settles the run (retry row only without writes).
     if (routineOwnerLost(r, writable)) continue;
     // No re-enqueue: after a crash, an external action may already have happened.
