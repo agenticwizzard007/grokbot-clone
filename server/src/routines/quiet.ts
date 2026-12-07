@@ -3,8 +3,8 @@
  *
  * A routine prompt asks the model to end its reply with a last line that is exactly NOTHING NEW when it
  * found nothing worth telling. A reply whose last non-empty line is exactly that token (case-sensitive,
- * trailing spaces ignored) is quiet when what stands above it is only a short note of what was checked
- * ("Checked 14 emails."): no row is written, so nothing reaches chat, phone or any channel, the run gets
+ * trailing spaces ignored) is quiet when what stands above it contains only bounded check receipts or
+ * explicit no-finding sentences: no row is written, so nothing reaches chat, phone or any channel, the run gets
  * report_state='quiet' and its history row reads "Ran at 9:00 AM. Nothing new." in the account zone.
  * Real content above the token is delivered without the token.
  *
@@ -22,7 +22,8 @@ export const QUIET_TOKEN = 'NOTHING NEW';
 export const NARRATION_MAX_LINES = 2;
 export const NARRATION_MAX_CHARS = 200;
 
-export const QUIET_INSTRUCTION = `When you have checked and found nothing new or worth telling, end your reply with a last line that is exactly ${QUIET_TOKEN}. Nothing is sent then. A short note of what you checked may come before that line. When you found something worth telling, write it and do not add that line.`;
+const CHECK_KINDS = ['email', 'message', 'item', 'page', 'feed', 'task', 'event', 'invoice'];
+export const QUIET_INSTRUCTION = `When you have checked and found nothing new or worth telling, end your reply with a last line that is exactly ${QUIET_TOKEN}. To stay quiet, use that line alone, or precede it with at most ${NARRATION_MAX_LINES} short lines totaling ${NARRATION_MAX_CHARS} characters. Use only these note sentences, each ending with a period: "Checked.", "Checked N <kind>.", "Checked your inbox.", "Checked the inbox.", "No new <kind>.", or "Nothing new." N is a whole-number count of items checked; <kind> is ${CHECK_KINDS.join(', ')} (singular or plural). You may add "since the last check" or "since yesterday" before the period in a no-finding sentence. For example: "Checked your inbox. No new invoices." or "Nothing new since the last check." Do not include lists, links, findings, or counts of new items in a quiet note. Other prose is delivered. When you found something worth telling, write it and do not add the ${QUIET_TOKEN} line.`;
 
 export interface QuietParse {
   /** The last non-empty line is exactly the token. */
@@ -33,16 +34,18 @@ export interface QuietParse {
   content: string;
 }
 
-// Only recognize complete, mechanical check receipts. Arbitrary short prose can
-// contain an urgent finding, so length and lack of Markdown are not evidence of silence.
-const CHECK_RECEIPT = /^Checked(?: \d+ (?:emails?|messages?|items?|pages?|feeds?|tasks?|events?))?\.$/;
+// Match whole sentences from the prompt's vocabulary, never just a reassuring
+// prefix: a short note may also contain a finding that must reach the person.
+const KINDS = `(?:${CHECK_KINDS.join('|')})s?`;
+const CHECK_RECEIPT = new RegExp(`^Checked(?: \\d+ ${KINDS}| (?:your|the) inbox)?\\.$`, 'i');
+const NO_FINDING = new RegExp(`^(?:Nothing new|No new ${KINDS})(?: since (?:the last check|yesterday))?\\.$`, 'i');
 
-/** True only for empty text or complete check receipts with no findings attached. */
+/** True only for bounded receipts and explicit no-finding sentences from the prompt. */
 export function isNarration(text: string): boolean {
   const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
   if (!lines.length) return true;
   if (lines.length > NARRATION_MAX_LINES || lines.join(' ').length > NARRATION_MAX_CHARS) return false;
-  return lines.every(l => CHECK_RECEIPT.test(l));
+  return lines.every(l => l.split(/(?<=\.)\s+/).every(sentence => CHECK_RECEIPT.test(sentence) || NO_FINDING.test(sentence)));
 }
 
 /** B7.1 and B7.2. Pure. */
