@@ -25,7 +25,7 @@ const { listRows, getLive } = await import('../server/src/store.js');
 const { enqueue, settleAgentJobs } = await import('../server/src/agent/loop.js');
 const { recoverJobs } = await import('../server/src/agent/jobs.js');
 const { toolMap } = await import('../server/src/agent/tools.js');
-const { setOverride } = await import('../server/src/lib/flags.js');
+const { setOverride, isOn } = await import('../server/src/lib/flags.js');
 const { saveAccountPreferences } = await import('../server/src/settings.js');
 const { appliedNote, stepLabel } = await import('../server/src/agent/steer.js');
 const { hub } = await import('../server/src/lib/hub.js');
@@ -182,13 +182,14 @@ test('restart fixture: pending steers convert after recovery, not lost', async (
   const queued = recoverJobs();
   assert.deepEqual(steers(id).map(s => s.status), ['converted', 'converted']);
   const mine = queued.filter(q => q.bot_id === id);
-  assert.equal(mine.length, 1);
-  assert.deepEqual(JSON.parse(mine[0].trigger), { type: 'user', text: 'Keep it short.\n\nUse bullets.' });
+  const resumes = isOn('chat_restart_recovery', user.id) ? 1 : 0;
+  assert.equal(mine.length, 1 + resumes);
+  assert.deepEqual(JSON.parse(mine[resumes].trigger), { type: 'user', text: 'Keep it short.\n\nUse bullets.' });
   assert.equal((db.prepare('SELECT state FROM agent_jobs WHERE id=?').get(job) as any).state, 'uncertain');
   // A second restart neither loses nor duplicates them.
   const again = recoverJobs().filter(q => q.bot_id === id);
-  assert.deepEqual(again.map(q => q.id), [mine[0].id]);
-  assert.equal(jobs(id).length, 2);
+  assert.deepEqual(again.map(q => q.id), mine.map(q => q.id));
+  assert.equal(jobs(id).length, 2 + resumes);
 });
 
 test('Stop drops pending steers and queued messages and returns their text (B12.4)', async () => {

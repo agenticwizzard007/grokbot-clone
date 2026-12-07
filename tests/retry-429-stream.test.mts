@@ -210,8 +210,11 @@ test('P18 flag off and log: no mid-stream retry, today\'s copy', async () => {
   }
 });
 
-test('P18: a cut whose partial text was saved as a chat row is not retried (B4.4)', async () => {
+test('P18: a cut whose partial text was saved as a chat row is not retried (B4.4)', async t => {
   flags('on');
+  // Acceptance gates buffer setup previews. This case exercises the persisted preview path.
+  setOverride(user.id, 'stop_gates', 'off');
+  t.after(() => setOverride(user.id, 'stop_gates', null));
   const id = bot(false); // setup chat: streamed text is written as a message row as it arrives
   const v = await turn(id, p18, 'Write one sentence about tea.');
   // The partial is already a saved row, so a retry would show "Tea is" twice: it ends as B4.4 instead.
