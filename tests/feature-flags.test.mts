@@ -397,6 +397,22 @@ test('boot reason from real processes: SIGKILL, SIGTERM through the shutdown han
   assert.deepEqual(table, ['boot boot on clean_stop 1', 'boot boot on crash 1', 'boot boot on crash_or_kill 1', 'boot boot on deploy 1', 'boot boot on unknown 1']);
 });
 
+test('neutral inventory includes explicit stop kinds and diagnostics preserve precedence', async () => {
+  const { ACTIVATION_FLAG_NAMES, FLAG_METADATA } = await import('../server/src/lib/flag-metadata.js');
+  assert.equal(FLAG_METADATA.productFlags.length, 27);
+  assert.deepEqual(FLAG_METADATA.stopGateKinds.map(row => row.feature).sort(), ['stop_gates_follow_up', 'stop_gates_unbacked_claim', 'stop_gates_announced_action', 'stop_gates_open_checklist'].sort());
+  assert.equal(ACTIVATION_FLAG_NAMES.length, 32);
+  for (const row of FLAG_METADATA.productFlags) { assert.ok(row.owner); assert.ok(row.probe); assert.equal(row.desired, 'on'); }
+  withEnv('SWARM_FLAG_STOP_GATES', 'on', () => withEnv('SWARM_FLAG_STOP_GATES_FOLLOW_UP', 'log', () => {
+    setOverride('u1', 'stop_gates_follow_up', 'off');
+    const first = flags.flagState('stop_gates_follow_up', 'u1');
+    assert.equal(first.resolvedFrom, 'account_override'); assert.equal(first.effective, 'off');
+    assert.equal(first.environment, 'log');
+    assert.equal(flags.flagState('stop_gates_follow_up', 'u2').effective, 'log');
+    setOverride('u1', 'stop_gates_follow_up', null);
+  }));
+});
+
 // Must stay last: it closes the shared database.
 test('observe never throws when the db is closed, and flags fall back to env and default', () => {
   const warn = mock.method(console, 'warn', () => {});

@@ -1,0 +1,126 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {spawnSync,execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {test,after} from 'node:test';
+const root=fs.mkdtempSync(path.join(os.tmpdir(),'activation-operator-'));
+Object.assign(process.env,{NODE_ENV:'test',SWARM_ROLE:'standalone',SWARM_NO_SCHEDULER:'1',DB_PATH:path.join(root,'db'),FILES_DIR:path.join(root,'files'),SESSION_SECRET:'activation-fixture',COMPOSIO_API_KEY:'',COMPUTER_PROVIDER:'local'});
+for(const key of Object.keys(process.env))if(key.startsWith('SWARM_FLAG_'))delete process.env[key];
+const {db}=await import('../server/src/db.js');
+await import('../server/src/db-config.js');
+await import('../server/src/routines.js');
+await import('../server/src/computers/job-notify.js');
+await import('../server/src/agent/waits.js');
+const {setOverride,flagMode}=await import('../server/src/lib/flags.js');
+const service=await import('../server/src/ops/activation.js');
+const {startActivationOperator}=await import('../server/src/ops/activation-server.js');
+const {activationRequest}=await import('../server/src/ops/activation-cli.js');
+const {ACTIVATION_FLAG_NAMES,FLAG_METADATA}=await import('../server/src/lib/flag-metadata.js');
+for(const id of ['operator-one','operator-two'])db.prepare('INSERT INTO users(id,email,name,created_at) VALUES (?,?,?,?)').run(id,`${id}@example.test`,id,Date.now());
+service.initializeActivationLedger();
+const allOn=Object.fromEntries(ACTIVATION_FLAG_NAMES.map(name=>[name,'on']));
+const ids=['operator-one','operator-two'];
+const plan=(changes:Record<string,string>=allOn)=>service.planActivation({accounts:ids,changes,reason:'isolated activation fixture'});
+after(()=>{db.close();fs.rmSync(root,{recursive:true,force:true});});
+
+test('inspect shows process environment, account precedence, four explicit kinds and missing push readiness',()=>{
+ process.env.SWARM_FLAG_TURN_RETRY='log'; setOverride(ids[0],'turn_retry','on');
+ const state=service.inspectActivation(ids);
+ assert.equal(state.accounts[0].flags.find(f=>f.name==='turn_retry')!.effective,'on');
+ assert.equal(state.accounts[1].flags.find(f=>f.name==='turn_retry')!.effective,'log');
+ assert.equal(state.accounts[0].flags.filter(f=>f.name.startsWith('stop_gates_')).length,4);
+ assert.equal(state.accounts[0].flags.find(f=>f.name==='remote_push')!.dependencies.find(d=>d.name==='apns_sender')!.ready,false);
+ setOverride(ids[0],'turn_retry',null);delete process.env.SWARM_FLAG_TURN_RETRY;
+});
+test('plan/apply/replay/revert preserve exact before values, isolation, and audit ledger',()=>{
+ setOverride(ids[0],'turn_retry','log');
+ const p=plan();assert.equal(p.before.accounts[0].flags.find(f=>f.name==='turn_retry')!.account,'log');
+ const applied=service.applyActivation(p);assert.equal(applied.replay,false);
+ for(const id of ids)for(const name of ACTIVATION_FLAG_NAMES)assert.equal(flagMode(name,id),'on');
+ assert.equal(service.applyActivation(p).replay,true);
+ assert.equal(service.revertActivation({id:p.id,reason:'fixture restoration'}).replay,false);
+ assert.equal(flagMode('turn_retry',ids[0]),'log');
+ assert.equal(service.revertActivation({id:p.id,reason:'fixture replay'}).replay,true);
+ assert.equal((db.prepare('SELECT count(*) AS n FROM feature_activation_events WHERE operation_id=?').get(p.id) as any).n,3);
+ setOverride(ids[0],'turn_retry',null);
+});
+test('tampered plan and changed process environment or account settings are rejected before any mutation',()=>{
+ const p=plan();assert.throws(()=>service.applyActivation({...p,reason:'edited'}),/modified/);
+ process.env.SWARM_FLAG_TURN_RETRY='off';assert.throws(()=>service.applyActivation(p),/Stale plan/);delete process.env.SWARM_FLAG_TURN_RETRY;
+ const q=plan();setOverride(ids[1],'job_notify','log');assert.throws(()=>service.applyActivation(q),/Stale plan/);
+ assert.equal(flagMode('job_notify',ids[1]),'log');setOverride(ids[1],'job_notify',null);
+});
+test('explicit accounts and only known technical flags are accepted; dependencies cannot be stranded',()=>{
+ assert.throws(()=>service.planActivation({accounts:[],changes:allOn,reason:'x'}),/explicit accounts/);
+ assert.throws(()=>service.planActivation({accounts:['missing'],changes:allOn,reason:'x'}),/Unknown account/);
+ assert.throws(()=>plan({DEV_LOGIN:'on'}),/technical/);
+ assert.throws(()=>plan({...allOn,bot_waits:'off'}),/Dependency/);
+});
+test('revert retains pending promises and refuses changed source settings',()=>{
+ for(const id of ids)for(const name of ACTIVATION_FLAG_NAMES)if(name!=='boot')setOverride(id,name,'off');
+ const p=plan();service.applyActivation(p);
+ db.prepare("INSERT INTO bots(id,user_id,name,created_at,updated_at) VALUES ('activation-bot',?,'fixture',?,?)").run(ids[0],Date.now(),Date.now());
+ db.prepare("INSERT INTO bot_waits(id,user_id,bot_id,kind,spec,status,next_check_at,expires_at,created_at) VALUES ('accepted',?,'activation-bot','time','{}','waiting',?,?,?)").run(ids[0],Date.now()+3600000,Date.now()+7200000,Date.now());
+ assert.throws(()=>service.revertActivation({id:p.id,reason:'fixture'}),/pending work/);
+ assert.equal((db.prepare("SELECT status FROM bot_waits WHERE id='accepted'").get() as any).status,'waiting');
+ db.prepare("DELETE FROM bot_waits WHERE id='accepted'").run();
+ setOverride(ids[1],'turn_retry','log');assert.throws(()=>service.revertActivation({id:p.id,reason:'fixture'}),/Stale revert/);
+ for(const id of ids)for(const name of ACTIVATION_FLAG_NAMES)setOverride(id,name,null);
+});
+test('verify refuses missing inventory, stale release, incomplete targets, absent dependencies and fake receipts',()=>{
+ const state=service.inspectActivation(ids);
+ const result=service.verifyActivation({accounts:ids,manifest:FLAG_METADATA,expected:state.runtime,requiredAccounts:[...ids,'not-yet-rolled'],receipts:[]});
+ assert.equal(result.ok,false);
+ assert.ok(result.failures.some(f=>f.includes('identity')));
+ assert.ok(result.failures.some(f=>f.includes('rollout targets')));
+ assert.ok(result.failures.some(f=>f.includes('behavior')));
+ const bad=service.verifyActivation({accounts:ids,manifest:{...FLAG_METADATA,productFlags:[]},expected:state.runtime,requiredAccounts:ids,receipts:[]});
+ assert.ok(bad.failures.some(f=>f.includes('Manifest')));
+});
+test('verify requires exact current runtime and live receipts even when every effective mode is on',()=>{
+ const state=service.inspectActivation(ids);
+ Object.assign(state.runtime,{revision:'a'.repeat(40),image:'registry.fixture.invalid/app@sha256:'+ 'b'.repeat(64),frontendSha256:'c'.repeat(64),serverSha256:'d'.repeat(64)});
+ for(const row of state.accounts){for(const flag of row.flags){flag.effective='on';for(const dep of flag.dependencies)dep.ready=true;}row.nonRegistry.schedulerStarted=true;Object.assign(row.nonRegistry.environment,{UI_CUSTOMIZATION:'on',UI_ADAPT:'on',UI_AGENT_WIDGETS:'on'});}
+ const features=[...ACTIVATION_FLAG_NAMES,'ui_customization','ui_adaptation','ui_agent_widgets','handoffs','scheduling_runtime'];
+ const receipts=ids.flatMap(account=>features.map(feature=>({account,feature,status:'verified',evidence:'fixture only, never a production receipt',verifiedAt:new Date().toISOString(),runtime:state.runtime,source:'live' as const,dependenciesVerified:true})));
+ const input={accounts:ids,manifest:FLAG_METADATA,expected:state.runtime,requiredAccounts:ids,receipts};
+ assert.equal(service.verifyActivationState(state,input).ok,true);
+ assert.equal(service.verifyActivationState(state,{...input,receipts:receipts.slice(1)}).ok,false);
+ assert.equal(service.verifyActivationState(state,{...input,expected:{...state.runtime,revision:'e'.repeat(40)}}).ok,false);
+ const invalid=structuredClone(input);invalid.receipts[0].runtime.instance='old-process';
+ assert.equal(service.verifyActivationState(state,invalid).ok,false);
+ const fake=structuredClone(input);fake.receipts[0].source='fixture' as any;
+ assert.equal(service.verifyActivationState(state,fake).ok,false);
+});
+test('owner-only Unix socket serves actual process state and CLI never reads a second database',async()=>{
+ const socket=path.join(root,'operator','activation.sock');
+ const server=await startActivationOperator(socket);assert.ok(server);
+ try {
+  assert.equal(fs.statSync(socket).mode & 0o777,0o600);
+  process.env.SWARM_FLAG_TURN_RETRY='log';
+  const response=await activationRequest(socket,{command:'inspect',accounts:[ids[0]]});
+  assert.equal(response.accounts[0].flags.find((f:any)=>f.name==='turn_retry').effective,'log');
+  const cli=await promisify(execFile)(process.execPath,['--import','tsx','server/src/ops/activation-cli.ts','inspect','--socket',socket,'--accounts',ids[0]],{cwd:path.resolve(import.meta.dirname,'..'),env:{PATH:process.env.PATH,SWARM_FLAG_TURN_RETRY:'off',DB_PATH:'/inaccessible/should-not-open.db'}});
+  assert.equal(JSON.parse(cli.stdout).accounts[0].flags.find((f:any)=>f.name==='turn_retry').effective,'log','inspect must use serving environment, not CLI environment');
+  const file=path.join(root,'plan.json');
+  await promisify(execFile)(process.execPath,['--import','tsx','server/src/ops/activation-cli.ts','plan','--socket',socket,'--accounts',ids[0],'--reason','private fixture','--output',file],{cwd:path.resolve(import.meta.dirname,'..'),env:{PATH:process.env.PATH}});
+  assert.equal(fs.statSync(file).mode&0o777,0o400);
+  await assert.rejects(promisify(execFile)(process.execPath,['--import','tsx','server/src/ops/activation-cli.ts','plan','--socket',socket,'--accounts',ids[0],'--reason','private fixture','--output',file],{cwd:path.resolve(import.meta.dirname,'..'),env:{PATH:process.env.PATH}}),/overwrite/);
+  await assert.rejects(startActivationOperator(socket),/already serving/);
+  await assert.rejects(activationRequest(socket,{command:'inspect',accounts:['foreign']}),/Unknown account/);
+  // Metadata preload is safe even when the database path is unusable.
+  const child=spawnSync(process.execPath,['--require','./tests/with-all-flags.cjs','-e','console.log(process.env.SWARM_FLAG_TURN_RETRY)'],{cwd:path.resolve(import.meta.dirname,'..'),env:{PATH:process.env.PATH,DB_PATH:'/does-not-exist/no.db',SWARM_FLAG_TURN_RETRY:'off'},encoding:'utf8'});
+  assert.equal(child.status,0);assert.equal(child.stdout.trim(),'off');
+ }finally {delete process.env.SWARM_FLAG_TURN_RETRY;await new Promise<void>((resolve,reject)=>server!.close(e=>e?reject(e):resolve()));}
+});
+test('held-account fence permits process diagnostics but still protects account overrides',async()=>{
+ const {holdLegacyDatabase}=await import('../server/src/platform/legacy-database-fence.js');
+ const user='usr_activation_held';
+ db.prepare('INSERT INTO users(id,email,name,created_at) VALUES (?,?,?,?)').run(user,'held@example.test','fixture',Date.now());
+ holdLegacyDatabase(db,user,'activation-fixture-migration','1');
+ assert.throws(()=>setOverride(user,'turn_retry','on'),/held|migration/i);
+ assert.doesNotThrow(()=>db.prepare('INSERT INTO boot_heartbeats(singleton,boot_id,started_at,heartbeat_at) VALUES (1,?,?,?)').run('fixture-boot',Date.now(),Date.now()));
+ assert.doesNotThrow(()=>service.planActivation({accounts:[ids[0]],changes:allOn,reason:'unheld fixture'}));
+});
