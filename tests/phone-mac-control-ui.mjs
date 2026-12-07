@@ -22,7 +22,7 @@ const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome'
 // noVNC needs a real WebSocket, so the page's desktop socket is pointed at this local fake (see open()).
 const vnc = new WebSocketServer({ port: 0, host: '127.0.0.1', handleProtocols: protocols => (protocols.has('binary') ? 'binary' : false) });
 let currentRecord = null;
-vnc.on('connection', (ws, req) => { currentRecord?.urls.push(req.url); if (currentRecord) fakeVnc(ws, currentRecord); });
+vnc.on('connection', (ws, req) => { currentRecord?.urls.push(req.url); currentRecord?.sockets.push(ws); if (currentRecord) fakeVnc(ws, currentRecord); });
 await new Promise(resolve => vnc.once('listening', resolve));
 const vncOrigin = `ws://127.0.0.1:${vnc.address().port}`;
 const failures = [];
@@ -136,7 +136,7 @@ async function open({ width = 390, height = 844, dark = false, ua = IOS_UA, path
   });
   await page.route('**/api/bots/*/takeover/done', route => { mock.calls.push({ p: new URL(route.request().url()).pathname, body: route.request().postDataJSON() }); return route.fulfill({ json: { resolved: [1], continued: 'wait' } }); });
   await page.route('**/api/approvals/fixture-mac-risk', route => { state.approved = true; mock.calls.push({ p: '/approval', body: route.request().postDataJSON() }); return route.fulfill({ json: { ok: true } }); });
-  const record = { pointer: [], keys: [], urls: [] };
+  const record = { pointer: [], keys: [], urls: [], sockets: [] };
   currentRecord = record;
   await page.goto(`${server.base}${target}`);
   await page.locator(wait).first().waitFor();
@@ -178,6 +178,12 @@ try {
       assert.equal(socket.pathname, `/api/bots/${target === 'mac' ? '__desktop' : server.fixture.bot.id}/screen`);
       assert.equal(socket.searchParams.get('computer'), target === 'cloud' ? 'cloud' : null);
       assert.equal(state.selected, target === 'mac' ? 'cloud' : 'mac', 'opening the card does not switch the account target');
+      const connections = record.urls.length;
+      record.sockets.at(-1).close(1012, 'Fixture transient disconnect');
+      for (let i = 0; i < 100 && record.urls.length === connections; i++) await page.waitForTimeout(50);
+      assert.ok(record.urls.length > connections, 'pinned viewer reconnects after a transient drop');
+      assert.equal(record.urls.at(-1), socket.pathname + socket.search, 'reconnect stays on the original computer');
+      await page.locator('.viewer__screen .live-screen__live canvas').waitFor({ state: 'visible' });
       await page.locator('.viewer').getByRole('button', { name: "I'm done", exact: true }).click();
       assert.ok(calls.some(c => c.p.endsWith('/takeover/done') && c.body.computer === target));
       console.log(`Pinned ${target} takeover after switching selection: checked`);
