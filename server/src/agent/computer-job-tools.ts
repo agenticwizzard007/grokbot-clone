@@ -37,7 +37,7 @@ export const COMPUTER_JOB_TOOL_NAMES = new Set(['computer_job_start', 'computer_
 export const COMPUTER_JOB_TOOLS: ToolDef[] = [
   {
     name: 'computer_job_start',
-    description: "Start a long-running bash command as a background job on your cloud computer (as the Bots' user, in your own folder). It runs detached, keeps running while you do other work and across app restarts, and keeps the computer awake until it ends. Returns its job_id right away: quote that exact job_id (it starts with bgjob_) when you poll it or tell the user about it. Use it for builds, downloads, data processing or anything over a minute or two; use shell for quick commands. For anything that should stop on its own (a temporary server, a watcher), set time_limit_minutes instead of adding your own timeout.",
+    description: "Start a long-running bash command as a background job on your cloud computer (as the Bots' user, in your own folder). It runs detached, keeps running while you do other work and across app restarts, and keeps the computer awake until it ends. Returns its job_id right away: use that exact job_id when calling job tools. Refer to the job by its name when speaking to the user; keep job IDs out of visible messages. Use it for builds, downloads, data processing or anything over a minute or two; use shell for quick commands. For anything that should stop on its own (a temporary server, a watcher), set time_limit_minutes instead of adding your own timeout.",
     parameters: obj(withWakeOnExit({
       command: { type: 'string', description: 'The bash command or script to run.' },
       name: { type: 'string', description: 'A short name shown in Activity, e.g. "Build the site".' },
@@ -52,7 +52,7 @@ export const COMPUTER_JOB_TOOLS: ToolDef[] = [
       const row = await startComputerJob(ctx, { command: String(a.command ?? ''), name: a.name ? String(a.name) : undefined, timeLimitMinutes: limit, ...wake });
       // A plain sentence first: the id is the one thing the model must repeat exactly.
       const lead = `Started background job "${row.name}" with job_id ${row.id}.${limit ? ` It stops after ${limit} min.` : ''}${'wakeOnExit' in wake ? ' You will be woken once when it ends.' : ''}`;
-      return { output: `${lead}\n${json({ ...jobView(row), note: 'Check it with computer_job_poll (wait_seconds waits for it to finish) and read output with computer_job_tail, using this exact job_id.' })}`, summary: `Started ${row.name} (${row.id})` };
+      return { output: `${lead}\n${json({ ...jobView(row), note: 'Check it with computer_job_poll (wait_seconds waits for it to finish) and read output with computer_job_tail, using this exact job_id.' })}`, summary: `Started ${row.name}` };
     },
   },
   {

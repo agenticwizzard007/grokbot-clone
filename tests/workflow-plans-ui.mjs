@@ -97,8 +97,13 @@ try {
     assert.equal(await panel.locator('.workflow-plan__node').count(), 0, 'failed refresh never presents a stale graph as current');
     fail = false; setup.manifest.brief.workflows = [];
     await panel.getByRole('button', { name: 'Retry workflow', exact: true }).click();
-    await panel.getByText('The agent hasn’t mapped this workflow yet.', { exact: true }).waitFor();
-    await panel.getByRole('button', { name: 'Map workflow with QA Test Bot', exact: true }).click();
+    await panel.getByText('The agent hasn’t mapped this workflow yet.', { exact: true }).waitFor({ state: 'hidden' });
+    await page.getByRole('heading', { name: 'No tasks yet', exact: true }).waitFor();
+    await panel.getByLabel('Workflow for', { exact: true }).waitFor();
+    // web-2: the empty Tasks board leads; mapping remains available in Bot details.
+    await page.goto(origin + '/#bot/research-bot/details/tasks');
+    await ownPlan.getByText('The agent hasn’t mapped this workflow yet.', { exact: true }).waitFor();
+    await ownPlan.getByRole('button', { name: 'Map workflow with QA Test Bot', exact: true }).click();
     assert.match(page.url(), /qa-test-bot|research-bot/);
     assert.deepEqual(f.errors, []);
     await context.close();

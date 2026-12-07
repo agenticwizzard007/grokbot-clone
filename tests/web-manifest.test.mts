@@ -71,3 +71,22 @@ test('the server serves the manifest with its content type and the page CSP allo
   }
   assert.equal(isMissingStaticFile('/settings'), false);
 });
+
+test('web-8: unknown documents return a useful 404 without breaking recognized deep links', async () => {
+  const app = new Hono();
+  app.get('*', spaFallback(() => '<title>App shell</title>'));
+  for (const route of ['/', '/?signed_in=1', '/signin', '/signin/', '/settings?section=keys', '/link?code=ABC', '/join/FIXTURE', '/join/encoded%20invite', '/artifacts/artifact_ABC-123/']) {
+    const response = await app.request(route);
+    assert.equal(response.status, 200, route);
+    assert.match(await response.text(), /App shell/);
+  }
+  for (const route of ['/unknown', '/settings/unknown', '/artifacts', '/artifacts/a/extra', '/link/extra', '/join/', '/private-internal-path']) {
+    const response = await app.request(route);
+    assert.equal(response.status, 404, route);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    const html = await response.text();
+    assert.match(html, /<h1>Page not found<\/h1>/);
+    assert.match(html, /href="\/"/);
+    assert.doesNotMatch(html, /App shell|private-internal-path/);
+  }
+});

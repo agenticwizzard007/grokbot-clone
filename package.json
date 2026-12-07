@@ -151,7 +151,8 @@
     "test:navigation": "npm run build -w web && node --import tsx tests/navigation-every-route-ui.mjs",
     "test:uploads": "node --import tsx --test --test-concurrency=1 tests/uploads.test.mts && node tests/uploads-ui.mjs",
     "test:phone-mac": "node --import tsx --test --test-concurrency=1 tests/phone-mac-control.test.mts tests/mac-start-run-client.test.mts && node --test --test-concurrency=1 companion/tests/phone-control.test.mjs && node tests/phone-mac-control-ui.mjs",
-    "test:texting": "node --import tsx --test tests/texting-*.test.mts && node tests/texting-settings-ui.mjs"
+    "test:texting": "node --import tsx --test tests/texting-*.test.mts && node tests/texting-settings-ui.mjs",
+    "test:launch-web": "npm run build -w web && node --require ./tests/with-all-flags.cjs --import tsx --test --test-concurrency=1 tests/fix-1205-c.test.mts tests/computer-jobs-fix.test.mts tests/web-manifest.test.mts tests/artifact-collaboration.test.mts && node --require ./tests/with-all-flags.cjs tests/launch-web-ui.mjs && node --require ./tests/with-all-flags.cjs tests/artifacts-ui.mjs"
   },
   "engines": {
     "node": ">=22"

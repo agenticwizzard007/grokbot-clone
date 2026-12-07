@@ -32,7 +32,7 @@ async function request<T>(method: string, path: string, body?: unknown, signal?:
 }
 
 export const vaultApi = {
-  status: (signal?: AbortSignal) => request<{ configured: boolean; reauthMinutes: number }>('GET', '/status', undefined, signal),
+  status: (signal?: AbortSignal) => request<{ configured: boolean; reauthMinutes: number; canConfigure?: boolean }>('GET', '/status', undefined, signal),
   list: (signal?: AbortSignal) => request<{ items: VaultItem[] }>('GET', '/items', undefined, signal),
   create: (item: { type: VaultItemType; label: string; site?: string | null; approval?: VaultApproval; secrets: VaultSecrets; request?: VaultRequestRef }) =>
     request<{ item: VaultItem }>('POST', '/items', item),

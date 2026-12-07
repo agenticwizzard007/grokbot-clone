@@ -244,7 +244,7 @@ export async function startComputerJob(ctx: { userId: string; botId: string; job
   emit(row);
   try {
     const st = await rpc(screen, 'start', { jobId: id, command: script, ...(notifyEnv ? { env: notifyEnv } : {}) }, 45_000) as VmJobStatus;
-    if (st.state !== 'missing') event(row, `Background job started: ${row.name} (${row.id})`, 'started');
+    if (st.state !== 'missing') event(row, `Background job started: ${row.name}`, 'started');
     row = apply(row, st.state === 'missing' ? { state: 'failed' } : st, st.state === 'missing' ? { error: 'The computer did not start the job.' } : {});
   } catch (e: any) {
     // The VM may have launched it even though the reply was lost: keep it 'starting' so the monitor adopts it.

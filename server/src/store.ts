@@ -375,3 +375,14 @@ export const listRoutines = (botId: string) => (db.prepare('SELECT * FROM routin
 
 export const toTask = (r: any): Task => ({ id: r.id, botId: r.bot_id, title: r.title, state: r.state, note: r.note, updatedAt: r.updated_at });
 export const listTasks = (botId: string) => (db.prepare('SELECT * FROM tasks WHERE bot_id=? ORDER BY updated_at DESC').all(botId) as any[]).map(toTask);
+
+/** Keep every active task reachable; only completed history is capped. */
+export function listAccountTasks(userId: string): Task[] {
+  const rows = db.prepare(`SELECT t.* FROM tasks t JOIN bots b ON b.id=t.bot_id
+    WHERE b.user_id=? AND (t.state!='done' OR t.id IN (
+      SELECT history.id FROM tasks history JOIN bots owner ON owner.id=history.bot_id
+      WHERE owner.user_id=? AND history.state='done' ORDER BY history.updated_at DESC, history.id LIMIT 200
+    )) ORDER BY CASE t.state WHEN 'needs_input' THEN 0 WHEN 'working' THEN 1 ELSE 2 END, t.updated_at DESC, t.id`)
+    .all(userId, userId) as any[];
+  return rows.map(toTask);
+}

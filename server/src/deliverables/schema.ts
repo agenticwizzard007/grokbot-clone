@@ -1,5 +1,5 @@
 import { addColumn, db } from '../db.js';
-import '../agent/jobs.js';
+import '../agent/job-schema.js';
 
 // Translated claim/outcome separation from NousResearch/hermes-agent (MIT),
 // f0e7b68e439f8c1962fcf9dcb0341aadf1e2a898: cron/executions.py and

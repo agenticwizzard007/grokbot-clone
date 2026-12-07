@@ -46,6 +46,7 @@ export function VaultSettings() {
 function VaultPanel({ accountId, accountEmail }: { accountId: string; accountEmail: string }) {
   const current = useAccessPanel(accountId);
   const reauth = useAccessReauth('vault', accountId, revealIntent);
+  const [canConfigure, setCanConfigure] = useState(false);
   const [configured, setConfigured] = useState<boolean | null>(null);
   const [items, setItems] = useState<VaultItem[] | null>(null);
   const [audit, setAudit] = useState<VaultAuditEntry[] | null>(null);
@@ -68,6 +69,7 @@ function VaultPanel({ accountId, accountEmail }: { accountId: string; accountEma
         const status = await vaultApi.status(controller.signal);
         if (!current() || controller.signal.aborted) return;
         setConfigured(status.configured);
+        setCanConfigure(status.canConfigure === true);
         if (!status.configured) return;
         const [list, log] = await Promise.all([vaultApi.list(controller.signal), vaultApi.audit(controller.signal)]);
         if (!current() || controller.signal.aborted) return;
@@ -86,7 +88,7 @@ function VaultPanel({ accountId, accountEmail }: { accountId: string; accountEma
   if (configured === null) return <p role="status">Loading</p>;
   if (!configured) return <div className="vault-settings">
     <Section title="Vault"><Card>
-      <Row leading={<span className="vault-icon" aria-hidden><Lock size={18} strokeWidth={1.75} /></span>} title="Vault is not configured" subtitle="An administrator must set VAULT_MASTER_KEY on the server before logins, cards and notes can be saved." />
+      <Row leading={<span className="vault-icon" aria-hidden><Lock size={18} strokeWidth={1.75} /></span>} title="Vault is not available yet" subtitle={canConfigure ? 'Set VAULT_MASTER_KEY on the server to enable saved logins, cards and notes.' : 'You can save logins, cards and notes here once Vault is available.'} />
     </Card></Section>
   </div>;
 
