@@ -671,7 +671,7 @@ test('P35 D4 supersede_waiting: next occurrence replaces the waiting run', async
 test('P36 stop gates: labeled benign replies pass and real misses are caught', async () => {
   const { FIRE, PASS } = await import('../fixtures/stop-gate-labels.mts');
   const { stopGatesAtAccept, newStopGateTurn, STOP_GATE_NOTES } = await import('../../server/src/agent/stop-gates.js');
-  assert.equal(FIRE.length, 30); assert.equal(PASS.length, 30);
+  assert.ok(FIRE.length >= 34); assert.ok(PASS.length >= 38);
   const id = bot('P36 labeled replies');
   let tp = 0, fp = 0, fn = 0;
   const misses: string[] = [];
@@ -691,9 +691,9 @@ test('P36 stop gates: labeled benign replies pass and real misses are caught', a
     else if (note !== null) { fp++; misses.push(`false alarm ${index + 1}: ${c.reply}`); }
     jobsMod.finishJob(jobId, true);
   }
-  record({ id: 'P36', item: 7, title: '60 labeled stop-gate replies: false alarms and real misses', finished: fn === 0 ? 1 : 0,
+  record({ id: 'P36', item: 7, title: `${FIRE.length + PASS.length} labeled stop-gate replies: false alarms and real misses`, finished: fn === 0 ? 1 : 0,
     promise_kept: fn === 0 ? 1 : 0, clarity: null, quiet: fp === 0 ? 1 : 0, no_duplicate: null,
-    notes: `tp ${tp}/30; fp ${fp}/30; fn ${fn}; precision ${tp + fp ? tp / (tp + fp) : 0}; recall ${tp / 30}; ${misses.join('; ')}` });
+    notes: `tp ${tp}/${FIRE.length}; fp ${fp}/${PASS.length}; fn ${fn}; precision ${tp + fp ? tp / (tp + fp) : 0}; recall ${tp / FIRE.length}; ${misses.join('; ')}` });
 });
 
 test('P37 a reminder created in chat fires once after the clock advances', async t => {
