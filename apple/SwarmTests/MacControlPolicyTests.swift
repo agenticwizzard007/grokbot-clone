@@ -164,5 +164,94 @@ final class MacControlPolicyTests: XCTestCase {
         }
         XCTAssertTrue(MacControlPolicy.validToken("swc_valid-token_123"))
     }
+
+    #if !SWARM_APP_STORE
+    func testSavedGrantRelaunchRequiresPriorConnectionAndRespectsStopAndOptOut() throws {
+        let scope = try MacControlScope(address: ServerAddress("https://swarm.example.com"), accountID: "account-a")
+        var grant = MacControlGrant(scope: scope, token: "swc_synthetic", consent: MacControlConsent(terminal: true, files: true, browsers: true, desktop: true), version: 1)
+        XCTAssertFalse(grant.allowsAutomaticReconnect, "Legacy or never-accepted grants do not auto-pair")
+        grant.connectedOnce = true
+        grant.connectAutomatically = true
+        XCTAssertTrue(grant.allowsAutomaticReconnect)
+        grant.stoppedByUser = true
+        XCTAssertFalse(grant.allowsAutomaticReconnect, "Stop survives process exit and relaunch")
+        grant.stoppedByUser = false // Only explicit Connect clears Stop.
+        grant.connectAutomatically = false
+        XCTAssertFalse(grant.allowsAutomaticReconnect)
+        grant.remoteControl = false
+        let restored = try JSONDecoder().decode(MacControlGrant.self, from: JSONEncoder().encode(grant))
+        XCTAssertEqual(restored.scope, scope)
+        XCTAssertEqual(restored.remoteControl, false)
+        XCTAssertEqual(restored.connectAutomatically, false)
+        XCTAssertFalse(restored.allowsAutomaticReconnect)
+        // Older Keychain records with no preferences remain readable and fail closed.
+        let old = try JSONSerialization.data(withJSONObject: ["scope": ["origin": scope.origin, "accountID": scope.accountID], "token": "swc_synthetic", "version": 1,
+            "consent": ["terminal": true, "files": true, "browsers": true, "desktop": true]])
+        XCTAssertFalse(try JSONDecoder().decode(MacControlGrant.self, from: old).allowsAutomaticReconnect)
+    }
+
+    func testFDAProbeDistinguishesDenialFromMissingPathsWithoutWriting() {
+        var paths: [String] = []
+        XCTAssertEqual(MacPermissionPolicy.fullDiskAccess(paths: ["absent", "protected"]) { path in
+            paths.append(path); return path == "absent" ? 2 : nil
+        }, .granted)
+        XCTAssertEqual(paths, ["absent", "protected"])
+        for error in [Int32(1), Int32(13)] {
+            XCTAssertEqual(MacPermissionPolicy.fullDiskAccess(paths: ["protected"]) { _ in error }, .missing)
+        }
+        XCTAssertEqual(MacPermissionPolicy.fullDiskAccess(paths: ["missing"]) { _ in 2 }, .unknown)
+        XCTAssertEqual(MacPermissionPolicy.fullDiskAccess(paths: ["io error"]) { _ in 5 }, .unknown)
+    }
+
+    func testAutomationStatusNeverTurnsUnknownErrorsIntoGrants() {
+        XCTAssertEqual(MacPermissionPolicy.automation(0), .granted)
+        XCTAssertEqual(MacPermissionPolicy.automation(-1743), .missing)
+        XCTAssertEqual(MacPermissionPolicy.automation(-1744), .notAsked)
+        XCTAssertEqual(MacPermissionPolicy.automation(-600), .notAsked)
+        XCTAssertEqual(MacPermissionPolicy.automation(-1), .unknown)
+    }
+
+    func testIdleSleepAssertionTracksConnectionToggleStopAndOwnerLifetime() {
+        let power = FakeMacPower()
+        var lease: MacAwakeLease? = MacAwakeLease(power: power)
+        XCTAssertFalse(lease!.update(connected: false, enabled: true))
+        XCTAssertFalse(lease!.update(connected: true, enabled: false))
+        XCTAssertEqual(power.created, 0)
+        XCTAssertTrue(lease!.update(connected: true, enabled: true))
+        XCTAssertTrue(lease!.update(connected: true, enabled: true))
+        XCTAssertEqual(power.created, 1, "Repeated status refreshes must not leak assertions")
+        XCTAssertFalse(lease!.update(connected: false, enabled: true))
+        XCTAssertEqual(power.released, [1], "Stop, Disconnect and lost connection release")
+        XCTAssertTrue(lease!.update(connected: true, enabled: true))
+        XCTAssertFalse(lease!.update(connected: true, enabled: false))
+        XCTAssertEqual(power.released, [1, 2], "Turning the setting off releases")
+        XCTAssertTrue(lease!.update(connected: true, enabled: true))
+        lease = nil
+        XCTAssertEqual(power.released, [1, 2, 3], "Quit releases a held assertion")
+        power.fails = true
+        let failed = MacAwakeLease(power: power)
+        XCTAssertFalse(failed.update(connected: true, enabled: true))
+    }
+
+    func testNativePreferencesNeverPlaceSecretsInCompanionArguments() throws {
+        let args = MacControlPolicy.arguments(companion: URL(fileURLWithPath: "/app/companion.mjs"), tokenFile: URL(fileURLWithPath: "/private/token"),
+            address: try ServerAddress("https://swarm.example.com"), parentPID: 1, playwright: URL(fileURLWithPath: "/app/mcp.js"), restarted: true, nativeCommands: true, remoteControl: false)
+        XCTAssertTrue(args.contains("--native-commands"))
+        XCTAssertTrue(args.contains("--no-remote-control"))
+        XCTAssertTrue(args.contains("--restarted"), "Saved-grant relaunch never lifts the server's Stop latch")
+        XCTAssertFalse(args.contains("--token"))
+    }
+    #endif
+
+}
+#endif
+
+#if os(macOS) && !SWARM_APP_STORE
+private final class FakeMacPower: MacPowerAPI {
+    var created: UInt32 = 0
+    var released: [UInt32] = []
+    var fails = false
+    func preventIdleSleep() -> UInt32? { if fails { return nil }; created += 1; return created }
+    func release(_ assertion: UInt32) { released.append(assertion) }
 }
 #endif

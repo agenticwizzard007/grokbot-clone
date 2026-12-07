@@ -123,7 +123,7 @@ async function runCompanion(t, extraArgs = []) {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   let output = '';
   const child = spawn(process.execPath, [script, '--server', `http://127.0.0.1:${server.address().port}`, '--token-file', token, '--desktop', '--local-device', '--status-file', status, '--data-dir', path.join(root, 'data'), ...extraArgs],
-    { env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, DISPLAY: ':99' }, stdio: ['ignore', 'pipe', 'pipe'] });
+    { env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, DISPLAY: ':99' }, stdio: ['pipe', 'pipe', 'pipe'] });
   child.stdout.on('data', d => { output += d; });
   child.stderr.on('data', d => { output += d; });
   const exited = new Promise(resolve => child.on('exit', (code, signal) => resolve({ code, signal })));
@@ -135,7 +135,7 @@ async function runCompanion(t, extraArgs = []) {
   });
   const read = () => { try { return JSON.parse(fs.readFileSync(status, 'utf8')); } catch { return null; } };
   await until(() => read()?.connected === true, 15_000, () => output);
-  return { child, connections, read, exited, output: () => output };
+  return { root, child, connections, read, exited, output: () => output };
 }
 
 test('Stop from the phone ends the companion for good: the Mac app sees "halted" and does not restart it',
@@ -168,3 +168,50 @@ test('an automatic restart cannot lift a Stop, and a local Stop is reported to t
     assert.deepEqual(c.messages.filter(m => m.event === 'stopped'), [{ event: 'stopped', reason: 'local' }]);
     assert.equal(run.read()?.connected, false);
   });
+
+
+test('native phone switch is advertised, enforced locally and does not cancel agent work', { skip: process.platform === 'win32', timeout: 60000 }, async t => {
+  const run = await runCompanion(t, ['--native-commands']);
+  const c = run.connections[0];
+  assert.equal(c.messages.find(m => m.type === 'hello').remoteControl, true);
+  assert.deepEqual(c.messages.find(m => m.type === 'remote-control'), { type: 'remote-control', allowed: true });
+  const marker = path.join(run.root, 'phone-finished');
+  const quoted = "'" + marker.replaceAll("'", "'\"'\"'") + "'";
+  c.socket.send(JSON.stringify({ id: 'pending-phone', method: 'shell', params: { botId: '__desktop', command: 'sleep 1; printf finished > ' + quoted } }));
+  c.socket.send(JSON.stringify({ id: 'agent', method: 'shell', params: { botId: 'agent-bot', command: 'printf agent-ok' } }));
+  await new Promise(resolve => setTimeout(resolve, 100));
+  run.child.stdin.write(JSON.stringify({ type: 'remote-control', allowed: false }) + '\n');
+  await until(() => c.messages.some(m => m.type === 'remote-control' && m.allowed === false), 5000, run.output);
+  c.socket.send(JSON.stringify({ id: 'blocked', method: 'open_app', params: { botId: '__desktop', app: 'Safari' } }));
+  await until(() => c.messages.some(m => m.id === 'blocked') && c.messages.some(m => m.id === 'agent'), 5000, run.output);
+  assert.match(c.messages.find(m => m.id === 'blocked').error, /turned off/);
+  await new Promise(resolve => setTimeout(resolve, 1100));
+  assert.equal(fs.existsSync(marker), false, 'in-flight phone work was killed before its effect');
+  assert.equal(c.messages.find(m => m.id === 'agent').result.output, 'agent-ok');
+  assert.equal(run.read().controller, null);
+  assert.equal(run.read().remoteControl, false);
+  // A stale server cannot restore a controller while the local switch is off.
+  c.socket.send(JSON.stringify({ event: 'controller', active: true, name: 'Stale phone' }));
+  run.child.stdin.write(JSON.stringify({ type: 'remote-control', allowed: true }) + '\n');
+  await until(() => c.messages.filter(m => m.type === 'remote-control' && m.allowed).length === 2, 5000, run.output);
+});
+
+test('saved remote-control Off is present in hello and survives websocket reconnect', { skip: process.platform === 'win32', timeout: 60000 }, async t => {
+  const run = await runCompanion(t, ['--no-remote-control', '--native-commands', '--restarted']);
+  assert.equal(run.connections[0].messages.find(m => m.type === 'hello').remoteControl, false);
+  run.connections[0].socket.close();
+  await until(() => run.connections.length === 2 && run.connections[1].messages.some(m => m.type === 'remote-control'), 10000, run.output);
+  const c = run.connections[1];
+  assert.equal(c.messages.find(m => m.type === 'hello').remoteControl, false);
+  assert.equal(c.messages.find(m => m.type === 'hello').resume, false);
+  assert.deepEqual(c.messages.find(m => m.type === 'remote-control'), { type: 'remote-control', allowed: false });
+});
+
+test('ordinary native Quit acknowledges cleanup without setting the persistent Stop latch', { skip: process.platform === 'win32', timeout: 60000 }, async t => {
+  const run = await runCompanion(t, ['--native-commands']);
+  run.child.stdin.write('{"type":"prepare-quit"}\n');
+  assert.equal((await run.exited).code, 0);
+  assert.equal(run.read().quitting, true);
+  assert.equal(run.read().connected, false);
+  assert.ok(!run.connections[0].messages.some(m => m.event === 'stopped'));
+});
