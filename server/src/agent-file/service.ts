@@ -83,7 +83,7 @@ export function exportAgentReport(userId: string, botId: string): ExportReport {
     if ((db.prepare("SELECT count(*) n FROM memories WHERE bot_id=? AND status='active'").get(botId) as { n: number }).n > 1000) throw new AgentFileError('This agent exceeds the portable memory limit.', 413);
     const skills = listSkills(userId, botId), memories = listMemories(userId, botId);
     const routineRows = rows('SELECT id,name,prompt,schedule,timezone,enabled,trigger_id,trigger_config FROM routines WHERE bot_id=? ORDER BY created_at,id', botId);
-    const secrets = privateValues(userId, routineRows);
+    const secrets = [...privateValues(userId, routineRows), botId, ...skills.map(s => s.id), ...memories.map(m => m.id), ...routineRows.map(r => r.id)];
     const routines: AgentFile['routines'] = routineRows.map(r => ({ name: r.name, prompt: r.prompt, schedule: r.schedule, timezone: r.timezone, enabled: !!r.enabled,
       kind: r.schedule.startsWith('event:') ? 'event' : 'schedule', event_trigger: r.schedule.startsWith('event:') ? { toolkit: toolkitOf(r.schedule.slice(6)), trigger_slug: r.schedule.slice(6), config: safeFilters(parse(r.trigger_config, {})) } : null,
     }));
@@ -138,9 +138,10 @@ export function exportAgentReport(userId: string, botId: string): ExportReport {
       memories: memories.map(m => ({ text: m.text, kind: m.source, created_at: m.createdAt })), knowledge: unique(knowledge), handoff_links: unique([...links, ...(intents.handoff_links ?? [])]),
       settings: { approvals: null, notifications: null, quiet_hours: intents.quiet_hours ?? [], learning: Object.fromEntries(Object.keys(LEARNING_DEFAULTS).map(key => [key, learning[key as keyof typeof learning]])) as typeof learning },
     };
-    for (const key of ['skills', 'routines', 'memories', 'event_triggers', 'connectors_needed', 'mcp_servers_needed', 'knowledge', 'handoff_links'] as const) (draft[key] as unknown[]).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
-    // Redact, never refuse: every changed field is reported for review before download.
     const filter = privacyFilter(secrets);
+    const sortKey = (value: unknown) => JSON.stringify(value, (_key, item) => typeof item === 'string' ? filter.clean(item) : item);
+    for (const key of ['skills', 'routines', 'memories', 'event_triggers', 'connectors_needed', 'mcp_servers_needed', 'knowledge', 'handoff_links'] as const) (draft[key] as unknown[]).sort((a, b) => sortKey(a).localeCompare(sortKey(b)));
+    // Redact, never refuse: every changed field is reported for review before download.
     const clean = clamp(filter.walk(draft)) as Omit<AgentFile, 'flow'>;
     const agent = validateAgentFile({ ...clean, flow: buildFlowDefinition(clean) });
     return { agent, redactions: filter.redactions().map(r => ({ ...r, label: fieldLabel(r.field, agent) })) };
@@ -174,7 +175,7 @@ export function importAgent(userId: string, input: AgentFile): ImportSummary & {
       const summary = previewAgent(userId, agent), time = now(), a = agent.agent;
       // The same validated rows as createBot: name cleanup, avatar and effort checks, setup save and post-commit VM resize.
       insertBotRows(userId, botId, { name: summary.name, label: a.label, description: a.description, instructions: a.instructions, avatarShape: a.avatar.shape, avatarColor: a.avatar.color,
-        mode: a.mode, effort: a.effort, model: a.model_preference, brief: { ...agent.setup, communication_style: a.communication_style } as never, source: { messages: [] }, onboardingStatus: 'active' });
+        mode: a.mode, effort: a.effort, model: a.model_preference, brief: { ...agent.setup, communication_style: a.communication_style }, source: { messages: [] }, onboardingStatus: 'active' });
       afterCommit(() => botCreatedEffects(userId, { isPrimary: false }));
       for (const skill of agent.skills) {
         const id = newId('skl');

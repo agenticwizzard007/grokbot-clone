@@ -54,11 +54,8 @@ function cleanUrl(raw: string): string {
   return url.toString() === text ? text + trail : url.toString() + trail;
 }
 
-/** Strong keywords: any value after them is a credential. Weak keywords need a credential-like value. */
-const STRONG = String.raw`(?:passwords?|passwd|passphrase|pw|pwd|x[_-]?api[_-]?key|api[_-]?keys?|apikey|access[_-]?key(?:[_-]?id)?|secret[_-]?(?:access[_-]?)?key|client[_-]?secret|aws[_-]?secret(?:[_-]?access)?(?:[_-]?key)?|auth[_-]?token|access[_-]?token|refresh[_-]?token|bot[_-]?token|private[_-]?key)`;
-const WEAK = String.raw`(?:secret|key|token|pin)`;
-const PROSE = /^(?:required|optional|needed|not|never|stored|saved|kept|missing|set|unset|unknown|available|the|a|an|in|on|for|to|being|also|only|always|sensitive|private|secret|important|correct|wrong|incorrect|invalid|expired|changed|rotated|empty|provided|managed|handled)[.,;:!?]*$/i;
-const credentialLike = (value: string) => /\d/.test(value) || /[^\w\s]/.test(value.replace(/[.,;:!?)]+$/, '')) || /[A-Z].*[A-Z]/.test(value.slice(1)) || value.length >= 16;
+/** Values assigned to credential keywords are always removed, even short passwords. */
+const CREDENTIAL_KEY = String.raw`(?:secrets?|keys?|tokens?|passwords?|passwd|passphrase|pw|pwd|pin|x[_-]?api[_-]?key|api[_-]?keys?|apikey|access[_-]?key(?:[_-]?id)?|secret[_-]?(?:access[_-]?)?key|client[_-]?secret|aws[_-]?secret(?:[_-]?access)?(?:[_-]?key)?|auth[_-]?token|access[_-]?token|refresh[_-]?token|bot[_-]?token|private[_-]?key)`;
 const PATTERNS: [RegExp, (match: string, ...groups: string[]) => string][] = [
   // Telegram bot tokens and Composio keys.
   [/\b\d{6,}:[\w-]{30,}/g, () => REDACTED],
@@ -68,10 +65,10 @@ const PATTERNS: [RegExp, (match: string, ...groups: string[]) => string][] = [
   [/\beyJ[\w-]+\.[\w-]+\.[\w-]+/g, () => REDACTED],
   [/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g, () => REDACTED],
   [/\b(bearer)\s+(?!\[redacted\])[A-Za-z0-9._~+/=-]{8,}/gi, (_m, scheme) => `${scheme} ${REDACTED}`],
-  // "pw: hunter2", "X-Api-Key: value", "api_key=value": any value. "password is hunter2": unless the next word is prose.
-  [new RegExp(String.raw`(\b${STRONG}["']?\s*(?::|=)\s*["']?)(?!\[redacted)([^\s"',;]+)`, 'gi'), (_m, head) => head + REDACTED],
-  [new RegExp(String.raw`(\b${STRONG}\s+is\s+["']?)(?!\[redacted)([^\s"',;]+)`, 'gi'), (m, head, value) => PROSE.test(value) ? m : head + REDACTED],
-  [new RegExp(String.raw`(\b${WEAK}["']?\s*(?:\bis\b|:|=)\s*["']?)(?!\[redacted)([^\s"',;]+)`, 'gi'), (m, head, value) => credentialLike(value) ? head + REDACTED : m],
+  [new RegExp(String.raw`(\b${CREDENTIAL_KEY}["']?\s*(?:\bis\b|:|=)\s*["']?)(?!\[redacted)([^\s"',;]+)`, 'gi'), (_m, head) => head + REDACTED],
+  // Private references sometimes get pasted into prose. They are not portable content.
+  [/\b(?:bot|rt|skl|mem|artifact|mcp|usr|job|wf|req|apr|call)_[A-Za-z0-9_-]{12}\b/g, () => REDACTED],
+  [/\bca_[A-Za-z0-9_-]{6,64}\b/g, () => REDACTED],
 ];
 const EMAIL = /[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
 /** Phone numbers only when written as one: a leading + or grouped digits. Bare order numbers stay. */
@@ -89,23 +86,36 @@ const placeholders = (text: string) => text.split('[redacted').length - 1;
 export function privacyFilter(privateValues: string[]) {
   const values = [...new Set(privateValues.filter(v => typeof v === 'string' && v.length >= 4))].sort((a, b) => b.length - a.length);
   const redactions = new Map<string, number>();
-  const clean = (text: string): string => {
-    let result = text;
-    for (const value of values) result = result.split(value).join(REDACTED);
-    result = result.replace(URL_RE, cleanUrl);
-    result = redactText(result);
-    for (const [pattern, replace] of PATTERNS) result = result.replace(pattern, replace as (m: string, ...g: string[]) => string);
-    return result
-      .replace(EMAIL, REDACTED)
-      .replace(PHONE, match => match.replace(/\D/g, '').length >= 10 ? REDACTED : match)
-      .replace(TOKEN, match => looksSecret(match) ? REDACTED : match)
-      .replace(/\s*[\u2013\u2014]\s*/g, ', ');
+  const cleanWithCount = (text: string): { text: string; count: number } => {
+    let result = text, count = 0;
+    const replace = (pattern: RegExp, fn: (match: string, ...groups: any[]) => string) => {
+      result = result.replace(pattern, (match: string, ...groups: any[]) => {
+        const next = fn(match, ...groups);
+        if (next !== match) count++;
+        return next;
+      });
+    };
+    for (const value of values) {
+      const parts = result.split(value);
+      count += parts.length - 1;
+      result = parts.join(REDACTED);
+    }
+    replace(URL_RE, cleanUrl);
+    const shared = redactText(result);
+    if (shared !== result) count += Math.max(1, placeholders(shared) - placeholders(result));
+    result = shared;
+    for (const [pattern, fn] of PATTERNS) replace(pattern, fn);
+    replace(EMAIL, () => REDACTED);
+    replace(PHONE, match => match.replace(/\D/g, '').length >= 10 ? REDACTED : match);
+    replace(TOKEN, match => looksSecret(match) ? REDACTED : match);
+    return { text: result.replace(/\s*[\u2013\u2014]\s*/g, ', '), count };
   };
+  const clean = (text: string) => cleanWithCount(text).text;
   const walk = (value: unknown, path = ''): unknown => {
     if (typeof value === 'string') {
-      const result = clean(value), added = placeholders(result) - placeholders(value);
-      if (added > 0) redactions.set(path, (redactions.get(path) ?? 0) + added);
-      return result;
+      const result = cleanWithCount(value);
+      if (result.count > 0) redactions.set(path, (redactions.get(path) ?? 0) + result.count);
+      return result.text;
     }
     if (Array.isArray(value)) return value.map((child, i) => walk(child, `${path}[${i}]`));
     if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, walk(child, path ? `${path}.${key}` : key)]));

@@ -30,24 +30,48 @@ export function explicitToolkits(text: string): string[] {
   return [...ids].filter(validToolkit);
 }
 
-/** App action slugs this Bot has called. Identifiers only, never arguments or results. */
-export function calledToolkits(botId: string): string[] {
-  const calls = db.prepare(`SELECT json_extract(body,'$.name') name, json_extract(body,'$.args.tool_slug') slug FROM rows
-    WHERE bot_id=? AND kind='tool-call' AND json_valid(body)`).all(botId) as { name: string | null; slug: string | null }[];
-  const ids = new Set<string>();
-  for (const call of calls) {
-    const slug = call.name === 'SWARM_APPS_EXECUTE' ? call.slug : call.name;
-    if (typeof slug === 'string' && ACTION.test(slug) && !INTERNAL.test(slug)) ids.add(toolkitOf(slug));
+const object = (value: unknown): Record<string, unknown> => {
+  if (typeof value === 'string') { try { return object(JSON.parse(value)); } catch { return {}; } }
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+};
+/** Only execution envelopes are inspected. Prose, search queries and tool results are never usage. */
+function executedNames(name: unknown, rawArgs: unknown, depth = 0): string[] {
+  if (typeof name !== 'string' || depth > 2) return [];
+  const args = object(rawArgs);
+  if (name === 'tool_call') return executedNames(args.tool_name, args.arguments, depth + 1);
+  if (name === 'SWARM_APPS_EXECUTE') return typeof args.tool_slug === 'string' ? [args.tool_slug] : [];
+  if (name === 'COMPOSIO_MULTI_EXECUTE_TOOL') {
+    const calls = args.tools ?? args.tool_calls ?? args.actions;
+    return Array.isArray(calls) ? calls.flatMap(call => {
+      const c = object(call), slug = c.tool_slug ?? c.slug ?? c.name ?? c.tool;
+      return typeof slug === 'string' ? [slug] : [];
+    }) : [];
   }
-  return [...ids].filter(validToolkit);
+  return [name];
+}
+function calledNames(botId: string): Set<string> {
+  const names = new Set<string>();
+  // SQL projects call envelopes, never results, runtime output or account connection snapshots.
+  for (const row of db.prepare(`SELECT json_extract(body,'$.name') name, json_extract(body,'$.args') args FROM rows
+    WHERE bot_id=? AND kind='tool-call' AND json_valid(body)`).iterate(botId) as Iterable<{name: unknown; args: unknown}>) {
+    for (const name of executedNames(row.name, row.args)) names.add(name);
+  }
+  for (const row of db.prepare(`SELECT json_extract(item,'$.name') name, json_extract(item,'$.arguments') args FROM llm_items
+    WHERE bot_id=? AND json_valid(item) AND json_extract(item,'$.type')='function_call'`).iterate(botId) as Iterable<{name: unknown; args: unknown}>) {
+    for (const name of executedNames(row.name, row.args)) names.add(name);
+  }
+  return names;
+}
+/** App action slugs this Bot has called, including discovered and legacy batch calls. */
+export function calledToolkits(botId: string): string[] {
+  return [...new Set([...calledNames(botId)].filter(name => ACTION.test(name) && !INTERNAL.test(name)).map(toolkitOf))].filter(validToolkit);
 }
 
 const toolPrefix = (server: McpServer) => `mcp_${createHash('sha256').update(server.id).digest('hex').slice(0, 12)}_`;
-/** MCP servers assigned to this Bot by id, or whose tools this Bot has called. Servers for all Bots are excluded otherwise. */
+/** MCP servers assigned to this Bot, or whose tools it has called, including older revisions. */
 export function botMcpServers(userId: string, botId: string): McpServer[] {
-  const names = new Set((db.prepare(`SELECT DISTINCT json_extract(body,'$.name') name FROM rows WHERE bot_id=? AND kind='tool-call' AND json_valid(body)
-    AND json_extract(body,'$.name') LIKE 'mcp\\_%' ESCAPE '\\'`).all(botId) as { name: string }[]).map(r => r.name));
-  return listMcpServers(userId).filter(server => server.config.botIds?.includes(botId) || [...names].some(name => name?.startsWith(toolPrefix(server))));
+  const names = [...calledNames(botId)].filter(name => name.startsWith('mcp_'));
+  return listMcpServers(userId).filter(server => server.config.botIds?.includes(botId) || names.some(name => name.startsWith(toolPrefix(server))));
 }
 
 export function botToolkits(botId: string, input: { texts: string[]; checkToolSlugs: string[]; eventToolkits: string[] }): string[] {

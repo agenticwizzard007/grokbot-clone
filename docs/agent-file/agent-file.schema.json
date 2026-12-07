@@ -1091,7 +1091,281 @@
       "additionalProperties": false
     },
     "flow": {
-      "$ref": "#/definitions/__schema0"
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "definition"
+        },
+        "version": {
+          "type": "number",
+          "const": 1
+        },
+        "triggers": {
+          "maxItems": 301,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "chat",
+                  "schedule",
+                  "event",
+                  "watch"
+                ]
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "schedule": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "timezone": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "toolkit": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "trigger_slug": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "sources": {
+                "maxItems": 3,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "page",
+                    "feed",
+                    "app_new",
+                    "routine_runs"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "kind",
+              "name"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "connectors": {
+          "maxItems": 100,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 200,
+            "pattern": "\\S"
+          }
+        },
+        "mcp_servers": {
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 200,
+            "pattern": "\\S"
+          }
+        },
+        "skills": {
+          "maxItems": 100,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 80
+          }
+        },
+        "workflows": {
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 120
+          }
+        },
+        "reasoning": {
+          "type": "object",
+          "properties": {
+            "effort": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "model_preference": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "personal",
+                "teammate"
+              ]
+            }
+          },
+          "required": [
+            "effort",
+            "model_preference",
+            "mode"
+          ],
+          "additionalProperties": false
+        },
+        "learning": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "automaticReview": {
+              "type": "boolean"
+            },
+            "memoryReview": {
+              "type": "boolean"
+            },
+            "skillReview": {
+              "type": "boolean"
+            },
+            "skillApproval": {
+              "type": "boolean"
+            },
+            "curatorEnabled": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "enabled",
+            "automaticReview",
+            "memoryReview",
+            "skillReview",
+            "skillApproval",
+            "curatorEnabled"
+          ],
+          "additionalProperties": false
+        },
+        "knowledge_sharing": {
+          "maxItems": 1100,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "skills",
+                  "memories"
+                ]
+              },
+              "scope": {
+                "type": "string",
+                "enum": [
+                  "account",
+                  "project"
+                ]
+              },
+              "grant_to_bot_names": {
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 60,
+                  "pattern": "\\S"
+                }
+              }
+            },
+            "required": [
+              "kind",
+              "scope",
+              "grant_to_bot_names"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "handoffs": {
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "direction": {
+                "type": "string",
+                "enum": [
+                  "to",
+                  "from"
+                ]
+              },
+              "bot_name": {
+                "type": "string",
+                "maxLength": 200,
+                "pattern": "\\S"
+              },
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "off",
+                  "suggest",
+                  "auto"
+                ]
+              },
+              "trigger": {
+                "type": "string",
+                "maxLength": 2000
+              }
+            },
+            "required": [
+              "direction",
+              "bot_name",
+              "mode",
+              "trigger"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "outputs": {
+          "maxItems": 7,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "chat",
+              "handoff",
+              "app_action",
+              "mcp_tool",
+              "workflow_output",
+              "memory",
+              "skill"
+            ]
+          }
+        }
+      },
+      "required": [
+        "kind",
+        "version",
+        "triggers",
+        "connectors",
+        "mcp_servers",
+        "skills",
+        "workflows",
+        "reasoning",
+        "learning",
+        "knowledge_sharing",
+        "handoffs",
+        "outputs"
+      ],
+      "additionalProperties": false
     }
   },
   "required": [
@@ -1113,39 +1387,6 @@
     "flow"
   ],
   "additionalProperties": false,
-  "definitions": {
-    "__schema0": {
-      "anyOf": [
-        {
-          "type": "string"
-        },
-        {
-          "type": "number"
-        },
-        {
-          "type": "boolean"
-        },
-        {
-          "type": "null"
-        },
-        {
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/__schema0"
-          }
-        },
-        {
-          "type": "object",
-          "propertyNames": {
-            "type": "string"
-          },
-          "additionalProperties": {
-            "$ref": "#/definitions/__schema0"
-          }
-        }
-      ]
-    }
-  },
   "$id": "https://swarms.so/schemas/agent-file/v1.json",
   "title": "Swarm Agent File v1"
 }

@@ -23,9 +23,12 @@ export interface AgentExportReview {
 }
 export async function reviewAgentExport(botId: string): Promise<AgentExportReview> {
   requireActiveSession();
+  const account = useStore.getState().user?.id;
   const response = await fetch(`/api/bots/${encodeURIComponent(botId)}/export/review`, { credentials: 'include' });
   await check(response);
-  return response.json();
+  const review = await response.json();
+  if (useStore.getState().user?.id !== account) throw new Error('Your account changed. Try exporting again.');
+  return review;
 }
 async function check(response: Response) {
   requireActiveSession();

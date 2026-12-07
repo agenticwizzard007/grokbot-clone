@@ -28,7 +28,7 @@ agentFileApi.get('/bots/:id/export', c => {
 });
 agentFileApi.post('/bots/import', bodyLimit({ maxSize: MAX_UPLOAD, onError: c => c.json({ error: 'Agent files must be 2 MB or smaller.' }, 413) }), async (c, next) => {
   const type = c.req.header('content-type') ?? '';
-  if (!/^(?:application\/(?:json|zip|x-yaml|yaml)|text\/yaml|multipart\/form-data)(?:;|$)/i.test(type)) return c.json({ error: 'Upload a ZIP, JSON or YAML agent file.' }, 415);
+  if (!/^(?:application\/(?:json|zip|x-yaml)|text\/yaml|multipart\/form-data)(?:;|$)/i.test(type)) return c.json({ error: 'Upload a ZIP, JSON or YAML agent file.' }, 415);
   // Keep the existing setup-manifest API for older clients. Only that envelope falls through.
   if (type.includes('application/json')) {
     const json = await c.req.json().catch(() => null);

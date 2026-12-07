@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Download, Upload } from 'lucide-react';
 import { Modal } from '../modals/Modal';
 import { Row } from '../layout';
@@ -6,6 +6,8 @@ import { useStore } from '../../store';
 import { useConfigUI } from '../../configStore';
 import { downloadAgent, reviewAgentExport, uploadAgent, type AgentExportReview, type AgentImportSummary } from '../../lib/agentFileApi';
 import './agent-file.css';
+
+const counted = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 
 export function ExportAgent({ botId }: { botId: string }) {
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [review, setReview] = useState<AgentExportReview | null>(null);
@@ -24,7 +26,7 @@ export function ExportAgent({ botId }: { botId: string }) {
   return <div className="agent-file-export"><Row title="Export agent" subtitle="Download saved instructions, skills, routines, and memories." trailing={<button type="button" className="cfg-btn cfg-btn--secondary" disabled={busy} onClick={() => void open()}><Download size={16} aria-hidden />{busy && !review ? 'Preparing...' : 'Export agent'}</button>} />{error && !review && <p role="alert" className="cfg-error">{error}</p>}
     {review && <Modal label="Review export" onClose={() => { if (!busy) setReview(null); }} className="agent-file-modal">
       <div className="agent-file-content"><h2>Review export</h2>
-        <p>{review.name}: {review.counts.skills} skills, {review.counts.routines} routines, {review.counts.memories} memories, {review.counts.connectors} apps and {review.counts.mcpServers} MCP servers. No credentials, account details or connection ids are included.</p>
+        <p>{review.name}: {counted(review.counts.skills, 'skill')}, {counted(review.counts.routines, 'routine')}, {review.counts.memories === 1 ? '1 memory' : `${review.counts.memories} memories`}, {counted(review.counts.connectors, 'app')} and {counted(review.counts.mcpServers, 'MCP server')}. No credentials, account details or connection ids are included.</p>
         <section aria-label="Redactions"><h3>{review.redacted === 0 ? 'Nothing was redacted' : `${review.redacted} ${review.redacted === 1 ? 'item was' : 'items were'} redacted`}</h3>
           {review.redacted === 0 ? <p>No secrets, contact details or private links were found in this agent's text.</p>
             : <><p>Values that look like secrets, private links or contact details are replaced with [redacted] in these fields:</p>
@@ -44,7 +46,7 @@ export function ImportAgentButton({ collapsed = false }: { collapsed?: boolean }
 function Summary({ value, imported }: { value: AgentImportSummary; imported: boolean }) {
   return <>
     <h3>{value.name}</h3>
-    <p>{value.created.skills} skills, {value.created.memories} memories, {value.created.routines} routines, {value.created.eventTriggers} event triggers.</p>
+    <p>{counted(value.created.skills, 'skill')}, {value.created.memories === 1 ? '1 memory' : `${value.created.memories} memories`}, {counted(value.created.routines, 'routine')}, {counted(value.created.eventTriggers, 'event trigger')}.</p>
     <section><h3>Paused routines</h3><p>{imported ? 'All imported routines are paused. Review them before enabling.' : 'All routines will start paused. Nothing is scheduled by importing.'}</p>
       {value.pausedRoutines.length ? <ul>{value.pausedRoutines.map((name, i) => <li key={i}>{name}</li>)}</ul> : <p>No routines in this file.</p>}</section>
     {!!value.eventRoutinesToReconnect?.length && <section><h3>Event triggers to reconnect</h3><ul>{value.eventRoutinesToReconnect.map((r, i) => <li key={i}><strong>{r.routine}:</strong> {r.note}</li>)}</ul></section>}
@@ -56,7 +58,8 @@ function Summary({ value, imported }: { value: AgentImportSummary; imported: boo
 function ImportAgent({ account, onClose }: { account: string; onClose: () => void }) {
   const [file, setFile] = useState<File | null>(null), [summary, setSummary] = useState<AgentImportSummary | null>(null);
   const [result, setResult] = useState<AgentImportSummary | null>(null), [error, setError] = useState(''), [busy, setBusy] = useState(false);
-  const request = useRef(0);
+  const request = useRef(0), heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { if (result) heading.current?.focus(); }, [result]);
   const select = async (next: File | undefined) => {
     const revision = ++request.current; setFile(next ?? null); setSummary(null); setError('');
     if (!next) return;
@@ -77,7 +80,7 @@ function ImportAgent({ account, onClose }: { account: string; onClose: () => voi
     catch { setError('The agent was imported. Reload the Bots list to review its routines.'); }
   };
   return <Modal label={result ? 'Agent imported' : 'Import agent'} onClose={() => { if (!busy) onClose(); }} className="agent-file-modal">
-    <div className="agent-file-content"><h2>{result ? 'Agent imported' : 'Import agent'}</h2>
+    <div className="agent-file-content"><h2 ref={heading} tabIndex={-1}>{result ? 'Agent imported' : 'Import agent'}</h2>
     {!result && <><p>Choose a Swarm Agent File ZIP, JSON, or YAML, up to 2 MB. Review the content before importing.</p><label className="agent-file-picker">Agent file<input type="file" accept=".zip,.json,.yaml,.yml" disabled={busy} onChange={e => void select(e.target.files?.[0])} /></label></>}
     {busy && <p role="status">{summary ? 'Importing agent...' : 'Reading agent file...'}</p>}
     {error && <p className="cfg-error" role="alert">{error}</p>}
