@@ -27,7 +27,7 @@ test('SIGTERM finishes only the current browser step, parks, accepts queued mess
     assert.ok(evidence.screenshot.artifactId);
     assert.deepEqual(f.calls().filter(x => ['step1', 'click', 'step3'].includes(x)), ['step1', 'click', 'step3']);
     const resumedNote = f.rows().find(r => r.resumed && r.jobId === id);
-    assert.equal(resumedNote.text, 'The app restarted for an update. This run resumed automatically.');
+    assert.equal(resumedNote.text, 'Resumed after an app update and restart', 'one quiet line once the resumed run started');
     assert.equal(resumedNote.retry, undefined, 'a finished run no longer offers Retry on its resume note');
     const replies = f.rows().filter(r => r.type === 'message' && r.role === 'assistant').map(r => r.text);
     assert.deepEqual(replies.slice(-2), ['All three steps completed.', 'Queued message completed.']);

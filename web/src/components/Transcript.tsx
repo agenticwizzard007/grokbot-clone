@@ -24,7 +24,7 @@ import { useDisplayText } from '../lib/useDisplayText';
 import { isInternalRow, userFacingLive } from '../lib/audience';
 import { AgentSetupCard } from './AgentSetupCard';
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { Bot, LiveState, MessageBody, Row, ToolCallBody } from '@shared/types';
+import type { Bot, LiveState, MessageBody, NoticeBody, Row, ToolCallBody } from '@shared/types';
 import { BotAvatar, BotAvatarFor } from '../avatar/BotAvatar';
 import { clock, dividerLabel } from '../lib/time';
 import { useStore } from '../store';
@@ -83,12 +83,16 @@ function buildItems(rows: Row[], exchanges: ExchangeGroup[], separateReplies: Se
   const entries = [...rows.map(row => ({ at: row.createdAt, row, exchange: null as ExchangeGroup | null })), ...exchanges.map(exchange => ({ at: exchange.createdAt, row: null as Row | null, exchange }))].sort((a, b) => a.at - b.at);
   for (const entry of entries) {
     const key = entry.row ? `r${entry.row.seq}` : `e${entry.exchange!.id}`;
-    if (!prevTs || entry.at - prevTs > DIVIDER_GAP) items.push({ kind: 'divider', key: `d${key}`, ts: entry.at });
+    // A run resumed after an app restart continues its own run log, even after a long pause.
+    const continuing = continuesRun(items[items.length - 1], entry.row);
+    if (!continuing && (!prevTs || entry.at - prevTs > DIVIDER_GAP)) items.push({ kind: 'divider', key: `d${key}`, ts: entry.at });
     prevTs = entry.at;
     if (entry.exchange) { items.push({ kind: 'exchange', key, group: entry.exchange }); continue; }
     const row = entry.row!;
     const last = items[items.length - 1];
     const b = row.body;
+    // The resume note sits inside the run log as a divider; the resumed steps continue the same log.
+    if (continuing && b.type === 'notice' && last?.kind === 'group') { last.runRows!.push(row); continue; }
     if (b.type === 'tool-call') {
       const openRun = last?.kind === 'group' && last.side === 'left' && !last.rows.length && last.runRows?.at(-1)?.body.jobId === b.jobId ? last : undefined;
       if (last?.kind === 'steps') last.rows.push(row);
@@ -134,6 +138,15 @@ function buildItems(rows: Row[], exchanges: ExchangeGroup[], separateReplies: Se
     items.push({ kind: 'row', key: `r${row.seq}`, row });
   }
   return items;
+}
+
+const isResumeNote = (row: Row) => row.body.type === 'notice' && !!row.body.resumed && !row.body.checkpoint;
+/** The row continues the open run log of its job: a resume note or a step after it. */
+function continuesRun(last: Item | undefined, row: Row | null) {
+  if (!row || last?.kind !== 'group' || last.side !== 'left' || last.rows.length || !last.runRows?.length) return false;
+  const jobId = last.runRows.at(-1)!.body.jobId;
+  if (!jobId || row.body.jobId !== jobId) return false;
+  return isResumeNote(row) || (row.body.type === 'tool-call' && last.runRows.some(isResumeNote));
 }
 
 function cornerClass(i: number, n: number) {
@@ -239,8 +252,11 @@ function stepIcon(name: string, status: string): LucideIcon {
   return Wrench;
 }
 
-function Steps({ rows, visibility, computerSeq, reply = '' }: { rows: Row[]; visibility: ComponentVisibility; computerSeq?: number; reply?: string }) {
+function Steps({ rows: logRows, visibility, computerSeq, reply = '' }: { rows: Row[]; visibility: ComponentVisibility; computerSeq?: number; reply?: string }) {
   const clean = useDisplayText();
+  // A resume note is a divider in the log, not a step: numbering and counts continue across it.
+  const rows = useMemo(() => logRows.filter(r => r.body.type === 'tool-call'), [logRows]);
+  const resumedAt = useMemo(() => new Map(logRows.flatMap((r, i) => isResumeNote(r) ? [[logRows.slice(i + 1).find(next => next.body.type === 'tool-call')?.seq ?? -1, r] as const] : [])), [logRows]);
   const full = useFullToolDetails();
   const byKey = useActivity(s => s.byKey);
   const records = useMemo(() => stepRecords(rows, byKey), [rows, byKey]);
@@ -261,7 +277,7 @@ function Steps({ rows, visibility, computerSeq, reply = '' }: { rows: Row[]; vis
     : statuses.some(s => !['done', 'allowed', 'always', 'denied'].includes(s)) ? CircleAlert : Check;
   if (visibility === 'hide' && !full) return null;
   return (
-    <div className={`steps${open ? ' is-open' : ''}`}>
+    <div className={`steps${open ? ' is-open' : ''}`} data-run-job={runId}>
       <button type="button" className="steps__toggle" onClick={() => setOpen(!open)} aria-expanded={open}>
         <Summary size={14} aria-hidden className={`steps__status${Summary === Check ? ' is-done' : ''}`} />
         <span>Run log · {n} {n === 1 ? 'step' : 'steps'}</span>
@@ -282,7 +298,10 @@ function Steps({ rows, visibility, computerSeq, reply = '' }: { rows: Row[]; vis
             const c = r.body as ToolCallBody;
             const outcome = stepApprovalOutcome(c, decisions);
             const StepIcon = stepIcon(c.name, outcome?.status ?? c.status);
-            return <li key={c.callId} className={`step is-${outcome?.status ?? c.status}`}>
+            const resumed = resumedAt.get(r.seq);
+            return <Fragment key={c.callId}>
+            {resumed && open && <li className="step step--divider" data-row-seq={resumed.seq} data-resumed-divider>{clean((resumed.body as NoticeBody).text)}</li>}
+            <li className={`step is-${outcome?.status ?? c.status}`}>
               <StepIcon size={14} aria-hidden className="step__icon" />
               <StepApp botId={r.botId} generation={r.generation} seq={r.seq} />
               <span className="step__label">{clean(redactText(appToolLabel(c.name, c.args) ?? c.label))}</span>
@@ -299,8 +318,10 @@ function Steps({ rows, visibility, computerSeq, reply = '' }: { rows: Row[]; vis
               {c.screenshot && <img className="step__shot" src={c.screenshot} alt="" />}
               {r.seq === computerSeq && <StepComputerControl botId={r.botId} />}
               <StepDetail row={r} event={records.find(e => e.seq === r.seq)} defaultOpen={full && open} />
-            </li>;
+            </li>
+            </Fragment>;
           })}
+          {open && resumedAt.has(-1) && <li className="step step--divider" data-row-seq={resumedAt.get(-1)!.seq} data-resumed-divider>{clean((resumedAt.get(-1)!.body as NoticeBody).text)}</li>}
         </ul>
       )}
     </div>
@@ -426,6 +447,8 @@ const SystemRow = memo(function SystemRow({ row }: { row: Row }) {
   if (isLimitNotice(b)) return <LimitNotice row={row} />;
   if (b.type === 'event') return <div className="system-event" data-row-seq={row.seq}><Markdown text={clean(b.text)} />{b.ref?.startsWith('#loop/') && <a href={b.ref.split('?')[0]}>View loop</a>}</div>;
   if (b.type === 'notice' && b.checkpoint) return <CheckpointCard row={row} report={b.checkpoint} rerun={b.rerun} />;
+  // A run that resumed after an app restart keeps one quiet line, with no Retry: it is already running again.
+  if (b.type === 'notice' && b.resumed) return <div className="system-event" data-row-seq={row.seq} data-recovery-job={b.jobId} data-resumed-note><NoticeText text={clean(b.text)} /></div>;
   if (b.type === 'notice') return <Card className={`notice is-${b.tone ?? 'info'}`} data-row-seq={row.seq} data-recovery-job={b.recovery?.jobId}>
     <NoticeText text={b.text === 'Stopped.' ? 'Request interrupted. Send again to retry.' : clean(redactText(b.text))} />
     {b.credits && <div className="credit-notice">

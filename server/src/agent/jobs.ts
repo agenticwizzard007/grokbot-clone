@@ -1,5 +1,5 @@
 import { isDraining } from '../lifecycle/shutdown.js';
-import { durableRunsEnabled, recoverCheckpointJob, settleResumedCheckpoint } from './checkpoints.js';
+import { collapseResumeNotice, durableRunsEnabled, recoverCheckpointJob, settleResumedCheckpoint, settleStaleSteps } from './checkpoints.js';
 import './job-schema.js';
 import { db, now } from '../db.js';
 import { newId } from '../lib/ids.js';
@@ -42,6 +42,7 @@ export function beginJob(id: string) {
     if(!db.prepare("UPDATE agent_jobs SET state='running',started_at=COALESCE(started_at,?) WHERE id=? AND state='queued'").run(now(),id).changes)return false;
     const job=db.prepare('SELECT user_id,bot_id FROM agent_jobs WHERE id=?').get(id) as any;
     publishNativeEvent({userId:job.user_id,botId:job.bot_id,jobId:id,kind:'job.started',sourceType:'job',sourceId:id,sourceRevision:'running'});
+    collapseResumeNotice(id);
     // Browser warm-up is independent of recovery and never delays starting the model.
     queueMicrotask(() => { void import('../computers/cloudvm.js').then(m => m.prewarmComputerJob(job.user_id, job.bot_id, id)).catch(() => {}); });
     return true;
@@ -51,6 +52,7 @@ export function finishJob(id: string, successful: boolean) {
   db.transaction(()=>{
     const state=successful?'completed':'uncertain';
     if(!db.prepare("UPDATE agent_jobs SET state=?,finished_at=? WHERE id=? AND state='running'").run(state,now(),id).changes)return;
+    settleStaleSteps(id);
     if(successful)settleResumedCheckpoint(id);
     const job=db.prepare('SELECT user_id,bot_id FROM agent_jobs WHERE id=?').get(id) as any;
     publishNativeEvent({userId:job.user_id,botId:job.bot_id,jobId:id,kind:'job.settled',sourceType:'job',sourceId:id,sourceRevision:state});

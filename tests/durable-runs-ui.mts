@@ -41,3 +41,39 @@ try {
   assert.deepEqual(errors, []);
   console.log('PASS checkpoint UI at 1280px and 390px, Resume verifies without replay');
 } finally { await browser.close(); await f.cleanup(); }
+
+// fix2 F1/F4: a run resumed after a drain shows one run log that continues across a quiet divider, with no Retry.
+const g = await fixture();
+const browser2 = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+try {
+  const id = await g.send('drain-fixture');
+  await g.until(() => g.calls().includes('inflight'), 'action in flight');
+  g.signal('SIGTERM'); await g.until(() => g.logs().includes('[shutdown] drain start'), 'drain');
+  fs.writeFileSync(`${g.root}/release`, 'finish'); await g.until(g.exited, 'parked');
+  await g.start(); await g.until(() => g.job(id).state === 'completed', 'resumed and completed');
+  const context = await browser2.newContext();
+  assert.equal((await context.request.post(`${g.base}/api/auth/dev`, { data: { email: 'fixture@example.test', name: 'Fixture' } })).status(), 200);
+  const page = await context.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.addInitScript(botId => localStorage.setItem('swarm.selectedBot', botId), g.bot.id);
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`${g.base}/#bot/${botSlug(g.bot)}`);
+    const log = page.locator(`[data-run-job="${id}"]`);
+    await log.first().waitFor();
+    assert.equal(await log.count(), 1, 'the resumed steps continue the same run log');
+    if (!(await log.getAttribute('class'))?.includes('is-open')) await log.locator('.steps__toggle').click();
+    const divider = log.locator('[data-resumed-divider]');
+    await divider.waitFor();
+    assert.equal((await divider.textContent())?.trim(), 'Resumed after an app update and restart');
+    assert.match(await log.locator('.steps__toggle').textContent() ?? '', /Run log · 4 steps/);
+    assert.equal(await log.getByText('Queued', { exact: true }).count(), 0, 'no stale queued step after completion');
+    assert.equal(await page.locator('[data-resumed-note]').count(), 0, 'the note lives inside the run log');
+    assert.equal(await page.getByRole('button', { name: 'Retry' }).count(), 0);
+    await log.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${evidence}/resumed-run-log-${width}.png` });
+  }
+  assert.deepEqual(errors, []);
+  console.log('PASS resumed run keeps one run log with a quiet divider and no Retry at 1280px and 390px');
+} finally { await browser2.close(); await g.cleanup(); }
