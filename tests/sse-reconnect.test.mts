@@ -109,7 +109,7 @@ test('reconnect backoff is bounded, background failures stay silent and stop can
   const stop = startEvents();
   sources[0].onopen();
   try {
-    for (const delay of [1000, 2000, 4000, 8000, 15_000, 15_000]) {
+    for (const delay of [1000, 2000, 4000, 8000, 10_000, 10_000]) {
       const length = sources.length;
       await sources.at(-1)!.onerror();
       t.mock.timers.tick(delay - 1);
@@ -278,5 +278,103 @@ test('duplicate stream errors schedule one quiet reconnect while session validat
     t.mock.timers.tick(1000);
     assert.equal(sources.length, 2);
     assert.equal(warn.mock.callCount(), 0); assert.equal(error.mock.callCount(), 0);
+  } finally { stop(); }
+});
+
+// Deploy freeze 2: a restarted server can leave the stream open and silent behind a proxy.
+function serverFixture(t: TestContext, state: { up: boolean; health: number }) {
+  t.mock.method(globalThis, 'fetch', async (input: unknown) => {
+    if (String(input) === '/api/auth/me') return Response.json({ user });
+    assert.equal(String(input), '/api/health', 'only the session and health fixtures may be fetched');
+    state.health++;
+    if (!state.up) throw new TypeError('Failed to fetch');
+    return Response.json({ ok: true });
+  });
+}
+test('a silent stream whose server stopped answering drops after one missed ping, not the stale window', async t => {
+  setup(t);
+  const server = { up: false, health: 0 };
+  serverFixture(t, server);
+  t.mock.method(api, 'rows', async (id: string) => ({ generation: 1, rows: [row(id, 1)] }));
+  const stop = startEvents();
+  try {
+    sources[0].onopen();
+    t.mock.timers.tick(11_000);
+    await settle();
+    assert.equal(server.health, 0, 'a healthy ping interval does not probe');
+    t.mock.timers.tick(2_500);
+    await settle();
+    assert.equal(server.health, 1, 'one missed ping probes once');
+    assert.equal(sources[0].closed, true, 'a server that does not answer ends the stream at once');
+    assert.equal(useStore.getState().sseConnected, false);
+    t.mock.timers.tick(1_000);
+    assert.equal(sources.length, 2, 'and reconnects with the normal backoff');
+  } finally { stop(); }
+});
+test('a failed request checks the stream; a healthy server keeps it, a dead one drops it', async t => {
+  setup(t);
+  const server = { up: true, health: 0 };
+  serverFixture(t, server);
+  const stop = startEvents();
+  try {
+    sources[0].onopen();
+    window.dispatchEvent(new Event('swarm:unreachable'));
+    await settle();
+    assert.equal(server.health, 1);
+    assert.equal(sources[0].closed, false, 'one failed request against a live server changes nothing');
+    window.dispatchEvent(new Event('swarm:unreachable'));
+    await settle();
+    assert.equal(server.health, 1, 'checks are rate limited');
+    server.up = false;
+    t.mock.timers.tick(3_000);
+    window.dispatchEvent(new Event('swarm:unreachable'));
+    await settle();
+    assert.equal(server.health, 2);
+    assert.equal(sources[0].closed, true);
+  } finally { stop(); }
+});
+test('focus during the retry wait reconnects at once when the server answers, and keeps the backoff when it does not', async t => {
+  setup(t);
+  const server = { up: false, health: 0 };
+  serverFixture(t, server);
+  t.mock.method(api, 'rows', async (id: string) => ({ generation: 1, rows: [row(id, 1)] }));
+  const stop = startEvents();
+  try {
+    sources[0].onopen();
+    for (const delay of [1000, 2000]) { await sources.at(-1)!.onerror(); t.mock.timers.tick(delay); }
+    await sources.at(-1)!.onerror(); // next retry in 4 s
+    assert.equal(sources.length, 3);
+    window.dispatchEvent(new Event('focus'));
+    await settle();
+    assert.equal(sources.length, 3, 'server still down: wait for the backoff');
+    server.up = true;
+    t.mock.timers.tick(3_000);
+    window.dispatchEvent(new Event('focus'));
+    await settle();
+    assert.equal(sources.length, 4, 'server back: reconnect without waiting');
+    sources[3].onopen();
+    await settle();
+    assert.equal(useStore.getState().sseConnected, true);
+    window.dispatchEvent(new Event('focus'));
+    await settle();
+    assert.equal(sources.length, 4, 'focus never interrupts a healthy stream');
+  } finally { stop(); }
+});
+test('resync drops a reply preview from a run that ended while disconnected', async t => {
+  setup(t);
+  t.mock.method(api, 'rows', async (id: string) => ({ generation: 1, rows: [row(id, 1)] }));
+  t.mock.method(api, 'bots', async () => ({ bots: useStore.getState().bots, live: [
+    { botId: 'selected', isRunning: false, activity: null, awaiting: null, startedAt: null, revision: Date.now() + 1, runId: 'run-1' },
+    { botId: 'cached', isRunning: true, activity: null, awaiting: null, startedAt: 1, revision: Date.now() + 1, runId: 'run-2' },
+  ] } as any));
+  useStore.setState({ drafts: { selected: { text: 'Half a reply', runId: 'run-1' }, cached: { text: 'Still streaming', runId: 'run-2' } } } as any);
+  const stop = startEvents();
+  try {
+    sources[0].onopen();
+    await sources[0].onerror();
+    t.mock.timers.tick(1000);
+    sources[1].onopen();
+    await settle();
+    assert.deepEqual(Object.keys(useStore.getState().drafts), ['cached']);
   } finally { stop(); }
 });

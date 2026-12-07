@@ -7,9 +7,27 @@ import { createSseWatchdog } from './sseWatchdog';
 import { revalidateSession, sessionExpired } from './session';
 import { receiveActivityEvent, receiveHeartbeat } from '../activity/store';
 
+/** Same ceiling as the live screen viewer (viewerReconnect.ts). */
+export const EVENTS_RETRY_MAX_MS = 10_000;
+
+/** Whether the server answers at all. A restart refuses connections or answers 502 to 504. */
+async function serverAnswers(): Promise<boolean> {
+  try {
+    const response = await fetch('/api/health', { cache: 'no-store', credentials: 'include', signal: AbortSignal.timeout(4000) });
+    return response.ok;
+  } catch { return false; }
+}
+
 /**
  * One EventSource for the whole app. Check the session before retrying a failed stream,
  * then reconnect with backoff and resync on reconnect.
+ *
+ * A restarted server does not always end the stream: behind a proxy it can stay open and silent.
+ * One missed ping, a failed API request, or the window regaining focus checks the server; if it
+ * does not answer, the stream is treated as lost at once instead of after the stale timeout.
+ * While waiting to retry (at most 10 s), focus or a failed request reconnects at once if the server
+ * answers. There is no periodic probe: in the platform role the gateway answers health while the
+ * runtime restarts, so probing alone would defeat the backoff.
  */
 export function startEvents(): () => void {
   let es: EventSource | null = null;
@@ -17,12 +35,20 @@ export function startEvents(): () => void {
   let retry = 1000;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let needsResync = false;
+  let dropping: EventSource | null = null;
+  let probing = false, lastProbe = -Infinity;
 
   const resync = () => {
     const st = useStore.getState();
     window.dispatchEvent(new CustomEvent('swarm:event', { detail: { type: 'reconnect' } }));
     void refreshUiConfig();
-    st.loadBots({ silent: true }).catch(() => {});
+    // The run state comes back with the roster. A preview from a run that ended during the gap
+    // has no closing event left to clear it.
+    st.loadBots({ silent: true }).then(() => {
+      const { drafts, live } = useStore.getState();
+      const kept = Object.fromEntries(Object.entries(drafts).filter(([id, draft]) => live[id]?.isRunning && (!draft.runId || !live[id].runId || draft.runId === live[id].runId)));
+      if (Object.keys(kept).length !== Object.keys(drafts).length) useStore.setState({ drafts: kept });
+    }).catch(() => {});
     st.loadComputer().catch(() => {});
     const cached = new Set([...Object.keys(st.transcripts), ...Object.keys(st.routines)]);
     if (st.selectedBotId) cached.add(st.selectedBotId);
@@ -44,7 +70,6 @@ export function startEvents(): () => void {
     if (stopped || sessionExpired()) return;
     const source = new EventSource('/api/events', { withCredentials: true });
     let openedAt = Date.now();
-    let reconnecting = false;
     es = source;
     source.onopen = () => {
       if (stopped || sessionExpired() || es !== source) return;
@@ -75,27 +100,43 @@ export function startEvents(): () => void {
         useStore.getState().handleEvent(event);
       } catch (e) { console.warn('bad event', e); }
     };
-    source.onerror = async () => {
-      if (stopped || sessionExpired() || es !== source || reconnecting) return;
-      reconnecting = true;
-      needsResync = true;
-      useStore.getState().set({ sseConnected: false });
-      source.close();
-      if (!await revalidateSession()) { stop(); return; }
-      if (stopped || es !== source) return;
-      es = null;
-      timer = setTimeout(open, retry);
-      retry = Math.min(retry * 2, 15_000);
-    };
+    source.onerror = () => drop(source);
   };
+  /** The stream is gone: close it, then retry with backoff once the session is confirmed. */
+  async function drop(source: EventSource) {
+    if (stopped || sessionExpired() || es !== source || dropping === source) return;
+    dropping = source;
+    needsResync = true;
+    useStore.getState().set({ sseConnected: false });
+    source.close();
+    if (!await revalidateSession()) { stop(); return; }
+    if (stopped || es !== source) return;
+    es = null;
+    clearTimeout(timer);
+    timer = setTimeout(open, retry);
+    retry = Math.min(retry * 2, EVENTS_RETRY_MAX_MS);
+  }
+  /** Ask the server whether it is there: drop a stream it no longer serves, or end a wait early. */
+  async function check() {
+    if (stopped || sessionExpired() || probing || Date.now() - lastProbe < 3000) return;
+    probing = true; lastProbe = Date.now();
+    const source = es;
+    const up = await serverAnswers().finally(() => { probing = false; });
+    if (stopped || sessionExpired()) return;
+    if (source && es === source) { if (!up) void drop(source); return; }
+    if (!es && up && document.visibilityState !== 'hidden') { clearTimeout(timer); open(); }
+  }
+  /** The user is back or the network changed: reconnect now and resync on open. */
   const resume = () => {
     if (stopped || sessionExpired() || document.visibilityState === 'hidden') return;
     clearTimeout(timer);
-    es?.close();
-    resync();
+    es?.close(); es = null;
+    needsResync = true;
     open();
   };
-  // No event (pings included) for 45 s: the stream is stuck, so reconnect and resync even if hidden.
+  const focus = () => { if (!useStore.getState().sseConnected) void check(); };
+  const unreachable = () => { void check(); };
+  // No event (pings included) for 25 s: the stream is stuck, so reconnect and resync even if hidden.
   const watchdog = createSseWatchdog(() => {
     if (stopped || sessionExpired()) return;
     needsResync = true;
@@ -103,16 +144,20 @@ export function startEvents(): () => void {
     es?.close(); es = null;
     useStore.getState().set({ sseConnected: false });
     open(); // onopen resyncs rows, Bots and the computer
-  });
+  }, { onSuspect: () => { void check(); } });
   watchdog.start();
   document.addEventListener('visibilitychange', resume);
   window.addEventListener('online', resume);
+  window.addEventListener('focus', focus);
+  window.addEventListener('swarm:unreachable', unreachable);
   window.addEventListener('swarm:resume', resume);
   open();
   function stop() {
     stopped = true; clearTimeout(timer); es?.close(); watchdog.stop();
     document.removeEventListener('visibilitychange', resume);
     window.removeEventListener('online', resume);
+    window.removeEventListener('focus', focus);
+    window.removeEventListener('swarm:unreachable', unreachable);
     window.removeEventListener('swarm:resume', resume);
   }
   return stop;

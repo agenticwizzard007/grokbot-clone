@@ -1,8 +1,11 @@
 /**
- * MF-011: the server pings every 10 s. If nothing (not even a ping) arrives for 45 s the stream is
- * stuck behind a proxy or a dropped subscriber; force a reconnect and resync.
+ * MF-011: the server pings every 10 s. If nothing (not even a ping) arrives for 25 s (two missed
+ * pings) the stream is stuck behind a proxy or a dropped subscriber; force a reconnect and resync.
+ * A server that died behind a proxy can leave the stream open but silent, so after 12 s of silence
+ * (one missed ping) the client probes the server and reconnects at once if it does not answer.
  */
-export const SSE_STALE_MS = 45_000;
+export const SSE_STALE_MS = 25_000;
+export const SSE_SUSPECT_MS = 12_000;
 export const ROWS_FALLBACK_MS = 10_000;
 
 export interface WatchdogClock {
@@ -16,20 +19,27 @@ const realClock: WatchdogClock = {
   clearInterval: handle => clearInterval(handle as ReturnType<typeof setInterval>),
 };
 
-export function createSseWatchdog(onStale: () => void, opts: { staleMs?: number; checkMs?: number; clock?: WatchdogClock } = {}) {
+export function createSseWatchdog(onStale: () => void, opts: { staleMs?: number; suspectMs?: number; onSuspect?: () => void; checkMs?: number; clock?: WatchdogClock } = {}) {
   const staleMs = opts.staleMs ?? SSE_STALE_MS;
+  const suspectMs = opts.suspectMs ?? SSE_SUSPECT_MS;
   const clock = opts.clock ?? realClock;
   let last = clock.now();
+  let suspected = false;
   let handle: unknown;
   const check = () => {
-    if (clock.now() - last < staleMs) return;
-    last = clock.now(); // one reconnect per stale window
-    onStale();
+    const silent = clock.now() - last;
+    if (silent >= staleMs) {
+      last = clock.now(); suspected = false; // one reconnect per stale window
+      onStale();
+    } else if (silent >= suspectMs && !suspected) {
+      suspected = true; // one probe per silence
+      opts.onSuspect?.();
+    }
   };
   return {
     /** Call on open and on every message, including pings. */
-    beat() { last = clock.now(); },
-    start() { if (handle === undefined) { last = clock.now(); handle = clock.setInterval(check, opts.checkMs ?? 5_000); } },
+    beat() { last = clock.now(); suspected = false; },
+    start() { if (handle === undefined) { last = clock.now(); suspected = false; handle = clock.setInterval(check, opts.checkMs ?? 2_500); } },
     stop() { if (handle !== undefined) { clock.clearInterval(handle); handle = undefined; } },
     check,
   };

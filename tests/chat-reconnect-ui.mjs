@@ -1,0 +1,165 @@
+// Owner report (deploy freeze 2): "every time we perform a longer workflow, the connection error
+// fully breaks". A real app server is killed mid run and started again on the same database.
+// The open chat must reconnect on its own, pick up the run the server resumes, show the final
+// reply and drop the stale working state: no reload, no click. Runs on the web and with the
+// Mac and iOS WKWebView shell user agents. Local processes and a scripted model only.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import fs from 'node:fs/promises';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { chromium } from 'playwright';
+
+const root = process.cwd();
+const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'chat-reconnect-ui-'));
+const shots = path.join(root, '.context/chat-reconnect');
+await fs.mkdir(shots, { recursive: true });
+async function port() { const s = http.createServer().listen(0, '127.0.0.1'); await once(s, 'listening'); const n = s.address().port; await new Promise(r => s.close(r)); return n; }
+const apiPort = await port(), uiPort = await port(), modelPort = await port();
+const origin = `http://127.0.0.1:${uiPort}`;
+const FINAL = 'All three reports are merged into one summary. Revenue is up 12 percent and the two open risks are listed at the end.';
+
+// ---------- scripted model, outside the server so it survives the restart ----------
+// The first foreground call of each turn hangs (the server dies while it waits); any later call
+// for that turn, which only the automatic resume can make, answers with the final reply.
+const calls = new Map();
+let modelCalls = 0;
+let nextId = 0;
+const id = prefix => `${prefix}_fixture${++nextId}`;
+const model = http.createServer((req, res) => {
+  let raw = '';
+  req.on('data', chunk => { raw += chunk; });
+  req.on('end', () => {
+    const json = (code, body) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
+    if (req.method === 'GET' && req.url?.startsWith('/v1/models')) return json(200, { object: 'list', data: [{ id: 'openai/gpt-4.1', object: 'model' }] });
+    if (req.method !== 'POST' || !req.url?.startsWith('/v1/responses') || req.url.includes('compact')) return json(404, { error: { message: 'not mocked' } });
+    const body = JSON.parse(raw || '{}');
+    const input = Array.isArray(body.input) ? body.input : [];
+    const foreground = Array.isArray(body.tools) && body.tools.length > 0 && !body.text?.format?.schema;
+    let text = body.text?.format?.schema ? '{}' : 'Noted.';
+    if (foreground) {
+      const last = input.findLastIndex(item => item.role === 'user');
+      const content = last >= 0 ? input[last].content : '';
+      const prompt = typeof content === 'string' ? content : (content ?? []).map(part => part.text ?? '').join(' ');
+      const key = prompt.match(/run (\w+)/)?.[1] ?? prompt;
+      const count = (calls.get(key) ?? 0) + 1;
+      calls.set(key, count); modelCalls++;
+      if (count === 1) return; // hangs until the server process is killed
+      text = FINAL;
+    }
+    const item = { type: 'message', id: id('msg'), role: 'assistant', status: 'completed', content: [{ type: 'output_text', text, annotations: [] }] };
+    const response = { id: id('resp'), object: 'response', created_at: Math.floor(Date.now() / 1000), model: body.model, status: 'completed', output: [item], usage: { input_tokens: 100, output_tokens: 20, total_tokens: 120 } };
+    if (!body.stream) return json(200, response);
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
+    let seq = 0;
+    const ev = (type, data) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, sequence_number: seq++, ...data })}\n\n`);
+    ev('response.created', { response: { ...response, status: 'in_progress', output: [] } });
+    ev('response.output_item.added', { output_index: 0, item: { ...item, content: [], status: 'in_progress' } });
+    for (let i = 0; i < text.length; i += 24) ev('response.output_text.delta', { item_id: item.id, output_index: 0, content_index: 0, delta: text.slice(i, i + 24) });
+    ev('response.output_item.done', { output_index: 0, item });
+    ev('response.completed', { response });
+    res.end();
+  });
+}).listen(modelPort, '127.0.0.1');
+await once(model, 'listening');
+
+const env = {
+  PATH: process.env.PATH, NODE_ENV: 'test', SWARM_ROLE: 'standalone', DEV_LOGIN: '1',
+  DB_PATH: path.join(tmp, 'db'), FILES_DIR: path.join(tmp, 'files'), CLI_PROFILES_DIR: path.join(tmp, 'profiles'), SESSION_SECRET: 'chat-reconnect-local',
+  COMPUTER_PROVIDER: 'local', PORT: String(apiPort), APP_URL: origin, SERVER_URL: origin, SWARM_API: `http://127.0.0.1:${apiPort}`,
+  DIRECT_API_KEY: 'fixture', DIRECT_BASE_URL: `http://127.0.0.1:${modelPort}/v1`, LLM_PROVIDER: 'direct', OPENROUTER_API_KEY: '',
+  COMPOSIO_API_KEY: '', INKBOX_TUNNEL: '0', WHATSAPP_DISABLED: '1', MEMORY_CONSOLIDATE_IDLE_MINUTES: '0',
+};
+let log = '', server, vite, browser;
+function startServer() {
+  server = spawn(process.execPath, ['--import', 'tsx', 'tests/fixtures/chat-reconnect-server.mts'], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  for (const s of [server.stdout, server.stderr]) s.on('data', b => { log += b; });
+}
+async function until(fn, label, ms = 40_000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) { if (await fn()) return; await new Promise(r => setTimeout(r, 100)); }
+  throw new Error(`Timed out waiting for ${label}\n${log.slice(-4000)}`);
+}
+const healthy = () => fetch(`http://127.0.0.1:${apiPort}/api/health`).then(r => r.ok, () => false);
+
+try {
+  startServer();
+  await until(healthy, 'API');
+  vite = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', String(uiPort), '--strictPort'], { cwd: path.join(root, 'web'), env: { ...process.env, SWARM_API: env.SWARM_API }, stdio: ['ignore', 'pipe', 'pipe'] });
+  for (const s of [vite.stdout, vite.stderr]) s.on('data', b => { log += b; });
+  await until(() => fetch(origin).then(r => r.ok, () => false), 'Vite');
+  browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+
+  for (const scenario of [
+    { name: 'web', width: 1280 },
+    { name: 'Mac shell', width: 1280, native: 'macOS' },
+    { name: 'iOS shell', width: 390, native: 'iOS' },
+  ]) {
+    const context = await browser.newContext({ viewport: { width: scenario.width, height: scenario.width < 761 ? 844 : 900 },
+      ...(scenario.native ? { userAgent: `Mozilla/5.0 AppleWebKit/605.1.15 SwarmNative/1.0 (${scenario.native})` } : {}) });
+    assert.equal((await context.request.post(`${origin}/api/auth/dev`, { data: { email: `reconnect-${scenario.name.replace(/\W/g, '')}@example.test`, name: 'Fixture account' } })).status(), 200);
+    const { bots } = await (await context.request.get(`${origin}/api/bots`)).json();
+    const bot = bots.find(b => b.isPrimary);
+    await context.request.patch(`${origin}/api/bots/${bot.id}`, { data: { name: 'Quinn' } });
+    const page = await context.newPage(); page.setDefaultTimeout(30_000);
+    const errors = []; page.on('pageerror', e => errors.push(e.message));
+    await page.addInitScript(botId => { localStorage.setItem('swarm.selectedBot', botId); localStorage.setItem('swarm.detailsOpen', '0'); }, bot.id);
+    await page.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+    let documents = 0;
+    page.on('framenavigated', frame => { if (frame === page.mainFrame()) documents++; });
+    await page.goto(`${origin}/#bot/${encodeURIComponent(bot.id)}`);
+    await page.locator('.composer__input').first().waitFor();
+    const loadsBefore = documents;
+
+    const reads = [];
+    page.on('request', request => { const url = new URL(request.url()); if (url.pathname.startsWith('/api/')) reads.push({ path: url.pathname, at: Date.now() }); });
+    const prompt = `Merge the quarterly reports, run ${scenario.name.replace(/\W/g, '')}`;
+    const before = modelCalls;
+    assert.equal((await context.request.post(`${origin}/api/bots/${bot.id}/messages`, { data: { text: prompt } })).status(), 200);
+    await until(() => modelCalls > before, 'the run to reach the model');
+    // The run is working, as the user sees it.
+    await page.getByText(prompt, { exact: true }).waitFor();
+    const working = page.locator('.live-step:visible, .activity-line:visible');
+    await working.first().waitFor();
+
+    // Hard restart in the middle of the run, as a crash or a machine replacement does. Behind the
+    // dev proxy the event stream stays open and silent, the hard case: nothing tells the page.
+    server.kill('SIGKILL'); await once(server, 'exit');
+    const killedAt = Date.now();
+    await page.getByText('Connection lost').waitFor({ timeout: 30_000 });
+    const detectedMs = Date.now() - killedAt;
+    assert.ok(detectedMs < 25_000, `the lost server is noticed within one missed ping and a check (${detectedMs} ms)`);
+    if (scenario.name === 'web') await page.screenshot({ path: path.join(shots, 'during-restart.png') });
+    startServer();
+    await until(healthy, 'API after restart');
+    const upAt = Date.now();
+
+    // No reload, no click: the chat reconnects, resyncs and shows the reply of the resumed run.
+    await page.getByText(FINAL, { exact: true }).waitFor({ timeout: 30_000 });
+    const recoveredMs = Date.now() - upAt;
+    await until(async () => await page.getByText('Connection lost').count() === 0, 'connection notice to clear');
+    await until(async () => await working.count() === 0, 'the working line to finish');
+    assert.equal(await page.getByText('Preparing model context').count(), 0, 'no stale model context spinner');
+    assert.equal(await page.getByText('Waiting for model response').count(), 0, 'no stale model wait');
+    assert.equal(await page.getByText('Paused for an app update, resumed automatically', { exact: true }).count(), 1, 'the resume notice shows once');
+    assert.equal(await page.getByText(FINAL, { exact: true }).count(), 1, 'the reply shows once');
+    assert.equal(documents, loadsBefore, 'the page was never reloaded');
+    for (const path of ['/api/bots', '/api/computer', `/api/bots/${bot.id}/rows`]) {
+      assert.ok(reads.some(read => read.path === path && read.at >= upAt), `resync read ${path} after the restart`);
+    }
+    if (scenario.name === 'web') await page.screenshot({ path: path.join(shots, 'after-restart.png') });
+    assert.deepEqual(errors.filter(message => !/ResizeObserver loop/.test(message)), []);
+    await context.close();
+    console.log(`PASS ${scenario.name}: restart mid run noticed in ${detectedMs} ms, final reply ${recoveredMs} ms after the server was back, no reload or click`);
+  }
+} catch (error) {
+  console.error(log.slice(-3000));
+  throw error;
+} finally {
+  await browser?.close();
+  server?.kill('SIGKILL'); vite?.kill();
+  model.close();
+  await fs.rm(tmp, { recursive: true, force: true });
+}
