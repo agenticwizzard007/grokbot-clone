@@ -314,10 +314,20 @@ export function recoverCheckpointJob(jobId: string) {
  * it set would answer a second time. Cancel those waits and any fired follow-up turn that has not started.
  */
 function foldComputerJobFollowUps(jobId: string) {
+  if (!hasWaitsTable()) return;
   const time = now();
   db.prepare(`UPDATE agent_jobs SET state='cancelled',finished_at=? WHERE state='queued' AND id IN
     (SELECT fired_job_id FROM bot_waits WHERE origin_job_id=? AND kind='computer_job_done' AND fired_job_id IS NOT NULL)`).run(time, jobId);
   db.prepare("UPDATE bot_waits SET status='cancelled',decided_at=? WHERE origin_job_id=? AND kind='computer_job_done' AND status='waiting'").run(time, jobId);
+}
+
+/**
+ * bot_waits is created when agent/waits.ts loads. Boot recovery can run before that module is imported (it is
+ * not imported here because waits.ts imports jobs.ts, which imports this file), and without the table there is
+ * no wait to fold or read.
+ */
+function hasWaitsTable() {
+  return !!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bot_waits'").get();
 }
 
 /** Owner route calls this in a transaction. Same job ID makes double clicks idempotent. */
@@ -357,10 +367,40 @@ export function repeatedCheckpointWrite(jobId: string, tool: string, args: unkno
   const root = resumedRoot(jobId);
   if (!root) return undefined;
   const saved = db.prepare('SELECT resume_ordinal FROM job_checkpoints WHERE job_id=?').get(root.id) as { resume_ordinal: number | null } | undefined;
-  const match = db.prepare(`SELECT call_id FROM job_checkpoint_steps WHERE job_id=? AND tool=? AND args_hash=?
-    AND status='completed' AND (? IS NULL OR ordinal<=?) ORDER BY ordinal LIMIT 1`)
-    .get(root.id, tool, checkpointArgsHash(tool, args), saved?.resume_ordinal ?? null, saved?.resume_ordinal ?? null) as { call_id: string } | undefined;
+  const matches = db.prepare(`SELECT call_id,ordinal FROM job_checkpoint_steps WHERE job_id=? AND tool=? AND args_hash=?
+    AND status='completed' AND (? IS NULL OR ordinal<=?) ORDER BY ordinal`)
+    .all(root.id, tool, checkpointArgsHash(tool, args), saved?.resume_ordinal ?? null, saved?.resume_ordinal ?? null) as { call_id: string; ordinal: number }[];
+  // A click or key press is only the same action on the same page: the same "Next" ref on page 2 is new work.
+  // Fail-safe: when either page is unknown it still counts as a repeat and the owner is asked.
+  const current = screenTool(tool) ? currentPageUrl(root.id, jobId, saved?.resume_ordinal ?? null) : undefined;
+  const match = matches.find(m => { const page = current && pageUrlBefore(root.id, m.ordinal); return !page || page === current; });
   return match && checkpointSteps(root.id).find(step => step.callId === match.call_id);
+}
+
+const stepUrl = (evidence: string | null) => { try { return evidence ? JSON.parse(evidence).url as string | undefined : undefined; } catch { return undefined; } };
+/** The page a step acted on: the latest URL observed by an earlier step of the same run. */
+function pageUrlBefore(jobId: string, ordinal: number) {
+  const row = db.prepare(`SELECT evidence FROM job_checkpoint_steps WHERE job_id=? AND ordinal<? AND json_extract(evidence,'$.url') IS NOT NULL
+    ORDER BY ordinal DESC LIMIT 1`).get(jobId, ordinal) as { evidence: string } | undefined;
+  return stepUrl(row?.evidence ?? null);
+}
+/**
+ * The page the resumed run sees now: the latest URL observed after the resume point, by the run or its approval
+ * continuation. A URL from before the pause may be stale (the browser can be back on the form), so it never counts.
+ */
+function currentPageUrl(rootId: string, jobId: string, resumeOrdinal: number | null) {
+  if (resumeOrdinal === null) return undefined;
+  const row = db.prepare(`SELECT evidence FROM job_checkpoint_steps WHERE ((job_id=? AND ordinal>?) OR (job_id=? AND job_id!=?))
+    AND finished_at IS NOT NULL AND json_extract(evidence,'$.url') IS NOT NULL
+    ORDER BY finished_at DESC,ordinal DESC LIMIT 1`).get(rootId, resumeOrdinal, jobId, rootId) as { evidence: string } | undefined;
+  return stepUrl(row?.evidence ?? null);
+}
+
+/** Approval card title for a repeat. Screen actions say what is the same, so a new page is easy to tell apart. */
+export function repeatCheckpointTitle(botName: string, action: string, tool: string, step: number) {
+  return screenTool(tool)
+    ? `Allow ${botName} to ${action} again? Step ${step} did this same action at the same place before the app update. Allow it if the screen has moved on, for example a Next button on a new page.`
+    : `Allow ${botName} to ${action} again? This already completed as step ${step} before the app update.`;
 }
 
 export function resumingCheckpoint(jobId: string) { return !!jobFor(jobId)?.resume_mode; }
@@ -379,9 +419,9 @@ export function checkpointInspectionAllowed(jobId: string, tool: string) {
  * restart never turns them into unknown actions.
  */
 export function checkpointComputerJobs(jobId: string) {
-  return (db.prepare(`SELECT id,name,status FROM computer_jobs WHERE agent_job_id=? OR waiter_job_id=?
-    OR id IN (SELECT json_extract(spec,'$.jobId') FROM bot_waits WHERE origin_job_id=? AND kind='computer_job_done')
-    ORDER BY created_at DESC LIMIT 5`).all(jobId, jobId, jobId) as { id: string; name: string; status: string }[]);
+  const waited = hasWaitsTable() ? "OR id IN (SELECT json_extract(spec,'$.jobId') FROM bot_waits WHERE origin_job_id=@id AND kind='computer_job_done')" : '';
+  return (db.prepare(`SELECT id,name,status FROM computer_jobs WHERE agent_job_id=@id OR waiter_job_id=@id ${waited}
+    ORDER BY created_at DESC LIMIT 5`).all({ id: jobId }) as { id: string; name: string; status: string }[]);
 }
 
 /** The one quiet line a resumed run keeps in the chat. */
