@@ -138,18 +138,24 @@ Real run (a push, or manual `dry_run` off):
 2. Decodes `APP_STORE_CONNECT_KEY_P8` to a temporary `AuthKey.p8` with owner-only
    permissions, never prints it, and deletes it in an `always()` cleanup step. Native tool
    output is redacted before it is printed or saved as a log.
-3. `xcodebuild archive` with `-allowProvisioningUpdates` and the API key,
-   `DEVELOPMENT_TEAM=$APPLE_TEAM_ID`, `CODE_SIGN_STYLE=Automatic`,
-   `CURRENT_PROJECT_VERSION=<reserved build number>`. Xcode creates or updates the App ID
-   capabilities, the signing certificate and the provisioning profile through the API key.
+3. The shared manual signing bootstrap validates existing App IDs/capabilities and
+   creates or reuses an Apple Distribution identity in the dedicated CI keychain.
+   It creates/reuses an owned App Store profile per app/extension target. Archive
+   uses manual signing, the exact certificate fingerprint and per-target profiles,
+   with no provisioning-update or API flags. No development certificates are used.
 4. Verifies the archive (`scripts/apple-ios-verify-archive.sh`): bundle ID, version and
    build, minimum iOS 17, icon, launch screen, privacy manifest, usage strings, URL scheme,
-   no ATS exceptions, no test hooks.
-5. `xcodebuild -exportArchive` with `method app-store-connect`, `destination upload`,
-   `signingStyle automatic`, `teamID`, `manageAppVersionAndBuildNumber false`. This signs
-   with a cloud managed distribution certificate and uploads straight to App Store
-   Connect. If that fails it exports an `.ipa` and uploads it with `xcrun altool` and the
-   same API key.
+   no ATS exceptions, no test hooks. The shared signing verifier additionally checks
+   distribution identity, team, application identifier, profile UUID and no debugger access.
+5. `xcodebuild -exportArchive` uses `method=app-store-connect`, `destination=export`,
+   manual signing and a per-bundle profile map without changing the reserved build.
+   The `.ipa` uploads with altool, or iTMSTransporter if altool is unavailable. An
+   uncertain upload is never retried through another tool.
+
+See [Apple release runner](apple-release-runner.md) for the persistent CI keychain,
+exact profile cleanup, stale-state recovery and cache inspection/reset instructions.
+The default/login/system keychains are never modified, and no Apple certificates
+or profiles are revoked/deleted.
 
 The build then appears in App Store Connect > TestFlight after Apple's processing (usually
 10 to 30 minutes). Internal testers can install it right away; external testers need a
@@ -235,14 +241,12 @@ App Review must be able to sign in. Do not use a real person's account. Plan:
    the project uses `A77YW376ZH`).
 3. **Bundle ID**: Certificates, Identifiers & Profiles > Identifiers. Register (or confirm)
    the App ID `so.swarms.app` with the **Sign in with Apple** capability enabled (Primary
-   App ID). Xcode can also create it during the first real run, but registering it by hand
-   is more predictable.
+   App ID). CI requires an existing App ID and never creates or changes its capabilities.
 4. **App record**: App Store Connect > Apps > + > New App: platform iOS, name "Swarm" (or an
    available variant), primary language, bundle ID `so.swarms.app`, SKU of your choice.
 5. **API key**: App Store Connect > Users and Access > Integrations > App Store Connect API >
-   Team Keys > Generate. Role **App Manager** with access to Certificates, Identifiers &
-   Profiles and to cloud managed distribution certificates (an **Admin** key also works and
-   is needed if Xcode reports it may not create certificates). Download `AuthKey_<KEYID>.p8`
+   Team Keys > Generate. Use the **Admin** team key with access to Certificates,
+   Identifiers & Profiles for the shared manual-signing bootstrap. Download `AuthKey_<KEYID>.p8`
    once and note the Key ID and the Issuer ID.
 6. **Sign in with Apple for the live app**: on the Services ID used for web sign-in
    (`so.swarms.app.web`), add the domain `swarm-team-app.fly.dev` and the return URL

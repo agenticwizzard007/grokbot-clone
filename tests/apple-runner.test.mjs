@@ -40,8 +40,8 @@ test('private artifacts and keys are scoped to the job with unconditional cleanu
     if (workflow.jobs.archive) {
       assert.equal(steps.find(s => s.name === 'Restore signing state').if, 'always()');
       assert.equal(steps.find(s => s.name === 'Remove the API key').if, 'always()');
-      assert.match(steps.find(s => s.name === 'Export and upload to TestFlight').run, /\$API_PRIVATE_KEYS_DIR\/AuthKey_/);
-      assert.match(steps.find(s => s.name === 'Archive and sign').run, /--keychain \$APPLE_SIGNING_KEYCHAIN/);
+      assert.match(steps.find(s => s.name === 'Export and upload to TestFlight').run, /apple-testflight-upload.py/);
+      assert.match(steps.find(s => s.name === 'Archive and sign').run, /--keychain.*\$APPLE_SIGNING_KEYCHAIN/);
     }
     for (const step of steps.filter(s => s.run)) {
       assert.doesNotMatch(step.run, /(?:~|\$HOME)\//);

@@ -37,16 +37,18 @@ Developer ID profile or Sparkle seed is required for this lane.
 | `APP_STORE_CONNECT_KEY_P8` | Base64 encoding of the complete `.p8` PEM file |
 | `APPLE_TEAM_ID` | Ten-character Apple Developer Team ID |
 
-Xcode receives `-allowProvisioningUpdates`, the three API authentication arguments,
-`DEVELOPMENT_TEAM` and automatic signing. The archive does not override
-`CODE_SIGN_IDENTITY`: Xcode signs it with an Apple Development identity and automatic
-profile. The app identifier/profile must authorize Sign in with Apple. Export then
-re-signs for distribution using `method=app-store-connect`, automatic signing and
-`destination=upload`. Xcode selects the Apple Distribution and Mac Installer
-Distribution identities itself, including cloud signing through the Admin API key;
-ExportOptions does not pin a locally installed certificate. If direct
-export/upload fails, it exports a `.pkg` and uploads with `altool --type macos` and
-the same API key. Export does not change the reserved build number.
+The shared manual bootstrap creates or reuses Apple Distribution and Mac Installer
+Distribution identities in `$HOME/.swarm-ci-signing/swarm-ci.keychain-db`. It never
+uses a development identity, changes the default keychain, or revokes certificates.
+An existing App ID with Sign in with Apple enabled is required. Each target gets an
+owned App Store profile, selected by exact bundle ID and certificate.
+
+Archive and export use manual signing without provisioning-update or API flags.
+Export uses `method=app-store-connect`, `destination=export`, exact signing identity
+fingerprints and a per-bundle profile map. The exported `.pkg` uploads with altool,
+or iTMSTransporter if altool is unavailable. An uncertain upload is never retried
+through another tool. The reserved build number is unchanged. See
+[Apple release runner](apple-release-runner.md) for cache recovery and cleanup.
 
 Key files are mode 0600, PEM lines use the iOS masking mechanism, and all Xcode/altool
 output passes through `apple-release-redact.py` before it reaches logs. An `always()`
@@ -71,15 +73,14 @@ never stages the unsandboxed Node, Playwright or control-host payload.
 `scripts/apple-mac-verify-archive.sh` checks bundle ID, version/build, macOS 14 minimum,
 category, encryption declaration, icon, privacy manifest, microphone usage text,
 callback scheme, both CPU architectures, default ATS policy, and absence of Sparkle,
-MacControl payload and Debug hooks. Signed archives require an Apple Development
-or Apple Distribution identity for the configured team, a matching unexpired profile,
+MacControl payload and Debug hooks. Signed archives require the selected Apple
+Distribution identity for the configured team, a matching unexpired App Store profile,
 and the effective sandbox entitlements in **both** architecture slices. Application
-and team identifiers must match in both the signature and profile. A development
-archive may contain registered devices and profile-authorized debugger access;
-`app-store-connect` export replaces development signing with distribution signing.
-Developer ID identities/profiles, unauthorized debugger access and extra sandbox
-exceptions are rejected. Archive verification does not claim to verify the final
-exported distribution signature. Unsigned runs check the entitlement template;
+and team identifiers must match in both the signature and profile. Development and
+Developer ID identities/profiles, debugger access and extra sandbox exceptions are
+rejected. The shared verifier also checks the exact certificate fingerprint and
+profile UUID. Archive verification does not claim to verify the final package.
+Unsigned runs check the entitlement template;
 they cannot prove effective signing entitlements.
 
 ## Sandbox decisions and limitations

@@ -1,0 +1,244 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { mkdtempSync, readFileSync, writeFileSync, rmSync, statSync, mkdirSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { X509Certificate, createHash } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import YAML from 'yaml';
+import { AppleAPI, certificateInfo, ensureCertificate, ensureProfile, findBundle, profileCheck, targetGraph, configureTargets, Native, verifyArchive, manualExportOptions } from '../scripts/apple-signing-bootstrap.mjs';
+import { safeBuildNumberDiagnostic } from '../scripts/apple-ios-build-number.mjs';
+
+const team = 'SYNTHETIC1', future = '2099-01-01T00:00:00Z';
+const dir = mkdtempSync(path.join(tmpdir(), 'ci-signing-tests-'));
+process.on('exit', () => rmSync(dir, { recursive: true, force: true }));
+function fixture(name, type = 'DISTRIBUTION') {
+  const keyPath = path.join(dir, name + '.key'), certPath = path.join(dir, name + '.pem');
+  const result = spawnSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '30', '-subj', `/OU=${team}/CN=${type === 'DISTRIBUTION' ? 'Apple Distribution' : '3rd Party Mac Developer Installer'}: Synthetic`, '-keyout', keyPath, '-out', certPath], { encoding: 'utf8' });
+  assert.equal(result.status, 0, 'Synthetic certificate generation failed');
+  const cert = new X509Certificate(readFileSync(certPath));
+  return { id: name, attributes: { certificateType: type, certificateContent: cert.raw.toString('base64'), expirationDate: future }, keyPath, key: readFileSync(keyPath), csr: 'synthetic CSR' };
+}
+const record = fixture('distribution'), installer = fixture('installer', 'MAC_INSTALLER_DISTRIBUTION'), other = fixture('other');
+const info = certificateInfo(record, team);
+function nativeFixture({ valid = [], all = valid, pending = record } = {}) {
+  const calls = [];
+  return { calls, identities: () => new Set(all), verifyIdentity: c => valid.includes(c.fingerprint), remember: c => calls.push(['remember', c.id]), clearPending: t => calls.push(['clear', t]),
+    pending: () => (calls.push(['pending']), pending), importIdentity: c => (calls.push(['import', c.id]), valid.push(c.fingerprint), all.push(c.fingerprint)) };
+}
+
+test('API permits only reads and distribution/profile creation, refuses cross-origin pages, and emits allowlisted diagnostics', async () => {
+  const requests = [];
+  const api = new AppleAPI(() => 'synthetic-token', async (url, options) => { requests.push({ url, options }); return Response.json({ errors: [{ status: '409', code: 'LIMIT', title: 'Certificate limit', detail: 'No certificate was revoked.', source: 'omit this', headers: 'omit this too' }] }, { status: 409 }); });
+  for (const [url, method] of [['/v1/certificates/id', 'DELETE'], ['/v1/bundleIds', 'POST'], ['/v1/profiles/id', 'PATCH'], ['https://example.invalid/v1/apps', 'GET']]) await assert.rejects(api.call(url, method));
+  assert.equal(requests.length, 0);
+  await assert.rejects(api.call('/v1/certificates', 'POST', { type: 'certificates' }), error => {
+    const text = safeBuildNumberDiagnostic(error, 'allocation', ['synthetic-token']);
+    assert.match(text, /409.*LIMIT/); assert.doesNotMatch(text, /Authorization|synthetic-token|omit this/); return true;
+  });
+  assert.equal(requests.length, 1);
+});
+
+test('valid cached distribution and legacy-named Mac installer identities are reused without POST or generating a key', async () => {
+  for (const cert of [record, installer]) {
+    const fingerprint = certificateInfo(cert, team).fingerprint;
+    const native = nativeFixture({ valid: [fingerprint] });
+    const chosen = await ensureCertificate({ call: () => assert.fail('No API creation') }, native, cert.attributes.certificateType, team, [cert]);
+    assert.equal(chosen.id, cert.id); assert.deepEqual(native.calls, [['remember', cert.id], ['clear', cert.attributes.certificateType]]);
+  }
+});
+
+test('untrusted local identity fails without issuing another certificate', async () => {
+  const native = nativeFixture({ all: [info.fingerprint] });
+  await assert.rejects(ensureCertificate({}, native, 'DISTRIBUTION', team, [record]), /not trusted/);
+  assert.equal(native.calls.length, 0);
+});
+
+test('missing private identity creates only distribution cert, imports it and removes pending key only after verification', async () => {
+  const native = nativeFixture(), calls = [];
+  const api = { call: async (...args) => { calls.push(args); return { data: record }; } };
+  await ensureCertificate(api, native, 'DISTRIBUTION', team, [other]);
+  assert.equal(calls.length, 1); assert.equal(calls[0][1], 'POST');
+  assert.equal(calls[0][2].attributes.certificateType, 'DISTRIBUTION');
+  assert.deepEqual(native.calls.map(c => c[0]), ['pending', 'import', 'remember', 'clear']);
+});
+
+test('uncertain creation is recovered from matching pending private key without a second POST', async () => {
+  const native = nativeFixture();
+  await ensureCertificate({ call: () => assert.fail('No new certificate') }, native, 'DISTRIBUTION', team, [record]);
+  assert.deepEqual(native.calls.map(c => c[0]), ['pending', 'import', 'remember', 'clear']);
+});
+
+test('certificate limit lists safe inventory and retains pending key; no revocation is attempted', async () => {
+  const api = new AppleAPI(() => 'token', async () => Response.json({ errors: [{ code: 'ENTITY_ERROR.ATTRIBUTE.INVALID', title: 'Certificate limit' }] }, { status: 409 }));
+  const native = nativeFixture();
+  await assert.rejects(ensureCertificate(api, native, 'DISTRIBUTION', team, [other]), error => {
+    const text = safeBuildNumberDiagnostic(error, 'allocation');
+    assert.match(text, /existingCertificates.*other.*DISTRIBUTION/);
+    assert.doesNotMatch(text, /PRIVATE KEY|synthetic CSR|certificateContent/); return true;
+  });
+  assert.deepEqual(native.calls, [['pending']]);
+});
+
+test('bundle lookup requires one exact identifier and required capabilities, never creates App IDs', async () => {
+  const target = { bundle: 'so.swarms.app', entitlements: { 'com.apple.developer.applesignin': ['Default'] } };
+  const bundles = [{ id: 'mac', attributes: { identifier: 'so.swarms.app.macos' } }, { id: 'ios', attributes: { identifier: target.bundle } }];
+  const paths = [], api = { all: async url => { paths.push(url); return url.includes('Capabilities') ? [{ attributes: { capabilityType: 'APPLE_ID_AUTH' } }] : bundles; } };
+  assert.equal((await findBundle(api, target)).id, 'ios'); assert.match(paths[0], /limit=200/);
+  await assert.rejects(findBundle({ all: async () => [] }, target), /so.swarms.app.*0 exact matches/);
+  await assert.rejects(findBundle({ all: async url => url.includes('Capabilities') ? [] : bundles }, target), /APPLE_ID_AUTH/);
+  await assert.rejects(findBundle(api, { ...target, bundle: 'so.swarms.app.widget' }), /so.swarms.app.widget.*0 exact matches/);
+});
+
+const target = { bundle: 'so.swarms.app', entitlements: { 'com.apple.developer.applesignin': ['Default'] } };
+const owned = { id: 'p', attributes: { name: 'swarm-ci IOS_APP_STORE so.swarms.app', profileState: 'ACTIVE', expirationDate: future, profileContent: 'synthetic' } };
+function profileAPI(profiles, certID = record.id) {
+  const calls = [];
+  return { calls, all: async url => url.includes('/certificates') ? [{ id: certID }] : profiles,
+    call: async (url, method, data) => { calls.push([url, method, data]); return { data: method === 'POST' ? { id: 'new', attributes: { ...data.attributes, profileContent: 'synthetic' } } : { id: 'bundle' } }; } };
+}
+test('own active matching profile is reused, other profiles are not adopted', async () => {
+  const api = profileAPI([owned]);
+  assert.equal((await ensureProfile(api, target, { id: 'bundle' }, info, 'ios')).id, 'p');
+  assert.ok(api.calls.every(c => c[1] !== 'POST'));
+  const foreign = profileAPI([{ ...owned, attributes: { ...owned.attributes, name: 'Owner profile' } }]);
+  assert.equal((await ensureProfile(foreign, target, { id: 'bundle' }, info, 'ios')).id, 'new');
+});
+test('invalid, expired and different-cert profiles are retained and replacements get unique names', async () => {
+  for (const [attrs, cert] of [[{ profileState: 'INVALID' }, record.id], [{ expirationDate: '2000-01-01' }, record.id], [{}, 'other']]) {
+    const api = profileAPI([{ ...owned, attributes: { ...owned.attributes, ...attrs } }], cert);
+    const result = await ensureProfile(api, target, { id: 'bundle' }, info, 'ios');
+    assert.ok(result.attributes.name.startsWith(owned.attributes.name + ' '));
+    assert.equal(api.calls.filter(c => c[1] === 'POST').length, 1);
+    assert.ok(api.calls.every(c => !['DELETE', 'PATCH'].includes(c[1])));
+  }
+});
+
+test('profiles must grant exact team, app ID, distribution certificate and capabilities', () => {
+  const grants = { 'application-identifier': `${team}.${target.bundle}`, 'com.apple.developer.team-identifier': team, ...target.entitlements };
+  const profile = { TeamIdentifier: [team], ApplicationIdentifierPrefix: [team], ExpirationDate: future, DeveloperCertificates: [record.attributes.certificateContent], Entitlements: grants };
+  assert.equal(profileCheck(profile, target, info, team), `${team}.${target.bundle}`);
+  for (const change of [{ ProvisionedDevices: ['device'] }, { ProvisionsAllDevices: true }, { ExpirationDate: '2000-01-01' }, { DeveloperCertificates: [other.attributes.certificateContent] }, { Entitlements: { ...grants, 'get-task-allow': true } }, { Entitlements: { ...grants, 'com.apple.developer.applesignin': [] } }]) assert.throws(() => profileCheck({ ...profile, ...change }, target, info, team));
+});
+
+test('embedded extension graph gets distinct manual profiles and matching export mappings', () => {
+  const project = { rootObject: 'project', objects: { project: { attributes: { TargetAttributes: { app: { ProvisioningStyle: 'Automatic' }, extension: { ProvisioningStyle: 'Automatic' } } } },
+    app: { isa: 'PBXNativeTarget', name: 'Swarm-iOS', productType: 'com.apple.product-type.application', buildConfigurationList: 'appConfigs', dependencies: ['dep'] },
+    extension: { isa: 'PBXNativeTarget', name: 'Widget', productType: 'com.apple.product-type.app-extension', buildConfigurationList: 'extensionConfigs' },
+    dep: { target: 'extension' }, appConfigs: { buildConfigurations: ['c1'] }, extensionConfigs: { buildConfigurations: ['c2'] }, c1: { buildSettings: {} }, c2: {} } };
+  const targets = targetGraph(project, 'Swarm-iOS').map(t => ({ ...t, bundle: t.id === 'app' ? 'so.swarms.app' : 'so.swarms.app.widget' }));
+  const profiles = Object.fromEntries(targets.map(t => [t.bundle, { name: 'profile ' + t.bundle }]));
+  configureTargets(project, targets, profiles, info.fingerprint, team, '/private path/ci.keychain-db');
+  assert.equal(targets.length, 2);
+  const options = manualExportOptions(info, certificateInfo(installer, team), profiles, team);
+  assert.equal(options.destination, 'export'); assert.equal(options.signingStyle, 'manual');
+  assert.equal(options.manageAppVersionAndBuildNumber, false);
+  assert.equal(options.signingCertificate, info.fingerprint);
+  assert.equal(options.installerSigningCertificate, certificateInfo(installer, team).fingerprint);
+  assert.deepEqual(options.provisioningProfiles, { 'so.swarms.app': 'profile so.swarms.app', 'so.swarms.app.widget': 'profile so.swarms.app.widget' });
+  for (const [config, bundle] of [['c1', 'so.swarms.app'], ['c2', 'so.swarms.app.widget']]) {
+    assert.equal(project.objects[config].buildSettings.CODE_SIGN_STYLE, 'Manual');
+    assert.equal(project.objects[config].buildSettings.PROVISIONING_PROFILE_SPECIFIER, 'profile ' + bundle);
+    assert.equal(project.objects[config].buildSettings.OTHER_CODE_SIGN_FLAGS, '--keychain "/private path/ci.keychain-db"');
+  }
+  delete project.objects.dep.target;
+  assert.throws(() => targetGraph(project, 'Swarm-iOS'), /Unresolved/);
+});
+
+test('PKCS12 imports grant only signing tools; temporary key files are removed on failure', () => {
+  writeFileSync(path.join(dir, 'keychain-password.txt'), 'synthetic-password', { mode: 0o600 });
+  const calls = [];
+  const run = (exe, args, options) => {
+    calls.push([exe, args]);
+    if (exe === 'openssl') {
+      assert.equal(args[args.indexOf('-passout') + 1], 'env:SWARM_CI_P12_PASSWORD');
+      assert.ok(options.env.SWARM_CI_P12_PASSWORD); writeFileSync(args[args.indexOf('-out') + 1], 'synthetic', { mode: 0o600 });
+    }
+    if (exe === 'security' && args[0] === 'import') {
+      assert.equal(statSync(args[1]).mode & 0o777, 0o600);
+      assert.deepEqual(args.slice(args.indexOf('-T')), ['-T', '/usr/bin/codesign', '-T', '/usr/bin/productbuild', '-T', '/usr/bin/security']);
+      throw new Error('mock import failure');
+    }
+    return '';
+  };
+  const native = new Native(dir, '/ci.keychain-db', dir, team, run);
+  assert.throws(() => native.importIdentity(info, record), /mock import failure/);
+  const temporary = calls.find(c => c[0] === 'security')[1][1];
+  assert.throws(() => statSync(temporary), /ENOENT/);
+});
+
+test('both workflows use manual bootstrap/export and always restore cached keychain without automatic provisioning', () => {
+  for (const platform of ['ios', 'mac']) {
+    const workflow = YAML.parse(readFileSync(`.github/workflows/${platform}-testflight.yml`, 'utf8'));
+    const steps = workflow.jobs.archive.steps, step = name => steps.find(s => s.name === name);
+    assert.deepEqual(Object.keys(workflow.on).sort(), ['push', 'workflow_dispatch']);
+    assert.match(step('Prepare manual distribution signing').if, /DRY_RUN == 'false'/);
+    assert.equal(step('Restore signing state').if, 'always()');
+    assert.match(step('Restore signing state').run, /apple-signing-keychain.py restore$/);
+    assert.ok(steps.indexOf(step('Restore stale CI signing state')) < steps.indexOf(step('Prepare manual distribution signing')));
+    assert.match(step('Archive and sign').run, /CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="\$APPLE_DISTRIBUTION_IDENTITY"/);
+    assert.doesNotMatch(step('Archive and sign').run + step('Export and upload to TestFlight').run, /allowProvisioning|authenticationKey|CODE_SIGN_STYLE=Automatic/);
+    assert.match(step('Export and upload to TestFlight').run, /apple-testflight-upload.py/);
+    assert.match(step('Archive (unsigned dry run)').run, /CODE_SIGNING_ALLOWED=NO/);
+    for (const s of steps.filter(s => s.run)) assert.equal(spawnSync('bash', ['-n'], { input: s.run }).status, 0, s.name);
+  }
+});
+
+test('native trust checks use explicit leaf verification rather than -v enumeration, for both certificate types', () => {
+  writeFileSync(path.join(dir, 'keychain-password.txt'), 'synthetic-password', { mode: 0o600 });
+  for (const cert of [record, installer]) {
+    const candidate = certificateInfo(cert, team), calls = [];
+    const native = new Native(dir, '/isolated/ci.keychain-db', dir, team, (exe, args) => {
+      calls.push(args);
+      if (args[0] === 'find-identity') return `1) ${candidate.fingerprint} "${candidate.name}"\n0 valid identities found`;
+      assert.equal(args[0], 'verify-cert');
+      assert.equal(new X509Certificate(readFileSync(args[args.indexOf('-c') + 1])).fingerprint, candidate.cert.fingerprint);
+      assert.equal(args[args.indexOf('-p') + 1], cert === record ? 'codeSign' : 'basic');
+      assert.equal(args[args.indexOf('-k') + 1], '/isolated/ci.keychain-db');
+      return '';
+    });
+    assert.ok(native.identities().has(candidate.fingerprint)); assert.equal(native.verifyIdentity(candidate), true);
+    assert.ok(calls.every(c => !c.includes('-v')));
+    assert.equal(existsSync(path.join(dir, `verify-${candidate.type}.cer`)), false);
+  }
+});
+
+test('pinned intermediate import is idempotent and a checksum mismatch never reaches security import', async () => {
+  const cert = info.cert, file = 'SyntheticIntermediate.cer', bytes = cert.raw;
+  let pem = '', imports = 0;
+  const native = new Native(dir, '/isolated/ci.keychain-db', dir, team, (_exe, args) => {
+    if (args[0] === 'find-certificate') return pem;
+    assert.equal(args[0], 'import'); imports++; pem = cert.toString(); return '';
+  });
+  const hashes = { [file]: createHash('sha256').update(bytes).digest('hex') };
+  await native.intermediates(async () => new Response(bytes), hashes);
+  await native.intermediates(() => assert.fail('Must use cached public certificate'), hashes);
+  assert.equal(imports, 1);
+  writeFileSync(path.join(dir, file), 'wrong certificate');
+  await assert.rejects(native.intermediates(() => assert.fail('No download for cached file'), hashes), /checksum/);
+  assert.equal(imports, 1);
+});
+
+test('archive verifier rejects wrong distribution certificate, team, debug access and profile without leaking public extraction files', () => {
+  const folder = mkdtempSync(path.join(dir, 'archive-')), app = path.join(folder, 'Products/Applications/Swarm.app');
+  mkdirSync(app, { recursive: true });
+  const plist = object => spawnSync('python3', ['-c', 'import sys,json,plistlib; sys.stdout.buffer.write(plistlib.dumps(json.load(sys.stdin)))'], { input: JSON.stringify(object) }).stdout;
+  writeFileSync(path.join(app, 'Info.plist'), plist({ CFBundleIdentifier: target.bundle }));
+  const plan = { team, fingerprint: info.fingerprint, profiles: { [target.bundle]: { appId: `${team}.${target.bundle}`, uuid: 'profile-uuid' } } };
+  writeFileSync(path.join(folder, 'manual-signing-plan.json'), JSON.stringify(plan));
+  let signing = info, signedTeam = team, uuid = 'profile-uuid', debugging = false;
+  const run = (exe, args) => {
+    if (exe === 'security') return plist({ UUID: uuid });
+    if (args.includes('--extract-certificates')) { writeFileSync(args[args.indexOf('--extract-certificates') + 1] + '0', signing.cert.raw); return ''; }
+    if (args.includes('--entitlements')) return plist({ 'application-identifier': `${team}.${target.bundle}`, 'com.apple.developer.team-identifier': team, 'get-task-allow': debugging });
+    if (args.includes('--display')) return `Authority=Apple Distribution: Synthetic\nTeamIdentifier=${signedTeam}\n`;
+    return '';
+  };
+  verifyArchive(folder, folder, run);
+  signing = certificateInfo(other, team);
+  assert.throws(() => verifyArchive(folder, folder, run), /differs from the selected/);
+  assert.equal(existsSync(path.join(folder, 'archive-certificate-0')), false);
+  signing = info; signedTeam = 'OTHERTEAM1'; assert.throws(() => verifyArchive(folder, folder, run), /identity\/team/);
+  signedTeam = team; debugging = true; assert.throws(() => verifyArchive(folder, folder, run), /permits debugging/);
+  debugging = false; uuid = 'another-profile'; assert.throws(() => verifyArchive(folder, folder, run), /different provisioning profile/);
+});

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Job-owned build files and signing cleanup for persistent Apple runners."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -57,6 +58,10 @@ def snapshot_profiles(directory, bundle_id, team_id):
 
 
 def restore_profiles(directory):
+    installed = directory / "profiles-installed.json"
+    if installed.exists():
+        cleanup_installed_profiles(json.loads(installed.read_text()))
+        installed.unlink()
     state = directory / "profiles-before.json"
     if not state.exists():
         return
@@ -81,6 +86,22 @@ def restore_profiles(directory):
                             and app_id in [p + "." + saved["bundle_id"] for p in prefixes]):
                         path.unlink()
     state.unlink()
+
+
+def cleanup_installed_profiles(entries):
+    """Remove only CI-installed inodes, retaining pre-existing/replaced profiles."""
+    parents = [Path.home() / p for p in PROFILE_DIRS]
+    for entry in entries:
+        for name in ("path", "staged"):
+            path = Path(entry[name])
+            if path.parent not in parents or (name == "staged" and not path.name.startswith(".swarm-ci-")):
+                raise RuntimeError("Unexpected installed profile path")
+            if not path.exists() or path.is_symlink():
+                continue
+            info = path.stat()
+            if (info.st_dev == entry["device"] and info.st_ino == entry["inode"]
+                    and hashlib.sha256(path.read_bytes()).hexdigest() == entry["sha256"]):
+                path.unlink()
 
 
 def restore(directory):
