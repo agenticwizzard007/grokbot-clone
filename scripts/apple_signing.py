@@ -6,6 +6,7 @@ import secrets
 import shlex
 import stat
 import subprocess
+import apple_tool_diagnostics
 
 
 class SecurityCommandError(RuntimeError):
@@ -17,18 +18,23 @@ class KeychainUnlockError(SecurityCommandError):
 
 
 def security(*args):
+    argv = ['security', *map(str, args)]
+    apple_tool_diagnostics.remember_secrets(argv)
     try:
-        result = subprocess.run(['security', *map(str, args)], capture_output=True,
+        result = subprocess.run(argv, capture_output=True,
                                 stdin=subprocess.DEVNULL, timeout=120)
-    except subprocess.TimeoutExpired:
-        raise RuntimeError('CI security command timed out after 120s; no interactive input is allowed. Restore CI signing state and rerun bootstrap.') from None
+    except subprocess.TimeoutExpired as error:
+        detail = json.dumps(apple_tool_diagnostics.diagnostic(argv, error.stderr))
+        raise RuntimeError('CI security command timed out after 120s; no interactive input is allowed. Restore CI signing state and rerun bootstrap. ' + detail) from None
+    except OSError as error:
+        raise RuntimeError('CI security could not start: ' + json.dumps(apple_tool_diagnostics.diagnostic(argv, str(error)))) from None
     if result.returncode:
         output = (result.stdout + result.stderr).decode(errors='replace')
         interaction = any(value.lower() in output.lower() for value in ('User interaction is not allowed', 'errSecInteractionNotAllowed', 'errSecInternalComponent'))
         message = ('CI security refused noninteractive access. Restore CI signing state and rerun bootstrap; never enter a login-keychain password.'
                    if interaction else f'CI security {args[0]} failed (exit {result.returncode}); no interactive input is allowed.')
         error = KeychainUnlockError if args[0] == 'unlock-keychain' else SecurityCommandError
-        raise error(message)
+        raise error(message + ' ' + json.dumps(apple_tool_diagnostics.diagnostic(argv, result.stderr)))
     return result.stdout
 
 

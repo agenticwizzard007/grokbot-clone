@@ -146,6 +146,7 @@ class ReleasePolicyTests(unittest.TestCase):
     def test_credential_errors_do_not_echo_command_arguments(self):
         with patch.object(release.subprocess, "run") as run:
             run.return_value.returncode = 1
+            run.return_value.stderr = b"SecKeychainItemImport: private-password failed"
             with self.assertRaisesRegex(ValueError, "security failed") as caught:
                 release.run("security", "import", "secret-file", "-P", "private-password")
             self.assertNotIn("private-password", str(caught.exception))
@@ -289,6 +290,26 @@ class PublicationTests(unittest.TestCase):
             publish.verify(self.folder, self.tag, self.sha)
 
 class NoninteractiveSigningTests(unittest.TestCase):
+    def test_native_failure_and_timeout_include_sanitized_diagnostics(self):
+        cases = [
+            ('codesign', '--force', '--sign', 'synthetic-identity', '/Users/owner/Swarm.app'),
+            ('security', 'import', '/Users/owner/identity.p12', '-P', 'synthetic-sensitive-value'),
+            ('xcrun', 'notarytool', 'submit', '--key-id', 'synthetic-sensitive-value'),
+        ]
+        for args in cases:
+            result = subprocess.CompletedProcess(args, 1, b'', b'/Users/owner/build: errSecInternalComponent synthetic-sensitive-value')
+            stderr = io.StringIO()
+            with self.subTest(tool=args[0]), patch.dict(release.os.environ, {'SYNTHETIC_TOKEN': 'synthetic-sensitive-value'}), patch.object(release.subprocess, 'run', return_value=result), contextlib.redirect_stderr(stderr), self.assertRaises(ValueError):
+                release.run(*args)
+            text = stderr.getvalue()
+            self.assertIn('errSecInternalComponent', text); self.assertIn(args[1], text)
+            self.assertNotIn('/Users/owner', text); self.assertNotIn('synthetic-sensitive-value', text)
+        stderr = io.StringIO()
+        error = subprocess.TimeoutExpired('codesign', 120, stderr=b'/Users/owner/Swarm.app: resource fork detritus')
+        with patch.object(release.subprocess, 'run', side_effect=error), contextlib.redirect_stderr(stderr), self.assertRaisesRegex(ValueError, 'timed out'):
+            release.run('codesign', '--verify', '/Users/owner/Swarm.app')
+        self.assertIn('resource fork detritus', stderr.getvalue()); self.assertNotIn('/Users/owner', stderr.getvalue())
+
     def test_every_signing_operation_unlocks_and_import_reapplies_partition_list(self):
         with tempfile.TemporaryDirectory() as folder:
             private = Path(folder); keychain = private / 'signing-synthetic.keychain-db'

@@ -109,7 +109,7 @@ exporting private keys or printing the password:
 
 ```sh
 python3 scripts/apple-signing-keychain.py restore-stale
-security find-identity -p basic "$HOME/.swarm-ci-signing/swarm-ci.keychain-db"
+python3 -c 'import json,pathlib; print(json.dumps(json.loads((pathlib.Path.home()/".swarm-ci-signing/state.json").read_text()), indent=2))'
 ```
 
 Keep a secure backup of the whole 0700 cache. Losing it loses the private keys;
@@ -180,3 +180,20 @@ All three release workflows recover stale CI state at startup. Always-cleanup
 restores the prior search list, removes the persistent CI entry, and locks it.
 Developer ID cleanup locks and deletes only its temporary job keychain. The login
 and system keychains are never unlocked, read for items, made default or modified.
+
+## Archive verification and native diagnostics
+
+The shared TestFlight verifier inspects each executable architecture explicitly.
+It binds the optional certificate-extraction prefix with
+`--extract-certificates=<prefix>`; a separate argument may be interpreted as another
+bundle path. Entitlement XML is read from stdout using `--entitlements :-`, while
+identity details come from stderr. Each slice must match the selected Apple
+Distribution fingerprint, team, profile and approved entitlements. Mac requires
+sandbox; nested signatures retain deep, strict verification across architectures.
+
+Both signing lanes report a sanitized command argument list and the final 20 lines
+(up to 4096 characters) of stderr when a native tool fails. The shared renderer
+masks credential arguments, known environment credentials, generated passwords,
+JWTs, private-key blocks and absolute home paths before truncating. It never emits
+stdout or falls back to raw output if rendering fails. Interaction failures still
+stop with recovery instructions; timeout diagnostics retain safe partial stderr.

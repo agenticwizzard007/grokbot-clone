@@ -37,6 +37,7 @@ DOWNLOADER_ENTITLEMENTS = {"com.apple.security.app-sandbox": True, "com.apple.se
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 import apple_signing
+import apple_tool_diagnostics
 APP = ROOT / "apple/build-distribution/Build/Products/Release/Swarm.app"
 OUTPUT = ROOT / "apple/build-release"
 MACHO = {bytes.fromhex(x) for x in ("feedface", "cefaedfe", "feedfacf", "cffaedfe", "cafebabe", "bebafeca", "cafebabf", "bfbafeca")}
@@ -55,6 +56,8 @@ _SIGNING_CONTEXT = None
 
 
 def native_process(args, **kwargs):
+    apple_tool_diagnostics.remember_secrets(args)
+    apple_tool_diagnostics.remember_secrets(env=kwargs.get("env"))
     tool = Path(str(args[0])).name
     protected = tool in ('codesign', 'productbuild', 'xcodebuild', 'altool') or (tool == 'xcrun' and len(args) > 1 and args[1] == 'altool')
     if tool == 'security':
@@ -70,8 +73,13 @@ def native_process(args, **kwargs):
         kwargs['timeout'] = 120
     try:
         result = subprocess.run(args, **kwargs)
-    except subprocess.TimeoutExpired:
+    except subprocess.TimeoutExpired as error:
+        print(json.dumps(apple_tool_diagnostics.diagnostic(args, error.stderr)), file=sys.stderr)
         raise ValueError(f'CI {tool} timed out; interactive signing is forbidden. Restore CI signing state and rerun.') from None
+    except OSError as error:
+        raise ValueError(f'CI {tool} could not start: ' + json.dumps(apple_tool_diagnostics.diagnostic(args, str(error)))) from None
+    if result.returncode:
+        print(apple_tool_diagnostics.failure(args, result), file=sys.stderr)
     if result.returncode and any(marker in (result.stderr or b'').lower() for marker in
             (b'user interaction is not allowed', b'errsecinteractionnotallowed', b'errsecinternalcomponent')):
         raise ValueError(f'CI {tool} refused noninteractive signing. Restore CI signing state and rerun; never enter a login-keychain password.')
@@ -89,7 +97,7 @@ def native_process(args, **kwargs):
 def run(*args, **kwargs):
     result = native_process([str(a) for a in args], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                             env=child_environment(), **kwargs)
-    # Never include argv/stderr here: import/partition-list/notary commands carry secrets.
+    # native_process reports sanitized command arguments and a bounded stderr tail.
     require(result.returncode == 0, f"{Path(args[0]).name} failed (exit {result.returncode}); no release produced")
     return result.stdout
 

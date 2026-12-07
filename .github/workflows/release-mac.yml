@@ -12,6 +12,7 @@ on:
       - 'scripts/apple-runner.py'
       - 'scripts/apple_signing.py'
       - 'scripts/apple-signing-keychain.py'
+      - 'scripts/apple_tool_diagnostics.py'
       - '.github/workflows/release-mac.yml'
   workflow_dispatch:
     inputs:

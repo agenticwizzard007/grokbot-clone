@@ -21,6 +21,7 @@ def load(name, file):
 keys = load('ci_keys', 'apple-signing-keychain.py')
 runner = load('ci_runner', 'apple-runner.py')
 upload = load('ci_upload', 'apple-testflight-upload.py')
+import apple_tool_diagnostics as diagnostics
 
 class KeychainTests(unittest.TestCase):
     def setUp(self):
@@ -238,5 +239,75 @@ class UploadTests(unittest.TestCase):
     def test_no_uploader_fails_before_key_copy(self):
         with self.assertRaisesRegex(RuntimeError, 'Neither altool nor iTMSTransporter'):
             upload.uploader(lambda args, **kwargs: subprocess.CompletedProcess(args, 1))
+
+class NativeDiagnosticTests(unittest.TestCase):
+    def setUp(self):
+        self.saved = set(diagnostics._SECRET_VALUES)
+        diagnostics._SECRET_VALUES.clear()
+        self.addCleanup(lambda: diagnostics._SECRET_VALUES.update(self.saved))
+        self.addCleanup(diagnostics._SECRET_VALUES.clear)
+
+    def test_command_flags_survive_but_credentials_and_home_paths_do_not(self):
+        cases = [
+            ['security', 'unlock-keychain', '-p', 'opaque-a', '/Users/owner/ci.keychain-db'],
+            ['security', 'import', '/Users/owner/identity.p12', '-P', 'opaque-a'],
+            ['security', 'set-key-partition-list', '-S', 'apple-tool:,apple:,codesign:', '-k', 'opaque-a'],
+            ['xcrun', 'notarytool', 'submit', '--key', '/private/Auth.p8', '--key-id', 'opaque-a', '--issuer', 'opaque-b'],
+            ['openssl', 'pkcs12', '-passout', 'pass:opaque-a'],
+            ['tool', '--password=opaque-a'],
+        ]
+        for argv in cases:
+            with self.subTest(tool=argv[:2]):
+                report = diagnostics.diagnostic(argv, 'opaque-a opaque-b /Users/owner/build: errSecInternalComponent',
+                                                env={'APP_STORE_CONNECT_ISSUER_ID': 'opaque-b'})
+                text = json.dumps(report)
+                self.assertNotIn('opaque-a', text); self.assertNotIn('opaque-b', text)
+                self.assertNotIn('/Users/owner', text)
+                self.assertEqual(report['command'][0], argv[0])
+                self.assertIn('errSecInternalComponent', report['stderrTail'])
+        # -p means public PEM here, and -k means a keychain path, not a password.
+        argv = ['security', 'find-certificate', '-p', '/Users/owner/ci.keychain-db']
+        self.assertEqual(diagnostics.diagnostic(argv, '', env={})['command'],
+                         ['security', 'find-certificate', '-p', '[HOME]/ci.keychain-db'])
+
+    def test_material_is_redacted_before_bounding_tail(self):
+        pem = '-----BEGIN PRIVATE KEY-----\n' + 'private-material\n' * 35 + '-----END PRIVATE KEY-----'
+        jwt = 'eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJzeW50aGV0aWMifQ.c2lnbmF0dXJl'
+        report = diagnostics.diagnostic(['codesign', '--verify'], 'old\n' * 30 + pem + '\n' + jwt + '\npassword: unknown-value\nkey=another-value\nerrSecInternalComponent', env={})
+        text = json.dumps(report)
+        for forbidden in ['private-material', jwt, 'unknown-value', 'another-value']:
+            self.assertNotIn(forbidden, text)
+        self.assertIn('errSecInternalComponent', text)
+        self.assertLessEqual(len(report['stderrTail']), 4096)
+        self.assertLessEqual(len(report['stderrTail'].splitlines()), 20)
+        report = diagnostics.diagnostic(['codesign'], 'x' * 10000, env={})
+        self.assertEqual(len(report['stderrTail']), 4096)
+
+    def test_generated_password_is_remembered_even_after_successful_command(self):
+        result = subprocess.CompletedProcess([], 0, b'', b'')
+        with patch.object(keys.apple_signing.subprocess, 'run', return_value=result):
+            keys.apple_signing.security('unlock-keychain', '-p', 'fresh-random-value', '/ci')
+        result = subprocess.CompletedProcess([], 1, b'', b'SecKeychainItemImport: errSecInternalComponent fresh-random-value')
+        with patch.object(keys.apple_signing.subprocess, 'run', return_value=result), self.assertRaises(RuntimeError) as caught:
+            keys.apple_signing.security('find-identity', '/ci')
+        self.assertNotIn('fresh-random-value', str(caught.exception))
+        self.assertIn('SecKeychainItemImport', str(caught.exception))
+        self.assertIn('errSecInternalComponent', str(caught.exception))
+        self.assertIn('find-identity', str(caught.exception))
+
+    def test_timeout_preserves_safe_partial_stderr_only(self):
+        error = subprocess.TimeoutExpired('security', 120, stderr=b'errSecInternalComponent hidden-value')
+        with patch.object(keys.apple_signing.subprocess, 'run', side_effect=error), self.assertRaises(RuntimeError) as caught:
+            keys.apple_signing.security('unlock-keychain', '-p', 'hidden-value', '/ci')
+        self.assertIn('timed out', str(caught.exception))
+        self.assertIn('errSecInternalComponent', str(caught.exception))
+        self.assertNotIn('hidden-value', str(caught.exception))
+
+    def test_renderer_failure_does_not_echo_input(self):
+        result = subprocess.run([sys.executable, str(ROOT / 'scripts/apple_tool_diagnostics.py')],
+                                input=b'invalid json synthetic-sensitive-data', capture_output=True, timeout=10)
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(json.loads(result.stdout), {'detail': 'Sanitized native-tool diagnostic unavailable.'})
+        self.assertEqual(result.stderr, b'')
 
 if __name__ == '__main__': unittest.main()

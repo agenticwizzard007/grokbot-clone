@@ -4,6 +4,7 @@ import { X509Certificate, createHash, createPrivateKey, randomBytes } from 'node
 import * as fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { isDeepStrictEqual } from 'node:util';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { appleToken, BuildNumberError, safeBuildNumberDiagnostic } from './apple-ios-build-number.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -19,6 +20,14 @@ const check = (condition, stage, message) => { if (!condition) fail(stage, messa
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const future = value => Number.isFinite(Date.parse(value)) && Date.parse(value) > Date.now() + 3600_000;
 
+export function nativeDiagnostic(executable, args, stderr, env = process.env) {
+  const report = spawnSync('python3', [path.join(ROOT, 'scripts/apple_tool_diagnostics.py')], {
+    encoding: 'utf8', input: JSON.stringify({ argv: [executable, ...args], stderr: String(stderr || ''), env,
+      secrets: [...issuedTokens] }), maxBuffer: 1024 * 1024, timeout: 10_000,
+  });
+  try { if (report.status === 0) return JSON.parse(report.stdout); } catch { /* No raw fallback. */ }
+  return { detail: 'Sanitized native-tool diagnostic unavailable.' };
+}
 export function command(executable, args = [], options = {}, execute = spawnSync) {
   const { allowedStatuses = [0], stderr: useStderr, ...spawnOptions } = options;
   const environment = spawnOptions.env || process.env;
@@ -40,7 +49,8 @@ export function command(executable, args = [], options = {}, execute = spawnSync
   if (!allowedStatuses.includes(result.status)) {
     const interaction = /User interaction is not allowed|errSecInteractionNotAllowed|errSecInternalComponent/i.test(String(result.stderr || ''));
     fail('native tool', interaction ? `${path.basename(executable)} refused noninteractive signing. Restore CI signing state and rerun bootstrap; never enter a login-keychain password.` :
-      `${path.basename(executable)} failed (exit ${result.status ?? 'unavailable or timed out'}); raw output omitted.`);
+      `${path.basename(executable)} failed (exit ${result.status ?? 'unavailable or timed out'}).`,
+      nativeDiagnostic(executable, args, result.stderr, environment));
   }
   return useStderr ? result.stderr : result.stdout;
 }
@@ -351,33 +361,60 @@ export function verifyArchive(archive, job, run = command) {
         const info = decodePlist(fs.readFileSync(path.join(bundle, mac ? 'Contents/Info.plist' : 'Info.plist')));
         const expected = plan.profiles[info.CFBundleIdentifier];
         check(expected, 'archive', `Unexpected embedded app/extension ${info.CFBundleIdentifier}.`);
+        check(typeof info.CFBundleExecutable === 'string' && /^[^/\\]+$/.test(info.CFBundleExecutable), 'archive', 'Bundle executable is missing or invalid.');
         found.add(info.CFBundleIdentifier);
-        run('codesign', ['--verify', '--deep', '--strict', bundle]);
-        const details = run('codesign', ['--display', '--verbose=4', bundle], { stderr: true });
-        check(details.includes('Authority=Apple Distribution:') && details.split('\n').includes(`TeamIdentifier=${plan.team}`), 'archive', 'Archive does not have the expected distribution identity/team.');
-        const prefix = path.join(job, 'archive-certificate-');
-        try {
-          run('codesign', ['--display', '--extract-certificates', prefix, bundle]);
-          check(new X509Certificate(fs.readFileSync(prefix + '0')).fingerprint.replaceAll(':', '') === plan.fingerprint,
-            'archive', 'Archive signing certificate differs from the selected CI identity.');
-        } finally {
-          for (const name of fs.readdirSync(job).filter(n => /^archive-certificate-\d+$/.test(n))) fs.unlinkSync(path.join(job, name));
-        }
-        const entitlements = decodePlist(run('codesign', ['--display', '--entitlements', ':-', bundle]));
-        if (expected.entitlements) check(JSON.stringify(entitlements['com.apple.developer.applesignin']) ===
-          JSON.stringify(expected.entitlements['com.apple.developer.applesignin']), 'archive', 'Signed Apple sign-in entitlement differs from the profile-approved signing plan.');
-        check(!entitlements['get-task-allow'] && !entitlements['com.apple.security.get-task-allow'], 'archive', 'Distribution archive permits debugging.');
-        check((entitlements['application-identifier'] || entitlements['com.apple.application-identifier']) === expected.appId && entitlements['com.apple.developer.team-identifier'] === plan.team, 'archive', 'Signed application/team identifier mismatch.');
+        // Deep verification covers nested frameworks, dylibs and helpers across
+        // all their slices. Display defaults to only the host slice, so select
+        // each actual executable architecture explicitly for the remaining checks.
+        run('codesign', ['--verify', '--deep', '--strict', '--all-architectures', bundle]);
+        const executable = path.join(bundle, mac ? 'Contents/MacOS' : '', info.CFBundleExecutable);
+        const architectures = [...new Set(run('lipo', ['-archs', executable]).trim().split(/\s+/))];
+        check(architectures.length > 0 && architectures.every(arch => /^[A-Za-z0-9_]+$/.test(arch)), 'archive', 'Invalid executable architecture list.');
         const profile = decodePlist(run('security', ['cms', '-D', '-i', path.join(bundle, mac ? 'Contents/embedded.provisionprofile' : 'embedded.mobileprovision')]));
         check(profile.UUID === expected.uuid, 'archive', 'Archive embedded a different provisioning profile.');
+        const requested = expected.entitlements || {};
+        check(profileCheck(profile, { bundle: info.CFBundleIdentifier, entitlements: requested }, { fingerprint: plan.fingerprint }, plan.team) === expected.appId,
+          'archive', 'Embedded profile application identifier differs from the signing plan.');
+        const appPrefix = expected.appId.slice(0, -info.CFBundleIdentifier.length);
+        const expanded = JSON.parse(JSON.stringify(requested).replaceAll('$(AppIdentifierPrefix)', appPrefix)
+          .replaceAll('$(TeamIdentifierPrefix)', plan.team + '.').replaceAll('$(PRODUCT_BUNDLE_IDENTIFIER)', info.CFBundleIdentifier));
+        for (const architecture of architectures) {
+          const slice = ['--architecture', architecture];
+          const details = run('codesign', ['--display', '--verbose=4', ...slice, bundle], { stderr: true }).split(/\r?\n/).map(line => line.trim());
+          check(details.find(line => line.startsWith('Authority='))?.startsWith('Authority=Apple Distribution:') && details.includes(`TeamIdentifier=${plan.team}`),
+            'archive', `Archive does not have the expected distribution identity/team (${architecture}).`);
+          const certificates = fs.mkdtempSync(path.join(job, 'archive-certificate-'));
+          try {
+            const prefix = path.join(certificates, 'leaf-');
+            // This option has an optional argument. A separate prefix can be
+            // parsed as another input path; bind it using '=' instead.
+            run('codesign', ['--display', ...slice, `--extract-certificates=${prefix}`, bundle]);
+            check(fs.existsSync(prefix + '0'), 'archive', `codesign did not extract the signing certificate (${architecture}).`);
+            check(new X509Certificate(fs.readFileSync(prefix + '0')).fingerprint.replaceAll(':', '') === plan.fingerprint,
+              'archive', `Archive signing certificate differs from the selected CI identity (${architecture}).`);
+          } finally { fs.rmSync(certificates, { recursive: true, force: true }); }
+          // XML is on stdout for ':-'; codesign display diagnostics are on stderr.
+          const entitlements = decodePlist(run('codesign', ['--display', ...slice, '--entitlements', ':-', bundle]));
+          check(!entitlements['get-task-allow'] && !entitlements['com.apple.security.get-task-allow'], 'archive', 'Distribution archive permits debugging.');
+          if (mac) check(entitlements['com.apple.security.app-sandbox'] === true, 'archive', `Mac App Store sandbox is missing (${architecture}).`);
+          for (const [key, value] of Object.entries(expanded)) check(isDeepStrictEqual(entitlements[key], value), 'archive', `Signed entitlement differs from the profile-approved plan: ${key} (${architecture}).`);
+          const automatic = new Set(['application-identifier', 'com.apple.application-identifier', 'com.apple.developer.team-identifier',
+            'keychain-access-groups', 'get-task-allow', 'com.apple.security.get-task-allow', 'beta-reports-active']);
+          check(Object.keys(entitlements).every(key => key in expanded || automatic.has(key)), 'archive', `Unexpected signed entitlement (${architecture}).`);
+          check((entitlements['application-identifier'] || entitlements['com.apple.application-identifier']) === expected.appId && entitlements['com.apple.developer.team-identifier'] === plan.team, 'archive', 'Signed application/team identifier mismatch.');
+          const groups = entitlements['keychain-access-groups'] || [];
+          check(Array.isArray(groups) && groups.every(group => group === expected.appId || expanded['keychain-access-groups']?.includes(group)), 'archive', 'Unexpected shared keychain access.');
+          if ('beta-reports-active' in entitlements) check(entitlements['beta-reports-active'] === profile.Entitlements['beta-reports-active'], 'archive', 'Beta reporting entitlement is not authorized by the profile.');
+        }
       }
       visit(bundle);
     }
   }
   visit(path.join(archive, 'Products/Applications'));
   check(Object.keys(plan.profiles).every(bundle => found.has(bundle)), 'archive', 'An expected embedded app/extension was not archived.');
-  console.log('Manual distribution archive identities, teams and embedded profiles verified.');
+  console.log('Manual distribution archive identities, teams, entitlements and embedded profiles verified in every architecture.');
 }
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   process.umask(0o077);
   try {
