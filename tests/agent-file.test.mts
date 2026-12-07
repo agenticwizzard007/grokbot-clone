@@ -6,6 +6,8 @@ import { after, test } from 'node:test';
 import { deflateRawSync } from 'node:zlib';
 import { z } from 'zod';
 import { stringify, parse as parseYaml } from 'yaml';
+import type { AgentFile } from '../server/src/agent-file/schema.js';
+import type { FlowModel, FlowNode } from '../server/src/flow/model-types.js';
 
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-agent-file-'));
 Object.assign(process.env, { DB_PATH: path.join(temp, 'test.db'), FILES_DIR: path.join(temp, 'files'), SESSION_SECRET: 'agent-file-test-only', COMPUTER_PROVIDER: 'local', SWARM_ROLE: 'standalone', COMPOSIO_API_KEY: '', SWARM_NO_SCHEDULER: '1' });
@@ -119,7 +121,9 @@ test('cross-account round trip preserves portable content and creates only pause
   assert.equal((db.prepare('SELECT count(*) n FROM knowledge_grants WHERE user_id=?').get(other) as any).n, 0);
   assert.equal((db.prepare('SELECT count(*) n FROM agent_jobs WHERE bot_id=?').get(summary.botId) as any).n, 0);
   const second = exportAgent(other, summary.botId);
-  // Runtime flow IDs/cache timestamps/state belong to the new bot. Nothing from the old graph is trusted.
+  // This fixture has live connections, messaging and handoffs that import intentionally
+  // leaves pending. Compare their portable requirements here; the next round-trip
+  // test compares the complete flow with matching pending integration context.
   const portable = (a: any) => { const b = structuredClone(a); delete b.exportedAt; delete b.flow; b.agent.name = ''; b.routines.forEach((r: any) => r.enabled = false); return b; };
   assert.deepEqual(portable(second), portable(first));
   assert.notEqual((second.flow as any).botId, (first.flow as any).botId);
@@ -130,6 +134,79 @@ test('cross-account round trip preserves portable content and creates only pause
   assert.ok(flowRoutines.every((n: any) => n.state === 'disabled'));
   assert.equal((await app.request(`/api/bots/${summary.botId}/export`, { headers: cookie(owner) })).status, 404);
 });
+/** Keep flow semantics; normalize only fresh identity, cache and paused-runtime fields. */
+function normalizedRoundTrip(agent: AgentFile) {
+  const result = structuredClone(agent), flow = result.flow as unknown as FlowModel;
+  const identities = new Map([[flow.botId, 'portable-agent']]);
+  const generatedResource = (node: FlowNode) => ['routine', 'event', 'skill'].includes(node.kind);
+  for (const lane of flow.lanes) for (const node of lane.nodes) if (generatedResource(node)) {
+    const resourceId = node.id.split(':').slice(2).join(':');
+    assert.ok(resourceId, 'The generated resource reference must be present');
+    identities.set(resourceId, encodeURIComponent(`${node.kind}:${node.label}:${node.detail ?? ''}`));
+  }
+  const references = (value: string) => [...identities].reduce((text, [id, stable]) => text.split(id).join(stable), value);
+  const { botId, version, generatedAt, inputsHash, ...stableFlow } = flow;
+  assert.ok(botId && Number.isInteger(version) && Number.isFinite(generatedAt) && inputsHash);
+  for (const lane of stableFlow.lanes) {
+    for (const node of lane.nodes) {
+      node.id = references(node.id);
+      node.target.hash = references(node.target.hash);
+      if (node.target.focus) node.target.focus = references(node.target.focus);
+      if (node.kind === 'routine' || node.kind === 'event') {
+        assert.ok(['ok', 'disabled'].includes(node.state), 'Unexpected routine state must not be hidden');
+        assert.ok(node.badge === undefined || node.badge === 'Paused');
+        node.state = 'disabled'; node.badge = 'Paused';
+      }
+    }
+    // These collections sort on generated IDs (and, for routines, enabled state).
+    // Keep the positions and order of authored steps and all other nodes intact.
+    const resources = lane.nodes.filter(generatedResource).sort((a, b) => a.id.localeCompare(b.id));
+    let at = 0;
+    lane.nodes = lane.nodes.map(node => generatedResource(node) ? resources[at++] : node);
+  }
+  const repeats = agent.routines.some(r => r.kind === 'schedule' && r.enabled);
+  assert.deepEqual(stableFlow.loopBack, repeats ? { kind: 'repeats', label: 'Repeats' } : { kind: 'waits', label: 'Waits for the next trigger' });
+  stableFlow.loopBack = { kind: 'waits', label: 'Waits for the next trigger' };
+  result.flow = stableFlow as unknown as AgentFile['flow'];
+  result.exportedAt = '';
+  result.agent.name = '';
+  result.routines.forEach(routine => { routine.enabled = false; });
+  return result;
+}
+
+test('round trip compares the complete flow after normalizing metadata and paused status', () => {
+  const source = 'roundtrip-flow-source', destination = 'roundtrip-flow-destination';
+  for (const account of [source, destination]) db.prepare('INSERT INTO users(id,email,name,created_at) VALUES(?,?,?,?)').run(account, `${account}@example.com`, 'Tester', time);
+  // Both accounts have the same pending integration context. This retains the rich
+  // portable requirements without pretending import reconnects apps or creates links.
+  const staged = importAgent(source, parseAgentUpload(encodeAgentZip(exportAgent(owner, bot.id))));
+  db.prepare("UPDATE routines SET enabled=1 WHERE bot_id=? AND schedule NOT LIKE 'event:%'").run(staged.botId);
+  const first = parseAgentUpload(encodeAgentZip(exportAgent(source, staged.botId)));
+  const imported = importAgent(destination, first);
+  const second = parseAgentUpload(encodeAgentZip(exportAgent(destination, imported.botId)));
+  assert.deepEqual(first.flow, getFlow(source, staged.botId));
+  assert.deepEqual(second.flow, getFlow(destination, imported.botId));
+  assert.notEqual((first.flow as unknown as FlowModel).botId, (second.flow as unknown as FlowModel).botId);
+  assert.ok(first.routines.some(routine => routine.kind === 'schedule' && routine.enabled));
+  assert.ok(first.routines.filter(routine => routine.kind === 'event').every(routine => !routine.enabled));
+  assert.ok(second.routines.every(routine => !routine.enabled));
+  assert.deepEqual(normalizedRoundTrip(second), normalizedRoundTrip(first));
+  assert.equal((second.flow as unknown as FlowModel).lanes.find(lane => lane.id === 'steps')!.nodes.filter(node => node.kind === 'skill').length, 2);
+
+  // Guard the assertion itself: meaningful flow and portable-content regressions
+  // must still fail instead of disappearing inside the normalization.
+  for (const mutate of [
+    (a: AgentFile) => { a.routines[0].prompt += ' Changed requirement.'; },
+    (a: AgentFile) => { (a.flow as unknown as FlowModel).lanes[0].nodes[0].detail = 'A different schedule'; },
+    (a: AgentFile) => { (a.flow as unknown as FlowModel).lanes.find(lane => lane.id === 'steps')!.nodes[0].label = 'A different action'; },
+    (a: AgentFile) => { (a.flow as unknown as FlowModel).lanes.find(lane => lane.id === 'steps')!.nodes.pop(); },
+    (a: AgentFile) => { (a.flow as unknown as FlowModel).lanes[0].nodes[0].target.hash += '/wrong-destination'; },
+  ]) {
+    const changed = structuredClone(second); mutate(changed);
+    assert.notDeepEqual(normalizedRoundTrip(changed), normalizedRoundTrip(first));
+  }
+});
+
 test('JSON, YAML and multipart imports work with distinct fresh identities', async () => {
   const a = exportAgent(owner, bot.id), ids = new Set<string>();
   for (const [content, type] of [[JSON.stringify(a), 'application/json'], [stringify(a), 'application/yaml']]) {
