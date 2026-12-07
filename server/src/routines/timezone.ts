@@ -111,11 +111,14 @@ function humanJobText(botId: string, jobId: string, text: string): string {
 
 /** Durable human input survives plan holds, approval continuations and restart recovery.
  * Follow only owned job links; generated wait/system prompts never become human evidence. */
-function jobEvidence(input: ZoneInput, sources: string[]): { text: string; createdAt: number }[] {
+function jobEvidence(input: ZoneInput, sources: string[], oldestLinkedAt: number): { text: string; createdAt: number }[] {
   const evidence: { text: string; createdAt: number }[] = [];
   const seen = new Set<string>();
   const readJob = db.prepare('SELECT trigger,created_at FROM agent_jobs WHERE id=? AND user_id=? AND bot_id=?');
   let id = input.jobId;
+  // The current request may itself be old after a hold or restart. Ordinary parent links
+  // can instead come from an unrelated unanswered question, so they do not inherit this exemption.
+  let sameRequest = true;
   while (id && !seen.has(id) && seen.size < 1000) {
     seen.add(id);
     const job = readJob.get(id, input.userId, input.botId) as { trigger: string; created_at: number } | undefined;
@@ -123,13 +126,24 @@ function jobEvidence(input: ZoneInput, sources: string[]): { text: string; creat
     let trigger: any;
     try { trigger = JSON.parse(job.trigger); } catch { break; }
     if (!trigger || trigger.audience === 'internal' || (trigger.roomId && !sources.includes(trigger.roomId))) break;
-    if (trigger.type === 'user' && typeof trigger.text === 'string') evidence.push({ text: humanJobText(input.botId, id, trigger.text), createdAt: job.created_at });
+    if (trigger.type === 'user' && typeof trigger.text === 'string' && (sameRequest || job.created_at >= oldestLinkedAt)) {
+      evidence.push({ text: humanJobText(input.botId, id, trigger.text), createdAt: job.created_at });
+    }
     let parent: unknown;
+    let replaysRequest = false;
     if (trigger.type === 'wait' && typeof trigger.waitId === 'string') {
       const wait = db.prepare("SELECT origin_job_id FROM bot_waits WHERE id=? AND user_id=? AND bot_id=? AND kind='limit_reset' AND fired_job_id=?")
         .get(trigger.waitId, input.userId, input.botId, id) as { origin_job_id: string | null } | undefined;
       parent = wait?.origin_job_id;
-    } else if (['user', 'resume', 'system'].includes(trigger.type)) parent = trigger.restartOfJobId ?? trigger.parentJobId;
+      replaysRequest = !!parent;
+    } else if (['user', 'resume', 'system'].includes(trigger.type)) {
+      parent = trigger.restartOfJobId ?? trigger.parentJobId;
+      replaysRequest = typeof trigger.restartOfJobId === 'string' || trigger.type === 'resume';
+      // User retries already carry their original human text in the current trigger. A
+      // parentJobId alone cannot prove a replay: admission may link it to a pending card.
+    }
+    // A later restart/resume must not resurrect an old context ancestor across a question link.
+    sameRequest = sameRequest && replaysRequest;
     id = typeof parent === 'string' ? parent : undefined;
   }
   return evidence;
@@ -143,8 +157,8 @@ function userNamedZone(input: ZoneInput, zone: string): boolean {
     const room = db.prepare("SELECT members FROM bots WHERE id=? AND user_id=? AND kind='room'").get(roomId, userId) as { members: string } | undefined;
     try { if (room && JSON.parse(room.members).includes(botId)) sources.push(roomId); } catch { /* Invalid membership is not evidence. */ }
   }
-  const evidence = jobEvidence(input, sources);
   const time = Date.now();
+  const evidence = jobEvidence(input, sources, time - REPLAY_MS);
   const oldest = Math.max(time - REPLAY_MS, evidence.reduce((at, item) => Math.min(at, item.createdAt), time - RECENT_MS));
   const limit = evidence.length ? REPLAY_MESSAGES : RECENT_MESSAGES;
   const rows = db.prepare(`SELECT r.body,r.created_at FROM rows r JOIN bots b ON b.id=r.bot_id AND b.generation=r.generation

@@ -266,10 +266,10 @@ test('ungrounded update to Tokyo or the account zone preserves a paused London r
   }
 });
 
-for (const correction of ['none', 'rejected', 'rejected-before-many-messages', 'chosen-again']) test(`three-hour held replay uses the latest human zone evidence: ${correction}`, async () => {
+for (const correction of ['none', 'rejected', 'rejected-before-many-messages', 'chosen-again', 'held-30-hours']) test(`held replay uses the latest human zone evidence: ${correction}`, async () => {
   const { acceptJob, beginJob, finishJob } = await import('../server/src/agent/jobs.js');
   const { createWait, scanWaits } = await import('../server/src/agent/waits.js');
-  const f = await fixture(), old = Date.now() - 3 * 3600_000;
+  const f = await fixture(), old = Date.now() - (correction === 'held-30-hours' ? 30 : 3) * 3600_000;
   const text = 'Check my notes daily at 9, use London time.';
   const row = appendRow(f.bot.id, 'message', { type: 'message', role: 'user', text });
   db.prepare('UPDATE rows SET created_at=? WHERE bot_id=? AND seq=?').run(old, f.bot.id, row.seq);
@@ -281,7 +281,7 @@ for (const correction of ['none', 'rejected', 'rejected-before-many-messages', '
     const row = appendRow(f.bot.id, 'message', { type: 'message', role: 'user', text });
     db.prepare('UPDATE rows SET created_at=? WHERE bot_id=? AND seq=?').run(Date.now() - age, f.bot.id, row.seq);
   };
-  if (correction !== 'none') addHuman("Actually don't use London time.", 2 * 3600_000);
+  if (correction.startsWith('rejected') || correction === 'chosen-again') addHuman("Actually don't use London time.", 2 * 3600_000);
   if (correction === 'rejected-before-many-messages') for (let i = 0; i < 8; i++) addHuman(`Unrelated note ${i}.`, 30 * 60_000 - i);
   if (correction === 'chosen-again') addHuman('Use London time after all.', 90 * 60_000);
   const beforeRows = humanRows();
@@ -297,6 +297,60 @@ for (const correction of ['none', 'rejected', 'rejected-before-many-messages', '
   assert.equal(routine(f).timezone, correction.startsWith('rejected') ? 'Asia/Dubai' : 'Europe/London');
   assert.equal(humanRows(), beforeRows, 'the replay did not append a new human row');
   assert.equal((await scanWaits(Date.now() + 60_000)).fired.length, 0);
+});
+
+for (const pending of [true, false]) test(`messages route ignores a four-day-old question parent zone (pending=${pending})`, async () => {
+  const f = await fixture(), now = Date.now(), old = now - 4 * 86400_000;
+  // The setup must predate the unanswered work card, or repairActiveSetup would dismiss it
+  // before admission and silently turn the pending-card repro into the no-card control.
+  db.prepare('UPDATE bots SET created_at=? WHERE id=?').run(now - 10 * 86400_000, f.bot.id);
+  db.prepare('UPDATE bot_setups SET confirmed_at=? WHERE bot_id=?').run(now - 10 * 86400_000, f.bot.id);
+  await run(f, 'Remind me at 3pm London time to call mum.', 'ask_user', { question: 'Which number should I call?', options: ['Home', 'Mobile'] });
+  const card = db.prepare("SELECT seq,body FROM rows WHERE bot_id=? AND kind='card' AND json_extract(body,'$.card')='question' ORDER BY seq DESC LIMIT 1").get(f.bot.id) as any;
+  assert.ok(card, 'the real ask_user call must create a question card');
+  const body = JSON.parse(card.body), originalId = body.jobId;
+  assert.ok(originalId);
+  assert.equal(body.status, 'pending');
+  db.prepare('UPDATE rows SET created_at=? WHERE bot_id=?').run(old, f.bot.id);
+  db.prepare('UPDATE agent_jobs SET created_at=? WHERE id=?').run(old, originalId);
+  if (!pending) db.prepare('UPDATE rows SET body=? WHERE bot_id=? AND seq=?').run(JSON.stringify({ ...body, status: 'dismissed' }), f.bot.id, card.seq);
+
+  await run(f, 'Create a daily notes check at 9.', 'create_routine', { ...args, timezone: 'Europe/London' });
+  const job = db.prepare('SELECT id,trigger FROM agent_jobs WHERE bot_id=? ORDER BY created_at DESC LIMIT 1').get(f.bot.id) as any;
+  const savedCard = JSON.parse((db.prepare('SELECT body FROM rows WHERE bot_id=? AND seq=?').get(f.bot.id, card.seq) as any).body);
+  assert.equal(JSON.parse(job.trigger).parentJobId, pending ? originalId : undefined, 'exercise actual question lineage admission');
+  assert.equal(savedCard.answerJobId, pending ? job.id : undefined);
+  assert.equal(savedCard.status, pending ? 'answered' : 'dismissed');
+  assert.equal(routine(f).timezone, 'Asia/Dubai');
+});
+
+test('context links stay age-limited even across later replay links, while recent question context still qualifies', async () => {
+  const { acceptJob } = await import('../server/src/agent/jobs.js');
+  for (const ageHours of [23, 25]) for (const type of ['user', 'system', 'nested-resume', 'ancestor-restart']) {
+    const f = await fixture();
+    const original = acceptJob(f.bot.id, { type: 'user', text: 'Use London time.' });
+    db.prepare('UPDATE agent_jobs SET created_at=? WHERE id=?').run(Date.now() - ageHours * 3600_000, original.id);
+    let parentJobId = original.id;
+    if (type === 'ancestor-restart') parentJobId = acceptJob(f.bot.id, { type: 'system', text: 'Continue.', restartOfJobId: original.id }).id;
+    const context = acceptJob(f.bot.id, { type: type === 'system' ? 'system' : 'user', text: 'Create a daily notes check at 9.', parentJobId });
+    const jobId = type === 'nested-resume' ? acceptJob(f.bot.id, { type: 'resume', parentJobId: context.id }).id : context.id;
+    await toolMap.get('create_routine')!.impl({ ...args, timezone: 'Europe/London' }, { userId: f.userId, botId: f.bot.id, jobId } as any);
+    assert.equal(routine(f).timezone, ageHours === 23 ? 'Europe/London' : 'Asia/Dubai', `${type} ${ageHours}h`);
+  }
+});
+
+test('restart recovery executes the same explicit request older than 24 hours', async () => {
+  const { acceptJob, beginJob, finishJob } = await import('../server/src/agent/jobs.js');
+  const { enqueue } = await import('../server/src/agent/loop.js');
+  const f = await fixture();
+  const original = acceptJob(f.bot.id, { type: 'user', text: 'Check my notes daily at 9, use London time.' });
+  db.prepare('UPDATE agent_jobs SET created_at=? WHERE id=?').run(Date.now() - 30 * 3600_000, original.id);
+  beginJob(original.id); finishJob(original.id, true);
+  model.use((_body, index) => ({ output: index ? [msg('The schedule is saved.')] : [call('create_routine', { ...args, timezone: 'Europe/London' })] }));
+  const jobId = enqueue(f.bot.id, { type: 'system', text: 'Continue the interrupted request.', parentJobId: original.id, restartOfJobId: original.id });
+  await settleAgentJobs();
+  assert.equal((db.prepare('SELECT state FROM agent_jobs WHERE id=?').get(jobId) as any).state, 'completed');
+  assert.equal(routine(f).timezone, 'Europe/London');
 });
 
 for (const [question, answer, supplied, expected] of [
@@ -345,7 +399,7 @@ test('durable current and resumed user triggers count even without a recent tran
     const f = await fixture();
     const sourceBot = kind === 'foreign' ? (await fixture()).bot : kind === 'other-bot' ? createBot(f.userId, { name: 'Other' }) : f.bot;
     const original = acceptJob(sourceBot.id, { type: kind === 'system' ? 'system' : kind === 'bot' ? 'bot' : 'user', text: 'Use London time.' });
-    db.prepare('UPDATE agent_jobs SET created_at=? WHERE id=?').run(Date.now() - 3 * 3600_000, original.id);
+    db.prepare('UPDATE agent_jobs SET created_at=? WHERE id=?').run(Date.now() - 30 * 3600_000, original.id);
     let jobId = original.id;
     if (['resume', 'foreign', 'other-bot'].includes(kind)) jobId = acceptJob(f.bot.id, { type: 'resume', parentJobId: original.id }).id;
     if (kind === 'restart') jobId = acceptJob(f.bot.id, { type: 'system', text: 'Continue the interrupted request.', restartOfJobId: original.id }).id;
