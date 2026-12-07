@@ -11,8 +11,12 @@ import { createHash } from 'node:crypto';
 import { after, mock, test } from 'node:test';
 import Database from 'better-sqlite3';
 
+import { FLAG_METADATA } from '../server/src/lib/flag-metadata.js';
+
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-plan-accounts-'));
 for (const key of Object.keys(process.env)) if (key.startsWith('SWARM_FLAG_') || key === 'SWARM_PLAN_ACCOUNTS_MAX') delete process.env[key];
+// These cases isolate their named gates; account overrides below enable each tested feature.
+for (const { feature } of FLAG_METADATA.productFlags) process.env[`SWARM_FLAG_${feature.toUpperCase()}`] = 'off';
 const fake = path.join(root, 'claude.mjs');
 fs.copyFileSync(new URL('./fixtures/plan-accounts-fake-claude.mjs', import.meta.url), fake);
 fs.chmodSync(fake, 0o755);

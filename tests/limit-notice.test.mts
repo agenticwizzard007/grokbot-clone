@@ -8,8 +8,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, mock, test } from 'node:test';
 
+import { FLAG_METADATA } from '../server/src/lib/flag-metadata.js';
+
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-limit-notice-'));
 for (const key of Object.keys(process.env)) if (key.startsWith('SWARM_FLAG_')) delete process.env[key];
+// These cases isolate their named gates; account overrides below enable each tested feature.
+for (const { feature } of FLAG_METADATA.productFlags) process.env[`SWARM_FLAG_${feature.toUpperCase()}`] = 'off';
 const fake = path.join(root, 'claude.mjs');
 fs.copyFileSync(new URL('./fixtures/limit-fake-claude.mjs', import.meta.url), fake);
 fs.chmodSync(fake, 0o755);

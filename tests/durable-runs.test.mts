@@ -276,7 +276,8 @@ test('a resumed run asks before repeating a write that completed before the paus
 });
 
 test('a routine that fires during a drain is stored as a queued job and runs after the restart', async () => {
-  const f = await fixture('30000');
+  // This fixture disables the scheduler and deliberately arms the legacy seconds timer.
+  const f = await fixture('30000', { SWARM_FLAG_ROUTINE_OCCURRENCES: 'off' });
   try {
     const at = new Date(Date.now() + 12_000);
     f.db.prepare('INSERT INTO routines(id,bot_id,name,prompt,schedule,timezone,enabled,created_at) VALUES (?,?,?,?,?,?,1,?)')

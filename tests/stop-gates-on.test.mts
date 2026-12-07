@@ -13,6 +13,8 @@ import { startFakeModel, msg, call, type Handler } from './parity/fixtures/fake-
 const model = await startFakeModel();
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'stop-gates-on-'));
 for (const key of Object.keys(process.env)) if (key.startsWith('SWARM_FLAG_')) delete process.env[key];
+// Individual gate cases below opt in from an explicit off parent.
+process.env.SWARM_FLAG_STOP_GATES = 'off';
 Object.assign(process.env, { NODE_ENV: 'test', SWARM_ROLE: 'standalone', SWARM_NO_SCHEDULER: '1',
   DB_PATH: path.join(temp, 'app.db'), FILES_DIR: path.join(temp, 'files'), SESSION_SECRET: 'stop-gates-on-fixture',
   COMPUTER_PROVIDER: 'local', COMPOSIO_API_KEY: '', DIRECT_API_KEY: 'fixture', OPENROUTER_API_KEY: '',
