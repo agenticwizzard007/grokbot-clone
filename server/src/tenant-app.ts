@@ -1,4 +1,5 @@
 import { publicVersion } from './public-config.js';
+import { macDownloadRoutes } from './downloads.js';
 import { startTenantMeter } from './runtime/tenant-meter.js';
 import { isTenant, tenantId } from './deployment.js';
 import { startTenantTunnel } from './runtime/tunnel-client.js';
@@ -86,6 +87,7 @@ app.use('/api/*', (c, next) => withUsage({ resolveUser: () => userFromCookieHead
 app.get('/api/health', publicHealth);
 app.get('/api/health/details', requireUser, (c) => c.json({ ok: true, provider: env.llmProvider, model: defaultModel(), computers: computers.kind, desktop: env.localDesktop, apps: env.composioEnabled, features: { botCreation: true, botSetupVersion: 2, guidedSetup: true, messaging: true } }));
 app.get('/api/version', publicVersion);
+app.route('/download', macDownloadRoutes());
 // The companion program for local computers (public: it holds no secrets; the pairing token does).
 const companionScript = new URL('../../companion/swarm-companion.mjs', import.meta.url);
 app.get('/api/companion/script', (c) => {

@@ -16,7 +16,7 @@ export function MacAppDownload() {
   if (isNativeApp) return null;
   return (
     <div className="device-access-link mac-app-download" data-swarm-mac-download="">
-      <a className="cfg-btn cfg-btn--secondary" href={MAC_APP_DOWNLOAD_URL}><Download size={14} aria-hidden />Download the Mac app</a>
+      <a className="cfg-btn cfg-btn--secondary" href={MAC_APP_DOWNLOAD_URL}><Download size={14} aria-hidden />Download for Mac</a>
       <MacInstallGuidance />
     </div>
   );

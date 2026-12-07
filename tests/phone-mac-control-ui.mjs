@@ -249,7 +249,7 @@ try {
     try {
       await page.getByRole('heading', { name: 'Link another computer' }).waitFor();
       for (const id of ['link-scan', 'link-code', 'link-paste', 'link-login', 'link-mac-app']) check(await page.getByTestId(id).count() === 1, `${view}: ${id} missing`);
-      check(await page.getByTestId('link-mac-app').getAttribute('href') === 'https://github.com/agenticwizzard007/grokbot-clone/releases/download/mac-latest/Swarm-macOS.dmg', `${view}: Mac app link`);
+      check(await page.getByTestId('link-mac-app').getAttribute('href') === '/download/mac', `${view}: Mac app link`);
       check(await noOverflow(page), `${view}: horizontal overflow`);
       await shot(page, view);
       if (!dark) {

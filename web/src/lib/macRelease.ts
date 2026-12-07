@@ -1,5 +1,5 @@
 export const MAC_RELEASE_URL = 'https://github.com/agenticwizzard007/grokbot-clone/releases/tag/mac-latest';
-export const MAC_DOWNLOAD_URL = 'https://github.com/agenticwizzard007/grokbot-clone/releases/download/mac-latest/Swarm-macOS.dmg';
+export const MAC_DOWNLOAD_URL = '/download/mac';
 export const MAC_RELEASE_API = 'https://api.github.com/repos/agenticwizzard007/grokbot-clone/releases/tags/mac-latest';
 export type MacReleaseKind = 'signed' | 'unsigned' | 'unknown';
 

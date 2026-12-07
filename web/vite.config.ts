@@ -40,6 +40,7 @@ export default defineConfig({
     fs: { allow: [fileURLToPath(new URL('..', import.meta.url)), realpathSync(fileURLToPath(new URL('../node_modules', import.meta.url)))] },
     proxy: {
       '/api': { target: API, changeOrigin: false, ws: true },
+      '/download': { target: API, changeOrigin: false },
     },
   },
   // noVNC uses top-level await, so target ES2022+.
