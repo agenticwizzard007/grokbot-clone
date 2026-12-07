@@ -114,7 +114,8 @@ export async function findBundle(api, target) {
   const items = await api.all(`/v1/bundleIds?filter[identifier]=${encodeURIComponent(target.bundle)}&limit=200`);
   const exact = items.filter(item => item.attributes.identifier === target.bundle);
   check(exact.length === 1, 'bundle ID', `Expected an existing App ID for ${target.bundle}; found ${exact.length} exact matches. Create/configure this App ID on the owner side.`);
-  const capabilities = await api.all(`/v1/bundleIds/${encodeURIComponent(exact[0].id)}/bundleIdCapabilities?limit=200`);
+  // Live ASC rejects limit on this relationship despite the published OpenAPI schema.
+  const capabilities = await api.all(`/v1/bundleIds/${encodeURIComponent(exact[0].id)}/bundleIdCapabilities`);
   const enabled = new Set(capabilities.map(c => c.attributes.capabilityType));
   const missing = requiredCapabilities(target.entitlements).filter(capability => !enabled.has(capability));
   check(!missing.length, 'capabilities', `${target.bundle} is missing capabilities: ${missing.join(', ')}. No App ID or capability was changed.`);
@@ -127,7 +128,7 @@ export async function ensureProfile(api, target, bundle, certificate, platform) 
   const owned = profiles.filter(p => p.attributes.name === base || p.attributes.name.startsWith(base + ' '));
   for (let profile of owned.filter(p => p.attributes.profileState === 'ACTIVE' && future(p.attributes.expirationDate))) {
     const linkedBundle = (await api.call(`/v1/profiles/${encodeURIComponent(profile.id)}/bundleId`)).data;
-    const certs = await api.all(`/v1/profiles/${encodeURIComponent(profile.id)}/certificates?limit=200`);
+    const certs = await api.all(`/v1/profiles/${encodeURIComponent(profile.id)}/certificates`);
     if (linkedBundle.id !== bundle.id || certs.length !== 1 || certs[0].id !== certificate.id) continue;
     if (!profile.attributes.profileContent) profile = (await api.call(`/v1/profiles/${encodeURIComponent(profile.id)}`)).data;
     return profile;
