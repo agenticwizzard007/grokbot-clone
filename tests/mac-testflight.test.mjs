@@ -14,7 +14,7 @@ const step = name => steps.find(s => s.name === name);
 test('Mac build allocation uses only the Mac app record and reservations, including delayed uploads', async () => {
   let calls = 0;
   assert.equal(await uploadedHighWater('synthetic', async url => {
-    if (!calls++) { assert.equal(new URL(url).searchParams.get('filter[bundleId]'), 'so.swarms.app.macos'); return Response.json({ data: [{ id: '6843963703' }] }); }
+    if (!calls++) { assert.equal(new URL(url).searchParams.get('filter[bundleId]'), 'so.swarms.app.macos'); return Response.json({ data: [{ id: 'ios', attributes: { bundleId: 'so.swarms.app' } }, { id: '6843963703', attributes: { bundleId: 'so.swarms.app.macos' } }] }); }
     assert.equal(new URL(url).searchParams.get('filter[app]'), '6843963703');
     return Response.json({ data: [{ attributes: { version: '9000' } }] });
   }, 'so.swarms.app.macos'), '9000');
