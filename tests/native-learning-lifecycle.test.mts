@@ -351,20 +351,49 @@ test('restart cancels abandoned running reviews without replay; queued intent su
     assert.equal(learning.listLearningReviews('owner').reviews[0].status, 'queued');
     assert.equal((await learning.runLearningReview(queued.id))?.status, 'completed');
 });
-test('review limits have bounded defaults and reject oversized requests before calling a model', async () => {
+test('minimum review input fails once with sizes and does not requeue on unchanged intervals', async () => {
     assert.equal(learning.reviewInputBudget(settings.LEARNING_DEFAULTS, 1000000), 32000);
     assert.equal(learning.reviewInputBudget(settings.LEARNING_DEFAULTS, 200000), 32000);
     assert.equal(learning.reviewInputBudget(settings.LEARNING_DEFAULTS, null), 32000);
     assert.equal(learning.reviewInputBudget({ ...settings.LEARNING_DEFAULTS, maxInputTokens: -1 }, 200000), 0);
     message('Always verify.');
-    patch({ memoryTurnInterval: 1, maxInputTokens: 10 });
+    patch({ memoryTurnInterval: 1, skillIterationInterval: 1, maxInputTokens: 10 });
     const review = turn()!;
     let calls = 0;
     learning.configureLearningModelExecutor(async () => { calls++; return call('list_skills', {}); });
     const result = await learning.runLearningReview(review.id);
     assert.equal(calls, 0);
-    assert.equal(result?.status, 'cancelled');
-    assert.match(result?.error ?? '', /input budget/);
+    assert.equal(result?.status, 'failed');
+    assert.match(result?.error ?? '', /input too large: minimum \d+ estimated tokens; input budget 10 tokens/);
+    const count = () => learning.listLearningReviews('owner').reviews.length;
+    for (let n = 0; n < 20; n++) { message(`A later observation ${n}.`); assert.equal(turn(), undefined); }
+    learning.recoverLearningReviews();
+    assert.equal(await learning.runLearningReview(review.id), undefined);
+    assert.equal(count(), 1); assert.equal(calls, 0);
+    const { spawnSync } = await import('node:child_process');
+    const restarted = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '--eval', `
+        import assert from 'node:assert/strict';
+        globalThis.fetch = async () => { throw Error('No network in restart fixture'); };
+        const {db} = await import('./server/src/db.ts');
+        const jobs = await import('./server/src/agent/jobs.ts');
+        const learning = await import('./server/src/agent/learning.ts');
+        learning.configureAutomaticReviewLimits({cooldownMs:0,dailyCap:Infinity});
+        learning.recoverLearningReviews();
+        const job = jobs.acceptJob('alpha',{type:'user',text:'A turn after restart'});
+        jobs.beginJob(job.id);jobs.finishJob(job.id,true);
+        assert.equal(learning.onLearningTurn({userId:'owner',botId:'alpha',jobId:job.id,triggerType:'user',depth:0,generation:1,model:'grok-test',provider:'direct',finalText:'Done',iterations:1,status:'completed',messagesSnapshot:[]}),undefined);
+        assert.equal(db.prepare('SELECT count(*) n FROM knowledge_learning_reviews').get().n,1);
+        db.close();
+    `], { env: process.env, encoding: 'utf8', timeout: 20000 });
+    assert.equal(restarted.status, 0, restarted.stderr);
+    const otherBot = botTurn('beta'); assert.ok(otherBot, 'a failure on alpha does not suppress another bot');
+    learning.cancelLearningReview('owner', otherBot.id);
+    // A changed budget permits a fresh attempt; the failed input stays terminal.
+    patch({ maxInputTokens: 32000 });
+    learning.configureLearningModelExecutor(async () => { calls++; return final(); });
+    const recovered = turn()!; assert.ok(recovered);
+    assert.equal((await learning.runLearningReview(recovered.id))?.status, 'completed');
+    assert.equal(calls, 1);
 });
 test('auxiliary routing is explicit, digests only when changed and never falls back across providers', async () => {
     message('Always verify.');
@@ -835,4 +864,47 @@ test('AF-C CLI plans run one automatic review per account at a time; API provide
     const waiting = botTurn('beta', 'codex-cli')!;
     await learning.runLearningReview(waiting.id);
     assert.notEqual((db.prepare('SELECT status FROM knowledge_learning_reviews WHERE id=?').get(waiting.id) as any).status, 'queued');
+});
+
+for (const provider of ['direct', 'codex', 'claude'] as const) for (const shape of ['old-turns', 'latest-tool'] as const) test(`${provider}: a 200k-character ${shape} review fits recent evidence and completes a staged memory correction`, async () => {
+    const { selectCli } = await import('../server/src/cli/store.js');
+    const { prepareCliRequest } = await import('../server/src/cli/responses.js');
+    if (provider !== 'direct') selectCli('owner', provider);
+    try {
+        const evidence = [message('From now on, always keep reports concise.')];
+        const prior = memory.saveMemory('owner', 'alpha', { text: 'User prefers detailed reports.', evidence }).memory!;
+        const skill = skills.createSkill('owner', 'alpha', seed);
+        patch({ memoryTurnInterval: 1, maxInputTokens: 32000 });
+        const snapshot = shape === 'latest-tool' ? [{ role: 'system', content: 'Preserve this owner policy exactly.' },
+            { role: 'user', content: 'RECENT_EVIDENCE: From now on, always keep reports concise.' },
+            { type: 'function_call', name: 'read_app', call_id: 'historic-call', arguments: '{}' },
+            { type: 'function_call_output', call_id: 'historic-call', output: 'Old tool detail '.repeat(15000) },
+            { role: 'assistant', content: 'I will use concise reports.' }] : [{ role: 'system', content: 'Preserve this owner policy exactly.' },
+            ...Array.from({ length: 50 }, (_, n) => [{ role: 'user', content: `OLD_EVIDENCE_${n}: ${'past detail '.repeat(400)}` }, { role: 'assistant', content: 'Old acknowledgement.' }]).flat(),
+            { role: 'user', content: 'RECENT_EVIDENCE: From now on, always keep reports concise.' }, { role: 'assistant', content: 'I will use concise reports.' }];
+        const original = JSON.stringify(snapshot); assert.ok(original.length > 200000);
+        const review = turn({ messagesSnapshot: snapshot, contextWindow: 0, model: provider === 'direct' ? 'grok-test' : `${provider}/default`, provider: provider === 'direct' ? 'direct' : `${provider}-cli` })!;
+        let requests = 0, estimatedTotal = 0;
+        learning.configureLearningModelExecutor(async body => {
+            const serialized = JSON.stringify(body.input);
+            assert.match(serialized, /Preserve this owner policy exactly/);
+            assert.match(serialized, /RECENT_EVIDENCE/);
+            assert.ok(serialized.includes(prior.text)); assert.ok(serialized.includes(skill.name));
+            assert.doesNotMatch(serialized, /OLD_EVIDENCE_0:/);
+            for (const item of body.input.filter((item: any) => item.type === 'function_call_output'))
+                assert.ok(body.input.some((call: any) => call.type === 'function_call' && call.call_id === item.call_id), 'no orphaned tool output after fitting');
+            assert.equal(body.tools.some((t: any) => ['send_to_bot', 'read_app', 'tool_search'].includes(t.name)), false);
+            if (provider === 'direct') estimatedTotal += Math.ceil(JSON.stringify({ input: body.input, tools: body.tools }).length / 4);
+            else { const request = prepareCliRequest(body, false, 'owner', 'alpha'); estimatedTotal += Math.ceil((request.prompt.length + JSON.stringify(request.schema).length) / 4); }
+            assert.ok(estimatedTotal <= 32000, `actual submitted input estimates stay within the aggregate budget: ${estimatedTotal}`);
+            return ++requests === 1 ? call('manage_memory', { action: 'replace', memory_id: prior.id, expected_revision: 1, text: 'User prefers concise reports.', evidence }) : final();
+        });
+        const result = await learning.runLearningReview(review.id);
+        assert.equal(result?.status, 'completed', result?.error ?? ''); assert.equal(requests, 2);
+        assert.ok(result!.budgetInputTokens > 0 && result!.budgetInputTokens <= 32000);
+        assert.equal(memory.listMemoryChanges('owner', 'alpha').length, 1);
+        assert.equal(memory.listMemories('owner', 'alpha').find(m => m.id === prior.id)?.text, prior.text);
+        assert.equal((db.prepare('SELECT snapshot FROM knowledge_learning_reviews WHERE id=?').get(review.id) as any).snapshot, original, 'original frozen evidence is not rewritten');
+        assert.ok((db.prepare("SELECT 1 FROM native_events WHERE source_id=? AND kind='learning.review.input_fitted'").get(review.id)));
+    } finally { selectCli('owner', null); }
 });

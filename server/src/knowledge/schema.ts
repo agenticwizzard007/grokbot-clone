@@ -160,6 +160,8 @@ column('knowledge_skill_proposals','actor',"TEXT NOT NULL DEFAULT 'legacy'");
 column('knowledge_skill_proposals','source_versions',"TEXT NOT NULL DEFAULT '[]'");
 column('knowledge_learning_reviews','selected_model','TEXT');
 column('knowledge_learning_reviews','selected_provider','TEXT');
+column('knowledge_learning_reviews','input_block_key','TEXT');
+db.exec('CREATE INDEX IF NOT EXISTS knowledge_reviews_input_block ON knowledge_learning_reviews(user_id,bot_id,input_block_key) WHERE input_block_key IS NOT NULL');
 column('knowledge_learning_reviews','budget_input_tokens','INTEGER NOT NULL DEFAULT 0');
 column('knowledge_learning_reviews','usage_status',"TEXT NOT NULL DEFAULT 'unavailable'");
 

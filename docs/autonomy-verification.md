@@ -151,3 +151,26 @@ node --import tsx --test --test-concurrency=1 tests/autonomy-admission-fence.tes
 ```
 
 Clean-main comparison used a separate detached worktree at `2e29cd6c`. `node --import tsx --test --test-concurrency=1 tests/autonomy-admission-fence.test.mts` with the new test copied over passed 3/3 against unchanged main source. Original main's `node tests/synopsis-ui.mjs` fails waiting for UTC-fallback copy because the browser captures the account timezone through the new endpoint; the updated fixture passes here. Initial branch runs also exposed outdated inventory counts and a fixture assertion expecting example import-note wording; both were corrected to the actual registry and saved note, then the complete suite passed. No remaining required-test failures. The prior `boot_heartbeats` migration failures are absent on this rebased suite.
+
+## Review input budget fit
+
+The coordinator's newer read-only production baseline on `2e29cd6c` confirms learning admission is working: 15 turns reached learning, but all four automatic reviews were cancelled before their first model call. Their frozen snapshots were roughly 150,000 to 194,000 characters, exceeding the 32,000-token aggregate input budget once the review context and permitted tool schemas were included. This is a separate blocker from the epoch bug fixed in #453.
+
+Reviews now fit each model request to the remaining aggregate budget. They retain originating system instructions, review instructions, scoped memory/skill context, recent transcript turns, and the review's own tool results. They drop older complete turns first, keeping call/result pairs together. A single oversized latest turn becomes clearly marked excerpts that refer the reviewer to `session_search` for originals. Source previews keep up to 20 recent anchors and drop older previews when fixed context consumes the available room. Frozen snapshots, source hashes, read-before-write checks and publication fences are unchanged.
+
+The fitter targets at most 80% of remaining input when the minimum permits, and reserves a further minimum request plus tool-result space on the first step. CLI estimates include the actual CLI envelope and the management schemas sent to that review. The foreground business-tool manifest is excluded. Usage accounting still charges at least the estimated input and retains the aggregate budget, iteration, cooldown and account-cap limits. Later tool-heavy steps can still exhaust the aggregate budget; fitting does not authorize extra spend.
+
+If even minimum input cannot fit, the review ends `failed` with `Review input too large: minimum <N> estimated tokens; input budget <B> tokens...`, without calling the model. A scoped hash in `knowledge_learning_reviews.input_block_key` suppresses automatic admission of the same impossible input across intervals and process restarts. The hash includes relevant settings, model/provider, review targets, knowledge, schemas and the affected fixed context. A changed budget or smaller relevant context permits another attempt. Explicit owner refinement remains available. No existing failed reviews are replayed or relabeled.
+
+Regression coverage includes snapshots over 200,000 characters and oversized latest tool outputs for direct, Codex and Claude providers, completing with staged memory corrections under a 32,000-token budget. Real CLI bridge tests also verify two-call completion, a persisted correction and no paid API fallback. The tiny-budget test asserts a single final failure, zero model calls, no new review after 20 eligible turns or a fresh process, bot isolation, and recovery after increasing the budget.
+
+- `npm run typecheck`: PASS, server and web.
+- `npm run build -w web`: PASS.
+- `node tests/synopsis-ui.mjs`: PASS.
+- Full server suite below: **413/413 PASS**, zero failures, 105.6 seconds. This includes every changed test, the requested activation/agent-file/Flow suites, and additional learning promotion, coverage and correction safety tests.
+
+```sh
+node --import tsx --test --test-concurrency=1 tests/autonomy-admission-fence.test.mts tests/autonomy-cli.test.mts tests/autonomy-lifecycle.test.mts tests/feature-flags.test.mts tests/native-learning-lifecycle.test.mts tests/native-synopsis.test.mts tests/native-workflows.test.mts tests/routine-activation.test.mts tests/routine-events.test.mts tests/routine-recovery-loop.test.mts tests/routine-recovery.test.mts tests/feature-activation-chat.test.mts tests/native-review-subscription.test.mts tests/agent-file.test.mts tests/agent-flow-v2.test.mts tests/flow/*.test.mts tests/native-learning-promotion.test.mts tests/native-learning-coverage.test.mts tests/native-learning-correction-errors.test.mts
+```
+
+The new oversized-history tests failed before the fix with `Review request exceeds remaining input budget`. They now complete for direct, Codex and Claude. The real CLI bridge tests complete in two calls, stage a correction, and verify no paid API fallback. The minimum-budget test passes across 20 subsequent eligible turns and a fresh process, and recovers after a budget increase. No required-test failures remain. Earlier clean-main comparison found only the stale browser timezone fixture described above; it remains fixed here.
