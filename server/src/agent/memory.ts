@@ -456,7 +456,10 @@ export async function maybeCompact(botId: string, items: any[], opts: { force?: 
     if (item !== latestSteer && steerChars + chars > steerBudget) continue;
     carriedSteers.unshift(item); steerChars += chars;
   }
-  const next = [...replaced, ...carriedSteers, ...keep];
+  const carriedText = new Set(carriedSteers.map(it => it.content));
+  // Some direct compactors return user messages too. Keep one canonical copy of each carried input.
+  const compacted = carriedSteers.length ? replaced.filter(it => !isUserMsg(it) || !carriedText.has(textOf(it.content))) : replaced;
+  const next = [...compacted, ...carriedSteers, ...keep];
   const ok = db.transaction(() => {
     // Guard: history must be exactly what we compacted (nothing appended meanwhile).
     const cur = db.prepare('SELECT COUNT(*) n FROM llm_items WHERE bot_id=? AND generation=?').get(botId, bot.generation) as any;

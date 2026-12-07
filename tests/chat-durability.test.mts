@@ -375,13 +375,17 @@ for (const method of ['summary', 'auto'] as const) test(`chat-4: ${method} compa
   assert.equal(steers.length, 3);
   const config = { ...memoryConfig };
   Object.assign(memoryConfig, { compactChars: 2000, compactMethod: method });
-  model.use(() => ({ output: [msg('A deliberately lossy summary.')] }));
+  // Direct compaction may return retained user inputs alongside its compacted notes.
+  model.use(body => ({ output: [msg('A deliberately lossy summary.'), ...(method === 'auto'
+    ? body.input.filter((it: any) => it.role === 'user' && steers.some(steer => steer.content === it.content))
+      .map((it: any) => ({ role: 'user', content: [{ type: 'input_text', text: it.content }] })) : [])] }));
   try {
     for (let round = 0; round < 2; round++) {
       appendHistory(id, [call('read_file', { path: 'more' }, `cumulative_tail_${round}`),
         { type: 'function_call_output', call_id: `cumulative_tail_${round}`, output: 'y'.repeat(5000) }, msg('Continuing.')]);
       const compacted = await maybeCompact(id, loadHistory(id), { force: true });
-      for (const steer of steers) assert.equal(compacted.filter(it => it.role === 'user' && it.content === steer.content).length, 1);
+      const humanText = (it: any) => typeof it.content === 'string' ? it.content : (it.content ?? []).map((part: any) => part.text ?? '').join('');
+      for (const steer of steers) assert.equal(compacted.filter(it => it.role === 'user' && humanText(it) === steer.content).length, 1);
       const retained = compacted.filter(it => steers.some(steer => steer.content === it.content));
       assert.deepEqual(retained, steers, 'cumulative instructions retain their original order');
     }
