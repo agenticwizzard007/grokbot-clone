@@ -126,6 +126,7 @@ test('remote probe checks VM ownership, resumes only that VM, and runs an isolat
     const body=options.body ? JSON.parse(options.body) : null;
     requests.push({url:String(url),body});
     if(String(url).endsWith('/start')) state='started';
+    if(String(url).endsWith('/suspend')) state='suspended';
     if(String(url).endsWith('/exec')) return Response.json({exit_code:0,stdout:'',stderr:''});
     return Response.json({state,config:{metadata:{swarm_user:owner}}});
   });
@@ -137,6 +138,8 @@ test('remote probe checks VM ownership, resumes only that VM, and runs an isolat
   assert.equal(remote.initialState,'suspended');
   const stop=await remote.launch({url:'http://[::1]:1234',token:'fixture-pairing',runId:'swarm-browser-probe-fixture'});
   await stop();
+  await remote.close();
+  assert.equal(state,'suspended');
   assert.equal(browserProbeActive(values.DB_PATH,'probe-test-user'),false);
   const execs=requests.filter(r=>r.url.endsWith('/exec'));
   assert.equal(execs.length,2);

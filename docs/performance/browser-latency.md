@@ -18,19 +18,33 @@ The fixture contains a form, navigation boilerplate and hidden content. Clicking
 
 ## Run on the production app machine, test accounts only
 
-The script ships in the app image. It refuses to run without either `--local` or an explicit `--user`. Remote mode also requires that exact ID in `SWARM_BROWSER_PROBE_USERS`; `*` is not accepted. It checks the selected machine's `swarm_user` metadata before any VM operation. Use a designated test account that already owns a VM:
+Both remote modes require an explicit `--user` and an exact ID match in the comma-separated `SWARM_BROWSER_PROBE_USERS` allowlist. Emails and wildcards do not match. The allowlist is passed with command-scoped `env`, not stored as a Fly secret. The probe reads the selected VM mapping using a read-only database connection, checks the Fly machine's `swarm_user` metadata, then wakes the VM before launching anything. It never creates, resizes or deletes a machine.
+
+### Live companion fallback, recommended behind the VM firewall
 
 ```sh
-fly ssh console -a swarm-team-app -C "env SWARM_BROWSER_PROBE_USERS=TEST_USER_ID node /app/scripts/browser-latency-probe.mjs --user TEST_USER_ID --cold --iterations 20 --cold-iterations 5 --output /tmp/browser-latency.json"
+fly ssh console -a swarm-team-app -C "env SWARM_BROWSER_PROBE_USERS=TEST_USER_ID node /app/scripts/browser-latency-probe.mjs --user TEST_USER_ID --live --cold --iterations 20 --cold-iterations 5 --output /tmp/browser-latency-live.json"
 ```
 
-The allowlist is a comma-separated list of exact user IDs, not emails or wildcards. It is passed to this command, not stored as a Fly secret. In the slim app image, revision reporting uses the shipped release manifest when Git is unavailable. The runner reads only the selected VM mapping from the app database, opens its own temporary database for the fixture server, and starts an isolated companion under a unique `/tmp/swarm-browser-probe-*` directory on that test VM. It does not replace the production companion connection or reuse any signed-in browser profile. The fixture and WebSocket travel over Fly's private IPv6 network. No machines are created, resized or deleted.
+The app must contain the probe bridge from this follow-up. Run the command on the app machine that owns the test VM's companion WebSocket. The lease module starts a host-local Unix socket in the production app process; it is not a public HTTP route. Both the socket and the per-run lease capability are mode 0600. Each request validates the user, capability, expiry and a fixed action list. The CLI never imports the production server into its own process and never replaces its companion connection.
 
-The app and VM images must contain this change before remote validation. A renewable host-local file under `browser-latency-probes/` beside the database keeps the test VM awake during long no-model measurements. The idle watcher recognizes this bounded lease; cleanup removes it, and a crashed probe's lease expires after 20 minutes. Production database rows are never written by the probe.
+Calls go through the running app's `localProvider`, existing companion WebSocket, MCP and Chrome. Each run uses fresh `probe_<random-run-id>_*` browser profiles, without creating Bot, pairing, job or dispatch rows or touching an existing Bot's browser. The only page is `https://example.com/`; requests cannot supply another URL, Bot ID, script, click or form action. The report includes navigate, snapshot, browser screenshot and desktop screenshot p50/p95. It explicitly lists click/type/fill_form and heavy-page cases as omitted. These read-only page measurements are not interchangeable with the local fixture table below. End-to-end latency includes the local IPC hop; browser results also retain server WebSocket/MCP phase timings. Closing a probe closes its screens through the existing companion; normal closed Chrome profiles remain on disk.
 
-`--cold` suspends only the selected test VM before starting it. Without it, an already suspended/stopped/starting test VM is resumed/waited for; an awake VM stays awake. The report records initial VM state, wake time, companion connection time and first navigation end-to-end separately, with `n=1`. Repeat invocations to estimate actual Fly cold percentiles. The action table reports cold browser and warm samples separately. The selected test VM is left running for the normal idle watcher after cleanup.
+### Isolated fixture mode and connection diagnostics
 
-No production measurements were taken in this workspace. The local data below must not be presented as a replacement for the owner-supplied production p95 figures.
+Without `--live`, the probe launches a separate companion and fixture server. It prefers `/var/lib/swarm/companion.mjs`, matching the VM entrypoint's refreshed runtime, with `/opt/swarm/companion.mjs` as its fallback. It checks that script before launching it and uses a unique `/tmp/swarm-browser-probe-*` directory, token and profiles. It reads the remote combined stdout/stderr log on failure, bounds/redacts it, and includes it in the error before removing the directory.
+
+The original production connection failure is explained by [the VM firewall](../../infra/vm-image/entrypoint.sh): it rejects new outbound connections to Fly's `fdaa::/16` network. The isolated companion was pointed at a new HTTP/WebSocket fixture port on the app's private IPv6 address. Waking the VM does not bypass that rule. The previous error showed empty logs because it only collected local child stderr, not the remote log. Isolated mode now reports a connection failure after 15 seconds with remote diagnostics and the `--live` fallback instruction. The firewall is unchanged. Isolated mode remains available for local CI and environments where the fixture is reachable.
+
+### VM state and cleanup
+
+`--cold` suspends only the selected test VM before starting it. Otherwise an asleep VM is resumed and an awake VM stays awake. The report separates initial measurement state, wake time, companion connection time and first-navigation total (`n=1`). Repeat invocations for Fly cold percentiles.
+
+Cleanup restores the VM to its original stable state on both success and failure: suspended VMs return to suspended, stopped VMs to stopped, and initially running VMs remain running. Partial start failures, missing companion scripts, connection timeouts, action errors and report-file errors all take the cleanup path. SIGINT/SIGTERM request cancellation and use the same cleanup. Remote-process cleanup errors do not skip VM restoration. Restoration errors are reported alongside the original failure. No database status rows are rewritten.
+
+A renewable host-local lease under `browser-latency-probes/` beside the database prevents idle suspension during measurement. Cleanup removes it immediately, even when restoration reports an error. Its 20-minute expiry is a crash backstop, not the normal failure path. The slim app image uses its release manifest to report the build revision when Git is unavailable.
+
+No production measurements were taken for this follow-up. The historical local data below does not replace production p95 measurements.
 
 ## Results
 
@@ -79,3 +93,17 @@ node --import tsx --test --test-concurrency=1 tests/durable-runs.test.mts
 Validation rerun after rebasing onto CB-A #445 at `527110194138e1e0e03c93ff93217feabcaa5ae0`: typecheck and build pass. The companion suite passes 33/33 tests with no skips, including revision reporting without Git. The server suite passes 60/63, compared with 54/57 on an untouched archive of that base; all six added warmth tests pass. The three failures also reproduced on the base are: the login-redirect and browser-RPC-failure recovery tests expect mock browser calls that are not reached, and the background job test expects a missing Activity row. CB-A's durability suite passes 8/8, covering clean drain, crash recovery, verification, resume limits, native CLI and routines. The three new lifecycle tests also pass 3/3 independently, covering automatic/manual resume from checkpoints, persisted computer use, and parking during VM wake. The latency table above retains the original measurements; the rebase follow-up changes warm-up lifecycle handling and probe revision reporting, not the browser adapter.
 
 No sign-in/auth, Composio, recovery, shutdown, voice or flow behavior was edited. The only Dockerfile change copies the probe into the production app image. No deployment or merge was performed.
+
+### Production probe follow-up validation
+
+Against base `d7aff092`, typecheck and build pass. The probe regression suite passes 12/12, the existing companion suite passes 33/33, and a compiled-server local smoke run completes all 11 samples. The server suite passes 60/64, versus 61/64 on an untouched archive of the base. Both revisions reproduce the three existing login-redirect, browser-RPC-failure and missing Activity-row failures. The additional access-monitor timeout passes 1/1 on a focused rerun; that test has a 1-second deadline. No browser adapter or recovery code was changed in this follow-up.
+
+```sh
+npm run typecheck
+npm run build
+node --import tsx --test --test-concurrency=1 companion/tests/browser-probe.test.mjs tests/browser-probe-live.test.mts
+node --test --test-concurrency=1 companion/tests/browser-latency.test.mjs companion/tests/multi-browsers.test.mjs companion/tests/multi-idle-close.test.mjs companion/tests/jobs.test.mjs
+node --import tsx --test --test-concurrency=1 tests/cloud-computer.test.mts tests/vm-image.test.mts tests/native-computer.test.mts tests/viewer-ready.test.mts tests/browser-recovery.test.mts
+node --import tsx --test --test-name-pattern='access monitoring ignores errors' tests/browser-recovery.test.mts
+node scripts/browser-latency-probe.mjs --local --built-server --iterations 1 --cold-iterations 1 --output .context/probe-built-smoke.json
+```

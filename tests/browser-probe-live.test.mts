@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import http from 'node:http';
+import {once} from 'node:events';
+import {randomUUID} from 'node:crypto';
+import {WebSocket} from 'ws';
+import {liveProbeRequest,startLiveProbe,measureLive} from '../scripts/browser-latency-probe.mjs';
+
+const root=fs.mkdtempSync(path.join(os.tmpdir(),'probe-live-'));
+Object.assign(process.env,{DB_PATH:path.join(root,'test.db'),FILES_DIR:path.join(root,'files'),SESSION_SECRET:'probe-fixture',COMPUTER_PROVIDER:'cloudvm',VM_DRIVER:'fake',VM_ALLOWED_USERS:'probe-user',SWARM_BROWSER_PROBE_PROCESS:'1',SWARM_NO_SCHEDULER:'1'});
+const {db}=await import('../server/src/db.js');
+const {attachCompanionSocket,createPairing,companionConnected}=await import('../server/src/computers/local.js');
+const {startBrowserProbeBridge}=await import('../server/src/computers/browser-probe-lease.js');
+
+test('live probe uses the existing server WebSocket, fixed read-only actions and fresh profiles without DB writes',async t=>{
+  db.prepare('INSERT INTO users(id,email,name,created_at) VALUES (?,?,?,?)').run('probe-user','fixture@example.invalid','Fixture',Date.now());
+  const server=http.createServer(); attachCompanionSocket(server);
+  await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));
+  const ws=new WebSocket(`ws://127.0.0.1:${(server.address() as any).port}/api/companion`);
+  await once(ws,'open');
+  const messages:any[]=[];
+  let rejectSnapshot=false;
+  const hello=new Promise<void>(resolve=>ws.on('message',raw=>{
+    const msg=JSON.parse(String(raw));
+    if(msg.type==='welcome') {ws.send(JSON.stringify({event:'browsers',bots:[]}));resolve();return;}
+    if(msg.id===undefined) return;
+    messages.push(msg);
+    if(rejectSnapshot && msg.params.tool==='browser_snapshot') return ws.send(JSON.stringify({id:msg.id,result:{isError:true}}));
+    const result=msg.method==='screenshot' ? {data:Buffer.from([255,216,255,217]).toString('base64'),width:1280,height:800}
+      : {content:[{type:'text',text:'Fixture read-only response'}],timing:{mcpMs:12}};
+    ws.send(JSON.stringify({id:msg.id,result}));
+  }));
+  ws.send(JSON.stringify({type:'hello',token:createPairing('probe-user','fixture-vm'),mode:'multi',platform:'linux',capabilities:{browser:true}}));
+  await hello;
+  const bridge=await startBrowserProbeBridge(process.env.DB_PATH!);
+  t.after(async()=>{await bridge.close();ws.terminate();await new Promise<void>(r=>server.close(()=>r()));db.close();fs.rmSync(root,{recursive:true,force:true});});
+  assert.equal(fs.statSync(bridge.socketPath).mode & 0o777,0o600);
+  const runId=randomUUID(),file=path.join(root,'browser-latency-probes/probe-user.json');
+  const lease={runId,mode:'live',expiresAt:Date.now()+60_000};
+  const auth={userId:'probe-user',runId};
+  const send=(extra:any)=>liveProbeRequest(bridge.socketPath,{...auth,...extra});
+  await assert.rejects(send({action:'ready'}),/lease/);
+  fs.writeFileSync(file,JSON.stringify(lease),{mode:0o600});
+  fs.chmodSync(file,0o644);
+  await assert.rejects(send({action:'ready'}),/capability/);
+  fs.chmodSync(file,0o600);
+  await assert.rejects(send({action:'ready',runId:randomUUID()}),/capability/);
+  await assert.rejects(send({action:'ready',userId:'another-user'}),/lease/);
+  await assert.rejects(send({action:'click'}),/Unsupported/);
+  await assert.rejects(send({action:'navigate',url:'https://fixture.invalid/write'}),/Unsupported/);
+  await assert.rejects(send({action:'navigate',slot:'existing-bot'}),/Unsupported/);
+  await assert.rejects(send({action:'snapshot'}),/Navigate/);
+  const before=(db.prepare('SELECT total_changes() n').get() as any).n;
+  const probe=await startLiveProbe({databasePath:process.env.DB_PATH,userId:'probe-user',runId},{connectTimeoutMs:100});
+  const report=await measureLive(probe,{iterations:2,coldIterations:1});
+  assert.equal(report.mode,'live');
+  assert.equal(report.samples.length,9);
+  assert.deepEqual(report.omitted,['click','type','fill_form','navigate-heavy','navigate-blocking']);
+  assert.ok(report.samples.filter((s:any)=>s.action!=='computer_screenshot').every((s:any)=>s.timing.serverRoundTripMs>=0));
+  rejectSnapshot=true;
+  await assert.rejects(probe.action('snapshot'),/dispatch failed/,'MCP errors cannot become successful latency samples');
+  await probe.close();
+  assert.equal(companionConnected('probe-user'),true,'never replaces or drops the production connection');
+  assert.equal((db.prepare('SELECT total_changes() n').get() as any).n,before);
+  assert.ok(messages.every(m=>m.params.botId.startsWith(`probe_${runId}_`)));
+  assert.ok(messages.filter(m=>m.params.tool==='browser_navigate').every(m=>m.params.args.url==='https://example.com/'));
+  assert.deepEqual([...new Set(messages.filter(m=>m.method==='browser').map(m=>m.params.tool))].sort(),['browser_navigate','browser_snapshot','browser_take_screenshot']);
+  assert.equal(messages.filter(m=>m.method==='close').length,2);
+  fs.writeFileSync(file,JSON.stringify({...lease,expiresAt:Date.now()-1}));
+  await assert.rejects(send({action:'ready'}),/lease/);
+});

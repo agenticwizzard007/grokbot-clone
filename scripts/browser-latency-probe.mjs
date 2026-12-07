@@ -22,6 +22,11 @@ ${Array.from({length: 200}, (_, i) => `<p>Menu item ${i}: Fixture content for sn
 export const resultText = r => (r.content ?? []).filter(c => c.type === 'text').map(c => c.text).join('\n');
 export const percentile = (values, p) => [...values].sort((a,b) => a-b)[Math.max(0, Math.ceil(values.length*p)-1)] ?? null;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+export const probeDiagnostics = (text, secrets = []) => {
+  let safe = String(text ?? '');
+  for (const secret of secrets) if (secret) safe = safe.replaceAll(secret, '[redacted]');
+  return safe.replace(/swc_[A-Za-z0-9_-]+/g,'[redacted]').replace(/Bearer\s+\S+/gi,'Bearer [redacted]').slice(-8000);
+};
 
 export function probeRevision(root = fileURLToPath(new URL('..', import.meta.url))) {
   const revision = spawnSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).stdout?.trim();
@@ -32,7 +37,7 @@ export function probeRevision(root = fileURLToPath(new URL('..', import.meta.url
 }
 
 // Reads only the explicitly allowlisted test VM. The app database is never opened for writing.
-export async function remoteTestVm(userId, {cold = false} = {}) {
+export async function remoteTestVm(userId, {cold = false, live = false} = {}) {
   if (!userId || !/^[A-Za-z0-9_-]{1,128}$/.test(userId)) throw new Error('An explicit --user test account id is required.');
   const allowed = (process.env.SWARM_BROWSER_PROBE_USERS ?? '').split(',').map(s => s.trim());
   if (!allowed.includes(userId)) throw new Error('Refusing account: --user must be in SWARM_BROWSER_PROBE_USERS, an explicit test-account allowlist.');
@@ -58,7 +63,7 @@ export async function remoteTestVm(userId, {cold = false} = {}) {
   const leaseDir = path.join(path.dirname(process.env.DB_PATH),'browser-latency-probes');
   const leaseFile = path.join(leaseDir,`${userId}.json`), runId = randomUUID();
   fs.mkdirSync(leaseDir,{recursive:true,mode:0o700});
-  const leaseText = () => JSON.stringify({runId,expiresAt:Date.now()+20*60_000});
+  const leaseText = () => JSON.stringify({runId,mode:live ? 'live' : 'isolated',expiresAt:Date.now()+20*60_000});
   try {if(JSON.parse(fs.readFileSync(leaseFile,'utf8')).expiresAt <= Date.now()) fs.unlinkSync(leaseFile);} catch {}
   fs.writeFileSync(leaseFile,leaseText(),{flag:'wx',mode:0o600});
   const renew = setInterval(()=> {
@@ -67,43 +72,83 @@ export async function remoteTestVm(userId, {cold = false} = {}) {
   },60000);
   renew.unref();
   const release = () => {clearInterval(renew);try {if(JSON.parse(fs.readFileSync(leaseFile,'utf8')).runId===runId) fs.unlinkSync(leaseFile);}catch{}};
+  const databasePath = process.env.DB_PATH;
+  const cleanups = new Set();
+  const secrets = [process.env.FLY_API_TOKEN];
+  let restoreState = info.state, changed = false, closing;
+  const close = () => closing ??= (async () => {
+    const errors = [];
+    for (const cleanup of cleanups) try { await cleanup(); } catch(e) { errors.push(e); }
+    try {
+      if (changed) {
+        const current = await api();
+        if (current.config?.metadata?.swarm_user !== userId) throw new Error('Refusing state restoration: VM owner metadata changed.');
+        if (restoreState === 'suspended' && current.state !== 'suspended') { await api('/suspend',{}); await waitState('suspended'); }
+        else if (restoreState === 'stopped' && current.state !== 'stopped') { await api('/stop',{}); await waitState('stopped'); }
+        else if (restoreState === 'started' && current.state !== 'started') { await api('/start',{}); await waitState('started'); }
+      }
+    } catch(e) { errors.push(e); }
+    finally { release(); }
+    if (errors.length) throw new AggregateError(errors,'Probe cleanup/state restoration failed: '+errors.map(e=>e.message).join('; '));
+  })();
   try {
-  if (cold && info.state === 'started') { await api('/suspend',{}); await waitState('suspended'); info = await api(); }
-  const initialState = info.state;
-  const start = performance.now();
-  if (['suspended','stopped','starting','suspending'].includes(info.state)) {
-    if (info.state === 'suspending') await waitState('suspended');
-    if (info.state !== 'starting') await api('/start',{});
-    await waitState('started');
-  } else if (info.state !== 'started') throw new Error(`Unsupported test VM state: ${info.state}`);
-  const wakeMs = performance.now()-start;
-  const shell = async script => {
-    const r = await api('/exec',{command:['bash','-lc',script],timeout:30});
-    if(r.exit_code) throw new Error('Test VM probe process failed. Check the isolated probe directory.');
-    return r;
-  };
-  const quote = text => `'${String(text).replaceAll("'", "'\\''")}'`;
-  return {release,initialState,wakeMs,host:process.env.FLY_PRIVATE_IP, async launch({url,token,runId}) {
-    const dir = `/tmp/${runId}`;
-    const args = ['node','/opt/swarm/companion.mjs','--server',url,'--token-file',`${dir}/token`,'--multi','--no-sandbox','--data-dir',dir,'--screen-width','1280','--screen-height','800'];
-    // Token is ephemeral and scoped to our temporary fixture server, never a production pairing.
-    await shell(`umask 077\nmkdir -p ${quote(dir)}\nprintf %s ${quote(token)} > ${quote(dir+'/token')}\nnohup ${args.map(quote).join(' ')} > ${quote(dir+'/log')} 2>&1 < /dev/null &`);
-    return async () => {
-      // Match complete argv fields, so cleanup cannot match its own shell/script or another VM job.
-      const cleanup = `const fs=require('fs'); const dir=${JSON.stringify(dir)};
-        const pids=()=>fs.readdirSync('/proc').filter(p=>/^\\d+$/.test(p)).filter(p=>{
-          try {const a=fs.readFileSync('/proc/'+p+'/cmdline','utf8').split('\\0');
-            return a.includes(dir)||a.some(v=>v.startsWith(dir+'/')||v.startsWith('--user-data-dir='+dir+'/'));}catch{return false;}});
-        for(const p of pids())try{process.kill(Number(p),'SIGTERM');}catch{}
-        setTimeout(()=>{for(const p of pids())try{process.kill(Number(p),'SIGKILL');}catch{}
-          fs.rmSync(dir,{recursive:true,force:true});},1000);`;
-      try {await shell(`node -e ${quote(cleanup)}`);} finally {release();}
+    // Settle an in-progress transition before choosing the state that cleanup must restore.
+    if (info.state === 'starting' || info.state === 'suspending') {
+      restoreState = info.state === 'starting' ? 'started' : 'suspended';
+      await waitState(restoreState); info = await api();
+    }
+    if (!['started','suspended','stopped'].includes(info.state)) throw new Error(`Unsupported test VM state: ${info.state}`);
+    if (cold && info.state === 'started') { changed=true; await api('/suspend',{}); await waitState('suspended'); info = await api(); }
+    const initialState = info.state;
+    const start = performance.now();
+    if (info.state !== 'started') { changed=true; await api('/start',{}); await waitState('started'); }
+    const wakeMs = performance.now()-start;
+    const shell = async script => {
+      const r = await api('/exec',{command:['bash','-lc',script],timeout:30});
+      if(r.exit_code) throw new Error('Test VM probe process failed: '+probeDiagnostics(r.stderr || r.stdout || `exit ${r.exit_code}`,secrets));
+      return r;
     };
-  }};
-  } catch (error) {release();throw error;}
+    const quote = text => `'${String(text).replaceAll("'", "'\\''")}'`;
+    return {close,initialState,restoreState,wakeMs,databasePath,runId,userId,host:process.env.FLY_PRIVATE_IP, async launch({url,token,runId:launchId}) {
+      if (!/^swarm-browser-probe-[A-Za-z0-9-]+$/.test(launchId)) throw new Error('Invalid probe directory.');
+      const dir = `/tmp/${launchId}`;
+      secrets.push(token);
+      const diagnostics = async () => {
+        try {
+          const r = await shell(`if [ -f ${quote(dir+'/log')} ]; then tail -c 8000 ${quote(dir+'/log')}; else printf '%s' 'No companion log was created'; fi`);
+          return probeDiagnostics((r.stdout ?? '')+'\n'+(r.stderr ?? ''),secrets);
+        } catch(e) { return `Unable to read companion stderr: ${e.message}`; }
+      };
+      let cleaned = false;
+      const cleanup = async () => {
+        if (cleaned) return;
+        // Match complete argv fields, never another Bot or the cleanup command itself.
+        const script = `const fs=require('fs'); const dir=${JSON.stringify(dir)};
+          const pids=()=>fs.readdirSync('/proc').filter(p=>/^\\d+$/.test(p)).filter(p=>{
+            try {const a=fs.readFileSync('/proc/'+p+'/cmdline','utf8').split('\\0');
+              return a.includes(dir)||a.some(v=>v.startsWith(dir+'/')||v.startsWith('--user-data-dir='+dir+'/'));}catch{return false;}});
+          for(const p of pids())try{process.kill(Number(p),'SIGTERM');}catch{}
+          setTimeout(()=>{for(const p of pids())try{process.kill(Number(p),'SIGKILL');}catch{}
+            fs.rmSync(dir,{recursive:true,force:true});},1000);`;
+        await shell(`node -e ${quote(script)}`);
+        cleaned = true;
+      };
+      cleanup.diagnostics = diagnostics;
+      cleanups.add(cleanup); // Registered before launch, including a partially successful exec.
+      const args = ['--server',url,'--token-file',`${dir}/token`,'--multi','--no-sandbox','--data-dir',dir,'--screen-width','1280','--screen-height','800'];
+      // Mirror entrypoint.sh's refreshed-runtime preference. Never use the production pairing/profile.
+      try {
+        await shell(`set -e\numask 077\nmkdir -p ${quote(dir)}\nJS=/var/lib/swarm/companion.mjs\n[ -r "$JS" ] || JS=/opt/swarm/companion.mjs\nnode --check "$JS"\nprintf %s ${quote(token)} > ${quote(dir+'/token')}\nprintf 'companion source: %s\\n' "$JS" > ${quote(dir+'/log')}\nnohup node "$JS" ${args.map(quote).join(' ')} >> ${quote(dir+'/log')} 2>&1 < /dev/null &`);
+      } catch(e) { throw new Error(`${e.message}\nCompanion stderr: ${await diagnostics()}`); }
+      return cleanup;
+    }};
+  } catch (error) {
+    try { await close(); } catch(cleanupError) { throw new AggregateError([error,cleanupError],`${error.message}; ${cleanupError.message}`); }
+    throw error;
+  }
 }
 
-export async function startProbe({ companion = fileURLToPath(new URL('../companion/swarm-companion.mjs', import.meta.url)), trackerMs = 12000, remote, builtServer = false } = {}) {
+export async function startProbe({ companion = fileURLToPath(new URL('../companion/swarm-companion.mjs', import.meta.url)), trackerMs = 12000, remote, builtServer = false, connectTimeoutMs } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-browser-probe-'));
   const timers = new Set();
   const server = http.createServer((req, res) => {
@@ -118,7 +163,7 @@ export async function startProbe({ companion = fileURLToPath(new URL('../compani
   // Nothing imports server code until DB_PATH has been redirected away from the app database.
   const rootSource = path.resolve(path.dirname(companion), '..');
   Object.assign(process.env, {DB_PATH:path.join(root,'probe.db'),FILES_DIR:path.join(root,'files'),
-    SESSION_SECRET:'fixture-only-probe',COMPUTER_PROVIDER:'cloudvm',VM_DRIVER:'fake',VM_ALLOWED_USERS:'latency-fixture',
+    SWARM_BROWSER_PROBE_PROCESS:'1',SESSION_SECRET:'fixture-only-probe',COMPUTER_PROVIDER:'cloudvm',VM_DRIVER:'fake',VM_ALLOWED_USERS:'latency-fixture',
     SWARM_ROLE:'standalone',SWARM_NO_SCHEDULER:'1',COMPOSIO_API_KEY:''});
   const source = !builtServer && fs.existsSync(path.join(rootSource,'server/src/computers/local.ts')) ? 'src' : 'dist';
   if (source === 'src') (await import('tsx/esm/api')).register();
@@ -155,8 +200,11 @@ export async function startProbe({ companion = fileURLToPath(new URL('../compani
     }
     child?.stdout.on('data', d => { logs = (logs + d).slice(-8000); });
     child?.stderr.on('data', d => { logs = (logs + d).slice(-8000); });
-    if (!await waitForCompanion('latency-fixture',remote ? 60000 : 15000)) throw new Error(`Companion did not connect: ${logs}`);
-  } catch(e) { await close(); throw e; }
+    if (!await waitForCompanion('latency-fixture',connectTimeoutMs ?? 15000)) {
+      const detail = remote ? await stopRemote?.diagnostics?.() : probeDiagnostics(logs,[pairing]);
+      throw new Error(`Companion did not connect. Companion stderr: ${detail || '(empty)'}${remote ? '\nVM egress rejects new connections to Fly private IPv6 (fdaa::/16), including this fixture port. Use --live to measure through the production companion WebSocket without changing the firewall.' : ''}`);
+    }
+  } catch(e) { try { await close(); } catch(cleanupError) { throw new AggregateError([e,cleanupError],`${e.message}; cleanup: ${cleanupError.message}`); } throw e; }
   const rpc = async (method, params = {}, botId = 'latency-probe') => {
     db.prepare('INSERT OR IGNORE INTO bots(id,user_id,name,created_at,updated_at) VALUES (?,?,?,?,?)').run(botId,'latency-fixture','Fixture',Date.now(),Date.now());
     if (method === 'close') return localProvider.resetScreen('latency-fixture',botId);
@@ -190,9 +238,67 @@ export async function startProbe({ companion = fileURLToPath(new URL('../compani
   }};
 }
 
-export async function measure(probe, {iterations=20, coldIterations=3} = {}) {
+export function liveProbeRequest(socketPath, body, {timeoutMs=180000} = {}) {
+  return new Promise((resolve,reject) => {
+    const req = http.request({socketPath,path:'/',method:'POST',headers:{'Content-Type':'application/json'}},res => {
+      let text = '';
+      res.on('data',chunk => { text+=chunk; if(text.length>1_000_000) req.destroy(new Error('Probe response too large')); });
+      res.on('end',() => { try { const data=JSON.parse(text); if(res.statusCode!==200) reject(new Error(data.error)); else resolve(data); } catch(e) {reject(e);} });
+    });
+    req.setTimeout(timeoutMs,() => req.destroy(new Error('Live companion probe timed out')));
+    req.on('error',reject); req.end(JSON.stringify(body));
+  });
+}
+
+export async function startLiveProbe(remote, {connectTimeoutMs=60000} = {}) {
+  const dir=path.join(path.dirname(remote.databasePath),'browser-latency-probes');
+  const auth={userId:remote.userId,runId:remote.runId};
+  const end=Date.now()+connectTimeoutMs;
+  let socketPath;
+  do {
+    for(const name of fs.readdirSync(dir).filter(n=>/^bridge-.*\.sock$/.test(n))) {
+      const candidate=path.join(dir,name);
+      try { if((await liveProbeRequest(candidate,{...auth,action:'ready'},{timeoutMs:Math.max(1,Math.min(2000,end-Date.now()))})).connected) {socketPath=candidate;break;} } catch {}
+    }
+    if(socketPath) break;
+    await sleep(250);
+  } while(Date.now()<end);
+  if(!socketPath) throw new Error('No live cloud companion on this app machine. Run the probe on the app machine owning that WebSocket, with the probe bridge installed.');
+  const opened=new Set();
+  const action=async (action,slot='warm') => {
+    if(action==='navigate') opened.add(slot);
+    const result=await liveProbeRequest(socketPath,{...auth,action,slot});
+    if(action==='close') opened.delete(slot);
+    return result;
+  };
+  return {mode:'live',url:'https://example.com/',action,close:async () => {
+    const errors=[];
+    for(const slot of opened) try {await action('close',slot);} catch(e) {errors.push(e);}
+    if(errors.length) throw new AggregateError(errors,'Live probe screen cleanup failed.');
+  }};
+}
+
+export async function measureLive(probe,{iterations=20,coldIterations=3,signal}={}) {
+  const samples=[];
+  const action=async (name,state,slot='warm') => {
+    signal?.throwIfAborted();
+    const start=performance.now(),r=await probe.action(name,slot);
+    samples.push({action:name,state,ms:Math.round((performance.now()-start)*10)/10,bytes:r.bytes,timing:r.timing ?? null});
+  };
+  for(let i=0;i<coldIterations;i++) {
+    await action('navigate','cold-browser',`cold-${i}`);
+    await probe.action('close',`cold-${i}`);
+  }
+  signal?.throwIfAborted();
+  await probe.action('navigate');
+  for(let i=0;i<iterations;i++) for(const name of ['navigate','snapshot','browser_screenshot','computer_screenshot']) await action(name,'warm');
+  return {...summarize(samples,iterations),mode:'live',page:probe.url,omitted:['click','type','fill_form','navigate-heavy','navigate-blocking']};
+}
+
+export async function measure(probe, {iterations=20, coldIterations=3, signal} = {}) {
   const samples = [];
   async function action(name, state, fn) {
+    signal?.throwIfAborted();
     const start = performance.now();
     const r = await fn();
     samples.push({action:name,state,ms:Math.round((performance.now()-start)*10)/10,bytes:Buffer.byteLength(JSON.stringify(r)),timing:r.timing ?? null});
@@ -218,6 +324,10 @@ export async function measure(probe, {iterations=20, coldIterations=3} = {}) {
     await action('navigate-heavy','warm',() => probe.browser('browser_navigate',{url:`${probe.url}/heavy`}));
     await action('navigate-blocking','warm',() => probe.browser('browser_navigate',{url:`${probe.url}/blocking`}));
   }
+  return {...summarize(samples,iterations),mode:'isolated'};
+}
+
+function summarize(samples,iterations) {
   const groups = [...new Set(samples.map(s => `${s.state}/${s.action}`))].map(key => {
     const rows = samples.filter(s => `${s.state}/${s.action}` === key);
     return {state:rows[0].state,action:rows[0].action,n:rows.length,p50_ms:percentile(rows.map(s=>s.ms),.5),p95_ms:percentile(rows.map(s=>s.ms),.95),p50_bytes:percentile(rows.map(s=>s.bytes),.5), phases:Object.fromEntries([...new Set(rows.flatMap(r=>Object.keys(r.timing ?? {})))].map(k=>[k,{p50:percentile(rows.map(r=>r.timing?.[k]).filter(Number.isFinite),.5),p95:percentile(rows.map(r=>r.timing?.[k]).filter(Number.isFinite),.95)}]))};
@@ -225,32 +335,44 @@ export async function measure(probe, {iterations=20, coldIterations=3} = {}) {
   return {at:new Date().toISOString(),iterations,groups,samples};
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const args = process.argv.slice(2);
+export async function runProbe(args, {connectTimeoutMs} = {}) {
   const arg = name => args.includes(name) ? args[args.indexOf(name)+1] : undefined;
   if (args.includes('--local') === args.includes('--user')) throw new Error('Choose --local or pass an explicit --user test account. No account is selected by default.');
+  if (args.includes('--live') && !args.includes('--user')) throw new Error('--live requires an explicit --user test account.');
   const iterations = args.includes('--cold-only') ? 0 : Number(arg('--iterations') ?? 20), coldIterations = Number(arg('--cold-iterations') ?? 3);
   if (coldIterations < 1 || ![iterations,coldIterations].every(n => Number.isInteger(n) && n >= 0 && n <= 100)) throw new Error('Iteration counts must be integers from 0 to 100.');
-  const remote = args.includes('--user') ? await remoteTestVm(arg('--user'), {cold:args.includes('--cold')}) : undefined;
-  const connectStart = performance.now();
-  let probe;
-  try {probe = await startProbe({companion:arg('--companion'),remote,builtServer:args.includes('--built-server')});}
-  catch(error) {remote?.release(); throw error;}
-  const companionConnectMs = performance.now()-connectStart;
+  const controller=new AbortController();
+  const interrupt=()=>controller.abort(new Error('Probe interrupted; restoring the test VM.'));
+  process.on('SIGINT',interrupt); process.on('SIGTERM',interrupt);
+  let remote,probe,error;
   try {
-    const report = await measure(probe,{iterations,coldIterations});
-    if (remote) report.vm = {initialState:remote.initialState,wakeMs:remote.wakeMs,companionConnectMs,firstNavigateTotalMs:remote.wakeMs+companionConnectMs+report.samples[0].ms, n:1};
-    report.revision = probeRevision();
-    report.environment = {node:process.version,platform:process.platform,arch:process.arch,screen:'1280x800',trackerMs:12000};
-    if (!remote) {
-      report.companionSha256 = createHash('sha256').update(fs.readFileSync(arg('--companion') ?? new URL('../companion/swarm-companion.mjs',import.meta.url))).digest('hex');
+    remote=args.includes('--user') ? await remoteTestVm(arg('--user'),{cold:args.includes('--cold'),live:args.includes('--live')}) : undefined;
+    controller.signal.throwIfAborted();
+    const connectStart=performance.now();
+    probe=args.includes('--live') ? await startLiveProbe(remote,{connectTimeoutMs})
+      : await startProbe({companion:arg('--companion'),remote,builtServer:args.includes('--built-server'),connectTimeoutMs});
+    const companionConnectMs=performance.now()-connectStart;
+    const report=await (args.includes('--live') ? measureLive : measure)(probe,{iterations,coldIterations,signal:controller.signal});
+    if(remote) report.vm={initialState:remote.initialState,restoreState:remote.restoreState,wakeMs:remote.wakeMs,companionConnectMs,firstNavigateTotalMs:remote.wakeMs+companionConnectMs+report.samples[0].ms,n:1};
+    report.revision=probeRevision();
+    report.environment={node:process.version,platform:process.platform,arch:process.arch,...(!args.includes('--live') ? {screen:'1280x800',trackerMs:12000} : {})};
+    if(!remote) {
+      report.companionSha256=createHash('sha256').update(fs.readFileSync(arg('--companion') ?? new URL('../companion/swarm-companion.mjs',import.meta.url))).digest('hex');
       // The adapter hash changes only with the adapter code or its MCP flags, unlike the whole-file hash.
       const companionUrl = arg('--companion') ? pathToFileURL(path.resolve(arg('--companion'))) : new URL('../companion/swarm-companion.mjs',import.meta.url);
       report.adapterSha256 = (await import(companionUrl.href)).cloudAdapterSha256?.() ?? null;
-      report.environment.chrome = spawnSync(process.env.CHROME_PATH ?? 'google-chrome',['--version'],{encoding:'utf8'}).stdout.trim();
+      report.environment.chrome=spawnSync(process.env.CHROME_PATH ?? 'google-chrome',['--version'],{encoding:'utf8'}).stdout.trim();
     }
     console.table(report.groups.map(({phases,...row})=>row));
-    if (report.vm) console.log(JSON.stringify({vm:report.vm}));
-    if (arg('--output')) fs.writeFileSync(arg('--output'),JSON.stringify(report,null,2)+'\n');
-  } finally { try {await probe.close();} finally {remote?.release();} }
+    if(report.vm) console.log(JSON.stringify({vm:report.vm}));
+    if(arg('--output')) fs.writeFileSync(arg('--output'),JSON.stringify(report,null,2)+'\n');
+  } catch(e) { error=e; }
+  finally {
+    try {await probe?.close();} catch(e) {error=new AggregateError([error,e].filter(Boolean),`${error?.message ?? ''}; ${e.message}`);}
+    try {await remote?.close();} catch(e) {error=new AggregateError([error,e].filter(Boolean),`${error?.message ?? ''}; ${e.message}`);}
+    process.removeListener('SIGINT',interrupt); process.removeListener('SIGTERM',interrupt);
+  }
+  if(error) throw error;
 }
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) await runProbe(process.argv.slice(2));
