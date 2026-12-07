@@ -2,14 +2,15 @@ import { asksBeforeEveryAction } from '../agent/approval-level.js';
 import { attributedResponseCreate } from '../usage-key-kind.js';
 import { boundedResponseCreate } from './model-request-policy.js';
 import { normalizeModelEfforts } from './model-efforts.js';
-import { activeCli, catalogModelId, cliModelCatalog } from '../cli/catalog.js';
+import { activeCli, agentCli, catalogModelId, cliModelCatalog } from '../cli/catalog.js';
 import { isTenant, assertTenant } from '../deployment.js';
 import { privateKey } from '../providers/private-keys.js';
 import OpenAI from 'openai';
 import { env } from '../env.js';
-import { currentUserId } from '../usage-context.js';
+import { currentBotId, currentUserId } from '../usage-context.js';
 import { selectedCli } from '../cli/store.js';
-import { planBilled } from '../agent/binding.js';
+import { bindingOn, planBilled } from '../agent/binding.js';
+import { db } from '../db.js';
 import { cliResponsesClient } from '../cli/responses.js';
 import { openrouterConnection, personalOpenRouterKey, usesPersonalOpenRouter } from '../providers/openrouter.js';
 import { hasPrivateKey } from '../providers/private-keys.js';
@@ -74,10 +75,19 @@ export function llmClient(timeout: number, options: { subscriptionTimeoutMs?: nu
  * reading any secret: a selected plan, a personal OpenRouter connection, or the key llmClient
  * would use. A selected plan that is signed out still counts; that state has its own Reconnect prompt.
  */
-export function hasModelAccess(userId: string | null | undefined): boolean {
-  if (userId && (selectedCli(userId) || usesPersonalOpenRouter(userId))) return true;
+export function hasModelAccess(userId: string | null | undefined, botId = currentUserId() === userId ? currentBotId() : null): boolean {
+  // A registered sign-in is not a routing choice. Match the plan llmClient would actually use.
+  const plan = userId && botId && bindingOn(userId) ? agentCli(userId, botId) : selectedCli(userId);
+  if (userId && (plan || usesPersonalOpenRouter(userId))) return true;
   if (isTenant) return !!userId && hasPrivateKey(userId, 'direct');
   return !!(env.llmProvider === 'openrouter' ? env.openrouterKey : env.directKey);
+}
+
+/** Account-scoped web readiness for each Bot's selected plan or API key. Off mode preserves the old response. */
+export function modelAccessByBot(userId: string): Record<string, 'ready' | 'none'> | undefined {
+  if (!bindingOn(userId)) return undefined;
+  const bots = db.prepare('SELECT id FROM bots WHERE user_id=?').all(userId) as { id: string }[];
+  return Object.fromEntries(bots.map(bot => [bot.id, hasModelAccess(userId, bot.id) ? 'ready' : 'none']));
 }
 
 export const defaultModel = () => {

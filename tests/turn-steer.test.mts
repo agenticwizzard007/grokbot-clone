@@ -145,11 +145,58 @@ test('steer with no running turn becomes a normal message', async () => {
   const reply = await post(id, { text: 'Hi there.', mode: 'steer' });
   assert.equal(reply.status, 200);
   assert.equal(reply.json.steerId, undefined);
+  assert.equal(reply.json.status, 'converted');
+  assert.equal(reply.json.row.body.steerStatus, 'converted');
   assert.equal(reply.json.jobIds.length, 1);
   await settleAgentJobs();
   assert.equal(steers(id).length, 0);
   assert.equal(lastUser(model.requests[0]), 'Hi there.');
   assert.deepEqual(said(id), ['Hello.']);
+});
+
+test('chat-8: a late steer persists its conversion through receipt replay, a new turn and transcript reload', async () => {
+  const id = bot();
+  model.use(() => ({ output: [msg('First reply finished.')] }));
+  enqueue(id, { type: 'user', text: 'Start the first reply.' });
+  await settleAgentJobs();
+  assert.equal(getLive(id).isRunning, false, 'the server finished before the browser sent its steer');
+
+  model.use(() => ({ output: [msg('Handled the late addition.')], delayMs: 600 }));
+  const body = { text: 'Also include Tuesday.', mode: 'steer', submissionId: 'late-steer', expectedGeneration: 1 };
+  const admitted = await post(id, body);
+  assert.equal(admitted.status, 200);
+  assert.equal(admitted.json.status, 'converted');
+  assert.equal(admitted.json.steerId, undefined, 'there was no running steer target');
+  assert.equal(admitted.json.row.body.steerStatus, 'converted');
+  assert.equal(admitted.json.jobIds.length, 1, 'one normal message job was admitted');
+  const stored = db.prepare('SELECT receipt FROM message_receipts WHERE user_id=? AND bot_id=? AND submission_id=?').get(user.id, id, body.submissionId) as { receipt: string };
+  assert.deepEqual(JSON.parse(stored.receipt), admitted.json, 'conversion is part of the committed receipt');
+
+  await until(() => getLive(id).isRunning && model.requests.length === 1);
+  // Lost acknowledgements can be retried while the newly admitted job is running,
+  // or after the browser notices that the old turn finished and omits mode.
+  const replays = await Promise.all([
+    post(id, body), post(id, body), post(id, { ...body, mode: undefined, expectedGeneration: 999 }),
+  ]);
+  for (const replay of replays) {
+    assert.equal(replay.status, 200);
+    assert.deepEqual(replay.json, admitted.json, 'the first receipt wins unchanged');
+  }
+  assert.equal((await post(id, { ...body, text: 'Different text.' })).status, 409);
+  await settleAgentJobs();
+  assert.equal(jobs(id).length, 2, 'the original turn plus exactly one normal admission');
+  assert.equal(steers(id).length, 0, 'retries never become pending steers on the new turn');
+  assert.equal(model.requests.length, 1, 'the late addition was executed once');
+  assert.equal(lastUser(model.requests[0]), body.text);
+
+  const response = await app.request(`/api/bots/${id}/rows`, { headers: { cookie } });
+  const history = await response.json() as any;
+  const rows = history.rows.filter((row: any) => row.body.type === 'message' && row.body.role === 'user' && row.body.text === body.text);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].body.steerStatus, 'converted', 'history can render the tag without live steer state');
+  setOverride(user.id, 'turn_steer', null);
+  assert.deepEqual((await post(id, body)).json, admitted.json, 'flag changes do not rewrite an accepted receipt');
+  assert.equal(jobs(id).length, 2);
 });
 
 test('steers still pending when the turn ends convert to one queued turn', async () => {
@@ -247,6 +294,8 @@ test('log mode records the would-be steer and otherwise queues like main', async
   await until(() => getLive(id).isRunning && model.requests.length === 1);
   const r = await post(id, { text: 'Second.', mode: 'steer' });
   assert.equal(r.json.steerId, undefined); assert.equal(r.json.jobIds.length, 1);
+  assert.equal(r.json.status, undefined);
+  assert.equal(r.json.row.body.steerStatus, undefined);
   await settleAgentJobs();
   assert.equal(steers(id).length, 0);
   assert.equal(lastUser(model.requests[1]), 'Second.');
@@ -267,6 +316,8 @@ test('flag off: mode is ignored and everything matches main', async () => {
   assert.equal(reply.json.steerId, undefined);
   assert.equal(reply.json.jobIds.length, 1, 'queued as a normal message');
   assert.equal(reply.json.row.body.steerId, undefined);
+  assert.equal(reply.json.status, undefined);
+  assert.equal(reply.json.row.body.steerStatus, undefined);
   assert.equal(occurrences(model.requests[1], 'The person added while you worked'), 0);
   assert.equal(lastUser(model.requests[2]), 'Also add Tuesday.');
   assert.equal(steers(id).length, 0);

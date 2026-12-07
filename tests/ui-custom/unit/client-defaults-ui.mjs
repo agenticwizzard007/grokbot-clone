@@ -126,6 +126,14 @@ try {
         // chat-loading fixture, but never snapshot a transient settings placeholder.
         await page.locator('.skeleton-page:visible, .skeleton-tasks:visible, .skeleton-tasks-board:visible, .skeleton-details:visible, .skeleton-setup:visible, .settings-page-loading:visible, .artifact-skeleton:visible').first().waitFor({ state: 'hidden' });
         if (route.state !== 'loading') await page.getByRole('status').filter({ hasText: /^Loading\b/ }).first().waitFor({ state: 'hidden' });
+        // These panels fetch data after their route skeleton disappears. Compare
+        // the loaded fixture, not a transient learning form or usage placeholder.
+        if (route.name === 'bot-settings-learning' || route.name === 'settings-learning') await page.locator('.learning-flags').waitFor();
+        if (route.name === 'settings-subscriptions') {
+          await page.locator('.subscription-settings .settings-billing button:not([disabled])').first().waitFor();
+          // The default fixture has no connected plans.
+          await page.locator('.subscription-settings .status-empty').waitFor();
+        }
         await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
         // Wait after the route has rendered and started its effects. EventSource
         // stays open and is not tracked with the local data requests.

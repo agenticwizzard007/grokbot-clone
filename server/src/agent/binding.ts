@@ -131,6 +131,20 @@ export function jobBinding(userId: string, botId: string, jobId: string | null |
   return runBinding(db.prepare('SELECT binding FROM agent_jobs WHERE id=? AND bot_id=? AND user_id=?').get(jobId, botId, userId) as { binding: string | null } | undefined);
 }
 
+/** A permitted backup switch pins the target profile before the next provider request. Continuations inherit it. */
+export function pinBackupBinding(userId: string, botId: string, jobId: string, provider: CliProvider, accountRef: string): void {
+  const bot = botChoiceRow(userId, botId);
+  if (!bot) throw new Error('The backup Bot is no longer available.');
+  const prior = jobBinding(userId, botId, jobId);
+  const binding: RunBinding = {
+    provider, account_ref: accountRef, billing: 'plan', model: `${provider}/default`,
+    effort: prior?.effort ?? bot.effort, fast: prior?.fast ?? !!bot.fast,
+    choice: prior?.choice ?? botBilling(userId, botId),
+  };
+  if (!db.prepare('UPDATE agent_jobs SET binding=? WHERE id=? AND user_id=? AND bot_id=?').run(JSON.stringify(binding), jobId, userId, botId).changes)
+    throw new Error('The backup request is no longer available.');
+}
+
 export function routineRunBinding(userId: string, botId: string, runId: string | null | undefined): RunBinding | null {
   if (!runId) return null;
   ensureBindingSchema();

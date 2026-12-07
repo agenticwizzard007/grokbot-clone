@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { LoaderCircle, Mic, Paperclip, PhoneOff, TextCursorInput } from 'lucide-react';
 import type { Bot } from '@shared/types';
@@ -62,7 +62,7 @@ export function prefillComposer(botId: string, text: string) {
 }
 
 /** The Paper placeholder names the Bot; a name too long for the field falls back to "Message" instead of being cut. */
-function useFittingPlaceholder(ref: RefObject<HTMLTextAreaElement | null>, full: string) {
+function useFittingPlaceholder(ref: RefObject<HTMLTextAreaElement | null>, full: string, fallback = 'Message') {
   const [fits, setFits] = useState(true);
   useLayoutEffect(() => {
     const el = ref.current;
@@ -80,7 +80,7 @@ function useFittingPlaceholder(ref: RefObject<HTMLTextAreaElement | null>, full:
     void document.fonts?.ready.then(measure);
     return () => observer.disconnect();
   }, [ref, full]);
-  return fits ? full : 'Message';
+  return fits ? full : fallback;
 }
 
 export const Composer = memo(function Composer({ bot, running }: { bot: Bot; running: boolean }) {
@@ -102,7 +102,6 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
   const [error, setError] = useState<string | null>(() => sendErrors.get(draftKey) ?? null);
   const [menu, setMenu] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
-  const placeholder = useFittingPlaceholder(ref, bot.kind === 'room' ? 'Message the room' : `Message ${bot.name}`);
   useEffect(() => ref.current ? observeComposerInput(ref.current) : undefined, [accountId]);
   const measureRef = useRef<{ field: HTMLTextAreaElement; lineHeight?: number } | null>(null);
   const prefillPointerFocus = useRef(false);
@@ -118,6 +117,13 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
   const steerFlags = useSteer(s => s.flags);
   const coarse = useCoarsePointer();
   const steering = steerFlags.turnSteer === 'on' && running;
+  const hintId = useId();
+  const placeholder = useFittingPlaceholder(ref,
+    steering ? 'Add to this reply...' : bot.kind === 'room' ? 'Message the room' : `Message ${bot.name}`,
+    steering ? 'Add to reply...' : 'Message');
+  const mod = isMac() ? '⌘+Enter' : 'Ctrl+Enter';
+  const steerHint = coarse ? 'Tap Steer to add to this reply, or Queue to send it after.'
+    : `${steerFlags.enterSteers === 'on' ? 'Enter' : mod} to steer this reply. ${steerFlags.enterSteers === 'on' ? mod : 'Enter'} to queue it for after.`;
 
   // Per-bot drafts.
   // Phones don't take focus on open: it would raise the keyboard over the conversation.
@@ -285,6 +291,11 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
     try {
       const submission = beginSubmission(draftKey, t, attachmentIds);
       const sent = await api.send(bot.id, t, submission.id, undefined, attachmentIds, mode);
+      // A late steer has no steerId. Its normal-admission receipt carries the durable
+      // conversion tag; show that row even if live updates have not caught up yet.
+      if (current() && sent?.status === 'converted' && !sent.steerId && sent.row) {
+        useStore.getState().upsertRows(bot.id, sent.row.generation, [sent.row]);
+      }
       if (steering && sent?.steerId) noteSteer(sent.steerId, sent.status ?? 'pending');
       else if (steering && mode === 'queue' && typeof sent?.row?.seq === 'number') noteQueued(bot.id, sent.row.seq, turnStartedAt);
       acknowledgeSubmission(draftKey, submission.id);
@@ -381,7 +392,7 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
   const hasDraft = hasText || files.items.length > 0;
   // Before a send: no plan or key, so say how to connect one above the composer. When the thread
   // already ends with that prompt (a request ended there), it is not repeated here.
-  const accessMissing = useModelAccessMissing();
+  const accessMissing = useModelAccessMissing(bot.id);
   const endsWithAccessPrompt = useStore(s => {
     if (!accessMissing) return false;
     const rows = Object.values(s.transcripts[bot.id]?.bySeq ?? {});
@@ -461,6 +472,7 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
             if (intent) { e.preventDefault(); void send(intent); }
           }}
           aria-label={`Message ${bot.name}`}
+          aria-describedby={steering ? hintId : undefined}
         />
           <ComposerModelMenu bot={bot} />
         </div>
@@ -508,7 +520,12 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
         </div>
       </div>
       </div>
-      <p className="composer__note">External actions ask first.</p>
+      {steerFlags.turnSteer === 'on' ? (
+        <div className="composer__guidance">
+          <p id={hintId} className="composer__steer-hint" style={{ visibility: steering ? undefined : 'hidden' }} aria-hidden={!steering}>{steerHint}</p>
+          <p className="composer__note" style={{ visibility: steering ? 'hidden' : undefined }} aria-hidden={steering}>External actions ask first.</p>
+        </div>
+      ) : <p className="composer__note">External actions ask first.</p>}
     </div>
   );
 }, (previous, next) => previous.running === next.running && composerBotKeys.every(key => previous.bot[key] === next.bot[key]));

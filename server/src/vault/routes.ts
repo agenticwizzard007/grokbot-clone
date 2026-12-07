@@ -3,6 +3,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
 import type { AuthVars } from '../lib/auth.js';
 import { requireRecentAuth } from '../lib/auth.js';
+import { canManageServer } from '../settings.js';
 import { clientIp } from '../security/client-ip.js';
 import { getBotRow, getRow, updateRow } from '../store.js';
 import type { CardBody } from '../types.js';
@@ -121,7 +122,7 @@ vaultApi.use('*', async (c, next) => {
 });
 vaultApi.use('*', bodyLimit({ maxSize: VAULT_BODY_LIMIT, onError: c => c.json({ error: 'Request body is too large.' }, 413) }));
 // Status is readable without a key so Settings can explain the 503 state; everything else needs a key.
-vaultApi.get('/status', c => c.json({ configured: vaultConfigured(), reauthMinutes: VAULT_REAUTH_MINUTES }));
+vaultApi.get('/status', c => c.json({ configured: vaultConfigured(), reauthMinutes: VAULT_REAUTH_MINUTES, canConfigure: canManageServer(c.get('user')) }));
 vaultApi.use('*', async (c, next) => {
   if (!vaultConfigured()) return c.json({ error: 'Vault is not configured', code: 'vault_unavailable' }, 503);
   await next();

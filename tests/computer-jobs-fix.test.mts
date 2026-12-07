@@ -1,5 +1,5 @@
-// Background job fixes: the job id reaches the model and the person intact (it used to be shown as the word
-// "job"), and a job that hits its time limit is reported as "timed out", not as a failure.
+// Background job IDs remain intact for tool calls, but visible copy uses job names.
+// A job that hits its time limit is reported as timed out, not as a failure.
 // The VM is a stub screen: no companion or provider is involved.
 import assert from 'node:assert/strict';
 import { afterEach, mock, test } from 'node:test';
@@ -62,7 +62,7 @@ test('root cause: the chat display hides internal job_ ids, so a reply quoting j
   assert.equal(jobs.redactJobText('job_AbC123xyz-_9'), 'job_AbC123xyz-_9');
 });
 
-test('start: the model gets the real job_id and name; summary and started event show both and survive display filtering', async () => {
+test('web-5: the model keeps job_id while summary, events and historical chat show the name', async () => {
   stubScreen();
   const res = await start({ command: 'while true; do date; sleep 5; done', name: 'heartbeat-test' });
   const [{ jobId }] = vm.started;
@@ -72,26 +72,26 @@ test('start: the model gets the real job_id and name; summary and started event 
   const view = JSON.parse(output.slice(output.indexOf('{')));
   assert.equal(view.job_id, jobId);
   assert.equal(view.name, 'heartbeat-test');
-  assert.equal(res.summary, `Started heartbeat-test (${jobId})`);
+  assert.equal(res.summary, 'Started heartbeat-test');
   // The central tool result scrub (vault values) and the secret redactors keep it.
   assert.equal(scrubToolResult(res, 'bot-u1').output, res.output);
   assert.ok(redactText(output).includes(jobId));
   const started = events(jobId).find((e) => /started/.test(e.text));
-  assert.equal(started?.text, `Background job started: heartbeat-test (${jobId})`);
+  assert.equal(started?.text, 'Background job started: heartbeat-test');
   assert.equal(started?.outcome, 'started');
-  // A reply quoting the id and the event pill keep it on screen (web and server display filters).
+  // Historical model prose is sanitized only for display; structured tool data keeps its ID.
   const reply = `Started heartbeat-test. Its id is ${jobId}.`;
-  assert.equal(stripInternalIds(reply), reply);
+  assert.equal(stripInternalIds(reply), 'Started heartbeat-test. Its id is background job.');
   assert.equal(redactInternalIds(reply), reply);
   assert.equal(stripInternalIds(started!.text), started!.text);
-  assert.doesNotMatch(jobId, INTERNAL_ID_PATTERN);
+  assert.match(jobId, INTERNAL_ID_PATTERN);
 });
 
 test('job ids are letters and digits only: never a leading "-" or "_", never Markdown emphasis', () => {
   for (let i = 0; i < 2000; i++) {
     const id = jobs.newComputerJobId();
     assert.match(id, /^bgjob_[A-Za-z0-9]{12}$/);
-    assert.equal(stripInternalIds(id), id);
+    assert.equal(stripInternalIds(id), 'background job');
     assert.equal(redactInternalIds(id), id);
     assert.equal(redactText(id), id);
   }
@@ -99,7 +99,7 @@ test('job ids are letters and digits only: never a leading "-" or "_", never Mar
 
 test('internal ids and real secrets are still filtered next to a job id', () => {
   const id = jobs.newComputerJobId();
-  assert.equal(stripInternalIds(`Job ${id} for request req_AbCdEf123456`), `Job ${id} for request`);
+  assert.equal(stripInternalIds(`Job ${id} for request req_AbCdEf123456`), 'Job background job for request');
   assert.equal(stripInternalIds('Run job_AbCdEf123456 done'), 'Run job done');
   assert.equal(redactText(`${id} api_key=supersecretvalue123456`), `${id} api_key=[redacted]`);
   assert.equal(redactText(`${id} sk-abcdefghijklmnopqrstuvwx`), `${id} [redacted]`);
@@ -244,4 +244,12 @@ test('the tool schemas describe the time limit and the timed_out status', () => 
   assert.equal(props.time_limit_minutes.minimum, 1);
   assert.equal(props.time_limit_minutes.maximum, 1440);
   assert.match(tool('computer_job_poll').description, /timed_out/);
+});
+
+test('web-5: historical job asides disappear, including lowercase IDs, while link targets stay intact', () => {
+  for (const id of ['bgjob_AbCd1234EfGh', 'bgjob_abcdefghijkl']) {
+    assert.equal(stripInternalIds(`Background job started: watch (${id})`), 'Background job started: watch');
+    assert.equal(stripInternalIds(`[logs](https://example.test/jobs/${id})`), `[logs](https://example.test/jobs/${id})`);
+  }
+  assert.doesNotMatch(tool('computer_job_start').description, /quote.*tell the user/);
 });

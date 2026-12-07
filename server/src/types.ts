@@ -127,6 +127,8 @@ export interface MessageBody {
   attachments?: AttachmentRef[];
   /** Sent with mode 'steer' into a running turn (flag turn_steer); its status is on LiveState.steers. */
   steerId?: string;
+  /** A steer arrived after its target turn ended and was admitted as a normal message. */
+  steerStatus?: 'converted';
 }
 
 /** A file on a user message. The bytes stay in upload storage; history keeps only this reference. */

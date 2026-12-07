@@ -6,7 +6,7 @@ import { useModels } from '../lib/models';
 import '../styles/model-access.css';
 
 /** No connected plan and no API key, once the catalog has answered (never while it loads). */
-export const useModelAccessMissing = () => useModels(s => s.status === 'ready' && s.access === 'none');
+export const useModelAccessMissing = (botId?: string) => useModels(s => s.status === 'ready' && (s.botAccess[botId ?? ''] ?? s.access) === 'none');
 
 // Reserve the dock's height below both the scroll viewport and Jump to latest,
 // so neither messages nor the jump control can sit behind the prompt.
@@ -37,6 +37,8 @@ const open = (section: AppSection) => (event: MouseEvent<HTMLAnchorElement>) => 
  */
 export function ModelAccessPrompt({ botId, botName, variant, seq }: { botId?: string; botName?: string; variant: 'dock' | 'notice'; seq?: number }) {
   const name = botName?.trim() || 'This Bot';
+  const ready = useModels(s => s.status === 'ready' && (s.botAccess[botId ?? ''] ?? s.access) === 'ready');
+  const resolved = variant === 'notice' && ready;
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const element = ref.current;
@@ -51,14 +53,14 @@ export function ModelAccessPrompt({ botId, botName, variant, seq }: { botId?: st
     data-testid="model-access-prompt" data-variant={variant} data-row-seq={seq}>
     <KeyRound size={18} aria-hidden className="model-access__icon" />
     <div className="model-access__text">
-      <strong>{variant === 'dock' ? 'Connect a plan to start chatting' : 'Connect a plan to get a reply'}</strong>
-      <p>{variant === 'dock'
+      <strong>{resolved ? 'Model access is connected' : variant === 'dock' ? 'Connect a plan to start chatting' : 'Connect a plan to get a reply'}</strong>
+      <p>{resolved ? `${name} could not reply because no model was connected at the time. You can send your message again now.` : variant === 'dock'
         ? `${name} needs a Claude or ChatGPT plan, or your own API key, to reply.`
         : `${name} needs a Claude or ChatGPT plan, or your own API key. Then send your message again.`}</p>
     </div>
-    <div className="model-access__actions">
+    {!resolved && <div className="model-access__actions">
       <a className="btn btn--primary" href={screenHash({ kind: 'settings', section: 'subscriptions' })} onClick={open('subscriptions')} data-testid="model-access-connect">Connect a plan</a>
       <a className="btn btn--secondary" href={screenHash({ kind: 'settings', section: 'keys' })} onClick={open('keys')} data-testid="model-access-add-key">Add an API key</a>
-    </div>
+    </div>}
   </div>;
 }

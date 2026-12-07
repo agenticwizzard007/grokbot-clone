@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { AgentSetupView, Bot } from '@shared/types';
 import { configApi } from '../lib/configApi';
 import { openConversation, useVersion } from '../configStore';
@@ -7,23 +7,28 @@ import { prefillComposer } from '../components/Composer';
 import { WorkflowPlans } from './WorkflowPlans';
 
 /** onSettled: called once the first workflow answer is in (or there is no agent), so a host can hold content below until then. */
-export function AgentWorkflowPanel({ bots, botId, onSettled }: { bots: Bot[]; botId?: string; onSettled?: () => void }) {
+export function AgentWorkflowPanel({ bots, botId, onSettled, hideEmpty = false }: { bots: Bot[]; botId?: string; onSettled?: () => void; hideEmpty?: boolean }) {
   const userId = useStore(state => state.user?.id);
   const agents = bots.filter(bot => bot.kind !== 'room');
   const [chosen, setChosen] = useState('');
   const [open, setOpen] = useState(true);
   const bot = botId ? agents.find(bot => bot.id === botId) : agents.find(bot => bot.id === chosen) ?? agents.find(bot => !bot.isPrimary) ?? agents[0];
+  const workflowKey = JSON.stringify([userId, bot?.id, bot?.generation]);
+  const [emptyKey, setEmptyKey] = useState<string>();
+  const onEmpty = useCallback((empty: boolean) => setEmptyKey(empty ? workflowKey : undefined), [workflowKey]);
   const id = useId();
   const noAgent = !bot;
   useEffect(() => { if (noAgent) onSettled?.(); }, [noAgent, onSettled]);
   if (!bot) return null;
-  return <section className="agent-workflow" aria-label="Agent workflow plan">
-    <div className="agent-workflow__select"><label htmlFor={id}>Workflow for</label><select id={id} value={bot.id} disabled={!!botId} onChange={event => setChosen(event.target.value)}>{agents.map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}</select><button type="button" onClick={() => setOpen(value => !value)} aria-expanded={open} aria-controls={`${id}-map`}>{open ? 'Hide map' : 'Show map'}</button></div>
-    <div id={`${id}-map`} hidden={!open}><SavedWorkflow key={JSON.stringify([userId, bot.id, bot.generation])} bot={bot} userId={userId} onSettled={onSettled} /></div>
+  const empty = hideEmpty && emptyKey === workflowKey;
+  // Keep the selector reachable when another Bot may have a saved workflow.
+  return <section className="agent-workflow" hidden={empty && (!!botId || agents.length === 1)} aria-label="Agent workflow plan">
+    <div className="agent-workflow__select"><label htmlFor={id}>Workflow for</label><select id={id} value={bot.id} disabled={!!botId} onChange={event => setChosen(event.target.value)}>{agents.map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}</select>{!empty && <button type="button" onClick={() => setOpen(value => !value)} aria-expanded={open} aria-controls={`${id}-map`}>{open ? 'Hide map' : 'Show map'}</button>}</div>
+    <div id={`${id}-map`} hidden={!open || empty}><SavedWorkflow key={workflowKey} bot={bot} userId={userId} onSettled={onSettled} onEmpty={onEmpty} /></div>
   </section>;
 }
 
-function SavedWorkflow({ bot, userId, onSettled }: { bot: Bot; userId?: string; onSettled?: () => void }) {
+function SavedWorkflow({ bot, userId, onSettled, onEmpty }: { bot: Bot; userId?: string; onSettled?: () => void; onEmpty: (empty: boolean) => void }) {
   const version = useVersion(`setup:${bot.id}`);
   const [data, setData] = useState<AgentSetupView | null>(null);
   const [loading, setLoading] = useState(true);
@@ -37,14 +42,15 @@ function SavedWorkflow({ bot, userId, onSettled }: { bot: Bot; userId?: string; 
     const controller = new AbortController();
     setLoading(true); setError('');
     configApi.agentSetup(bot.id, controller.signal).then(value => {
-      if (current && useStore.getState().user?.id === userId) setData(value);
+      if (current && useStore.getState().user?.id === userId) { setData(value); onEmpty(value.manifest.brief.workflows.length === 0); }
     }).catch(failure => {
       if (!current || useStore.getState().user?.id !== userId) return;
       setData(null);
+      onEmpty(failure.status === 404);
       if (failure.status !== 404) setError('Couldn’t load the saved workflow.');
     }).finally(() => { if (current && useStore.getState().user?.id === userId) { answered.current = true; setLoading(false); onSettled?.(); } });
     return () => { current = false; controller.abort(); };
-  }, [bot.id, bot.onboarding?.revision, userId, version, refresh]);
+  }, [bot.id, bot.onboarding?.revision, userId, version, refresh, onEmpty]);
   useEffect(() => {
     const reload = () => setRefresh(value => value + 1);
     window.addEventListener('focus', reload);

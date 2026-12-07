@@ -150,7 +150,7 @@ registerWaitKind<LimitResetSpec>('limit_reset', {
   },
   firstCheckAt: (_spec, ctx) => ctx.now,
   check(spec, ctx) {
-    const hold = planHoldFor(ctx.userId, spec.provider, spec.accountRef);
+    const hold = planHoldFor(ctx.userId, spec.provider, spec.accountRef, ctx.now);
     if (!hold) return { fire: true };
     if (hold.resetsAt !== null) return hold.resetsAt <= ctx.now ? { fire: true } : { fire: false, nextCheckAt: hold.resetsAt };
     return { fire: false, nextCheckAt: Math.max(ctx.now + 60_000, hold.nextCheckAt ?? ctx.now + PLAN_HOLD_RECHECK_MS) };

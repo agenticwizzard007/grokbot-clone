@@ -415,7 +415,7 @@ const SystemRow = memo(function SystemRow({ row }: { row: Row }) {
   const botName = useStore(state => state.bots.find(bot => bot.id === row.botId)?.name);
   const { retry, retrying, retried, retryError, running } = useNoticeRetry(row);
   if (receipt) return <div className="ho-receipt-wrap" data-row-seq={row.seq}><HandoffRow body={receipt} otherBotName={otherBotName} /></div>;
-  if (isModelAccessNotice(b)) return <ModelAccessPrompt variant="notice" seq={row.seq} botName={botName} />;
+  if (isModelAccessNotice(b)) return <ModelAccessPrompt variant="notice" botId={row.botId} seq={row.seq} botName={botName} />;
   if (isLimitNotice(b)) return <LimitNotice row={row} />;
   if (b.type === 'event') return <div className="system-event" data-row-seq={row.seq}><Markdown text={clean(b.text)} />{b.ref?.startsWith('#loop/') && <a href={b.ref.split('?')[0]}>View loop</a>}</div>;
   if (b.type === 'notice') return <Card className={`notice is-${b.tone ?? 'info'}`} data-row-seq={row.seq} data-recovery-job={b.recovery?.jobId}>

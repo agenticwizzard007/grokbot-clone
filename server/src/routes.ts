@@ -12,7 +12,7 @@ import { env } from './env.js';
 import { newId } from './lib/ids.js';
 import { hub } from './lib/hub.js';
 import { activeSessionPredicate, activeSessionBounds, clearSessionCookies, createSession, destroySession, requireUser, requireRecentAuth, recentlyAuthenticated, userFromCookieHeader, revokeSession, sessionHash, sessionFromCookie, type AuthVars } from './lib/auth.js';
-import { appendRow, clearConversation, emitBot, getBot, getBotRow, getLive, getRow, listBots, listRoutines, listRows, listRowChanges, listTasks, toRoutine, updateRow } from './store.js';
+import { appendRow, clearConversation, emitBot, getBot, getBotRow, getLive, getRow, listBots, listRoutines, listRows, listRowChanges, listTasks, listAccountTasks, toRoutine, updateRow } from './store.js';
 import { enqueue, interrupt, resolveApproval, runInBotQueue } from './agent/loop.js';
 import { computerKindFor, computers } from './computers/index.js';
 import { catalog, connectedToolkits, connectionsDetail, manageConnection, removeExpiredConnection, ExpiredConnectionRemovalError, disconnect, invalidateComposioSession, connectFailureStatus, toolkitInfo, enabledNoAuthToolkits } from './composio.js';
@@ -621,14 +621,15 @@ api.post('/bots/:id/messages', async (c) => {
         throw new ConversationChanged('This conversation has changed. Open the current conversation to send your message.');
       }
       const attachments = attachmentIds.length ? claimUploads(userId, b.id, attachmentIds, () => getBotRow(b.id)!.next_seq) : [];
-      const row = appendRow(b.id, 'message', { type: 'message', role: 'user', text: text.trim(), ...(attachments.length ? { attachments } : {}) });
+      const steerStatus = c.get('messageSteerStatus');
+      const row = appendRow(b.id, 'message', { type: 'message', role: 'user', text: text.trim(), ...(attachments.length ? { attachments } : {}), ...(steerStatus ? { steerStatus } : {}) });
       const jobIds: string[] = [];
       const ids = attachmentIds.length ? { attachments: attachmentIds } : {};
       // Reserve every responder inside the receipt transaction. Events, live state and
       // execution are deferred until commit and discarded if any reservation fails.
       if (b.kind === 'room') dispatchRoomMessage(b.id, text.trim(), (id, trigger) => { jobIds.push(enqueue(id, { ...trigger, ...ids })); }, attachments);
       else jobIds.push(enqueue(b.id, { type: 'user', text: text.trim(), ...ids }));
-      return { row, jobIds };
+      return { row, jobIds, ...(steerStatus ? { status: steerStatus } : {}) };
     });
     emitBot(b.id);
     return c.json(receipt);
@@ -661,7 +662,7 @@ api.post('/bots/:id/rows/:seq/retry', (c) => {
       if (row?.body.type !== 'notice' || !row.body.retry || row.body.code) throw new NotRetryable('This request can no longer be retried.');
       if (row.body.retriedJobId) return { jobIds: [row.body.retriedJobId], replayed: true };
       // Checked inside the admission so a replay above still returns its job after access changes.
-      if (!hasModelAccess(userId)) throw new ModelAccessRequired();
+      if (!hasModelAccess(userId, b.id)) throw new ModelAccessRequired();
       const text = row.body.retry.text, jobIds: string[] = [];
       if (b.kind === 'room') dispatchRoomMessage(b.id, text, (id, trigger) => { jobIds.push(enqueue(id, { ...trigger, retryOf: seq })); });
       else jobIds.push(enqueue(b.id, { type: 'user', text, retryOf: seq }));
@@ -852,8 +853,7 @@ api.get('/bots/:id/tasks', (c) => {
 });
 
 api.get('/tasks', (c) => {
-  const rows = db.prepare('SELECT t.* FROM tasks t JOIN bots b ON b.id=t.bot_id WHERE b.user_id=? ORDER BY t.updated_at DESC LIMIT 200').all(c.get('user').id) as any[];
-  return c.json({ tasks: rows.map((r) => ({ id: r.id, botId: r.bot_id, title: r.title, state: r.state, note: r.note, updatedAt: r.updated_at })) });
+  return c.json({ tasks: listAccountTasks(c.get('user').id) });
 });
 
 // Memory routes live in routes-knowledge.ts, which mounts before this router.

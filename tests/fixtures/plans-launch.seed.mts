@@ -1,0 +1,22 @@
+import fs from 'node:fs';
+import { db } from '../../server/src/db.js';
+import { createBot } from '../../server/src/bots.js';
+import { appendRow } from '../../server/src/store.js';
+import { addPlanAccount } from '../../server/src/providers/plan-accounts.js';
+import { recordPlanLimit } from '../../server/src/providers/plan-holds.js';
+import { noticeFor } from '../../server/src/agent/limit-notice.js';
+const time = Date.now(), userId = 'plans-launch-ui';
+db.prepare('INSERT INTO users(id,email,name,created_at) VALUES(?,?,?,?)').run(userId, 'wizzardagentic@gmail.com', 'Local fixture', time);
+db.prepare('INSERT INTO auth_sessions(token,user_id,created_at,expires_at) VALUES(session_hash(?),?,?,?)').run('plans-launch-token', userId, time, time + 3600_000);
+const bot = createBot(userId, { name: 'QA Test Bot', isPrimary: true });
+db.prepare("UPDATE bot_setups SET onboarding_status='active',confirmed_at=? WHERE bot_id=?").run(time, bot.id);
+const claude = addPlanAccount(userId, 'claude', 'Work');
+const codex = addPlanAccount(userId, 'codex', 'Backup');
+addPlanAccount(userId, 'codex', 'Personal');
+appendRow(bot.id, 'message', { type: 'message', role: 'user', text: 'Hello', audience: 'user' });
+appendRow(bot.id, 'notice', { type: 'notice', code: 'needs-model-access', tone: 'warn', terminal: true, text: 'No model is connected yet.' });
+const hold = recordPlanLimit({ userId, provider: 'claude', accountRef: claude.id, now: time,
+  error: Object.assign(new Error('Usage limit reached'), { code: 'rate_limit', limitKind: 'usage', window: '5h', resetsAt: time + 3600_000 }) })!;
+appendRow(bot.id, 'notice', { type: 'notice', tone: 'warn', ...noticeFor(userId, hold, { jobId: 'past-fixture-job', actions: true }) });
+fs.writeFileSync(process.env.PHONE_QA_FIXTURE_FILE!, JSON.stringify({ userId, bot, claude, codex }));
+db.close();

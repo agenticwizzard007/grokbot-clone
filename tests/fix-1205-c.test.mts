@@ -18,7 +18,7 @@ const { initSubagents } = await import('../server/src/agent/subagents.js');
 const { initRooms } = await import('../server/src/agent/rooms.js');
 initSubagents(); initRooms();
 const { createBot } = await import('../server/src/bots.js');
-const { appendRow, updateRow, listBots } = await import('../server/src/store.js');
+const { appendRow, updateRow, listBots, listAccountTasks } = await import('../server/src/store.js');
 const { hub } = await import('../server/src/lib/hub.js');
 const { needsYou, needsYouSummary } = await import('../server/src/routes-attention.js');
 const { saveMcpServer, mcpToolName, getMcpServer } = await import('../server/src/mcp/store.js');
@@ -172,4 +172,20 @@ test('item 7: Codex names use one spelling and the pill names the plan the model
   const claudeBot = modelSelection({ model: 'claude/opus', effort: 'medium' }, catalog as any);
   assert.equal(selectedPlanLabel(claudeBot, 'claude-cli', 'max'), 'Claude Max plan');
   assert.equal(selectedPlanLabel(modelSelection({ model: null, effort: 'medium' }, catalog as any), 'claude-cli', 'max'), 'Claude Max plan');
+});
+
+test('web-1: every waiting task survives capped history and active tasks lead, scoped to the account', () => {
+  const bot = createBot('owner', { name: 'Busy board' });
+  const stranger = createBot('other', { name: 'Other account' });
+  const put = db.prepare('INSERT INTO tasks(id,bot_id,title,state,note,created_at,updated_at) VALUES(?,?,?,?,?,?,?)');
+  for (let i = 0; i < 205; i++) put.run(`waiting-${i}`, bot.id, `Review ${i}`, 'needs_input', '', 1, 1);
+  put.run('working-old', bot.id, 'Still running', 'working', '', 1, 1);
+  for (let i = 0; i < 220; i++) put.run(`done-${i}`, bot.id, `Done ${i}`, 'done', '', 2, i + 2);
+  put.run('private-task', stranger.id, 'Private', 'needs_input', '', 3, 3);
+  const tasks = listAccountTasks('owner');
+  assert.equal(tasks.filter(t => t.botId === bot.id && t.state === 'needs_input').length, 205);
+  assert.equal(tasks.filter(t => t.state === 'done').length, 200);
+  assert.ok(tasks.findIndex(t => t.id === 'working-old') < tasks.findIndex(t => t.state === 'done'));
+  assert.equal(tasks.some(t => t.id === 'private-task'), false);
+  assert.equal(waitingCount(needsYou('owner'), tasks), needsYouSummary('owner').count);
 });

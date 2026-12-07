@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { Bot } from '@shared/types';
+import { useModels } from '../../lib/models';
 import { useConfigUI } from '../../configStore';
 import '../../styles/bot-runs-on.css';
 
@@ -23,7 +24,7 @@ async function call(method: 'GET' | 'PUT', botId: string, body?: unknown): Promi
   return value;
 }
 
-export function BotRunsOn({ bot }: { bot: Bot }) {
+export function BotRunsOn({ bot, onChange }: { bot: Bot; onChange?: () => void }) {
   const [view, setView] = useState<View | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -39,7 +40,7 @@ export function BotRunsOn({ bot }: { bot: Bot }) {
   const choose = async (billing: Billing) => {
     if (busy || billing === view.billing) return;
     setBusy(true); setError(null);
-    try { setView(await call('PUT', bot.id, { billing })); }
+    try { setView(await call('PUT', bot.id, { billing })); onChange?.(); void useModels.getState().load(true); }
     catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   };
