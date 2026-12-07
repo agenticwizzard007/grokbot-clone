@@ -32,6 +32,7 @@ final class NativeVoiceBridge: NSObject, WKScriptMessageHandler, AVSpeechSynthes
     private var request: ListenRequest?
     private let parakeet = NativeParakeetModels()
     #if os(iOS)
+    private var audioNotifications: NativeVoiceNotifications?
     private var previousAudioSession: (AVAudioSession.Category, AVAudioSession.Mode, AVAudioSession.CategoryOptions)?
     #endif
 
@@ -55,15 +56,15 @@ final class NativeVoiceBridge: NSObject, WKScriptMessageHandler, AVSpeechSynthes
         webView.configuration.userContentController.add(proxy, name: "swarmVoice")
         configure(address: address)
         #if os(iOS)
-        NotificationCenter.default.addObserver(self, selector: #selector(interrupted), name: UIApplication.didEnterBackgroundNotification, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(interrupted), name: AVAudioSession.interruptionNotification, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(interrupted), name: AVAudioSession.routeChangeNotification, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(interrupted), name: AVAudioSession.mediaServicesWereResetNotification, object: nil)
+        audioNotifications = NativeVoiceNotifications(names: [UIApplication.didEnterBackgroundNotification,
+            AVAudioSession.interruptionNotification, AVAudioSession.routeChangeNotification,
+            AVAudioSession.mediaServicesWereResetNotification]) { [weak self] notification in
+            self?.interrupted(notification)
+        }
         #endif
     }
 
     deinit {
-        NotificationCenter.default.removeObserver(self)
         capture?.cancel()
         startup?.cancel()
         finishTimeout?.cancel()
@@ -98,7 +99,7 @@ final class NativeVoiceBridge: NSObject, WKScriptMessageHandler, AVSpeechSynthes
     }
 
     #if os(iOS)
-    @objc private func interrupted(_ notification: Notification) {
+    private func interrupted(_ notification: Notification) {
         if notification.name == UIApplication.didEnterBackgroundNotification, parakeet.cancelInstallation() {
             emit(["type": "models", "state": "failed", "progress": 0])
         }
@@ -134,7 +135,7 @@ final class NativeVoiceBridge: NSObject, WKScriptMessageHandler, AVSpeechSynthes
             }
         case let .listenStart(id, mode, locale): startListening(id: id, mode: mode, locale: locale)
         case let .listenStop(id): if request?.id == id { finishListening() }
-        case let .listenCancel(id): if request?.id == id { stopAll() }
+        case let .listenCancel(id): if request?.id == id { cancelListening() }
         case let .speak(id, text, voice, rate): speak(id: id, text: text, voice: voice, rate: rate)
         case .speakStop: stopSpeaking()
         }
@@ -145,14 +146,9 @@ final class NativeVoiceBridge: NSObject, WKScriptMessageHandler, AVSpeechSynthes
         Task { [weak self] in
             let available = await Self.onDeviceAvailable(locale: .current)
             guard let self, self.pageGeneration == generation else { return }
-            let local = self.parakeet.models != nil && NativeParakeetPolicy.language(for: .current) != nil
             let tts = !AVSpeechSynthesisVoice.speechVoices().isEmpty
-            let stt: Any
-            if local { stt = "parakeet" }
-            else if available { stt = "apple" }
-            else { stt = NSNull() }
-            self.emit(["type": "capabilities", "stt": stt, "tts": tts ? "apple" : NSNull(),
-                       "sttReady": local || available, "ttsReady": tts])
+            self.emit(NativeVoiceCapabilities.detail(appleSTT: available, parakeetLoaded: self.parakeet.models != nil,
+                                                    locale: .current, appleTTS: tts))
         }
     }
 

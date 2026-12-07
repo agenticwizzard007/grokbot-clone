@@ -1,6 +1,45 @@
 import Foundation
 import CoreFoundation
 
+/// Audio-session notifications may originate off the main thread.
+@MainActor
+final class NativeVoiceNotifications {
+    private let center: NotificationCenter
+    private var observers: [NSObjectProtocol] = []
+    private var active = true
+
+    init(center: NotificationCenter = .default, names: [Notification.Name], receive: @escaping @MainActor (Notification) -> Void) {
+        self.center = center
+        for name in names {
+            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] notification in
+                Task { @MainActor [weak self] in
+                    guard self?.active == true else { return }
+                    receive(notification)
+                }
+            })
+        }
+    }
+
+    func invalidate() {
+        active = false
+        observers.forEach { center.removeObserver($0) }
+        observers.removeAll()
+    }
+
+    deinit { observers.forEach { center.removeObserver($0) } }
+}
+
+enum NativeVoiceCapabilities {
+    static func detail(appleSTT: Bool, parakeetLoaded: Bool, locale: Locale, appleTTS: Bool) -> [String: Any] {
+        let stt: Any = appleSTT ? "apple" : NSNull()
+        let dictation: Any
+        if parakeetLoaded, NativeParakeetPolicy.language(for: locale) != nil { dictation = "parakeet" }
+        else { dictation = stt }
+        return ["type": "capabilities", "stt": stt, "sttReady": appleSTT,
+                "dictation": dictation, "tts": appleTTS ? "apple" : NSNull(), "ttsReady": appleTTS]
+    }
+}
+
 enum NativeVoiceCommand: Equatable {
     enum Mode: String { case dictation, talk }
     case capabilities

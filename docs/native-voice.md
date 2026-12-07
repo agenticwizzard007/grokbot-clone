@@ -10,11 +10,11 @@ in `event.detail`. Frames and other origins cannot use the bridge.
 
 | Operation | Fields | Behavior |
 | --- | --- | --- |
-| `capabilities` | none | Reports `parakeet` for enabled, ready dictation; otherwise `apple` or `null`, plus readiness booleans. No permission prompt. |
+| `capabilities` | none | Reports Apple availability for Talk in `stt` and `sttReady`. Separately reports `dictation: 'parakeet'`, `'apple'` or `null`. No permission prompt. |
 | `installModels` | `engine: 'parakeet'` | Explicitly installs and loads Parakeet for dictation in this app session. Reports `models` events with `state` and `progress`. |
 | `listenStart` | `id`, `mode`, optional `locale` | Modes are `dictation` and `talk`. Replaces the previous listen request. Prompts for mic and speech access only here. |
 | `listenStop` | `id` | Stops the mic immediately, drains recognition, sends one `final`. Unmatched IDs do nothing. |
-| `listenCancel` | `id` | Cancels that listen request and queued speech, with no transcript final. |
+| `listenCancel` | `id` | Cancels only that listen request, with no transcript final. Queued speech continues. |
 | `speak` | `id`, `text`, optional `voice`, optional `rate` | Queues speech. Voice is an installed Apple voice identifier or locale. Rate is a multiplier, default 1, range 0.1 to 3, clamped to Apple's speech rate limits. |
 | `speakStop` | none | Immediately cancels current and queued speech, then reports `speakIdle`. |
 
@@ -37,7 +37,10 @@ Otherwise SFSpeechRecognizer is used only with `supportsOnDeviceRecognition`
 and `requiresOnDeviceRecognition = true`. No recognition audio is sent to an
 Apple server by this bridge, and it does not download models. An unavailable
 on-device locale reports `unavailable`; capabilities report `stt: null` when
-the current locale has no on-device engine. The web client decides its fallback.
+the current locale has no Apple on-device engine for Talk. `sttReady` describes
+only that Apple availability. `dictation` independently reports `parakeet` when
+its models are loaded and the current locale is supported, otherwise the Apple
+availability (`apple` or `null`). The web client decides its fallback.
 Speech synthesis uses installed Apple voices, with premium preferred over
 enhanced and default voices for the selected locale.
 
@@ -47,10 +50,15 @@ cancellation. Session settings are restored after capture and speech finish.
 Navigation, web process termination, view teardown, iOS backgrounding, audio
 interruption and audio-device removal cancel native audio. Pending permissions
 cannot restart a canceled request.
+Audio-session notifications are delivered on the main actor. A failed
+provisional navigation or attachment download restores the bridge for a retained
+page only when that page is still on the configured server origin. Canceled
+audio stays stopped; a new listen request is required.
 
 ## Validation
 
-`NativeVoiceTests` covers parsing, VAD, voice ranking and JSON event encoding.
+`NativeVoiceTests` covers parsing, VAD, voice ranking, capability selection,
+notification delivery and JSON event encoding.
 `NativePolicyTests` and `IOSReadinessTests` check all three permission plists and
 the existing App Store audio-input sandbox entitlement. The app stays in Swift
 5 language mode, with compiler and OS availability guards around SpeechAnalyzer.
@@ -74,8 +82,9 @@ Installation emits `{ type: 'models', state, progress }`, where state is
 to 1. The final five percent covers loading and validating the models. Duplicate
 install requests share the running installation. Navigation, teardown and iOS
 backgrounding cancel an unfinished installation. An interrupted download can
-be retried. Only a fully loaded model changes the advertised STT engine to
-`parakeet` for a supported locale. Failed installation leaves Apple available.
+be retried. Only a fully loaded model changes the advertised `dictation` engine
+to `parakeet` for a supported locale. Talk capabilities stay tied to Apple.
+Failed installation leaves Apple available.
 
 Parakeet TDT v3 supports the 25 languages listed in its model card. Dictation
 uses the existing microphone, VAD and JSON event path, with cumulative partials

@@ -1,6 +1,67 @@
 import XCTest
 
 final class NativeVoiceTests: XCTestCase {
+    @MainActor
+    func testAudioNotificationsPostedFromBackgroundReachMainActor() async {
+        let center = NotificationCenter()
+        let name = Notification.Name("native-voice-test-interruption")
+        let received = expectation(description: "Notification on main actor")
+        let observer = NativeVoiceNotifications(center: center, names: [name]) { notification in
+            XCTAssertTrue(Thread.isMainThread)
+            XCTAssertEqual(notification.name, name)
+            received.fulfill()
+        }
+        DispatchQueue.global().async { center.post(name: name, object: nil) }
+        await fulfillment(of: [received], timeout: 2)
+        observer.invalidate()
+    }
+
+    @MainActor
+    func testInvalidatedAudioNotificationsDoNotCallRetiredBridge() async {
+        let center = NotificationCenter()
+        let name = Notification.Name("native-voice-test-reset")
+        let received = expectation(description: "No callback after invalidation")
+        received.isInverted = true
+        let observer = NativeVoiceNotifications(center: center, names: [name]) { _ in received.fulfill() }
+        center.post(name: name, object: nil)
+        observer.invalidate()
+        center.post(name: name, object: nil)
+        await fulfillment(of: [received], timeout: 0.1)
+    }
+
+    func testParakeetReadinessNeverAdvertisesTalkWithoutApple() throws {
+        for loaded in [false, true] {
+            let detail = NativeVoiceCapabilities.detail(appleSTT: false, parakeetLoaded: loaded,
+                                                        locale: Locale(identifier: "en-US"), appleTTS: false)
+            XCTAssertTrue(detail["stt"] is NSNull)
+            XCTAssertEqual(detail["sttReady"] as? Bool, false)
+            if loaded { XCTAssertEqual(detail["dictation"] as? String, "parakeet") }
+            else { XCTAssertTrue(detail["dictation"] is NSNull) }
+            XCTAssertTrue(detail["tts"] is NSNull)
+            XCTAssertEqual(detail["ttsReady"] as? Bool, false)
+            let roundtrip = try JSONSerialization.jsonObject(with: JSONSerialization.data(withJSONObject: detail)) as? [String: Any]
+            XCTAssertTrue(roundtrip?["stt"] is NSNull)
+            XCTAssertNotNil(NativeVoiceJavaScript.event(detail))
+        }
+    }
+
+    func testDictationCapabilitiesRequireLoadedModelsAndSupportedLocale() {
+        for loaded in [false, true] {
+            for locale in ["en-US", "ja-JP"] {
+                for apple in [false, true] {
+                    let detail = NativeVoiceCapabilities.detail(appleSTT: apple, parakeetLoaded: loaded,
+                                                                locale: Locale(identifier: locale), appleTTS: true)
+                    XCTAssertEqual(detail["stt"] as? String, apple ? "apple" : nil)
+                    XCTAssertEqual(detail["sttReady"] as? Bool, apple)
+                    let expected = loaded && locale == "en-US" ? "parakeet" : (apple ? "apple" : nil)
+                    XCTAssertEqual(detail["dictation"] as? String, expected)
+                    XCTAssertEqual(detail["tts"] as? String, "apple")
+                    XCTAssertEqual(detail["ttsReady"] as? Bool, true)
+                }
+            }
+        }
+    }
+
     func testOnlyParakeetInstallationIsAccepted() {
         XCTAssertEqual(NativeVoiceCommand(body: ["op": "installModels", "engine": "parakeet"]), .installParakeet)
         let invalid: [[String: Any]] = [["op": "installModels"], ["op": "installModels", "engine": "kokoro"], ["op": "installModels", "engine": true]]
