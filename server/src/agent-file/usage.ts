@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { db } from '../db.js';
+import { isKnownToolkit } from '../tool-activity.js';
 import { APP_CATEGORIES } from '../app-catalog.js';
 import { listMcpServers, type McpServer } from '../mcp/store.js';
 
@@ -9,25 +10,31 @@ import { listMcpServers, type McpServer } from '../mcp/store.js';
  * `toolkit: slug` declarations in its own text, routine check tool slugs and event trigger toolkits.
  * App names in prose are never matched: "Gmail is off limits" must not require Gmail.
  */
-const ACTION = /^[A-Z][A-Z0-9]*_[A-Z0-9_]{1,180}$/;
-const INTERNAL = /^(?:SWARM|COMPOSIO|MCP)_/;
-const KNOWN = new Set([...APP_CATEGORIES.flatMap(c => c.slugs), 'hackernews', 'googlecalendar', 'googledrive', 'googlesheets', 'github', 'gmail', 'linkedin', 'notion', 'slack']);
-export const toolkitOf = (slug: string) => slug.split('_')[0].toLowerCase();
+// Kept identical to flow/usage.ts toolkitOfSlug at PR #444 (9a7353d6) until that helper lands.
+const CATALOG = new Set([...APP_CATEGORIES.flatMap(c => c.slugs), 'hackernews']);
+const known = (id: string, extra: ReadonlySet<string>) => CATALOG.has(id) || extra.has(id) || isKnownToolkit(id);
+const SLUG = /^[A-Z][A-Z0-9]*_[A-Z0-9_]+$/;
+export function toolkitOfSlug(slug: string, options: { trusted?: boolean; extra?: ReadonlySet<string> } = {}): string | null {
+  if (!SLUG.test(slug) || /^(SWARM|COMPOSIO)_/.test(slug)) return null;
+  const parts = slug.toLowerCase().split('_'), extra = options.extra ?? new Set<string>();
+  for (let i = parts.length - 1; i >= 1; i--) { const id = parts.slice(0, i).join('_'); if (known(id, extra)) return id; }
+  return options.trusted ? parts[0] : null;
+}
+export const toolkitOf = (slug: string, extra?: ReadonlySet<string>) => toolkitOfSlug(slug, { trusted: true, extra }) ?? slug.split('_')[0].toLowerCase();
 const validToolkit = (id: string) => /^[a-z][a-z0-9_-]{0,79}$/.test(id);
-/** A negation earlier in the same clause ("never use GMAIL_SEND_EMAIL") is not a requirement. */
-const negated = (text: string, index: number) => /\b(?:not|never|avoid|without|exclude|excluding|don't|do not|no)\b[^,;.!?\n]*$/i.test(text.slice(Math.max(0, index - 100), index));
+const negated = (text: string, index: number) => /\b(?:not|never|avoid|without|exclude|don't|do not|no)\b[^,;.!?\n]*$/i.test(text.slice(Math.max(0, index - 100), index));
 
-/** Toolkits named by explicit action slugs or toolkit declarations in a Bot's own text. */
-export function explicitToolkits(text: string): string[] {
+/** Explicit action references need a known toolkit; prose app names and arbitrary constants do not count. */
+export function explicitToolkits(text: string, extra: ReadonlySet<string> = new Set()): string[] {
   const ids = new Set<string>();
   for (const match of text.matchAll(/\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b/g)) {
-    const slug = match[0], id = toolkitOf(slug);
-    if (!ACTION.test(slug) || INTERNAL.test(slug) || negated(text, match.index!)) continue;
-    // A known toolkit prefix, or a TOOLKIT_VERB_OBJECT action. Two part constants such as MAX_RESULTS are not apps.
-    if (KNOWN.has(id) || slug.split('_').filter(Boolean).length >= 3) ids.add(id);
+    const id = toolkitOfSlug(match[0], { extra });
+    // Monday is a real catalog toolkit, but MONDAY_9AM is a time, not an action.
+    const action = id ? match[0].slice(id.length + 1) : '';
+    if (id && /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$/.test(action) && !negated(text, match.index!)) ids.add(id);
   }
-  for (const match of text.matchAll(/\btoolkit\s*[:=]\s*["']?([a-z][a-z0-9_-]*)/gi)) if (!negated(text, match.index!)) ids.add(match[1].toLowerCase());
-  return [...ids].filter(validToolkit);
+  for (const match of text.matchAll(/\btoolkit\s*[:=]\s*["']?([a-z][a-z0-9_]*)(?![\w-])/gi)) if (!negated(text, match.index!)) ids.add(match[1].toLowerCase());
+  return [...ids];
 }
 
 const object = (value: unknown): Record<string, unknown> => {
@@ -49,35 +56,48 @@ function executedNames(name: unknown, rawArgs: unknown, depth = 0): string[] {
   }
   return [name];
 }
-function calledNames(botId: string): Set<string> {
+export const TOOL_CALL_WINDOW = 500;
+export function calledNames(botId: string): Set<string> {
   const names = new Set<string>();
-  // SQL projects call envelopes, never results, runtime output or account connection snapshots.
-  for (const row of db.prepare(`SELECT json_extract(body,'$.name') name, json_extract(body,'$.args') args FROM rows
-    WHERE bot_id=? AND kind='tool-call' AND json_valid(body)`).iterate(botId) as Iterable<{name: unknown; args: unknown}>) {
-    for (const name of executedNames(row.name, row.args)) names.add(name);
-  }
-  for (const row of db.prepare(`SELECT json_extract(item,'$.name') name, json_extract(item,'$.arguments') args FROM llm_items
-    WHERE bot_id=? AND json_valid(item) AND json_extract(item,'$.type')='function_call'`).iterate(botId) as Iterable<{name: unknown; args: unknown}>) {
-    for (const name of executedNames(row.name, row.args)) names.add(name);
-  }
+  // The existing primary keys (bot_id,generation,seq/idx) support both reverse scans without sorting.
+  // Transcript calls are primary. Model-only history can fill the remaining slots, never exceed the window.
+  const calls = db.prepare(`SELECT json_extract(body,'$.name') name, json_extract(body,'$.args') args FROM (
+    SELECT body FROM rows WHERE bot_id=? AND kind='tool-call' ORDER BY generation DESC,seq DESC LIMIT ?
+  ) WHERE json_valid(body)`).all(botId, TOOL_CALL_WINDOW) as {name: unknown; args: unknown}[];
+  if (calls.length < TOOL_CALL_WINDOW) calls.push(...db.prepare(`SELECT json_extract(item,'$.name') name, json_extract(item,'$.arguments') args FROM (
+    SELECT item FROM llm_items WHERE bot_id=? AND json_valid(item) AND json_extract(item,'$.type')='function_call'
+    ORDER BY generation DESC,idx DESC LIMIT ?
+  )`).all(botId, TOOL_CALL_WINDOW - calls.length) as {name: unknown; args: unknown}[]);
+  for (const call of calls) for (const name of executedNames(call.name, call.args)) names.add(name);
   return names;
 }
-/** App action slugs this Bot has called, including discovered and legacy batch calls. */
-export function calledToolkits(botId: string): string[] {
-  return [...new Set([...calledNames(botId)].filter(name => ACTION.test(name) && !INTERNAL.test(name)).map(toolkitOf))].filter(validToolkit);
+export function botUsageContext(userId: string, botId: string) {
+  const names = calledNames(botId), extra = new Set<string>();
+  // Snapshot slugs only validate explicit references. They never become requirements by themselves.
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='flow_connection_snapshots'").get()) {
+    const row = db.prepare('SELECT snapshot FROM flow_connection_snapshots WHERE user_id=?').get(userId) as {snapshot: string} | undefined;
+    try {
+      const connections = JSON.parse(row?.snapshot ?? '[]');
+      if (Array.isArray(connections)) for (const c of connections) if (typeof c?.id === 'string' && validToolkit(c.id.toLowerCase())) extra.add(c.id.toLowerCase());
+    } catch { /* A corrupt optional snapshot is not usage evidence. */ }
+  }
+  for (const name of names) { const id = toolkitOfSlug(name, { trusted: true, extra }); if (id) extra.add(id); }
+  return { names, extra };
 }
+type UsageContext = ReturnType<typeof botUsageContext>;
 
 const toolPrefix = (server: McpServer) => `mcp_${createHash('sha256').update(server.id).digest('hex').slice(0, 12)}_`;
 /** MCP servers assigned to this Bot, or whose tools it has called, including older revisions. */
-export function botMcpServers(userId: string, botId: string): McpServer[] {
-  const names = [...calledNames(botId)].filter(name => name.startsWith('mcp_'));
+export function botMcpServers(userId: string, botId: string, usage = botUsageContext(userId, botId)): McpServer[] {
+  const names = [...usage.names].filter(name => name.startsWith('mcp_'));
   return listMcpServers(userId).filter(server => server.config.botIds?.includes(botId) || names.some(name => name.startsWith(toolPrefix(server))));
 }
 
-export function botToolkits(botId: string, input: { texts: string[]; checkToolSlugs: string[]; eventToolkits: string[] }): string[] {
-  const ids = new Set<string>(calledToolkits(botId));
-  for (const text of input.texts) for (const id of explicitToolkits(text)) ids.add(id);
-  for (const slug of input.checkToolSlugs) if (ACTION.test(slug) && !INTERNAL.test(slug)) ids.add(toolkitOf(slug));
+export function botToolkits(usage: UsageContext, input: { texts: string[]; checkToolSlugs: string[]; eventToolkits: string[] }): string[] {
+  const ids = new Set<string>();
+  for (const name of usage.names) { const id = toolkitOfSlug(name, { trusted: true, extra: usage.extra }); if (id) ids.add(id); }
+  for (const text of input.texts) for (const id of explicitToolkits(text, usage.extra)) ids.add(id);
+  for (const slug of input.checkToolSlugs) { const id = toolkitOfSlug(slug, { trusted: true, extra: usage.extra }); if (id) ids.add(id); }
   for (const id of input.eventToolkits) if (validToolkit(id)) ids.add(id);
   return [...ids].sort();
 }

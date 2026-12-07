@@ -495,6 +495,7 @@ function RoutineItem({ r, onFlash, testRun }: { r: Routine; onFlash: (t: string)
         <div className="cfg-item__title">{r.name}</div>
         <div className="cfg-item__sub">{enabled ? r.description || r.schedule : 'Paused'}</div>
         <RunStrip routine={r} />
+        {r.importReconnectNote && <p className="cfg-item__sub" aria-label="Imported event reconnect instructions">{r.importReconnectNote}</p>}
         {r.activationPending && <div className="cfg-item__sub" role="status">Updating event subscription...</div>}
         {r.activationError && <div className="cfg-error" role="alert">{r.activationError} <button type="button" disabled={busy} onClick={() => void toggle(r.activationTarget ?? !enabled)}>Retry</button></div>}
 <details><summary>Manage</summary><p>{r.prompt}</p><p>{nextRunLabel(r.nextRunAt, r.timezone)}</p><ButtonGroup><button type="button" className="cfg-btn cfg-btn--secondary" disabled={busy} onClick={() => void runNow()}>Run now</button><button type="button" className="cfg-btn cfg-btn--danger" disabled={busy} onClick={() => void remove()}>Delete</button></ButtonGroup>

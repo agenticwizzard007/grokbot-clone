@@ -33,7 +33,9 @@ try {
     const reviewBounds = await review.evaluate(el => ({ left: el.getBoundingClientRect().left, right: el.getBoundingClientRect().right, scroll: el.scrollWidth, client: el.clientWidth }));
     assert.ok(reviewBounds.left >= 0 && reviewBounds.right <= width + 1 && reviewBounds.scroll <= reviewBounds.client + 1, JSON.stringify(reviewBounds));
     await page.screenshot({ path: path.join(screenshotDir, `export-review-${width}.png`), fullPage: true, animations: 'disabled' });
+    const downloadRequest = page.waitForRequest(request => /\/export\?review=/.test(request.url()));
     const pending = page.waitForEvent('download'); await review.getByRole('button', { name: 'Download', exact: true }).click(); const download = await pending;
+    assert.ok(new URL((await downloadRequest).url()).searchParams.get('review'));
     assert.match(download.suggestedFilename(), /\.swarm-agent\.zip$/);
     const file = path.join(screenshotDir, `agent-${width}.zip`); await download.saveAs(file);
     assert.equal(fs.readFileSync(file).includes(Buffer.from('fixture-password-for-ui')), false);
@@ -66,6 +68,13 @@ try {
     await page.getByRole('button', { name: 'New routine', exact: true }).first().waitFor();
     assert.ok(await page.getByText('Morning documentation review', { exact: true }).count());
     assert.equal(await page.getByRole('switch', { name: 'Morning documentation review schedule on', exact: true }).isEnabled(), true);
+    const reconnectNote = page.getByLabel('Imported event reconnect instructions', { exact: true });
+    await reconnectNote.waitFor();
+    assert.match(await reconnectNote.innerText(), /Connect GitHub, then recreate this event trigger/);
+    await page.reload();
+    await reconnectNote.waitFor();
+    await reconnectNote.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: path.join(screenshotDir, `reconnect-settings-${width}.png`), fullPage: true, animations: 'disabled' });
     // Invalid input stays in the chooser and cannot submit an import.
     await page.goto(`${server.base}/#bot/${bot.id}`);
     if (width === 390) { const btn = page.getByRole('button', { name: /^(Bots|Your Bots|Open sidebar|Open navigation|Menu)$/ }).first(); if (await btn.count()) await btn.click(); }

@@ -20,8 +20,9 @@ export function ExportAgent({ botId }: { botId: string }) {
     finally { if (request.current === revision) setBusy(false); }
   };
   const download = async () => {
+    if (!review) return;
     setBusy(true); setError('');
-    try { await downloadAgent(botId); setReview(null); } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+    try { await downloadAgent(botId, review.reviewId); setReview(null); } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
   return <div className="agent-file-export"><Row title="Export agent" subtitle="Download saved instructions, skills, routines, and memories." trailing={<button type="button" className="cfg-btn cfg-btn--secondary" disabled={busy} onClick={() => void open()}><Download size={16} aria-hidden />{busy && !review ? 'Preparing...' : 'Export agent'}</button>} />{error && !review && <p role="alert" className="cfg-error">{error}</p>}
     {review && <Modal label="Review export" onClose={() => { if (!busy) setReview(null); }} className="agent-file-modal">

@@ -1,3 +1,4 @@
+import { importReconnectNote } from './agent-file/reconnect-note.js';
 import { redactValue } from './activity/redact.js';
 import { approvalDisplayBot } from './agent/approval-display.js';
 import { sortBots } from './bot-order.js';
@@ -362,6 +363,7 @@ function describeEventSlug(schedule: string) {
 }
 
 export function toRoutine(r: any): Routine {
+  const reconnectNote = importReconnectNote(r);
   let nextRunAt: number | null = null;
   try {
     nextRunAt = r.enabled ? new Cron(r.schedule, { timezone: r.timezone, paused: true }).nextRun()?.getTime() ?? null : null;
@@ -371,6 +373,7 @@ export function toRoutine(r: any): Routine {
     enabled: !!r.enabled, nextRunAt, lastRunAt: r.last_run_at, description: r.schedule.startsWith('event:') ? describeEventSlug(r.schedule) : describeCron(r.schedule),
     activationTarget: r.activation_target == null ? null : !!r.activation_target,
     activationPending: r.activation_target != null && !r.activation_error, activationError: r.activation_error ?? null,
+    ...(reconnectNote ? { importReconnectNote: reconnectNote } : {}),
   };
 }
 

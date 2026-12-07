@@ -479,3 +479,118 @@ test('Trading Agent Builder example validates and imports with an exact exported
   // Every definition field is exact. Only the time of this new export changes.
   assert.deepEqual({ ...exported, exportedAt: example.exportedAt }, example);
 });
+
+for (const text of ['Set MAX_RETRY_COUNT to 3', 'Use HTTP_GET_JSON for prices', 'MAX_POSITION_SIZE', 'MONDAY_9AM', 'Every MONDAY_9AM run']) {
+  test(`prose constant is not a connector: ${text}`, () => {
+    const subject = createBot(owner, { name: 'Constant reference', instructions: text });
+    const agent = exportAgent(owner, subject.id);
+    assert.deepEqual(agent.connectors_needed, []);
+    assert.deepEqual(agent.flow.connectors, []);
+  });
+}
+test('explicit action references recognize catalog, curated, recorded and connected toolkits with longest prefixes', async () => {
+  const { rememberToolkits } = await import('../server/src/tool-activity.js');
+  const { explicitToolkits, toolkitOfSlug } = await import('../server/src/agent-file/usage.js');
+  rememberToolkits([{ slug: 'microsoft_teams', name: 'Microsoft Teams' }]);
+  assert.deepEqual(explicitToolkits('Use MICROSOFT_TEAMS_SEND_MESSAGE, GITHUB_GET_COMMIT and HACKERNEWS_GET_ITEM.'), ['microsoft_teams', 'github', 'hackernews']);
+  assert.equal(toolkitOfSlug('MICROSOFT_TEAMS_SEND_MESSAGE'), 'microsoft_teams');
+  assert.deepEqual(explicitToolkits('GITHUB. MONDAY_9AM. GITHUB_9AM. HTTP_GET_JSON.'), []);
+  const prior = (db.prepare('SELECT snapshot FROM flow_connection_snapshots WHERE user_id=?').get(owner) as any).snapshot;
+  try {
+    recordFlowConnections(owner, [{ id: 'private_reports', name: 'Private Reports' }, { id: 'unused_app', name: 'Unused App' }]);
+    const subject = createBot(owner, { name: 'Explicit app references', instructions: 'Use PRIVATE_REPORTS_GET_DATA and QUANTDATA_GET_PRICES. Other connected apps are irrelevant.' });
+    db.prepare("INSERT INTO rows(bot_id,generation,seq,updated_seq,kind,body,created_at) VALUES(?,1,1,1,'tool-call',?,?)").run(subject.id, JSON.stringify({ name: 'SWARM_APPS_EXECUTE', args: { tool_slug: 'QUANTDATA_LIST_MARKETS' } }), time);
+    assert.deepEqual(exportAgent(owner, subject.id).connectors_needed.map(c => c.toolkit), ['private_reports', 'quantdata']);
+    const unrelated = createBot(other, { name: 'Other account reference', instructions: 'Use PRIVATE_REPORTS_GET_DATA.' });
+    assert.deepEqual(exportAgent(other, unrelated.id).connectors_needed, []);
+  } finally { db.prepare('UPDATE flow_connection_snapshots SET snapshot=? WHERE user_id=?').run(prior, owner); }
+});
+for (const source of ['rows', 'llm_items'] as const) {
+  test(`only the newest 500 ${source} calls influence dependency detection`, async () => {
+    const subject = createBot(owner, { name: 'Bounded history' });
+    db.transaction(() => {
+      for (let i = 1; i <= 501; i++) {
+        const name = i === 1 ? 'GMAIL_LIST_MESSAGES' : i === 2 ? 'GITHUB_LIST_COMMITS' : 'SLACK_LIST_CHANNELS';
+        if (source === 'rows') db.prepare("INSERT INTO rows(bot_id,generation,seq,updated_seq,kind,body,created_at) VALUES(?,1,?,?,'tool-call',?,?)")
+          .run(subject.id, i, i, JSON.stringify({ name, args: {} }), time + i);
+        else db.prepare('INSERT INTO llm_items(bot_id,generation,idx,item) VALUES(?,1,?,?)')
+          .run(subject.id, i, JSON.stringify({ type: 'function_call', name, arguments: '{}' }));
+      }
+    })();
+    const { calledNames } = await import('../server/src/agent-file/usage.js');
+    assert.deepEqual([...calledNames(subject.id)].sort(), ['GITHUB_LIST_COMMITS', 'SLACK_LIST_CHANNELS']);
+    assert.deepEqual(exportAgent(owner, subject.id).connectors_needed.map(c => c.toolkit), ['github', 'slack']);
+    const position = source === 'rows' ? 'seq' : 'idx';
+    const plan = db.prepare(`EXPLAIN QUERY PLAN SELECT * FROM ${source} WHERE bot_id=? ORDER BY generation DESC,${position} DESC LIMIT 500`).all(subject.id) as { detail: string }[];
+    assert.ok(plan.some(row => /USING.*INDEX/.test(row.detail)));
+    assert.ok(plan.every(row => !/TEMP B-TREE/.test(row.detail)));
+  });
+}
+test('review download reuses the reviewed archive while direct exports reflect later changes', async () => {
+  const subject = createBot(owner, { name: 'Reviewed export', instructions: 'Original instructions.' });
+  const review = await (await app.request(`/api/bots/${subject.id}/export/review`, { headers: cookie() })).json();
+  db.prepare('UPDATE bots SET instructions=? WHERE id=?').run('Updated instructions.', subject.id);
+  const cached = await app.request(`/api/bots/${subject.id}/export?review=${review.reviewId}`, { headers: cookie() });
+  assert.equal(cached.status, 200);
+  assert.equal(parseAgentUpload(new Uint8Array(await cached.arrayBuffer())).agent.instructions, 'Original instructions.');
+  const fresh = await app.request(`/api/bots/${subject.id}/export`, { headers: cookie() });
+  assert.equal(parseAgentUpload(new Uint8Array(await fresh.arrayBuffer())).agent.instructions, 'Updated instructions.');
+  assert.equal((await app.request(`/api/bots/${subject.id}/export?review=${review.reviewId}`)).status, 401);
+  assert.equal((await app.request(`/api/bots/${subject.id}/export?review=${review.reviewId}`, { headers: cookie(other) })).status, 404);
+  assert.equal((await app.request(`/api/bots/${foreign.id}/export?review=${review.reviewId}`, { headers: cookie(other) })).status, 409);
+  assert.equal((await app.request(`/api/bots/${teammate.id}/export?review=${review.reviewId}`, { headers: cookie() })).status, 409);
+  db.prepare('UPDATE bots SET user_id=? WHERE id=?').run(other, subject.id);
+  assert.equal((await app.request(`/api/bots/${subject.id}/export?review=${review.reviewId}`, { headers: cookie() })).status, 404);
+  assert.equal((await app.request(`/api/bots/${subject.id}/export?review=${review.reviewId}`, { headers: cookie(other) })).status, 409);
+});
+test('review cache expires and evicts older reviews at its entry limit', async t => {
+  const { EXPORT_REVIEW_TTL_MS } = await import('../server/src/agent-file/export-review.js');
+  const subject = createBot(owner, { name: 'Expiring export' });
+  const review = async () => (await (await app.request(`/api/bots/${subject.id}/export/review`, { headers: cookie() })).json()).reviewId;
+  const download = (id: string) => app.request(`/api/bots/${subject.id}/export?review=${id}`, { headers: cookie() });
+  const first = await review(); let last = '';
+  for (let i = 0; i < 32; i++) last = await review();
+  assert.equal((await download(first)).status, 409);
+  assert.equal((await download(last)).status, 200);
+  const future = Date.now() + EXPORT_REVIEW_TTL_MS + 1;
+  t.mock.method(Date, 'now', () => future);
+  try { assert.equal((await download(last)).status, 409); }
+  finally { t.mock.restoreAll(); }
+});
+test('import reconnect notes remain visible through routine APIs, survive renaming and clear when connected', async () => {
+  const { api } = await import('../server/src/routes.js');
+  const { configApi } = await import('../server/src/routes-config.js');
+  const fullApp = new Hono().route('/api', api).route('/api', configApi);
+  const imported = importAgent(other, exportAgent(owner, bot.id));
+  for (const suffix of ['routines', 'settings']) {
+    const route = `/api/bots/${imported.botId}/${suffix}`;
+    assert.equal((await fullApp.request(route, { headers: cookie() })).status, 404);
+    assert.equal((await fullApp.request(route)).status, 401);
+    const response = await fullApp.request(route, { headers: cookie(other) });
+    assert.equal(response.status, 200);
+    const routines = (await response.json()).routines;
+    const event = routines.find((r: any) => r.schedule.startsWith('event:'));
+    assert.equal(event.importReconnectNote, imported.eventRoutinesToReconnect[0].note);
+    assert.ok(routines.filter((r: any) => !r.schedule.startsWith('event:')).every((r: any) => !r.importReconnectNote));
+  }
+  const { listRoutines } = await import('../server/src/store.js');
+  const event = listRoutines(imported.botId).find(r => r.schedule.startsWith('event:'))!;
+  db.prepare('UPDATE routines SET name=? WHERE id=?').run('Renamed import', event.id);
+  assert.equal(listRoutines(imported.botId).find(r => r.id === event.id)!.importReconnectNote, imported.eventRoutinesToReconnect[0].note);
+  db.prepare('UPDATE routines SET trigger_id=? WHERE id=?').run('connected-fixture', event.id);
+  assert.equal(listRoutines(imported.botId).find(r => r.id === event.id)!.importReconnectNote, undefined);
+});
+
+test('an imported custom toolkit keeps its full event prefix before reconnection', () => {
+  const source = createBot(owner, { name: 'Custom event definition' });
+  const prior = (db.prepare('SELECT snapshot FROM flow_connection_snapshots WHERE user_id=?').get(owner) as any).snapshot;
+  try {
+    recordFlowConnections(owner, [{ id: 'custom_reports', name: 'Custom Reports' }]);
+    db.prepare("INSERT INTO routines(id,bot_id,name,prompt,schedule,timezone,enabled,created_at) VALUES(?,?,?,?,'event:CUSTOM_REPORTS_NEW_REPORT','UTC',0,?)")
+      .run('custom-event-definition', source.id, 'New report', 'Summarize the report.', time);
+    const first = exportAgent(owner, source.id);
+    assert.equal(first.event_triggers[0].toolkit, 'custom_reports');
+    const copy = importAgent(other, first), second = exportAgent(other, copy.botId);
+    assert.deepEqual({ ...second, exportedAt: first.exportedAt }, first);
+  } finally { db.prepare('UPDATE flow_connection_snapshots SET snapshot=? WHERE user_id=?').run(prior, owner); }
+});

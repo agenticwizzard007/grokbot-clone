@@ -13,7 +13,7 @@ import { removeSetupFiles } from '../bot-setup.js';
 import { botCreatedEffects, cleanBotName, insertBotRows } from '../bots.js';
 import { AgentFileError, validateAgentFile } from './archive.js';
 import { privacyFilter, publicHost, safeFilters, type Redaction } from './privacy.js';
-import { botMcpServers, botToolkits, toolkitOf } from './usage.js';
+import { botMcpServers, botToolkits, botUsageContext, toolkitOf } from './usage.js';
 import { buildFlowDefinition } from './definition.js';
 import type { AgentFile, ImportSummary } from './schema.js';
 
@@ -27,13 +27,13 @@ const parse = <T>(raw: string | null | undefined, fallback: T): T => { try { ret
 const rows = (sql: string, ...params: string[]) => db.prepare(sql).all(...params) as Record<string, any>[];
 const hasTable = (name: string) => !!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name);
 const columns = (table: string) => new Set((db.pragma(`table_info(${table})`) as { name: string }[]).map(c => c.name));
-function ownedBot(userId: string, botId: string) {
+export function ownedBot(userId: string, botId: string) {
   assertTenant(userId);
   const row = db.prepare('SELECT id,name,label,description,instructions,avatar_shape,avatar_color,effort,model,mode FROM bots WHERE id=? AND user_id=? AND COALESCE(hidden,0)=0 AND COALESCE(kind,\'agent\')!=\'room\'').get(botId, userId) as Record<string, any> | undefined;
   if (!row) throw new AgentFileError('Agent not found.', 404);
   return row;
 }
-type PendingEventRoutine = ImportSummary['eventRoutinesToReconnect'][number];
+type PendingEventRoutine = ImportSummary['eventRoutinesToReconnect'][number] & { routine_id?: string };
 type Intents = Pick<AgentFile, 'proactive' | 'connectors_needed' | 'mcp_servers_needed' | 'knowledge' | 'handoff_links' | 'event_triggers'> & {
   persona: string; quiet_hours: AgentFile['settings']['quiet_hours']; pending_event_routines?: PendingEventRoutine[];
 };
@@ -78,14 +78,17 @@ export interface ExportReport { agent: AgentFile; redactions: (Redaction & { lab
 
 export function exportAgentReport(userId: string, botId: string): ExportReport {
   return db.transaction((): ExportReport => {
-    const bot = ownedBot(userId, botId), intents = readIntents(userId, botId);
+    const bot = ownedBot(userId, botId), intents = readIntents(userId, botId), usage = botUsageContext(userId, botId);
+    // Requirements explicitly imported with this Bot remain known even before reconnection.
+    for (const requirement of intents.connectors_needed ?? []) usage.extra.add(requirement.toolkit);
+    for (const trigger of intents.event_triggers ?? []) usage.extra.add(trigger.toolkit);
     const brief = parse<Record<string, any>>((db.prepare('SELECT brief FROM bot_setups WHERE bot_id=?').get(botId) as { brief: string } | undefined)?.brief, {});
     if ((db.prepare("SELECT count(*) n FROM memories WHERE bot_id=? AND status='active'").get(botId) as { n: number }).n > 1000) throw new AgentFileError('This agent exceeds the portable memory limit.', 413);
     const skills = listSkills(userId, botId), memories = listMemories(userId, botId);
     const routineRows = rows('SELECT id,name,prompt,schedule,timezone,enabled,trigger_id,trigger_config FROM routines WHERE bot_id=? ORDER BY created_at,id', botId);
     const secrets = [...privateValues(userId, routineRows), botId, ...skills.map(s => s.id), ...memories.map(m => m.id), ...routineRows.map(r => r.id)];
     const routines: AgentFile['routines'] = routineRows.map(r => ({ name: r.name, prompt: r.prompt, schedule: r.schedule, timezone: r.timezone, enabled: !!r.enabled,
-      kind: r.schedule.startsWith('event:') ? 'event' : 'schedule', event_trigger: r.schedule.startsWith('event:') ? { toolkit: toolkitOf(r.schedule.slice(6)), trigger_slug: r.schedule.slice(6), config: safeFilters(parse(r.trigger_config, {})) } : null,
+      kind: r.schedule.startsWith('event:') ? 'event' : 'schedule', event_trigger: r.schedule.startsWith('event:') ? { toolkit: toolkitOf(r.schedule.slice(6), usage.extra), trigger_slug: r.schedule.slice(6), config: safeFilters(parse(r.trigger_config, {})) } : null,
     }));
     const events = unique([...routines.flatMap(r => r.event_trigger ? [r.event_trigger] : []), ...(intents.event_triggers ?? [])]);
     const knowledge: AgentFile['knowledge'] = [...(intents.knowledge ?? [])];
@@ -105,7 +108,7 @@ export function exportAgentReport(userId: string, botId: string): ExportReport {
           if (c.source === 'page' || c.source === 'feed') sources.push({ source: c.source, url: c.url });
           if (c.source === 'app_new' && typeof c.toolSlug === 'string') {
             checkSlugs.push(c.toolSlug);
-            sources.push({ source: 'app_new', toolkit: toolkitOf(c.toolSlug), tool: c.toolSlug, arguments: safeFilters(c.arguments), ...(c.sinceArg ? { sinceArg: c.sinceArg } : {}), ...(c.itemsPath ? { itemsPath: c.itemsPath } : {}), ...(c.idField ? { idField: c.idField } : {}) });
+            sources.push({ source: 'app_new', toolkit: toolkitOf(c.toolSlug, usage.extra), tool: c.toolSlug, arguments: safeFilters(c.arguments), ...(c.sinceArg ? { sinceArg: c.sinceArg } : {}), ...(c.itemsPath ? { itemsPath: c.itemsPath } : {}), ...(c.idField ? { idField: c.idField } : {}) });
           }
           if (c.source === 'routine_runs') {
             const target = rows('SELECT b.name bot_name,r.name routine_name FROM routines r JOIN bots b ON b.id=r.bot_id WHERE r.id=? AND b.user_id=?', c.routineId, userId)[0];
@@ -116,13 +119,13 @@ export function exportAgentReport(userId: string, botId: string): ExportReport {
       }
     }
     // Only this Bot's own usage: never the account's connected apps or MCP servers shared with every Bot.
-    const toolkits = botToolkits(botId, {
+    const toolkits = botToolkits(usage, {
       texts: [bot.instructions, ...skills.flatMap(s => [s.description, s.body]), ...routines.map(r => r.prompt), ...(brief.workflows ?? []).flatMap((w: any) => [w.trigger, ...(w.steps ?? []), w.output].filter((t: unknown) => typeof t === 'string'))],
       checkToolSlugs: checkSlugs, eventToolkits: events.map(e => e.toolkit),
     });
     const connectors = new Map((intents.connectors_needed ?? []).map(c => [c.toolkit, c]));
     for (const id of toolkits) if (!connectors.has(id)) connectors.set(id, { toolkit: id, display_name: appName(id) ?? id, permissions: [] });
-    const servers = botMcpServers(userId, botId);
+    const servers = botMcpServers(userId, botId, usage);
     const learning = learningSettings(userId, botId).settings;
     const draft: Omit<AgentFile, 'flow'> = {
       format: 'swarm-agent-file', version: 1, exportedAt: new Date().toISOString(),
@@ -183,8 +186,14 @@ export function importAgent(userId: string, input: AgentFile): ImportSummary & {
         db.prepare('INSERT INTO knowledge_skill_revisions(skill_id,bot_id,revision,snapshot,action,actor,created_at) VALUES(?,?,?,?,?,?,?)').run(id, botId, skill.revision, JSON.stringify({ name: skill.name, description: skill.description, body: skill.body, deleted: false }), 'import', userId, time);
       }
       // Paused with no activation target: no provider trigger exists, so nothing reconciles or retries these rows.
-      for (const routine of agent.routines) db.prepare('INSERT INTO routines(id,bot_id,name,prompt,schedule,timezone,enabled,created_at,trigger_config,activation_target,activation_error) VALUES(?,?,?,?,?,?,0,?,?,NULL,NULL)')
-        .run(newId('rt'), botId, routine.name, routine.prompt, routine.schedule, routine.timezone, time, routine.event_trigger ? JSON.stringify(routine.event_trigger.config) : null);
+      const pendingEvents: PendingEventRoutine[] = [];
+      for (const routine of agent.routines) {
+        const id = newId('rt');
+        db.prepare('INSERT INTO routines(id,bot_id,name,prompt,schedule,timezone,enabled,created_at,trigger_config,activation_target,activation_error) VALUES(?,?,?,?,?,?,0,?,?,NULL,NULL)')
+          .run(id, botId, routine.name, routine.prompt, routine.schedule, routine.timezone, time, routine.event_trigger ? JSON.stringify(routine.event_trigger.config) : null);
+        const pending = summary.eventRoutinesToReconnect.find(event => event.routine === routine.name && event.trigger_slug === routine.event_trigger?.trigger_slug);
+        if (pending) pendingEvents.push({ ...pending, routine_id: id });
+      }
       for (const memory of agent.memories) {
         const id = newId('mem');
         db.prepare('INSERT INTO memories(id,bot_id,text,source,created_at) VALUES(?,?,?,?,?)').run(id, botId, memory.text, memory.kind, memory.created_at);
@@ -195,7 +204,7 @@ export function importAgent(userId: string, input: AgentFile): ImportSummary & {
       const intents: Intents = { persona: a.persona, proactive: agent.proactive, connectors_needed: agent.connectors_needed, mcp_servers_needed: agent.mcp_servers_needed,
         knowledge: agent.knowledge.map(k => ({ ...k, grant_to_bot_names: k.grant_to_bot_names.map(renamed) })),
         handoff_links: agent.handoff_links.map(l => ({ ...l, from_bot_name: renamed(l.from_bot_name), to_bot_name: renamed(l.to_bot_name) })),
-        event_triggers: agent.event_triggers, quiet_hours: agent.settings.quiet_hours, pending_event_routines: summary.eventRoutinesToReconnect };
+        event_triggers: agent.event_triggers, quiet_hours: agent.settings.quiet_hours, pending_event_routines: pendingEvents };
       db.prepare('INSERT INTO agent_file_intents(bot_id,user_id,content,created_at) VALUES(?,?,?,?)').run(botId, userId, JSON.stringify(intents), time);
       return { ...summary, botId };
     });

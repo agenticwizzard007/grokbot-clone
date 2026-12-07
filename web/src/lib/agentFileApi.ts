@@ -17,7 +17,7 @@ export function agentFileType(name: string): string | null {
   return null;
 }
 export interface AgentExportReview {
-  name: string; filename: string; redacted: number;
+  reviewId: string; name: string; filename: string; redacted: number;
   redactions: { field: string; label: string; count: number }[];
   counts: { skills: number; routines: number; memories: number; connectors: number; mcpServers: number };
 }
@@ -49,10 +49,10 @@ export async function uploadAgent(file: File, account: string, preview: boolean)
   if (useStore.getState().user?.id !== account) throw new Error('Your account changed. Select the file again.');
   return response.json();
 }
-export async function downloadAgent(botId: string) {
+export async function downloadAgent(botId: string, reviewId: string) {
   requireActiveSession();
   const account = useStore.getState().user?.id;
-  const response = await fetch(`/api/bots/${encodeURIComponent(botId)}/export`, { credentials: 'include' });
+  const response = await fetch(`/api/bots/${encodeURIComponent(botId)}/export?review=${encodeURIComponent(reviewId)}`, { credentials: 'include' });
   await check(response);
   const blob = await response.blob();
   if (useStore.getState().user?.id !== account) throw new Error('Your account changed. Try exporting again.');
