@@ -262,7 +262,27 @@ export class Native {
     saved.certificates[info.type] = { id: info.id, fingerprint: info.fingerprint, name: info.name, team: this.team };
     writeJSON(file, saved);
   }
-  partition(allowEmpty = false) { this.run('security', ['set-key-partition-list', '-S', 'apple-tool:,apple:,codesign:', '-s', '-k', this.password, this.keychain], { allowedStatuses: allowEmpty ? [0, 44] : [0] }); }
+  partition(allowEmpty = false) {
+    // Intermediates contain no private keys. Use basic (not codesigning) so a
+    // cached Mac installer identity counts too; never inspect another keychain.
+    if (!this.identities().size) {
+      check(allowEmpty, 'keychain', 'No private-key identity was found after import; cannot prepare noninteractive signing.');
+      return false;
+    }
+    try {
+      this.run('security', ['set-key-partition-list', '-S', 'apple-tool:,apple:,codesign:', '-s', '-k', this.password, this.keychain]);
+    } catch (error) {
+      // Some macOS versions return 1 rather than 44 for an empty keychain. Only
+      // tolerate that exact condition during public-certificate setup, and only
+      // after confirming the keychain became empty. Import/ACL errors stay fatal.
+      if (allowEmpty && error instanceof BuildNumberError && error.diagnostic.stage === 'native tool' &&
+          error.diagnostic.command?.[0] === 'security' && error.diagnostic.command?.[1] === 'set-key-partition-list' &&
+          /^security: SecItemCopyMatching: The specified item could not be found in the keychain\.$/m.test(error.diagnostic.stderrTail || '') &&
+          !this.identities().size) return false;
+      throw error;
+    }
+    return true;
+  }
   importIdentity(info, pending) {
     const directory = fs.mkdtempSync(path.join(this.job, 'pkcs12-'));
     try {
@@ -288,7 +308,7 @@ export class Native {
         .some(match => new X509Certificate(match[0]).fingerprint256 === fingerprint);
       if (!present) {
         this.run('security', ['import', file, '-k', this.keychain]);
-        this.partition(true); // A public-only fresh keychain has no keys yet (exit 44).
+        this.partition(true); // Skip until a private-key identity exists.
       }
     }
   }
