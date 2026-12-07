@@ -337,7 +337,7 @@ async function loadCatalog(userId: string, provider: CliProvider, force: boolean
       finally { clearTimeout(deadline); }
       const value = normalize(raw, provider);
       if (cliRuntime(userId) !== runtime || revisions.get(key) !== revision
-        || (selectedCli(userId) !== provider && !usageCliProviders(userId).includes(provider))) throw new Error('The model connection changed. Refresh the model picker.');
+        || (selectedCli(userId) !== provider && !usageCliProviders(userId).includes(provider) && !boundToPlan(userId, provider))) throw new Error('The model connection changed. Refresh the model picker.');
       if (cache.size >= 200) cache.delete(cache.keys().next().value!);
       cache.set(key, { at: Date.now(), value });
       usageRetries.delete(key);

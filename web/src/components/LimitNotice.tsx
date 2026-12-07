@@ -23,24 +23,44 @@ export function LimitNotice({ row }: { row: Row }) {
   const clean = useDisplayText();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [state, setState] = useState<{ active: boolean | null; text: string; resetsAt: number | null } | null>(null);
+  const [recheck, setRecheck] = useState(0);
+  const rowCount = useStore(s => Object.keys(s.transcripts[row.botId]?.bySeq ?? {}).length);
+  const running = useStore(s => !!s.live[row.botId]?.isRunning);
+  useEffect(() => {
+    let current = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const read = async () => {
+      try {
+        const value = await call<NonNullable<typeof state>>('GET', `/bots/${encodeURIComponent(row.botId)}/limit/${row.seq}`);
+        if (!current) return;
+        setState(value);
+        if (value.active !== true) return;
+        const delay = value.resetsAt === null ? 30_000 : Math.min(30_000, Math.max(0, value.resetsAt - Date.now()) + 1500);
+        timer = setTimeout(() => void read(), delay);
+      } catch { if (current) timer = setTimeout(() => void read(), 30_000); }
+    };
+    void read();
+    return () => { current = false; clearTimeout(timer); };
+  }, [row.botId, row.seq, row.updatedSeq, rowCount, running, recheck]);
   const b = row.body;
   if (b.type !== 'notice' || !b.limit) return null;
-  const open = b.limit.actions && !b.limit.status;
+  const open = b.limit.actions && !b.limit.status && state?.active !== false;
   const act = async (action: 'continue' | 'not-now') => {
     setBusy(true); setError(null);
     try {
       await call('POST', `/bots/${encodeURIComponent(row.botId)}/limit/${row.seq}/${action}`);
       await useStore.getState().loadRows(row.botId, { resync: true });
     } catch (e) { setError((e as Error).message); }
-    finally { setBusy(false); }
+    finally { setBusy(false); setRecheck(n => n + 1); }
   };
   return <div className="limit-notice" role="status" data-row-seq={row.seq} data-testid="limit-notice">
     <Clock size={18} aria-hidden className="limit-notice__icon" />
     <div className="limit-notice__body">
-      <p className="limit-notice__text">{clean(b.text)}</p>
+      <p className="limit-notice__text">{clean(state?.text ?? b.text)}</p>
       {open && <div className="limit-notice__actions">
-        <button type="button" className="btn btn--primary" disabled={busy} onClick={() => void act('continue')} data-testid="limit-continue">Continue when it resets</button>
-        <button type="button" className="btn btn--secondary" disabled={busy} onClick={() => void act('not-now')} data-testid="limit-not-now">Not now</button>
+        <button type="button" className="btn btn--primary" disabled={busy || !state} onClick={() => void act('continue')} data-testid="limit-continue">Continue when it resets</button>
+        <button type="button" className="btn btn--secondary" disabled={busy || !state} onClick={() => void act('not-now')} data-testid="limit-not-now">Not now</button>
       </div>}
       {error && <div className="limit-notice__error" role="alert">{error}</div>}
     </div>
@@ -70,13 +90,13 @@ export function LimitPausedNotice({ botId, draft }: { botId: string; draft: stri
       .catch(() => {});
     return () => { current = false; };
   }, [botId, rowCount, running, recheck, disabled]);
-  // Ask again once the reset passes, so the notice does not outlive the hold.
-  const resetsAt = state?.paused ? state.resetsAt : null;
+  // Another Bot can clear this shared hold early, including one with no known reset.
   useEffect(() => {
-    if (resetsAt === null) return;
-    const timer = setTimeout(() => setRecheck(n => n + 1), Math.min(Math.max(resetsAt - Date.now(), 0) + 1500, 2 ** 31 - 1));
+    if (!state?.paused) return;
+    const delay = state.resetsAt === null ? 30_000 : Math.min(30_000, Math.max(state.resetsAt - Date.now(), 0) + 1500);
+    const timer = setTimeout(() => setRecheck(n => n + 1), delay);
     return () => clearTimeout(timer);
-  }, [resetsAt]);
+  }, [state]);
   if (!state?.paused || (!draft.trim() && !state.held)) return null;
   const sendAnyway = async () => {
     setSending(true); setError(null);

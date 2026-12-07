@@ -54,6 +54,7 @@
     "test:overflow-recovery": "node --import tsx --test --test-concurrency=1 tests/overflow-recovery.test.mts",
     "test:tenant-stream": "node --import tsx --test --test-concurrency=1 tests/tenant-stream.test.mts tests/codex-progress.test.mts",
     "test:per-bot-binding": "node --import tsx --test --test-concurrency=1 tests/per-bot-binding.test.mts && npm run build -w web && node tests/per-bot-binding-ui.mjs",
+    "test:plans-launch": "node --import tsx --test --test-concurrency=1 tests/plans-launch.test.mts && node tests/plans-launch-ui.mjs",
     "test:backup-plan": "node --import tsx --test --test-concurrency=1 tests/backup-plan.test.mts",
     "test:limit-notice": "node --import tsx --test --test-concurrency=1 tests/limit-notice.test.mts && npm run build -w web && node tests/limit-notice-ui.mjs",
     "test:window-compaction": "node --import tsx --test --test-concurrency=1 tests/window-compaction.test.mts",
