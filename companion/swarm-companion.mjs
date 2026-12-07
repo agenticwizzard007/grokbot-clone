@@ -1869,7 +1869,7 @@ export function cloudMcpBootstrap(cli, captchaDetector) {
       if (automatic) response.setIncludeSnapshot = () => {}; // explicit browser_snapshot stays complete
       await handle(context, params, response, signal);
       let tab = context.currentTab();
-      if (!tab || tab.modalStates().length || response._errors.length) return;
+      if (response._errors.length || (tab && tab.modalStates().length)) return;
       if (!automatic && name !== 'browser_snapshot') return;
       const c = calls.getStore();
       let reported = false;
@@ -1879,10 +1879,25 @@ export function cloudMcpBootstrap(cli, captchaDetector) {
         if (c) { c.submitted = c.loading = true; }
         response.addTextResult('The action was performed and the page is still loading its response. Do not repeat it: use browser_wait_for or browser_snapshot to see the result.');
       };
+      // The page closed or its document was replaced while it was read after an action that completed: report the
+      // action, never an error that invites repeating it, and never an empty result.
+      const gone = () => {
+        if (c?.navigationStarted || c?.submitted) return slow();
+        if (reported) return;
+        reported = true;
+        response.addTextResult(name === 'browser_snapshot' ? 'The page changed while it was being read. Call browser_snapshot again.'
+          : 'The action was performed. The page closed or changed while it was being read: call browser_snapshot to see it. Do not repeat the action.');
+      };
+      if (!tab) {
+        // No page is left (the action's page closed, or the browser did).
+        gone();
+        response.addTextResult(`No page is open now${c?.navigationStarted ? ` (the form was sent to ${c.navigationStarted})` : ''}. Call browser_navigate to open one.`);
+        return;
+      }
       // The active page now, if the one the action ran on was replaced or closed.
       const liveTab = () => { const now = context.currentTab(); return now && !now.page.isClosed() ? now : null; };
       if (c?.submitted) slow();
-      const closed = () => { if (c) c.closed = true; response.addTextResult(`The page the action ran on closed after it sent the form${c?.navigationStarted ? ` to ${c.navigationStarted}` : ''}. The current tab is shown.`); };
+      const closed = () => { if (c) c.closed = true; response.addTextResult(`The page the action ran on closed${c?.navigationStarted ? ` after it sent the form to ${c.navigationStarted}` : ''}. The current tab is shown.`); };
       if (c?.closed) closed();
       // A dialog can open after the action settled (for example an alert 200 ms after a click). Page reads block
       // while it is open, so race them against modal states; the response then reports the dialog to handle.
@@ -1900,15 +1915,15 @@ export function cloudMcpBootstrap(cli, captchaDetector) {
         let state;
         try { state = await read(tab); }
         catch (e) {
-          if (!c?.submitted && !(c?.navigationStarted && replaced(e))) throw e;
+          if (!c?.submitted && !replaced(e)) throw e;
           // The document is being replaced, or the action's navigation closed the page: report the submit, never an error.
-          slow();
+          gone();
           if (tab.page.isClosed()) {
-            if (!c.closed) closed();
+            if (!c?.closed) closed();
             const now = liveTab();
             if (now) { tab = now; state = await read(now).catch(() => null); }
           }
-          state ??= {url:tab.page.isClosed() ? c.navigationStarted : tab.page.url(), title:'', readyState:'loading', captcha:null};
+          state ??= {url:tab.page.isClosed() ? c?.navigationStarted ?? '' : tab.page.url(), title:'', readyState:'loading', captcha:null};
         }
         record('stateMs', elapsed(stateStart));
         if (abandoned) return;
@@ -1931,7 +1946,7 @@ export function cloudMcpBootstrap(cli, captchaDetector) {
         }
         let snap;
         try { snap = await tab.captureSnapshot(undefined, undefined, false, undefined, 'text', false); }
-        catch (e) { if (!c?.submitted && !(c?.navigationStarted && replaced(e))) throw e; slow(); return; }
+        catch (e) { if (!c?.submitted && !replaced(e)) throw e; gone(); return; }
         if (abandoned || snap.modalStates?.length) return;
         const full = compact(snap.ariaSnapshot);
         const region = ref ? fieldRegion(snap.ariaSnapshot, ref) : null;
@@ -2263,6 +2278,8 @@ const jobRunner = createJobRunner({ home: AGENT_HOME, asAgent, heartbeatSec: Num
 
 /** Bot id -> its screen: an X display with its own desktop, Chrome profile and shell folder. */
 const screens = new Map();
+/** Bots whose screen lost its X server (it crashed or was killed): the next call opens a new screen. */
+const lostScreens = new Set();
 const usedDisplays = new Set();
 
 /** pkill/pgrep pattern for the Chrome processes of exactly this profile (never a Bot whose id starts the same). */
@@ -2329,9 +2346,17 @@ export function chromeStarter({ label, cdpUp, launch, stop, log = () => {}, slee
   const attempt = async () => {
     if (await cdpUp()) { everUp = true; return; }
     const live = current && !current.exit && clock() - current.startedAt < current.window;
-    const run = live ? current : await begin();
+    let run = live ? current : await begin();
+    // A Chrome an earlier call started may already be dead with its exit not yet reported (it crashed or was
+    // killed): its death is not this call's failure. Start a fresh one, once.
+    let mine = !live;
     if (live) log(`Chrome for ${label} is still starting (${Math.round((clock() - run.startedAt) / 1000)} s); waiting for it instead of restarting it.`);
     for (;;) {
+      if (run.exit && !mine) {
+        log(`Chrome for ${label} exited (${exitText(run.exit)}) before this call; starting it again.`);
+        run = await begin();
+        mine = true;
+      }
       if (await cdpUp()) {
         lastReadyMs = clock() - run.startedAt;
         everUp = true;
@@ -2363,9 +2388,32 @@ function smallDevShm() {
   try { const s = fs.statfsSync('/dev/shm'); return s.blocks * s.bsize < 512 * 1024 * 1024; } catch { return true; }
 }
 
+/**
+ * The inodes of listening Unix sockets with this path in /proc/net/unix (abstract names start with "@"), or null
+ * if unknown. X servers also listen on the abstract name "@/tmp/.X11-unix/X<n>", which every process sharing the
+ * network namespace sees even when its /tmp (and so its lock file and socket file) is private, for example an X
+ * server in a container on the same host. X clients, Chrome included, try that abstract name first.
+ */
+function unixListeners(name) {
+  try {
+    return fs.readFileSync('/proc/net/unix', 'utf8').split('\n').slice(1).map((line) => line.trim().split(/\s+/))
+      .filter((f) => f[7] === name && f[3] === '00010000').map((f) => f[6]);
+  } catch { return null; }
+}
+
+/** The socket inodes a process holds open, or null if unknown. */
+function socketInodes(pid) {
+  try {
+    const dir = `/proc/${pid}/fd`;
+    return new Set(fs.readdirSync(dir).map((fd) => { try { return fs.readlinkSync(`${dir}/${fd}`).match(/^socket:\[(\d+)\]$/)?.[1]; } catch { return null; } }).filter(Boolean));
+  } catch { return null; }
+}
+
 function freeDisplay(skip = new Set()) {
   for (let n = 10; n < 300; n++) {
-    if (!usedDisplays.has(n) && !skip.has(n) && !fs.existsSync(`/tmp/.X11-unix/X${n}`) && !fs.existsSync(`/tmp/.X${n}-lock`)) return n;
+    if (usedDisplays.has(n) || skip.has(n) || fs.existsSync(`/tmp/.X11-unix/X${n}`) || fs.existsSync(`/tmp/.X${n}-lock`)) continue;
+    if (unixListeners(`@/tmp/.X11-unix/X${n}`)?.length) continue; // an X server whose lock file this process cannot see
+    return n;
   }
   throw new Error('No free display number.');
 }
@@ -2394,6 +2442,7 @@ function displayLockPid(n) {
  */
 async function claimDisplay(startXvfb) {
   const taken = new Set();
+  let failed = 0;
   for (let attempt = 0; attempt < 20; attempt++) {
     const n = freeDisplay(taken);
     taken.add(n);
@@ -2402,12 +2451,20 @@ async function claimDisplay(startXvfb) {
     const xvfb = startXvfb(`:${n}`);
     let exited = false;
     xvfb.once('exit', () => { exited = true; });
-    for (let i = 0; i < 50 && !exited && !(fs.existsSync(`/tmp/.X11-unix/X${n}`) && displayLockPid(n) === xvfb.pid); i++) await sleep(100);
-    if (!exited && displayLockPid(n) === xvfb.pid && fs.existsSync(`/tmp/.X11-unix/X${n}`)) return { n, xvfb };
+    const ready = () => !exited && displayLockPid(n) === xvfb.pid && fs.existsSync(`/tmp/.X11-unix/X${n}`);
+    for (let i = 0; i < 50 && !exited && !ready(); i++) await sleep(100);
+    // Every listener on the display's abstract name must be our own Xvfb's, or X clients would reach another server.
+    const ours = () => {
+      const listeners = unixListeners(`@/tmp/.X11-unix/X${n}`), held = socketInodes(xvfb.pid);
+      return !listeners || !held || listeners.every((inode) => held.has(inode));
+    };
+    if (ready() && ours()) return { n, xvfb };
     usedDisplays.delete(n);
+    const lockedByOther = displayLockPid(n) !== null && displayLockPid(n) !== xvfb.pid;
     try { xvfb.kill('SIGKILL'); } catch { /* gone */ }
-    // Another X server holds the lock: try another number, at most 20. No lock at all: Xvfb itself failed.
-    if (displayLockPid(n) === null) throw new Error('The virtual screen (Xvfb) did not start.');
+    // Another X server holds the display (its lock, or its sockets with -nopn): try another number, at most 20.
+    // Xvfb failing with no other server in sight three times means it cannot start at all.
+    if (!lockedByOther && !unixListeners(`@/tmp/.X11-unix/X${n}`)?.length && ++failed >= 3) throw new Error('The virtual screen (Xvfb) did not start.');
   }
   throw new Error('No free display number.');
 }
@@ -2416,11 +2473,16 @@ async function createScreen(botId) {
   const procs = [];
   // -ac: the Bots' user (a different Unix user) may draw on this display; -nolisten tcp keeps it local.
   const { n, xvfb } = await claimDisplay((display) => {
-    const p = spawn('Xvfb', [display, '-screen', '0', `${SCREEN_W}x${SCREEN_H}x24`, '-nolisten', 'tcp', '-ac'], { stdio: 'ignore' });
+    // -nopn: exit unless every local socket for the display is ours, rather than run half-reachable.
+    const p = spawn('Xvfb', [display, '-screen', '0', `${SCREEN_W}x${SCREEN_H}x24`, '-nolisten', 'tcp', '-nopn', '-ac'], { stdio: 'ignore' });
     p.on('error', () => {});
     return p;
   });
   procs.push(xvfb);
+  // A screen whose X server died cannot start Chrome again ("The platform failed to initialize"). Replace it on the
+  // next call instead of failing every call after it.
+  const life = { closing: false };
+  xvfb.once('exit', () => { if (!life.closing) { log(`Screen :${n} of Bot ${botId} lost its X server; it reopens on the next call`); lostScreens.add(botId); } });
   const display = `:${n}`;
   const env = { ...process.env, DISPLAY: display };
   const start = (cmd, args, e = env) => { const p = spawn(cmd, args, { env: e, stdio: 'ignore' }); p.on('error', () => {}); procs.push(p); return p; };
@@ -2545,8 +2607,9 @@ async function createScreen(botId) {
     const d = new Desktop(makeLinuxBackend({ display, open: openUrl }), { cwd: botDir, env, user: RUN_AS || undefined });
     await d.init();
     log(`Screen ${display} ready for Bot ${botId}${PLAYWRIGHT_MCP ? '' : ' (Playwright not found: browser tools unavailable)'}`);
-    return { botId, n, display, profile, procs, desktop: d, browser, detectCaptcha, warm, closeBrowser: () => mcp?.close() };
+    return { botId, n, display, profile, procs, life, desktop: d, browser, detectCaptcha, warm, closeBrowser: () => mcp?.close() };
   } catch (e) {
+    life.closing = true;
     for (const p of procs.reverse()) { try { p.kill('SIGKILL'); } catch { /* gone */ } }
     usedDisplays.delete(n);
     throw e;
@@ -2558,6 +2621,7 @@ function screenFor(botId) {
   // A screen still shutting down holds this Bot's profile: reopen only after it is gone.
   const shutting = closingScreens.get(botId);
   if (shutting) return shutting.then(() => screenFor(botId));
+  if (lostScreens.delete(botId) && screens.has(botId)) return closeScreen(botId).then(() => screenFor(botId));
   let p = screens.get(botId);
   if (!p) {
     // Low on memory: first close the least recently used idle browser of another Bot.
@@ -2584,6 +2648,7 @@ async function shutScreen(botId, p) {
   const s = await p.catch(() => null);
   screenLeases.delete(botId);
   if (!s) return;
+  if (s.life) s.life.closing = true;
   s.desktop.stopScreencasts();
   s.closeBrowser?.();
   // Let Chrome shut down in order (cookies and session written) before its display goes away.

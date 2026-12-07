@@ -21,10 +21,11 @@ import { startProbe, resultText } from ${JSON.stringify(probeModule)};
 const say = o => console.log('@@' + JSON.stringify(o));
 const probe = await startProbe();
 const nav = async () => resultText(await probe.browser('browser_navigate', { url: probe.url }));
-try { await nav(); say({ ready: true, display: probe.logs().match(/Screen (:\\d+) ready/)?.[1] ?? null }); }
+const display = () => [...probe.logs().matchAll(/Screen (:\\d+) ready/g)].at(-1)?.[1] ?? null;
+try { await nav(); say({ ready: true, display: display() }); }
 catch (e) { say({ ready: false, error: e.message }); }
 for await (const line of readline.createInterface({ input: process.stdin })) {
-  if (line === 'nav') { try { say({ nav: /Restaurant booking fixture/.test(await nav()) }); } catch (e) { say({ nav: false, error: e.message }); } }
+  if (line === 'nav') { try { say({ nav: /Restaurant booking fixture/.test(await nav()), display: display() }); } catch (e) { say({ nav: false, error: e.message }); } }
   if (line === 'close') { await probe.close(); say({ closed: true }); process.exit(0); }
 }`;
 
@@ -118,4 +119,52 @@ exec ${JSON.stringify(realXvfb)} "$@"
   assert.equal((await c.next()).nav, true);
   c.send('close');
   assert.deepEqual(await c.next(), { closed: true });
+});
+
+const freeNumber = () => {
+  const abstract = fs.readFileSync('/proc/net/unix', 'utf8');
+  let n = 10;
+  while (fs.existsSync(`/tmp/.X11-unix/X${n}`) || fs.existsSync(`/tmp/.X${n}-lock`) || abstract.includes(`@/tmp/.X11-unix/X${n}\n`)) n++;
+  return n;
+};
+
+test('a display held by an X server whose lock file is invisible (private /tmp, shared network) is skipped', { timeout: 120000 }, async t => {
+  // An X server in a container or sandbox with its own /tmp still owns the abstract socket @/tmp/.X11-unix/X<n>,
+  // which X clients (Chrome) try first: Chrome would draw on, and die with, that server.
+  if (spawnSync('unshare', ['-rm', 'true']).status !== 0) return t.skip('unprivileged mount namespaces are not available');
+  const n = freeNumber();
+  const foreign = spawn('unshare', ['-rm', 'sh', '-c', `mount -t tmpfs tmpfs /tmp && exec Xvfb :${n} -screen 0 640x480x24 -nolisten tcp`], { stdio: 'ignore' });
+  t.after(() => foreign.kill('SIGKILL'));
+  for (let i = 0; i < 50 && !fs.readFileSync('/proc/net/unix', 'utf8').includes(`@/tmp/.X11-unix/X${n}\n`); i++) await new Promise(r => setTimeout(r, 100));
+  assert.equal(fs.existsSync(`/tmp/.X${n}-lock`), false, 'the foreign lock file is not visible here');
+  const c = startRunner();
+  t.after(() => c.kill());
+  const ready = await c.next();
+  assert.equal(ready.ready, true, ready.error);
+  assert.notEqual(ready.display, `:${n}`);
+  c.send('close');
+  assert.deepEqual(await c.next(), { closed: true });
+});
+
+test('a screen survives its Chrome being killed, and a screen whose X server died is reopened on the next call', { timeout: 180000 }, async t => {
+  const c = startRunner();
+  t.after(() => c.kill());
+  const ready = await c.next();
+  assert.equal(ready.ready, true, ready.error);
+  const port = 9200 + Number(ready.display.slice(1));
+  // Chrome dies (crash, OOM kill): the next call starts it again on the same screen.
+  assert.equal(spawnSync('pkill', ['-KILL', '-f', '--', `--remote-debugging-port=${port}( |$)`]).status, 0, 'Chrome was killed');
+  c.send('nav');
+  const afterChrome = await c.next();
+  assert.equal(afterChrome.nav, true, `the next call works after Chrome died: ${afterChrome.error ?? ''}`);
+  // The X server dies: Chrome cannot start on that display any more, so the next call gets a new screen.
+  assert.equal(spawnSync('pkill', ['-KILL', '-f', `^Xvfb ${ready.display} `]).status, 0, 'Xvfb was killed');
+  await new Promise(r => setTimeout(r, 500));
+  c.send('nav');
+  const afterX = await c.next();
+  assert.equal(afterX.nav, true, `the next call works after the X server died: ${afterX.error ?? ''}`);
+  assert.notEqual(afterX.display, ready.display, 'a new screen was opened');
+  c.send('close');
+  assert.deepEqual(await c.next(), { closed: true });
+  assert.equal(xvfbOn(afterX.display), '');
 });

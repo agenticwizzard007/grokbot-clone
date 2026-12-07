@@ -5,12 +5,14 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import http from 'node:http';
 import { once } from 'node:events';
+import { spawnSync } from 'node:child_process';
 import { startProbe, resultText } from '../../scripts/browser-latency-probe.mjs';
 
 const page = (title, body) => `<!doctype html><title>${title}</title><body><main>${body}</main></body>`;
 
 test('slow form submits: click, type submit and press Enter each POST once and succeed', { timeout: 240000 }, async t => {
   const posts = [];
+  const killed = [];
   const timers = new Set();
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://fixture');
@@ -22,6 +24,18 @@ test('slow form submits: click, type submit and press Enter each POST once and s
     if (url.pathname === '/links') return res.end(page('Links fixture', '<a id="empty" href="/no-content">No content</a> <a id="file" href="/file">Download</a><p>Links fixture</p>'));
     if (req.method === 'POST' && url.pathname === '/submit') {
       posts.push(req.url);
+      // crash=1: the whole browser dies while the submit is in flight (a crash, or the machine killed it).
+      // crash=after: the response arrives and the browser dies while the new page is being read.
+      if (url.searchParams.get('crash')) {
+        const after = url.searchParams.get('crash') === 'after';
+        if (after) res.end(page('Submitted fixture', '<h1>Order received</h1>'));
+        const timer = setTimeout(() => {
+          timers.delete(timer);
+          killed.push(spawnSync('pkill', ['-KILL', '-f', '--', `--remote-debugging-port=${9200 + Number(probe.logs().match(/Screen :(\d+) ready/)?.[1])}( |$)`]).status);
+        }, after ? 60 : 300);
+        timers.add(timer);
+        return;
+      }
       // kill=1: the tab is closed while its submit is in flight (the browser or another tool closed it).
       if (url.searchParams.get('kill')) {
         const timer = setTimeout(async () => {
@@ -42,7 +56,7 @@ test('slow form submits: click, type submit and press Enter each POST once and s
       timers.add(timer);
       return;
     }
-    const extra = ['close', 'hop', 'kill'].filter(k => url.searchParams.get(k)).map(k => `&${k}=1`).join('');
+    const extra = ['close', 'hop', 'kill', 'crash'].filter(k => url.searchParams.get(k)).map(k => `&${k}=${encodeURIComponent(url.searchParams.get(k))}`).join('');
     res.end(page('Form fixture', `<form method="post" action="/submit?ms=${Number(url.searchParams.get('ms'))}${extra}"><label>Item <input id="item" name="item"></label><button id="send">Send order</button></form>`));
   });
   server.listen(0, '127.0.0.1');
@@ -63,6 +77,16 @@ test('slow form submits: click, type submit and press Enter each POST once and s
     'press Enter': async () => {
       await browser('browser_type', { target: '#item', text: 'Fixture' });
       return browser('browser_press_key', { key: 'Enter' });
+    },
+  };
+  // The same submits without asserting success: when the browser dies, the result is checked by hand.
+  const call = (tool, args) => probe.rpc('browser', { tool, args });
+  const rawSubmits = {
+    click: () => call('browser_click', { target: '#send' }),
+    'type submit': () => call('browser_type', { target: '#item', text: 'Fixture', submit: true }),
+    'press Enter': async () => {
+      await browser('browser_type', { target: '#item', text: 'Fixture' });
+      return call('browser_press_key', { key: 'Enter' });
     },
   };
   await t.test('a navigation that ends without a new page (204, download) is not reported as still loading', async () => {
@@ -95,6 +119,27 @@ test('slow form submits: click, type submit and press Enter each POST once and s
       const tabs = resultText(await browser('browser_tabs', { action: 'list' }));
       assert.doesNotMatch(tabs, /Form fixture|Submitted fixture/, tabs);
       assert.match(tabs, /Opener fixture/);
+    }
+  });
+  for (const when of ['before', 'after']) await t.test(`a submit whose browser dies ${when} its response arrives reports the submit, and the next call works`, async () => {
+    for (const [how, submit] of Object.entries(rawSubmits)) {
+      await browser('browser_navigate', { url: `${base}/form?ms=1000&crash=${when}` });
+      posts.length = 0;
+      killed.length = 0;
+      const r = await submit();
+      const text = resultText(r);
+      await new Promise(resolve => setTimeout(resolve, 400));
+      assert.deepEqual(killed, [0], 'the browser was killed');
+      if (process.env.SWARM_TEST_VERBOSE) console.log('crash', when, how, JSON.stringify(text.slice(0, 400)));
+      assert.equal(posts.length, 1, `${how}: the form was submitted exactly once`);
+      // The POST reached the server before the browser died, so the submit was sent: never an error or an empty
+      // result. The browser may die before the result is read (the submit message) or just after (the new page).
+      assert.ok(text.trim(), `${how}: the result is not empty`);
+      assert.equal(r.isError, false, text);
+      assert.match(text, /The action was performed|Order received/);
+      // The next call starts the browser again.
+      const next = await browser('browser_navigate', { url: `${base}/links` });
+      assert.match(resultText(next), /Links fixture/);
     }
   });
   await t.test('a submit whose response replaces itself by script succeeds', async () => {
