@@ -43,6 +43,7 @@ export function collaborationArtifact(userId: string, id: string): Collaborative
 }
 export function artifactLibrary(userId: string, offset = 0, botId?: string) {
   assertTenant(userId);
+  if (botId && !db.prepare('SELECT 1 FROM bots WHERE id=? AND user_id=?').get(botId, userId)) throw new DeliverableError('Agent not found.', 404);
   const condition = `FROM output_artifacts a WHERE (a.user_id=? OR EXISTS
     (SELECT 1 FROM artifact_members m WHERE m.artifact_id=a.id AND m.user_id=?)) AND (? IS NULL OR a.bot_id=?)`;
   const args = [userId, userId, botId ?? null, botId ?? null];

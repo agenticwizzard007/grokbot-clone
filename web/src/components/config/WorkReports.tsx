@@ -15,6 +15,11 @@ export function WorkReports({ botId, location, onLocation, onHeading }: { botId?
   const page = location?.page ?? 'reports';
   const setPage = (next: ReportPage) => { if (bot) onLocation({ botId: bot.id, page: next, picked: !!botId }); };
   useEffect(() => {
+    const focus = () => { if (history.state?.flowFocus === 'synopses' && bot?.isPrimary) setPage('synopses'); };
+    focus(); window.addEventListener('swarm:flow-focus', focus);
+    return () => window.removeEventListener('swarm:flow-focus', focus);
+  }, [bot?.id, bot?.isPrimary]);
+  useEffect(() => {
     onHeading({ title: page === 'synopses' ? 'Daily synopses' : page === 'routines' ? 'Routines' : 'Artifacts', subtitle: 'Create, share, and collaborate on your team’s work.' });
   }, [page, onHeading]);
   return <>

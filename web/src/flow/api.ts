@@ -28,7 +28,7 @@ export const flowApi = {
   },
   get: async (id: string, signal?: AbortSignal) => {
     const model = await request<FlowModel>(`/bots/${encodeURIComponent(id)}/flow`, 'GET', undefined, signal);
-    if (!model || !Array.isArray(model.lanes) || !Array.isArray(model.warnings) || !model.loopBack
+    if (!model || model.v !== 2 || !Array.isArray(model.lanes) || !Array.isArray(model.warnings) || !model.loopBack
       || model.lanes.some(lane => !lane || !Array.isArray(lane.nodes))) {
       throw new Error('Flow is unavailable. Try again.');
     }

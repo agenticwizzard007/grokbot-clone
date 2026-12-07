@@ -1,43 +1,54 @@
-import { useEffect, useId, useRef } from 'react';
-import { ArrowDown, ArrowRight, CornerDownLeft, GitBranch, Server, Circle } from 'lucide-react';
-import type { FlowModel, FlowNode, FlowLaneId } from '@shared/flow/model-types';
+import { useEffect, useId, useRef, useState } from 'react';
+import { ArrowDown, CornerDownLeft, GitBranch, Server, Circle } from 'lucide-react';
+import type { FlowModel, FlowNode } from '@shared/flow/model-types';
 import { Section, Card, Row } from '../components/layout';
+import { Modal } from '../components/modals/Modal';
 import { BotAvatar } from '../avatar/BotAvatar';
 import { useStore } from '../store';
 import { ToolkitLogo } from '../components/ToolkitLogo';
 import { openFlowNode, restoreFlowFocus } from './api';
 import './flow.css';
 
-const EMPTY: Record<FlowLaneId, [string, string]> = { triggers: ['Add a routine','settings/routines'], inputs: ['Add knowledge','settings/memories'], steps: ['Define steps','details/setup/responsibilities'], outputs: ['View files','details/files'], handoffs: ['Add a handoff','details/flow?link=new'] };
-const MORE: Record<FlowLaneId, string> = { triggers: 'settings/routines', inputs: 'settings/general', steps: 'details/setup/responsibilities', outputs: 'details/files', handoffs: 'details/flow?link=all' };
-const KIND: Record<FlowNode['kind'], string> = { schedule: 'schedule trigger', routine: 'routine trigger', event: 'event trigger', message: 'message trigger', inbound_handoff: 'incoming handoff', app: 'connected app', mcp: 'MCP server', knowledge: 'knowledge', suggested_app: 'suggested app', suggested_mcp: 'suggested MCP server', step: 'process step', skill: 'skill', report: 'report output', files: 'file output', message_out: 'message output', task: 'task output', handoff_to: 'outgoing handoff', handoff_from: 'incoming handoff', loop: 'loop' };
-export function FlowChart({ model, onNode = node => openFlowNode(model.botId, node) }: { model: FlowModel; onNode?: (node: FlowNode) => void }) {
-  const bots = useStore(s => s.bots);
-  const title = useId(), root = useRef<HTMLElement>(null);
-  // The wide layout is a container query in flow.css, so the first paint already
-  // has the final lanes (a measured width re-laid them out after the first paint).
-  useEffect(() => {
-    const restore = () => requestAnimationFrame(() => requestAnimationFrame(() => restoreFlowFocus(model.botId, root.current)));
-    restore(); window.addEventListener('swarm:flow-location', restore);
-    return () => window.removeEventListener('swarm:flow-location', restore);
-  }, [model]);
-  const summary = `Flow: ${model.lanes.map(l => `${l.nodes.length + l.more} ${l.label.toLowerCase()}`).join(', ')}, ${model.loopBack.label.toLowerCase()}.`;
+const stateLabel = {ok:'OK',running:'Running',error:'Error',paused:'Paused',attention:'Needs attention'};
+const date = (value?:number|null) => value == null ? 'Not recorded' : new Date(value).toLocaleString(undefined,{timeZoneName:'short'});
+export function FlowChart({model,onNode}: {model:FlowModel;onNode?:(node:FlowNode)=>void}) {
+  const bots=useStore(s=>s.bots), title=useId(), root=useRef<HTMLElement>(null);
+  const [selected,setSelected]=useState<string|null>(null), [expanded,setExpanded]=useState<string[]>([]);
+  const node=model.lanes.flatMap(l=>l.nodes).find(n=>n.id===selected);
+  useEffect(()=>{setSelected(null);setExpanded([]);},[model.botId]);
+  useEffect(()=>{
+    const restore=()=>requestAnimationFrame(()=>restoreFlowFocus(model.botId,root.current));
+    restore(); window.addEventListener('swarm:flow-location',restore);
+    return ()=>window.removeEventListener('swarm:flow-location',restore);
+  },[model.botId]);
   return <section className="flow-chart" ref={root} aria-labelledby={title}>
-    <h2 id={title} className="flow-sr">Agent flow</h2><p className="flow-sr">{summary}</p>
-    <ol className="flow-lanes">{model.lanes.map((lane, index) => <li key={lane.id} className="flow-lane">
-      <Section title={<><span className="flow-lane__number" aria-hidden>{index + 1}</span>{lane.label}</>}>
-        <ol className="flow-nodes">{lane.nodes.map(node => <li key={node.id}><Card className={`flow-node flow-node--${node.state}`}>
-          <button type="button" data-flow-node={node.id} data-kind={node.kind} onClick={() => onNode(node)} aria-description={KIND[node.kind]}>
-            <span className="flow-node__logo" aria-hidden>{node.logo?.kind === 'toolkit' ? <ToolkitLogo slug={node.logo.id} name={node.label} size={20} /> : node.logo?.kind === 'bot' ? (() => { const bot = bots.find(b => b.id === node.logo?.id); return bot ? <BotAvatar shape={bot.avatarShape} color={bot.avatarColor} size={20} /> : <GitBranch size={20} />; })() : node.kind.includes('mcp') ? <Server size={20} /> : <Circle size={20} />}</span>
-            <span className="flow-node__text"><strong>{node.label}</strong>{node.detail && <span>{node.detail}</span>}{node.badge && <small className="flow-badge">{node.badge}</small>}</span>
-          </button>
-        </Card></li>)}
-        {!lane.nodes.length && <li><Card className="flow-empty"><Row title="None yet" /><button type="button" onClick={() => onNode({ id: `${lane.id}:empty`, kind: 'step', label: EMPTY[lane.id][0], state: 'ok', target: { hash: `#bot/${encodeURIComponent(model.botId)}/${EMPTY[lane.id][1]}` } })}>{EMPTY[lane.id][0]}</button></Card></li>}
-        {lane.more > 0 && <li><button type="button" className="flow-more" onClick={() => onNode({ id: `${lane.id}:more`, kind: 'step', label: `More ${lane.label.toLowerCase()}`, state: 'ok', target: { hash: lane.id === 'inputs' ? (lane.nodes.every(n => n.kind.includes('mcp')) ? '#settings/mcp' : '#settings/apps') : `#bot/${encodeURIComponent(model.botId)}/${MORE[lane.id]}` } })}>+{lane.more} more</button></li>}
-        </ol>
-      </Section>
-      {index < 4 && <span className="flow-arrow" aria-hidden><ArrowDown className="flow-arrow__down" size={18} /><ArrowRight className="flow-arrow__right" size={18} /></span>}
-    </li>)}</ol>
-    <div className="flow-return"><svg className="flow-return__line" viewBox="0 0 1000 36" preserveAspectRatio="none" aria-hidden><path d="M 995 0 V 24 H 5 V 0 M 0 7 L 5 0 L 10 7" /></svg><Row leading={<CornerDownLeft size={18} aria-hidden />} title={<>{model.loopBack.label}<span className="flow-return__narrow">: back to Triggers</span></>} /></div>
+    <h2 id={title}>Agent flow</h2>
+    {model.purpose && <p className="flow-purpose">{model.purpose}</p>}
+    <p className="flow-hint">Configured behavior and recorded activity. Select a node for details.</p>
+    <ol className="flow-lanes">{model.lanes.map((lane,index)=>{
+      const open=expanded.includes(lane.id),shown=open?lane.nodes:lane.nodes.slice(0,5);
+      return <li key={lane.id} className="flow-lane"><Section title={<><span className="flow-lane__number" aria-hidden>{index+1}</span>{lane.label}</>}>
+        {lane.notes?.map(note=><p className="flow-empty" key={note}>{note}</p>)}
+        <ol className="flow-nodes">{shown.map(n=><li key={n.id}><Card className={`flow-node flow-node--${n.state}`}>
+          <button type="button" data-flow-node={n.id} data-kind={n.kind} onClick={()=>onNode?onNode(n):setSelected(n.id)} aria-haspopup="dialog">
+            <span className="flow-node__logo" aria-hidden>{n.logo?.kind==='toolkit'?<ToolkitLogo slug={n.logo.id} name={n.label} size={20}/>:n.logo?.kind==='bot'?(()=>{const b=bots.find(b=>b.id===n.logo?.id);return b?<BotAvatar shape={b.avatarShape} color={b.avatarColor} size={20}/>:<GitBranch size={20}/>;})():n.kind==='mcp'?<Server size={20}/>:<Circle size={20}/>}</span>
+            <span className="flow-node__text"><strong>{n.label}</strong>{n.detail&&<span>{n.detail}</span>}
+              <small className="flow-badge">{stateLabel[n.state]}{n.badge?` · ${n.badge}`:''}</small>
+              {n.lastRun!=null&&<span>Last: {date(n.lastRun)}</span>}{n.nextRun!=null&&<span>Next: {date(n.nextRun)}</span>}
+              {n.lastUsed!=null&&<span>Used: {date(n.lastUsed)}</span>}{n.lastError&&<span className="flow-error">{n.lastError}</span>}
+            </span>
+          </button></Card></li>)}</ol>
+        {!lane.nodes.length&&<p className="flow-empty">{lane.emptyText}</p>}
+        {lane.nodes.length>5&&<button type="button" className="flow-more" aria-expanded={open} onClick={()=>setExpanded(current=>open?current.filter(id=>id!==lane.id):[...current,lane.id])}>{open?'Show fewer':`Show ${lane.nodes.length-5} more`}</button>}
+      </Section>{index<model.lanes.length-1&&<span className="flow-arrow" aria-hidden><ArrowDown size={18}/></span>}</li>;
+    })}</ol>
+    <div className="flow-return"><Row leading={<CornerDownLeft size={18} aria-hidden/>} title={model.loopBack.label}/></div>
+    {node&&<Modal className="flow-sheet" label={node.label} onClose={()=>setSelected(null)}><div className="flow-node-details">
+      <h2>{node.label}</h2><p>{stateLabel[node.state]}{node.lastStatus?` · ${node.lastStatus}`:''}</p>{node.detail&&<p>{node.detail}</p>}
+      <dl>{[['Last run',date(node.lastRun)],['Next run',node.nextRun==null?'Not scheduled':date(node.nextRun)],['Last error',node.lastError??'None recorded'],
+        ...(node.lastWrite!=null?[['Last memory write',date(node.lastWrite)]]:[]),...(node.lastUsed!=null?[['Last used',date(node.lastUsed)]]:[]),...(node.lastEvent!=null?[['Last event',date(node.lastEvent)]]:[]),
+        ...(node.lastIngest!=null?[['Last ingest',date(node.lastIngest)]]:[]),...(node.facts??[]).map(f=>[f.label,f.value])].map(([label,value],i)=><div key={i}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+      <button type="button" className="cfg-btn cfg-btn--primary" onClick={()=>{setSelected(null);openFlowNode(model.botId,node);}}>Open related settings or activity</button>
+    </div></Modal>}
   </section>;
 }

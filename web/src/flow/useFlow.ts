@@ -13,7 +13,7 @@ function subscribe(listener: (botId?: string) => void) {
     source = new EventSource('/api/events', { withCredentials: true });
     source.onmessage = message => { try {
       const event = JSON.parse(message.data);
-      if (['flow','routines','setup','memories','bot','connections','messaging','output','handoff','loop','native','hello'].includes(event.type)) for (const fn of listeners) fn(event.botId ?? event.bot?.id);
+      if (['flow','activity','live','heartbeat','skills','tasks','routines','setup','memories','bot','connections','messaging','output','handoff','loop','native','hello'].includes(event.type)) for (const fn of listeners) fn(event.botId ?? event.bot?.id ?? event.event?.botId);
     } catch { /* The server may close an incomplete event. */ } };
   }
   return () => { listeners.delete(listener); if (!listeners.size) { source?.close(); source = undefined; } };
@@ -27,9 +27,10 @@ export function useFlow(botId: string) {
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
     const stop = subscribe(id => { if (!id || id === botId) { clearTimeout(timer); timer = setTimeout(reload, 100); } });
+    const poll = setInterval(() => { if (document.visibilityState === 'visible') reload(); }, 30000);
     const focus = () => { if (document.visibilityState === 'visible') reload(); };
     window.addEventListener('focus', focus); document.addEventListener('visibilitychange', focus);
-    return () => { stop(); clearTimeout(timer); window.removeEventListener('focus', focus); document.removeEventListener('visibilitychange', focus); };
+    return () => { stop(); clearTimeout(timer); clearInterval(poll); window.removeEventListener('focus', focus); document.removeEventListener('visibilitychange', focus); };
   }, [botId, account, reload]);
   useEffect(() => {
     if (!account) return;
