@@ -82,13 +82,15 @@ test('App Store target is separate, sandboxed, universal, and never depends on S
   for (const spec of [base.settings, store.settings, target.settings]) {
     assert.doesNotMatch(JSON.stringify(spec) || '', /CODE_SIGN_IDENTITY|PROVISIONING_PROFILE/);
   }
-  assert.equal(target.dependencies, undefined);
+  assert.deepEqual(target.dependencies, [{ package: 'FluidAudio' }]);
+  assert.deepEqual(base.packages.FluidAudio.traits, []);
+  assert.equal(base.packages.FluidAudio.exactVersion, '0.18.5');
   assert.equal(target.settings.base.PRODUCT_BUNDLE_IDENTIFIER, 'so.swarms.app.macos');
   assert.equal(target.settings.base.ENABLE_APP_SANDBOX, 'YES');
   assert.equal(target.settings.base.ARCHS, 'arm64 x86_64');
   assert.match(target.settings.base.SWIFT_ACTIVE_COMPILATION_CONDITIONS, /SWARM_APP_STORE/);
   assert.equal(base.targets['Swarm-macOS'].settings.base.ENABLE_APP_SANDBOX, 'NO');
-  assert.deepEqual(base.targets['Swarm-macOS'].dependencies, [{ package: 'Sparkle' }]);
+  assert.deepEqual(base.targets['Swarm-macOS'].dependencies, [{ package: 'Sparkle' }, { package: 'FluidAudio' }]);
   assert.match(read('apple/Swarm/MacUpdates.swift'), /^#if os\(macOS\) && !SWARM_APP_STORE/);
   assert.match(read('apple/Swarm/SwarmApp.swift'), /#if !SWARM_APP_STORE\s+CommandGroup\(after: \.appInfo\)/);
   assert.match(read('apple/Swarm/MacControlController.swift'), /#if SWARM_APP_STORE\s+var canStart: Bool \{ false \}/);
