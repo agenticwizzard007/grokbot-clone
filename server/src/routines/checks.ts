@@ -148,10 +148,11 @@ const sourceKey = (s: CheckSource) => createHash('sha256').update(JSON.stringify
  */
 export function setRoutineChecks(userId: string, routineId: string, sources: unknown[], time = now()): CheckSource[] {
   assertTenant(userId);
-  const r = db.prepare('SELECT r.id FROM routines r JOIN bots b ON b.id=r.bot_id WHERE r.id=? AND b.user_id=?').get(routineId, userId);
+  const r = db.prepare('SELECT r.id,r.checks FROM routines r JOIN bots b ON b.id=r.bot_id WHERE r.id=? AND b.user_id=?').get(routineId, userId);
   if (!r) throw new Error('No such routine.');
   if (!Array.isArray(sources) || sources.length > MAX_SOURCES) throw new Error(`A routine can have at most ${MAX_SOURCES} checks.`);
   const list = sources.map(s => normalizeSource(s, userId, routineId));
+  if (JSON.stringify(parseChecks((r as { checks: string | null }).checks)) === JSON.stringify(list)) return list;
   if (loadState(routineId, userId)?.pending_run_id) throw new Error('Finish or cancel the current checked run before changing its sources.');
   const baseline: Cursor = {};
   for (const s of list) if (s.source === 'routine_runs') baseline[sourceKey(s)] = { after: time };

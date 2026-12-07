@@ -184,6 +184,8 @@ test('routine check API and agent tool validate ownership, attestation and curre
   await fire(f.id);
   const view = await (await app.request(`/api/routines/${f.id}/checks`)).json() as any;
   assert.equal(view.state.status, 'checked'); assert.equal(rows(f.id).length, 0);
+  const replay = await (await put([{ source: 'page', url: 'https://fixture.example.test/page' }])).json() as any;
+  assert.equal(replay.state.lastCheckedAt, view.state.lastCheckedAt, 'replaying the same configuration keeps its cursor');
   assert.equal((await put(Array.from({ length: 4 }, () => ({ source: 'page', url: 'https://fixture.example.test' })))).status, 400);
   checkConfigTestHooks.attest = async () => false;
   assert.equal((await put([{ source: 'app_new', connectionId: 'foreign', toolSlug: 'GMAIL_FETCH_EMAILS' }])).status, 400);
