@@ -18,6 +18,7 @@ final class AppModel: NSObject, ObservableObject {
     @Published var signingIn = false
     @Published var sharedFile: SharedFile?
     let webView: WKWebView
+    private(set) var nativeVoice: NativeVoiceBridge!
     #if os(macOS)
     lazy var macControl = MacControlController(cookies: webView.configuration.websiteDataStore.httpCookieStore, address: server)
     private lazy var computerSettings = MacControlSettingsHost(webView: webView, control: macControl, address: { [weak self] in self?.server })
@@ -64,6 +65,7 @@ final class AppModel: NSObject, ObservableObject {
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
+        nativeVoice = NativeVoiceBridge(webView: webView, address: server)
         #if os(iOS)
         webView.isOpaque = false
         webView.backgroundColor = .systemBackground
@@ -79,6 +81,7 @@ final class AppModel: NSObject, ObservableObject {
     }
 
     func loadHome() {
+        nativeVoice.configure(address: server)
         failure = nil
         loading = true
         AppLog.write(AppLog.connecting(to: server.url))
@@ -435,11 +438,13 @@ extension AppModel: WKNavigationDelegate, WKUIDelegate {
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        nativeVoice.stopForNavigation()
         #if os(macOS)
         computerSettings.hide()
         #endif
         loading = true
     }
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { nativeVoice.pageCommitted() }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         if failure != nil || loading { AppLog.write("Loaded \(AppLog.origin(of: webView.url ?? server.url))") }
         loading = false
@@ -450,7 +455,7 @@ extension AppModel: WKNavigationDelegate, WKUIDelegate {
     }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { failed(error) }
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { failed(error) }
-    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { AppLog.write("Web content process ended; reloading"); reload() }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { nativeVoice.stopForNavigation(); AppLog.write("Web content process ended; reloading"); reload() }
 
     private func failed(_ error: Error) {
         guard (error as NSError).code != NSURLErrorCancelled else { loading = false; return }

@@ -13,7 +13,7 @@ final class IOSReadinessTests: XCTestCase {
 
     func testInfoPlistDeclaresEveryPromptAndTheReviewKeys() throws {
         let info = try plist("Configuration/iOS-Info.plist")
-        for key in ["NSCameraUsageDescription", "NSPhotoLibraryUsageDescription", "NSPhotoLibraryAddUsageDescription", "NSMicrophoneUsageDescription"] {
+        for key in ["NSCameraUsageDescription", "NSPhotoLibraryUsageDescription", "NSPhotoLibraryAddUsageDescription", "NSMicrophoneUsageDescription", "NSSpeechRecognitionUsageDescription"] {
             let text = try XCTUnwrap(info[key] as? String, key)
             XCTAssertTrue(text.contains("Swarm"), key)
             XCTAssertFalse(text.contains("\u{2014}") || text.contains("\u{2013}"), "\(key) has an em or en dash")
