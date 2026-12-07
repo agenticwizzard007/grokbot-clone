@@ -4,8 +4,32 @@ import json
 import hashlib
 import os
 from pathlib import Path
+import plistlib
 import re
 import sys
+from xml.parsers.expat import ExpatError
+
+
+def has_asr_only_package(project_bytes):
+    # Manual TestFlight preparation writes the project with plistlib.dumps.
+    # Read its XML (or binary plist) structurally; XcodeGen emits OpenStep text.
+    if project_bytes.lstrip().startswith(b"<") or project_bytes.startswith(b"bplist00"):
+        try:
+            project = plistlib.loads(project_bytes)
+        except (plistlib.InvalidFileException, ExpatError) as error:
+            raise ValueError("Invalid Xcode project plist") from error
+        objects = project.get("objects", {}) if isinstance(project, dict) else {}
+        if not isinstance(objects, dict):
+            return False
+        packages = [obj for obj in objects.values() if isinstance(obj, dict)
+                    and obj.get("isa") == "XCRemoteSwiftPackageReference"
+                    and obj.get("repositoryURL") in ("https://github.com/FluidInference/FluidAudio", "https://github.com/FluidInference/FluidAudio.git")]
+        return (len(packages) == 1 and packages[0].get("traits") == []
+                and packages[0].get("requirement") == {"kind": "exactVersion", "version": "0.18.5"})
+    objects = re.findall(r"^\t\t[A-F0-9]{24} /\*[^\n]*\*/ = \{(.*?)^\t\t\};", project_bytes.decode(), re.S | re.M)
+    packages = [block for block in objects if "isa = XCRemoteSwiftPackageReference;" in block and "github.com/FluidInference/FluidAudio" in block]
+    return (len(packages) == 1 and re.search(r"traits = \(\s*\);", packages[0]) is not None
+            and "version = 0.18.5;" in packages[0] and "kind = exactVersion;" in packages[0])
 
 
 def record(environment):
@@ -16,9 +40,7 @@ def record(environment):
         raise ValueError("Native voice requires Xcode 26.4 or later for package traits")
     project = Path(environment["PROJECT_FILE_PATH"])
     project_bytes = (project / "project.pbxproj").read_bytes()
-    objects = re.findall(r"^\t\t[A-F0-9]{24} /\*[^\n]*\*/ = \{(.*?)^\t\t\};", project_bytes.decode(), re.S | re.M)
-    package = next((block for block in objects if "isa = XCRemoteSwiftPackageReference;" in block and "github.com/FluidInference/FluidAudio" in block), "")
-    if not re.search(r"traits = \(\s*\);", package) or "version = 0.18.5;" not in package or "kind = exactVersion;" not in package:
+    if not has_asr_only_package(project_bytes):
         raise ValueError("FluidAudio must be pinned to 0.18.5 with an explicit empty traits list")
     resolved = json.loads((project / "project.xcworkspace/xcshareddata/swiftpm/Package.resolved").read_text())
     pins = resolved["pins"]
