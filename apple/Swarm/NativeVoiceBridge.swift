@@ -147,7 +147,10 @@ final class NativeVoiceBridge: NSObject, WKScriptMessageHandler, AVSpeechSynthes
             guard let self, self.pageGeneration == generation else { return }
             let local = self.parakeet.models != nil && NativeParakeetPolicy.language(for: .current) != nil
             let tts = !AVSpeechSynthesisVoice.speechVoices().isEmpty
-            let stt: Any = local ? "parakeet" : (available ? "apple" : NSNull())
+            let stt: Any
+            if local { stt = "parakeet" }
+            else if available { stt = "apple" }
+            else { stt = NSNull() }
             self.emit(["type": "capabilities", "stt": stt, "tts": tts ? "apple" : NSNull(),
                        "sttReady": local || available, "ttsReady": tts])
         }
