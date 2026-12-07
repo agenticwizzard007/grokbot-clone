@@ -113,7 +113,14 @@ export const flyDriver: VmDriver = {
   async setImage(id, image) {
     const m = await api('GET', `/machines/${id}`);
     if (m.config?.image === image) return;
-    if (m.state === 'suspended') { await api('POST', `/machines/${id}/stop`, {}); await api('GET', `/machines/${id}/wait?state=stopped&instance_id=${m.instance_id}&timeout=60`).catch(() => {}); }
+    // Never turn an image update into a restart of a live machine. Preserve the full config,
+    // including the volume mount, token file and metadata, and wait for stop to actually finish.
+    let state = m.state;
+    if (!['stopped', 'stopping', 'suspended', 'suspending'].includes(state)) throw new Error('VM must be asleep before its image can be updated.');
+    const wait = (target: string) => api('GET', `/machines/${id}/wait?state=${target}&instance_id=${encodeURIComponent(m.instance_id)}&timeout=60`);
+    if (state === 'suspending') { await wait('suspended'); state = 'suspended'; }
+    if (state === 'suspended') await api('POST', `/machines/${id}/stop`, {});
+    if (state !== 'stopped') await wait('stopped');
     await api('POST', `/machines/${id}`, { config: { ...m.config, image }, skip_launch: true });
   },
 

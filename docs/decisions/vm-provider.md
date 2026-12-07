@@ -2,6 +2,8 @@
 
 **Decision: Fly.io Machines** for per-user cloud VMs (`COMPUTER_PROVIDER=cloudvm`, `VM_DRIVER=fly`). Self-hosted Firecracker comes later as another driver.
 
+The production configuration targets `registry.fly.io/swarm-team-app-vms:v2`; see [build tools and safe rollout](../vm-build-tools.md). The v1 tags below describe the historical spike.
+
 ## What was tested
 
 - **Image:** the Swarms VM image in `infra/vm-image`, built and pushed to the Fly registry for staging tests.

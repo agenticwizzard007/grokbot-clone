@@ -61,6 +61,7 @@ export const vmFor = (userId: string) => db.prepare('SELECT * FROM vms WHERE use
 
 const BOOT_TIMEOUT_MS = Number(process.env.VM_BOOT_TIMEOUT_SEC ?? 240) * 1000;
 const IMAGE_UPDATE_ON_SLEEP = process.env.VM_IMAGE_UPDATE_ON_SLEEP === '1';
+const IMAGE_UPDATE_ON_WAKE = process.env.VM_IMAGE_UPDATE_ON_WAKE === '1';
 
 /** Running background computer jobs keep the VM awake (set by computers/jobs.ts; avoids an import cycle). */
 let jobsRunning: (userId: string) => number = () => 0;
@@ -186,7 +187,7 @@ function ensureVmOpen(userId: string): Promise<VmRow> {
         }
         vm = vmFor(userId)!;
       } else {
-        const info = await driver.get(vm.ext_id);
+        let info = await driver.get(vm.ext_id);
         assertLegacyWorkOpen(userId);
         if (!info) {
           // Deleted outside Swarm: forget it and start over with a fresh VM.
@@ -194,6 +195,15 @@ function ensureVmOpen(userId: string): Promise<VmRow> {
           db.prepare('UPDATE vms SET ext_id=NULL WHERE vm_id=?').run(vm.vm_id);
           inflight.delete(userId);
           return ensureVm(userId);
+        }
+        // Only replace an asleep machine's root image. A frozen background job must resume intact.
+        if (IMAGE_UPDATE_ON_WAKE && ['suspended', 'suspending', 'stopped', 'stopping'].includes(info.state)
+            && (info.image ?? vm.image) !== env.vmImage && !backgroundJobsRunning(userId)) {
+          dropCompanion(userId, 'computer updating');
+          await driver.setImage(vm.ext_id, env.vmImage);
+          assertLegacyWorkOpen(userId);
+          db.prepare('UPDATE vms SET image=? WHERE vm_id=?').run(env.vmImage, vm.vm_id);
+          info = { ...info, state: 'stopped' };
         }
         if (info.state === 'suspended' || info.state === 'suspending') { setStatus(vm.vm_id, 'resuming'); await driver.start(vm.ext_id); }
         else if (info.state === 'stopped' || info.state === 'stopping' || info.state === 'creating') { setStatus(vm.vm_id, 'starting'); await driver.start(vm.ext_id); }

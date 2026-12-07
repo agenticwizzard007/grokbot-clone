@@ -12,7 +12,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates curl gnupg sudo procps iptables tini \
       xvfb xfwm4 xfdesktop4 dbus-x11 xdotool imagemagick ffmpeg \
       fonts-liberation fonts-noto-color-emoji fonts-noto-cjk \
-      git jq unzip python3 \
+      git jq unzip build-essential python3 python3-venv pkg-config \
   && curl -fsSL https://dl.google.com/linux/linux_signing_key.pub | gpg --dearmor -o /usr/share/keyrings/google.gpg \
   && echo "deb [arch=amd64 signed-by=/usr/share/keyrings/google.gpg] https://dl.google.com/linux/chrome/deb/ stable main" > /etc/apt/sources.list.d/google-chrome.list \
   && curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
