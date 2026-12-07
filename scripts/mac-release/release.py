@@ -232,7 +232,7 @@ def cleanup(directory):
     finally:
         # A Keychain API failure must not retain the P12, .p8, or profile.
         if directory.exists():
-            shutil.rmtree(directory)
+            apple_signing.remove_private_files(directory)
 
 
 def stage_dmg(staging, app, signed):
@@ -292,7 +292,8 @@ def sign(config, env, private):
         p12, profile = (private / name for name in ("identity.p12", "distribution.provisionprofile"))
         decode_secret(env["APPLE_DEVELOPER_ID_P12"], p12)
         decode_secret(env["APPLE_DEVELOPER_ID_PROFILE"], profile)
-        keychain, password = apple_signing.create(private, run=lambda *args: run("security", *args))
+        keychain, password = apple_signing.create(private, run=lambda *args: run("security", *args),
+                                                recovery=apple_signing.recovery_root(env), initialize_partitions=False)
         run("security", "import", p12, "-k", keychain, "-P", env["APPLE_DEVELOPER_ID_P12_PASSWORD"], "-T", "/usr/bin/codesign", "-T", "/usr/bin/security")
         run("security", "set-key-partition-list", "-S", "apple-tool:,apple:,codesign:", "-s", "-k", password, keychain)
         identities = run("security", "find-identity", "-v", "-p", "codesigning", keychain).decode()

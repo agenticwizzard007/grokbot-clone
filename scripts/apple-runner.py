@@ -92,10 +92,19 @@ def restore(directory):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=("prepare", "keychain", "restore", "cleanup"))
+    parser.add_argument("action", choices=("prepare", "keychain", "partition", "restore", "restore-stale", "cleanup"))
     parser.add_argument("--bundle-id", choices=("so.swarms.app", "so.swarms.app.macos"))
     options = parser.parse_args()
     action = options.action
+    if action == "restore-stale":
+        directories = apple_signing.restore_stale(Path(os.environ["RUNNER_TEMP"]))
+        for directory in directories:
+            if directory.exists():
+                try:
+                    restore_profiles(directory)
+                finally:
+                    apple_signing.remove_private_files(directory)
+        return
     if action == "prepare":
         prepare()
         return
@@ -106,12 +115,17 @@ def main():
         if not options.bundle_id or not os.environ.get("APPLE_TEAM_ID"):
             raise RuntimeError("Signing cleanup requires the intended app and team")
         snapshot_profiles(directory, options.bundle_id, os.environ["APPLE_TEAM_ID"])
-        keychain, _ = apple_signing.create(directory)
+        keychain, _ = apple_signing.create(directory, recovery=apple_signing.recovery_root(os.environ))
         export_env({"APPLE_SIGNING_KEYCHAIN": keychain})
+    elif action == "partition":
+        apple_signing.partition(directory)
     elif action == "restore":
         restore(directory)
     else:
         try:
+            # Include a Developer ID keychain if its earlier cleanup was interrupted.
+            for state in directory.rglob(apple_signing.STATE):
+                apple_signing.restore(state.parent)
             restore(directory)
         finally:
             # These are checkout-owned products. Keep the public runtime cache for
@@ -122,7 +136,7 @@ def main():
                     path.unlink()
                 elif path.exists():
                     shutil.rmtree(path)
-            shutil.rmtree(directory)
+            apple_signing.remove_private_files(directory)
 
 
 if __name__ == "__main__":

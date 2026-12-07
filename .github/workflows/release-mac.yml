@@ -82,6 +82,9 @@ jobs:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && inputs.ref || github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Restore interrupted Apple signing jobs
+        run: python3 scripts/apple-runner.py restore-stale
+
       - name: Prepare isolated Apple build files
         run: python3 scripts/apple-runner.py prepare
 

@@ -200,13 +200,13 @@ class ReleasePolicyTests(unittest.TestCase):
             private = Path(folder) / "run"
             private.mkdir()
             (private / "signing-synthetic.keychain-db").write_text("synthetic")
-            (private / "keychain-state.json").write_text(json.dumps({"keychain": str(private / "signing-synthetic.keychain-db"), "search_list": ["/synthetic/owner.keychain-db"]}))
+            release.apple_signing.private_write(private / "keychain-state.json", json.dumps({"keychain": str(private / "signing-synthetic.keychain-db"), "search_list": ["/synthetic/owner.keychain-db"]}))
             (private / "AuthKey.p8").write_text("synthetic")
             sibling = Path(folder) / "unrelated"
             sibling.write_text("keep")
             with patch.object(release, "run") as run:
                 release.cleanup(private)
-                self.assertEqual(run.call_args_list, [unittest.mock.call("security", "delete-keychain", private / "signing-synthetic.keychain-db"), unittest.mock.call("security", "list-keychains", "-d", "user", "-s", "/synthetic/owner.keychain-db")])
+                self.assertEqual(run.call_args_list, [unittest.mock.call("security", "list-keychains", "-d", "user", "-s", "/synthetic/owner.keychain-db"), unittest.mock.call("security", "delete-keychain", private / "signing-synthetic.keychain-db")])
             self.assertFalse(private.exists())
             self.assertEqual(sibling.read_text(), "keep")
 
@@ -348,6 +348,8 @@ class SigningSequenceTests(unittest.TestCase):
             def command(*args, **kwargs):
                 args = tuple(str(a) for a in args)
                 calls.append(args)
+                if args == ("security", "default-keychain", "-d", "user"):
+                    return b'"/synthetic/original.keychain-db"'
                 if args[:2] == ("security", "find-identity"):
                     return f'1) {identity} "{common_name}"'.encode()
                 if args[:2] == ("security", "find-certificate"):
@@ -439,14 +441,17 @@ class CredentialBoundaryTests(unittest.TestCase):
             observed = json.loads(release.run(sys.executable, "-c", "import os,json; print(json.dumps(dict(os.environ)))"))
         self.assertTrue(all(name not in observed for name in release.SECRET_NAMES))
 
-    def test_keychain_deletion_failure_still_removes_every_private_file(self):
+    def test_restore_failure_removes_credentials_but_retains_keychain_and_recovery_state(self):
         with tempfile.TemporaryDirectory() as folder:
             private = Path(folder) / "private"
             private.mkdir()
             for name in ("signing-synthetic.keychain-db", "identity.p12", "AuthKey.p8", "distribution.provisionprofile"):
                 (private / name).write_text("synthetic")
-            (private / "keychain-state.json").write_text(json.dumps({"keychain": str(private / "signing-synthetic.keychain-db"), "search_list": []}))
+            release.apple_signing.private_write(private / "keychain-state.json", json.dumps({"keychain": str(private / "signing-synthetic.keychain-db"), "search_list": []}))
             with patch.object(release, "run", side_effect=ValueError("security failed")), self.assertRaisesRegex(ValueError, "security failed"):
+                release.cleanup(private)
+            self.assertEqual({p.name for p in private.iterdir()}, {"signing-synthetic.keychain-db", "keychain-state.json"})
+            with patch.object(release, "run"):
                 release.cleanup(private)
             self.assertFalse(private.exists())
 

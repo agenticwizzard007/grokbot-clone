@@ -5,6 +5,8 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -23,7 +25,7 @@ class KeychainTests(unittest.TestCase):
     def test_random_temporary_keychain_and_search_list_restore_at_every_failure_point(self):
         seen = set()
         # Includes a failure immediately after creation changes the search list.
-        for failure in (None, "create-keychain", "set-keychain-settings", "unlock-keychain", "list-keychains"):
+        for failure in (None, "create-keychain", "set-keychain-settings", "unlock-keychain", "default-keychain", "list-keychains", "set-key-partition-list"):
             with self.subTest(failure=failure), tempfile.TemporaryDirectory() as temp:
                 directory = Path(temp)
                 previous = ["/synthetic/Owner Login.keychain-db", "/synthetic/other.keychain-db"]
@@ -31,6 +33,8 @@ class KeychainTests(unittest.TestCase):
 
                 def command(*args):
                     calls.append(args)
+                    if args == ("default-keychain", "-d", "user"):
+                        return ('"' + previous[0] + '"').encode()
                     if args == ("list-keychains", "-d", "user"):
                         return ('\n'.join('"' + p + '"' for p in previous)).encode()
                     if args[0] == "create-keychain":
@@ -48,13 +52,22 @@ class KeychainTests(unittest.TestCase):
                 except RuntimeError:
                     self.assertIsNotNone(failure)
                 state = json.loads((directory / "keychain-state.json").read_text())
-                # Rollback never needs a password, login-keychain access, or a default change.
+                self.assertEqual((directory / apple_signing.STATE).stat().st_mode & 0o777, 0o600)
+                self.assertEqual((directory / apple_signing.PASSWORD).stat().st_mode & 0o777, 0o600)
+                # Rollback changes account preferences, never login keychain items.
                 rollback = []
                 apple_signing.restore(directory, run=lambda *args: rollback.append(args))
-                self.assertEqual(rollback, [("delete-keychain", Path(state["keychain"])),
-                                           ("list-keychains", "-d", "user", "-s", *previous)])
+                self.assertEqual(rollback, [("default-keychain", "-d", "user", "-s", previous[0]),
+                                           ("list-keychains", "-d", "user", "-s", *previous),
+                                           ("delete-keychain", Path(state["keychain"]))])
                 self.assertFalse((directory / "keychain-state.json").exists())
-                self.assertFalse(any(c[0] == "default-keychain" for c in calls + rollback))
+                if failure is None:
+                    self.assertIn(("default-keychain", "-d", "user", "-s", keychain), calls)
+                    self.assertIn(("list-keychains", "-d", "user", "-s", keychain, *previous), calls)
+                    self.assertIn(("set-keychain-settings", keychain), calls)
+                    self.assertIn(("set-key-partition-list", "-S", "apple-tool:,apple:,codesign:", "-s", "-k", password, keychain), calls)
+                    self.assertEqual((directory / "keychain-state.json").exists(), False)
+                    self.assertFalse((directory / apple_signing.PASSWORD).exists())
                 apple_signing.restore(directory, run=lambda *args: self.fail("cleanup must be idempotent"))
 
     def test_delete_failure_still_restores_original_search_list(self):
@@ -62,7 +75,7 @@ class KeychainTests(unittest.TestCase):
             directory = Path(temp)
             keychain = directory / "signing-synthetic.keychain-db"
             keychain.touch()
-            (directory / "keychain-state.json").write_text(json.dumps(
+            apple_signing.private_write(directory / "keychain-state.json", json.dumps(
                 {"keychain": str(keychain), "search_list": ["/synthetic/original"]}))
             calls = []
 
@@ -73,15 +86,119 @@ class KeychainTests(unittest.TestCase):
 
             with self.assertRaises(RuntimeError):
                 apple_signing.restore(directory, run=command)
-            self.assertEqual(calls[-1], ("list-keychains", "-d", "user", "-s", "/synthetic/original"))
+            self.assertEqual(calls[0], ("list-keychains", "-d", "user", "-s", "/synthetic/original"))
+            self.assertTrue((directory / apple_signing.STATE).exists())
 
     def test_refuses_keychain_outside_owned_directory(self):
         with tempfile.TemporaryDirectory() as temp:
             directory = Path(temp)
-            (directory / "keychain-state.json").write_text(json.dumps(
+            apple_signing.private_write(directory / "keychain-state.json", json.dumps(
                 {"keychain": "/synthetic/login.keychain-db", "search_list": []}))
             with self.assertRaises(RuntimeError):
                 apple_signing.restore(directory, run=lambda *args: self.fail("must not access owner keychain"))
+
+    def test_partition_allows_only_the_empty_keychain_error_without_logging_output(self):
+        missing = subprocess.CompletedProcess([], 44, b"", b"SecItemCopyMatching: The specified item could not be found in the keychain.")
+        with patch.object(apple_signing.subprocess, "run", return_value=missing):
+            apple_signing.security("set-key-partition-list", "-k", "synthetic-password", "/synthetic/temp")
+            with self.assertRaises(RuntimeError):
+                apple_signing.security("unlock-keychain", "-k", "synthetic-password", "/synthetic/temp")
+        denied = subprocess.CompletedProcess([], 1, b"synthetic-password", b"synthetic-password denied")
+        with patch.object(apple_signing.subprocess, "run", return_value=denied), self.assertRaises(RuntimeError) as caught:
+            apple_signing.security("set-key-partition-list", "-k", "synthetic-password", "/synthetic/temp")
+        self.assertNotIn("synthetic-password", str(caught.exception))
+
+    def test_crash_recovery_survives_runner_temp_reset_and_is_idempotent(self):
+        for reset_temp in (False, True):
+            with self.subTest(reset_temp=reset_temp), tempfile.TemporaryDirectory() as temp:
+                runner_temp = Path(temp) / "_temp"
+                directory = runner_temp / "swarm-apple-synthetic"
+                directory.mkdir(parents=True, mode=0o700)
+                recovery = apple_signing.recovery_root({"RUNNER_TEMP": str(runner_temp)})
+                default = "/synthetic/Owner Login.keychain-db"
+
+                def command(*args):
+                    if args in (("default-keychain", "-d", "user"), ("list-keychains", "-d", "user")):
+                        return ('"' + default + '"').encode()
+                    if args[0] == "create-keychain":
+                        Path(args[-1]).touch()
+                    return b""
+
+                keychain, password = apple_signing.create(directory, run=command, recovery=recovery)
+                journal = next(recovery.glob("*.json"))
+                self.assertEqual(journal.stat().st_mode & 0o777, 0o600)
+                self.assertEqual(recovery.stat().st_mode & 0o777, 0o700)
+                self.assertNotIn(password, journal.read_text())
+                partition_calls = []
+                apple_signing.partition(directory, run=lambda *args: partition_calls.append(args))
+                self.assertEqual(partition_calls, [("set-key-partition-list", "-S", "apple-tool:,apple:,codesign:", "-s", "-k", password, keychain)])
+                if reset_temp:
+                    shutil.rmtree(runner_temp)
+                    runner_temp.mkdir()
+                calls = []
+                apple_signing.restore_stale(runner_temp, run=lambda *args: calls.append(args))
+                self.assertEqual(calls[:2], [("default-keychain", "-d", "user", "-s", default),
+                                            ("list-keychains", "-d", "user", "-s", default)])
+                self.assertEqual(len(calls), 2 if reset_temp else 3)
+                self.assertFalse(keychain.exists())
+                self.assertFalse(journal.exists())
+                apple_signing.restore_stale(runner_temp, run=lambda *args: self.fail("must be idempotent"))
+
+    def test_failed_default_restore_retains_retry_state_and_never_deletes_the_default(self):
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            keychain = directory / "signing-synthetic.keychain-db"
+            keychain.touch()
+            apple_signing.private_write(directory / apple_signing.STATE, json.dumps({
+                "keychain": str(keychain), "default_keychain": "/synthetic/original", "search_list": ["/synthetic/original"]}))
+            (directory / "AuthKey.p8").write_text("synthetic-secret")
+            calls = []
+
+            def command(*args):
+                calls.append(args)
+                if args[0] == "default-keychain":
+                    raise RuntimeError("synthetic failure")
+
+            with self.assertRaises(RuntimeError):
+                apple_signing.restore(directory, run=command)
+            self.assertEqual([c[0] for c in calls], ["default-keychain", "list-keychains"])
+            apple_signing.remove_private_files(directory)
+            self.assertTrue(keychain.exists())
+            self.assertTrue((directory / apple_signing.STATE).exists())
+            self.assertFalse((directory / "AuthKey.p8").exists())
+            apple_signing.restore(directory, run=lambda *args: b"")
+            self.assertFalse(keychain.exists())
+
+    def test_multiple_missing_temporary_defaults_recover_to_the_original_account_settings(self):
+        with tempfile.TemporaryDirectory() as temp:
+            runner_temp = Path(temp) / "_temp"
+            runner_temp.mkdir()
+            recovery = apple_signing.recovery_root({"RUNNER_TEMP": str(runner_temp)})
+            recovery.mkdir(mode=0o700)
+            original = "/synthetic/Owner Login.keychain-db"
+            previous = original
+            for index in (1, 2):
+                keychain = runner_temp / f"swarm-apple-{index}/signing-{index}.keychain-db"
+                saved = {"keychain": str(keychain), "default_keychain": previous,
+                         "search_list": [previous], "recovery_root": str(recovery), "created_ns": index}
+                apple_signing.private_write(apple_signing.journal_path(saved), json.dumps(saved))
+                previous = str(keychain)
+            calls = []
+            apple_signing.restore_stale(runner_temp, run=lambda *args: calls.append(args))
+            self.assertEqual(calls, [("default-keychain", "-d", "user", "-s", original),
+                                     ("list-keychains", "-d", "user", "-s", original)] * 2)
+            self.assertEqual(list(recovery.iterdir()), [])
+
+    def test_stale_recovery_rejects_journal_pointing_outside_runner_temp(self):
+        with tempfile.TemporaryDirectory() as temp:
+            runner_temp = Path(temp) / "_temp"
+            runner_temp.mkdir()
+            recovery = apple_signing.recovery_root({"RUNNER_TEMP": str(runner_temp)})
+            recovery.mkdir(mode=0o700)
+            apple_signing.private_write(recovery / "signing-fake.keychain-db.json", json.dumps({
+                "keychain": "/synthetic/owner.keychain-db", "search_list": [], "default_keychain": "/synthetic/original"}))
+            with self.assertRaises(ValueError):
+                apple_signing.restore_stale(runner_temp, run=lambda *args: self.fail("must not touch owner keychain"))
 
 
 class RunnerTests(unittest.TestCase):
