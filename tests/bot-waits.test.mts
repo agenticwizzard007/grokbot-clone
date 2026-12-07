@@ -212,18 +212,18 @@ test('a cancelled wait never fires; cancel and reads are scoped to the account',
   assert.deepEqual(listWaits(user, { status: 'cancelled' }).map(w => w.id), [wait.id]);
 });
 
-test('off creates nothing and scans nothing; log decides without starting a job', async () => {
+test('off rejects new waits but drains accepted promises; log decides without starting a job', async () => {
   const off = account(null);
   assert.throws(() => createWait({ userId: off.user, botId: off.bot, kind: 'time', spec: { at: T0 + HOUR }, now: T0 }), /not enabled/);
   assert.equal(listWaits(off.user).length, 0);
-  // A row left from an earlier period is untouched while the flag is off.
+  // A promise accepted before rollback drains while new admission stays off.
   db.prepare(`INSERT INTO bot_waits(id,user_id,bot_id,kind,spec,status,next_check_at,expires_at,created_at) VALUES ('wait_left',?,?,'time','{"at":1}','waiting',?,?,?)`)
     .run(off.user, off.bot, T0, T0 + HOUR, T0);
-  const before = row('wait_left');
   const result = await scanWaits(T0 + 10 * 60_000);
-  assert.deepEqual(result, { fired: [], expired: [] });
-  assert.deepEqual(row('wait_left'), before);
-  assert.equal(decisions(off.user).length, 0);
+  assert.equal(result.fired.length, 1);
+  assert.equal(row('wait_left').status, 'fired');
+  assert.equal(waitJobs('wait_left').length, 1);
+  assert.deepEqual(decisions(off.user), ['fire']);
   db.prepare("DELETE FROM bot_waits WHERE id='wait_left'").run();
 
   const log = account('log');

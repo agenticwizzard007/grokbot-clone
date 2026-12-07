@@ -67,6 +67,11 @@ function belongsTo(jobId: string | undefined, jobs: Set<string>, botId: string) 
 /** What the run waits on: an approval (pending turn) or a question card, both from its own lineage. */
 function personWait(run: ActiveRun) {
   if (run.status !== 'waiting') return null;
+  // Checkpoint review owns the original job and checked input. A later slot must
+  // not turn a paused approval into a fresh run or abandon uncertain effects.
+  if (db.prepare(`SELECT 1 FROM routine_execution_jobs rj
+    JOIN agent_jobs j ON j.id=rj.job_id JOIN job_checkpoints c ON c.job_id=j.id
+    WHERE rj.run_id=? AND j.bot_id=? AND j.state='uncertain' LIMIT 1`).get(run.id, run.bot_id)) return null;
   const jobs = runJobs(run.id);
   const pending = db.prepare('SELECT state FROM pending_turns WHERE bot_id=?').get(run.bot_id) as { state: string } | undefined;
   let pendingJobId: string | undefined;

@@ -1,6 +1,6 @@
 import { isDraining } from './lifecycle/shutdown.js';
 import { Cron } from 'croner';
-import { db, now } from './db.js';
+import { addColumn, db, now } from './db.js';
 import { appendRow } from './store.js';
 import type { Routine } from './types.js';
 import { isEventSchedule, setEventRoutineEnabled } from './triggers.js';
@@ -13,8 +13,8 @@ import { gapRunNote, scheduleSlotsBetween } from './lib/schedule-time.js';
 import { lastScheduledRunAt, overlapGate, personFireKey } from './routines/overlap.js';
 import { testRunNote } from './routines/test-run.js';
 import { assertTenant, isTenant, tenantId } from './deployment.js';
-import { followupsOn, promisedFollowup, promoteDueFollowups } from './routines/followups.js';
-import { configureRoutineRecovery } from './routine-recovery.js';
+import { promisedFollowup, promoteDueFollowups } from './routines/followups.js';
+import { configureRoutineRecovery, parseLimitSchedule } from './routine-recovery.js';
 import { configureRoutineChecks, routineCheckGate } from './routines/checks.js';
 export { onJobStarted, onJobFinished } from './deliverables/runs.js';
 export { recordArtifact } from './deliverables/artifacts.js';
@@ -41,6 +41,16 @@ export const ONE_TIME_GRACE_MS = 15 * 60_000;
 /** Herd control (MPR-04.5): admissions per account per tick. At most one per routine. */
 export const MAX_ADMISSIONS_PER_ACCOUNT = 10;
 const MAX_SLOTS = 100_000;
+addColumn('routines', 'occurrence_initialized', 'INTEGER NOT NULL DEFAULT 0');
+db.exec(`CREATE TABLE IF NOT EXISTS routine_admission_windows (
+ user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, window INTEGER NOT NULL, count INTEGER NOT NULL,
+ PRIMARY KEY(user_id,window));`);
+function initializeDiscovery(id: string, time: number) {
+  db.prepare(`UPDATE routines SET discovered_through=CASE WHEN occurrence_initialized=0 AND COALESCE(revision,1)=1
+    THEN MIN(?,MAX(created_at,COALESCE(last_run_at,created_at))) ELSE ? END,occurrence_initialized=1
+    WHERE id=? AND discovered_through IS NULL`).run(time, time, id);
+}
+
 
 const jobs = new Map<string, Cron>();
 /** Routines whose croner timer was deliberately not armed because the flag was on for their account. */
@@ -82,8 +92,8 @@ export function scheduleRoutine(r: Pick<Routine, 'id' | 'botId' | 'name' | 'prom
   if (isEventSchedule(r.schedule)) return setEventRoutineEnabled(r.id, true);
   disarm(r.id);
   const mode = modeForBot(r.botId);
-  // First sight, a resume or an edit starts discovery now: never back-fill.
-  if (mode !== 'off') db.prepare('UPDATE routines SET discovered_through=? WHERE id=? AND discovered_through IS NULL').run(now(), r.id);
+  // First activation reconciles durable scheduling state; resumes and edits start fresh.
+  if (mode !== 'off') initializeDiscovery(r.id, now());
   if (mode === 'on') { unarmed.add(r.id); return; }
   arm(r);
 }
@@ -109,7 +119,7 @@ export function unscheduleRoutine(id: string) {
 export function armedRoutineIds() { return [...jobs.keys()].sort(); }
 
 // checkData: S10 fenced new items from the check before the model (routines/checks.ts), appended to the prompt.
-type RunOptions = { fireKey?: string; occurrenceKey?: string; definitionRev?: number; historyNote?: string; reportState?: string; checkData?: string };
+type RunOptions = { admissionWindow?: number; fireKey?: string; occurrenceKey?: string; definitionRev?: number; historyNote?: string; reportState?: string; checkData?: string };
 type RunResult = RunCheck & { runId?: string; jobId?: string; deferred?: boolean };
 
 /**
@@ -137,11 +147,21 @@ export function runRoutine(id: string, kind: 'schedule' | 'manual' | 'test' = 'm
       const reserved = reserveRoutineRun({ userId: owner, botId: r.bot_id, routineId: id, name: r.name, kind, fireKey,
         occurrenceKey: options.occurrenceKey, definitionRev: options.definitionRev, historyNote: options.historyNote, reportState: options.reportState });
       if (!reserved.created) return { ok: true as const, runId: reserved.run.id, jobId: reserved.run.jobId ?? undefined, created: false, settle: overlap.settle };
+      if (kind === 'schedule' && options.occurrenceKey) {
+        const window = options.admissionWindow ?? Math.floor(now() / 60_000);
+        db.prepare('INSERT OR IGNORE INTO routine_admission_windows VALUES(?,?,0)').run(owner, window);
+        const changed = db.prepare('UPDATE routine_admission_windows SET count=count+1 WHERE user_id=? AND window=? AND count<?').run(owner, window, MAX_ADMISSIONS_PER_ACCOUNT).changes;
+        if (!changed) throw new DeliverableError('routine admission capacity is full; waiting for the next tick', 503);
+        db.prepare('DELETE FROM routine_admission_windows WHERE user_id=? AND window<?').run(owner, window - 2);
+      }
       const check = checkRoutineRun({ ...r, last_run_at: lastScheduledRunAt(owner, r, kind, reserved.run.id) }, kind === 'test' ? 'manual' : kind, promised);
       if (!check.ok) throw new DeliverableError(check.reason, 409);
       // A test run is not a run of the schedule: it leaves the schedule's last run time alone.
       if (kind !== 'test') db.prepare('UPDATE routines SET last_run_at=? WHERE id=?').run(now(), id);
-      const jobId = enqueueFn!(r.bot_id, { type: 'routine', routineId: id, routineRunId: reserved.run.id, name: r.name, prompt: options.checkData ? r.prompt + options.checkData : r.prompt });
+      const input = { type: 'routine', routineId: id, routineRunId: reserved.run.id, name: r.name, prompt: options.checkData ? r.prompt + options.checkData : r.prompt };
+      db.prepare('UPDATE routine_executions SET admitted_input=? WHERE id=?').run(JSON.stringify(input), reserved.run.id);
+      db.prepare("UPDATE routine_check_state SET pending_run_id=? WHERE user_id=? AND routine_id=? AND pending_run_id IN (SELECT id FROM routine_executions WHERE status='cancelled' AND report_state='superseded')").run(reserved.run.id, owner, id);
+      const jobId = enqueueFn!(r.bot_id, input);
       if (jobId) bindRoutineJob(owner, reserved.run.id, jobId);
       return { ok: true as const, runId: reserved.run.id, jobId: jobId || undefined, created: true, settle: overlap.settle };
     })();
@@ -159,6 +179,7 @@ export function runRoutine(id: string, kind: 'schedule' | 'manual' | 'test' = 'm
     return { ok: true, runId: result.runId, jobId: result.jobId };
   } catch (e) {
     const reason = e instanceof Error ? e.message : 'Routine could not be queued.';
+    if (/capacity is full|queue.*full|too many.*queued/i.test(reason)) return { ok: false, reason, deferred: true };
     noteSkipped(r, reason);
     return { ok: false, reason };
   }
@@ -238,10 +259,11 @@ export const occurrenceTestHooks: { beforeAdmit?: (routineId: string) => void } 
 function scanRoutine(id: string, userId: string, mode: 'log' | 'on', time: number, mayAdmit: boolean): boolean {
   return db.transaction(() => {
     const r = db.prepare('SELECT r.* FROM routines r JOIN bots b ON b.id=r.bot_id WHERE r.id=? AND b.user_id=?').get(id, userId) as any;
+    if (r && r.discovered_through == null) { initializeDiscovery(id, time); r.discovered_through = (db.prepare('SELECT discovered_through FROM routines WHERE id=?').get(id) as any).discovered_through; }
     if (!r || isEventSchedule(r.schedule)) return false;
     const pendingOff = (reason: 'paused' | 'edited', revision?: number) => {
       const where = "routine_id=? AND status='pending' AND (? IS NULL OR definition_rev<>?)";
-      if (followupsOn(userId)) for (const p of db.prepare(`SELECT occurrence_key FROM routine_occurrences WHERE ${where}`).all(id, revision ?? null, revision ?? null) as { occurrence_key: string }[]) {
+      for (const p of db.prepare(`SELECT occurrence_key FROM routine_occurrences WHERE ${where}`).all(id, revision ?? null, revision ?? null) as { occurrence_key: string }[]) {
         if (promisedFollowup(userId, id, p.occurrence_key)) appendRow(r.bot_id, 'notice', {
           type: 'notice', tone: 'warn', text: `The promised follow-up for "${r.name}" could not run: ${reason === 'edited' ? 'the routine changed' : 'the routine was paused'}.`,
         });
@@ -260,14 +282,14 @@ function scanRoutine(id: string, userId: string, mode: 'log' | 'on', time: numbe
       db.prepare('UPDATE routines SET discovered_through=? WHERE id=?').run(time, id);
     } else if (time > r.discovered_through) {
       let slots: ReturnType<typeof slotsBetween>;
-      try { slots = occurrenceSlots(userId, r.schedule, tz, r.discovered_through, time); }
+      try { slots = parseLimitSchedule(r.schedule) ? null : occurrenceSlots(userId, r.schedule, tz, r.discovered_through, time); }
       catch { return false; } // a bad schedule is never armed by croner either
       if (slots) {
         const windowMinutes = Math.max(0, Number(r.catch_up_minutes ?? 720) || 0);
         const allowed = Math.max(oneTime ? ONE_TIME_GRACE_MS : windowMinutes * 60_000, ON_TIME_GRACE_MS);
         const admit = time - slots.last <= allowed;
         if (admit) {
-          db.prepare("UPDATE routine_occurrences SET status='superseded',reason='newer occurrence',decided_at=? WHERE routine_id=? AND status='pending' AND (?=0 OR occurrence_key NOT LIKE 'again:%')").run(time, id, Number(followupsOn(userId)));
+          db.prepare("UPDATE routine_occurrences SET status='superseded',reason='newer occurrence',decided_at=? WHERE routine_id=? AND status='pending' AND (?=0 OR occurrence_key NOT LIKE 'again:%')").run(time, id, 1);
           db.prepare("INSERT OR IGNORE INTO routine_occurrences(user_id,routine_id,occurrence_key,scheduled_at,definition_rev,status,reason,created_at) VALUES(?,?,?,?,?,'pending',?,?)")
             .run(userId, id, iso(slots.last), slots.last, rev, mode === 'log' ? 'log' : null, time);
         }
@@ -291,8 +313,15 @@ function scanRoutine(id: string, userId: string, mode: 'log' | 'on', time: numbe
     }
     promoteDueFollowups(id, userId, mode, time); // S11: due run-again requests become pending occurrences again:<run_id>
     if (!mayAdmit) return false;
-    const p = db.prepare("SELECT * FROM routine_occurrences WHERE routine_id=? AND status='pending' ORDER BY (?=1 AND occurrence_key LIKE 'again:%') DESC,scheduled_at DESC LIMIT 1").get(id, Number(followupsOn(userId))) as any;
+    const p = db.prepare("SELECT * FROM routine_occurrences WHERE routine_id=? AND status='pending' ORDER BY (?=1 AND occurrence_key LIKE 'again:%') DESC,scheduled_at DESC LIMIT 1").get(id, 1) as any;
     if (!p) return false;
+    // Adopt a slot already accepted by the legacy timer during the handover.
+    const legacy = db.prepare("SELECT id FROM routine_executions WHERE routine_id=? AND kind='schedule' AND fire_key IN (?,?) LIMIT 1")
+      .get(id, `schedule:${p.scheduled_at}`, `schedule:${Math.floor(p.scheduled_at / 60_000)}`) as { id: string } | undefined;
+    if (legacy) {
+      db.prepare("UPDATE routine_occurrences SET status='admitted',run_id=?,decided_at=? WHERE routine_id=? AND occurrence_key=?").run(legacy.id, time, id, p.occurrence_key);
+      return false;
+    }
     occurrenceTestHooks.beforeAdmit?.(id);
     if (mode === 'on' && p.reason === 'log') {
       // Discovered while croner still fired (log). Croner may already have run it, so it is never run here.
@@ -304,7 +333,7 @@ function scanRoutine(id: string, userId: string, mode: 'log' | 'on', time: numbe
       return true;
     }
     const late = p.created_at - p.scheduled_at > ON_TIME_GRACE_MS;
-    const result = runRoutine(id, 'schedule', { fireKey: `schedule:${p.occurrence_key}`, occurrenceKey: p.occurrence_key, definitionRev: p.definition_rev,
+    const result = runRoutine(id, 'schedule', { admissionWindow: Math.floor(time / 60_000), fireKey: `schedule:${p.occurrence_key}`, occurrenceKey: p.occurrence_key, definitionRev: p.definition_rev,
       historyNote: late ? catchUpNote(time, p.scheduled_at, tz, oneTime) : dstGapNote(userId, r.schedule, tz, p.scheduled_at), reportState: late ? 'catch_up' : undefined });
     if (result.deferred) return false; // S6: another run is going; the occurrence stays pending and runs after it
     if (!result.ok && promisedFollowup(userId, id, p.occurrence_key)) appendRow(r.bot_id, 'notice', {
@@ -349,8 +378,9 @@ export function scanRoutineOccurrences(time = now()) {
       const mode = flagMode(FLAG, userId);
       reconcileTimers(list, mode);
       if (mode === 'off') {
-        db.prepare('UPDATE routines SET discovered_through=NULL WHERE discovered_through IS NOT NULL AND bot_id IN (SELECT id FROM bots WHERE user_id=?)').run(userId);
-        db.prepare("UPDATE routine_occurrences SET status='skipped',reason='flag off',decided_at=? WHERE user_id=? AND status='pending'").run(time, userId);
+        db.prepare('UPDATE routines SET discovered_through=?,occurrence_initialized=1 WHERE bot_id IN (SELECT id FROM bots WHERE user_id=?)').run(time, userId);
+        if (!legacyWorkHeld(userId) && enqueueFn) for (const r of list) scanRoutine(r.id, userId, 'on', time, true);
+        db.prepare('UPDATE routines SET discovered_through=NULL WHERE bot_id IN (SELECT id FROM bots WHERE user_id=?)').run(userId);
         continue;
       }
       if (legacyWorkHeld(userId) || (mode === 'on' && !enqueueFn)) continue;

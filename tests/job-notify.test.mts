@@ -12,7 +12,7 @@ import { Hono } from 'hono';
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-job-notify-'));
 Object.assign(process.env, {
   DB_PATH: path.join(root, 'test.db'), FILES_DIR: path.join(root, 'files'), SESSION_SECRET: 'job-notify-test',
-  SWARM_NO_SCHEDULER: '1', COMPOSIO_API_KEY: '', COMPUTER_JOB_MAX_RUNNING: '1000', SERVER_URL: 'https://swarm.example.test',
+  SWARM_NO_SCHEDULER: '1', SWARM_FLAG_BOT_WAITS: 'on', COMPOSIO_API_KEY: '', COMPUTER_JOB_MAX_RUNNING: '1000', SERVER_URL: 'https://swarm.example.test',
 });
 delete process.env.SWARM_FLAG_JOB_NOTIFY;
 const { db } = await import('../server/src/db.js');
@@ -23,7 +23,7 @@ const notify = await import('../server/src/computers/job-notify.js');
 const { acceptJob } = await import('../server/src/agent/jobs.js');
 const { waitFire } = await import('../server/src/agent/waits.js');
 const { JOB_NOTE_START_REFUSAL, startedByJobNote } = await import('../server/src/agent/job-note-guard.js');
-const { COMPUTER_JOB_TOOLS } = await import('../server/src/agent/computer-job-tools.js');
+const { COMPUTER_JOB_TOOLS, computerJobParameters } = await import('../server/src/agent/computer-job-tools.js');
 const { api } = await import('../server/src/routes.js');
 const app = new Hono().route('/api', api);
 
@@ -81,9 +81,9 @@ describe('flag off: behavior equals main', () => {
     const { jobId, params } = await start({ command: 'sleep 60', name: 'plain' });
     assert.deepEqual(Object.keys(params).sort(), ['command', 'jobId']);
     assert.equal(notify.jobNotifyRow(jobId), undefined);
-    const schema = JSON.parse(JSON.stringify(tool('computer_job_start').parameters));
+    const schema = JSON.parse(JSON.stringify(computerJobParameters(tool('computer_job_start'), ctx.botId, ctx.userId)));
     assert.deepEqual(Object.keys(schema.properties), ['command', 'name', 'time_limit_minutes']);
-    assert.ok(!('wake_on_exit' in (tool('computer_job_start').parameters as any).properties));
+    assert.ok(!('wake_on_exit' in (computerJobParameters(tool('computer_job_start'), ctx.botId, ctx.userId) as any).properties));
     const res = await post('sjt_' + 'x'.repeat(43), { text: 'hi', seq: 1 });
     assert.equal(res.status, 401);
     assert.notEqual((await res.json()).error, notify.TOKEN_REFUSED, 'answered by the session middleware, as on main');
@@ -102,7 +102,7 @@ describe('MPR-07.1 tokens', () => {
     assert.equal(row.token_hash, notify.hashJobToken(token!));
     assert.ok(!JSON.stringify(db.prepare('SELECT * FROM computer_job_notify').all()).includes(token!), 'the plain token is never stored');
     assert.ok(!JSON.stringify(db.prepare('SELECT * FROM computer_jobs').all()).includes(token!));
-    const schema = JSON.parse(JSON.stringify(tool('computer_job_start').parameters));
+    const schema = JSON.parse(JSON.stringify(computerJobParameters(tool('computer_job_start'), ctx.botId, ctx.userId)));
     assert.deepEqual(Object.keys(schema.properties), ['command', 'name', 'time_limit_minutes', 'wake_on_exit']);
   });
 
@@ -377,4 +377,54 @@ test('LR waits-3: two processes with the same pending snapshot admit one exit wa
     assert.equal(db.prepare("SELECT COUNT(*) FROM bot_waits WHERE json_extract(spec,'$.computerJobId')=?").pluck().get(jobId), 1);
     fs.rmSync(barrier, { recursive: true, force: true });
   }
+});
+
+test('activation: a real detached process posts a note and wakes once through the real API', async () => {
+  mock.restoreAll();
+  const { serve } = await import('@hono/node-server');
+  const { createJobRunner } = await import('../companion/swarm-companion.mjs');
+  const { env } = await import('../server/src/env.js');
+  // Executable fixture scripts use /tmp; the source worktree may live on noexec tmpfs.
+  const directory = fs.mkdtempSync('/tmp/activation-job-process-');
+  const runner = createJobRunner({ home: directory, heartbeatSec: 1 });
+  const http = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: 0 });
+  await new Promise<void>(resolve => http.listening ? resolve() : http.once('listening', resolve));
+  const previous = env.serverUrl;
+  env.serverUrl = `http://127.0.0.1:${(http.address() as any).port}`;
+  let launched: any;
+  mock.method(computers, 'screen', async () => ({ job: async (method: string, params: any) => {
+    if (method === 'start') launched = params;
+    return (runner as any)[method]({ botId: ctx.botId, ...params });
+  } }) as any);
+  try {
+    await tool('computer_job_start').impl({ command: 'swarm-notify "fixture process note"; sleep 0.2; echo fixture-complete', wake_on_exit: true, name: 'Activation fixture' }, ctx as any);
+    const jobId = launched.jobId;
+    let status: any;
+    for (let i = 0; i < 100; i++) {
+      status = await jobs.pollComputerJob(ctx, jobId);
+      if (!['starting', 'running'].includes(status.status)) break;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    assert.equal(status.status, 'succeeded');
+    await notify.drainJobNotes(); await notify.drainJobNotes();
+    assert.equal(noteRows(jobId).filter(text => text.includes('fixture process note')).length, 1);
+    assert.equal(turnsFor(jobId).length, 1);
+    assert.match(await promptOf(turnsFor(jobId)[0]), /fixture process note/);
+    assert.match(await promptOf(turnsFor(jobId)[0]), /finished/);
+  } finally {
+    env.serverUrl = previous;
+    await new Promise<void>(resolve => http.close(() => resolve()));
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('activation: rollback drains an accepted note and exit wake once', async () => {
+  const { jobId, token } = await start({ command: 'fixture', name: 'Rollback fixture', wake_on_exit: true });
+  assert.equal((await post(token, { text: 'Accepted fixture note', seq: 1 })).status, 202);
+  setFlag('off');
+  await endJob(jobId, { state: 'succeeded', exitCode: 0 });
+  await notify.drainJobNotes();
+  assert.equal(turnsFor(jobId).length, 1);
+  assert.match(await promptOf(turnsFor(jobId)[0]), /Accepted fixture note/);
+  assert.equal(noteRows(jobId).filter(text => text.includes('Accepted fixture note')).length, 1);
 });

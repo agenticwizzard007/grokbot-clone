@@ -1,4 +1,5 @@
 import { CHECKPOINT_TOOLS } from './checkpoints.js';
+import { ROUTINE_CHECK_TOOLS } from './tools-routine-checks.js';
 import { asksBeforeEveryAction, MAX_APPROVAL_PREFIX } from './approval-level.js';
 import { nativeWebSearchForTurn } from '../cli/native-web-search.js';
 import { db, now } from '../db.js';
@@ -28,7 +29,6 @@ import { createSubagent, deleteSubagent, listSubagents, subagentTree } from './s
 import { selectedCli } from '../cli/store.js';
 import { createRoom, postToRoom } from './rooms.js';
 import type { ActivityKind, ToolCallBody } from '../types.js';
-import { Cron } from 'croner';
 import { bindComputerStateSource, creationSchema, isConfiguring, saveSetupDraft, setupDraftSchema } from '../bot-setup.js';
 import { createTeammate, replicateTeammate, retryTeammate, CENTRAL_SETUP_TOOLS } from './teammates.js';
 import { COORDINATION_TOOLS } from './coordination-tools.js';
@@ -66,7 +66,8 @@ import { handoffService } from '../handoffs/handoff-service.js';
 import { enabled as handoffsEnabled } from '../handoffs/db.js';
 import { flowStore } from '../flow/summary.js';
 import { VAULT_TOOLS, maybeVaultFill, vaultPolicy } from '../vault/fill.js';
-import { COMPUTER_JOB_TOOLS, COMPUTER_JOB_TOOL_NAMES } from './computer-job-tools.js';
+import { validateRoutineSchedule } from '../lib/schedule-time.js';
+import { COMPUTER_JOB_TOOLS, COMPUTER_JOB_TOOL_NAMES, computerJobParameters } from './computer-job-tools.js';
 import { SHOW_FILE_TOOLS, saveScreenshot } from './show-file-tools.js';
 import { WAIT_TOOLS, WAIT_TOOL_NAMES, waitToolsOffered } from './wait-tools.js';
 import { registerEffects, type EffectClass } from './effects.js';
@@ -341,6 +342,7 @@ export const TOOLS: ToolDef[] = [
       return { output: JSON.stringify({ exit_code: r.exit_code, output: out }), summary: `exit ${r.exit_code}` };
     },
   },
+  ...ROUTINE_CHECK_TOOLS,
   ...withEffects(COMPUTER_JOB_TOOLS, { computer_job_start: 'write', computer_job_poll: 'read', computer_job_tail: 'read', computer_job_cancel: 'write_idempotent', computer_job_list: 'read' }),
   // Native Mac only (capabilities.apps / capabilities.files, see computers/local.ts).
   {
@@ -406,7 +408,7 @@ export const TOOLS: ToolDef[] = [
       // R2F-017: without an explicit zone a new routine follows the account time zone, not UTC.
       const timezone = a.timezone || accountTimezone(ctx.userId);
       // PAR-06 (limit_schedules on): limit:<provider>:once|every runs when that plan limit resets, not on a cron.
-      try { if (!isLimitScheduleFor(ctx.botId, a.schedule)) new Cron(a.schedule, { paused: true, timezone }); } catch (e: any) { return { output: `Invalid schedule: ${e.message}`, isError: true }; }
+      try { if (!isLimitScheduleFor(ctx.botId, a.schedule)) validateRoutineSchedule(a.schedule, timezone); } catch (e: any) { return { output: `Invalid schedule: ${e.message}`, isError: true }; }
       const limit = checkRoutineCreate(ctx.botId, a.schedule, { timezone });
       if (limit) return { output: limit, summary: 'Routine not created' };
       const id = newId('rt');
@@ -494,7 +496,7 @@ export const TOOLS: ToolDef[] = [
       const cur = db.prepare('SELECT * FROM routines WHERE id=? AND bot_id=?').get(a.routine_id, ctx.botId) as any;
       if (!cur) return { output: 'No such routine.', isError: true };
       const next = { ...cur, name: a.name ?? cur.name, prompt: a.prompt ?? cur.prompt, schedule: a.schedule ?? cur.schedule, timezone: a.timezone ?? cur.timezone, enabled: a.enabled === undefined ? cur.enabled : a.enabled ? 1 : 0 };
-      try { new Cron(next.schedule, { paused: true, timezone: next.timezone }); } catch (e: any) { return { output: `Invalid schedule: ${e.message}`, isError: true }; }
+      try { if (!isLimitScheduleFor(ctx.botId, next.schedule)) validateRoutineSchedule(next.schedule, next.timezone); } catch (e: any) { return { output: `Invalid schedule: ${e.message}`, isError: true }; }
       db.prepare('UPDATE routines SET name=?,prompt=?,schedule=?,timezone=?,enabled=? WHERE id=?').run(next.name, next.prompt, next.schedule, next.timezone, next.enabled, cur.id);
       const r = toRoutine(db.prepare('SELECT * FROM routines WHERE id=?').get(cur.id));
       if (r.enabled) await scheduleRoutine(r);
@@ -940,7 +942,7 @@ export function functionSchemas(botId?: string, ctx?: Pick<ToolCtx, 'userId' | '
     type: 'function',
     name: t.name,
     description: computers.toolDescriptions?.[t.name] ?? t.description,
-    parameters: t.parameters,
+    parameters: computerJobParameters(t, botId, ctx?.userId),
   }));
 }
 

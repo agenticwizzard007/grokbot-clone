@@ -1,3 +1,4 @@
+import { validateRoutineSchedule } from './lib/schedule-time.js';
 import { Cron } from 'croner';
 import { db, now } from './db.js';
 import { appendRow } from './store.js';
@@ -65,6 +66,9 @@ export function checkRoutineCreate(botId: string, schedule: string | null, opts:
   if (L.maxPerUser) {
     const n = (db.prepare('SELECT COUNT(*) n FROM routines r JOIN bots b ON b.id=r.bot_id WHERE b.user_id=? AND (r.enabled=1 OR r.activation_target=1) AND r.id<>?').get(userId, ex) as { n: number }).n;
     if (n >= L.maxPerUser) return `This account already has ${n} active routines (the limit is ${L.maxPerUser}). Pause or delete one first.`;
+  }
+  if (schedule && !schedule.startsWith('event:') && !isLimitScheduleFor(botId, schedule)) {
+    try { validateRoutineSchedule(schedule, opts.timezone || 'UTC'); } catch (e) { return `Invalid schedule: ${(e as Error).message}`; }
   }
   if (schedule && !schedule.startsWith('event:') && L.minIntervalMin && !isLimitScheduleFor(botId, schedule)) {
     let gap: number;

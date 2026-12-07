@@ -72,10 +72,10 @@ CREATE INDEX IF NOT EXISTS routine_note_owner ON routine_notes(user_id);`);
 addColumn('routines', 'run_again_daily_limit', 'INTEGER');
 
 type RoutineRow = { id: string; bot_id: string; name: string; schedule: string; timezone: string | null; revision: number | null;
-  catch_up_minutes: number | null; run_again_daily_limit: number | null; user_id: string };
+  enabled: number; catch_up_minutes: number | null; run_again_daily_limit: number | null; user_id: string };
 type RunRow = { id: string; user_id: string; bot_id: string; routine_id: string; status: string; occurrence_key: string | null; kind: string };
 
-const routineFor = (routineId: string) => db.prepare(`SELECT r.id,r.bot_id,r.name,r.schedule,r.timezone,r.revision,r.catch_up_minutes,r.run_again_daily_limit,b.user_id
+const routineFor = (routineId: string) => db.prepare(`SELECT r.id,r.bot_id,r.name,r.schedule,r.timezone,r.revision,r.enabled,r.catch_up_minutes,r.run_again_daily_limit,b.user_id
   FROM routines r JOIN bots b ON b.id=r.bot_id WHERE r.id=?`).get(routineId) as RoutineRow | undefined;
 
 /** The routine's daily cap for extra runs: the stored value clamped to 1..24, or 6. */
@@ -125,7 +125,7 @@ export function followupsOn(userId: string | undefined) {
 
 /** Only an accepted, persisted promise can bypass ordinary periodic checks. */
 export function promisedFollowup(userId: string, routineId: string, key?: string) {
-  return !!key && followupsOn(userId) && !!db.prepare("SELECT 1 FROM routine_followups WHERE user_id=? AND routine_id=? AND occurrence_key=? AND status='queued'").get(userId, routineId, key);
+  return !!key && !!db.prepare("SELECT 1 FROM routine_followups WHERE user_id=? AND routine_id=? AND occurrence_key=? AND status='queued'").get(userId, routineId, key);
 }
 
 /** The routine run a job belongs to, when it is a real run (not an S6 test run) of a scheduled (not event) routine. */
@@ -182,6 +182,7 @@ export function requestRunAgain(input: { userId: string; botId: string; jobId?: 
         .get(routine.id, existing.local_day, existing.created_at, existing.created_at, run.id) as { n: number }).n;
       return { ok: true, text: runAgainCopy(routine.name, existing.in_minutes, ordinal, limit) };
     }
+    if (!routine.enabled) return { ok: false, text: 'This routine is paused or retired. Resume it before requesting another run.' };
     const parent = run.occurrence_key?.startsWith('again:')
       ? db.prepare('SELECT chain FROM routine_followups WHERE routine_id=? AND occurrence_key=?').get(routine.id, run.occurrence_key) as { chain: number } | undefined
       : undefined;
@@ -215,7 +216,7 @@ export function saveRoutineNote(input: { userId: string; botId: string; jobId?: 
  * an edited routine, or found later than the catch-up window, is dropped instead. Only acts in on mode.
  */
 export function promoteDueFollowups(routineId: string, userId: string, occurrenceMode: string, time: number) {
-  if (occurrenceMode !== 'on' || flagMode(FLAG, userId) !== 'on') return;
+  if (occurrenceMode !== 'on') return;
   const r = routineFor(routineId);
   if (!r || r.user_id !== userId) return;
   const rev = r.revision ?? 1;
@@ -283,8 +284,11 @@ export function routineFollowupContext(t: { routineId: string; routineRunId?: st
     const r = routineFor(t.routineId);
     if (!r || isEventSchedule(r.schedule)) return '';
     const mode = flagMode(FLAG, r.user_id);
-    if (mode === 'off') return '';
-    if (mode === 'log' || !followupsOn(r.user_id)) {
+    const accepted = !!t.routineRunId && !!db.prepare(`SELECT 1 FROM routine_executions e JOIN routine_followups f
+      ON f.routine_id=e.routine_id AND f.occurrence_key=e.occurrence_key AND f.user_id=e.user_id
+      WHERE e.id=? AND e.user_id=? AND f.status='queued'`).get(t.routineRunId, r.user_id);
+    if (mode === 'off' && !accepted) return '';
+    if (!accepted && (mode === 'log' || !followupsOn(r.user_id))) {
       if (mode === 'log') observe({ flag: FLAG, kind: 'routine_turn', decision: 'would_offer', userId: r.user_id, detail: { routineId: r.id, runId: t.routineRunId ?? null } });
       return '';
     }

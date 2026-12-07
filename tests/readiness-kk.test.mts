@@ -72,6 +72,9 @@ internal.push(...'add_mcp_server list_mcp_servers request_takeover'.split(' '));
 // S11 routine follow-ups: offered only on routine turns (flag routine_followups). routine_note writes the routine's own
 // notes (effect local); routine_run_again records one extra run of the same routine, idempotent per run (write_idempotent).
 internal.push(...'routine_note routine_run_again'.split(' '));
+// Check-source authoring is an idempotent, owned routine configuration write, not an app action.
+// Its handler requires an active owned connection and provider-attested read-only tool metadata.
+internal.push('routine_checks');
 // Follow-ups (S12, flag bot_waits): internal Swarm records only; the handlers refuse group, handoff and other Bots' turns.
 internal.push(...'wait_until list_waits cancel_wait'.split(' '));
 test('R11-2 audit covers every registered native tool', () => {
@@ -79,6 +82,43 @@ test('R11-2 audit covers every registered native tool', () => {
   const audited = [...internal, 'deliver_artifact', 'retry_delivery'].sort();
   const missing = registered.filter(name => !audited.includes(name));
   assert.deepEqual(registered, audited, missing.length ? `Missing native tools: ${missing.join(', ')}; add them to the audit list in this file` : undefined);
+});
+test('R11-2 routine_checks validates app read attestation without executing the app tool', async () => {
+  const { setOverride } = await import('../server/src/lib/flags.js');
+  const routineId = 'routine-checks-audit';
+  const handler = toolMap.get('routine_checks')!;
+  db.prepare('INSERT INTO routines(id,bot_id,name,prompt,schedule,timezone,enabled,created_at) VALUES(?,?,?,?,?,?,0,?)')
+    .run(routineId, bots.standard.id, 'Audit fixture', 'Check fixture items', '0 9 * * *', 'UTC', Date.now());
+  setOverride('standard', 'routine_checks', 'on');
+  const source = { source: 'app_new', connectionId: 'fixture-gmail', toolSlug: 'GMAIL_FETCH_EMAILS' };
+  const configure = (sources: unknown) => handler.impl({ routine_id: routineId, sources }, context('standard'));
+  try {
+    assert.equal(handler.effect, 'write_idempotent');
+    for (const level of ['standard', 'every_action'] as const) for (const mode of ['codex', 'standard']) {
+      saveAccountPreferences(mode, { apiApprovalLevel: level });
+      assert.equal((await executionPolicyFor(mode, 'routine_checks', { routine_id: routineId, sources: [source] }, bots[mode].id)).decision,
+        mode === 'standard' && level === 'every_action' ? 'ask' : 'allow');
+    }
+    accounts = [account()]; tools = [tool(source.toolSlug, [])]; resetAppDiscovery();
+    assert.match(String((await configure([source])).output), /provider-verified read-only/);
+    tools = [tool(source.toolSlug)]; resetAppDiscovery();
+    const saved = await configure([source]);
+    assert.equal(saved.isError, undefined);
+    assert.equal(JSON.parse(String(saved.output)).sources[0].toolSlug, source.toolSlug);
+    const before = (db.prepare('SELECT checks FROM routines WHERE id=?').get(routineId) as { checks: string }).checks;
+    assert.equal((await handler.impl({ routine_id: routineId, sources: [] }, context('codex'))).isError, true);
+    assert.equal((await configure([{ ...source, connectionId: 'foreign-connection' }])).isError, true);
+    tools = [tool('GMAIL_FETCH_AND_MARK_READ')]; resetAppDiscovery();
+    assert.equal((await configure([{ ...source, toolSlug: 'GMAIL_FETCH_AND_MARK_READ' }])).isError, true);
+    accounts = [account('gmail', 'EXPIRED')]; resetAppDiscovery();
+    assert.equal((await configure([source])).isError, true);
+    assert.equal((db.prepare('SELECT checks FROM routines WHERE id=?').get(routineId) as { checks: string }).checks, before);
+    assert.deepEqual(executions, []);
+  } finally {
+    setOverride('standard', 'routine_checks', null);
+    for (const mode of ['codex', 'standard']) saveAccountPreferences(mode, { apiApprovalLevel: 'standard' });
+    db.prepare('DELETE FROM routines WHERE id=?').run(routineId);
+  }
 });
 test('R11-2 requirements and dashboard tools follow UI-config approval rules at both API approval levels and on CLI plans', async () => {
   try {

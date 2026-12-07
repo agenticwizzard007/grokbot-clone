@@ -49,6 +49,7 @@ addColumn('bot_waits', 'follow_up', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('bot_waits', 'item_key', 'TEXT');
 addColumn('bot_waits', 'prompted', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('bot_waits', 'fire_data', 'TEXT');
+addColumn('bot_waits', 'accepted_mode', "TEXT NOT NULL DEFAULT 'on'");
 db.exec('CREATE INDEX IF NOT EXISTS bot_waits_item ON bot_waits(user_id, bot_id, item_key, created_at)');
 
 export type WaitStatus = 'waiting' | 'fired' | 'expired' | 'cancelled';
@@ -203,9 +204,9 @@ export function createWait(input: CreateWaitInput): BotWait {
     const n = (db.prepare("SELECT count(*) n FROM bot_waits WHERE user_id=? AND bot_id=? AND status='waiting'").get(input.userId, input.botId) as { n: number }).n;
     if (n >= MAX_WAITING_PER_BOT) throw new Error('This agent has too many open waits.');
     input.followUp?.guard?.();
-    db.prepare(`INSERT INTO bot_waits(id,user_id,bot_id,kind,spec,reason,origin_job_id,routine_id,status,next_check_at,expires_at,errors,created_at,follow_up,item_key,prompted)
-      VALUES (?,?,?,?,?,?,?,?,'waiting',?,?,0,?,?,?,?)`).run(id, input.userId, input.botId, input.kind, specText, reason, input.originJobId ?? null, input.routineId ?? null, nextCheckAt, expiresAt, time,
-      input.followUp ? 1 : 0, input.followUp?.itemKey ?? null, input.followUp?.prompted ? 1 : 0);
+    db.prepare(`INSERT INTO bot_waits(id,user_id,bot_id,kind,spec,reason,origin_job_id,routine_id,status,next_check_at,expires_at,errors,created_at,follow_up,item_key,prompted,accepted_mode)
+      VALUES (?,?,?,?,?,?,?,?,'waiting',?,?,0,?,?,?,?,?)`).run(id, input.userId, input.botId, input.kind, specText, reason, input.originJobId ?? null, input.routineId ?? null, nextCheckAt, expiresAt, time,
+      input.followUp ? 1 : 0, input.followUp?.itemKey ?? null, input.followUp?.prompted ? 1 : 0, flagMode('bot_waits', input.userId));
   }).immediate();
   return getWait(input.userId, id)!;
 }
@@ -236,7 +237,7 @@ export interface ScanResult { fired: { waitId: string; jobId: string | null; bot
 
 /** A server wide off with no account override enabling waits: nothing to scan. */
 function waitsOffEverywhere(): boolean {
-  if (flagMode('bot_waits') !== 'off') return false;
+  if (flagMode('bot_waits') !== 'off' || db.prepare("SELECT 1 FROM bot_waits WHERE status='waiting' AND accepted_mode='on' LIMIT 1").get()) return false;
   try { return !db.prepare("SELECT 1 FROM feature_overrides WHERE flag='bot_waits' AND mode!='off' LIMIT 1").get(); }
   catch { return true; }
 }
@@ -262,7 +263,7 @@ export async function scanWaits(time = clock()): Promise<ScanResult> {
 
 async function scanOne(row: WaitRow, time: number, result: ScanResult) {
   if (isTenant && row.user_id !== tenantId) return;
-  const mode = flagMode('bot_waits', row.user_id);
+  const mode = (row as WaitRow & { accepted_mode?: string }).accepted_mode === 'on' ? 'on' : flagMode('bot_waits', row.user_id);
   if (mode === 'off') return;
   // Past expiry nothing is checked (no page fetch): a wait due during downtime that missed its expiry only expires.
   if (time >= row.expires_at) return expire(row, time, mode === 'on', result);
