@@ -15,14 +15,11 @@ import { isTenant, production, tenantId, assertTenant } from '../deployment.js';
 import { newId } from './ids.js';
 import { redactText, redactValue } from '../activity/redact.js';
 
-import { REGISTERED_FLAG_NAMES, type FlagMode } from './flag-metadata.js';
+import { INTENDED_FLAG_DEFAULTS, type FlagMode } from './flag-metadata.js';
 export { FLAG_MODES, type FlagMode } from './flag-metadata.js';
 
-// Support release retains prior defaults. The final activation commit promotes this to on.
-const PRODUCT_DEFAULT: FlagMode = 'off';
-export const FLAGS: Readonly<Record<string, FlagMode>> = Object.freeze(Object.fromEntries(
-  REGISTERED_FLAG_NAMES.map(name => [name, (name === 'boot' ? 'on' : PRODUCT_DEFAULT) as FlagMode]),
-));
+// Shipping defaults. Explicit environment and account off/log remain rollback controls.
+export const FLAGS: Readonly<Record<string, FlagMode>> = INTENDED_FLAG_DEFAULTS;
 
 /** Owner of process level observations (boot reasons). Not an account; never has overrides. */
 export const SYSTEM_USER_ID = '__system__';
