@@ -186,12 +186,15 @@ export function convertSteersAtTurnEnd(jobId: string, botId: string, admit: Admi
 }
 
 /**
- * Recovery after a restart: no turn runs yet, so every pending steer is orphaned. Each Bot's
- * steers become one queued user turn, admitted in the recovery transaction (never lost).
+ * Recovery converts only orphaned steers. Checkpoint continuations retain their original
+ * job and consume its pending steers before the next model generation, even without another tool.
  */
 export function convertSteersOnRecovery(admit: AdmitTurn): void {
   const fence = legacyWritableRows(db, 'turn_steers');
-  const pending = db.prepare(`SELECT id,bot_id,text FROM turn_steers WHERE status='pending' AND (${fence}) ${ORDER}`).all() as { id: string; bot_id: string; text: string }[];
+  const pending = db.prepare(`SELECT id,bot_id,text FROM turn_steers WHERE status='pending' AND (${fence})
+    AND NOT EXISTS (SELECT 1 FROM agent_jobs j WHERE j.id=turn_steers.job_id
+      AND j.bot_id=turn_steers.bot_id AND j.user_id=turn_steers.user_id
+      AND j.state IN ('queued','running') AND j.resume_mode IS NOT NULL) ${ORDER}`).all() as { id: string; bot_id: string; text: string }[];
   const byBot = new Map<string, { id: string; text: string }[]>();
   for (const s of pending) byBot.set(s.bot_id, [...(byBot.get(s.bot_id) ?? []), s]);
   for (const [botId, steers] of byBot) {

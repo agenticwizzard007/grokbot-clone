@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 
-export async function fixture(timeout = '4000') {
+export async function fixture(timeout = '4000', flags: Record<string, string> = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'durable-run-'));
   const socket = net.createServer(); socket.listen(0, '127.0.0.1'); await once(socket, 'listening');
   const port = (socket.address() as any).port; await new Promise<void>(r => socket.close(() => r()));
@@ -16,7 +16,7 @@ export async function fixture(timeout = '4000') {
     DB_PATH: `${root}/app.db`, FILES_DIR: `${root}/files`, CLI_PROFILES_DIR: `${root}/profiles`, FIXTURE_DIR: root,
     SESSION_SECRET: 'durable-fixture-only', PORT: String(port), APP_URL: base, SERVER_URL: base, COMPUTER_PROVIDER: 'local',
     SWARM_NO_SCHEDULER: '1', MEMORY_CONSOLIDATE_IDLE_MINUTES: '0', WHATSAPP_DISABLED: '1', INKBOX_TUNNEL: '0',
-    LLM_PROVIDER: 'direct', DIRECT_MODEL: 'fixture', DIRECT_API_KEY: 'fixture', DIRECT_BASE_URL: `${base}/mock`, COMPOSIO_API_KEY: '' };
+    LLM_PROVIDER: 'direct', DIRECT_MODEL: 'fixture', DIRECT_API_KEY: 'fixture', DIRECT_BASE_URL: `${base}/mock`, COMPOSIO_API_KEY: '', ...flags };
   let server: ChildProcess, logs = '', cookie = '';
   const calls = () => fs.existsSync(`${root}/dispatches`) ? fs.readFileSync(`${root}/dispatches`, 'utf8').trim().split('\n') : [];
   async function until(check: () => any, label: string) {

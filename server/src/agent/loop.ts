@@ -586,6 +586,10 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
       const prompt = checkpointPrompt(jobId, observation);
       const images = Array.isArray(observation) ? observation.filter(item => item?.type === 'input_image') : [];
       appendHistory(botId, [{ role: 'user', content: images.length ? [{ type: 'input_text', text: prompt }, ...images] : prompt }]);
+      // A paused turn may finish directly, so its retained steers cannot wait for another tool.
+      applySteers({ userId, botId, jobId, callId: `resume:${jobId}`,
+        checkpoint: instructions => { appendHistory(botId, instructions); checkpoint(jobId); },
+        step: () => ({ label: 'Resuming the paused request' }) });
     } else if (trigger.type === 'resume') {
       if (!pendingRow) return;
       const st = JSON.parse(pendingRow.state) as PendingState;
