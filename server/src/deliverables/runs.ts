@@ -212,7 +212,10 @@ export function recoverRoutineRuns() {
       continue;
     }
     if (r.status === 'running' && ownerAlive(r.owner_pid, r.owner_birth) && job?.state !== 'uncertain') continue;
+    if (job?.state === 'queued' && db.prepare('SELECT 1 FROM agent_jobs WHERE id=? AND resume_mode IS NOT NULL').get(r.job_id)) continue;
     if (r.status === 'queued' && job?.state === 'queued') continue;
+    // A checkpoint card owns this interrupted run. Do not replace it with legacy recovery or admit a duplicate.
+    if (job?.state === 'uncertain' && db.prepare('SELECT 1 FROM job_checkpoints WHERE job_id=?').get(r.job_id)) continue;
     // S8 (routine_recovery): held runs wait for the due tick; on, B6.5 settles the run (retry row only without writes).
     if (routineOwnerLost(r, writable)) continue;
     // No re-enqueue: after a crash, an external action may already have happened.

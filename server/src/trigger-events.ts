@@ -1,3 +1,4 @@
+import { isDraining } from './lifecycle/shutdown.js';
 import { createHash } from 'node:crypto';
 import { db, now } from './db.js';
 import { checkRoutineRun } from './routine-limits.js';
@@ -77,6 +78,7 @@ export function retainTriggerEvent(data: any, deliveryId?: string) {
 
 /** Admit one bounded batch per eligible routine. Failed admission leaves every receipt pending. */
 export function drainTriggerEvents(enqueue: Enqueue) {
+  if (isDraining()) return;
   if (!db.open || db.inTransaction) return;
   const pending = db.prepare(`SELECT r.id FROM routines r JOIN routine_event_receipts e ON e.routine_id=r.id
     WHERE r.enabled=1 AND e.job_id IS NULL GROUP BY r.id ORDER BY MIN(e.received_at),r.id`).all() as { id: string }[];

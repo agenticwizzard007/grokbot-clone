@@ -139,6 +139,12 @@ export interface AttachmentRef { id: string; name: string; mimeType: string; siz
  * inline images shipped, and resolved on read for older rows when the match is unique. width and
  * height are the image's intrinsic size when it is an inline image type and the size is known.
  */
+export interface CheckpointStep {
+  callId: string; step: number; tool: string; argsSummary: string; argsHash: string;
+  status: string; startedAt: number; finishedAt?: number; resultSummary?: string;
+  url?: string; title?: string; screenshot?: ToolCallBody['savedFile'];
+}
+export interface CheckpointReport { jobId: string; completed: CheckpointStep[]; unknown: CheckpointStep[]; remaining: string; reason: string; resumable: boolean }
 export interface SavedFile { filename: string; href: string; artifactId?: string; mimeType?: string; width?: number; height?: number }
 
 export interface ToolCallBody {
@@ -319,6 +325,7 @@ export interface NoticeBody {
   code?: 'needs-model-access' | 'context-overflow';
   credits?: { provider: string; billingUrl?: string; details: string };
   /** A durable snapshot keeps the affected activity available after transcript paging. */
+  checkpoint?: CheckpointReport;
   recovery?: { jobId: string; activity: Pick<ToolCallBody, 'label' | 'status' | 'summary'>[] };
   /** A plan usage limit (flag plan_limit_hold on, B5.1 to B5.3). The reset is also in the text, in the account zone. */
   limit?: LimitNoticeInfo;

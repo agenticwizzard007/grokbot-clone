@@ -1,3 +1,5 @@
+// Exercise the legacy recovery contract with the durable-runs rollback switch.
+process.env.SWARM_DURABLE_RUNS = '0';
 // S8 through the real agent loop: a fake Responses endpoint injects the faults (tests/parity/fixtures/fake-model.mts).
 // routine_recovery is on for this account; turn_retry stays off, so a provider 503 ends the routine turn.
 import assert from 'node:assert/strict';

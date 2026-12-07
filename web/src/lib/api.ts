@@ -61,6 +61,7 @@ export const api = {
   /** `mode` (S18, flag turn_steer) steers or queues into a running turn; omitted it is main's request. */
   send: (id: string, text: string, submissionId: string, expectedGeneration?: number, attachments: string[] = [], mode?: 'steer' | 'queue') => req<{ row: Row; jobIds: string[]; submissionId: string; steerId?: string; status?: SteerStatus }>('POST', `/bots/${id}/messages`, { text, submissionId, ...(expectedGeneration === undefined ? {} : { expectedGeneration }), ...(attachments.length ? { attachments } : {}), ...(mode ? { mode } : {}) }),
   /** With turn_steer on, `restore` holds the text of the steers and queued messages Stop dropped (B12.4). */
+  resumeCheckpoint: (id: string, jobId: string) => req<{ jobId: string }>('POST', `/bots/${id}/checkpoints/${jobId}/resume`),
   interrupt: (id: string) => req<{ ok: true; restore?: { text: string } }>('POST', `/bots/${id}/interrupt`),
   fresh: (id: string) => req<{ ok: true }>('POST', `/bots/${id}/fresh`),
 

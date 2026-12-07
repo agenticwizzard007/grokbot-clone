@@ -231,14 +231,14 @@ test('restart fixture: pending steers convert after recovery, not lost', async (
   const queued = recoverJobs();
   assert.deepEqual(steers(id).map(s => s.status), ['converted', 'converted']);
   const mine = queued.filter(q => q.bot_id === id);
-  const resumes = isOn('chat_restart_recovery', user.id) ? 1 : 0;
+  const resumes = 1; // Durable runs resume the original job ahead of converted steers.
   assert.equal(mine.length, 1 + resumes);
   assert.deepEqual(JSON.parse(mine[resumes].trigger), { type: 'user', text: 'Keep it short.\n\nUse bullets.' });
-  assert.equal((db.prepare('SELECT state FROM agent_jobs WHERE id=?').get(job) as any).state, 'uncertain');
+  assert.equal((db.prepare('SELECT state FROM agent_jobs WHERE id=?').get(job) as any).state, 'queued');
   // A second restart neither loses nor duplicates them.
   const again = recoverJobs().filter(q => q.bot_id === id);
   assert.deepEqual(again.map(q => q.id), mine.map(q => q.id));
-  assert.equal(jobs(id).length, 2 + resumes);
+  assert.equal(jobs(id).length, 2);
 });
 
 test('Stop drops pending steers and queued messages and returns their text (B12.4)', async () => {

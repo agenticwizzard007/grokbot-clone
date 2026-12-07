@@ -589,6 +589,7 @@ export function recoverWorkflows() {
     AND (${writable})`).all() as any[];
   const goals=new Set<string>();
   for(const r of lost) {
+    if (db.prepare("SELECT 1 FROM agent_jobs j JOIN job_checkpoints c ON c.job_id=j.id WHERE j.id=? AND j.state IN ('queued','uncertain')").get(r.job_id)) continue;
     const bot=db.prepare('SELECT user_id FROM bots WHERE id=?').get(r.bot_id) as any; if(!bot)continue;
     if(r.goal_id) { settleGoalTurn(bot.user_id,r.job_id); goals.add(r.goal_id); }
     db.prepare("UPDATE native_workflow_runs SET status='interrupted',finished_at=? WHERE job_id=?").run(now(),r.job_id);

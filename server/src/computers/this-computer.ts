@@ -4,7 +4,7 @@ import { db, now } from '../db.js';
 import { env } from '../env.js';
 import { createPairing } from './local.js';
 import { sealSecret, unsealSecret } from '../settings.js';
-import { noteStopSignal } from '../lib/boot-reason.js';
+import { registerShutdown } from '../lifecycle/shutdown.js';
 
 /**
  * "Use this computer": when Swarm runs on the user's own Mac/PC, the server starts the companion
@@ -71,6 +71,4 @@ export function resumeThisComputer() {
 // Take the companion down with the server (SIGTERM/SIGINT skip 'exit' handlers unless we handle them).
 const killChild = () => { if (child) { stopping = true; child.kill('SIGINT'); } };
 process.on('exit', killChild);
-for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) {
-  process.once(sig, () => { noteStopSignal(sig); killChild(); process.exit(0); });
-}
+registerShutdown({ close: killChild });

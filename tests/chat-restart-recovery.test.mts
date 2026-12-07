@@ -1,3 +1,5 @@
+// Exercise the legacy recovery contract with the durable-runs rollback switch.
+process.env.SWARM_DURABLE_RUNS = '0';
 // G2 chat restart recovery (server/src/agent/jobs.ts recoverChat, flag chat_restart_recovery).
 // Isolated database and a local fake model; recoverJobs() stands in for a restart, initDurableJobs() for the boot that runs queued work.
 import assert from 'node:assert/strict';

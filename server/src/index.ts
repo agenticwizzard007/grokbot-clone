@@ -1,3 +1,5 @@
+import { installShutdown } from './lifecycle/shutdown.js';
+installShutdown();
 import { deploymentRole, validateDeployment } from './deployment.js';
 validateDeployment();
 switch (deploymentRole) {

@@ -1,3 +1,5 @@
+import { isDraining } from '../lifecycle/shutdown.js';
+import { durableRunsEnabled, recoverCheckpointJob } from './checkpoints.js';
 import './job-schema.js';
 import { db, now } from '../db.js';
 import { newId } from '../lib/ids.js';
@@ -35,8 +37,9 @@ export function acceptJob(botId: string, trigger: unknown) {
   })();
 }
 export function beginJob(id: string) {
+  if (isDraining()) return false;
   return db.transaction(()=>{
-    if(!db.prepare("UPDATE agent_jobs SET state='running',started_at=? WHERE id=? AND state='queued'").run(now(),id).changes)return false;
+    if(!db.prepare("UPDATE agent_jobs SET state='running',started_at=COALESCE(started_at,?) WHERE id=? AND state='queued'").run(now(),id).changes)return false;
     const job=db.prepare('SELECT user_id,bot_id FROM agent_jobs WHERE id=?').get(id) as any;
     publishNativeEvent({userId:job.user_id,botId:job.bot_id,jobId:id,kind:'job.started',sourceType:'job',sourceId:id,sourceRevision:'running'});
     return true;
@@ -61,12 +64,13 @@ export function recoverJobs() {
       // A turn waiting on a background computer job resumes: the job kept running on the VM during the restart.
       const wait = resumableTrigger(job) ? resumableComputerWait(job) : null;
       if (wait) resumeComputerWait(job, wait, recoveredAt);
+      else if (durableRunsEnabled()) recoverCheckpointJob(job.id);
       else recoverChat(job, recoveredAt);
     }
     // Commit the notice and terminal states together, so another restart cannot lose or duplicate the notice.
     db.prepare(`UPDATE agent_jobs SET state='uncertain',finished_at=? WHERE state='running' AND json_extract(trigger,'$.type')!='learning-review' AND (${jobs})`).run(recoveredAt);
     convertSteersOnRecovery(acceptJob); // MPR-13.4: unapplied steers become one queued turn per Bot, never lost.
-    const queued = db.prepare(`SELECT id,user_id,bot_id,trigger FROM agent_jobs WHERE state='queued' AND json_extract(trigger,'$.type')!='learning-review' AND (${jobs}) ORDER BY created_at,id`).all() as { id: string; user_id: string; bot_id: string; trigger: string }[];
+    const queued = db.prepare(`SELECT id,user_id,bot_id,trigger FROM agent_jobs WHERE state='queued' AND json_extract(trigger,'$.type')!='learning-review' AND (${jobs}) ORDER BY created_at,rowid`).all() as { id: string; user_id: string; bot_id: string; trigger: string }[];
     // A continuation occupies the interrupted turn's place, ahead of messages accepted while it ran.
     const priority = (job: typeof queued[number]) => isOn('chat_restart_recovery', job.user_id) && JSON.parse(job.trigger).restartOfJobId ? 0 : 1;
     return queued.sort((a, b) => priority(a) - priority(b));

@@ -1,3 +1,4 @@
+import { CHECKPOINT_TOOLS } from './checkpoints.js';
 import { asksBeforeEveryAction, MAX_APPROVAL_PREFIX } from './approval-level.js';
 import { db, now } from '../db.js';
 import { botTargetChoice, listVisibleAgents, resolveBotTarget } from '../bots.js';
@@ -186,6 +187,7 @@ export const TOOLS: ToolDef[] = [
   ...withEffects(MCP_CHAT_TOOLS, { add_mcp_server: 'write_queryable', list_mcp_servers: 'read' }),
   ...withEffects(TAKEOVER_TOOLS, { request_takeover: 'local' }),
   // Images and files from the Bot's computer, shown in the chat (fix 1205-b).
+  ...CHECKPOINT_TOOLS,
   ...withEffects(SHOW_FILE_TOOLS, { show_image: 'local', attach_file: 'local' }),
   ...ROUTINE_FOLLOWUP_TOOLS,
   // Follow-ups (wait_until, list_waits, cancel_wait), flag bot_waits. Effect classes are set in wait-tools.ts.

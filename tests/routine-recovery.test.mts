@@ -1,3 +1,5 @@
+// Exercise the legacy recovery contract with the durable-runs rollback switch.
+process.env.SWARM_DURABLE_RUNS = '0';
 // S8 routine recovery (server/src/routine-recovery.ts, flag routine_recovery; limit schedules flag limit_schedules).
 // Isolated database, fake clock (every tick gets an explicit time), fake enqueue. No model, VM or real timers fire.
 import assert from 'node:assert/strict';
