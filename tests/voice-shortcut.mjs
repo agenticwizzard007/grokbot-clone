@@ -74,7 +74,11 @@ try {
       };
     });
     if (native) await page.waitForFunction(() => typeof window.swarmStartMainVoice === 'function');
-    return { page, request, errors, sessions, ended, frames, releaseBots };
+    const ready = async (id = randomUUID(), signingIn = false) => {
+      for (let i = 0; i < 100; i++) { const result = await request(id); if (result !== 'loading' && !(signingIn && result === 'signin')) return result; await page.waitForTimeout(50); }
+      throw new Error('Roster did not become ready');
+    };
+    return { page, request, ready, errors, sessions, ended, frames, releaseBots };
   }
 
   const f = await fixture({ delayBots: true });
@@ -82,9 +86,8 @@ try {
   assert.equal(await f.request(id), 'loading', 'cold launch waits for the bot roster');
   assert.equal(f.sessions.length, 0);
   f.releaseBots();
-  await f.page.getByRole('heading', { name: 'Account', exact: true }).waitFor();
-  await f.page.waitForFunction(() => document.querySelector('.chat__pill-name')?.textContent?.includes('Other agent'));
-  assert.equal(await f.request(id), 'started');
+  await f.page.locator('.shell-header').getByText('Account', { exact: true }).waitFor();
+  assert.equal(await f.ready(id), 'started');
   await f.page.locator('.vcall.is-live').waitFor();
   assert.equal(f.sessions[0].botId, 'main', 'always calls the primary agent, not the selected/first bot');
   assert.deepEqual(await f.page.evaluate(() => window.__voiceProtocols[0]), ['xai-client-secret.test-only'], 'uses the provider-specific ephemeral authentication protocol');
@@ -116,29 +119,26 @@ try {
   assert.equal(signedOut.sessions.length, 0);
   await signedOut.page.getByRole('textbox', { name: 'Email', exact: true }).fill('review@example.test');
   await signedOut.page.getByRole('button', { name: 'Continue with email', exact: true }).click();
-  await signedOut.page.waitForFunction(() => document.querySelector('.chat__pill-name')?.textContent?.includes('Other agent'));
-  assert.equal(await signedOut.request(pending), 'started', 'pending request continues only after sign-in');
+  assert.equal(await signedOut.ready(pending, true), 'started', 'pending request continues only after sign-in');
   await signedOut.page.locator('.vcall.is-live').waitFor();
   await signedOut.page.locator('.vcall').getByRole('button', { name: 'End call', exact: true }).click();
   await signedOut.page.close();
   console.log('PASS signed-out shortcut waits for authentication');
 
   const missing = await fixture({ main: false });
-  await missing.page.waitForFunction(() => document.querySelector('.chat__pill-name')?.textContent?.includes('Other agent'));
-  assert.equal(await missing.request(), 'missing-agent');
+  assert.equal(await missing.ready(), 'missing-agent');
   assert.equal(missing.sessions.length, 0);
   await missing.page.close();
 
   const denied = await fixture({ denyMic: true });
-  await denied.page.waitForFunction(() => document.querySelector('.chat__pill-name')?.textContent?.includes('Other agent'));
-  assert.equal(await denied.request(), 'started');
+  assert.equal(await denied.ready(), 'started');
   await denied.page.locator('.vcall.is-error').waitFor();
   assert.match(await denied.page.locator('.vcall__status').textContent(), /Microphone access was blocked/);
   assert.equal(denied.sessions.length, 0, 'permission denial cannot open a provider session');
   await denied.page.close();
 
   const web = await fixture({ native: false });
-  await web.page.waitForFunction(() => document.querySelector('.chat__pill-name')?.textContent?.includes('Other agent'));
+  await web.page.locator('.app-settings').waitFor();
   assert.equal(await web.page.evaluate(() => typeof window.swarmStartMainVoice), 'undefined');
   await web.page.close();
   console.log('PASS missing main agent, microphone denial, and native-only entry point');

@@ -114,6 +114,9 @@ test('optional key copy does not present a missing voice credential as an error'
   const source = readFileSync('web/src/components/config/AppSettings.tsx', 'utf8');
   assert.ok(source.includes('Optional. Free on-device voice is used when this is empty.'));
   assert.ok(source.includes("name === 'voice' ? 'Optional'"));
+  const privateKeys = readFileSync('web/src/components/config/PrivateKeysSettings.tsx', 'utf8');
+  assert.ok(privateKeys.includes('Optional. Free on-device voice is used when this is empty.'));
+  assert.ok(privateKeys.includes("provider === 'voice' ? 'Optional'"));
 });
 
 test('a corrected final cannot speak a fragment from an already consumed sentence', () => {

@@ -269,6 +269,7 @@ try {
     await details.waitFor();
     await waitFor(() => sidebar.page.evaluate(() => window.__streams.every(stream => stream.getTracks().every(track => track.readyState === 'ended'))));
     assert.equal(sidebar.count('/api/voice/stt'), 0, 'details replace the composer and cancel capture without submitting audio');
+    await details.locator('summary').filter({ hasText: /^More$/ }).click();
     await details.getByRole('button', { name: 'Start voice chat', exact: true }).click();
     await sidebar.page.locator('.vcall.is-live').waitFor();
     assert.equal(await details.isVisible(), false, 'details return to visible live-call controls');

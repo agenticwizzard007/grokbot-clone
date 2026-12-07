@@ -74,3 +74,7 @@ This change contains only the JavaScript bridge. Native models, downloads, attri
 ## Checks
 
 `npm run test:free-voice` covers engine selection, the bridge, browser speech, text processing, barge-in, normal chat submission, and optional server capabilities. Existing voice entry, voice status, server voice, speech routing, and coordinator tests cover the retained realtime path and recording fallback.
+
+## Layout review
+
+Reviewed both 390 px API keys screenshots in light and dark. Optional xAI guidance wraps to two lines, grows the voice row from 64 to 80 px, and moves the following section down by 16 px. Text and controls fit with no overlap. Only these two exact reviewed records change; desktop geometry and comparison tolerances stay the same.

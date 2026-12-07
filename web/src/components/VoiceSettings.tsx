@@ -104,7 +104,7 @@ function BotVoiceSettings({ bot, accountId, compact, onStartCall }: { bot: Bot; 
     <div className="voice-settings__title"><h2>{compact ? 'Voice chat' : `Set ${bot.name}’s voice`}</h2>{!compact && <p>Voice, speed and language save for this Bot. Listen before starting a call.</p>}</div>
     <p role="status">Voice engine: {realtime ? 'xAI realtime' : localEngine}</p>
     {options?.realtime && !hasNativeVoice() && <label><input type="checkbox" checked={free} onChange={event => { setFree(event.target.checked); preferFreeVoice(event.target.checked); }} /> Use free browser voice</label>}
-    {!realtime && <p>Your connected plan handles replies. {localEngine === 'Browser' ? 'Your browser handles speech and may use its speech service.' : 'Your device handles speech.'}</p>}
+    {!realtime && <p>Replies appear in chat. {localEngine === 'Browser' ? 'Your browser handles speech and may use its speech service.' : 'Your device handles speech.'}</p>}
     {!options && (optionsError ? <div className="voice-settings__notice" role="alert">Voice choices couldn’t be loaded. <button type="button" className="voice-preview" onClick={() => setAttempt(value => value + 1)}>Try again</button></div> : <p role="status">Loading voice choices…</p>)}
     {options && <>
       {realtime && <VoiceField label="Voice" value={bot.voice} options={options.voices.map(voice => ({ value: voice.id, label: voice.name }))} disabled={saving} onChange={value => void save('voice', value)} hint="Choose from the voices currently available." />}
