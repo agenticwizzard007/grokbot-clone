@@ -1,3 +1,4 @@
+import type { NativeSearch } from './native-search.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -7,7 +8,7 @@ import { sha256 } from '../lib/ids.js';
 import { streamOptions, type CliProviders, type CliStreamHandler } from './bridge.js';
 import type { CliProvider } from './store.js';
 import { assertTenant, isTenant } from '../deployment.js';
-import { isolatedRunner } from '../runtime/subscription-client.js';
+import { isolatedRunner, isolatedNativeWebSearchSupported } from '../runtime/subscription-client.js';
 import { assertLegacyWorkOpen, legacyWorkHeld, withLegacyWork } from '../security/legacy-work.js';
 import type { NativeToolHandler } from './native-tools.js';
 import { hasNativeTools, ToolCallbacks } from './tool-callback.js';
@@ -19,6 +20,10 @@ const require = createRequire(import.meta.url);
 // Claude uses OS Keychain on macOS; deleting a profile directory would leave
 // that authorization behind. Hosted profiles currently support Linux only.
 export const serverLoginAvailable = () => process.env.SWARM_CLI_SERVER_LOGIN !== '0' && process.platform === 'linux';
+/** Hosted code is bundled; tenant images must advertise support through a status probe. */
+export function hostedNativeWebSearchSupported(userId: string, provider: CliProvider): boolean {
+  return serverLoginAvailable() && (!isTenant || isolatedNativeWebSearchSupported(userId, provider));
+}
 export const emptyCliProviders = (): CliProviders => ({
   codex: { installed: false, authenticated: false, subscription: false },
   claude: { installed: false, authenticated: false, subscription: false },
@@ -55,6 +60,8 @@ export interface RunnerOptions {
   onTextDelta?: (text: string) => void;
   /** Progress from a CLI that cannot stream reply text (Codex exec). */
   onProgress?: (status: string) => void;
+  /** Native web searches are activity records, never Swarm action callbacks. */
+  onSearch?: (search: NativeSearch) => void;
   /** tenant_stream on: Codex names each action in plain words (status keys mapped in cli/bridge.ts). */
   plainProgress?: boolean;
   /** tenant_stream on: the isolated tenant runner sends reply previews and progress before its result. */

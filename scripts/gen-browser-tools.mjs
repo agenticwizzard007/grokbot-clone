@@ -14,6 +14,13 @@ const ALLOW = [
   'browser_tabs', 'browser_wait_for', 'browser_take_screenshot', 'browser_find', 'browser_evaluate', 'browser_console_messages',
 ];
 
+// Swarm wording applied over Playwright's descriptions, so regenerating keeps it.
+const DESCRIPTION_OVERRIDES = {
+  browser_navigate: 'Navigate to a URL for interactive work; for reading or researching use web search, research_web or fetch_url. Only use URLs from search results, tool results or the user; never guess a domain.',
+};
+
+for (const name of Object.keys(DESCRIPTION_OVERRIDES)) if (!ALLOW.includes(name)) throw new Error(`description override for unknown tool ${name}`);
+
 const cli = new URL('../node_modules/@playwright/mcp/cli.js', import.meta.url).pathname;
 const version = JSON.parse(fs.readFileSync(new URL('../node_modules/@playwright/mcp/package.json', import.meta.url), 'utf8')).version;
 const p = spawn(process.execPath, [cli, '--cdp-endpoint', 'http://127.0.0.1:1'], { stdio: ['pipe', 'pipe', 'inherit'] });
@@ -32,7 +39,7 @@ p.kill();
 const tools = ALLOW.map((name) => {
   const t = all.find((x) => x.name === name);
   if (!t) throw new Error(`@playwright/mcp ${version} has no tool ${name}`);
-  return { name: t.name, description: t.description, parameters: t.inputSchema };
+  return { name: t.name, description: DESCRIPTION_OVERRIDES[name] ?? t.description, parameters: t.inputSchema };
 });
 const strip = ({ $schema, ...rest }) => rest; // providers reject a $schema key in function parameters
 const out = new URL('../server/src/computers/browser-tools.ts', import.meta.url);

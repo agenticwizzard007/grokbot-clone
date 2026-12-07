@@ -56,6 +56,11 @@ export const env = {
   serverUrl: process.env.SERVER_URL ?? `http://localhost:${process.env.PORT ?? 8787}`,
   /** Without a key the server still runs; Bots explain that a key is needed. */
   get directKey() { return live('DIRECT_API_KEY'); },
+  /** Optional research providers. No paid requests are made without an explicit key. */
+  get braveSearchKey() { return live('BRAVE_SEARCH_API_KEY'); },
+  get googlePlacesKey() { return live('GOOGLE_PLACES_API_KEY'); },
+  /** Scraping is off unless bing or duckduckgo is explicitly selected. */
+  get searchProvider() { return live('SEARCH_PROVIDER') || 'none'; },
   get directModel() { return live('DIRECT_MODEL') || 'openai/gpt-4.1'; },
   /** Base URL of the direct provider API (override to use any compatible provider or a local mock). */
   directBaseUrl: process.env.DIRECT_BASE_URL || 'https://api.openai.com/v1',

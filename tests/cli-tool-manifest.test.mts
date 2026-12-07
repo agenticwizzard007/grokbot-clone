@@ -93,7 +93,16 @@ test('the entire exported tool union has unique names, handlers and valid schema
   assert.notEqual(customTools[0].name, customTools[1].name, 'custom names that sanitize identically must remain distinct');
   assert.ok(manifest.some(tool => tool.name === 'SWARM_APPS_SEARCH'));
   assert.ok(manifest.some(tool => tool.name === 'SWARM_APPS_EXECUTE'));
-  for (const tool of TOOLS) assert.equal(toolMap.get(tool.name), tool, `${tool.name}: missing built-in handler`);
+  for (const tool of TOOLS) {
+    const registered = toolMap.get(tool.name);
+    assert.ok(registered, `${tool.name}: missing built-in handler`);
+    // Dispatch wraps implementations with withTestRunDrafts; schemas and metadata stay identical.
+    assert.equal(typeof registered.impl, 'function');
+    assert.deepEqual({ ...registered, impl: tool.impl }, tool, `${tool.name}: changed tool metadata`);
+  }
+  for (const name of ['fetch_url', 'search_web', 'research_web', 'find_places']) {
+    assert.ok(manifest.some(tool => tool.name === name), `${name}: missing from CLI MCP manifest`);
+  }
   for (const tool of cases) {
     const result = tool.validate(tool.arguments);
     assert.equal(result.valid, true, `${tool.name}: ${result.errorMessage}`);

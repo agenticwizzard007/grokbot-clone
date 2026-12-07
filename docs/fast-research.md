@@ -1,0 +1,112 @@
+# Fast public research
+
+Information questions prefer the subscription CLI's native search (FR-A) or
+provider-native API search. `fetch_url`, `find_places` and the available
+`research_web` capability stay in the core catalog, so reading does not start a
+computer or require tool discovery. Browser routing is reserved for interaction,
+sign-in, unreadable JS-only pages and requests to watch.
+
+Server search is unconfigured by default. `BRAVE_SEARCH_API_KEY` opts into the
+paid Brave Search API. Bing HTML and DuckDuckGo HTML run only with an explicit
+`SEARCH_PROVIDER=bing` or `SEARCH_PROVIDER=duckduckgo`, respectively. With a Brave
+key and an explicit scraper, Brave runs first and that scraper is the fallback.
+Unset, empty and `none` disable scraping. `auto` is not accepted. There are no
+Tavily or Exa provider paths. API keys are read through `env.ts` and never logged.
+
+Without a Brave key or an explicit scraper (an invalid `SEARCH_PROVIDER` counts
+as unconfigured), `search_web` is not offered at all and `research_web` becomes a
+URL reader whose schema requires `urls` and omits `queries`. A direct call that
+still reaches `search_web` returns a tool error without making a network request:
+
+> Server web search is not configured. Use your built-in web search if you have one; otherwise use find_places for places or fetch_url only on URLs you already have. Never guess a domain.
+
+When FR-A confirms native search support for the selected plan and approval
+policy, `search_web` is omitted from the offered catalog and CLI MCP manifest.
+`research_web` is marked as a URL reader with server search unavailable: its schema requires `urls` and omits
+`queries`. It complements native search without offering a second search tool.
+API models with a configured server search provider retain the server search
+schemas. Free `find_places` and `fetch_url` stay available in every mode.
+
+FR-A integration: tool selection calls the shared
+`nativeWebSearchForTurn(userId, botId, roomId)` helper from
+`server/src/cli/native-web-search.ts`, the same value `loop.ts` sends to the CLI
+as `webSearch`. It respects the pinned run's billing, approval policy and
+advertised CLI capability, and is false for group turns and internal runs, so
+those keep `search_web` when server search is configured. Older or unconfirmed remote
+bridges and tenant workers without confirmed support retain `search_web` and
+the `research_web` search schema, so configured server search remains usable.
+
+This branch is stacked on FR-A PR #447 (branch `fr-native-search`). PR #448 keeps `main` as its base;
+merge #447 first, then #448. No local approximation of the helper remains.
+
+Search requests have a three-second provider timeout and a twelve-second
+shared budget. Parsed results are capped at ten, with a bounded ten-minute
+in-memory cache. HTML parsing uses parse5; redirects are unwrapped to real
+URLs and challenge, empty and wholly unrelated result batches are rejected.
+Failures return native-search or known-URL guidance, never browser escalation.
+HTML scraping availability and quality vary by network and provider.
+
+`research_web({ question, urls })` accepts exact public URLs from native search
+results, other tools or the user. Supplying `urls` always skips server search,
+even when `queries` or a search provider are configured. It deduplicates URLs,
+reads up to five pages concurrently, and returns at most 1,500 passage characters
+per source plus numbered citation instructions. No search key is needed.
+
+For places, the routing prompt asks for native search (or `search_web`) plus at
+most one `find_places` call, answering directly when that already gives five
+good options. `research_web` is only for specific gaps, and independent calls go
+in the same round instead of a serial native search, `find_places`,
+`research_web` chain. The target is an answer in under 20 seconds.
+
+The `browser_navigate` description is a Swarm override applied by
+`scripts/gen-browser-tools.mjs` (`DESCRIPTION_OVERRIDES`), so regenerating
+`server/src/computers/browser-tools.ts` keeps it.
+
+When `urls` is omitted, the full API schema can search one to three queries
+concurrently if server search is configured; otherwise it returns the same
+configuration error. Page reads get at most six seconds and share the
+twelve-second deadline with searches. Partial results preserve page failures
+separately from unverified search snippets. This bounds tool time; it does not
+establish end-to-end model response p50 latency.
+
+`find_places` geocodes with Nominatim and queries nearby OSM amenities with
+Overpass. Overpass failure or empty results falls back to bounded Nominatim
+search. Nominatim requests use a contact User-Agent, a process-wide queue with
+at least one second between starts, and cached geocodes. OSM results include
+available address, cuisine, website, hours, coordinates and map links, sorted
+by proximity. Missing data and ratings remain null. `GOOGLE_PLACES_API_KEY`
+explicitly opts into paid Places API (New) Text Search, with ratings and review
+counts attributed to Google Maps.
+
+Every request uses `safeFetch`, with DNS/IP SSRF checks, bounded response sizes
+and run cancellation. Keyed API calls refuse redirects and put credentials in
+headers. Other cross-origin redirects strip custom headers and request bodies.
+Activity summaries contain queries or URLs, never fetched page text.
+
+Run the fixture checks with:
+
+```sh
+node --import tsx --test --test-concurrency=1 tests/research-tools.test.mts tests/native-search.test.mts tests/cli-tool-manifest.test.mts
+npm run typecheck
+npm run build
+```
+
+The manual live smoke is separate from CI, ignores paid keys and leaves scraping
+off unless explicitly selected:
+
+```sh
+node --import tsx scripts/research-smoke.mts
+# Explicit scraper diagnostics only:
+SEARCH_PROVIDER=bing node --import tsx scripts/research-smoke.mts
+SEARCH_PROVIDER=duckduckgo node --import tsx scripts/research-smoke.mts
+```
+
+It saves timings, provider responses and the digest under
+`.context/research-smoke/`. The single workspace run before Addendum 2 on
+2026-12-07 measured research at 6.218 s, places at 0.564 s (Overpass HTTP 502),
+and DDG at 0.052 s (HTTP 202, zero results). Bing returned HTTP 200 with ten
+parseable results in 0.168 s, but those results were unrelated to the sushi
+question. These findings led to the relevance rejection and Nominatim fallback
+covered by subsequent fixture tests. The new default, URL-only mode and routing changes have been verified with
+fixtures rather than another live run; this smoke does not certify useful answers or the
+under-20-second response target.

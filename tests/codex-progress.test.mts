@@ -78,30 +78,31 @@ test('PAR-33: unknown events give no update and no label ever carries event JSON
   assert.equal(plainCodexStatus({ type: 'item.started', item: { type: 'command_execution', command: ['bash', '-lc', 'cat README.md'] } }), 'reading');
 });
 
-test('PAR-33: with tenant_stream off the labels and runner options equal main', () => {
+test('PAR-33: native search is visible with tenant_stream off while other action progress remains gated', () => {
   flag(undefined);
   assert.equal(progressText('reasoning'), 'Thinking through the reply');
   assert.equal(progressText('writing'), 'Writing the reply');
-  for (const status of ['command', 'editing', 'reading', 'searching', 'planning', 'tool', 'tool:read_app']) assert.equal(progressText(status), undefined, status);
+  for (const status of ['command', 'editing', 'reading', 'planning', 'tool', 'tool:read_app']) assert.equal(progressText(status), undefined, status);
   const options = streamOptions(() => {});
-  assert.deepEqual(Object.keys(options).sort(), ['onProgress', 'onTextDelta']);
+  assert.deepEqual(Object.keys(options).sort(), ['onProgress', 'onSearch', 'onTextDelta']);
   const seen: unknown[] = [];
   const { onProgress } = streamOptions(event => seen.push(event));
   for (const status of ['reasoning', 'command', 'tool:read_app']) onProgress!(status);
   assert.deepEqual(seen, [{ type: 'progress', status: 'Thinking through the reply' }]);
   flag('log');
-  assert.deepEqual(Object.keys(streamOptions(() => {})).sort(), ['onProgress', 'onTextDelta'], 'log mode behaves as off');
+  assert.deepEqual(Object.keys(streamOptions(() => {})).sort(), ['onProgress', 'onSearch', 'onTextDelta'], 'log mode behaves as off');
   // A per-account override turns it on for that account only.
   flag(undefined);
   setOverride('usr_codex_progress_on', 'tenant_stream', 'on');
   assert.equal(streamOptions(() => {}, 'usr_codex_progress_on').tenantStream, true);
   assert.equal(streamOptions(() => {}, 'usr_codex_progress_other').tenantStream, undefined);
   setOverride('usr_codex_progress_on', 'tenant_stream', null);
-  // The legacy mapper is untouched: reasoning and agent_message only, started or completed only.
+  assert.equal(progressText('searching'), 'Searching the web');
+  // Search is visible alongside reasoning and writing without the preview feature flag.
   const legacy: string[] = [];
   const observe = codexProgress((status: string) => legacy.push(status));
   for (const [line] of RECORDED) observe(JSON.parse(line));
-  assert.deepEqual(legacy, ['reasoning', 'writing']);
+  assert.deepEqual(legacy, ['reasoning', 'searching', 'writing']);
 });
 
 test('PAR-33: plain progress sends at most one update per 250 ms and repeats nothing', () => {
@@ -148,5 +149,5 @@ console.log(JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 5, o
   assert.deepEqual(JSON.parse(result.text), { answer: 'done' });
   assert.deepEqual(plain.slice(0, 5), ['reasoning', 'command', 'reading', 'editing', 'searching']);
   await runGeneration(params, { ...options, onProgress: (status: string) => legacy.push(status) });
-  assert.deepEqual(legacy.filter(s => s !== 'writing'), ['reasoning'], 'without plainProgress the runner reports what main reports');
+  assert.deepEqual(legacy.filter(s => s !== 'writing'), ['reasoning', 'searching'], 'search progress is visible without plainProgress');
 });

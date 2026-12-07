@@ -169,15 +169,15 @@ class FakeBridge {
     this.respond(rpc.id, reply);
   }
   get generations() { return this.requests.filter(request => request.method === 'generate'); }
-  async hello(secret: string, noGenerationDeadline: boolean | 'omit' = true, codexExecOnly = true, codexUltra = true) {
+  async hello(secret: string, noGenerationDeadline: boolean | 'omit' = true, codexExecOnly = true, codexUltra = true, nativeWebSearch: boolean | 'omit' | 'true' = true) {
     await once(this.ws, 'open');
-    this.ws.send(JSON.stringify({ type: 'hello', version: 1, nativeMcp: true, codexExecOnly, codexUltra, ...(noGenerationDeadline === 'omit' ? {} : { noGenerationDeadline }), token: secret, device: `Computer of ${this.userId}` }));
+    this.ws.send(JSON.stringify({ type: 'hello', version: 1, nativeMcp: true, codexExecOnly, codexUltra, ...(nativeWebSearch === 'omit' ? {} : { nativeWebSearch }), ...(noGenerationDeadline === 'omit' ? {} : { noGenerationDeadline }), token: secret, device: `Computer of ${this.userId}` }));
   }
 }
 
-async function connect(userId: string, secret = createCliPairing(userId), noGenerationDeadline: boolean | 'omit' = true, codexExecOnly = true, codexUltra = true) {
+async function connect(userId: string, secret = createCliPairing(userId), noGenerationDeadline: boolean | 'omit' = true, codexExecOnly = true, codexUltra = true, nativeWebSearch: boolean | 'omit' | 'true' = true) {
   const bridge = new FakeBridge(userId);
-  await bridge.hello(secret, noGenerationDeadline, codexExecOnly, codexUltra);
+  await bridge.hello(secret, noGenerationDeadline, codexExecOnly, codexUltra, nativeWebSearch);
   await until(() => bridge.welcome, 'bridge handshake should finish');
   await refreshCli(userId);
   return bridge;
@@ -458,6 +458,7 @@ test('chat-W3: Codex internal review completes silently through the native turn 
   let reads = 0;
   t.mock.method(toolMap.get('list_app_connections')!, 'impl', async () => ({ output: `Read ${++reads}` }));
   bridge.generate = async rpc => {
+    assert.equal(rpc.params.webSearch, false, 'internal reviews cannot search');
     assert.ok(rpc.params.nativeTools.some((tool: any) => tool.name === 'stay_silent'), 'silent boundary is in the initial manifest');
     for (let i = 0; i < 3; i++) {
       const read = await bridge.toolCall(rpc.id, { id: `review-read-${i}`, name: 'list_app_connections', arguments: {} });
@@ -1406,4 +1407,75 @@ test('chat fixes (t205u): run status names each agent own provider and model on 
     assert.deepEqual(modelCall[codexAgent.id]?.[0], 'Waiting for Codex (GPT-6.1-Sol)');
     assert.deepEqual(nativeTool[codexAgent.id], ['Waiting for Codex (GPT-6.1-Sol)'], 'the native tool path must not fall back to the account preference');
   } finally { setCodexModelReader(() => Promise.reject(new Error('Fixture: no bundled Codex model list'))); clearCliCatalog(alice); }
+});
+
+test('native search is opt-in and suppressed for structured output and management review', async () => {
+  const bridge = await connect(alice); await choose(alice, 'claude');
+  const client = cliResponsesClient(alice, 'claude', 2000);
+  for (const [extra, expected] of [
+    [{}, false], [{ webSearch: true }, true], [{ webSearch: false }, false],
+    [{ webSearch: 'true' }, false], [{ webSearch: true, swarm_management_review: true }, false],
+    [{ webSearch: true, text: { format: { schema: { type: 'object' } } } }, false],
+  ] as const) {
+    bridge.generate = () => result('fixture reply');
+    await client.responses.create({ ...requestBody(), ...extra });
+    const sent = bridge.generations.at(-1)!.params;
+    assert.equal(sent.webSearch, expected);
+    assert.equal(sent.prompt.includes('Use native web search for public information'), expected);
+  }
+  const { saveAccountPreferences } = await import('../server/src/settings.js');
+  const { asksBeforeEveryAction } = await import('../server/src/agent/approval-level.js');
+  selectCli(alice, null);
+  saveAccountPreferences(alice, { apiApprovalLevel: 'every_action' });
+  try {
+    assert.equal(asksBeforeEveryAction(alice), true);
+    await client.responses.create({ ...requestBody(), webSearch: true });
+    assert.equal(bridge.generations.at(-1)!.params.webSearch, false);
+  } finally { saveAccountPreferences(alice, { apiApprovalLevel: 'standard' }); }
+});
+
+for (const provider of ['codex', 'claude'] as const) test(`${provider}: normal turns enable search and record native search activity once`, async () => {
+  const bridge = await connect(alice); await choose(alice, provider);
+  const bot = newBot(alice);
+  db.prepare("UPDATE bot_setups SET onboarding_status='active' WHERE bot_id=?").run(bot.id);
+  bridge.generate = rpc => {
+    assert.equal(rpc.params.webSearch, true);
+    assert.match(rpc.params.prompt, /Use native web search for public information/);
+    for (const status of ['in_progress', 'in_progress', 'completed', 'completed']) {
+      bridge.ws.send(JSON.stringify({ id: rpc.id, type: 'search', search: { id: 'search_fixture', status, query: 'fixture sushi Prague' } }));
+    }
+    bridge.ws.send(JSON.stringify({ id: rpc.id, type: 'progress', status: 'searching' }));
+    return result('Fixture restaurants: https://example.test/sushi');
+  };
+  enqueue(bot.id, { type: 'user', text: 'Find five fixture sushi restaurants with links.' });
+  await runInBotQueue(bot.id, async () => {});
+  const searches = listRows(bot.id).filter(row => row.body.type === 'tool-call' && row.body.name === 'web_search');
+  assert.equal(searches.length, 1);
+  const search = searches[0].body as any;
+  assert.equal(search.label, 'Searching the web');
+  assert.equal(search.status, 'done');
+  assert.deepEqual(search.args, { query: 'fixture sushi Prague' });
+  const { describeTool } = await import('../server/src/activity/describe.js');
+  const description = describeTool(search.name, search.args, search.label);
+  assert.equal(description.stepText, 'Searching the web');
+  assert.equal(description.source, 'web');
+  assert.match(description.args, /fixture sushi Prague/);
+  assert.equal(bridge.toolReplies.size, 0, 'native search observations never execute an MCP callback');
+  assert.equal(bridge.generations.length, 1);
+  assert.ok(listRows(bot.id).some(row => row.body.type === 'message' && row.body.role === 'assistant' && row.body.text.includes('https://example.test/sushi')));
+});
+
+
+for (const capability of [true, false, 'omit', 'true'] as const) test(`nativeWebSearchEnabled requires bridge support (${capability}) and preserves older replies`, async () => {
+  const { nativeWebSearchEnabled } = await import('../server/src/cli/native-web-search.js');
+  const bridge = await connect(alice, createCliPairing(alice), true, true, true, capability);
+  await choose(alice, 'claude');
+  const bot = newBot(alice);
+  assert.equal(nativeWebSearchEnabled(alice, bot.id), capability === true);
+  assert.equal(nativeWebSearchEnabled(bob, null), false);
+  const response = await cliResponsesClient(alice, 'claude', 2000).responses.create({ ...requestBody(), webSearch: true });
+  assert.equal(response.output_text, alice);
+  assert.equal(bridge.generations.at(-1)!.params.webSearch, capability === true);
+  disconnectCli(alice);
+  assert.equal(nativeWebSearchEnabled(alice, bot.id), false);
 });

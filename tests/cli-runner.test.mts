@@ -425,6 +425,7 @@ test('WebSocket hello, welcome, heartbeat, status and dispatch use only the fixe
   await startBridge({ server: 'https://swarm.test/old?secret=discard', token: 'local-pair-token', WebSocketImpl: MockWebSocket, ...codex.options, claudePath: claude.executable, signal: controller.signal, log: (message: string) => logs.push(message) });
   const socket = instances[0];
   assert.equal(socket.url, 'wss://swarm.test/api/cli-bridge');
+  assert.equal(socket.sent[0].nativeWebSearch, true);
   assert.equal(socket.sent[0].type, 'hello'); assert.equal(socket.sent[0].version, 1); assert.ok(socket.sent[0].device);
   assert.equal(socket.sent[0].token, 'local-pair-token');
   assert.ok(socket.sent.some((m: any) => m.type === 'pong'));
@@ -604,4 +605,45 @@ test('standalone module imports without starting a connection', async () => {
   let output = ''; child.stdout.on('data', (chunk) => { output += chunk; });
   const exit = await new Promise((done) => child.once('close', done));
   assert.equal(exit, 0); assert.equal(output.trim(), 'imported');
+});
+
+for (const provider of ['codex', 'claude']) for (const webSearch of [undefined, false, true, 'true']) {
+  test(`${provider}: native web search requires boolean true (${webSearch})`, async t => {
+    const f = await fixture(t, provider);
+    await runGeneration(request(provider, { webSearch }), f.options);
+    const { args } = (await f.audit()).find(call => call.kind === 'generate');
+    if (provider === 'codex') {
+      assert.equal(args.find((arg: string) => arg.startsWith('web_search=')), webSearch === true ? 'web_search="live"' : 'web_search="disabled"');
+    } else {
+      assert.equal(args[args.indexOf('--tools') + 1], webSearch === true ? 'WebSearch' : '');
+      assert.equal(args.includes('--allowedTools'), webSearch === true);
+      if (webSearch === true) {
+        assert.equal(args[args.indexOf('--allowedTools') + 1], 'WebSearch');
+        assert.match(args[args.indexOf('--system-prompt') + 1], /Native WebSearch is allowed for public information/);
+      }
+      assert.ok(!args.includes('WebFetch'));
+    }
+  });
+}
+
+for (const provider of ['codex', 'claude']) test(`${provider}: native search events preserve structured output and measured usage`, async t => {
+  const events = provider === 'codex' ? [
+    { type: 'item.started', item: { id: 'search_1', type: 'web_search', query: 'fixture sushi Prague' } },
+    { type: 'item.completed', item: { id: 'search_1', type: 'web_search', query: 'fixture sushi Prague' } },
+    { type: 'turn.completed', usage: { input_tokens: 20, cached_input_tokens: 12, output_tokens: 4 } },
+  ] : [
+    { type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'search_1', name: 'WebSearch', input: { query: 'fixture sushi Prague' } }] } },
+    { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'search_1', content: 'fixture source https://example.test/sushi' }] } },
+    { type: 'result', structured_output: { answer: 'done' }, usage: { input_tokens: 20, output_tokens: 4 } },
+  ];
+  const generate = `if (args.includes('--output-last-message')) fs.writeFileSync(args[args.indexOf('--output-last-message') + 1], '{"answer":"done"}');
+    for (const event of ${JSON.stringify(events)}) console.log(JSON.stringify(event));`;
+  const f = await fixture(t, provider, { generate }), searches: any[] = [], progress: string[] = [];
+  const result = await runGeneration(request(provider, { webSearch: true }), { ...f.options, onSearch: search => searches.push(search), onProgress: status => progress.push(status) });
+  assert.deepEqual(JSON.parse(result.text), { answer: 'done' });
+  assert.equal(result.usage_status, 'complete');
+  assert.equal(result.usage.input_tokens, 20); assert.equal(result.usage.output_tokens, 4);
+  if (provider === 'codex') assert.equal(result.usage.input_tokens_details.cached_tokens, 12);
+  assert.deepEqual(searches, ['in_progress', 'completed'].map(status => ({ id: 'search_1', status, query: 'fixture sushi Prague' })));
+  assert.ok(progress.includes('searching'));
 });
