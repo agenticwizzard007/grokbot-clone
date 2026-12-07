@@ -331,3 +331,17 @@ test('unverified CLI defaults stay unknown; a single available level is still th
   assert.equal(isTopEffort('medium', single), true);
   assert.equal(effortLabel('ultracode', single), 'Medium');
 });
+
+test('an incomplete Codex catalog never marks a saved Astra selection unavailable', () => {
+  const alias = { id: 'codex/default', name: 'Codex CLI default', short: 'Codex CLI default', efforts: [], defaultEffort: null } as any;
+  const selection = modelSelection({ model: 'codex/gpt-6-astra', effort: 'max' }, {
+    provider: 'codex-cli', billing: 'plan', defaultModel: alias.id, byId: new Map([[alias.id, alias]]), catalogComplete: false,
+  });
+  assert.equal(selection.fellBack, false);
+  assert.equal(selection.current, undefined);
+  const other = modelSelection({ model: 'codex/gpt-6-astra', effort: 'max' }, {
+    provider: 'claude-cli', billing: 'plan', defaultModel: 'claude/default', byId: new Map([[alias.id, alias]]),
+    plans: [{ provider: 'codex', models: [alias], defaultModel: alias.id, catalogComplete: false }],
+  });
+  assert.equal(other.fellBack, false);
+});

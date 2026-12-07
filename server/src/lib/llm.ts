@@ -2,7 +2,7 @@ import { asksBeforeEveryAction } from '../agent/approval-level.js';
 import { attributedResponseCreate } from '../usage-key-kind.js';
 import { boundedResponseCreate } from './model-request-policy.js';
 import { normalizeModelEfforts } from './model-efforts.js';
-import { activeCli, agentCli, catalogModelId, cliModelCatalog } from '../cli/catalog.js';
+import { activeCli, agentCli, lookupPlanModel } from '../cli/catalog.js';
 import { isTenant, assertTenant } from '../deployment.js';
 import { privateKey } from '../providers/private-keys.js';
 import OpenAI from 'openai';
@@ -281,9 +281,7 @@ export async function modelInfo(id: string, explicit = false, signal?: AbortSign
   const userId = currentUserId(), cli = activeCli();
   if (cli && userId) {
     if (id === `${cli}/default` && !explicit) return undefined;
-    const catalog = await cliModelCatalog(userId, cli, signal);
-    const effective = catalogModelId(cli, id, catalog);
-    return catalog.models.find(m => m.id === effective);
+    return (await lookupPlanModel(userId, cli, id, signal)).info;
   }
   if (llmProvider() !== 'openrouter') return undefined;
   const base = id.replace(/:nitro$/, '');

@@ -38,7 +38,7 @@ export interface PickerModel {
 }
 
 /** Another connected plan, listed under its own heading. Its models come from what the server already knows. */
-export interface OtherPlan { provider: 'codex' | 'claude'; models: PickerModel[]; defaultModel: string | null }
+export interface OtherPlan { provider: 'codex' | 'claude'; models: PickerModel[]; defaultModel: string | null; catalogComplete?: boolean }
 
 /** The picker gives up waiting after this long and offers Retry. Background retries continue. */
 export const MODEL_LOAD_TIMEOUT_MS = 10_000;
@@ -65,6 +65,7 @@ async function req<T>(method: string, path: string, body?: unknown, signal?: Abo
 interface ModelsState {
   status: 'idle' | 'loading' | 'ready' | 'error';
   stale: boolean;
+  catalogComplete: boolean;
   provider: ModelProvider | null;
   billing: 'api' | 'plan' | null;
   /** 'none': no connected plan and no API key, so chat shows the connect prompt instead of sending into an error. */
@@ -132,7 +133,7 @@ function armDeadline() {
   }, MODEL_LOAD_TIMEOUT_MS);
 }
 function clearDeadline() { clearTimeout(deadlineTimer); deadlineTimer = undefined; }
-const EMPTY = { status: 'idle' as const, stale: false, provider: null, billing: null, access: null, botAccess: {}, defaultModel: null, plan: null, usage: null, canFast: false, models: [], byId: new Map(), favourites: [], plans: [], error: null, errorDetail: null };
+const EMPTY = { status: 'idle' as const, stale: false, catalogComplete: true, provider: null, billing: null, access: null, botAccess: {}, defaultModel: null, plan: null, usage: null, canFast: false, models: [], byId: new Map(), favourites: [], plans: [], error: null, errorDetail: null };
 export const useModels = create<ModelsState>((set, get) => ({
   ...EMPTY,
   async load(force) {
@@ -147,26 +148,26 @@ export const useModels = create<ModelsState>((set, get) => ({
     const loaded = get().status === 'ready';
     if (!loaded) { if (get().status !== 'error') set({ status: 'loading', error: null }); armDeadline(); }
     try {
-      const r = await readDeadline(signal => req<{ provider: ModelProvider; billing: 'api' | 'plan'; access?: 'ready' | 'none'; botAccess?: Record<string, 'ready' | 'none'>; defaultModel?: string | null; plan?: string | null; usage?: PlanUsage; canFast: boolean; models: PickerModel[]; favourites: string[]; plans?: OtherPlan[]; stale?: boolean; error?: string }>('GET', '/models', undefined, signal), 5000);
+      const r = await readDeadline(signal => req<{ provider: ModelProvider; billing: 'api' | 'plan'; access?: 'ready' | 'none'; botAccess?: Record<string, 'ready' | 'none'>; defaultModel?: string | null; plan?: string | null; usage?: PlanUsage; canFast: boolean; models: PickerModel[]; favourites: string[]; plans?: OtherPlan[]; stale?: boolean; catalogComplete?: boolean; error?: string }>('GET', '/models', undefined, signal), 5000);
       if (version !== loadVersion) return;
       waitingForServer = false;
       if (r.error && get().status === 'ready' && get().models.length && keepsLoadedList()) {
         // A provider that briefly fails right after a reconnect keeps the last list and selection.
-        set({ stale: true });
+        set({ stale: true, catalogComplete: r.catalogComplete !== false });
         retryLoad(version);
       } else if (r.error) {
         // The provider answered with a reason: show it now instead of waiting. Retries continue, backing off.
-        clearDeadline(); set({ status: 'error', error: MODELS_ERROR, errorDetail: r.error, stale: true, plans: Array.isArray(r.plans) ? r.plans : get().plans });
+        clearDeadline(); set({ status: 'error', error: MODELS_ERROR, errorDetail: r.error, stale: true, catalogComplete: r.catalogComplete !== false, plans: Array.isArray(r.plans) ? r.plans : get().plans });
         retryLoad(version, false, true);
       } else if (r.stale && !r.models.length) {
-        set({ stale: true });
+        set({ stale: true, catalogComplete: r.catalogComplete !== false });
         retryLoad(version, true);
       } else {
         clearDeadline();
         const plans = Array.isArray(r.plans) ? r.plans : [];
         // Other connected plans' models resolve per agent too (an agent can run on any connected plan).
         const byId = new Map([...plans.flatMap(p => p.models), ...r.models].map((m) => [m.id, m]));
-        set({ status: 'ready', stale: !!r.stale, provider: r.provider, billing: r.billing, access: r.access === 'none' ? 'none' : 'ready', botAccess: r.botAccess ?? {}, defaultModel: r.defaultModel ?? null, plan: r.plan ?? null, usage: r.usage ?? null, canFast: r.canFast, models: r.models, byId, favourites: r.favourites, plans, error: null, errorDetail: null });
+        set({ status: 'ready', stale: !!r.stale, catalogComplete: r.catalogComplete !== false, provider: r.provider, billing: r.billing, access: r.access === 'none' ? 'none' : 'ready', botAccess: r.botAccess ?? {}, defaultModel: r.defaultModel ?? null, plan: r.plan ?? null, usage: r.usage ?? null, canFast: r.canFast, models: r.models, byId, favourites: r.favourites, plans, error: null, errorDetail: null });
         if (r.stale) retryLoad(version, true);
         else retryAttempt = 0;
       }
@@ -301,7 +302,7 @@ export function effortDescription(effort: Effort, m: PickerModel | undefined): s
 }
 
 /** Resolve defaults like the server. An explicit model removed from the catalog stays unavailable. */
-export function modelSelection(bot: Pick<Bot, 'model' | 'effort'>, catalog: Pick<ModelsState, 'provider' | 'billing' | 'defaultModel' | 'byId'> & { plans?: OtherPlan[] }) {
+export function modelSelection(bot: Pick<Bot, 'model' | 'effort'>, catalog: Pick<ModelsState, 'provider' | 'billing' | 'defaultModel' | 'byId'> & { plans?: OtherPlan[]; catalogComplete?: boolean }) {
   const accountCli = catalog.provider === 'codex-cli' ? 'codex' : catalog.provider === 'claude-cli' ? 'claude' : null;
   // Like the server's agentCli: an agent saved on another connected plan runs on that plan.
   const otherPlan = accountCli ? catalog.plans?.find(p => bot.model?.startsWith(`${p.provider}/`)) : undefined;
@@ -316,7 +317,8 @@ export function modelSelection(bot: Pick<Bot, 'model' | 'effort'>, catalog: Pick
   }
   let current = id ? catalog.byId.get(id) : undefined;
   // A saved plan model the CLI no longer reports runs on the plan default (the server does the same).
-  const fellBack = !!cli && !current && !!id && catalog.byId.size > 0 && !!planDefault && catalog.byId.has(planDefault);
+  const complete = (otherPlan ? otherPlan.catalogComplete : catalog.catalogComplete) !== false;
+  const fellBack = complete && !!cli && !current && !!id && catalog.byId.size > 0 && !!planDefault && catalog.byId.has(planDefault);
   if (fellBack) current = catalog.byId.get(planDefault!);
   const supported = effortsFor(current);
   // An implicit CLI default runs with the CLI's default effort until the user picks one.
@@ -324,7 +326,7 @@ export function modelSelection(bot: Pick<Bot, 'model' | 'effort'>, catalog: Pick
     ? implicitPlanDefault ? defaultEffortFor(current) : effectiveEffort(bot.effort, current)
     : effectiveEffort(bot.effort, current);
   // `planProvider` is the connected plan this agent really runs on (another plan's model runs on that plan).
-  return { current, effort, fellBack, savedModel: fellBack ? bot.model : null, planProvider: cli, onAccountPlan: !otherPlan };
+  return { current, effort, fellBack, savedModel: fellBack ? bot.model : null, catalogComplete: complete, planProvider: cli, onAccountPlan: !otherPlan };
 }
 
 /** Readable labels for models missing from the catalog. */

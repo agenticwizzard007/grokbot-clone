@@ -17,9 +17,9 @@ import {liveVoiceMenuItem} from './web/src/components/Composer';
 import {Menu} from './web/src/components/Menu';
 import {useStore} from './web/src/store';
 import {useModels} from './web/src/lib/models';
-export function render(bot) {
+export function render(bot, catalog = {}) {
   useStore.setState({user:{id:'alice'},bots:[bot]});
-  useModels.setState({status:'loading'});
+  useModels.setState({...useModels.getInitialState(),status:'loading',...catalog});
   return renderToStaticMarkup(React.createElement(ComposerModelMenu,{bot}));
 }
 export function menu(onSelect) {
@@ -29,6 +29,13 @@ export function menu(onSelect) {
 `, resolveDir: process.cwd() }, bundle: true, platform: 'node', format: 'cjs', write: false,
   tsconfig: 'web/tsconfig.json', loader: { '.css': 'empty', '.svg': 'dataurl' },
   plugins: [{ name: 'rendered-account', setup(b) {
+    // Render the supplied catalog snapshot; retain the real selection and label helpers.
+    b.onResolve({ filter: /\/lib\/models$/ }, () => ({ path: 'models', namespace: 'catalog-fixture' }));
+    b.onLoad({ filter: /.*/, namespace: 'catalog-fixture' }, () => ({ resolveDir: process.cwd(), contents: `
+      export * from './web/src/lib/models.ts';
+      import {useModels as store} from './web/src/lib/models.ts';
+      export const useModels = Object.assign(selector => selector ? selector(store.getState()) : store.getState(), store);
+    ` }));
     b.onResolve({ filter: /\/store$/ }, () => ({ path: 'store', namespace: 'fixture' }));
     b.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: `
       let state = {user:null,bots:[],mobile:false,live:{}};
@@ -55,6 +62,30 @@ test('model chip renders the Bot saved model before its list loads', () => {
   assert.doesNotMatch(html, /Loading models/);
   assert.match(html, /data-provider="openai"[^>]*width="16" height="16"/);
   assert.match(html, /aria-hidden="true"/);
+});
+
+test('model chip distinguishes errors, incomplete catalogs and a complete catalog missing the saved model', () => {
+  const bot = { id: 'catalog-bot', model: 'codex/gpt-6-astra', effort: 'high' };
+  const fallback = { id: 'codex/gpt-5.5', name: 'GPT-5.5', short: 'GPT-5.5', author: 'openai', billing: 'plan',
+    efforts: ['high', 'medium', 'low'], defaultEffort: 'medium', reasoning: true, vision: true, context: 0 };
+  const catalog = { status: 'ready', provider: 'codex-cli', billing: 'plan', defaultModel: fallback.id,
+    models: [fallback], byId: new Map([[fallback.id, fallback]]) };
+  const complete = components.render(bot, { ...catalog, catalogComplete: true });
+  assert.match(complete, /model-pill__name[^>]*>GPT-5\.5</);
+  assert.match(complete, /Model: GPT-5\.5,/);
+  assert.doesNotMatch(complete, /model-pill__name[^>]*>[^<]*Astra/);
+  const incomplete = components.render(bot, { ...catalog, catalogComplete: false, stale: true });
+  assert.match(incomplete, /model-pill__name[^>]*>GPT-6-Astra</);
+  assert.match(incomplete, /Model: GPT-6-Astra,/);
+  assert.doesNotMatch(incomplete, /not on this plan|Models unavailable|Model: GPT-5\.5,/);
+  for (const model of [bot.model, null]) {
+    for (const error of ['Sign in to Codex with your ChatGPT plan, then refresh the connection.', 'Update your computer bridge in Models & access before using Codex.']) {
+      const failed = components.render({ ...bot, model }, { ...catalog, status: 'error', error, catalogComplete: false });
+      assert.match(failed, /model-pill__name[^>]*>Models unavailable</);
+      assert.match(failed, /Model: Models unavailable/);
+      assert.doesNotMatch(failed, /Loading models|Model: GPT-6-Astra|Model: GPT-5\.5/);
+    }
+  }
 });
 
 test('model chip restores the last resolved default per account and Bot', t => {

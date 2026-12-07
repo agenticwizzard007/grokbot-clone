@@ -1,4 +1,4 @@
-import { catalogModelId, cliModelCatalog } from './catalog.js';
+import { lookupPlanModel } from './catalog.js';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { cliRequest, type CliStreamHandler } from './bridge.js';
@@ -86,29 +86,26 @@ export function cliResponsesClient(userId: string, provider: CliProvider, timeou
         const request = prepareCliRequest(body, !!handler, userId, currentUserId() === userId ? currentBotId() : null);
         const model = typeof body.model === 'string' ? body.model : `${provider}/default`;
         if (!model.startsWith(`${provider}/`)) throw new Error('This model is not part of the selected subscription. Refresh the model picker. No API fallback was used.');
-        // Legacy default calls still work; explicit selections must be present in this account's catalog.
+        // Unknown availability keeps an explicit selection for the CLI to validate.
         let selectedModel = model.slice(provider.length + 1);
         let effort: string | undefined;
         let fast: { fast: true; serviceTier?: string } | undefined;
         // Fast is the OpenAI service tier name for priority processing.
         const wantsFast = body.service_tier === 'priority';
         if (selectedModel !== 'default' || body.reasoning?.effort || wantsFast) {
-          const catalog = await cliModelCatalog(userId, provider, options?.signal);
-          const effective = catalogModelId(provider, model, catalog);
-          const info = catalog.models.find(m => m.id === effective);
-          if (!info) throw new Error('This model is no longer offered by your CLI connection. Refresh the model picker. No API fallback was used.');
-          if (request.images.length && !info.vision) throw new Error('This model cannot read images in this conversation. Choose a model with image support.');
-          if (body.reasoning?.effort && !info.efforts.includes(body.reasoning.effort)) throw new Error('This effort is not supported by the selected CLI model. Refresh the model picker.');
-          selectedModel = effective.slice(provider.length + 1);
+          const { info, status } = await lookupPlanModel(userId, provider, model, options?.signal);
+          if (status === 'not-offered') throw new Error('This model is no longer offered by your CLI connection. Refresh the model picker. No API fallback was used.');
+          if (info && request.images.length && !info.vision) throw new Error('This model cannot read images in this conversation. Choose a model with image support.');
+          if (info && body.reasoning?.effort && !info.efforts.includes(body.reasoning.effort)) throw new Error('This effort is not supported by the selected CLI model. Refresh the model picker.');
+          selectedModel = (info?.id ?? model).slice(provider.length + 1);
           effort = body.reasoning?.effort;
           // Unsupported Fast requests run at normal speed: the CLI never receives a tier it did not advertise.
-          if (wantsFast && (info as { fast?: boolean }).fast) fast = { fast: true, ...((info as { fastTier?: string }).fastTier ? { serviceTier: (info as { fastTier?: string }).fastTier } : {}) };
+          if (wantsFast && info && (info as { fast?: boolean }).fast) fast = { fast: true, ...((info as { fastTier?: string }).fastTier ? { serviceTier: (info as { fastTier?: string }).fastTier } : {}) };
         } else if (provider === 'codex') {
           // The picker shows the CLI's default as an exact model. Run that exact model when the
           // catalog names one, so what the chip shows is what Codex runs.
-          const catalog = await cliModelCatalog(userId, provider, options?.signal).catch(() => null);
-          const fallback = catalog?.defaultModel;
-          if (fallback && fallback !== 'codex/default' && catalog.models.some(m => m.id === fallback)) selectedModel = fallback.slice(provider.length + 1);
+          const { info } = await lookupPlanModel(userId, provider, model, options?.signal);
+          if (info) selectedModel = info.id.slice(provider.length + 1);
         }
 
         const finish = (result: any, session: ReturnType<typeof nativeToolSession> | undefined) => {

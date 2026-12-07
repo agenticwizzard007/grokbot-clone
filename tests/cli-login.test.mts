@@ -32,6 +32,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 const args = process.argv.slice(2);
+if (args[0] === 'debug' && args[1] === 'models') process.exit(1);
 const provider = args[0] === 'login' || args[0] === 'exec' ? 'codex' : 'claude';
 const marker = path.join(process.env.HOME, provider + '-fake-auth');
 const audit = value => fs.appendFileSync(${JSON.stringify(auditFile)}, JSON.stringify({ ...value, provider, args, env: process.env, pid: process.pid, cwd: process.cwd() }) + '\\n');

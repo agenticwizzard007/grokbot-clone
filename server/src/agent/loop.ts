@@ -26,7 +26,7 @@ import { AppToolFailure } from './app-errors.js';
 import { TurnInterruption, interruptionMessage, type InterruptionSource } from './interruption.js';
 import { recordModelUsage, withUsage } from '../usage.js';
 import { selectedCli } from '../cli/store.js';
-import { agentCli } from '../cli/catalog.js';
+import { agentCli, lookupPlanModel } from '../cli/catalog.js';
 import { noteRunFailure, pinnedBot } from './binding.js';
 import { modelWaitDetail } from './run-status.js';
 import { settleWaitingTakeovers } from './takeover.js';
@@ -1358,15 +1358,17 @@ async function callModel(ctx: ToolCtx, toolsPromise: Promise<any[]>, signal: Abo
     ctx.availableTools?.() ?? toolsPromise,
   ]);
   let info = savedInfo;
-  // A saved plan model the connected CLI no longer reports falls back to that plan's default, visibly.
+  // Only a complete fresh catalog can establish that a saved plan model is unavailable.
   const planCli = agentCli(userId, botId);
   if (planCli && !info && model !== `${planCli}/default` && model.startsWith(`${planCli}/`)) {
     const cli = planCli;
-    const fallback = await modelInfo(`${cli}/default`, true, signal).catch(() => undefined);
+    const availability = await lookupPlanModel(userId, cli, model, signal);
+    if (availability.info) info = availability.info;
+    const fallback = availability.status === 'not-offered' ? await modelInfo(`${cli}/default`, true, signal).catch(() => undefined) : undefined;
     if (fallback) {
       if (!planFallbackNotices.has(ctx)) {
         planFallbackNotices.add(ctx);
-        appendRow(botId, 'notice', { type: 'notice', text: `${model.slice(cli.length + 1)} is not offered by your ${cli === 'codex' ? 'Codex' : 'Claude Code'} plan. Using the plan default, ${fallback.name}. Choose a model in the model picker.`, tone: 'warn', ...turnAudience(ctx) });
+        appendRow(botId, 'notice', { type: 'notice', text: `${model.slice(cli.length + 1)} is not on your ${cli === 'codex' ? 'Codex' : 'Claude Code'} plan. Using the plan default, ${fallback.name}. Choose a model in the model picker.`, tone: 'warn', ...turnAudience(ctx) });
       }
       model = `${cli}/default`; info = fallback;
     }
@@ -1408,7 +1410,7 @@ async function callModel(ctx: ToolCtx, toolsPromise: Promise<any[]>, signal: Abo
     ...providerFields({
       effort: bot.effort ?? 'medium',
       reasoning: info?.reasoning ?? true,
-      efforts: info ? info.efforts : undefined,
+      efforts: info ? info.efforts : planCli && model !== `${planCli}/default` ? null : undefined,
       fast: !!bot.fast && !!(info as { fast?: boolean } | undefined)?.fast,
       cacheKey: `swarm:${botId}:${bot.generation}`,
       safetyId: sha256(userId).slice(0, 32),

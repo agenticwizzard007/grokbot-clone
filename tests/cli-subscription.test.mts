@@ -42,7 +42,7 @@ const { attachCliSocket, cliStatus, cliRequest, disconnectCli, refreshCli, CLI_O
 const { cliResponsesClient, prepareCliRequest } = await import('../server/src/cli/responses.js');
 const { withNativeTools } = await import('../server/src/cli/native-tools.js');
 const { modelsApi } = await import('../server/src/routes-models.js');
-const { clearCliCatalog, cliCatalog, cliModelCatalog, cliDisplayCatalog } = await import('../server/src/cli/catalog.js');
+const { clearCliCatalog, cliCatalog, cliModelCatalog, cliDisplayCatalog, cachedCliCatalog, lookupPlanModel, planModelAllowed, refreshCliUsage, invalidateSignedOutCliCatalogs } = await import('../server/src/cli/catalog.js');
 const { cliApi } = await import('../server/src/cli/routes.js');
 const { setCodexModelReader, parseCodexModels } = await import('../server/src/cli/codex-models.js');
 // Hermetic by default: the Codex model list comes from the installed CLI, so tests choose it explicitly.
@@ -109,6 +109,7 @@ class FakeBridge {
   ws = new WebSocket(base.replace('http:', 'ws:') + '/api/cli-bridge');
   requests: Rpc[] = [];
   status: any = verified();
+  statusError?: string;
   catalog: (request: Rpc) => any = request => ({
     models: [{ id: `${request.params.provider}/account-model`, name: `Model for ${this.userId}`, efforts: ['low','high'], defaultEffort: 'low', vision: true }],
     defaultModel: `${request.params.provider}/account-model`, plan: this.userId, usage: { available: true, checkedAt: Date.now(), windows: [{label:'Weekly',usedPercent:43,resetsAt:null}] },
@@ -133,7 +134,10 @@ class FakeBridge {
         return;
       }
       this.requests.push(message);
-      if (message.method === 'status') this.respond(message.id, this.status);
+      if (message.method === 'status') {
+        if (this.statusError) this.ws.send(JSON.stringify({ id: message.id, error: this.statusError }));
+        else this.respond(message.id, this.status);
+      }
       if (message.method === 'catalog') { const reply = this.catalog(message); if (reply !== HOLD) this.respond(message.id, reply); }
       if (message.method === 'generate') {
         try {
@@ -1295,6 +1299,7 @@ test('MP2: a bridge without Codex ultra support never offers Ultra and rejects i
 
 test('Codex picker uses only a verified CLI default and never a legacy bridge catalog RPC', async () => {
   const bridge = await connect(alice); await choose(alice, 'codex');
+  await cliCatalog(alice, 'codex');
   // MP: the picker may warm the other connected plan (Claude); a Codex catalog RPC must still never run.
   const claudeCatalog = bridge.catalog;
   bridge.catalog = request => { assert.equal(request.params.provider, 'claude', 'Codex catalog RPC must not run'); return claudeCatalog(request); };
@@ -1310,8 +1315,11 @@ test('Codex picker uses only a verified CLI default and never a legacy bridge ca
   await cliResponsesClient(alice, 'codex', 3000).responses.create({ ...requestBody(), model: 'codex/default' });
   assert.equal(bridge.generations[0].params.model, 'default');
   assert.equal(bridge.generations[0].params.effort, undefined);
-  await assert.rejects(cliResponsesClient(alice, 'codex', 3000).responses.create({ ...requestBody(), model: 'codex/previous-model' }), /no longer offered/);
-  assert.equal(bridge.generations.length, 1);
+  assert.equal(data.catalogComplete, false); assert.equal(data.stale, true);
+  await cliResponsesClient(alice, 'codex', 3000).responses.create({ ...requestBody(), model: 'codex/previous-model', reasoning: { effort: 'max' }, service_tier: 'priority' });
+  assert.equal(bridge.generations[1].params.model, 'previous-model');
+  assert.equal(bridge.generations[1].params.effort, 'max');
+  assert.equal(bridge.generations[1].params.fast, undefined);
   await req(alice, '', 'PUT', { provider: null });
   assert.equal(selectedCli(alice), null);
   assert.equal(cliStatus(alice).connected, true, 'disconnect preserves the CLI connection and credentials');
@@ -1478,4 +1486,308 @@ for (const capability of [true, false, 'omit', 'true'] as const) test(`nativeWeb
   assert.equal(bridge.generations.at(-1)!.params.webSearch, capability === true);
   disconnectCli(alice);
   assert.equal(nativeWebSearchEnabled(alice, bot.id), false);
+});
+
+const modelNotices = (botId: string) => listRows(botId).filter(row => row.body.type === 'notice' && /not (?:offered|on your)/.test(row.body.text ?? ''));
+const savedModel = (botId: string) => (db.prepare('SELECT model FROM bots WHERE id=?').get(botId) as { model: string }).model;
+
+test('availability: cold degraded catalog refreshes to Astra, which the real loop uses without a notice', async () => {
+  setCodexModelReader(async () => { throw new Error('cold boot fixture'); });
+  try {
+    const bridge = await connect(alice); await choose(alice, 'codex');
+    const degraded = await cliCatalog(alice, 'codex');
+    assert.equal(degraded.complete, false);
+    assert.equal((await cliDisplayCatalog(alice, 'codex')).stale, true);
+    let reads = 0;
+    setCodexModelReader(async () => { reads++; return bundledCodex; });
+    const bot = newBot(alice);
+    db.prepare('UPDATE bots SET model=?,effort=? WHERE id=?').run('codex/gpt-6-astra', 'max', bot.id);
+    enqueue(bot.id, { type: 'user', text: 'Reply with the selected model.' });
+    await runInBotQueue(bot.id, async () => {});
+    assert.equal(reads, 1);
+    assert.equal(bridge.generations.length, 1);
+    assert.equal(bridge.generations[0].params.model, 'gpt-6-astra');
+    assert.equal(bridge.generations[0].params.effort, 'max');
+    assert.equal(savedModel(bot.id), 'codex/gpt-6-astra');
+    assert.equal(modelNotices(bot.id).length, 0);
+    assert.equal((await lookupPlanModel(alice, 'codex', 'codex/gpt-6-astra')).status, 'available');
+  } finally { setCodexModelReader(async () => { throw new Error('fixture'); }); }
+});
+
+test('availability: incomplete cache expires within three seconds and picker retains its last complete rows', async () => {
+  setCodexModelReader(async () => bundledCodex);
+  let time = Date.now();
+  const date = mock.method(Date, 'now', () => time);
+  try {
+    const bridge = await connect(alice); await choose(alice, 'codex');
+    const good = await cliCatalog(alice, 'codex');
+    setCodexModelReader(async () => { throw new Error('fixture'); });
+    const degraded = await cliCatalog(alice, 'codex', true);
+    assert.equal(degraded.complete, false);
+    const displayed = await cliDisplayCatalog(alice, 'codex');
+    assert.equal(displayed.complete, false); assert.equal(displayed.stale, true);
+    assert.deepEqual(displayed.models, good.models);
+    setCodexModelReader(async () => bundledCodex);
+    time += 2_999;
+    assert.equal((await cliModelCatalog(alice, 'codex')).complete, false);
+    time++;
+    assert.equal((await cliModelCatalog(alice, 'codex')).complete, true);
+    assert.ok(bridge.requests.length);
+  } finally { date.mock.restore(); setCodexModelReader(async () => { throw new Error('fixture'); }); }
+});
+
+for (const provider of ['claude', 'codex'] as const) for (const [message, reason] of [
+  ["You've hit your usage limit. Try again later.", 'usage-limit'],
+  ['Too many requests. Rate limit reached.', 'catalog-unavailable'],
+  ['Service unavailable', 'catalog-unavailable'],
+] as const) test(`availability: ${provider} catalog ${reason} errors preserve the slug, effort and saved model`, async () => {
+  const bridge = await connect(alice); await choose(alice, provider);
+  if (provider === 'codex') bridge.statusError = message;
+  else bridge.catalog = request => { bridge.ws.send(JSON.stringify({ id: request.id, error: message })); return HOLD; };
+  const model = provider === 'codex' ? 'codex/gpt-6-astra' : 'claude/account-model';
+  assert.deepEqual(await lookupPlanModel(alice, provider, model), { status: 'unknown', reason });
+  assert.equal(cachedCliCatalog(alice, provider), null);
+  const bot = newBot(alice);
+  db.prepare('UPDATE bots SET model=?,effort=? WHERE id=?').run(model, 'high', bot.id);
+  enqueue(bot.id, { type: 'user', text: 'Keep my chosen model.' });
+  await runInBotQueue(bot.id, async () => {});
+  assert.equal(bridge.generations.length, 1);
+  assert.equal(bridge.generations[0].params.model, model.slice(provider.length + 1));
+  assert.equal(bridge.generations[0].params.effort, 'high');
+  assert.equal(savedModel(bot.id), model);
+  assert.equal(modelNotices(bot.id).length, 0);
+  assert.equal(cachedCliCatalog(alice, provider), null);
+});
+
+test('availability: a truly absent Codex model falls back with one accurate notice', async () => {
+  setCodexModelReader(async () => bundledCodex);
+  try {
+    const bridge = await connect(alice); await choose(alice, 'codex');
+    const bot = newBot(alice);
+    db.prepare('UPDATE bots SET model=? WHERE id=?').run('codex/removed-model', bot.id);
+    assert.equal((await lookupPlanModel(alice, 'codex', 'codex/removed-model')).status, 'not-offered');
+    enqueue(bot.id, { type: 'user', text: 'Reply using my plan.' });
+    await runInBotQueue(bot.id, async () => {});
+    assert.equal(bridge.generations[0]?.params.model, parseCodexModels(bundledCodex).defaultModel?.slice(6));
+    assert.equal(modelNotices(bot.id).length, 1);
+    assert.match((modelNotices(bot.id)[0].body as any).text, /^removed-model is not on your Codex plan\. Using the plan default, .+\. Choose a model in the model picker\.$/);
+    assert.equal(savedModel(bot.id), 'codex/removed-model');
+  } finally { setCodexModelReader(async () => { throw new Error('fixture'); }); }
+});
+
+test('availability: forced refresh is shared and limited to once per 15 seconds', async () => {
+  const bridge = await connect(alice); await choose(alice, 'claude');
+  await cliModelCatalog(alice, 'claude');
+  const calls = () => bridge.requests.filter(request => request.method === 'catalog').length;
+  let time = Date.now();
+  const date = mock.method(Date, 'now', () => time);
+  try {
+    const found = await Promise.all(Array.from({ length: 12 }, () => lookupPlanModel(alice, 'claude', 'claude/missing')));
+    assert.ok(found.every(value => value.status === 'not-offered'));
+    assert.equal(calls(), 2);
+    time += 14_999;
+    await lookupPlanModel(alice, 'claude', 'claude/missing'); assert.equal(calls(), 2);
+    time++;
+    await lookupPlanModel(alice, 'claude', 'claude/missing'); assert.equal(calls(), 3);
+  } finally { date.mock.restore(); }
+});
+
+test('availability: aborting one forced-refresh waiter keeps another alive and pre-abort does no work', async () => {
+  const bridge = await connect(alice); await choose(alice, 'claude');
+  await cliCatalog(alice, 'claude');
+  const catalog = bridge.catalog; bridge.catalog = () => HOLD;
+  const abort = new AbortController();
+  const first = lookupPlanModel(alice, 'claude', 'claude/missing', abort.signal);
+  const second = lookupPlanModel(alice, 'claude', 'claude/missing');
+  await until(() => bridge.requests.filter(request => request.method === 'catalog').length === 2, 'forced request');
+  abort.abort(); assert.equal((await first).status, 'unknown');
+  const request = bridge.requests.filter(request => request.method === 'catalog')[1];
+  bridge.respond(request.id, catalog(request));
+  assert.equal((await second).status, 'not-offered');
+  const count = bridge.requests.length;
+  assert.equal((await lookupPlanModel(alice, 'claude', 'claude/account-model', abort.signal)).status, 'unknown');
+  assert.equal(bridge.requests.length, count);
+});
+
+test('availability: aborting all lookup waiters cannot cache a delayed read', async () => {
+  const bridge = await connect(alice); await choose(alice, 'claude');
+  const catalog = bridge.catalog; bridge.catalog = () => HOLD;
+  const abort = new AbortController();
+  const lookup = lookupPlanModel(alice, 'claude', 'claude/account-model', abort.signal);
+  await until(() => bridge.requests.some(request => request.method === 'catalog'), 'initial request');
+  abort.abort(); assert.equal((await lookup).status, 'unknown');
+  const request = bridge.requests.find(request => request.method === 'catalog')!;
+  bridge.respond(request.id, catalog(request));
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(cachedCliCatalog(alice, 'claude'), null);
+});
+
+for (const message of ["You've hit your usage limit. Try again later.", 'Too many requests. Rate limit reached.', 'Service unavailable']) test('availability: generation limit failure clears catalog and lookup throttle', async () => {
+  const bridge = await connect(alice); await choose(alice, 'claude');
+  assert.equal((await lookupPlanModel(alice, 'claude', 'claude/missing')).status, 'not-offered');
+  bridge.generate = () => { throw new Error(message); };
+  await assert.rejects(cliResponsesClient(alice, 'claude', 3000).responses.create({ ...requestBody(), model: 'claude/account-model' }));
+  assert.equal(cachedCliCatalog(alice, 'claude'), null);
+  const catalog = bridge.catalog;
+  bridge.catalog = request => { const data = catalog(request); data.models.push({ ...data.models[0], id: 'claude/missing' }); return data; };
+  assert.equal((await lookupPlanModel(alice, 'claude', 'claude/missing')).status, 'available');
+});
+
+for (const message of ["You've hit your usage limit. Try again later.", 'Too many requests. Rate limit reached.', 'Service unavailable']) test('availability: generation failure invalidates results without cancelling shared catalog waiters', async () => {
+  const bridge = await connect(alice); await choose(alice, 'claude');
+  const catalog = bridge.catalog; bridge.catalog = () => HOLD;
+  const waiting = Promise.allSettled([cliCatalog(alice, 'claude', true), cliModelCatalog(alice, 'claude'), cliCatalog(alice, 'claude')]);
+  await until(() => bridge.requests.some(request => request.method === 'catalog'), 'shared catalog request');
+  const request = bridge.requests.find(request => request.method === 'catalog')!;
+  bridge.generate = () => { throw new Error(message); };
+  await assert.rejects(cliResponsesClient(alice, 'claude', 3000).responses.create({ ...requestBody(), model: 'claude/default' }));
+  assert.equal(cachedCliCatalog(alice, 'claude'), null);
+  assert.ok(!bridge.requests.some(item => item.method === 'cancel' && item.id === request.id));
+  bridge.catalog = rpc => { const data = catalog(rpc); data.models[0].name = 'Fresh model'; return data; };
+  const fresh = await cliModelCatalog(alice, 'claude');
+  bridge.respond(request.id, catalog(request));
+  for (const outcome of await waiting) {
+    assert.equal(outcome.status, 'fulfilled');
+    if (outcome.status === 'fulfilled') assert.equal(outcome.value.stale, true);
+  }
+  assert.equal(cachedCliCatalog(alice, 'claude'), fresh, 'late invalidated data cannot replace the newer catalog');
+  assert.equal(bridge.requests.filter(item => item.method === 'catalog').length, 2);
+});
+
+test('availability: settings lookups stop after three seconds without cancelling another catalog waiter', { timeout: 5_000 }, async () => {
+  const { refreshedPlanModelName } = await import('../server/src/agent/binding.js');
+  const bridge = await connect(alice); await choose(alice, 'claude');
+  await cliCatalog(alice, 'claude');
+  const catalog = bridge.catalog; bridge.catalog = () => HOLD;
+  const observer = cliCatalog(alice, 'claude', true);
+  const started = performance.now();
+  const [allowed, name] = await Promise.all([
+    planModelAllowed(alice, 'claude/saved-model'),
+    refreshedPlanModelName(alice, 'claude', 'claude/saved-model'),
+  ]);
+  assert.equal(allowed, true);
+  assert.equal(name, 'saved-model');
+  assert.ok(performance.now() - started < 4_500, 'settings must not wait for the full CLI discovery budget');
+  const request = bridge.requests.filter(item => item.method === 'catalog')[1];
+  assert.ok(!bridge.requests.some(item => item.method === 'cancel' && item.id === request.id));
+  bridge.respond(request.id, catalog(request));
+  assert.equal((await observer).complete, true);
+});
+
+test('availability: forced callers wait for an ordinary read and then refresh bundled discovery once', async () => {
+  let reads = 0, release!: (value: unknown) => void;
+  setCodexModelReader(() => ++reads === 1 ? new Promise(resolve => { release = resolve; }) : Promise.resolve(bundledCodex));
+  try {
+    await connect(alice); await choose(alice, 'codex');
+    const ordinary = cliCatalog(alice, 'codex');
+    await until(() => reads === 1, 'ordinary bundled discovery');
+    const forced = Promise.all([cliCatalog(alice, 'codex', true), cliCatalog(alice, 'codex', true)]);
+    release({ models: [{ slug: 'gpt-5.5', display_name: 'GPT-5.5' }] });
+    assert.ok(!(await ordinary).models.some(model => model.id === 'codex/gpt-6-astra'));
+    const refreshed = await forced;
+    assert.equal(reads, 2, 'the forced request must bypass the successful process memory');
+    assert.ok(refreshed.every(value => value.models.some(model => model.id === 'codex/gpt-6-astra')));
+    assert.equal(refreshed[0], refreshed[1]);
+  } finally { setCodexModelReader(async () => { throw new Error('fixture'); }); }
+});
+
+test('availability: crossing a usage reset invalidates model decisions and the forced-read throttle', async () => {
+  const bridge = await connect(alice);
+  bridge.status.codex = { installed: false, authenticated: false, subscription: false };
+  await refreshCli(alice); await choose(alice, 'claude');
+  let time = Date.now();
+  const date = mock.method(Date, 'now', () => time);
+  try {
+    const catalog = bridge.catalog;
+    bridge.catalog = request => { const data = catalog(request); data.usage.windows[0].resetsAt = time + 1000; return data; };
+    assert.equal((await lookupPlanModel(alice, 'claude', 'claude/missing')).status, 'not-offered');
+    bridge.catalog = request => { const data = catalog(request); data.models.push({ ...data.models[0], id: 'claude/missing' }); return data; };
+    time += 1001;
+    await refreshCliUsage(alice, () => {});
+    assert.equal((await lookupPlanModel(alice, 'claude', 'claude/missing')).status, 'available');
+    const count = bridge.requests.filter(request => request.method === 'catalog').length;
+    await lookupPlanModel(alice, 'claude', 'claude/another-missing');
+    assert.equal(bridge.requests.filter(request => request.method === 'catalog').length, count + 1);
+  } finally { date.mock.restore(); }
+});
+
+test('availability: clearing a plan hold and renewed connection both reset model decisions', async () => {
+  const bridge = await connect(alice); await choose(alice, 'claude');
+  const { setOverride } = await import('../server/src/lib/flags.js');
+  const { recordPlanLimit, clearPlanHold } = await import('../server/src/providers/plan-holds.js');
+  setOverride(alice, 'plan_limit_hold', 'on');
+  try {
+    await lookupPlanModel(alice, 'claude', 'claude/missing');
+    recordPlanLimit({ userId: alice, provider: 'claude', error: new Error("You've hit your usage limit. Try again later.") });
+    assert.equal(clearPlanHold(alice, 'claude'), 1);
+    assert.equal(cachedCliCatalog(alice, 'claude'), null);
+    await cliCatalog(alice, 'claude');
+    const count = bridge.requests.filter(request => request.method === 'catalog').length;
+    await lookupPlanModel(alice, 'claude', 'claude/missing');
+    assert.equal(bridge.requests.filter(request => request.method === 'catalog').length, count + 1);
+    invalidateSignedOutCliCatalogs(alice, 'bridge', { ...verified(), claude: { installed: true, authenticated: false, subscription: false } });
+    await cliCatalog(alice, 'claude');
+    // The sign-in transition invalidates any catalog acquired between status observations.
+    invalidateSignedOutCliCatalogs(alice, 'bridge', verified());
+    assert.equal(cachedCliCatalog(alice, 'claude'), null);
+  } finally { setOverride(alice, 'plan_limit_hold', null); }
+});
+
+test('availability: a lookup deadline returns unknown and never caches its late result', async () => {
+  const bridge = await connect(alice); await choose(alice, 'claude');
+  bridge.catalog = () => HOLD;
+  assert.equal((await lookupPlanModel(alice, 'claude', 'claude/account-model', AbortSignal.timeout(20))).status, 'unknown');
+  assert.equal(cachedCliCatalog(alice, 'claude'), null);
+});
+
+test('availability: unknown Astra with a known usage reset uses the existing limit notice', async () => {
+  setCodexModelReader(async () => { throw new Error('cold boot fixture'); });
+  const { setOverride } = await import('../server/src/lib/flags.js');
+  setOverride(alice, 'plan_limit_hold', 'on');
+  try {
+    const bridge = await connect(alice); await choose(alice, 'codex');
+    const reset = Date.now() + 3600_000;
+    bridge.generate = request => {
+      bridge.ws.send(JSON.stringify({ id: request.id, error: "You've hit your usage limit.", limit: { limitKind: 'usage', window: 'weekly', resetsAt: reset } }));
+      return HOLD;
+    };
+    const bot = newBot(alice);
+    db.prepare('UPDATE bots SET model=? WHERE id=?').run('codex/gpt-6-astra', bot.id);
+    enqueue(bot.id, { type: 'user', text: 'Reply using Astra.' });
+    await runInBotQueue(bot.id, async () => {});
+    assert.equal(bridge.generations[0]?.params.model, 'gpt-6-astra');
+    assert.equal(savedModel(bot.id), 'codex/gpt-6-astra');
+    assert.equal(modelNotices(bot.id).length, 0);
+    const notice = listRows(bot.id).find(row => row.body.type === 'notice' && row.body.limit);
+    assert.ok(notice);
+    assert.match((notice.body as any).text, /weekly usage limit\. It resets/);
+    assert.equal(cachedCliCatalog(alice, 'codex'), null);
+  } finally { setOverride(alice, 'plan_limit_hold', null); setCodexModelReader(async () => { throw new Error('fixture'); }); }
+});
+
+test('availability: an older negative fresh read cannot override a newer incomplete catalog', async () => {
+  setCodexModelReader(async () => bundledCodex);
+  try {
+    await connect(alice); await choose(alice, 'codex');
+    assert.equal((await lookupPlanModel(alice, 'codex', 'codex/missing')).status, 'not-offered');
+    setCodexModelReader(async () => { throw new Error('fixture'); });
+    await cliCatalog(alice, 'codex', true);
+    assert.equal((await lookupPlanModel(alice, 'codex', 'codex/missing')).status, 'unknown');
+  } finally { setCodexModelReader(async () => { throw new Error('fixture'); }); }
+});
+
+test('availability: failed fresh bundled discovery keeps last-good rows for display but cannot prove absence', async () => {
+  let fail = false;
+  setCodexModelReader(async () => { if (fail) throw new Error('fixture'); return bundledCodex; });
+  try {
+    await connect(alice); await choose(alice, 'codex');
+    const good = await cliCatalog(alice, 'codex');
+    fail = true;
+    assert.equal((await lookupPlanModel(alice, 'codex', 'codex/missing')).status, 'unknown');
+    assert.equal(cachedCliCatalog(alice, 'codex'), null);
+    const display = await cliDisplayCatalog(alice, 'codex');
+    assert.equal(display.complete, false); assert.equal(display.stale, true);
+    assert.deepEqual(display.models, good.models);
+    assert.equal(cachedCliCatalog(alice, 'codex'), null);
+  } finally { setCodexModelReader(async () => { throw new Error('fixture'); }); }
 });

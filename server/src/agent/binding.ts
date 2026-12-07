@@ -20,7 +20,7 @@ import { flagMode, isOn, observe } from '../lib/flags.js';
 import { currentBotId, currentJobId, currentUserId } from '../usage-context.js';
 import { isCliProvider, selectedCli, type CliProvider } from '../cli/store.js';
 import { openrouterConnection, usesPersonalOpenRouter } from '../providers/openrouter.js';
-import { cachedCliCatalog, catalogModelId, connectedCliProviders } from '../cli/catalog.js';
+import { cachedPlanModel, lookupPlanModel, connectedCliProviders } from '../cli/catalog.js';
 import { appendRow } from '../store.js';
 import { pinnedAccountRef, planAccountsMode } from '../providers/plan-accounts.js';
 import { backupCliFor } from '../providers/backup-plan-runs.js';
@@ -321,10 +321,16 @@ export function effortName(effort: string | null | undefined, plan: CliProvider 
 /** The plan's own name for a model (its cached catalog), else the id without the plan prefix. */
 export function planModelName(userId: string, plan: CliProvider, model: string | null): string {
   const id = model?.startsWith(`${plan}/`) ? model : `${plan}/default`;
-  const catalog = cachedCliCatalog(userId, plan);
-  const found = catalog?.models.find(m => m.id === catalogModelId(plan, id, catalog));
+  const found = cachedPlanModel(userId, plan, id).info;
   if (found?.name) return found.name;
   return id === `${plan}/default` ? (plan === 'claude' ? 'Claude Code default' : 'Codex CLI default') : id.slice(plan.length + 1);
+}
+
+/** Settings can refresh metadata; admission notices use the safe cached display above. */
+export async function refreshedPlanModelName(userId: string, plan: CliProvider, model: string | null): Promise<string> {
+  const id = model?.startsWith(`${plan}/`) ? model : `${plan}/default`;
+  const { info } = await lookupPlanModel(userId, plan, id, AbortSignal.timeout(3_000));
+  return info?.name ?? planModelName(userId, plan, model);
 }
 
 /** acceptJob's B11.3 writer for one Bot: a notice in the chat, inside the admission transaction. */

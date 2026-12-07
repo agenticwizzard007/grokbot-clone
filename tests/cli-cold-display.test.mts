@@ -40,7 +40,8 @@ for (const seconds of [10, 20]) test(`hosted Codex cold status taking ${seconds}
   abort.abort(); await assert.rejects(cancelled, /cancelled/);
   for (let i = 0; i < 100; i++) {
     const data = await cliDisplayCatalog(user, 'codex');
-    if (!data.stale) {
+    if (data.models.some(model => model.id === 'codex/default')) {
+      assert.equal(data.stale, true); assert.equal(data.complete, false);
       assert.equal(data.models[0].id, 'codex/default');
       assert.equal(data.models[0].name, 'Codex CLI default');
       assert.equal(data.usage.available, false, 'no invented ChatGPT quota');

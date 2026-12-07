@@ -1,4 +1,6 @@
 import { normalizeModelEfforts } from '../lib/model-efforts.js';
+import { classifyFailure } from '../lib/failure-cause.js';
+import { onHoldCleared } from '../providers/plan-hold-events.js';
 import { z } from 'zod';
 import { cliRequest, cliStatus, type CliProviders } from './bridge.js';
 import { cliRuntime, selectedCli, type CliProvider, type CliRuntime } from './store.js';
@@ -11,6 +13,8 @@ import { clearUsageObservation, CLI_USAGE_CURRENT_MS, usageObservation, saveUsag
 
 const effort = z.enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
 const schema = z.object({
+  complete: z.boolean().optional(),
+  stale: z.boolean().default(false),
   models: z.array(z.object({ id: z.string().max(130), name: z.string().max(160), resolvedModel: z.string().max(120).optional(), efforts: z.array(effort), defaultEffort: effort.nullable(), vision: z.boolean(),
     // Fast is only offered when the CLI reports it: Claude's supportsFastMode, Codex's advertised Fast tier.
     fast: z.boolean().optional(), fastTier: z.string().regex(/^[a-z][a-z0-9_-]{0,39}$/).optional(),
@@ -22,6 +26,11 @@ const schema = z.object({
 });
 const revisions = new Map<string, number>();
 const cache = new Map<string, { at: number; value: ReturnType<typeof normalize> }>();
+const lastComplete = new Map<string, ReturnType<typeof normalize>>();
+const forcedReads = new Map<string, { at: number; request: PendingCatalog }>();
+const signedIn = new Map<string, boolean>();
+const DEGRADED_TTL_MS = 3_000;
+const LOOKUP_REFRESH_MS = 15_000;
 const usageRetries = new Map<string, number>();
 /** The last usage read that found no windows, by account/runtime/provider. Cleared by a successful read. */
 const usageFailures = new Map<string, { at: number; reason: string }>();
@@ -101,15 +110,63 @@ interface PendingCatalog {
   promise: Promise<ReturnType<typeof normalize>>;
   waiters: number;
   settled: boolean;
+  forced: boolean;
+  invalidated?: boolean;
 }
 const pending = new Map<string, PendingCatalog>();
 
 /** Saving: a plan model id must be in that plan's known catalog. Unknown catalogs are checked again at run time. */
-export function planModelAllowed(userId: string, model: string): boolean {
+export async function planModelAllowed(userId: string, model: string): Promise<boolean> {
   const provider = (['codex', 'claude'] as const).find(p => model.startsWith(`${p}/`));
   if (!provider || model === `${provider}/default`) return true;
+  return (await lookupPlanModel(userId, provider, model, AbortSignal.timeout(3_000))).status !== 'not-offered';
+}
+
+export interface PlanModelLookup {
+  info?: ReturnType<typeof normalize>['models'][number];
+  status: 'available' | 'not-offered' | 'unknown';
+  reason?: 'not-on-plan' | 'catalog-unavailable' | 'usage-limit';
+}
+
+/** Display-only readers inside transactions cannot probe. An incomplete list proves no absence. */
+export function cachedPlanModel(userId: string, provider: CliProvider, modelId: string): PlanModelLookup {
   const catalog = cachedCliCatalog(userId, provider);
-  return !catalog || catalog.models.some(m => m.id === model);
+  const info = catalog?.complete && !catalog.stale ? catalog.models.find(m => m.id === catalogModelId(provider, modelId, catalog)) : undefined;
+  return info ? { status: 'available', info } : { status: 'unknown', reason: 'catalog-unavailable' };
+}
+
+/** Only a successful, complete fresh read can establish that a plan does not offer a model. */
+export async function lookupPlanModel(userId: string, provider: CliProvider, modelId: string, signal?: AbortSignal): Promise<PlanModelLookup> {
+  const unknown = (error?: unknown): PlanModelLookup => ({ status: 'unknown', reason:
+    classifyFailure(error, { provider, billing: 'plan' }).cause === 'usage_limit' ? 'usage-limit' : 'catalog-unavailable' });
+  if (signal?.aborted) return unknown();
+  const key = `${userId}:${cliRuntime(userId)}:${provider}`;
+  let failure: unknown;
+  try {
+    const catalog = await cliModelCatalog(userId, provider, signal);
+    const info = catalog.models.find(m => m.id === catalogModelId(provider, modelId, catalog));
+    if (catalog.complete && !catalog.stale && info && !signal?.aborted) return { status: 'available', info };
+  } catch (error) { failure = error; }
+  if (signal?.aborted) return unknown();
+  let forced = forcedReads.get(key);
+  if (!forced || (forced.request.settled && Date.now() - forced.at >= LOOKUP_REFRESH_MS)) {
+    const request: PendingCatalog = { controller: new AbortController(), promise: null!, waiters: 0, settled: false, forced: true };
+    request.promise = cliCatalog(userId, provider, true, request.controller.signal).finally(() => { request.settled = true; });
+    forced = { at: Date.now(), request };
+    if (forcedReads.size >= 200) {
+      for (const [entryKey, entry] of forcedReads) {
+        if (entry.request.settled && Date.now() - entry.at >= LOOKUP_REFRESH_MS) forcedReads.delete(entryKey);
+      }
+    }
+    forcedReads.set(key, forced);
+  }
+  try {
+    const catalog = await waitForCatalog(forced.request, signal);
+    if (signal?.aborted || forced.request.controller.signal.aborted || !catalog.complete || catalog.stale
+      || cache.get(key)?.value !== catalog) return unknown(failure);
+    const info = catalog.models.find(m => m.id === catalogModelId(provider, modelId, catalog));
+    return info ? { status: 'available', info } : { status: 'not-offered', reason: 'not-on-plan' };
+  } catch (error) { return unknown(error); }
 }
 
 /** Saved defaults and explicit picker IDs must resolve identically for metadata and generation. */
@@ -133,7 +190,8 @@ function normalize(raw: unknown, provider: CliProvider) {
     else alias.name = provider === 'claude' ? 'Claude Code default' : 'Codex CLI default';
   }
   if (data.defaultModel && !data.models.some(m => m.id === data.defaultModel)) data.defaultModel = null;
-  return { ...data, models: normalizedPlanModels(provider, data.models) };
+  const complete = provider === 'claude' || (data.complete ?? (data.models.length > 0 && data.models.some(m => m.id !== 'codex/default')));
+  return { ...data, complete, models: normalizedPlanModels(provider, data.models) };
 }
 
 /** Never share an account's capabilities or quota with another account/runtime. */
@@ -145,20 +203,28 @@ export async function cliCatalog(userId: string, provider: CliProvider, force = 
 export async function cliDisplayCatalog(userId: string, provider: CliProvider) {
   const key = `${userId}:${cliRuntime(userId)}:${provider}`;
   const hit = cache.get(key);
+  const display = (value: ReturnType<typeof normalize>, stale: boolean) => ({
+    ...(!value.complete ? lastComplete.get(key) ?? value : value),
+    complete: value.complete && !value.stale, stale: stale || value.stale || !value.complete,
+  });
   // The display waiter owns no cancellation signal. A short HTTP read or a
   // remount must not kill the account's cold CLI probe before it can cache data.
   const refresh = cliCatalog(userId, provider);
   if (hit) {
     void refresh.catch(() => {});
-    return { ...hit.value, stale: Date.now() - hit.at >= CLI_USAGE_MAX_AGE_MS || pending.has(key) };
+    return display(hit.value, Date.now() - hit.at >= CLI_USAGE_MAX_AGE_MS || pending.has(key));
   }
   let timer: ReturnType<typeof setTimeout>;
   try {
     return await Promise.race([
-      refresh.then(value => ({ ...value, stale: false })),
+      refresh.then(value => display(value, false), error => {
+        const previous = lastComplete.get(key);
+        if (previous) return { ...previous, complete: false, stale: true };
+        throw error;
+      }),
       new Promise<ReturnType<typeof normalize> & { stale: boolean }>(resolve => {
-        timer = setTimeout(() => resolve({ ...normalize({ models: [], defaultModel: null, plan: null,
-          usage: { available: false, checkedAt: 0, windows: [] } }, provider), stale: true }), 200);
+        timer = setTimeout(() => resolve({ ...(lastComplete.get(key) ?? normalize({ complete: false, models: [], defaultModel: null, plan: null,
+          usage: { available: false, checkedAt: 0, windows: [] } }, provider)), complete: false, stale: true }), 200);
       }),
     ]);
   } finally { clearTimeout(timer!); }
@@ -228,14 +294,15 @@ export function refreshCliUsage(userId: string, reportUpdated: () => void): Prom
 async function readProviderUsage(userId: string, provider: CliProvider, reportUpdated: () => void): Promise<void> {
   const runtime = cliRuntime(userId);
   const key = `${userId}:${runtime}:${provider}`;
-  const revision = revisions.get(key);
   const at = Date.now();
-  if (at < (usageRetries.get(key) ?? 0)) return;
   // Claude's last read is its catalog; Codex keeps its own read time.
   const last = provider === 'codex' ? usageReads.get(key) : cache.get(key)?.at;
   const observation = usageObservation(userId, runtime, provider);
   const boundaries = observation ? [observation.checkedAt + CLI_USAGE_CURRENT_MS, ...observation.windows.map(window => window.resetsAt ?? 0)] : [];
   const crossed = last !== undefined && boundaries.some(boundary => last < boundary && boundary <= at);
+  if (crossed) { invalidatePlanModelCatalog(userId, provider); usageRetries.delete(key); }
+  const revision = revisions.get(key);
+  if (at < (usageRetries.get(key) ?? 0)) return;
   const ranSince = last !== undefined && (runsFinished.get(key) ?? 0) > last;
   if (last !== undefined && at - last < CLI_USAGE_REFRESH_MS && !crossed && !ranSince) return;
   const outcome = usageReadOutcomes.get(key);
@@ -320,26 +387,40 @@ export function noteCliRunFinished(userId: string, provider: CliProvider, report
   });
 }
 
-async function loadCatalog(userId: string, provider: CliProvider, force: boolean, signal: AbortSignal | undefined, maxAgeMs: number) {
+async function loadCatalog(userId: string, provider: CliProvider, force: boolean, signal: AbortSignal | undefined, maxAgeMs: number): Promise<ReturnType<typeof normalize>> {
   if (signal?.aborted) throw new Error('CLI request cancelled.');
   const runtime = cliRuntime(userId);
   const key = `${userId}:${runtime}:${provider}`;
   const hit = cache.get(key);
-  if (!force && hit && Date.now() - hit.at < maxAgeMs) return hit.value;
+  if (!force && hit && Date.now() - hit.at < (hit.value.complete ? maxAgeMs : Math.min(maxAgeMs, DEGRADED_TTL_MS))) return hit.value;
   let entry = pending.get(key);
+  if (force && entry && !entry.forced && !entry.controller.signal.aborted) {
+    // A shared ordinary read does not satisfy a request to refresh bundled discovery.
+    try { await waitForCatalog(entry, signal); }
+    catch (error) { if (signal?.aborted) throw error; }
+    return loadCatalog(userId, provider, true, signal, maxAgeMs);
+  }
   if (!entry || entry.controller.signal.aborted) {
     const revision = revisions.get(key);
-    const next: PendingCatalog = { controller: new AbortController(), promise: null!, waiters: 0, settled: false };
+    const next: PendingCatalog = { controller: new AbortController(), promise: null!, waiters: 0, settled: false, forced: force };
     next.promise = (async () => {
-      const deadline = setTimeout(() => next.controller.abort(), 30_000);
+      const timeoutMs = provider === 'codex' ? 45_000 : 30_000;
+      const deadline = setTimeout(() => next.controller.abort(), timeoutMs);
       let raw: unknown;
-      try { raw = await cliRequest(userId, 'catalog', { provider }, 30_000, next.controller.signal); }
+      try { raw = await cliRequest(userId, 'catalog', { provider, ...(provider === 'codex' && force ? { refreshModels: true } : {}) }, timeoutMs, next.controller.signal); }
       finally { clearTimeout(deadline); }
       const value = normalize(raw, provider);
+      next.controller.signal.throwIfAborted();
       if (cliRuntime(userId) !== runtime || revisions.get(key) !== revision
         || (selectedCli(userId) !== provider && !usageCliProviders(userId).includes(provider) && !boundToPlan(userId, provider))) throw new Error('The model connection changed. Refresh the model picker.');
+      if (next.invalidated) return { ...value, stale: true };
       if (cache.size >= 200) cache.delete(cache.keys().next().value!);
-      cache.set(key, { at: Date.now(), value });
+      if (value.stale) cache.delete(key);
+      else cache.set(key, { at: Date.now(), value });
+      if (value.complete && !value.stale) {
+        if (lastComplete.size >= 200) lastComplete.delete(lastComplete.keys().next().value!);
+        lastComplete.set(key, value);
+      }
       usageRetries.delete(key);
       // Codex usage is not in its catalog (exec-only); it has its own read.
       if (provider === 'claude') recordUsage(userId, runtime, provider, value.plan, value.usage);
@@ -403,8 +484,11 @@ function noteReadOutcome(key: string, reason: string) {
 function clearCatalogEntry(key: string, keepUsage = false) {
   const request = pending.get(key);
   // A pending Codex usage read must not land after a sign-out either.
-  if (request || cache.has(key) || usageRetries.has(key) || usageReads.has(key) || usageRefreshes.has(key)) revisions.set(key, (revisions.get(key) ?? 0) + 1);
+  revisions.set(key, (revisions.get(key) ?? 0) + 1);
   cache.delete(key);
+  lastComplete.delete(key);
+  forcedReads.get(key)?.request.controller.abort();
+  forcedReads.delete(key);
   usageRetries.delete(key);
   pending.delete(key);
   usageReads.delete(key);
@@ -420,6 +504,25 @@ function clearCatalogEntry(key: string, keepUsage = false) {
   return request;
 }
 
+/** Retry after a plan limit or reset without discarding the last real usage observation. */
+export function invalidatePlanModelCatalog(userId: string, provider: CliProvider) {
+  const key = `${userId}:${cliRuntime(userId)}:${provider}`;
+  cache.delete(key);
+  // Existing waiters may finish, but their pre-invalidation result cannot refill the cache.
+  const request = pending.get(key);
+  if (request) request.invalidated = true;
+  pending.delete(key);
+  forcedReads.delete(key);
+}
+
+onHoldCleared(invalidatePlanModelCatalog);
+
+/** Generation failures must not leave catalog decisions from around a limit in place. */
+export function noteCliModelFailure(userId: string, provider: CliProvider, error: unknown) {
+  const { cause } = classifyFailure(error, { provider, billing: 'plan' });
+  if (cause === 'usage_limit' || cause === 'rate_limit' || cause === 'transient') invalidatePlanModelCatalog(userId, provider);
+}
+
 /**
  * Credential changes (sign-in, sign-out, disconnect, pairing revoked) also remove the usage reading.
  * `keepUsage` only drops this process's catalog, as when a computer bridge goes offline or the process restarts.
@@ -430,13 +533,20 @@ export function clearCliCatalog(userId: string, { keepUsage = false } = {}) {
   }
 }
 
-/** A verified sign-out or switch to API credentials invalidates the corresponding profile's catalog. */
+/** Observe verified connection changes without changing sign-in or credential handling. */
 export function invalidateSignedOutCliCatalogs(userId: string, runtime: CliRuntime, providers: CliProviders) {
   for (const provider of ['claude', 'codex'] as const) {
     const auth = providers[provider];
+    const key = `${userId}:${runtime}:${provider}`;
+    if (signedIn.size >= 500 && !signedIn.has(key)) signedIn.delete(signedIn.keys().next().value!);
+    if (!auth.error && auth.installed && auth.authenticated && auth.subscription) {
+      if (signedIn.get(key) === false) clearCatalogEntry(key, true)?.controller.abort();
+      signedIn.set(key, true);
+    }
     // An unauthenticated result with an error may only mean the status check failed.
     if (!auth.subscription && (auth.authenticated || !auth.error)) {
-      clearCatalogEntry(`${userId}:${runtime}:${provider}`)?.controller.abort();
+      signedIn.set(key, false);
+      clearCatalogEntry(key)?.controller.abort();
     }
   }
 }

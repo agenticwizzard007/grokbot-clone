@@ -483,7 +483,7 @@ api.patch('/bots/:id', async (c) => {
   }
   const p = parsed.data;
   // A plan model must be one the connected CLI reports (when its catalog is known here).
-  if (p.model && !planModelAllowed(userId, p.model)) return c.json({ error: 'bad model' }, 400);
+  if (p.model && !(await planModelAllowed(userId, p.model))) return c.json({ error: 'bad model' }, 400);
   const cols: Record<string, string> = { name: 'name', label: 'label', description: 'description', instructions: 'instructions', avatarShape: 'avatar_shape', avatarColor: 'avatar_color', mode: 'mode', effort: 'effort', pinned: 'pinned', voice: 'voice', voiceSpeed: 'voice_speed', voiceLanguage: 'voice_language', model: 'model', fast: 'fast' };
   const manifestCols = new Set(['name', 'label', 'description', 'instructions', 'avatarShape', 'avatarColor', 'mode', 'effort', 'model', 'voice', 'voiceSpeed', 'voiceLanguage']);
   const sqlValue = (v: unknown) => typeof v === 'boolean' ? (v ? 1 : 0) : v;

@@ -108,7 +108,8 @@ export const ComposerModelMenu = memo(function ComposerModelMenu({ bot }: { bot:
   const current = known ? selection.current : undefined;
   const effort = known ? selection.effort : null;
   const loading = models.status === 'loading' || models.status === 'idle';
-  const label = loading ? lastModelLabel(accountId, bot) : models.status === 'error' || models.error ? 'Models unavailable' : !known ? CHOOSE_MODEL : current ? fallbackShort(current.id, current.short) : (planMode ? 'CLI default' : bot.model ? fallbackShort(bot.model) : CHOOSE_MODEL);
+  const pendingLabel = current ? fallbackShort(current.id, current.short) : /^(codex|claude)\//.test(bot.model ?? '') ? fallbackShort(bot.model!) : 'Loading models';
+  const label = models.status === 'error' || models.error ? 'Models unavailable' : loading ? lastModelLabel(accountId, bot) : models.status === 'ready' && !selection.catalogComplete ? pendingLabel : !known ? CHOOSE_MODEL : current ? fallbackShort(current.id, current.short) : (planMode ? 'CLI default' : bot.model ? fallbackShort(bot.model) : CHOOSE_MODEL);
   const rememberedLabel = composerModelLabel(label, models.provider, planMode);
   useEffect(() => { if (known) rememberModelLabel(accountId, bot, rememberedLabel); }, [accountId, bot.id, bot.model, known, rememberedLabel]);
   // Name the plan this model really runs on: a Codex model saved on a Claude account uses the Codex plan.
@@ -120,7 +121,7 @@ export const ComposerModelMenu = memo(function ComposerModelMenu({ bot }: { bot:
   const hasMark = !!(providerBrand(markProvider) ?? providerBrand(known ? models.provider : null));
   const fullEffort = efforts.length ? effort ? effortLabel(effort, current) : 'Default' : '';
   const fastOn = bot.fast && supportsFast(current, models.canFast);
-  const fellBack = known && selection.fellBack ? ` ${fallbackShort(selection.savedModel ?? '')} is not offered by this plan, so the plan default runs.` : '';
+  const fellBack = known && selection.fellBack ? ` ${fallbackShort(selection.savedModel ?? '')} is not on this plan, so the plan default runs.` : '';
   const shown = useComposerLabel(trigger, composerLabelSteps(label, known ? models.provider : null, planMode, models.plan, fullEffort, hasMark));
 
   return (
