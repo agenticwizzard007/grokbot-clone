@@ -215,6 +215,7 @@ final class NeedsYouNotifier: NSObject, ObservableObject, WKHTTPCookieStoreObser
                 guard let target = NeedsYouTarget(item: item) else { notified.insert(item.id); continue }
                 #if os(iOS)
                 guard await RemotePushRegistration.shared.claimLocal(item.id) else { continue }
+                guard !Task.isCancelled, address == currentAddress() else { return }
                 #endif
                 do {
                     try await poster.post(identifier: NeedsYouNotice.identifier(for: item.id), title: NeedsYouNotice.title(botName: item.botName),

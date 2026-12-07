@@ -419,7 +419,7 @@ describe('activation delivery lifecycle', () => {
   it('local and remote delivery share one atomic receipt across off/on', async () => {
     await call(alice, 'POST', '/push/devices', { token: tokenA });
     const seq = question(aliceBot.id, 'One channel?');
-    const itemId = needsYou(alice.userId).find(item => item.seq === seq)!.id;
+    const itemId = needsYou(alice.userId).find(item => item.seq === seq.seq)!.id;
     setOverride(alice.userId, 'remote_push', 'off');
     assert.deepEqual(await (await call(alice, 'POST', '/push/claim', { token: tokenA, itemId })).json(), { claimed: true });
     assert.deepEqual(await (await call(alice, 'POST', '/push/claim', { token: tokenA, itemId })).json(), { claimed: false });
@@ -428,13 +428,13 @@ describe('activation delivery lifecycle', () => {
     assert.equal((await pushPassFor(alice.userId)).sent, 0);
     const second = question(aliceBot.id, 'Remote won?');
     assert.equal((await pushPassFor(alice.userId)).sent, 1);
-    const secondId = needsYou(alice.userId).find(item => item.seq === second)!.id;
+    const secondId = needsYou(alice.userId).find(item => item.seq === second.seq)!.id;
     assert.deepEqual(await (await call(alice, 'POST', '/push/claim', { token: tokenA, itemId: secondId })).json(), { claimed: false });
     assert.equal((await call(bob, 'POST', '/push/claim', { token: tokenA, itemId })).status, 404);
   });
   it('registration carries local receipts even at the exact time boundary', async () => {
     const seq = question(aliceBot.id, 'Already shown locally?');
-    const itemId = needsYou(alice.userId).find(item => item.seq === seq)!.id;
+    const itemId = needsYou(alice.userId).find(item => item.seq === seq.seq)!.id;
     await call(alice, 'POST', '/push/devices', { token: tokenA, notified: [itemId] });
     assert.equal(h.db.prepare('SELECT status FROM push_sent WHERE item_id=?').pluck().get(itemId), 'local');
     setPushSender(new FakePushSender());
