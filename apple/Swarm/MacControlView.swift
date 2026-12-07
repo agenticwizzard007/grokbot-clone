@@ -31,7 +31,11 @@ private enum MacControlBrand {
 
 struct MacControlView: View {
     @ObservedObject var control: MacControlController
-    private var desktopReady: Bool { control.accessibilityAllowed && control.screenRecordingAllowed }
+    #if !SWARM_APP_STORE
+    private var desktopReady: Bool {
+        control.accessibilityAllowed && control.screenRecordingAllowed && control.fullDiskAccess == .granted && control.automationAccess == .granted
+    }
+    #endif
 
     var body: some View {
         #if SWARM_APP_STORE
@@ -91,24 +95,9 @@ struct MacControlView: View {
                             Text("Enable Swarm in System Settings. Status updates when you return.")
                                 .foregroundStyle(MacControlBrand.secondary)
                         }
-                        card {
-                            permissionRow("Accessibility", detail: "Click, type and control apps. Required for input.", allowed: control.accessibilityAllowed) {
-                                control.requestAccessibility()
-                                if !control.accessibilityAllowed { control.openPrivacy("Privacy_Accessibility") }
-                            }
-                            hairline
-                            permissionRow("Screen Recording", detail: "See your screen. Required for screen access.", allowed: control.screenRecordingAllowed) {
-                                control.requestScreenRecording()
-                                if !control.screenRecordingAllowed { control.openPrivacy("Privacy_ScreenCapture") }
-                            }
-                            hairline
-                            settingsRow("Full Disk Access", detail: "Read protected folders and data. Optional; add Swarm in Settings.", pane: "Privacy_AllFiles")
-                            hairline
-                            settingsRow("Automation", detail: "Control other apps. macOS asks for each app.", pane: "Privacy_Automation")
-                        }
-                        Text("If macOS asks you to quit and reopen Swarm, do that before connecting.")
-                            .foregroundStyle(MacControlBrand.secondary)
+                        MacControlPermissionsView(control: control)
                     }
+                    MacControlConnectionPreferences(control: control)
                     DisclosureGroup("Use an existing browser") {
                         VStack(alignment: .leading, spacing: 12) {
                             Text("Agents normally use a separate managed Chrome profile. Desktop access can also use your visible browser windows.")
@@ -133,7 +122,7 @@ struct MacControlView: View {
                 }
                 if let message = control.message { Text(message).foregroundStyle(MacControlBrand.secondary) }
                 HStack(spacing: 10) {
-                    Text(control.connected ? (desktopReady ? "Your Mac is ready." : "Finish screen and input permissions above.") : "Keep Swarm open while agents work.")
+                    Text(control.connected ? (desktopReady ? "Your Mac is ready." : "Connected with limited access. Review the permissions above.") : "Keep Swarm open while agents work.")
                         .foregroundStyle(MacControlBrand.secondary)
                     Spacer(minLength: 8)
                     if control.busy { ProgressView().controlSize(.small) }
@@ -332,16 +321,21 @@ private final class MacControlSettingsClip: NSView {
 struct MacControlMenu: View {
     @ObservedObject var control: MacControlController
     let showControls: () -> Void
+    @Environment(\.openWindow) private var openWindow
     var body: some View {
         #if SWARM_APP_STORE
         Text("Mac control requires the direct-download app")
         Button("Computer & Device Access…", action: showControls)
         #else
         Text("Mac control: \(control.statusLabel)")
+        Button("Set up Mac access...") { openWindow(id: "mac-access"); NSApplication.shared.activate(ignoringOtherApps: true) }
+        Text("Remote control: \(control.allowPhoneControl ? "On" : "Off")")
+        Toggle("Allow control from my phone", isOn: Binding(get: { control.allowPhoneControl }, set: control.setAllowPhoneControl))
+            .disabled(control.accountID.isEmpty)
         if let acting = control.agentStatus.label { Text(acting) }
         if !control.accountID.isEmpty { Text(control.accountLabel) }
         Button("Computer & Device Access…", action: showControls)
-        Button("Stop Mac control", role: .destructive) { control.stopNow() }
+        Button("Stop now", role: .destructive) { control.stopNow() }
             .keyboardShortcut(.escape, modifiers: [.control, .option, .command])
             .disabled(!control.running && !control.busy && !control.restarting)
         Button("Disconnect this Mac", role: .destructive) { control.disconnect() }.disabled(!control.canDisconnect)
@@ -356,7 +350,8 @@ struct MacControlMenuLabel: View {
         Label("Swarm", systemImage: "desktopcomputer")
         #else
         Label(control.agentStatus.label ?? (control.running ? "Swarm Mac control running" : "Swarm Mac control stopped"),
-              systemImage: control.running ? "desktopcomputer.and.arrow.down" : "desktopcomputer")
+              systemImage: control.agentStatus.controller != nil ? "iphone.radiowaves.left.and.right" : (control.running ? "desktopcomputer.and.arrow.down" : "desktopcomputer"))
+            .accessibilityLabel(control.agentStatus.controller.map { "Controlled from \($0)" } ?? "Swarm Mac control \(control.statusLabel)")
         #endif
     }
 }
@@ -479,5 +474,125 @@ private final class MacAgentIndicatorPanel: NSPanel {
 /// Works on the first click even though its panel never becomes key.
 private final class MacIndicatorButton: NSButton {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+#endif
+
+#if os(macOS) && !SWARM_APP_STORE
+struct MacControlPermissionsView: View {
+    @ObservedObject var control: MacControlController
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            row("Accessibility", status: control.accessibilityAllowed ? .granted : .missing,
+                detail: "Click, type and control apps.", pane: "Privacy_Accessibility") { control.requestAccessibility() }
+            Divider()
+            row("Screen Recording", status: control.screenRecordingAllowed ? .granted : .missing,
+                detail: "Show your Mac's screen to your phone and approved agents.", pane: "Privacy_ScreenCapture") { control.requestScreenRecording() }
+            Divider()
+            row("Full Disk Access", status: control.fullDiskAccess,
+                detail: "Access protected folders. Status is a read-only heuristic, not a guarantee for every file.", pane: "Privacy_AllFiles") { }
+            Divider()
+            row("Automation", status: control.automationAccess,
+                detail: "Allow Apple Events to System Events. Other apps may ask separately.", pane: "Privacy_Automation") { control.requestAutomation() }
+            if control.screenRestartSuggested {
+                Text("If you enabled Screen Recording, restart Swarm to apply the change.").font(.callout).foregroundStyle(.secondary)
+                Button("Restart Swarm") { control.restartSwarm() }
+            }
+            Text("macOS requires you to approve access on this Mac. Input Monitoring is not required.").font(.callout).foregroundStyle(.secondary)
+        }.padding(14)
+    }
+    private func row(_ name: String, status: MacPermissionState, detail: String, pane: String, request: @escaping () -> Void) -> some View {
+        HStack(spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(name).font(.headline)
+                Text(detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(status.rawValue).foregroundStyle(status == .granted ? Color.green : Color.secondary)
+            }
+            Spacer()
+            Button(status == .granted ? "Settings" : "Enable") {
+                if status != .granted { request() }
+                control.openPrivacy(pane)
+            }
+        }
+    }
+}
+
+struct MacControlConnectionPreferences: View {
+    @ObservedObject var control: MacControlController
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Toggle("Allow control from my phone", isOn: Binding(get: { control.allowPhoneControl }, set: control.setAllowPhoneControl))
+                .disabled(control.accountID.isEmpty)
+            Toggle("Connect automatically when Swarm opens", isOn: Binding(get: { control.connectAutomatically }, set: control.setConnectAutomatically))
+                .disabled(!control.savedPairing)
+            Text("Enabled after your first connection. Uses only this account's saved grant. Stop keeps it off until you choose Connect again.")
+                .font(.callout).foregroundStyle(.secondary)
+            Toggle("Open Swarm at login", isOn: Binding(get: { control.loginEnabled }, set: control.setOpenAtLogin))
+            HStack {
+                Text(control.loginStatus).font(.callout).foregroundStyle(.secondary)
+                Button("Login Items settings") { control.openLoginSettings() }
+            }
+            Toggle("Keep Mac awake while Swarm is on", isOn: $control.keepAwake)
+            Text("While connected, Swarm prevents idle system sleep. Display sleep is allowed. A closed lid on battery still sleeps.")
+                .font(.callout).foregroundStyle(.secondary)
+            if control.keepAwake && control.connected {
+                Text(control.awakeHeld ? "Keeping your Mac awake" : "Could not keep your Mac awake. Check Energy settings.").font(.callout)
+            }
+        }
+    }
+}
+
+struct MacControlOnboardingView: View {
+    @ObservedObject var control: MacControlController
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismiss) private var dismiss
+    @State private var step = 0
+    private let titles = ["Sign in", "Approve agent access", "Allow macOS permissions", "Connect this Mac"]
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text("Set up Mac access").font(.largeTitle)
+            Text("Step \(step + 1) of 4: \(titles[step])").font(.headline)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    if step == 0 {
+                        Text(control.accountID.isEmpty ? "Sign in in the main Swarm window, then return here." : "Signed in as \(control.accountLabel)")
+                        Text(control.serverLabel).foregroundStyle(.secondary).textSelection(.enabled)
+                        Button("Open Swarm to sign in") { openWindow(id: "main") }
+                    } else if step == 1 {
+                        Text("Approved agents act as your Mac user. Commands, files and screen content may reach your Swarm server and configured AI providers.")
+                        Toggle("Terminal, run commands and installed tools", isOn: $control.consent.terminal)
+                        Toggle("Files, read, change and delete accessible files", isOn: $control.consent.files)
+                        Toggle("Browsers, use websites and signed-in pages", isOn: $control.consent.browsers)
+                        Toggle("Desktop, see the screen, click and type", isOn: $control.consent.desktop)
+                        Button("Approve all") { control.consent = MacControlConsent(terminal: true, files: true, browsers: true, desktop: true) }
+                    } else if step == 2 {
+                        MacControlPermissionsView(control: control)
+                        Text("You can continue with limited access. Missing permissions prevent the corresponding screen, input, protected-file or app actions.")
+                            .font(.callout).foregroundStyle(.secondary)
+                    } else {
+                        MacControlConnectionPreferences(control: control)
+                        Text("Keep Swarm running to reach this Mac from your phone. Stop now or \(MacStopShortcut.symbols) always ends control.")
+                        if let message = control.message { Text(message).foregroundStyle(.secondary) }
+                        if let failure = control.failure { Text(failure).foregroundStyle(.red) }
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(4)
+            }
+            HStack {
+                Button("Close") { dismiss() }
+                Spacer()
+                if step > 0 { Button("Back") { step -= 1 } }
+                if control.running || control.busy || control.restarting { Button("Stop now") { control.stopNow() } }
+                if step < 3 {
+                    Button("Continue") { step += 1 }
+                        .disabled((step == 0 && control.accountID.isEmpty) || (step == 1 && !control.consent.complete))
+                } else if control.connected {
+                    Button("Done") { dismiss() }.buttonStyle(.borderedProminent)
+                } else {
+                    Button("Connect this Mac") { control.start() }.buttonStyle(.borderedProminent).disabled(!control.canStart)
+                }
+            }
+        }
+        .padding(24).frame(width: 620, height: 650)
+        .task { control.refreshPermissions(); await control.refresh() }
+    }
 }
 #endif

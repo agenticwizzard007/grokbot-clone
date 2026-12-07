@@ -47,9 +47,9 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSScreenCaptureUsageDescription</key>
-	<string>When you enable Use this Mac, Swarm shares your screen with the bots you approve so they can see what they are doing. Stop control at any time with Control+Option+Command+Esc.</string>
+	<string>When you connect this Mac, Swarm shares its screen with your linked phone and the agents you approve. Stop control at any time with Control+Option+Command+Esc.</string>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>When you enable Use this Mac, Swarm may automate apps and browsers you approve to carry out your bots’ tasks.</string>
+	<string>When you connect this Mac, Swarm uses Apple Events to control System Events and apps you approve for tasks from your phone and agents.</string>
 	<key>SUFeedURL</key>
 	<string>https://github.com/agenticwizzard007/grokbot-clone/releases/download/mac-latest/appcast.xml</string>
 	<key>SUPublicEDKey</key>

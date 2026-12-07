@@ -91,7 +91,7 @@ test('local companion browser, lifecycle and legacy Linux regressions', { skip: 
     assert.equal(connection.hello.mode, 'desktop');
     assert.equal(connection.hello.desktop, true);
     assert.equal(connection.hello.headless, false);
-    assert.deepEqual(connection.hello.capabilities, { shell: true, browser: true });
+    assert.deepEqual(connection.hello.capabilities, { shell: true, browser: true, halt: true, cli: true });
     assert.deepEqual(await rpc(connection, 'captcha'), { captcha: null });
     const nav = await browser(connection, 'browser_navigate', { url });
     assert.match(text(nav), /Local fixture/);
@@ -123,7 +123,7 @@ test('local companion browser, lifecycle and legacy Linux regressions', { skip: 
 
   await t.test('desktop remains usable and reports false capability when a bundled MCP override is missing', async () => {
     const { connection, child } = await launch(['--desktop', '--local-device', '--playwright-mcp', path.join(root, 'missing.js')], 'missing');
-    assert.deepEqual(connection.hello.capabilities, { shell: true, browser: false });
+    assert.deepEqual(connection.hello.capabilities, { shell: true, browser: false, halt: true, cli: true });
     const result = await rpc(connection, 'shell', { command: 'printf desktop-shell' });
     assert.equal(result.exit_code, 0); assert.match(result.output, /desktop-shell/);
     await assert.rejects(rpc(connection, 'browser', { tool: 'browser_snapshot' }), /bundled @playwright\/mcp/);

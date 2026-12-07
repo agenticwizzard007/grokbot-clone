@@ -26,7 +26,7 @@ iPhone app (WebView, signed in)            Swarm server                         
 - **Brute force.** Wrong short codes are limited per IP and per account (10 per 10 minutes, then a 15 minute lockout) and globally (300 per 10 minutes). Locked-out attempts get 429 with `retryAfter`.
 - **Origin checks.** All `/api/mac/*` writes go through `requestBoundary` (Origin and `sec-fetch-site`). The viewer socket keeps the existing Origin and cross-site checks.
 - **Revocation.** Unlink from the phone (Your Mac), the Mac (Settings > Phone or Computer) or the web. Revoking ends live control at once (viewer sockets close with 4403), and ends the session the link issued.
-- **Stop.** Stop on the phone halts the Mac's companion (exit reason `halted`; the Mac app does not restart it) and stops running agents. Stop on the Mac (the indicator, Control+Option+Command+Esc, Disconnect or Quit) always wins: the companion tells the server first, every phone session ends, and phone input and agent computer actions are refused until the user chooses Connect this Mac on the Mac. Automatic restarts by the Mac app pass `--restarted` and never lift a Stop.
+- **Stop.** Stop on the phone halts the Mac's companion (exit reason `halted`; the Mac app does not restart it) and stops running agents. Stop on the Mac (the indicator, Control+Option+Command+Esc or Disconnect) always wins: the companion tells the server first, every phone session ends, and phone input and agent computer actions are refused until the user chooses Connect this Mac on the Mac. Automatic restarts by the Mac app pass `--restarted` and never lift a Stop.
 - **Audit.** `mac_control_audit` records link create, exchange and revoke, pairing, cross-account attempts, live screen opens, remote input (at most one row per device per minute), opened apps and page hosts, runs, Stop, local Stop, CLI connect and sign-in. It never stores typed text, keys, full URLs, screenshots, codes, tokens or credentials. Recent entries show in Settings > Phone, Settings > Computer and Your Mac.
 - **Rate limits** (per device and per account): input 400 and 800 per 10 seconds, open app or URL 10 and 20 per minute, live screen sessions 20 and 40 per minute, runs 10 and 20 per minute, link codes 10 per minute. Errors are 429 with a plain message such as "Too many apps or pages opened. Try again in 12 seconds." Stop is never limited.
 
@@ -36,10 +36,29 @@ Exchanging a link code on a phone that is not signed in creates a normal Swarm s
 
 ## Setup
 
-1. Install the Mac app (https://github.com/agenticwizzard007/grokbot-clone/releases/download/mac-latest/Swarm-macOS.dmg), sign in, and choose Connect this Mac.
+1. Install the direct-download Mac app (https://github.com/agenticwizzard007/grokbot-clone/releases/download/mac-latest/Swarm-macOS.dmg). Its first-run **Set up Mac access** window checks sign-in, asks for four agent consents, shows each macOS permission, and offers **Connect this Mac**. Reopen it from the Mac Control menu or menu bar. App Store/TestFlight Mac builds stay sandboxed and do not offer full-device control.
 2. On the Mac: Settings > Phone shows a QR code, a short code, a copyable link and a countdown. New code replaces the old one.
 3. On the iPhone: open Swarm and choose Link another computer (also on the sign-in screen as Link to your Mac). Scan the QR code, enter the code, or paste the link (`https://<server>/link#t=...` or `so.swarms.app://link?t=...`). Confirm, and the phone is linked and signed in.
 4. Already signed in on the phone with the same account? Your Mac > Use this device without a code pairs it after an explicit confirmation.
+
+## What the owner must approve on the Mac
+
+| Permission | Live status and owner action |
+| --- | --- |
+| Accessibility | Granted / Missing. Enable Swarm in Accessibility settings for clicks and typing. |
+| Screen Recording | Granted / Missing. Enable Swarm in Screen Recording settings to share the display. Use Restart Swarm if macOS needs a relaunch. |
+| Full Disk Access | Granted / Missing / Not determined. Enable it for protected files. The read-only TCC/Safari path probe is a heuristic, not a global grant API. |
+| Automation | Granted / Missing / Not asked yet, with Not determined for unexpected errors. Enable requests Apple Events permission for System Events and opens Automation settings. Other apps ask separately. |
+
+These controls open the exact Privacy & Security panes. Status refreshes on activation and every second. macOS cannot grant these permissions programmatically. No Input Monitoring permission is required; desktop input uses Accessibility and Stop is a Carbon hot key.
+
+After the first successful fully consented connection, **Connect automatically when Swarm opens** defaults on, scoped to that account and server in Keychain. It reuses the saved grant and never pairs anew. Stop from either device prevents automatic restart; choose Connect explicitly to resume. Ordinary Quit goes offline and preserves reconnect eligibility. A saved-grant relaunch never clears a server Stop latch. **Open Swarm at login** is a separate Login Items setting and may require approval on the Mac.
+
+**Keep Mac awake while Swarm is on** defaults off. While connected, it prevents idle system sleep without preventing display sleep. Turning it off, losing the connection, Stop, Disconnect and Quit release the assertion. A closed lid on battery still sleeps.
+
+**Allow control from my phone** appears in setup, Settings > Computer and the menu bar, defaults on, and is saved with the scoped grant. Off immediately aborts phone work and refuses new phone input locally, while leaving agent tasks available. Hello includes `remoteControl: boolean`; the companion also sends `{ "type": "remote-control", "allowed": boolean }` immediately after hello and after every local change. The server closes live viewers when disabled; the local guard also protects against older servers. The full-desktop RPC namespace is `__desktop`; `input` and requests marked `remoteControl: true` are also guarded. Cleanup operations remain allowed. Cloud computer behavior is unchanged.
+
+A distinct phone icon and **Controlled from <device name>** label identify remote viewing/control in the menu bar. Its menu reports Remote control On/Off, the controller, and **Stop now**.
 
 ## iPhone app entry points
 

@@ -8,6 +8,15 @@ struct MacControlGrant: Codable {
     let token: String
     let consent: MacControlConsent
     let version: Int
+    // Optional fields keep old grants readable, but only an observed connection enables relaunch.
+    var connectedOnce: Bool? = nil
+    var connectAutomatically: Bool? = nil
+    var stoppedByUser: Bool? = nil
+    var remoteControl: Bool? = nil
+
+    var allowsAutomaticReconnect: Bool {
+        connectedOnce == true && connectAutomatically == true && stoppedByUser != true && consent.complete
+    }
 }
 
 struct MacControlTokenStore {

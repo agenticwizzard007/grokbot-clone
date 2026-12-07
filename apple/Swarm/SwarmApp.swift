@@ -41,6 +41,11 @@ struct SwarmApp: App {
                 Button("Go Home") { model.loadHome() }.keyboardShortcut("h", modifiers: [.command, .shift])
             }
         }
+        #if !SWARM_APP_STORE
+        Window("Set up Mac access", id: "mac-access") {
+            MacControlOnboardingView(control: model.macControl)
+        }.windowResizability(.contentSize)
+        #endif
         MenuBarExtra {
             MacControlMenu(control: model.macControl) {
                 NSApplication.shared.activate(ignoringOtherApps: true)
@@ -59,6 +64,9 @@ struct SwarmApp: App {
         ContentView(model: model)
             .onChange(of: scenePhase) { _, phase in if phase == .active { model.resume() } }
             .modifier(NotificationsMount(model: model))
+            #if os(macOS) && !SWARM_APP_STORE
+            .task { if model.macControl.offerOnboarding() { openWindow(id: "mac-access") } }
+            #endif
             #if DEBUG && os(macOS)
             // Debug only: the parity launch smoke (--parity-server ...); does nothing without those arguments.
             .task { await MacParityLaunch.run(model: model) }

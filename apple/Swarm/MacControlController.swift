@@ -6,6 +6,10 @@ import Combine
 import CoreGraphics
 import Darwin
 import WebKit
+#if !SWARM_APP_STORE
+import ServiceManagement
+import IOKit.pwr_mgt
+#endif
 
 @MainActor
 final class MacControlController: NSObject, ObservableObject, WKHTTPCookieStoreObserver {
@@ -32,7 +36,7 @@ final class MacControlController: NSObject, ObservableObject, WKHTTPCookieStoreO
     @Published private(set) var serverLabel: String
     @Published private(set) var stopping = false
     @Published private(set) var running = false { didSet { updateStopShortcut() } }
-    @Published private(set) var connected = false
+    @Published private(set) var connected = false { didSet { updateAwake() } }
     @Published private(set) var busy = false { didSet { updateStopShortcut() } }
     /// Which Bots are acting on this Mac now, from the companion's private status file.
     @Published private(set) var agentStatus = MacAgentStatus.idle { didSet { updateIndicator() } }
@@ -44,6 +48,27 @@ final class MacControlController: NSObject, ObservableObject, WKHTTPCookieStoreO
     @Published private(set) var screenRecordingAllowed = false
     @Published private(set) var message: String?
     @Published private(set) var failure: String?
+
+    #if !SWARM_APP_STORE
+    @Published private(set) var fullDiskAccess: MacPermissionState = .unknown
+    @Published private(set) var automationAccess: MacPermissionState = .notAsked
+    @Published private(set) var screenRestartSuggested = false
+    @Published private(set) var connectAutomatically = false
+    @Published private(set) var allowPhoneControl = true
+    @Published var keepAwake = UserDefaults.standard.bool(forKey: "MacControlKeepAwake") {
+        didSet { UserDefaults.standard.set(keepAwake, forKey: "MacControlKeepAwake"); updateAwake() }
+    }
+    @Published private(set) var awakeHeld = false
+    @Published private(set) var loginEnabled = false
+    @Published private(set) var loginStatus = "Off"
+    private let awake = MacAwakeLease(power: MacSystemPowerAPI())
+    private var nativeInput: FileHandle?
+    private var loadedPreferencesScope: MacControlScope?
+    private var reconnectChecked = Set<String>()
+    private var onboardingOffered = false
+    private var screenPrompted = false
+    private var relaunching = false
+    #endif
 
     private var address: ServerAddress
     private let api: MacControlAPI
@@ -62,8 +87,8 @@ final class MacControlController: NSObject, ObservableObject, WKHTTPCookieStoreO
     private var refreshing = false
     private var startedAt: Date?
     private var hasConnected = false
-    /// The user chose Connect in this app session. Only such a connection is ever restarted automatically;
-    /// a relaunch, Stop, Disconnect or any account/server/consent change clears it.
+    /// Explicit Connect or a verified saved-grant relaunch authorizes bounded crash recovery.
+    /// Stop, Disconnect and context changes clear it.
     private var sessionApproved = false
     private var restartAttempts = 0
     private var restartTask: Task<Void, Never>?
@@ -84,7 +109,7 @@ final class MacControlController: NSObject, ObservableObject, WKHTTPCookieStoreO
     var canStart: Bool { false }
     var canDisconnect: Bool { false }
     #else
-    var canStart: Bool { identity != nil && consent.complete && browserReady && !busy && !running && !stopping }
+    var canStart: Bool { identity != nil && consent.complete && browserReady && !busy && !running && !stopping && !relaunching }
     var canDisconnect: Bool { identity != nil && !busy && (localSelected || savedPairing || running) }
     #endif
     var statusLabel: String { stopping ? "Stopping…" : restarting ? "Restarting…" : running ? (connected ? "Running · connected" : "Running · connecting") : "Stopped" }
@@ -132,6 +157,18 @@ final class MacControlController: NSObject, ObservableObject, WKHTTPCookieStoreO
         let previouslyRecording = screenRecordingAllowed
         accessibilityAllowed = AXIsProcessTrusted()
         screenRecordingAllowed = CGPreflightScreenCaptureAccess()
+        #if !SWARM_APP_STORE
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        fullDiskAccess = MacPermissionPolicy.fullDiskAccess(paths: ["Library/Application Support/com.apple.TCC/TCC.db", "Library/Safari"].map { home.appendingPathComponent($0).path }) { path in
+            let fd = Darwin.open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+            guard fd >= 0 else { return errno }
+            Darwin.close(fd)
+            return nil
+        }
+        automationAccess = MacPermissionPolicy.automation(automationPermission(ask: false))
+        if screenPrompted && !previouslyRecording { screenRestartSuggested = true }
+        refreshLoginStatus()
+        #endif
         if running && ((previouslyAccessible && !accessibilityAllowed) || (previouslyRecording && !screenRecordingAllowed)) {
             stop(message: "A required macOS permission was withdrawn. Mac control stopped. Allow access in System Settings and approve again.")
             consent = MacControlConsent()
@@ -145,6 +182,10 @@ final class MacControlController: NSObject, ObservableObject, WKHTTPCookieStoreO
     }
 
     func requestScreenRecording() {
+        #if !SWARM_APP_STORE
+        screenPrompted = true
+        screenRestartSuggested = true
+        #endif
         _ = CGRequestScreenCaptureAccess()
         refreshPermissions()
     }
@@ -163,6 +204,10 @@ final class MacControlController: NSObject, ObservableObject, WKHTTPCookieStoreO
         restartTask = nil
         restarting = false
         restartAttempts = 0
+        #if !SWARM_APP_STORE
+        guard updateGrant({ $0.stoppedByUser = false; $0.remoteControl = allowPhoneControl }) else { return }
+        UserDefaults.standard.set(false, forKey: "MacControlStopPending")
+        #endif
         launch(automatic: false)
         sessionApproved = running || busy
     }
@@ -204,6 +249,9 @@ final class MacControlController: NSObject, ObservableObject, WKHTTPCookieStoreO
                     let verified = try await self.api.identity(address: target)
                     try self.check(expected, binding: approved.binding, current: verified.binding, consent: approvedConsent, address: target, browserEndpoint: approvedEndpoint)
                     grant = MacControlGrant(scope: current.binding.scope, token: token, consent: approvedConsent, version: 1)
+                    #if !SWARM_APP_STORE
+                    grant?.remoteControl = self.allowPhoneControl
+                    #endif
                     try self.tokens.save(grant!)
                 }
                 try await self.api.validate(current, address: target)
@@ -213,15 +261,30 @@ final class MacControlController: NSObject, ObservableObject, WKHTTPCookieStoreO
                 let activityFile = try MacControlStatusFile()
                 let process = Process()
                 process.executableURL = payload.host
+                #if !SWARM_APP_STORE
                 process.arguments = [payload.node.path] + MacControlPolicy.arguments(companion: payload.companion, tokenFile: file.url,
                                     address: target, parentPID: getpid(), playwright: payload.playwright, statusFile: activityFile.url, browserCDP: approvedEndpoint,
-                                    restarted: automatic)
+                                    restarted: automatic, nativeCommands: true, remoteControl: self.allowPhoneControl)
+                #else
+                throw MacControlError.unavailable("Full Mac control requires the direct-download app.")
+                #endif
                 process.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
                 process.environment = payload.environment()
                 // Companion messages can contain credentials or task data. Do not persist or echo them.
                 process.standardOutput = FileHandle.nullDevice
                 process.standardError = FileHandle.nullDevice
+                #if !SWARM_APP_STORE
+                let pipe = Pipe()
+                // A companion can exit between the live status check and a setting change.
+                // Report EPIPE through FileHandle instead of terminating the Mac app.
+                guard fcntl(pipe.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1) == 0 else {
+                    throw MacControlError.unavailable("Could not open the Mac companion's settings channel.")
+                }
+                process.standardInput = pipe
+                self.nativeInput = pipe.fileHandleForWriting
+                #else
                 process.standardInput = FileHandle.nullDevice
+                #endif
                 process.terminationHandler = { [weak self] stopped in
                     Task { @MainActor in self?.childExited(stopped) }
                 }
@@ -253,7 +316,10 @@ final class MacControlController: NSObject, ObservableObject, WKHTTPCookieStoreO
               binding.permits(current, consent: consent), self.consent == consent else { throw MacControlError.contextChanged }
     }
 
-    func stop(message: String = "Mac control stopped. Your account stays in local mode while this Mac is offline.") {
+    func stop(message: String = "Mac control stopped. Your account stays in local mode while this Mac is offline.", disableReconnect: Bool = true) {
+        #if !SWARM_APP_STORE
+        if disableReconnect { suspendReconnect() }
+        #endif
         generation = UUID()
         operation?.cancel()
         operation = nil
@@ -265,6 +331,10 @@ final class MacControlController: NSObject, ObservableObject, WKHTTPCookieStoreO
         if let child { processLifecycle.stop(child) }
         stopping = processLifecycle.isStopping
         child = nil
+        #if !SWARM_APP_STORE
+        try? nativeInput?.close()
+        nativeInput = nil
+        #endif
         tokenFile?.remove()
         tokenFile = nil
         statusFile?.remove()
@@ -285,7 +355,6 @@ final class MacControlController: NSObject, ObservableObject, WKHTTPCookieStoreO
     /// The menu, the global shortcut and the indicator's Stop button: stops the companion and its owned
     /// work (in-flight input, shell and browser actions end with it) and any pending restart.
     func stopNow() {
-        guard running || busy || restarting else { return }
         stop()
     }
 
@@ -360,6 +429,9 @@ final class MacControlController: NSObject, ObservableObject, WKHTTPCookieStoreO
     }
 
     func refresh() async {
+        #if !SWARM_APP_STORE
+        guard !relaunching else { return }
+        #endif
         guard !refreshing, !busy else { return }
         refreshing = true
         defer { refreshing = false }
@@ -379,7 +451,24 @@ final class MacControlController: NSObject, ObservableObject, WKHTTPCookieStoreO
             let status = try await api.status(identity: current, address: target)
             guard generation == expected, identity?.binding == current.binding, address == target else { return }
             localSelected = status.enabled
-            savedPairing = try tokens.read(current.binding.scope) != nil
+            let savedGrant = try tokens.read(current.binding.scope)
+            savedPairing = savedGrant != nil
+            #if !SWARM_APP_STORE
+            if loadedPreferencesScope != current.binding.scope {
+                loadedPreferencesScope = current.binding.scope
+                connectAutomatically = savedGrant?.connectAutomatically ?? false
+                allowPhoneControl = savedGrant?.remoteControl ?? true
+                if let savedGrant { consent = savedGrant.consent }
+            }
+            if !running && !restarting && !stopping && !reconnectChecked.contains(current.binding.scope.storageKey) {
+                reconnectChecked.insert(current.binding.scope.storageKey)
+                if savedGrant?.allowsAutomaticReconnect == true && status.enabled && status.paired && !UserDefaults.standard.bool(forKey: "MacControlStopPending") {
+                    launch(automatic: true)
+                    sessionApproved = running || busy
+                    return
+                }
+            }
+            #endif
             if running {
                 if !status.enabled || !status.paired { stop(message: "The server disabled or revoked this Mac connection."); return }
                 if status.connected {
@@ -388,6 +477,15 @@ final class MacControlController: NSObject, ObservableObject, WKHTTPCookieStoreO
                         return
                     }
                     connected = true
+                    #if !SWARM_APP_STORE
+                    if !hasConnected {
+                        _ = updateGrant { grant in
+                            grant.connectedOnce = true
+                            if grant.connectAutomatically == nil { grant.connectAutomatically = true }
+                        }
+                        UserDefaults.standard.set(true, forKey: "MacControlOnboardingComplete")
+                    }
+                    #endif
                     hasConnected = true
                     disconnectedSince = nil
                     if connectedSince == nil { connectedSince = Date() }
@@ -460,6 +558,11 @@ final class MacControlController: NSObject, ObservableObject, WKHTTPCookieStoreO
         browserEndpointApproved = false
         savedPairing = false
         localSelected = false
+        #if !SWARM_APP_STORE
+        loadedPreferencesScope = nil
+        connectAutomatically = false
+        allowPhoneControl = true
+        #endif
     }
 
     nonisolated func cookiesDidChange(in cookieStore: WKHTTPCookieStore) {
@@ -480,7 +583,7 @@ final class MacControlController: NSObject, ObservableObject, WKHTTPCookieStoreO
         let savedGrant = identity.flatMap { try? tokens.read($0.binding.scope) } != nil
         let attempt = restartAttempts
         // Also reap descendants after unexpected exits.
-        stop(message: "The Mac companion stopped. Your account stays local and offline.")
+        stop(message: "The Mac companion stopped. Your account stays local and offline.", disableReconnect: false)
         // Restart only the connection the user started in this session, while its grant, account, server
         // and consent are unchanged (launch rechecks all of them), with backoff and a small limit.
         if let delay = MacControlRestartPolicy.delay(attempt: attempt, sessionApproved: approved, consentComplete: consent.complete,
@@ -500,6 +603,9 @@ final class MacControlController: NSObject, ObservableObject, WKHTTPCookieStoreO
             }
             return
         }
+        #if !SWARM_APP_STORE
+        suspendReconnect()
+        #endif
         switch reason {
         case "halted": failure = "Stopped from your phone. Nothing runs on this Mac until you choose Connect this Mac again."
         case "replaced": failure = "Another Swarm companion connected with this account, so this one stopped."
@@ -516,15 +622,134 @@ final class MacControlController: NSObject, ObservableObject, WKHTTPCookieStoreO
         return "The Mac control operation failed. Check the installed app, Keychain, and your macOS permissions, then try again."
     }
 
+    private func updateAwake() {
+        #if !SWARM_APP_STORE
+        awakeHeld = awake.update(connected: running && connected, enabled: keepAwake)
+        #endif
+    }
+
+    #if !SWARM_APP_STORE
+    func offerOnboarding() -> Bool {
+        #if DEBUG
+        // The parity harness owns its windows and drives the fixture explicitly.
+        if ProcessInfo.processInfo.arguments.contains("--parity-server") { return false }
+        #endif
+        guard !onboardingOffered, !UserDefaults.standard.bool(forKey: "MacControlOnboardingComplete") else { return false }
+        onboardingOffered = true
+        return true
+    }
+
+    private func automationPermission(ask: Bool) -> OSStatus {
+        let target = NSAppleEventDescriptor(bundleIdentifier: "com.apple.systemevents")
+        return AEDeterminePermissionToAutomateTarget(target.aeDesc, typeWildCard, typeWildCard, ask)
+    }
+    func requestAutomation() {
+        automationAccess = MacPermissionPolicy.automation(automationPermission(ask: true))
+        openPrivacy("Privacy_Automation")
+    }
+    func restartSwarm() {
+        guard !relaunching else { return }
+        relaunching = true
+        // Finish owned work before opening another instance, so the two companions
+        // can never compete for the same saved grant or browser profile.
+        stopForQuit()
+        let config = NSWorkspace.OpenConfiguration()
+        config.createsNewApplicationInstance = true
+        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: config) { _, error in
+            Task { @MainActor in
+                if error == nil { NSApplication.shared.terminate(nil) }
+                else {
+                    self.relaunching = false
+                    self.failure = "Could not reopen Swarm. Quit and open it from Applications."
+                }
+            }
+        }
+    }
+    func refreshLoginStatus() {
+        switch SMAppService.mainApp.status {
+        case .enabled: loginEnabled = true; loginStatus = "On"
+        case .requiresApproval: loginEnabled = false; loginStatus = "Needs approval in Login Items"
+        case .notRegistered: loginEnabled = false; loginStatus = "Off"
+        case .notFound: loginEnabled = false; loginStatus = "Move Swarm to Applications first"
+        @unknown default: loginEnabled = false; loginStatus = "Not determined"
+        }
+    }
+    func setOpenAtLogin(_ enabled: Bool) {
+        do {
+            if enabled { try SMAppService.mainApp.register() }
+            else { try SMAppService.mainApp.unregister() }
+        } catch { failure = "Could not change Open Swarm at login. Check Login Items in System Settings." }
+        refreshLoginStatus()
+    }
+    func openLoginSettings() { SMAppService.openSystemSettingsLoginItems() }
+
+    @discardableResult private func updateGrant(_ change: (inout MacControlGrant) -> Void) -> Bool {
+        guard let scope = identity?.binding.scope else { return false }
+        do {
+            guard var grant = try tokens.read(scope) else { return true }
+            change(&grant)
+            try tokens.save(grant)
+            connectAutomatically = grant.connectAutomatically ?? false
+            return true
+        } catch { failure = safeMessage(error); return false }
+    }
+    private func suspendReconnect() {
+        // Nonsecret fail-closed fallback if Keychain cannot be updated during Stop.
+        if identity != nil && !updateGrant({ $0.stoppedByUser = true }) { UserDefaults.standard.set(true, forKey: "MacControlStopPending") }
+        if let scope = identity?.binding.scope { reconnectChecked.insert(scope.storageKey) }
+    }
+    func setConnectAutomatically(_ enabled: Bool) {
+        _ = updateGrant { $0.connectAutomatically = enabled }
+    }
+    func setAllowPhoneControl(_ allowed: Bool) {
+        guard !accountID.isEmpty else { return }
+        // Disabling must reach the running child even if Keychain is unavailable.
+        if !allowed { allowPhoneControl = false }
+        let saved = updateGrant { $0.remoteControl = allowed }
+        if allowed && !saved { return }
+        allowPhoneControl = allowed
+        if !saved {
+            // A stale saved On value must not enable control on the next launch.
+            UserDefaults.standard.set(true, forKey: "MacControlStopPending")
+            stop(message: "Mac control stopped because its phone-control preference could not be saved. Unlock Keychain and choose Connect again.")
+            return
+        }
+        if running && !sendNative(["type": "remote-control", "allowed": allowed]) {
+            stop(message: "Mac control stopped because its phone-control setting could not be applied.")
+        }
+    }
+    @discardableResult private func sendNative(_ value: [String: Any]) -> Bool {
+        guard let nativeInput, let data = try? JSONSerialization.data(withJSONObject: value) else { return false }
+        do { try nativeInput.write(contentsOf: data + Data([10])); return true }
+        catch { return false }
+    }
+    #endif
+
     private func shutdown() {
         monitor?.cancel()
         stopHotKey.unregister()
         for observer in workspaceObservers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
         workspaceObservers.removeAll()
-        stop(message: "Mac control stopped because Swarm is quitting.")
+        stopForQuit()
+        cookieStore.remove(self)
+    }
+
+    private func stopForQuit() {
+        #if !SWARM_APP_STORE
+        // A phone Stop racing with app termination must survive relaunch too.
+        if statusFile?.read()?.reason != nil { suspendReconnect() }
+        // Ask the local child to quit without setting the server's Stop latch. Wait only
+        // for its private-file acknowledgement, never for a network response.
+        if running, sendNative(["type": "prepare-quit"]) {
+            let deadline = ProcessInfo.processInfo.systemUptime + 0.5
+            while statusFile?.read()?.quitting != true && child?.isRunning == true && ProcessInfo.processInfo.systemUptime < deadline {
+                Thread.sleep(forTimeInterval: 0.01)
+            }
+        }
+        #endif
+        stop(message: "Mac control stopped because Swarm is quitting.", disableReconnect: false)
         processLifecycle.finishForQuit()
         stopping = processLifecycle.isStopping
-        cookieStore.remove(self)
     }
 }
 
@@ -618,5 +843,17 @@ private struct MacControlPayload {
                 "PATH": node.deletingLastPathComponent().path + ":/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
                 "TMPDIR": NSTemporaryDirectory(), "LANG": "en_US.UTF-8", "LC_CTYPE": "UTF-8"]
     }
+}
+#endif
+
+#if os(macOS) && !SWARM_APP_STORE
+private struct MacSystemPowerAPI: MacPowerAPI {
+    func preventIdleSleep() -> UInt32? {
+        var assertion: IOPMAssertionID = 0
+        let result = IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleSystemSleep as CFString,
+            IOPMAssertionLevel(kIOPMAssertionLevelOn), "Swarm is on so your phone can reach this Mac" as CFString, &assertion)
+        return result == kIOReturnSuccess ? assertion : nil
+    }
+    func release(_ assertion: UInt32) { _ = IOPMAssertionRelease(assertion) }
 }
 #endif

@@ -63,12 +63,14 @@ enum MacControlPolicy {
         return url.absoluteString
     }
 
-    static func arguments(companion: URL, tokenFile: URL, address: ServerAddress, parentPID: Int32, playwright: URL, statusFile: URL? = nil, browserCDP: String? = nil, restarted: Bool = false) -> [String] {
+    static func arguments(companion: URL, tokenFile: URL, address: ServerAddress, parentPID: Int32, playwright: URL, statusFile: URL? = nil, browserCDP: String? = nil, restarted: Bool = false, nativeCommands: Bool = false, remoteControl: Bool = true) -> [String] {
         var args = [companion.path, "--desktop", "--local-device", "--token-file", tokenFile.path,
          "--server", address.url.absoluteString, "--parent-pid", String(parentPID), "--playwright-mcp", playwright.path]
         if let statusFile { args += ["--status-file", statusFile.path] }
         if let browserCDP { args += ["--browser-cdp", browserCDP] }
         // An automatic restart never lifts a Stop (from this Mac or a linked phone); only the user's own Connect does.
+        if nativeCommands { args.append("--native-commands") }
+        if !remoteControl { args.append("--no-remote-control") }
         if restarted { args.append("--restarted") }
         return args
     }
@@ -92,6 +94,7 @@ struct MacAgentStatus: Equatable {
     let reason: String?
     /// The linked phone (or browser) controlling this Mac right now.
     let controller: String?
+    var quitting = false
 
     init(connected: Bool, active: [Bot], reason: String?, controller: String? = nil) {
         self.connected = connected
@@ -124,7 +127,9 @@ struct MacAgentStatus: Equatable {
         }
         let reason = (object["reason"] as? String).flatMap { stopReasons.contains($0) ? $0 : nil }
         let controller = (object["controller"] as? String).map { cleanName($0, limit: 60) }.flatMap { $0.isEmpty ? nil : $0 }
-        return MacAgentStatus(connected: object["connected"] as? Bool == true, active: bots, reason: reason, controller: controller)
+        var result = MacAgentStatus(connected: object["connected"] as? Bool == true, active: bots, reason: reason, controller: controller)
+        result.quitting = object["quitting"] as? Bool == true
+        return result
     }
 
     /// The indicator's text: the controlling phone, else one Bot by name, or how many.
@@ -185,3 +190,43 @@ enum MacControlError: LocalizedError {
         }
     }
 }
+
+#if os(macOS) && !SWARM_APP_STORE
+/// FDA has no public status API. A read-only open of a protected location is a heuristic.
+enum MacPermissionState: String {
+    case granted = "Granted", missing = "Missing", notAsked = "Not asked yet", unknown = "Not determined"
+}
+enum MacPermissionPolicy {
+    static func fullDiskAccess(paths: [String], probe: (String) -> Int32?) -> MacPermissionState {
+        for path in paths {
+            guard let error = probe(path) else { return .granted }
+            if error == 1 || error == 13 { return .missing } // EPERM / EACCES
+        }
+        return .unknown // Missing paths or other I/O failures are never evidence of a grant.
+    }
+    static func automation(_ status: Int32) -> MacPermissionState {
+        switch status {
+        case 0: return .granted
+        case -1743: return .missing // errAEEventNotPermitted
+        case -1744, -600: return .notAsked // consent required / target not running
+        default: return .unknown
+        }
+    }
+}
+protocol MacPowerAPI {
+    func preventIdleSleep() -> UInt32?
+    func release(_ assertion: UInt32)
+}
+final class MacAwakeLease {
+    private let power: MacPowerAPI
+    private var assertion: UInt32?
+    init(power: MacPowerAPI) { self.power = power }
+    @discardableResult func update(connected: Bool, enabled: Bool) -> Bool {
+        if connected && enabled {
+            if assertion == nil { assertion = power.preventIdleSleep() }
+        } else if let id = assertion { power.release(id); assertion = nil }
+        return assertion != nil
+    }
+    deinit { if let id = assertion { power.release(id) } }
+}
+#endif

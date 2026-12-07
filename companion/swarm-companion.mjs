@@ -182,6 +182,34 @@ export const MAX_PUT_BYTES = 10 * 1024 * 1024;
  * optional status file for the Swarm Mac app. The file holds no task data: Bot ids and names only.
  * Entries expire on their own if the server goes quiet (a lost "done" event never pins the indicator).
  */
+// Only the app's inherited stdin can change this policy, never the server websocket.
+export class RemoteControlGate {
+  constructor(allowed = true, changed = () => {}) {
+    this.allowed = allowed;
+    this.changed = changed;
+    this.commands = new AbortController();
+  }
+  isRemote(msg) { return msg?.params?.botId === '__desktop' || msg?.params?.remoteControl === true || msg?.method === 'input'; }
+  permits(msg) { return this.allowed || !this.isRemote(msg) || ['close', 'screencast.stop'].includes(msg.method); }
+  set(allowed) {
+    if (typeof allowed !== 'boolean' || allowed === this.allowed) return;
+    this.allowed = allowed;
+    this.commands.abort(new Error('Control from your phone was turned off on this Mac.'));
+    this.commands = new AbortController();
+    this.changed(allowed);
+  }
+}
+
+export function nativeControlMessage(line) {
+  if (line.length > 1024) return null;
+  try {
+    const value = JSON.parse(line);
+    if (value?.type === 'remote-control' && typeof value.allowed === 'boolean') return { type: value.type, allowed: value.allowed };
+    if (value?.type === 'prepare-quit') return { type: value.type };
+  } catch { /* Invalid local messages cannot run a command. */ }
+  return null;
+}
+
 export class AgentActivity {
   constructor({ file = null, maxAgeMs = 6 * 60_000, now = Date.now } = {}) {
     this.file = file;
@@ -193,6 +221,8 @@ export class AgentActivity {
     this.reason = null;
     /** The linked phone (or browser) controlling this Mac right now, shown on the Mac's indicator. */
     this.controller = null;
+    this.quitting = false;
+    this.remoteControl = true;
     this.write();
   }
   setController(name) {
@@ -226,7 +256,7 @@ export class AgentActivity {
   }
   clear() { this.bots.clear(); this.connected = false; this.controller = null; this.write(); }
   get snapshot() {
-    return { v: 1, pid: process.pid, connected: this.connected, active: [...this.bots].map(([botId, b]) => ({ botId, name: b.name, since: b.since })), controller: this.controller, reason: this.reason, updatedAt: this.now() };
+    return { v: 1, pid: process.pid, connected: this.connected, active: [...this.bots].map(([botId, b]) => ({ botId, name: b.name, since: b.since })), controller: this.controller, remoteControl: this.remoteControl, quitting: this.quitting, reason: this.reason, updatedAt: this.now() };
   }
   write() {
     if (!this.file) return;
@@ -582,6 +612,7 @@ const PARENT_PID = Number(opt('parent-pid', '0')) || 0;
 const STATUS_FILE = LOCAL_DEVICE && opt('status-file', '') ? path.resolve(opt('status-file', '')) : null;
 /** --restarted: the Mac app relaunched this companion on its own. A Stop is only lifted by the user's own Connect. */
 const RESTARTED = flag('restarted');
+const NATIVE_COMMANDS = LOCAL_DEVICE && flag('native-commands');
 
 if (IS_MAIN && (!SERVER || !TOKEN)) {
   console.error('Usage: node swarm-companion.mjs --server <swarm url> --token <pairing token>\nGet both from Swarm: Settings → Computer → Connect your PC.');
@@ -2595,6 +2626,36 @@ const agentActivity = IS_MAIN ? new AgentActivity({ file: STATUS_FILE }) : null;
 if (agentActivity) setInterval(() => agentActivity.expire(), 5_000).unref();
 let stopping = false;
 let connectionCommands = null;
+const remoteControl = new RemoteControlGate(!flag('no-remote-control'), (allowed) => {
+  if (!LOCAL_DEVICE) return;
+  if (!allowed) {
+    if (desktop) { desktop.pendingInput.length = 0; desktop.stopScreencast('__desktop'); }
+    agentActivity?.setController(null);
+  }
+  if (agentActivity) { agentActivity.remoteControl = allowed; agentActivity.write(); }
+  send({ type: 'remote-control', allowed });
+});
+if (agentActivity) { agentActivity.remoteControl = remoteControl.allowed; agentActivity.write(); }
+if (IS_MAIN && NATIVE_COMMANDS) {
+  let buffer = '';
+  process.stdin.setEncoding('utf8');
+  process.stdin.on('data', chunk => {
+    buffer += chunk;
+    if (buffer.length > 4096) { buffer = ''; remoteControl.set(false); return; }
+    let end;
+    while ((end = buffer.indexOf('\n')) !== -1) {
+      const message = nativeControlMessage(buffer.slice(0, end)); buffer = buffer.slice(end + 1);
+      if (message?.type === 'remote-control') remoteControl.set(message.allowed);
+      if (message?.type === 'prepare-quit') {
+        // Ordinary Quit goes offline without setting the persistent Stop latch.
+        // A saved-grant relaunch still sends resume:false and cannot lift a phone Stop.
+        if (agentActivity) { agentActivity.quitting = true; agentActivity.write(); }
+        void shutdown(0, { notify: false });
+      }
+    }
+  });
+  process.stdin.on('end', () => { if (!stopping) void shutdown(0); });
+}
 let backoff = 1000;
 
 function connect() {
@@ -2607,7 +2668,8 @@ function connect() {
   socket = ws;
   let welcomed = false;
   ws.onopen = () => {
-    ws.send(JSON.stringify({ type: 'hello', token: TOKEN, version: VERSION, name: os.hostname(), platform: `${process.platform}-${process.arch}`, headless: DESKTOP || MULTI ? false : !HEADED, desktop: DESKTOP && !MULTI, mode: MULTI ? 'multi' : DESKTOP ? 'desktop' : 'browser', capabilities: { shell: DESKTOP || MULTI, browser: MULTI ? !!PLAYWRIGHT_MCP : !!localBrowser?.available, ...(LOCAL_DEVICE ? { halt: true, cli: true } : {}) }, ...(LOCAL_DEVICE ? { resume: !RESTARTED } : {}), width: MULTI ? SCREEN_W : desktop?.shotWidth ?? W, height: MULTI ? SCREEN_H : desktop ? Math.round((desktop.logical.h * desktop.shotWidth) / desktop.logical.w) : H }));
+    ws.send(JSON.stringify({ type: 'hello', token: TOKEN, version: VERSION, name: os.hostname(), platform: `${process.platform}-${process.arch}`, headless: DESKTOP || MULTI ? false : !HEADED, desktop: DESKTOP && !MULTI, mode: MULTI ? 'multi' : DESKTOP ? 'desktop' : 'browser', capabilities: { shell: DESKTOP || MULTI, browser: MULTI ? !!PLAYWRIGHT_MCP : !!localBrowser?.available, ...(LOCAL_DEVICE ? { halt: true, cli: true } : {}) }, ...(LOCAL_DEVICE ? { resume: !RESTARTED, remoteControl: remoteControl.allowed } : {}), width: MULTI ? SCREEN_W : desktop?.shotWidth ?? W, height: MULTI ? SCREEN_H : desktop ? Math.round((desktop.logical.h * desktop.shotWidth) / desktop.logical.w) : H }));
+    if (LOCAL_DEVICE) ws.send(JSON.stringify({ type: 'remote-control', allowed: remoteControl.allowed }));
   };
   ws.onmessage = (ev) => {
     let msg;
@@ -2638,7 +2700,7 @@ function connect() {
       return;
     }
     if (LOCAL_DEVICE && msg.event === 'controller') {
-      if (socket === ws && welcomed) agentActivity?.setController(msg.active === true ? String(msg.name ?? 'your phone') : null);
+      if (socket === ws && welcomed) agentActivity?.setController(remoteControl.allowed && msg.active === true ? String(msg.name ?? 'your phone') : null);
       return;
     }
     if (LOCAL_DEVICE && msg.event === 'halt') {
@@ -2662,6 +2724,10 @@ function connect() {
     }
     if (msg.method) {
       if (socket !== ws || controller?.signal.aborted || stopping || (controller && !welcomed)) return;
+      if (LOCAL_DEVICE && !remoteControl.permits(msg)) {
+        if (msg.id !== undefined) send({ id: msg.id, error: 'Control from your phone is turned off on this Mac.' });
+        return;
+      }
       // Suppress responses from an obsolete socket, including after a reconnect.
       if (controller) {
         const botId = msg.params?.botId;
@@ -2674,7 +2740,7 @@ function connect() {
           if (!bot) { bot = new AbortController(); botCommands.set(botId, bot); }
           const request = new AbortController();
           if (msg.id !== undefined) requests.set(msg.id, request);
-          void runCommand(AbortSignal.any([controller.signal, bot.signal, request.signal]), () => handle(msg))
+          void runCommand(AbortSignal.any([controller.signal, bot.signal, request.signal, ...(LOCAL_DEVICE && remoteControl.isRemote(msg) ? [remoteControl.commands.signal] : [])]), () => handle(msg))
             .finally(() => { requests.delete(msg.id); });
         }
       } else void handle(msg);
