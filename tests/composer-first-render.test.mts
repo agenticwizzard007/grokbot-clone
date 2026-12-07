@@ -31,7 +31,7 @@ export function menu(onSelect) {
   plugins: [{ name: 'rendered-account', setup(b) {
     b.onResolve({ filter: /\/store$/ }, () => ({ path: 'store', namespace: 'fixture' }));
     b.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: `
-      let state = {user:null,bots:[],mobile:false};
+      let state = {user:null,bots:[],mobile:false,live:{}};
       export const backToList = () => {}, enterChatPane = () => {};
       export const useStore = Object.assign(selector => selector(state), {
         getState:()=>state, setState:next=>Object.assign(state,next), subscribe:()=>()=>{},
@@ -42,7 +42,7 @@ const file = join(tmp, 'components.cjs'); writeFileSync(file, bundle.outputFiles
 Object.defineProperty(globalThis, 'window', { configurable: true, value: {
   addEventListener() {}, removeEventListener() {},
   matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
-  location: { hash: '', search: '' },
+  location: { pathname: '/', hash: '', search: '' },
 } });
 after(() => Reflect.deleteProperty(globalThis, 'window'));
 Object.defineProperty(globalThis, 'document', { configurable: true, value: { documentElement: { dataset: {}, style: {} } } });
