@@ -453,7 +453,10 @@ extension AppModel: WKNavigationDelegate, WKUIDelegate {
         computerSettings.refresh()
         #endif
     }
-    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { failed(error) }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        failed(error)
+        restoreVoiceOnRetainedPage(webView)
+    }
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { failed(error) }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { nativeVoice.stopForNavigation(); AppLog.write("Web content process ended; reloading"); reload() }
 
@@ -462,6 +465,10 @@ extension AppModel: WKNavigationDelegate, WKUIDelegate {
         AppLog.write("Could not reach \(AppLog.origin(of: server.url)) (error \((error as NSError).code))")
         loading = false
         failure = "Couldn’t reach Swarm. Check your connection and server address, then try again."
+    }
+
+    private func restoreVoiceOnRetainedPage(_ webView: WKWebView) {
+        if let url = webView.url, server.contains(url) { nativeVoice.pageCommitted() }
     }
 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
@@ -488,8 +495,16 @@ extension AppModel: WKNavigationDelegate, WKUIDelegate {
 }
 
 extension AppModel: WKDownloadDelegate {
-    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) { download.delegate = self }
-    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) { download.delegate = self }
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        download.delegate = self
+        loading = false
+        restoreVoiceOnRetainedPage(webView)
+    }
+    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        download.delegate = self
+        loading = false
+        restoreVoiceOnRetainedPage(webView)
+    }
 
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String, completionHandler: @escaping (URL?) -> Void) {
         let name = URL(fileURLWithPath: suggestedFilename).lastPathComponent

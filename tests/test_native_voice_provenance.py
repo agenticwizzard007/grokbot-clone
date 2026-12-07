@@ -121,6 +121,44 @@ process.stdout.write(JSON.stringify(project));
         self.assertEqual(result["fluidAudioTraits"], [])
         self.assertEqual(len(result["projectSHA256"]), 64)
 
+    @unittest.skipUnless(sys.platform == "darwin", "The real project conversion requires Apple's plutil")
+    def test_committed_project_survives_signed_preparation_as_xml(self):
+        root = Path(__file__).resolve().parents[1]
+        committed = subprocess.run(["git", "show", "HEAD:apple/Swarm.xcodeproj/project.pbxproj"],
+                                   cwd=root, capture_output=True, check=True).stdout
+        self.pbx.write_bytes(committed)
+        converted = subprocess.run(["/usr/bin/plutil", "-convert", "json", "-o", "-", str(self.pbx)],
+                                   capture_output=True, check=True)
+        original = json.loads(converted.stdout)
+        packages = lambda project: {key: obj for key, obj in project["objects"].items()
+                                    if obj.get("isa") == "XCRemoteSwiftPackageReference"}
+        # Use bootstrap's pure production configuration and exact XML serialization.
+        # No keychain, real profile, signing operation or network access is involved.
+        script = '''
+import fs from 'node:fs';
+import { configureTargets, targetGraph } from './scripts/apple-signing-bootstrap.mjs';
+const project = JSON.parse(fs.readFileSync(0, 'utf8'));
+const targets = targetGraph(project, process.argv[1]).map(t => ({ ...t, bundle: 'invalid.fixture.voice' }));
+configureTargets(project, targets, { 'invalid.fixture.voice': { name: 'fixture profile' } },
+    'fixture identity', 'FIXTURE000', '/fixture/unused.keychain-db');
+process.stdout.write(JSON.stringify(project));
+'''
+        for target in ["Swarm-iOS", "Swarm-macOS"]:
+            with self.subTest(target=target):
+                result = subprocess.run(["node", "--input-type=module", "-e", script, target],
+                                        input=json.dumps(original), cwd=root, text=True,
+                                        capture_output=True, check=True)
+                prepared = json.loads(result.stdout)
+                self.assertEqual(packages(prepared), packages(original))
+                self.assertTrue(any(obj.get("buildSettings", {}).get("CODE_SIGN_STYLE") == "Manual"
+                                    for obj in prepared["objects"].values()))
+                self.pbx.write_bytes(plistlib.dumps(prepared))
+                self.assertTrue(self.pbx.read_bytes().startswith(b"<?xml"))
+                provenance.record(self.env)
+                recorded = json.loads((self.app / "SwarmVoicePackages.json").read_text())
+                self.assertEqual(recorded["fluidAudioTraits"], [])
+                self.assertEqual(recorded["pins"], self.pins)
+
     def test_rejects_xcode_without_project_traits(self):
         self.env["XCODE_VERSION_ACTUAL"] = "2630"
         with self.assertRaises(ValueError):

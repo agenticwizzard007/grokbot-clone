@@ -18,6 +18,7 @@ case "${1:-open}" in
   macos-package) shift; exec ../scripts/package-apple-mac.sh build "$@" ;;
   ios) xcodebuild -project Swarm.xcodeproj -scheme Swarm-iOS -configuration Debug -derivedDataPath build -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build ;;
   test)
+    python3 -B ../tests/test_native_voice_provenance.py
     test_options=()
     if [[ -n "${APPLE_RUN_TEMP:-}" ]]; then test_options=(-derivedDataPath "$APPLE_RUN_TEMP/native-tests"); fi
     xcodebuild -project Swarm.xcodeproj -scheme Swarm-macOS -destination 'platform=macOS' ${test_options[@]+"${test_options[@]}"} CODE_SIGNING_ALLOWED=NO test ;;
