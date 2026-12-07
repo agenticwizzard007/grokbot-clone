@@ -417,3 +417,14 @@ test('activation: a real detached process posts a note and wakes once through th
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test('activation: rollback drains an accepted note and exit wake once', async () => {
+  const { jobId, token } = await start({ command: 'fixture', name: 'Rollback fixture', wake_on_exit: true });
+  assert.equal((await post(token, { text: 'Accepted fixture note', seq: 1 })).status, 202);
+  setFlag('off');
+  await endJob(jobId, { state: 'succeeded', exitCode: 0 });
+  await notify.drainJobNotes();
+  assert.equal(turnsFor(jobId).length, 1);
+  assert.match(await promptOf(turnsFor(jobId)[0]), /Accepted fixture note/);
+  assert.equal(noteRows(jobId).filter(text => text.includes('Accepted fixture note')).length, 1);
+});
