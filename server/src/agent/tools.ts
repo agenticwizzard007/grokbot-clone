@@ -1,5 +1,6 @@
 import { CHECKPOINT_TOOLS } from './checkpoints.js';
 import { asksBeforeEveryAction, MAX_APPROVAL_PREFIX } from './approval-level.js';
+import { planBilled } from './binding.js';
 import { db, now } from '../db.js';
 import { botTargetChoice, listVisibleAgents, resolveBotTarget } from '../bots.js';
 import { BROWSER_TOOLS } from '../computers/browser-tools.js';
@@ -35,7 +36,7 @@ import { z } from 'zod';
 import { findMcpTool } from '../mcp/store.js';
 import { mcpToolDisplay } from '../mcp/labels.js';
 import { isTenant } from '../deployment.js';
-import { currentUserId } from '../usage-context.js';
+import { currentUserId, currentBotId, withUsage } from '../usage-context.js';
 import { platformState } from './platform-state.js';
 import { APP_CONNECTION_TOOLS, requestAppConnection, connectionRequiredMessage } from './app-connections.js';
 import { appName, appToolLabel } from '../tool-activity.js';
@@ -47,7 +48,7 @@ import { WORKFLOW_TOOLS } from './workflow-tools.js';
 import { WORKFLOW_PLAN_TOOLS } from './workflow-plan-tools.js';
 import { DELIVERABLE_TOOLS } from './deliverable-tools.js';
 import { WEB_FETCH_TOOLS } from './web-fetch-tools.js';
-import { RESEARCH_TOOLS } from './research-tools.js';
+import { RESEARCH_TOOLS, researchToolForModel } from './research-tools.js';
 import { readArtifact, recordArtifact } from '../deliverables/index.js';
 import { savedFileFor } from '../deliverables/saved-files.js';
 import { accountPreferences } from '../settings.js';
@@ -923,12 +924,20 @@ export const GROUP_TURN_TOOLS: ReadonlySet<string> = new Set([
 ]);
 export const allowedInGroupTurn = (toolName: string) => GROUP_TURN_TOOLS.has(toolName);
 
+/** FR-A merge seam: replace this predicate with cli/nativeWebSearchEnabled(userId, botId).
+ * Until that helper lands, match its plan-billed and approval policy using the run's pinned binding. */
+function researchNativeWebSearchEnabled(userId: string | null | undefined, botId: string | null | undefined): boolean {
+  return withUsage({ userId, botId }, () => planBilled() && !asksBeforeEveryAction(userId));
+}
+
 export function functionSchemas(botId?: string, ctx?: Pick<ToolCtx, 'userId' | 'jobId' | 'depth' | 'roomId'>) {
   const bot = botId ? getBotRow(botId) : null;
   const canCreate = !!bot?.is_primary && !bot.hidden && bot.kind !== 'room';
   const uiAvailable = !!botId && uiToolsOffered({ botId, ...ctx });
   const handoffsAvailable = !!bot && bot.kind !== 'room' && (!ctx?.userId || ctx.userId === bot.user_id) && handoffsEnabled(bot.user_id);
-  return TOOLS.filter(t => !handoffToolNames.has(t.name) || handoffsAvailable).filter((t) => (!UI_TOOL_NAMES.has(t.name) || uiAvailable) && (!botId || allowedDuringSetup(botId, t.name)) && (t.name !== 'save_agent_setup' || !!botId && isConfiguring(botId)))
+  const nativeSearch = researchNativeWebSearchEnabled(ctx?.userId ?? bot?.user_id ?? currentUserId(), botId ?? currentBotId());
+  const offeredTools = TOOLS.flatMap(tool => { const offered = researchToolForModel(tool, nativeSearch); return offered ? [offered] : []; });
+  return offeredTools.filter(t => !handoffToolNames.has(t.name) || handoffsAvailable).filter((t) => (!UI_TOOL_NAMES.has(t.name) || uiAvailable) && (!botId || allowedDuringSetup(botId, t.name)) && (t.name !== 'save_agent_setup' || !!botId && isConfiguring(botId)))
     .filter(t => !REQUIREMENTS_TOOL_NAMES.has(t.name) || uiAvailable && !!bot && uiAdaptEnabled(db, bot.user_id))
     .filter(t => !ROUTINE_FOLLOWUP_TOOL_NAMES.has(t.name) || routineFollowupsOffered(ctx?.jobId))
     .filter(t => !WAIT_TOOL_NAMES.has(t.name) || waitToolsOffered(bot))

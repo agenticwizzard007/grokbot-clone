@@ -21,7 +21,7 @@ const CORE = new Set(['ask_user', 'stay_silent', 'get_platform_state', 'remember
   'SWARM_APPS_EXECUTE', 'save_file', 'execute_code', 'save_agent_setup',
   // Never deferred, so every Bot (API and CLI bridge) always sees how to show images and files in chat (fix 1205-b).
   'show_image', 'attach_file',
-  // Public research must be available in the first API or CLI MCP tool round.
+  // Offered research capabilities stay direct; native CLI search hides search_web and requires research_web urls.
   'fetch_url', 'search_web', 'research_web', 'find_places',
   // Follow-ups (S12): offered only with flag bot_waits on; never deferred so a promised reminder can be kept.
   'wait_until']);

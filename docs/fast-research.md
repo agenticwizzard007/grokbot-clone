@@ -1,18 +1,36 @@
 # Fast public research
 
-Information questions use provider-native search when available, otherwise
-`search_web` or `research_web`, then `fetch_url` for known source URLs. These
-four tools, including `find_places`, are always in the core catalog and native
-CLI MCP manifest. They run on the server without starting a computer. Browser
-routing is reserved for interaction, sign-in, unreadable JS-only pages and
-requests to watch.
+Information questions prefer the subscription CLI's native search (FR-A) or
+provider-native API search. `fetch_url`, `find_places` and the available
+`research_web` capability stay in the core catalog, so reading does not start a
+computer or require tool discovery. Browser routing is reserved for interaction,
+sign-in, unreadable JS-only pages and requests to watch.
 
-`search_web` tries configured Brave, Tavily and Exa providers in that order,
-then Bing HTML and DuckDuckGo HTML. Optional keys are read through `env.ts`:
-`BRAVE_SEARCH_API_KEY`, `TAVILY_API_KEY`, `EXA_API_KEY`. No paid provider is
-called without its key. `SEARCH_PROVIDER=auto` is the default; `bing` and
-`duckduckgo` restrict the scraper fallback, and `none` disables scraping while
-preserving explicitly keyed providers. Invalid overrides fail clearly.
+Server search is unconfigured by default. `BRAVE_SEARCH_API_KEY` opts into the
+paid Brave Search API. Bing HTML and DuckDuckGo HTML run only with an explicit
+`SEARCH_PROVIDER=bing` or `SEARCH_PROVIDER=duckduckgo`, respectively. With a Brave
+key and an explicit scraper, Brave runs first and that scraper is the fallback.
+Unset, empty and `none` disable scraping. `auto` is not accepted. There are no
+Tavily or Exa provider paths. API keys are read through `env.ts` and never logged.
+
+Without a Brave key or an explicit scraper, `search_web` returns a tool error
+without making a network request:
+
+> Server web search is not configured. Use your built-in web search if you have one; otherwise use find_places for places or fetch_url only on URLs you already have. Never guess a domain.
+
+For a plan-billed run with asks-before-every-action off, `search_web` is omitted
+from the offered catalog and CLI MCP manifest. `research_web` is marked as a URL
+reader with server search unavailable: its schema requires `urls` and omits
+`queries`. It complements native search without offering a second search tool.
+API models, including those without provider search, retain the server search
+schemas. Free `find_places` and `fetch_url` stay available in either mode.
+
+FR-A integration: until its helper is merged, the single local
+`researchNativeWebSearchEnabled(userId, botId)` predicate in `agent/tools.ts`
+scopes `planBilled()` and `!asksBeforeEveryAction(userId)` to the requested Bot,
+including its pinned run binding. Replace this predicate with FR-A's
+`nativeWebSearchEnabled(userId, botId)` helper under `server/src/cli/` when merging
+the two PRs. This PR does not change CLI launch flags.
 
 Search requests have a three-second provider timeout and a twelve-second
 shared budget. Parsed results are capped at ten, with a bounded ten-minute
@@ -21,12 +39,18 @@ URLs and challenge, empty and wholly unrelated result batches are rejected.
 Failures return native-search or known-URL guidance, never browser escalation.
 HTML scraping availability and quality vary by network and provider.
 
-`research_web` searches one to three queries concurrently, reads up to five
-distinct result URLs concurrently, and returns at most 1,500 passage characters
-per source plus numbered citation instructions. Page reads get at most six
-seconds and share the twelve-second deadline with searches. Partial results
-preserve page failures separately from unverified search snippets. This bounds
-tool time; it does not establish end-to-end model response p50 latency.
+`research_web({ question, urls })` accepts exact public URLs from native search
+results, other tools or the user. Supplying `urls` always skips server search,
+even when `queries` or a search provider are configured. It deduplicates URLs,
+reads up to five pages concurrently, and returns at most 1,500 passage characters
+per source plus numbered citation instructions. No search key is needed.
+
+When `urls` is omitted, the full API schema can search one to three queries
+concurrently if server search is configured; otherwise it returns the same
+configuration error. Page reads get at most six seconds and share the
+twelve-second deadline with searches. Partial results preserve page failures
+separately from unverified search snippets. This bounds tool time; it does not
+establish end-to-end model response p50 latency.
 
 `find_places` geocodes with Nominatim and queries nearby OSM amenities with
 Overpass. Overpass failure or empty results falls back to bounded Nominatim
@@ -50,18 +74,22 @@ npm run typecheck
 npm run build
 ```
 
-The manual live smoke is separate from CI and always uses free providers:
+The manual live smoke is separate from CI, ignores paid keys and leaves scraping
+off unless explicitly selected:
 
 ```sh
 node --import tsx scripts/research-smoke.mts
+# Explicit scraper diagnostics only:
+SEARCH_PROVIDER=bing node --import tsx scripts/research-smoke.mts
+SEARCH_PROVIDER=duckduckgo node --import tsx scripts/research-smoke.mts
 ```
 
 It saves timings, provider responses and the digest under
-`.context/research-smoke/`. The explicitly requested single workspace run on
+`.context/research-smoke/`. The single workspace run before Addendum 2 on
 2026-12-07 measured research at 6.218 s, places at 0.564 s (Overpass HTTP 502),
 and DDG at 0.052 s (HTTP 202, zero results). Bing returned HTTP 200 with ten
 parseable results in 0.168 s, but those results were unrelated to the sushi
 question. These findings led to the relevance rejection and Nominatim fallback
-covered by subsequent fixture tests. Those corrections have not been rerun
-against the live network; this smoke does not certify useful answers or the
+covered by subsequent fixture tests. The new default, URL-only mode and routing changes have been verified with
+fixtures rather than another live run; this smoke does not certify useful answers or the
 under-20-second response target.

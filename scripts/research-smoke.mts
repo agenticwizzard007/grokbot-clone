@@ -1,5 +1,5 @@
 // Manual live-network smoke only. Never included in the unit-test or CI suites.
-// Forces the free provider path even when optional paid keys are configured.
+// Forces the free provider path. Scraping still requires SEARCH_PROVIDER=bing or duckduckgo.
 import fs from 'node:fs';
 import path from 'node:path';
 process.env.SESSION_SECRET ??= 'research-smoke-process-only';
@@ -22,7 +22,8 @@ const fetch: typeof safeFetch = async (url, options) => {
     throw error;
   }
 };
-const client = createResearchClient({ config: () => ({}), fetch });
+const searchProvider = process.env.SEARCH_PROVIDER;
+const client = createResearchClient({ config: () => ({ searchProvider }), fetch });
 async function measure(name: string, work: () => Promise<unknown>) {
   const start = performance.now();
   try {
@@ -39,9 +40,6 @@ async function measure(name: string, work: () => Promise<unknown>) {
 const report = [];
 report.push(await measure('research_web', () => client.researchWeb({ question: 'best sushi restaurants in Prague' })));
 report.push(await measure('find_places', () => client.findPlaces({ query: 'sushi', near: 'Prague' })));
-// Explicitly measure DDG as requested even when Bing answers without a fallback.
-const ddg = createResearchClient({ config: () => ({ searchProvider: 'duckduckgo' }), fetch });
-report.push(await measure('duckduckgo', () => ddg.searchWeb({ query: 'best sushi restaurants in Prague' })));
 const summary = { measured_at: new Date().toISOString(), report, requests };
 fs.writeFileSync(path.join(outputDir, 'summary.json'), JSON.stringify(summary, null, 2));
 console.log(JSON.stringify(summary, null, 2));

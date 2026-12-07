@@ -58,11 +58,9 @@ export const env = {
   get directKey() { return live('DIRECT_API_KEY'); },
   /** Optional research providers. No paid requests are made without an explicit key. */
   get braveSearchKey() { return live('BRAVE_SEARCH_API_KEY'); },
-  get tavilyKey() { return live('TAVILY_API_KEY'); },
-  get exaKey() { return live('EXA_API_KEY'); },
   get googlePlacesKey() { return live('GOOGLE_PLACES_API_KEY'); },
-  /** auto: Bing HTML then DuckDuckGo; none disables scraping, preserving keyed providers. */
-  get searchProvider() { return live('SEARCH_PROVIDER') || 'auto'; },
+  /** Scraping is off unless bing or duckduckgo is explicitly selected. */
+  get searchProvider() { return live('SEARCH_PROVIDER') || 'none'; },
   get directModel() { return live('DIRECT_MODEL') || 'openai/gpt-4.1'; },
   /** Base URL of the direct provider API (override to use any compatible provider or a local mock). */
   directBaseUrl: process.env.DIRECT_BASE_URL || 'https://api.openai.com/v1',
