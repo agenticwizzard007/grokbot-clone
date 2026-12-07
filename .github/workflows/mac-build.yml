@@ -50,6 +50,7 @@ jobs:
           echo "build=$SWARM_BUILD" >> "$GITHUB_OUTPUT"
           echo "name=Swarm-$SWARM_VERSION-$SWARM_BUILD-macOS-universal-unsigned" >> "$GITHUB_OUTPUT"
           sw_vers; uname -m; xcodebuild -version
+          df -h .
 
       - uses: actions/setup-node@v4
         with:
@@ -73,6 +74,21 @@ jobs:
           cd apple
           xcodebuild -project Swarm.xcodeproj -scheme Swarm-macOS -destination 'platform=macOS' \
             -derivedDataPath build-tests CODE_SIGNING_ALLOWED=NO test
+
+      - name: Preserve Mac unit test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-unit-results-${{ github.run_number }}
+          path: apple/build-tests/Logs/Test/
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Remove this job's generated unit build before the universal build
+        if: always()
+        run: |
+          rm -rf apple/build-tests
+          df -h .
 
       - name: Cache pinned Node runtimes
         uses: actions/cache@v4
@@ -120,6 +136,10 @@ jobs:
           path: dist/*
           retention-days: 30
           if-no-files-found: error
+
+      - name: Remove this job's generated build products
+        if: always()
+        run: rm -rf apple/build-tests apple/build-distribution
 
   parity-smoke:
     name: Parity launch smoke (Debug app, local demo server)
