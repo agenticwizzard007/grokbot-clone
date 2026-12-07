@@ -10,6 +10,7 @@ WHERE user_id=:user_id ORDER BY flag;
 -- (a) Configuration is intent, not execution proof.
 SELECT r.id, r.bot_id, r.schedule, r.timezone, r.enabled,
        r.activation_target, r.activation_error IS NOT NULL AS activation_failed,
+       r.activation_attempts, r.activation_retry_at,
        r.last_run_at, r.revision, r.discovered_through
 FROM routines r JOIN bots b ON b.id=r.bot_id
 WHERE b.user_id=:user_id ORDER BY r.id;
@@ -247,3 +248,17 @@ FROM knowledge_memory_changes WHERE user_id=:user_id ORDER BY created_at DESC LI
 
 SELECT bot_id, foreground_epoch, memory_turns, skill_iterations, last_foreground_at,
        curator_last_at FROM knowledge_learning_state WHERE user_id=:user_id ORDER BY bot_id;
+
+-- Fix round 1: event runs that waited on a disconnected app, and deferred automatic reviews.
+SELECT e.id AS run_id, e.routine_id, e.status, e.disconnected_since, e.finished_at
+FROM routine_executions e WHERE e.user_id=:user_id AND e.disconnected_since IS NOT NULL
+ORDER BY e.created_at DESC LIMIT 100;
+
+SELECT bot_id, json_extract(data,'$.reason') AS reason, COUNT(*) AS deferred, MAX(created_at) AS last_at
+FROM native_events WHERE user_id=:user_id AND kind='learning.review.deferred'
+GROUP BY bot_id, reason ORDER BY bot_id, reason;
+
+SELECT COUNT(*) AS automatic_reviews_last_24h FROM knowledge_learning_reviews
+WHERE user_id=:user_id AND reason='automatic' AND NOT (status='cancelled' AND started_at IS NULL)
+  AND created_at > CAST(strftime('%s','now') AS INTEGER)*1000 - 86400000
+HAVING COUNT(*) > 0;

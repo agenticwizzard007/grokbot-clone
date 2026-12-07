@@ -186,6 +186,33 @@ function enqueueReview(input: {
         return view(reviewRow(id));
     })();
 }
+/** Cost bounds for automatic (unattended) reviews. Explicit /refine is not limited here. */
+const positiveEnv = (name: string, fallback: number) => {
+    const raw = process.env[name];
+    if (raw === undefined || raw.trim() === '')
+        return fallback;
+    const value = Number(raw);
+    return Number.isFinite(value) && value >= 0 ? value : fallback;
+};
+export const AUTOMATIC_REVIEW_DEFAULTS = { cooldownMs: 3600_000, dailyCap: 12 } as const;
+const automaticLimits = {
+    cooldownMs: positiveEnv('LEARNING_REVIEW_COOLDOWN_MINUTES', AUTOMATIC_REVIEW_DEFAULTS.cooldownMs / 60_000) * 60_000,
+    dailyCap: positiveEnv('LEARNING_REVIEW_DAILY_CAP', AUTOMATIC_REVIEW_DEFAULTS.dailyCap),
+};
+/** Test and operations seam. Omitted fields return to their defaults. */
+export function configureAutomaticReviewLimits(limits: { cooldownMs?: number; dailyCap?: number } = {}) {
+    automaticLimits.cooldownMs = limits.cooldownMs ?? AUTOMATIC_REVIEW_DEFAULTS.cooldownMs;
+    automaticLimits.dailyCap = limits.dailyCap ?? AUTOMATIC_REVIEW_DEFAULTS.dailyCap;
+}
+// Reviews cancelled before they started spent nothing and do not count.
+const SPENT_REVIEW = "reason='automatic' AND NOT (status='cancelled' AND started_at IS NULL)";
+/** Why an automatic review must wait, or null when it may be queued now. */
+function automaticReviewDeferral(userId: string, botId: string, time: number): 'cooldown' | 'daily_cap' | null {
+    if (automaticLimits.cooldownMs > 0 && db.prepare(`SELECT 1 FROM knowledge_learning_reviews WHERE user_id=? AND bot_id=? AND ${SPENT_REVIEW} AND created_at>? LIMIT 1`).get(userId, botId, time - automaticLimits.cooldownMs))
+        return 'cooldown';
+    const used = (db.prepare(`SELECT COUNT(*) n FROM knowledge_learning_reviews WHERE user_id=? AND ${SPENT_REVIEW} AND created_at>?`).get(userId, time - 24 * 3600_000) as { n: number }).n;
+    return used >= automaticLimits.dailyCap ? 'daily_cap' : null;
+}
 export function onLearningTurn(input: LearningTurn) {
     // Durable callback idempotency: business settlement is never undone by review.
     return withUsage({ userId: input.userId, botId: input.botId, kind: 'background_review' }, () => db.transaction(() => {
@@ -214,6 +241,15 @@ export function onLearningTurn(input: LearningTurn) {
             iterations += Math.max(0, (Math.floor(input.iterations) || 0) - (s.skill_reset_job_id === input.jobId ? (s.skill_reset_iteration ?? Math.floor(input.iterations)) : 0));
         const memory = settings.memoryReview && input.memoryAvailable !== false && settings.memoryTurnInterval > 0 && turns >= settings.memoryTurnInterval;
         const skills = settings.skillReview && input.skillsAvailable !== false && settings.skillIterationInterval > 0 && iterations >= settings.skillIterationInterval;
+        // A due review that is over its cooldown or daily cap keeps its counters, so the
+        // first completed turn after the limit clears queues it. Nothing is replayed.
+        const queuedForBot = db.prepare("SELECT 1 FROM knowledge_learning_reviews WHERE bot_id=? AND user_id=? AND status='queued'").get(input.botId, input.userId);
+        const deferred = (memory || skills) && !queuedForBot ? automaticReviewDeferral(input.userId, input.botId, now()) : null;
+        if (deferred) {
+            db.prepare('UPDATE knowledge_learning_state SET memory_turns=?,skill_iterations=? WHERE bot_id=?').run(turns, iterations, input.botId);
+            publishNativeEvent({ userId: input.userId, botId: input.botId, kind: 'learning.review.deferred', sourceType: 'learning-turn', sourceId: input.jobId, jobId: input.jobId, data: { reason: deferred } });
+            return;
+        }
         db.prepare('UPDATE knowledge_learning_state SET memory_turns=?,skill_iterations=? WHERE bot_id=?').run(memory ? 0 : turns, skills ? 0 : iterations, input.botId);
         if (memory || skills)
             return enqueueReview({ userId: input.userId, botId: input.botId, reason: 'automatic', memory, skills, parentJobId: input.jobId, model: input.model, provider: input.provider ?? llmProvider(), snapshot: input.messagesSnapshot, systemPrompt: input.systemPrompt, contextWindow: input.contextWindow });
@@ -287,6 +323,9 @@ export async function runLearningReview(id: string): Promise<Review | undefined>
             if (!row || row.status !== 'queued')
                 return false;
             if (getLive(row.bot_id).isRunning || db.prepare('SELECT 1 FROM pending_turns WHERE bot_id=?').get(row.bot_id) || db.prepare("SELECT 1 FROM agent_jobs WHERE bot_id=? AND id!=? AND state IN ('queued','running') AND json_extract(trigger,'$.type')!='learning-review'").get(row.bot_id, row.job_id))
+                return false;
+            // Subscription (CLI) plans share one account session: one automatic review at a time.
+            if (row.reason === 'automatic' && String(row.provider).endsWith('-cli') && db.prepare("SELECT 1 FROM knowledge_learning_reviews WHERE user_id=? AND id!=? AND status='running' AND reason='automatic'").get(row.user_id, row.id))
                 return false;
             if (!beginJob(row.job_id)) {
                 terminal(row, 'cancelled', 'Durable job is no longer queued');

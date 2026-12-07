@@ -2,7 +2,7 @@ import { isDraining } from './lifecycle/shutdown.js';
 import { legacyWorkHeld, assertLegacyWorkOpen } from './security/legacy-work.js';
 import { db, now } from './db.js';
 import { newId } from './lib/ids.js';
-import { flagMode, maybePruneObservations } from './lib/flags.js';
+import { flagMode, isOn, maybePruneObservations } from './lib/flags.js';
 import { dailySlotsBetween } from './lib/schedule-time.js';
 import { bootHeartbeat } from './lib/boot-reason.js';
 import { recheckPlanHolds } from './providers/plan-holds.js';
@@ -39,16 +39,27 @@ export function initProactive(enqueue:(botId:string,t:any)=>string|void) {
  // Discover missed slots immediately on startup; no model/queue availability required.
  tickProactive();return ()=>{if(timer)clearInterval(timer);timer=undefined;};
 }
+export const DEFAULT_CHECKINS_FLAG='proactive_default_checkins' as const;
+const validZone=(tz:unknown):tz is string=>{if(typeof tz!=='string'||!tz)return false;try{new Intl.DateTimeFormat('en-US',{timeZone:tz});return true;}catch{return false;}};
 function defaultTimezone(userId:string) {
  const columns=db.prepare('PRAGMA table_info(users)').all() as any[];
  const tz=columns.some(c=>c.name==='timezone')?(db.prepare('SELECT timezone FROM users WHERE id=?').get(userId) as any)?.timezone:null;
- if(tz){try{new Intl.DateTimeFormat('en-US',{timeZone:tz});return {timezone:tz,timezoneSource:'account'};}catch{}}
+ if(validZone(tz))return {timezone:tz,timezoneSource:'account'};
  return {timezone:'UTC',timezoneSource:'utc_fallback'};
+}
+/** Check-in default zone: the account zone, else the zone the owner chose for a scheduled routine
+ * (the editor proposes the browser zone), primary teammate first. UTC only when nothing is known. */
+function checkinTimezone(userId:string) {
+ const account=defaultTimezone(userId);if(account.timezoneSource==='account')return account;
+ const rows=db.prepare(`SELECT r.timezone FROM routines r JOIN bots b ON b.id=r.bot_id WHERE b.user_id=? AND r.schedule NOT LIKE 'event:%'
+  AND r.timezone IS NOT NULL AND r.timezone NOT IN ('UTC','Etc/UTC','GMT') ORDER BY b.is_primary DESC,r.enabled DESC,r.created_at DESC,r.id LIMIT 5`).all(userId) as {timezone:string}[];
+ const tz=rows.map(r=>r.timezone).find(validZone);
+ return tz?{timezone:tz,timezoneSource:'routine'}:account;
 }
 export function getCheckins(userId:string) {
  assertTenant(userId);schema();const r=db.prepare('SELECT * FROM proactivity WHERE user_id=?').get(userId) as any;
  return r?{enabled:!!r.enabled,times:JSON.parse(r.times) as string[],timezone:r.timezone,timezoneSource:r.timezone_source,quietHours:JSON.parse(r.quiet_hours) as Array<{start:string;end:string}>}:
- {enabled:true,times:['09:00'],...defaultTimezone(userId),quietHours:[] as Array<{start:string;end:string}>};
+ {enabled:isOn(DEFAULT_CHECKINS_FLAG,userId),times:['09:00'],...checkinTimezone(userId),quietHours:[] as Array<{start:string;end:string}>};
 }
 const validTime=(t:unknown):t is string=>typeof t==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(t);
 export function setCheckins(userId:string,p:{enabled?:boolean;times?:string[];timezone?:string;quietHours?:Array<{start:string;end:string}>},time=now()) {
@@ -74,6 +85,11 @@ export function setCheckins(userId:string,p:{enabled?:boolean;times?:string[];ti
  * custom schedules survive restarts. Begin discovery now, without historic backfill.
  * Default delivery is an in-app artifact, with no model call or external send. */
 function initializeDefaultCheckins(time:number) {
+ // Behind proactive_default_checkins (default off). Skip the scan unless some account can be on.
+ if(!isOn(DEFAULT_CHECKINS_FLAG)){
+  let override=false;try{override=!!db.prepare("SELECT 1 FROM feature_overrides WHERE flag=? AND mode='on' LIMIT 1").get(DEFAULT_CHECKINS_FLAG);}catch{}
+  if(!override)return;
+ }
  // Some scanner/maintenance entry points run before subagent and room schema
  // initialization. Defer defaults until all primary-eligibility fields exist.
  const columns=new Set((db.prepare('PRAGMA table_info(bots)').all() as {name:string}[]).map(c=>c.name));
@@ -82,7 +98,7 @@ function initializeDefaultCheckins(time:number) {
  WHERE b.is_primary=1 AND COALESCE(b.hidden,0)=0 AND b.parent_bot_id IS NULL AND COALESCE(b.kind,'agent')!='room'
  AND s.onboarding_status='active' AND NOT EXISTS(SELECT 1 FROM proactivity p WHERE p.user_id=b.user_id)`).all() as {user_id:string}[];
  for(const {user_id:userId} of owners) {
-  if(isTenant&&userId!==tenantId||legacyWorkHeld(userId))continue;
+  if(isTenant&&userId!==tenantId||legacyWorkHeld(userId)||!isOn(DEFAULT_CHECKINS_FLAG,userId))continue;
   const defaults=getCheckins(userId),local=localParts(defaults.timezone,time);
   db.prepare(`INSERT OR IGNORE INTO proactivity(user_id,enabled,times,timezone,quiet_hours,timezone_source,discovered_local,updated_at)
    VALUES(?,1,?,?,?,?,?,?)`).run(userId,JSON.stringify(defaults.times),defaults.timezone,'[]',defaults.timezoneSource,`${local.date} ${local.hm}`,time);
@@ -158,11 +174,15 @@ export function tickProactive(time=now()) {
  for(const r of db.prepare('SELECT * FROM proactivity WHERE enabled=1').all() as any[]){
   if(legacyWorkHeld(r.user_id))continue;
   try{
-   discover(r,time);const p=localParts(r.timezone,time);
-   if(quietNow(JSON.parse(r.quiet_hours),p.hm)||recentHuman(r.user_id,time))continue;
-   const botId=primary(r.user_id);if(!botId)continue;
+   discover(r,time);
+   // Cheap indexed lookups first. The recent-message scan runs only when a slot is due.
    const due=db.prepare("SELECT * FROM proactive_due_slots WHERE user_id=? AND status='pending' ORDER BY slot_key LIMIT 1").get(r.user_id) as any;
-   if(due){
+   if(!due)continue;
+   const p=localParts(r.timezone,time);
+   if(quietNow(JSON.parse(r.quiet_hours),p.hm))continue;
+   const botId=primary(r.user_id);if(!botId)continue;
+   if(recentHuman(r.user_id,time))continue;
+   {
     const id=db.transaction(()=>{
      const id=createSynopsis({userId:r.user_id,botId,slotKey:due.slot_key,firstSlot:due.first_slot??due.slot_key,slotCount:due.slot_count,timezone:due.timezone??r.timezone,time});
      db.prepare("UPDATE proactive_due_slots SET status='admitted',report_id=?,admitted_at=? WHERE user_id=? AND slot_key=? AND status='pending'").run(id,time,r.user_id,due.slot_key);
@@ -206,7 +226,7 @@ export function adoptAccountTimezone(userId:string,tz:string,time=now()) {
  assertTenant(userId);schema();new Intl.DateTimeFormat('en-US',{timeZone:tz});
  const local=localParts(tz,time);
  return db.transaction(()=>{
-  const changed=db.prepare("UPDATE proactivity SET timezone=?,timezone_source='account',discovered_local=?,updated_at=? WHERE user_id=? AND timezone_source IN ('utc_fallback','account') AND timezone IS NOT ?").run(tz,`${local.date} ${local.hm}`,time,userId,tz).changes>0;
+  const changed=db.prepare("UPDATE proactivity SET timezone=?,timezone_source='account',discovered_local=?,updated_at=? WHERE user_id=? AND timezone_source IN ('utc_fallback','account','routine') AND timezone IS NOT ?").run(tz,`${local.date} ${local.hm}`,time,userId,tz).changes>0;
   if(changed)db.prepare("DELETE FROM proactive_due_slots WHERE user_id=? AND status='pending' AND report_id IS NULL").run(userId);
   return changed;
  })();

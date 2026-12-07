@@ -25,7 +25,7 @@ const { enqueue, settleAgentJobs } = await import('../server/src/agent/loop.js')
 const { selectCli, createCliPairing } = await import('../server/src/cli/store.js');
 const { attachCliSocket, cliStatus, disconnectCli } = await import('../server/src/cli/bridge.js');
 const { reviewCoordination, setCoordinationEnabled } = await import('../server/src/coordination/supervision.js');
-const { startLearningRuntime } = await import('../server/src/agent/learning.js');
+const { startLearningRuntime, configureAutomaticReviewLimits } = await import('../server/src/agent/learning.js');
 const memory = await import('../server/src/knowledge/memory.js');
 const routines = await import('../server/src/routines.js');
 routines.initRoutines(enqueue);
@@ -97,7 +97,15 @@ for (const provider of ['codex', 'claude'] as const) test(`${provider}: real CLI
   db.prepare("INSERT INTO routines(id,bot_id,name,prompt,schedule,enabled,created_at) VALUES(?,?,?,'Inspect project status.','0 9 * * *',1,?)").run(routineId, botId, 'Project watch', Date.now());
   for (let n = 0; n < 10; n++) { assert.equal(routines.runRoutine(routineId, 'schedule', { fireKey: `fixture:${n}` }).ok, true); await settleAgentJobs(); }
   assert.equal(one('SELECT count(*) n FROM knowledge_learning_turns WHERE user_id=?', userId).n, 20);
-  review = one("SELECT * FROM knowledge_learning_reviews WHERE user_id=? AND status='queued'", userId); assert.ok(review);
+  // The first automatic review ran minutes ago: the one-hour per-bot cooldown defers the next one.
+  assert.equal(one("SELECT count(*) n FROM knowledge_learning_reviews WHERE user_id=? AND status='queued'", userId).n, 0);
+  assert.ok(one("SELECT count(*) n FROM native_events WHERE user_id=? AND kind='learning.review.deferred' AND json_extract(data,'$.reason')='cooldown'", userId).n >= 1);
+  // Simulate the hour passing (review inputs, including created_at, are immutable once executed).
+  configureAutomaticReviewLimits({ cooldownMs: 0 });
+  t.after(() => configureAutomaticReviewLimits());
+  assert.equal(routines.runRoutine(routineId, 'schedule', { fireKey: 'fixture:after-cooldown' }).ok, true); await settleAgentJobs();
+  assert.equal(one('SELECT count(*) n FROM knowledge_learning_turns WHERE user_id=?', userId).n, 21);
+  review = one("SELECT * FROM knowledge_learning_reviews WHERE user_id=? AND status='queued'", userId); assert.ok(review, 'the first turn after the cooldown queues the deferred review');
   mode = 'review'; reviewActions = []; reviewStep = 0; stop = startLearningRuntime();
   try { await until(() => one('SELECT status FROM knowledge_learning_reviews WHERE id=?', review.id).status === 'completed'); }
   finally { stop(); }
@@ -113,8 +121,8 @@ for (const provider of ['codex', 'claude'] as const) test(`${provider}: real CLI
   assert.equal(goals.getGoal(userId, goal.id).turnsUsed, 0);
   assert.equal(teamState(userId).sourceVersions.operational, operational, 'supervision must not change goal counters and wake itself');
   assert.ok(callbacks.some(c => c.result?.stop));
-  assert.equal(one('SELECT count(*) n FROM knowledge_learning_turns WHERE user_id=?', userId).n, 20, 'coordination cannot recursively generate learning work');
-  assert.ok(generations.length >= 23);
+  assert.equal(one('SELECT count(*) n FROM knowledge_learning_turns WHERE user_id=?', userId).n, 21, 'coordination cannot recursively generate learning work');
+  assert.ok(generations.length >= 24);
   // A malformed empty response must remain failed, but the health report must
   // expose it instead of clearing degradation on the next heartbeat.
   for (const [invalidMode, expectedCode] of [['invalid', 'empty_cli_envelope'], ['malformed', 'invalid_cli_envelope']] as const) {

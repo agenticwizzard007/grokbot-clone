@@ -36,8 +36,10 @@ beforeEach(() => {
     for (const [id, owner] of [['alpha', 'owner'], ['beta', 'owner'], ['foreign', 'other']])
         db.prepare('INSERT INTO bots(id,user_id,name,model,created_at,updated_at) VALUES(?,?,?,?,?,?)').run(id, owner, id, 'grok-test', 1, 1);
     learning.configureLearningModelExecutor(async () => final());
+    // These cases exercise review mechanics; cost limits have their own tests.
+    learning.configureAutomaticReviewLimits({ cooldownMs: 0, dailyCap: Number.POSITIVE_INFINITY });
 });
-after(() => { learning.configureLearningModelExecutor(); mock.restoreAll(); db.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+after(() => { learning.configureLearningModelExecutor(); learning.configureAutomaticReviewLimits(); mock.restoreAll(); db.close(); fs.rmSync(dir, { recursive: true, force: true }); });
 test('upstream defaults, account inheritance, independent revisions and reset-all overrides', () => {
     const base = settings.learningSettings('owner', 'alpha');
     assert.equal(base.settings.skillApproval, false);
@@ -761,4 +763,75 @@ test('routed dialogue digest preserves originating system instructions separatel
     assert.equal(digest[0].content, history[0].content);
     assert.match(digest[1].content, /Earlier conversation digest/);
     assert.equal(history.length, 41);
+});
+function botTurn(botId: string, provider = 'direct') { const j = jobs.acceptJob(botId, { type: 'user', text: 'Do research' }); jobs.beginJob(j.id); jobs.finishJob(j.id, true); return learning.onLearningTurn({ userId: 'owner', botId, jobId: j.id, triggerType: 'user', depth: 0, generation: 1, model: 'grok-test', provider, finalText: 'Research complete', iterations: 1, status: 'completed', messagesSnapshot: [{ role: 'user', content: 'A frozen task' }] }); }
+const deferredEvents = (reason: string) => (db.prepare("SELECT COUNT(*) n FROM native_events WHERE user_id='owner' AND kind='learning.review.deferred' AND json_extract(data,'$.reason')=?").get(reason) as any).n;
+test('AF-C automatic reviews wait one hour per bot by default; unstarted cancelled reviews do not count', async () => {
+    learning.configureAutomaticReviewLimits();
+    assert.deepEqual(learning.AUTOMATIC_REVIEW_DEFAULTS, { cooldownMs: 3600000, dailyCap: 12 });
+    patch({ memoryTurnInterval: 1, skillIterationInterval: 0 });
+    const t0 = Date.now();
+    const clock = mock.method(Date, 'now', () => t0);
+    try {
+        const cancelled = turn()!;
+        learning.cancelLearningReview('owner', cancelled.id);
+        const first = turn()!;
+        assert.notEqual(first.id, cancelled.id, 'a review cancelled before it started spent nothing');
+        assert.equal((await learning.runLearningReview(first.id))?.status, 'completed');
+        const before = deferredEvents('cooldown');
+        clock.mock.mockImplementation(() => t0 + 3600000 - 1);
+        assert.equal(turn(), undefined);
+        assert.equal(turn(), undefined);
+        assert.equal(deferredEvents('cooldown'), before + 2);
+        assert.equal((db.prepare("SELECT memory_turns FROM knowledge_learning_state WHERE bot_id='alpha'").get() as any).memory_turns, 2, 'counters keep their progress');
+        // Another bot of the same account is not on alpha's cooldown.
+        assert.ok(botTurn('beta'));
+        clock.mock.mockImplementation(() => t0 + 3600000 + 1);
+        const next = turn()!;
+        assert.ok(next && next.id !== first.id, 'the first turn after the cooldown queues the review');
+    } finally { clock.mock.restore(); }
+});
+test('AF-C automatic reviews stop at 12 per account per day by default', async () => {
+    learning.configureAutomaticReviewLimits({ cooldownMs: 0 });
+    patch({ memoryTurnInterval: 1, skillIterationInterval: 0 });
+    const t0 = Date.now();
+    const clock = mock.method(Date, 'now', () => t0);
+    try {
+        for (let i = 0; i < 12; i++) {
+            const review = botTurn(i % 2 ? 'beta' : 'alpha')!;
+            assert.ok(review, `review ${i + 1}`);
+            assert.equal((await learning.runLearningReview(review.id))?.status, 'completed');
+        }
+        const before = deferredEvents('daily_cap');
+        assert.equal(botTurn('alpha'), undefined);
+        assert.equal(botTurn('beta'), undefined);
+        assert.equal(deferredEvents('daily_cap'), before + 2);
+        assert.equal((db.prepare("SELECT COUNT(*) n FROM knowledge_learning_reviews WHERE user_id='owner' AND reason='automatic'").get() as any).n, 12);
+        // Explicit refinement is the owner's choice and is not capped.
+        assert.ok(learning.refineLearning('owner', 'alpha'));
+        // The cap is a rolling day.
+        clock.mock.mockImplementation(() => t0 + 24 * 3600000 + 1);
+        assert.ok(botTurn('beta'));
+    } finally { clock.mock.restore(); learning.configureAutomaticReviewLimits({ cooldownMs: 0, dailyCap: Number.POSITIVE_INFINITY }); }
+});
+test('AF-C CLI plans run one automatic review per account at a time; API providers are not serialized', async () => {
+    learning.configureAutomaticReviewLimits({ cooldownMs: 0, dailyCap: Number.POSITIVE_INFINITY });
+    patch({ memoryTurnInterval: 1, skillIterationInterval: 0 });
+    for (const provider of ['codex-cli', 'direct']) {
+        db.exec("DELETE FROM knowledge_learning_reviews WHERE user_id='owner'");
+        const a = botTurn('alpha', provider)!, b = botTurn('beta', provider)!;
+        db.prepare("UPDATE knowledge_learning_reviews SET status='running',started_at=?,claim='fixture' WHERE id=?").run(Date.now(), a.id);
+        const result = await learning.runLearningReview(b.id);
+        const status = (db.prepare('SELECT status FROM knowledge_learning_reviews WHERE id=?').get(b.id) as any).status;
+        if (provider === 'codex-cli') {
+            assert.equal(result, undefined);
+            assert.equal(status, 'queued', 'waits for the running review of the same account');
+        } else assert.equal(status, 'completed');
+        db.prepare("UPDATE knowledge_learning_reviews SET status='cancelled',finished_at=? WHERE id=?").run(Date.now(), a.id);
+    }
+    // Once the first CLI review finishes, the waiting one is claimed (here the provider guard then refuses it).
+    db.exec("DELETE FROM knowledge_learning_reviews WHERE user_id='owner'");
+    const waiting = botTurn('beta', 'codex-cli')!;
+    await learning.runLearningReview(waiting.id);
+    assert.notEqual((db.prepare('SELECT status FROM knowledge_learning_reviews WHERE id=?').get(waiting.id) as any).status, 'queued');
 });

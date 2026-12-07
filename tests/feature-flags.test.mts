@@ -33,18 +33,19 @@ const withEnv = (key: string, value: string | undefined, fn: () => void) => {
   try { fn(); } finally { if (prev === undefined) delete process.env[key]; else process.env[key] = prev; }
 };
 
-test('shipping registry lists every slice flag; all product defaults and boot are on', () => {
+test('shipping registry keeps default check-ins opt-in while other product defaults and boot are on', () => {
   assert.equal(FLAGS.boot, 'on');
   assert.equal(flagMode('boot'), 'on');
   const expected = ['turn_retry', 'plan_limit_hold', 'bot_waits', 'routine_occurrences', 'routine_overlap', 'routine_strip', 'routine_recovery', 'chat_restart_recovery',
     'limit_schedules', 'routine_quiet', 'routine_checks', 'routine_followups', 'stop_gates', 'job_notify', 'per_bot_binding', 'turn_steer', 'enter_steers',
-    'overflow_recovery', 'window_compaction', 'routine_test_run', 'dst_unified', 'backup_plan', 'multi_plan_accounts', 'tenant_stream', 'native_notifications', 'native_connect_prompt', 'remote_push'];
+    'overflow_recovery', 'window_compaction', 'routine_test_run', 'dst_unified', 'backup_plan', 'multi_plan_accounts', 'tenant_stream', 'native_notifications', 'native_connect_prompt', 'remote_push', 'proactive_default_checkins'];
   assert.deepEqual(Object.keys(FLAGS).sort(), [...expected, 'boot'].sort());
   for (const name of expected) {
-    assert.equal(flagMode(name as any), 'on', name);
-    assert.equal(flagMode(name as any, 'u1'), 'on', name);
-    assert.equal(isOn(name as any, 'u1'), true);
-    assert.equal(isLogOrOn(name as any, 'u1'), true);
+    const enabled = name !== 'proactive_default_checkins';
+    assert.equal(flagMode(name as any), enabled ? 'on' : 'off', name);
+    assert.equal(flagMode(name as any, 'u1'), enabled ? 'on' : 'off', name);
+    assert.equal(isOn(name as any, 'u1'), enabled);
+    assert.equal(isLogOrOn(name as any, 'u1'), enabled);
   }
 });
 

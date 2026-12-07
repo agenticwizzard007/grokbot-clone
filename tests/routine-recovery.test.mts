@@ -668,3 +668,55 @@ test('AF-C: retry waits through a subscription outage instead of cancelling desi
   succeed(a, enqueuedFor(rt)[0].id);
   assert.equal(runRows(rt)[1].status, 'completed');
 });
+
+test('AF-C: a run held through a long subscription outage is cancelled after 24 hours and settles its watch cursor', () => {
+  const a = account('on'), rt = routine(a.bot, 'event:GMAIL_NEW_GMAIL_MESSAGE'), original = startRun(a, rt);
+  db.prepare('INSERT INTO routine_check_state(user_id,routine_id,cursor,pending_cursor,pending_run_id,updated_at) VALUES(?,?,?,?,?,?)')
+    .run(a.user, rt, 'old', 'new', original.runId, Date.now());
+  fail(a, original.jobId, failureOf(http503()));
+  const retry = runRows(rt)[1];
+  db.prepare('UPDATE routines SET enabled=0,activation_target=1 WHERE id=?').run(rt);
+  const start = retry.hold_until;
+  assert.equal(R.tickRoutineRecovery(start), 0);
+  assert.equal(runRows(rt)[1].disconnected_since, start);
+  // Still waiting just before the cap.
+  assert.equal(R.tickRoutineRecovery(start + R.MAX_UNKNOWN_HOLD_MS - 1), 0);
+  assert.equal(runRows(rt)[1].status, 'queued');
+  assert.equal(runRows(rt)[1].disconnected_since, start, 'the wait start is not reset by rechecks');
+  assert.equal(R.tickRoutineRecovery(Math.max(start + R.MAX_UNKNOWN_HOLD_MS, runRows(rt)[1].hold_until)), 0);
+  const settled = runRows(rt)[1];
+  assert.equal(settled.status, 'cancelled');
+  assert.equal(settled.history_note, R.disconnectedSkippedNote('Gmail'));
+  assert.equal(settled.history_note, 'Canceled: Gmail stayed disconnected for 24 hours. Reconnect it, then turn the routine on.');
+  assert.equal(enqueuedFor(rt).length, 0);
+  const state = db.prepare('SELECT * FROM routine_check_state WHERE routine_id=?').get(rt) as any;
+  assert.equal(state.pending_run_id, null);
+  assert.equal(state.pending_cursor, null);
+  assert.equal(state.cursor, 'old', 'unprocessed findings are released, not committed');
+  assert.equal(observations(a.user, 'disconnected_hold').length, 1);
+});
+
+test('AF-C: a reconnect resets the outage clock for a held run', () => {
+  const a = account('on'), rt = routine(a.bot, 'event:TEST_EVENT'), original = startRun(a, rt);
+  fail(a, original.jobId, failureOf(http503()));
+  const retry = runRows(rt)[1];
+  db.prepare('UPDATE routines SET enabled=0,activation_target=1 WHERE id=?').run(rt);
+  R.tickRoutineRecovery(retry.hold_until);
+  assert.ok(runRows(rt)[1].disconnected_since);
+  // Reconnected while the bot is busy: the run keeps waiting, but no longer on the outage clock.
+  db.prepare('UPDATE routines SET enabled=1,activation_target=NULL WHERE id=?').run(rt);
+  db.prepare("UPDATE routine_executions SET hold_reason='busy',hold_since=? WHERE id=?").run(retry.hold_until, retry.id);
+  R.tickRoutineRecovery(runRows(rt)[1].hold_until);
+  succeed(a, enqueuedFor(rt)[0].id);
+  assert.equal(runRows(rt)[1].disconnected_since, null);
+});
+
+test('AF-C: a routine that gave up reconnecting cancels its held run with the reconnect message', () => {
+  const a = account('on'), rt = routine(a.bot, 'event:TEST_EVENT'), original = startRun(a, rt);
+  fail(a, original.jobId, failureOf(http503()));
+  const retry = runRows(rt)[1];
+  db.prepare("UPDATE routines SET enabled=0,activation_target=NULL,activation_error='Could not reconnect Test. Reconnect it, then turn the routine on.' WHERE id=?").run(rt);
+  assert.equal(R.tickRoutineRecovery(retry.hold_until), 0);
+  assert.equal(runRows(rt)[1].status, 'cancelled');
+  assert.equal(runRows(rt)[1].history_note, 'Could not reconnect Test. Reconnect it, then turn the routine on.');
+});

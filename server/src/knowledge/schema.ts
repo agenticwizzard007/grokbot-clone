@@ -114,6 +114,7 @@ CREATE TABLE IF NOT EXISTS knowledge_learning_reviews (
  iterations INTEGER NOT NULL DEFAULT 0, input_tokens INTEGER NOT NULL DEFAULT 0,
  output_tokens INTEGER NOT NULL DEFAULT 0, summary TEXT, error TEXT, claim TEXT);
 CREATE INDEX IF NOT EXISTS knowledge_reviews_queue ON knowledge_learning_reviews(status,created_at);
+CREATE INDEX IF NOT EXISTS knowledge_reviews_automatic ON knowledge_learning_reviews(user_id,reason,created_at);
 CREATE TABLE IF NOT EXISTS knowledge_memory_changes (
  id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
  bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,

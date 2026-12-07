@@ -2,7 +2,8 @@ import { isTenant, tenantId } from './deployment.js';
 import { gatewayRequest } from './runtime/gateway-client.js';
 import { db, now } from './db.js';
 import { APPS_OFF, composio } from './composio.js';
-import { legacyWorkHeld } from './security/legacy-work.js';
+import { heldLegacyOwners, legacyWorkHeld } from './security/legacy-work.js';
+import { eventAppName } from './lib/event-app.js';
 import { env } from './env.js';
 import { hub } from './lib/hub.js';
 import { waitForTriggerSubscription } from './trigger-subscription.js';
@@ -20,7 +21,6 @@ let enqueueFn: ((botId: string, t: any) => string | void) | null = null;
 let drainTimer: ReturnType<typeof setInterval> | undefined;
 let drainScheduled = false;
 let reconciliationTimer: ReturnType<typeof setInterval> | undefined;
-let retryCursor = '';
 let subscribed = false;
 let subscriptionAttempt: Promise<void> | null = null;
 const routineChanges = new Map<string, Promise<void>>();
@@ -28,6 +28,18 @@ let subscriptionClient: ReturnType<typeof composio> | null = null;
 let subscriptionChange: Promise<void> = Promise.resolve();
 
 export const isEventSchedule = (schedule: string) => schedule.startsWith('event:');
+
+/** Background activation retries: 1, 2, 4 ... minutes, at most one hour apart, then a final error. */
+export const ACTIVATION_RETRY_BASE_MS = 60_000;
+export const ACTIVATION_RETRY_MAX_MS = 3600_000;
+export const MAX_ACTIVATION_ATTEMPTS = 12;
+export const activationRetryDelay = (attempts: number) =>
+  Math.min(ACTIVATION_RETRY_MAX_MS, ACTIVATION_RETRY_BASE_MS * 2 ** Math.max(0, attempts - 1));
+export const reconnectFailedText = (schedule: string) => {
+  const app = eventAppName(schedule);
+  return `Could not reconnect ${app}. Reconnect it, then turn the routine on.`;
+};
+export const MISSING_TRIGGER_TEXT = 'This routine is not connected to an app event. Set it up again to turn it on.';
 
 export async function initTriggers(enqueue: (botId: string, t: any) => string | void) {
   enqueueFn = enqueue;
@@ -98,21 +110,41 @@ function failActiveSubscriptions() {
 
 /** Reapply saved intent after a crash, including provider changes made before a local commit. */
 async function reconcileEventRoutines() {
-  const rows = db.prepare("SELECT id,COALESCE(activation_target,enabled) target FROM routines WHERE schedule LIKE 'event:%'").all() as { id: string; target: number }[];
+  settleMissingTriggers();
+  // Routines that already reached the final reconnect error stay off until the owner acts.
+  const rows = db.prepare(`SELECT id,COALESCE(activation_target,enabled) target FROM routines WHERE schedule LIKE 'event:%'
+    AND NOT (activation_target IS NULL AND enabled=0 AND activation_error IS NOT NULL)`).all() as { id: string; target: number }[];
   // Do not advertise enabled routines while their delivery subscription is being restored.
   db.prepare("UPDATE routines SET activation_target=COALESCE(activation_target,enabled),enabled=0 WHERE schedule LIKE 'event:%' AND enabled=1 AND COALESCE(activation_target,enabled)=1").run();
-  await Promise.allSettled(rows.map(row => setEventRoutineEnabled(row.id, !!row.target)));
+  await Promise.allSettled(rows.map(row => setEventRoutineEnabled(row.id, !!row.target, { background: true })));
 }
 
-/** Retry persisted intent in bounded, rotating batches, without overtaking owner changes. */
-export async function retryPendingEventRoutines() {
+/** Rows with no provider trigger (for example imported routines) can never connect. Settle them
+ * once: a pause simply completes, an enable stays off with an error the owner can act on. */
+function settleMissingTriggers(ids?: string[]) {
+  const scope = ids ? `AND id IN (SELECT value FROM json_each(?))` : '';
+  const rows = db.prepare(`SELECT id FROM routines WHERE schedule LIKE 'event:%' AND activation_target IS NOT NULL
+    AND (trigger_id IS NULL OR trigger_id='') ${scope}`).all(...(ids ? [JSON.stringify(ids)] : [])) as { id: string }[];
+  if (!rows.length) return;
+  const settle = db.prepare(`UPDATE routines SET enabled=0,activation_error=CASE WHEN activation_target=1 THEN ? ELSE NULL END,
+    activation_target=NULL,activation_attempts=0,activation_retry_at=NULL WHERE id=? AND activation_target IS NOT NULL`);
+  for (const row of rows) if (!routineChanges.has(row.id) && settle.run(MISSING_TRIGGER_TEXT, row.id).changes) emitRoutine(row.id);
+}
+
+/** Retry persisted intent for due routines only. Each routine backs off on its own, and after
+ * MAX_ACTIVATION_ATTEMPTS it stops with a final error the owner sees. Never overtakes owner changes. */
+export async function retryPendingEventRoutines(time = now()) {
   if (!db.open) return;
-  const rows = db.prepare(`SELECT r.id,r.activation_target target,b.user_id FROM routines r JOIN bots b ON b.id=r.bot_id
-    WHERE r.schedule LIKE 'event:%' AND r.activation_target IS NOT NULL
-    ORDER BY (r.id>?) DESC,r.id`).all(retryCursor) as { id: string; target: number; user_id: string }[];
-  const batch = rows.filter(r => (!isTenant || r.user_id === tenantId) && !routineChanges.has(r.id) && !legacyWorkHeld(r.user_id)).slice(0, 50);
-  if (batch.length) retryCursor = batch.at(-1)!.id;
-  await Promise.allSettled(batch.map(r => setEventRoutineEnabled(r.id, !!r.target)));
+  const held = JSON.stringify(heldLegacyOwners());
+  const tenant = isTenant ? tenantId : null;
+  const due = db.prepare(`SELECT r.id,r.activation_target target,r.trigger_id FROM routines r JOIN bots b ON b.id=r.bot_id
+    WHERE r.activation_target IS NOT NULL AND (r.activation_retry_at IS NULL OR r.activation_retry_at<=?)
+      AND r.schedule LIKE 'event:%' AND (? IS NULL OR b.user_id=?) AND b.user_id NOT IN (SELECT value FROM json_each(?))
+    ORDER BY r.activation_retry_at,r.id LIMIT 50`).all(time, tenant, tenant, held) as { id: string; target: number; trigger_id: string | null }[];
+  const missing = due.filter(r => !r.trigger_id).map(r => r.id);
+  if (missing.length) settleMissingTriggers(missing);
+  const batch = due.filter(r => r.trigger_id && !routineChanges.has(r.id));
+  await Promise.allSettled(batch.map(r => setEventRoutineEnabled(r.id, !!r.target, { background: true, time })));
 }
 
 /** Live key changes must reconnect event delivery to the current project too. */
@@ -121,6 +153,8 @@ export function refreshTriggerSubscription(): Promise<void> {
   subscriptionChange = subscriptionChange.catch(() => {}).then(async () => {
     await subscriptionAttempt?.catch(() => {});
     const next = env.composioEnabled ? composio() : null;
+    // A changed app configuration is a reason to try again now, not at the next backoff slot.
+    db.prepare('UPDATE routines SET activation_retry_at=NULL WHERE activation_target IS NOT NULL AND activation_retry_at IS NOT NULL').run();
     if (subscriptionClient === next && subscribed) { await retryPendingEventRoutines(); return; }
     const previous = subscriptionClient;
     subscriptionClient = null;
@@ -179,8 +213,9 @@ export async function createEventRoutine(userId: string, botId: string, a: { nam
   return { id, triggerId };
 }
 
-/** Serialize changes per routine so a slow enable cannot overtake a later pause. */
-export function setEventRoutineEnabled(routineId: string, enabled: boolean): Promise<void> {
+/** Serialize changes per routine so a slow enable cannot overtake a later pause.
+ * Owner changes start a fresh retry budget; background retries continue the current one. */
+export function setEventRoutineEnabled(routineId: string, enabled: boolean, opts: { background?: boolean; time?: number } = {}): Promise<void> {
   const previous = routineChanges.get(routineId) ?? Promise.resolve();
   const change = previous.catch(() => {}).then(async () => {
     const r = db.prepare('SELECT * FROM routines WHERE id=?').get(routineId) as any;
@@ -190,11 +225,19 @@ export function setEventRoutineEnabled(routineId: string, enabled: boolean): Pro
       const limit = checkRoutineCreate(r.bot_id, r.schedule, { timezone: r.timezone, excludeRoutineId: routineId });
       if (limit) throw new Error(limit);
     }
+    if (!r.trigger_id) {
+      // Nothing to reach at the provider. A pause is complete; an enable can never succeed.
+      db.prepare('UPDATE routines SET enabled=0,activation_target=NULL,activation_error=?,activation_attempts=0,activation_retry_at=NULL WHERE id=?')
+        .run(enabled ? MISSING_TRIGGER_TEXT : null, routineId);
+      emitRoutine(routineId);
+      if (enabled) throw new Error(MISSING_TRIGGER_TEXT);
+      return;
+    }
     db.prepare('UPDATE routines SET activation_target=?,activation_error=NULL WHERE id=?').run(enabled ? 1 : 0, routineId);
+    if (!opts.background) db.prepare('UPDATE routines SET activation_attempts=0,activation_retry_at=NULL WHERE id=?').run(routineId);
     if (enabled) db.prepare('UPDATE routines SET enabled=0 WHERE id=?').run(routineId);
     emitRoutine(routineId);
     try {
-      if (!r.trigger_id) throw new Error('Missing provider trigger.');
       if (!env.composioEnabled) throw new Error(APPS_OFF);
       await retryChange(async () => {
         if (isTenant) {
@@ -206,12 +249,22 @@ export function setEventRoutineEnabled(routineId: string, enabled: boolean): Pro
         }
       });
       if (enabled && !isTenant && !subscribed) throw new Error('Event subscription failed.');
-      db.prepare('UPDATE routines SET enabled=?,activation_target=NULL,activation_error=NULL WHERE id=?').run(enabled ? 1 : 0, routineId);
+      db.prepare('UPDATE routines SET enabled=?,activation_target=NULL,activation_error=NULL,activation_attempts=0,activation_retry_at=NULL WHERE id=?').run(enabled ? 1 : 0, routineId);
     } catch {
+      const time = opts.time ?? now();
+      const attempts = ((db.prepare('SELECT activation_attempts n FROM routines WHERE id=?').get(routineId) as { n: number } | undefined)?.n ?? 0) + 1;
+      if (attempts >= MAX_ACTIVATION_ATTEMPTS) {
+        // Final state: off locally (events are ignored), no more background retries.
+        const message = reconnectFailedText(r.schedule);
+        db.prepare('UPDATE routines SET enabled=0,activation_target=NULL,activation_error=?,activation_attempts=?,activation_retry_at=NULL WHERE id=?')
+          .run(message, attempts, routineId);
+        throw new Error(message);
+      }
       const message = enabled
         ? 'Routine activation failed. Check the connected app and retry.'
         : 'Routine pause failed. Check the connected app and retry.';
-      db.prepare('UPDATE routines SET activation_error=? WHERE id=?').run(message, routineId);
+      db.prepare('UPDATE routines SET activation_error=?,activation_attempts=?,activation_retry_at=? WHERE id=?')
+        .run(message, attempts, time + activationRetryDelay(attempts), routineId);
       throw new Error(message);
     } finally { emitRoutine(routineId); }
   });

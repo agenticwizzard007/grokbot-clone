@@ -31,6 +31,7 @@ import {
 } from './routine-limits.js';
 export { parseLimitSchedule, isLimitScheduleFor };
 import { settleCheckCursor } from './routines/checks.js';
+import { eventAppName } from './lib/event-app.js';
 import { TurnRetryEnd } from './agent/turn-retry.js';
 import type { NoticeBody, RowBody } from './types.js';
 
@@ -42,6 +43,8 @@ addColumn('routine_executions', 'retry_of', 'TEXT');
 addColumn('routine_executions', 'admitted_input', 'TEXT');
 addColumn('routine_executions', 'failure_signature', 'TEXT');
 addColumn('routine_executions', 'recovery_notice', 'INTEGER');
+// When accepted event work started waiting for a disconnected app subscription.
+addColumn('routine_executions', 'disconnected_since', 'INTEGER');
 db.exec("CREATE INDEX IF NOT EXISTS routine_execution_held ON routine_executions(hold_until) WHERE status='queued' AND hold_until IS NOT NULL");
 addColumn('routines', 'limit_cleared_through', 'INTEGER');
 // Capture reset events in the same transaction that clears a hold. Replacing the hold later cannot erase the promise.
@@ -68,6 +71,7 @@ export const RESTART_CLEAN_NOTE = 'Restarted after Swarm restarted. Nothing had 
 export const RESTART_WRITES_NOTE = 'Stopped by a Swarm restart. Some steps may have run. Check before running it again.';
 export const busyNote = (bot: string) => `Waiting to start: ${bot} is busy with another task.`;
 export const busySkippedNote = (bot: string) => `Skipped: ${bot} was busy for an hour.`;
+export const disconnectedSkippedNote = (app: string) => `Canceled: ${app} stayed disconnected for 24 hours. Reconnect it, then turn the routine on.`;
 export const SELF_CAP_TEXT = 'Stopped this routine run: it used more than 3 times what its recent runs used.';
 
 const clock = displayTime;
@@ -183,7 +187,7 @@ export function noteRoutineFailure(jobId: string, failure: Partial<FailureClass>
 interface ExecRow {
   id: string; user_id: string; bot_id: string; routine_id: string; routine_name: string; job_id: string | null; kind: string; status: string;
   fire_key: string; occurrence_key: string | null; definition_rev: number | null; report_state: string | null; history_note: string | null;
-  hold_reason: string | null; hold_until: number | null; hold_since: number | null; hold_count: number; retry_of: string | null; created_at: number;
+  hold_reason: string | null; hold_until: number | null; hold_since: number | null; disconnected_since: number | null; hold_count: number; retry_of: string | null; created_at: number;
 }
 const execRow = (id: string) => db.prepare('SELECT * FROM routine_executions WHERE id=?').get(id) as ExecRow | undefined;
 const appendNote = (prior: string | null, note: string) => prior && !prior.includes(note) ? `${prior} ${note}` : note;
@@ -392,16 +396,25 @@ function admitHeld(id: string, time: number): boolean {
     if (!run || run.status !== 'queued' || run.hold_until === null || run.hold_until > time) return false;
     const routine = db.prepare('SELECT r.*,b.name bot FROM routines r JOIN bots b ON b.id=r.bot_id WHERE r.id=? AND b.id=? AND b.user_id=?').get(run.routine_id, run.bot_id, run.user_id) as any;
     if (!routine || (routine.activation_target ?? routine.enabled) === 0 && run.kind !== 'test') { // tests may run a paused schedule
-      db.prepare("UPDATE routine_executions SET status='cancelled',hold_until=NULL,finished_at=? WHERE id=? AND status='queued'").run(time, id);
+      // An event routine that gave up reconnecting explains why its waiting run was canceled.
+      const note = routine?.activation_target == null && String(routine?.schedule ?? '').startsWith('event:') ? routine?.activation_error ?? null : null;
+      db.prepare("UPDATE routine_executions SET status='cancelled',history_note=COALESCE(?,history_note),hold_until=NULL,finished_at=? WHERE id=? AND status='queued'").run(note, time, id);
       settleCheckCursor(run.user_id, id);
       return false;
     }
     // A disconnected event subscription is not an owner pause. Keep its accepted
-    // work pending until desired activation is restored by the trigger reconciler.
+    // work pending while the trigger reconciler restores delivery, but not forever.
     if (!routine.enabled && run.kind !== 'test') {
-      db.prepare('UPDATE routine_executions SET hold_until=? WHERE id=?').run(time + BUSY_RECHECK_MS, id);
+      const since = run.disconnected_since ?? time;
+      if (time - since >= MAX_UNKNOWN_HOLD_MS) {
+        db.prepare("UPDATE routine_executions SET status='cancelled',history_note=?,hold_until=NULL,finished_at=? WHERE id=? AND status='queued'")
+          .run(disconnectedSkippedNote(eventAppName(routine.schedule)), time, id);
+        settleCheckCursor(run.user_id, id);
+        observe({ flag: FLAG, kind: 'disconnected_hold', decision: 'cancel', userId: run.user_id, botId: run.bot_id, detail: { runId: id, heldMs: time - since } });
+      } else db.prepare('UPDATE routine_executions SET hold_until=?,disconnected_since=? WHERE id=?').run(time + BUSY_RECHECK_MS, since, id);
       return false;
     }
+    if (run.disconnected_since !== null) db.prepare('UPDATE routine_executions SET disconnected_since=NULL WHERE id=?').run(id);
     if (run.hold_reason === 'busy' && botOccupied(run.bot_id)) {
       if (busyDecision(run.hold_since ?? time, time, true) === 'skip') {
         db.prepare("UPDATE routine_executions SET status='cancelled',history_note=?,hold_until=NULL,finished_at=? WHERE id=? AND status='queued'")

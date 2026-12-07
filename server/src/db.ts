@@ -233,6 +233,10 @@ addColumn('routines', 'trigger_id', 'TEXT');
 addColumn('routines', 'trigger_config', 'TEXT');
 addColumn('routines', 'activation_target', 'INTEGER');
 addColumn('routines', 'activation_error', 'TEXT');
+// Background activation retries back off per routine and stop after a bounded number of attempts.
+addColumn('routines', 'activation_attempts', 'INTEGER NOT NULL DEFAULT 0');
+addColumn('routines', 'activation_retry_at', 'INTEGER');
+db.exec('CREATE INDEX IF NOT EXISTS routines_activation_retry ON routines(activation_retry_at,id) WHERE activation_target IS NOT NULL');
 addColumn('composio_sessions', 'key_fingerprint', 'TEXT');
 addColumn('approvals', 'binding_hash', 'TEXT');
 addColumn('bots', 'voice', "TEXT NOT NULL DEFAULT 'luna'");
