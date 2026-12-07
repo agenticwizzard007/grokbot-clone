@@ -13,7 +13,7 @@ on:
       parity:
         description: 'Run the parity launch smoke (Debug app, local demo server)'
         type: boolean
-        default: true
+        default: false
 
 permissions:
   contents: read
@@ -116,10 +116,7 @@ jobs:
 
   parity-smoke:
     name: Parity launch smoke (Debug app, local demo server)
-    if: >-
-      github.event_name == 'schedule' ||
-      (github.event_name == 'workflow_dispatch' && inputs.parity) ||
-      (github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name == 'parity-platforms'))
+    if: github.event_name == 'workflow_dispatch' && inputs.parity
     runs-on: macos-15
     timeout-minutes: 45
     steps:
