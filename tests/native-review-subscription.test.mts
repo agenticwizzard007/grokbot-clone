@@ -2,6 +2,7 @@
 // Real subscription adapter + authenticated local bridge protocol. No model
 // executor mocks, installed CLIs, paid inference or external business actions.
 import assert from 'node:assert/strict';
+import { ACTIVATION_FLAG_NAMES } from '../server/src/lib/flag-metadata.js';
 import { once } from 'node:events';
 import fs from 'node:fs';
 import { createServer } from 'node:http';
@@ -31,8 +32,7 @@ Object.assign(process.env, {
   OPENROUTER_MODEL: 'api/default', LLM_PROVIDER: 'openrouter', XAI_API_KEY: '',
 });
 const { db } = await import('../server/src/db.js');
-const { FLAGS } = await import('../server/src/lib/flags.js');
-for (const name of Object.keys(FLAGS)) process.env[`SWARM_FLAG_${name.toUpperCase()}`] = 'on';
+for (const name of ACTIVATION_FLAG_NAMES) process.env[`SWARM_FLAG_${name.toUpperCase()}`] = 'on';
 (await import('../server/src/agent/subagents.js')).initSubagents();
 (await import('../server/src/agent/rooms.js')).initRooms();
 const { createCliPairing, selectCli, selectedCli } = await import('../server/src/cli/store.js');

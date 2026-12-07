@@ -1,6 +1,7 @@
 // Production configuration qualification: all product env values on, no account overrides.
 // Network is limited to a disposable local Responses provider; no business destinations.
 import assert from 'node:assert/strict';
+import { ACTIVATION_FLAG_NAMES } from '../server/src/lib/flag-metadata.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -18,8 +19,8 @@ const { db } = await import('../server/src/db.js');
 (await import('../server/src/agent/subagents.js')).initSubagents();
 (await import('../server/src/agent/rooms.js')).initRooms();
 await import('../server/src/db-config.js');
-const { FLAGS, flagMode } = await import('../server/src/lib/flags.js');
-for (const name of Object.keys(FLAGS)) process.env[`SWARM_FLAG_${name.toUpperCase()}`] = 'on';
+const { flagMode } = await import('../server/src/lib/flags.js');
+for (const name of ACTIVATION_FLAG_NAMES) process.env[`SWARM_FLAG_${name.toUpperCase()}`] = 'on';
 const { createBot } = await import('../server/src/bots.js');
 const { appendRow, listRows } = await import('../server/src/store.js');
 const { hub } = await import('../server/src/lib/hub.js');
