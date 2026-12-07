@@ -58,6 +58,11 @@ import '../../styles/access-settings.css';
 import '../../styles/status-states.css';
 
 const THEME_LABEL: Record<Theme, string> = { system: 'System', light: 'Light', dark: 'Dark' };
+const THEME_DESCRIPTION: Record<Theme, string> = {
+  system: 'System follows your device’s appearance.',
+  dark: 'Dark uses a dark appearance.',
+  light: 'Light uses a light appearance.',
+};
 
 // Keep the public entry for existing embedded Settings surfaces.
 export { AppSettings } from './SettingsFrame';
@@ -206,7 +211,7 @@ function GeneralSection() {
   const keyboard = !compact && !touchOnly();
   const diagnostics = <Card variant="list"><SettingRow icon={Settings2} title="Diagnostics"><button type="button" className="cfg-btn cfg-btn--secondary" aria-label="Diagnostics" aria-expanded={diagnosticsOpen} aria-controls="general-diagnostics" onClick={() => setDiagnosticsOpen(!diagnosticsOpen)}>{diagnosticsOpen ? 'Hide' : 'View'}</button></SettingRow></Card>;
   return <div className="settings-general">
-    <Section title="Preferences" className="settings-appearance"><Card variant="list"><SettingRow icon={Settings2} title="Theme" sub="System follows your device’s appearance.">
+    <Section title="Preferences" className="settings-appearance"><Card variant="list"><SettingRow icon={Settings2} title="Theme" sub={THEME_DESCRIPTION[theme]}>
           <Segmented label="Theme" value={theme} onChange={setTheme} options={(['light', 'dark', 'system'] as const).map(t => ({ value: t, label: THEME_LABEL[t] }))} />
         </SettingRow>{!compact && <SettingRow icon={PanelLeftOpen} title="Show details panel">
           <Switch label="Show details panel" on={detailsDefault} onChange={v => { writeDetailsDefault(accountId, v); setDetailsDefault(v); }} />
