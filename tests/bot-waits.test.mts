@@ -32,7 +32,7 @@ function account(mode: 'off' | 'log' | 'on' | null = 'on') {
   db.prepare('INSERT INTO users(id,email,name,created_at) VALUES (?,?,?,?)').run(user, `${user}@example.test`, user, T0);
   const bot = `${user}_bot`;
   db.prepare('INSERT INTO bots(id,user_id,name,created_at,updated_at) VALUES (?,?,?,?,?)').run(bot, user, 'Waiter', T0, T0);
-  if (mode) setOverride(user, 'bot_waits', mode);
+  setOverride(user, 'bot_waits', mode ?? 'off');
   return { user, bot };
 }
 const waitJobs = (waitId: string) => db.prepare("SELECT id,state FROM agent_jobs WHERE json_extract(trigger,'$.type')='wait' AND json_extract(trigger,'$.waitId')=?").all(waitId) as { id: string; state: string }[];

@@ -14,6 +14,8 @@ kill_timeout = 120
   # Stage 2 first users: enable dashboards and suggestions. Rollback: set both to off.
   UI_CUSTOMIZATION = "on"
   UI_ADAPT = "on"
+  UI_AGENT_WIDGETS = "on"
+  SWARM_ACTIVATION_SOCKET = "/data/operator/activation.sock"
   # One shared server for all accounts (the isolated per-user platform uses the other roles). Required in production.
   SWARM_ROLE = "standalone"
   PORT = "8787"

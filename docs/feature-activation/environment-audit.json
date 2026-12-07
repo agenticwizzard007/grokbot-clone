@@ -1,0 +1,1291 @@
+{
+  "scope": "Direct process.env reads plus literal live/req configuration getters in server/src at the recorded base. Generated SWARM_FLAG names are covered by flag-metadata. Classification does not authorize value changes.",
+  "entries": [
+    {
+      "name": "ADMIN_PHONES",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/accounts.ts",
+        "server/src/settings.ts"
+      ]
+    },
+    {
+      "name": "ADMIN_USER_IDS",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/accounts.ts",
+        "server/src/messaging/account-merge.ts",
+        "server/src/settings.ts"
+      ]
+    },
+    {
+      "name": "APPLE_IOS_CLIENT_ID",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/auth/apple-verifier.ts"
+      ]
+    },
+    {
+      "name": "APPLE_KEY_ID",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/auth/apple-verifier.ts"
+      ]
+    },
+    {
+      "name": "APPLE_MACOS_CLIENT_ID",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/auth/apple-verifier.ts"
+      ]
+    },
+    {
+      "name": "APPLE_PRIVATE_KEY",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/auth/apple-verifier.ts",
+        "server/src/messaging/format.ts"
+      ]
+    },
+    {
+      "name": "APPLE_PRIVATE_KEY_PATH",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/auth/apple-verifier.ts"
+      ]
+    },
+    {
+      "name": "APPLE_SERVICE_ID",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/auth/apple-verifier.ts"
+      ]
+    },
+    {
+      "name": "APPLE_TEAM_ID",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/auth/apple-verifier.ts"
+      ]
+    },
+    {
+      "name": "APP_URL",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/env.ts",
+        "server/src/security/network.ts"
+      ]
+    },
+    {
+      "name": "BACKUP_BUCKET",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/platform/backup-storage.ts"
+      ]
+    },
+    {
+      "name": "BACKUP_PREFIX",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/platform/backup-storage.ts"
+      ]
+    },
+    {
+      "name": "BRAVE_SEARCH_API_KEY",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/env.ts"
+      ],
+      "note": "Optional paid research prerequisite from main #447/#448; do not provision or forward credentials as part of flag activation."
+    },
+    {
+      "name": "BROWSER_ACCESS_WAIT_MIN",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/agent/tools.ts"
+      ]
+    },
+    {
+      "name": "CAPTCHA_AUTOPASS_SEC",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/agent/captcha.ts"
+      ]
+    },
+    {
+      "name": "CAPTCHA_WAIT_MIN",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/agent/captcha.ts"
+      ]
+    },
+    {
+      "name": "CLI_PROFILES_DIR",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/cli/hosted.ts"
+      ]
+    },
+    {
+      "name": "COMPANION_HEADED",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/computers/this-computer.ts"
+      ]
+    },
+    {
+      "name": "COMPOSIO_API_KEY",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/env.ts",
+        "server/src/platform/composio-service.ts"
+      ]
+    },
+    {
+      "name": "COMPOSIO_GATEWAY_URL",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/env.ts",
+        "server/src/platform/docker-tenants.ts",
+        "server/src/platform/fly-tenants.ts",
+        "server/src/platform/server.ts",
+        "server/src/runtime/gateway-client.ts",
+        "server/src/runtime/host.ts"
+      ]
+    },
+    {
+      "name": "COMPOSIO_ORG_ID",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/env.ts"
+      ]
+    },
+    {
+      "name": "COMPOSIO_PROJECT_ID",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/env.ts"
+      ]
+    },
+    {
+      "name": "COMPOSIO_WEBHOOK_SECRET",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/platform/composio-gateway.ts"
+      ]
+    },
+    {
+      "name": "COMPUTER_JOB_MAX_RUNNING",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/computers/jobs.ts"
+      ]
+    },
+    {
+      "name": "COMPUTER_JOB_MONITOR_SEC",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/computers/jobs.ts"
+      ]
+    },
+    {
+      "name": "COMPUTER_JOB_STALE_SEC",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/computers/job-store.ts"
+      ]
+    },
+    {
+      "name": "COMPUTER_PROVIDER",
+      "classification": "deployment_availability",
+      "sources": [
+        "server/src/deployment.ts",
+        "server/src/env.ts"
+      ]
+    },
+    {
+      "name": "COMPUTER_SETTLE_MS",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/agent/tools.ts"
+      ]
+    },
+    {
+      "name": "DATABASE_URL",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/platform/directory.ts",
+        "server/src/platform/release-gates-cli.ts"
+      ]
+    },
+    {
+      "name": "DB_PATH",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/env.ts"
+      ]
+    },
+    {
+      "name": "DEV_LOGIN",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/deployment.ts",
+        "server/src/env.ts"
+      ]
+    },
+    {
+      "name": "DIRECT_API_KEY",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/env.ts"
+      ]
+    },
+    {
+      "name": "DIRECT_BASE_URL",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/env.ts"
+      ]
+    },
+    {
+      "name": "DIRECT_MODEL",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/env.ts"
+      ]
+    },
+    {
+      "name": "DIRECT_STT_MODEL",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/lib/speech.ts"
+      ]
+    },
+    {
+      "name": "DIRECT_VOICE_MODEL",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/lib/voice-provider.ts"
+      ]
+    },
+    {
+      "name": "DOCKER_HOST",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/platform/docker-tenants.ts"
+      ]
+    },
+    {
+      "name": "FAKE_VM_DIR",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/computers/vm/fake.ts"
+      ]
+    },
+    {
+      "name": "FAKE_VM_NO_SANDBOX",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/computers/vm/fake.ts"
+      ]
+    },
+    {
+      "name": "FAKE_VM_RUN_AS",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/computers/vm/fake.ts"
+      ]
+    },
+    {
+      "name": "FILES_DIR",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/env.ts"
+      ]
+    },
+    {
+      "name": "FLY_API_BASE",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/env.ts"
+      ]
+    },
+    {
+      "name": "FLY_API_TOKEN",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/env.ts",
+        "server/src/platform/fly-tenants.ts"
+      ]
+    },
+    {
+      "name": "FLY_IMAGE_REF",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/ops/activation.ts"
+      ]
+    },
+    {
+      "name": "FLY_MACHINE_ID",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/runtime/host.ts"
+      ]
+    },
+    {
+      "name": "FLY_ORG_SLUG",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/platform/fly-tenants.ts"
+      ]
+    },
+    {
+      "name": "FLY_VM_APP",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/env.ts"
+      ]
+    },
+    {
+      "name": "GOOGLE_CLIENT_ID",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/auth/google-provider.ts"
+      ]
+    },
+    {
+      "name": "GOOGLE_CLIENT_SECRET",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/auth/google-provider.ts",
+        "server/src/messaging/format.ts"
+      ]
+    },
+    {
+      "name": "GOOGLE_PLACES_API_KEY",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/env.ts"
+      ],
+      "note": "Optional paid places prerequisite from main #447/#448; do not provision or forward credentials as part of flag activation."
+    },
+    {
+      "name": "HANDOFFS_DISABLED",
+      "classification": "deployment_availability",
+      "sources": [
+        "server/src/agent/handoff-tools.ts",
+        "server/src/flow/cache.ts",
+        "server/src/handoffs/db.ts",
+        "server/src/handoffs/tasks.ts",
+        "server/src/ops/activation.ts"
+      ]
+    },
+    {
+      "name": "INKBOX_ADMIN_API_KEY",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/env.ts"
+      ]
+    },
+    {
+      "name": "INKBOX_API_KEY",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/env.ts"
+      ]
+    },
+    {
+      "name": "INKBOX_BASE_URL",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/env.ts"
+      ]
+    },
+    {
+      "name": "INKBOX_HANDLE",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/env.ts"
+      ]
+    },
+    {
+      "name": "INKBOX_IDENTITY_ID",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/env.ts"
+      ]
+    },
+    {
+      "name": "INKBOX_INBOUND_ACCOUNT_LIMIT",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/messaging/inkbox/adapter.ts"
+      ]
+    },
+    {
+      "name": "INKBOX_INBOUND_PHONE_LIMIT",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/messaging/inkbox/adapter.ts"
+      ]
+    },
+    {
+      "name": "INKBOX_LINE_NUMBER",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/messaging/inkbox/lines.ts",
+        "server/src/platform/messaging.ts"
+      ]
+    },
+    {
+      "name": "INKBOX_LINE_POOL",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/messaging/inkbox/lines.ts"
+      ]
+    },
+    {
+      "name": "INKBOX_PHONE_NUMBER_ID",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/env.ts"
+      ]
+    },
+    {
+      "name": "INKBOX_SIGNING_KEY",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/env.ts"
+      ]
+    },
+    {
+      "name": "INKBOX_TUNNEL",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/messaging/inkbox/tunnel.ts"
+      ]
+    },
+    {
+      "name": "LLM_PROVIDER",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/env.ts"
+      ]
+    },
+    {
+      "name": "MAC_OFFLINE_WAIT_MS",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/computers/index.ts"
+      ]
+    },
+    {
+      "name": "MESSAGING_DAILY_MESSAGES",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/env.ts"
+      ]
+    },
+    {
+      "name": "MESSAGING_MEMBER_INVITES",
+      "classification": "deployment_availability",
+      "sources": [
+        "server/src/env.ts",
+        "server/src/platform/signup.ts"
+      ]
+    },
+    {
+      "name": "MESSAGING_PROGRESS_EVERY_MS",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/messaging/bridge.ts"
+      ]
+    },
+    {
+      "name": "MESSAGING_PROGRESS_FIRST_MS",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/messaging/bridge.ts"
+      ]
+    },
+    {
+      "name": "MESSAGING_SIGNUPS_PER_DAY",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/env.ts",
+        "server/src/platform/signup.ts"
+      ]
+    },
+    {
+      "name": "MESSAGING_SIGNUP_MODE",
+      "classification": "deployment_availability",
+      "sources": [
+        "server/src/env.ts",
+        "server/src/platform/signup.ts"
+      ]
+    },
+    {
+      "name": "MESSAGING_TRUSTED_PROXY_CIDRS",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/security/client-ip.ts"
+      ]
+    },
+    {
+      "name": "MESSAGING_TYPING_HEARTBEAT_MAX_MS",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/messaging/bridge.ts"
+      ]
+    },
+    {
+      "name": "MESSAGING_TYPING_HEARTBEAT_MS",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/messaging/bridge.ts"
+      ]
+    },
+    {
+      "name": "NODE_ENV",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/accounts.ts",
+        "server/src/agent/web-fetch.ts",
+        "server/src/deployment.ts",
+        "server/src/routes.ts"
+      ]
+    },
+    {
+      "name": "OPENROUTER_API_KEY",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/env.ts"
+      ]
+    },
+    {
+      "name": "OPENROUTER_BASE_URL",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/env.ts"
+      ]
+    },
+    {
+      "name": "OPENROUTER_MODEL",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/env.ts"
+      ]
+    },
+    {
+      "name": "OPENROUTER_STT_MODEL",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/lib/speech.ts"
+      ]
+    },
+    {
+      "name": "OPENROUTER_TTS_MODEL",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/lib/speech.ts"
+      ]
+    },
+    {
+      "name": "ORGO_API_KEY",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/env.ts"
+      ]
+    },
+    {
+      "name": "ORGO_CPU",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/env.ts"
+      ]
+    },
+    {
+      "name": "ORGO_RAM_GB",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/env.ts"
+      ]
+    },
+    {
+      "name": "ORGO_RESOLUTION",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/env.ts"
+      ]
+    },
+    {
+      "name": "ORGO_WORKSPACE_ID",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/env.ts"
+      ]
+    },
+    {
+      "name": "PATH",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/cli/codex-models.ts",
+        "server/src/cli/hosted.ts"
+      ]
+    },
+    {
+      "name": "PLATFORM_PRIVATE_KEY_FILE",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/platform/server.ts"
+      ]
+    },
+    {
+      "name": "PLATFORM_PUBLIC_KEY_FILE",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/platform/composio-gateway.ts",
+        "server/src/platform/server.ts",
+        "server/src/runtime/tunnel-client.ts"
+      ]
+    },
+    {
+      "name": "PLATFORM_TENANT_LIMIT",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/platform/onboarding.ts"
+      ]
+    },
+    {
+      "name": "PLATFORM_URL",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/agent/self-ui-guard.ts",
+        "server/src/platform/auth.ts",
+        "server/src/platform/composio-gateway.ts",
+        "server/src/platform/docker-tenants.ts",
+        "server/src/platform/fly-tenants.ts",
+        "server/src/platform/messaging-store.ts",
+        "server/src/platform/messaging.ts",
+        "server/src/platform/server.ts",
+        "server/src/platform/signup.ts",
+        "server/src/platform/tenants-cli.ts",
+        "server/src/runtime/companion-registration.ts",
+        "server/src/runtime/events.ts",
+        "server/src/runtime/host.ts",
+        "server/src/runtime/messaging.ts",
+        "server/src/runtime/tenant-meter.ts",
+        "server/src/runtime/tunnel-client.ts",
+        "server/src/security/network.ts"
+      ]
+    },
+    {
+      "name": "PORT",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/env.ts",
+        "server/src/platform/composio-gateway.ts",
+        "server/src/platform/server.ts"
+      ]
+    },
+    {
+      "name": "PRIVACY_POLICY_URL",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/public-config.ts"
+      ]
+    },
+    {
+      "name": "PROVISIONER_CONCURRENCY",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/platform/provisioner.ts"
+      ]
+    },
+    {
+      "name": "ROUTINE_EVENT_MIN_GAP_SEC",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/routine-limits.ts"
+      ]
+    },
+    {
+      "name": "ROUTINE_MAX_PER_BOT",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/routine-limits.ts"
+      ]
+    },
+    {
+      "name": "ROUTINE_MAX_PER_USER",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/routine-limits.ts"
+      ]
+    },
+    {
+      "name": "ROUTINE_MAX_RUNS_PER_DAY",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/routine-limits.ts"
+      ]
+    },
+    {
+      "name": "ROUTINE_MIN_INTERVAL_MIN",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/routine-limits.ts"
+      ]
+    },
+    {
+      "name": "ROUTINE_PAUSE_IF_USER_IDLE_DAYS",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/routine-limits.ts"
+      ]
+    },
+    {
+      "name": "RUNTIME_TOKEN_FILE",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/runtime/companion-registration.ts",
+        "server/src/runtime/events.ts",
+        "server/src/runtime/gateway-client.ts",
+        "server/src/runtime/messaging.ts",
+        "server/src/runtime/tenant-meter.ts",
+        "server/src/runtime/tunnel-client.ts"
+      ]
+    },
+    {
+      "name": "SEARCH_PROVIDER",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/env.ts"
+      ],
+      "note": "Server scraping stays none unless explicitly opted into bing or duckduckgo; technical flag activation does not select a research provider."
+    },
+    {
+      "name": "SERVER_URL",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/env.ts",
+        "server/src/security/network.ts"
+      ]
+    },
+    {
+      "name": "SESSION_SECRET",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/env.ts",
+        "server/src/platform/auth.ts",
+        "server/src/platform/crypto.ts",
+        "server/src/platform/messaging.ts",
+        "server/src/platform/server.ts",
+        "server/src/platform/text-hint.ts",
+        "server/src/security/secrets.ts"
+      ]
+    },
+    {
+      "name": "SWARM_ACCOUNT_CONCURRENCY",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/agent/loop.ts"
+      ]
+    },
+    {
+      "name": "SWARM_ACTIVATION_SOCKET",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/ops/activation-cli.ts",
+        "server/src/ops/activation-server.ts"
+      ]
+    },
+    {
+      "name": "SWARM_APP_IMAGE",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/ops/activation.ts"
+      ]
+    },
+    {
+      "name": "SWARM_BROWSER_TIMING",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/computers/cloudvm.ts",
+        "server/src/computers/local.ts"
+      ],
+      "note": "Optional browser timing logs from #449; excluded from activation and tenant flag forwarding."
+    },
+    {
+      "name": "SWARM_BUILD_REVISION",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/lib/boot-reason.ts"
+      ]
+    },
+    {
+      "name": "SWARM_CLI_CLAUDE_PATH",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/cli/hosted.ts"
+      ]
+    },
+    {
+      "name": "SWARM_CLI_CODEX_PATH",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/cli/codex-models.ts",
+        "server/src/cli/hosted.ts"
+      ]
+    },
+    {
+      "name": "SWARM_CLI_PYTHON_PATH",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/cli/hosted.ts"
+      ]
+    },
+    {
+      "name": "SWARM_CLI_SERVER_LOGIN",
+      "classification": "deployment_availability",
+      "sources": [
+        "server/src/cli/hosted.ts"
+      ]
+    },
+    {
+      "name": "SWARM_COMPACT_CHARS",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/agent/memory.ts"
+      ]
+    },
+    {
+      "name": "SWARM_COMPACT_KEEP_TURNS",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/agent/memory.ts"
+      ]
+    },
+    {
+      "name": "SWARM_COMPACT_METHOD",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/agent/memory.ts"
+      ]
+    },
+    {
+      "name": "SWARM_COMPACT_TOKENS",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/agent/memory.ts"
+      ]
+    },
+    {
+      "name": "SWARM_CONSOLIDATE_IDLE_MIN",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/agent/memory.ts"
+      ]
+    },
+    {
+      "name": "SWARM_CONSOLIDATE_SWEEP_SEC",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/agent/memory.ts"
+      ]
+    },
+    {
+      "name": "SWARM_DRAIN_TIMEOUT_MS",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/lifecycle/shutdown.ts"
+      ],
+      "default": 90000,
+      "note": "Shutdown drain deadline; not a product activation target."
+    },
+    {
+      "name": "SWARM_DURABLE_RUNS",
+      "classification": "deployment_availability",
+      "sources": [
+        "server/src/agent/checkpoints.ts"
+      ],
+      "default": "enabled unless 0",
+      "note": "Existing checkpoint mechanism from #445; not a registry mode and not widened by flag propagation."
+    },
+    {
+      "name": "SWARM_FETCH_TEST_HOSTS",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/agent/web-fetch.ts"
+      ]
+    },
+    {
+      "name": "SWARM_IDLE_DRY_RUN",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/idle.ts"
+      ]
+    },
+    {
+      "name": "SWARM_IDLE_SUSPEND_MIN",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/idle.ts"
+      ]
+    },
+    {
+      "name": "SWARM_IDLE_SWEEP_SEC",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/idle.ts"
+      ]
+    },
+    {
+      "name": "SWARM_LOG_LATENCY",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/lib/latency.ts"
+      ]
+    },
+    {
+      "name": "SWARM_MAC_RELEASE_REPO",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/downloads.ts"
+      ]
+    },
+    {
+      "name": "SWARM_MAC_RELEASE_TAG",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/downloads.ts"
+      ]
+    },
+    {
+      "name": "SWARM_MAX_OUTPUT_TOKENS",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/lib/model-request-policy.ts"
+      ]
+    },
+    {
+      "name": "SWARM_MODEL_MAX_OUTPUT_TOKENS",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/lib/model-request-policy.ts"
+      ]
+    },
+    {
+      "name": "SWARM_NO_SCHEDULER",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/computers/jobs.ts",
+        "server/src/index.ts",
+        "server/src/ops/activation-server.ts",
+        "server/src/ops/activation.ts",
+        "server/src/provisioning.ts",
+        "server/src/runtime/tenant-meter.ts",
+        "server/src/tenant-app.ts",
+        "server/src/ui/routes.ts",
+        "server/src/usage-vm.ts"
+      ]
+    },
+    {
+      "name": "SWARM_PLAN_ACCOUNTS_MAX",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/providers/plan-accounts.ts"
+      ]
+    },
+    {
+      "name": "SWARM_PLAN_LIMIT_USD",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/env.ts"
+      ]
+    },
+    {
+      "name": "SWARM_PLAN_NAME",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/env.ts"
+      ]
+    },
+    {
+      "name": "SWARM_PROMPT_MEMORY_CHARS",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/agent/memory.ts"
+      ]
+    },
+    {
+      "name": "SWARM_ROLE",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/deployment.ts",
+        "server/src/platform/meter-cli.ts"
+      ]
+    },
+    {
+      "name": "SWARM_RUNNER_SOCKET",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/runtime/runner-client.ts",
+        "server/src/runtime/subscription-client.ts"
+      ]
+    },
+    {
+      "name": "SWARM_RUNTIME_GENERATION",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/computers/tenant-readiness.ts",
+        "server/src/ops/activation.ts",
+        "server/src/runtime/host.ts",
+        "server/src/runtime/tunnel-client.ts"
+      ]
+    },
+    {
+      "name": "SWARM_TENANT_ID",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/deployment.ts",
+        "server/src/platform/meter-cli.ts",
+        "server/src/runtime/host.ts"
+      ]
+    },
+    {
+      "name": "SWARM_VOLUME_ID",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/db.ts",
+        "server/src/runtime/host.ts"
+      ]
+    },
+    {
+      "name": "TENANT_DATA_KEY_FILE",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/deployment.ts",
+        "server/src/security/secrets.ts",
+        "server/src/vault/crypto.ts"
+      ]
+    },
+    {
+      "name": "TENANT_HOST_IMAGE",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/platform/provisioner.ts"
+      ]
+    },
+    {
+      "name": "TENANT_KMS_KEY_ID",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/platform/envelopes.ts"
+      ]
+    },
+    {
+      "name": "TENANT_MANIFEST_FILE",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/db.ts",
+        "server/src/deployment.ts"
+      ]
+    },
+    {
+      "name": "TENANT_METERING",
+      "classification": "deployment_availability",
+      "sources": [
+        "server/src/runtime/meter-contract.ts"
+      ]
+    },
+    {
+      "name": "TENANT_REGION",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/platform/provisioner.ts"
+      ]
+    },
+    {
+      "name": "TENANT_USAGE_COLLECTION",
+      "classification": "deployment_availability",
+      "sources": [
+        "server/src/platform/docker-tenants.ts",
+        "server/src/platform/fly-tenants.ts",
+        "server/src/platform/provisioner.ts",
+        "server/src/platform/server.ts",
+        "server/src/runtime/host.ts"
+      ]
+    },
+    {
+      "name": "UI_ADAPT",
+      "classification": "deployment_availability",
+      "sources": [
+        "server/src/ui/flags.ts",
+        "server/src/ui/requirements-store.ts"
+      ]
+    },
+    {
+      "name": "UI_ADAPT_STAFF_IDS",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/ui/flags.ts"
+      ]
+    },
+    {
+      "name": "UI_AGENT_WIDGETS",
+      "classification": "deployment_availability",
+      "sources": [
+        "server/src/ui/flags.ts"
+      ]
+    },
+    {
+      "name": "UI_CUSTOMIZATION",
+      "classification": "deployment_availability",
+      "sources": [
+        "server/src/ui/flags.ts",
+        "server/src/ui/service.ts"
+      ]
+    },
+    {
+      "name": "VAULT_MASTER_KEY",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/vault/crypto.ts"
+      ]
+    },
+    {
+      "name": "VAULT_MASTER_KEYS_PREVIOUS",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/vault/crypto.ts"
+      ]
+    },
+    {
+      "name": "VAULT_MASTER_KEY_ID",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/vault/crypto.ts"
+      ]
+    },
+    {
+      "name": "VM_ALLOWED_USERS",
+      "classification": "deployment_availability",
+      "sources": [
+        "server/src/env.ts"
+      ]
+    },
+    {
+      "name": "VM_ARCHIVE_AFTER_HOURS",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/provisioning.ts"
+      ]
+    },
+    {
+      "name": "VM_ARCHIVE_SWEEP_SEC",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/provisioning.ts"
+      ]
+    },
+    {
+      "name": "VM_BASE_MEMORY_MB",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/env.ts"
+      ]
+    },
+    {
+      "name": "VM_BOOT_TIMEOUT_SEC",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/computers/cloudvm.ts"
+      ]
+    },
+    {
+      "name": "VM_CPUS",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/env.ts"
+      ]
+    },
+    {
+      "name": "VM_DRIVER",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/env.ts"
+      ]
+    },
+    {
+      "name": "VM_IMAGE",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/env.ts"
+      ]
+    },
+    {
+      "name": "VM_IMAGE_UPDATE_ON_SLEEP",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/computers/cloudvm.ts"
+      ]
+    },
+    {
+      "name": "VM_MAX_MEMORY_MB",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/env.ts"
+      ]
+    },
+    {
+      "name": "VM_PROVISION_PARALLEL",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/provisioning.ts"
+      ]
+    },
+    {
+      "name": "VM_RECONCILE_MIN",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/provisioning.ts"
+      ]
+    },
+    {
+      "name": "VM_REGION",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/env.ts"
+      ]
+    },
+    {
+      "name": "VM_SCREEN_MEMORY_MB",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/env.ts"
+      ]
+    },
+    {
+      "name": "VM_VOLUME_GB",
+      "classification": "test_operational_control",
+      "sources": [
+        "server/src/env.ts"
+      ]
+    },
+    {
+      "name": "XAI_API_KEY",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/env.ts"
+      ]
+    },
+    {
+      "name": "XAI_BASE_URL",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/env.ts"
+      ]
+    }
+  ]
+}

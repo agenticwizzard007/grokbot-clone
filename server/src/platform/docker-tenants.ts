@@ -1,7 +1,7 @@
 import {request as httpRequest} from 'node:http';
 import {setTimeout as delay} from 'node:timers/promises';
 import {TenantNames} from './tenant-names.js';
-import { forwardedFlags, isFlagEnvironmentEntry } from '../lib/flag-env.js';
+import { forwardedFlags, isProductEnvironmentEntry } from '../lib/flag-env.js';
 import type {BeforeCreate, TenantMachine} from './fly-tenants.js';
 import {pinnedImage} from '../runtime/container-policy.js';
 import {tenantMeteringEnabled} from '../runtime/meter-contract.js';
@@ -78,7 +78,7 @@ export class DockerTenants extends TenantNames {
     const env:Record<string,string> = {};
     for (const item of c.Env ?? []) {
       const n = typeof item === 'string' ? item.indexOf('=') : -1, key = item.slice(0,n);
-      if (n < 1 || !(tenantEnvironment.has(key) || isFlagEnvironmentEntry(key,item.slice(n+1))) || Object.hasOwn(env,key)) throw new Error('Unsafe Docker tenant environment.');
+      if (n < 1 || !(tenantEnvironment.has(key) || isProductEnvironmentEntry(key,item.slice(n+1))) || Object.hasOwn(env,key)) throw new Error('Unsafe Docker tenant environment.');
       env[key] = item.slice(n+1);
     }
     const guest:TenantGuest = {cpu_kind:labels[label('cpu-kind')], cpus:Number(labels[label('cpus')]), memory_mb:Number(labels[label('memory-mb')])};

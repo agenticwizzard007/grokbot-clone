@@ -77,7 +77,7 @@ const endJob = async (jobId: string, status: Record<string, unknown>) => { vm.st
 
 describe('flag off: behavior equals main', () => {
   test('no token, no env, no notify row; schema has no wake_on_exit; the route falls through to the session check', async () => {
-    setFlag(null);
+    setFlag('off');
     const { jobId, params } = await start({ command: 'sleep 60', name: 'plain' });
     assert.deepEqual(Object.keys(params).sort(), ['command', 'jobId']);
     assert.equal(notify.jobNotifyRow(jobId), undefined);

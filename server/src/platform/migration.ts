@@ -4,7 +4,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { parseEvent } from '../messaging/inkbox/events.js';
 const quote=(s:string)=>`"${s.replaceAll('"','""')}"`;
-const OMIT=new Set(['server_settings','auth_sessions','login_attempts','google_oidc_attempts','apple_login_attempts','openrouter_login_attempts','native_login_attempts','composio_sessions','companion_tokens','cli_pairings','mcp_oauth_attempts','account_roles','tenant_identity','legacy_owner_fences','phone_logins','login_tokens','messaging_codes','messaging_claims','local_computer_access','vms','computers','screens','provision_jobs']);
+const OMIT=new Set(['boot_heartbeats','feature_activation_operations','feature_activation_events','server_settings','auth_sessions','login_attempts','google_oidc_attempts','apple_login_attempts','openrouter_login_attempts','native_login_attempts','composio_sessions','companion_tokens','cli_pairings','mcp_oauth_attempts','account_roles','tenant_identity','legacy_owner_fences','phone_logins','login_tokens','messaging_codes','messaging_claims','local_computer_access','vms','computers','screens','provision_jobs']);
 // Search indexes contain cross-account derived text. Rebuild from the exported
 // owned rows on first startup; never copy FTS shadow pages or its backfill marker.
 const DERIVED=new Set(['knowledge_migrations','knowledge_messages_fts','knowledge_messages_fts_data','knowledge_messages_fts_idx','knowledge_messages_fts_content','knowledge_messages_fts_docsize','knowledge_messages_fts_config']);

@@ -1,0 +1,431 @@
+{
+  "source": "Built by the activation executor from PLAN.md sections 5, 7 and 8 on 2026-12-07 because the companion targets.json was not present in the repo (searched docs/, .context/, whole box).",
+  "base": "origin/main 23f84f24641d9494a7683b95452450b493382e2c",
+  "boot": {
+    "desired": "on"
+  },
+  "productFlags": [
+    {
+      "feature": "turn_retry",
+      "desired": "on",
+      "owner": "B",
+      "probe": "A transient failure and short 429 recover; no tool dispatch repeats; Stop interrupts backoff",
+      "automatedSuites": [
+        "test:turn-retry"
+      ]
+    },
+    {
+      "feature": "plan_limit_hold",
+      "desired": "on",
+      "owner": "B",
+      "probe": "A real selected plan's hold is scoped correctly, reset is shown, and another account's plan remains usable",
+      "automatedSuites": [
+        "test:plan-holds-waits"
+      ]
+    },
+    {
+      "feature": "bot_waits",
+      "desired": "on",
+      "owner": "C",
+      "probe": "A time wait fires once, cancellation prevents it, and queue saturation retains pending work",
+      "automatedSuites": [
+        "test:wait-kinds"
+      ]
+    },
+    {
+      "feature": "routine_occurrences",
+      "desired": "on",
+      "owner": "C",
+      "probe": "A missed eligible slot catches up once after restart; old/new schedulers do not both admit it",
+      "automatedSuites": [
+        "test:routine-occurrences"
+      ]
+    },
+    {
+      "feature": "routine_overlap",
+      "desired": "on",
+      "owner": "C",
+      "probe": "A newer slot obeys skip/supersede policy without repeating the earlier action",
+      "automatedSuites": [
+        "test:routine-occurrences"
+      ]
+    },
+    {
+      "feature": "routine_strip",
+      "desired": "on",
+      "owner": "C",
+      "probe": "Failed delivery never appears as successful; quiet/missed/skipped outcomes are accurate",
+      "automatedSuites": [
+        "test:run-strip"
+      ]
+    },
+    {
+      "feature": "routine_recovery",
+      "desired": "on",
+      "owner": "C",
+      "probe": "Safe interrupted routine restarts once; uncertain write does not replay; pending input/cursor lineage survives",
+      "automatedSuites": [
+        "test:routine-recovery"
+      ]
+    },
+    {
+      "feature": "chat_restart_recovery",
+      "desired": "on",
+      "owner": "B",
+      "probe": "Original request continues once before queued work; second restart and stale Retry do not duplicate actions",
+      "automatedSuites": [
+        "test:chat-restart-recovery"
+      ]
+    },
+    {
+      "feature": "limit_schedules",
+      "desired": "on",
+      "owner": "C",
+      "probe": "One/every reset schedule admits exactly the promised work when the relevant plan resets",
+      "automatedSuites": [
+        "test:plan-holds-waits"
+      ]
+    },
+    {
+      "feature": "routine_quiet",
+      "desired": "on",
+      "owner": "C",
+      "probe": "An unchanged run sends no user message; a substantive report with a no-change marker still delivers",
+      "automatedSuites": [
+        "test:parity"
+      ]
+    },
+    {
+      "feature": "routine_checks",
+      "desired": "on",
+      "owner": "C",
+      "probe": "Unchanged source makes zero model calls; changed items are handled once; failed/partial reads remain visible",
+      "automatedSuites": [
+        "test:parity"
+      ]
+    },
+    {
+      "feature": "routine_followups",
+      "desired": "on",
+      "owner": "C",
+      "probe": "Saved note and recent reports reach the next run; accepted extra run executes once within its limits",
+      "automatedSuites": [
+        "test:parity"
+      ]
+    },
+    {
+      "feature": "stop_gates",
+      "desired": "on",
+      "owner": "B",
+      "probe": "Unsupported claim is corrected before publication, a promise gets durable scheduling, benign text passes",
+      "automatedSuites": [
+        "test:stop-gates"
+      ]
+    },
+    {
+      "feature": "job_notify",
+      "desired": "on",
+      "owner": "C",
+      "probe": "A real short background job posts a note and wakes once on exit; replayed notes do not duplicate work",
+      "automatedSuites": [
+        "test:job-notify"
+      ]
+    },
+    {
+      "feature": "per_bot_binding",
+      "desired": "on",
+      "owner": "B",
+      "probe": "Two bots use their selected routes; an admitted run retains its route after settings change",
+      "automatedSuites": [
+        "test:per-bot-binding"
+      ]
+    },
+    {
+      "feature": "turn_steer",
+      "desired": "on",
+      "owner": "B",
+      "probe": "A steer reaches the active turn and survives restart/compaction; duplicate submissions stay single",
+      "automatedSuites": [
+        "test:parity"
+      ]
+    },
+    {
+      "feature": "enter_steers",
+      "desired": "on",
+      "owner": "B",
+      "probe": "Desktop Enter steers and Cmd/Ctrl+Enter queues; touch Return remains newline with explicit controls",
+      "automatedSuites": [
+        "test:parity"
+      ]
+    },
+    {
+      "feature": "overflow_recovery",
+      "desired": "on",
+      "owner": "B",
+      "probe": "Oversized context gets one safe recovery, with no action replay and a useful failure if still too large",
+      "automatedSuites": [
+        "test:overflow-recovery"
+      ]
+    },
+    {
+      "feature": "window_compaction",
+      "desired": "on",
+      "owner": "B",
+      "probe": "Normal compaction uses the actual model threshold and retains the latest request and applied steers",
+      "automatedSuites": [
+        "test:window-compaction"
+      ]
+    },
+    {
+      "feature": "routine_test_run",
+      "desired": "on",
+      "owner": "C",
+      "probe": "Test run persists reviewable drafts, sends nothing externally and survives one safe restart",
+      "automatedSuites": [
+        "test:routine-occurrences"
+      ]
+    },
+    {
+      "feature": "dst_unified",
+      "desired": "on",
+      "owner": "C",
+      "probe": "Spring gap and autumn fold produce the intended unique runs for all supported schedule forms",
+      "automatedSuites": [
+        "test:routine-occurrences"
+      ]
+    },
+    {
+      "feature": "backup_plan",
+      "desired": "on",
+      "owner": "B",
+      "probe": "Opted-in bot uses the actual alternate profile once, discloses it, and never falls back to paid API",
+      "automatedSuites": [
+        "test:backup-plan"
+      ]
+    },
+    {
+      "feature": "multi_plan_accounts",
+      "desired": "on",
+      "owner": "B",
+      "probe": "A named second account runs from its own profile; removal/hold/sign-out cannot switch it silently",
+      "automatedSuites": [
+        "test:plan-accounts"
+      ]
+    },
+    {
+      "feature": "tenant_stream",
+      "desired": "on",
+      "owner": "B",
+      "probe": "Actual tenant reply previews arrive before final result; Codex progress is useful and no unvalidated final claim leaks",
+      "automatedSuites": [
+        "test:tenant-stream"
+      ]
+    },
+    {
+      "feature": "native_notifications",
+      "desired": "on",
+      "owner": "D",
+      "probe": "An unresolved item notifies once, opens the correct card and is removed when resolved",
+      "automatedSuites": [
+        "test:parity-platform"
+      ]
+    },
+    {
+      "feature": "native_connect_prompt",
+      "desired": "on",
+      "owner": "D",
+      "probe": "No-access prompt appears and disappears as access changes, without duplicate requests or false readiness",
+      "automatedSuites": [
+        "test:parity-platform"
+      ]
+    },
+    {
+      "feature": "remote_push",
+      "desired": "on",
+      "owner": "D",
+      "probe": "A real iPhone receives one notification while Swarm is not foregrounded, and tap opens the correct item",
+      "automatedSuites": [
+        "test:parity-platform"
+      ]
+    }
+  ],
+  "stopGateKinds": [
+    {
+      "feature": "stop_gates_follow_up",
+      "desired": "on",
+      "owner": "B",
+      "inherits": "stop_gates"
+    },
+    {
+      "feature": "stop_gates_unbacked_claim",
+      "desired": "on",
+      "owner": "B",
+      "inherits": "stop_gates"
+    },
+    {
+      "feature": "stop_gates_announced_action",
+      "desired": "on",
+      "owner": "B",
+      "inherits": "stop_gates"
+    },
+    {
+      "feature": "stop_gates_open_checklist",
+      "desired": "on",
+      "owner": "B",
+      "inherits": "stop_gates"
+    }
+  ],
+  "nonRegistry": {
+    "UI_CUSTOMIZATION": "on",
+    "UI_ADAPT": "on",
+    "UI_AGENT_WIDGETS": "on",
+    "HANDOFFS_DISABLED": "must not be 1",
+    "SWARM_NO_SCHEDULER": "must not be 1 in serving deployments",
+    "SWARM_ACTIVATION_SOCKET": "private local operator socket, not forwarded from provisioner"
+  },
+  "integratedChecks": [
+    "npm run typecheck",
+    "npm run build",
+    "npm run test:feature-flags",
+    "node --import tsx --test tests/tenant-flags.test.mts",
+    "node tests/parity/run-with-flags.mjs defaults .context/feature-activation/parity-defaults.json",
+    "node tests/parity/report.mjs --require-bar .context/feature-activation/parity-defaults.json",
+    "node tests/parity/run-with-flags.mjs all-flags .context/feature-activation/parity-all-on.json",
+    "node tests/parity/report.mjs --require-bar .context/feature-activation/parity-all-on.json",
+    "npm run test:parity-platform",
+    "npm run test:readiness-kk",
+    "npm run test:client-defaults-ui",
+    "npm run test:hermes-native",
+    "npm run test:deployment"
+  ],
+  "evidenceStatuses": [
+    "pending",
+    "verified",
+    "blocked_external",
+    "user_opt_out",
+    "not_applicable"
+  ],
+  "additionalCapabilities": [
+    {
+      "feature": "ui_customization",
+      "owner": "A",
+      "classification": "deployment_availability",
+      "probe": "Account opted in can preview/apply/restore a layout; preserve ui_agent_apply ask/auto",
+      "activationRequired": true
+    },
+    {
+      "feature": "ui_adaptation",
+      "owner": "A",
+      "classification": "per_user_preference",
+      "probe": "An eligible account can inspect adaptation suggestions; explicit account opt-out is preserved",
+      "activationRequired": true
+    },
+    {
+      "feature": "ui_agent_widgets",
+      "owner": "A",
+      "classification": "per_user_preference",
+      "probe": "An eligible account can use approved widgets and explicitly disable them",
+      "activationRequired": true
+    },
+    {
+      "feature": "scheduling_runtime",
+      "owner": "A",
+      "classification": "deployment_availability",
+      "probe": "Serving process starts proactive, learning, supervision, delivery and routine loops; due fixture settles",
+      "activationRequired": true
+    },
+    {
+      "feature": "learning_reviews",
+      "owner": "B",
+      "classification": "per_user_preference",
+      "probe": "Eligible correction review persists a revision/proposal, appears in future context and supports rollback",
+      "activationRequired": true
+    },
+    {
+      "feature": "skill_curation",
+      "owner": "B",
+      "classification": "per_user_preference",
+      "probe": "Owner consolidation respects pins, locks, budgets and approval policy",
+      "activationRequired": true
+    },
+    {
+      "feature": "team_supervision",
+      "owner": "B",
+      "classification": "per_user_preference",
+      "probe": "Healthy coordinator with primary bot silently reviews once without self-wake",
+      "activationRequired": true
+    },
+    {
+      "feature": "goals_workflows",
+      "owner": "B/C",
+      "classification": "per_user_preference",
+      "probe": "Durable fixture continues, waits and resumes with stored budget",
+      "activationRequired": true
+    },
+    {
+      "feature": "handoffs",
+      "owner": "C",
+      "classification": "per_user_preference",
+      "probe": "Authorized fixture handoff has result receipt with membership and loop limits",
+      "activationRequired": true
+    },
+    {
+      "feature": "browser_computer_native_access",
+      "owner": "D",
+      "classification": "prerequisite",
+      "probe": "Matching clients and companion preserve profiles, grants and takeover/return behavior",
+      "activationRequired": true
+    },
+    {
+      "feature": "voice_dictation",
+      "owner": "D",
+      "classification": "prerequisite",
+      "probe": "Free browser/native voice and dictation work with cancellation and permission denial",
+      "activationRequired": true
+    },
+    {
+      "feature": "subscription_login_transport",
+      "owner": "B",
+      "classification": "deployment_availability",
+      "setting": "SWARM_CLI_SERVER_LOGIN",
+      "probe": "Qualified selected subscription uses supported hosted/tenant/local profile transport; do not enable without isolation",
+      "activationRequired": true
+    },
+    {
+      "feature": "tenant_usage_metering",
+      "owner": "A",
+      "classification": "test_operational_control",
+      "settings": [
+        "TENANT_METERING",
+        "TENANT_USAGE_COLLECTION"
+      ],
+      "probe": "Retain qualified opt-in metering contract; no billing choice changed by activation",
+      "activationRequired": false
+    },
+    {
+      "feature": "password_vault",
+      "owner": "A",
+      "classification": "prerequisite",
+      "setting": "VAULT_MASTER_KEY",
+      "probe": "Encrypted owner-scoped fixture vault roundtrip; missing deployment key stays an explicit prerequisite",
+      "activationRequired": true
+    },
+    {
+      "feature": "text_messaging",
+      "owner": "C",
+      "classification": "prerequisite",
+      "settings": [
+        "INKBOX_API_KEY",
+        "MESSAGING_MEMBER_INVITES",
+        "MESSAGING_SIGNUP_MODE"
+      ],
+      "probe": "Existing configured test-owned destination delivers with invitation/access policy preserved",
+      "activationRequired": true
+    }
+  ],
+  "companionCorrections": [
+    "Added mapped automated suites, explicit non-registry capability ownership/probes, and environment gate classification. Original 27 names and desired modes are unchanged.",
+    "Original plan.md retained verbatim, including its punctuation.",
+    "APNs credentials are never tenant-forwarded. Only UI on/off and HANDOFFS_DISABLED 0/1 join flag forwarding."
+  ]
+}

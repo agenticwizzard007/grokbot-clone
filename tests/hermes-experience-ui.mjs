@@ -56,23 +56,23 @@ try {
   await page.goto(base + '/#settings/learning');
   const appSettings = page.getByRole('region', { name: 'Settings', exact: true });
   await appSettings.getByRole('heading', { name: 'Learning', exact: true }).waitFor();
-  const approval = appSettings.getByRole('checkbox', { name: /Require approval for skill changes/ });
+  const approval = appSettings.getByRole('checkbox', { name: /Approve skill changes/ });
   assert.equal(await approval.isChecked(), false);
   // This multi-call qualification uses the full coordinator prompt. The owner
   // explicitly grants a larger finite budget; native budget admission stays on.
   await appSettings.getByText('Review limits', { exact: true }).click();
   await appSettings.getByLabel('Aggregate input token limit', { exact: false }).fill('128000');
-  await approval.check(); await appSettings.getByRole('button', { name: 'Save learning settings', exact: true }).click();
+  await approval.check(); await appSettings.getByRole('button', { name: 'Save', exact: true }).click();
   await appSettings.getByText('Learning settings saved.', { exact: true }).waitFor();
   assert.equal((await api('/learning/settings')).settings.skillApproval, true);
   assert.equal((await api('/learning/settings')).settings.maxInputTokens, 128000);
-  await approval.uncheck(); await appSettings.getByRole('button', { name: 'Save learning settings', exact: true }).click();
+  await approval.uncheck(); await appSettings.getByRole('button', { name: 'Save', exact: true }).click();
   await until(async () => !(await api('/learning/settings')).settings.skillApproval, 'approval off');
   assert.equal((await api(`/bots/${fixture.quinn.id}/skill-proposals`)).proposals.find(p => p.id === fixture.legacyProposal.id).status, 'pending');
   console.log('PASS account defaults/settings/existing pending proposal');
   await page.screenshot({ path: path.join(evidenceDir, 'learning-settings-desktop.png'), animations: 'disabled' });
   await page.setViewportSize({ width: 390, height: 844 });
-  const phoneSettings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  const phoneSettings = page.getByRole('region', { name: 'Settings', exact: true });
   assert.ok(await phoneSettings.locator('.app-settings__page').evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'learning settings fit mobile');
   await page.screenshot({ path: path.join(evidenceDir, 'learning-settings-mobile.png'), animations: 'disabled' });
   await page.setViewportSize({ width: 1440, height: 1000 });
@@ -83,8 +83,9 @@ try {
   await botSettings.getByRole('button', { name: 'Learning', exact: true }).click();
   await botSettings.getByText('Review limits', { exact: true }).click();
   await botSettings.getByLabel('Memory review interval (turns)', { exact: true }).fill('11');
-  await botSettings.getByRole('button', { name: 'Save Bot overrides', exact: true }).click();
+  await botSettings.getByRole('button', { name: 'Save changes', exact: true }).click();
   await until(async () => (await api(`/learning/settings?botId=${fixture.quinn.id}`)).overrides?.memoryTurnInterval === 11, 'Bot override');
+  await botSettings.locator('summary').filter({ hasText: /^More$/ }).click();
   await botSettings.getByRole('button', { name: 'Use account defaults', exact: true }).click();
   await until(async () => Object.keys((await api(`/learning/settings?botId=${fixture.quinn.id}`)).overrides ?? {}).length === 0, 'override reset');
   await botSettings.getByRole('button', { name: 'Review history', exact: true }).click();
@@ -93,7 +94,7 @@ try {
   await botSettings.getByRole('button', { name: 'Refresh reviews', exact: true }).click();
   console.log('PASS Bot overrides/reset and explicit review');
   await botSettings.getByRole('button', { name: /^Skills/ }).click();
-  await botSettings.getByText('Package, protections, and history', { exact: true }).click();
+  await botSettings.getByText('Skill details', { exact: true }).click();
   await botSettings.getByRole('button', { name: 'Package resources and protections', exact: true }).click();
   await botSettings.getByRole('button', { name: 'Add resource', exact: true }).click();
   await botSettings.getByLabel('Resource path', { exact: true }).fill('templates/report.md');
@@ -132,6 +133,7 @@ try {
   await botSettings.getByRole('button', { name: 'Archive package…', exact: true }).click();
   await botSettings.getByRole('button', { name: 'Confirm archive', exact: true }).click();
   await until(async () => (await api(`/learning/skills/${fixture.skill.id}`)).skill.deleted, 'package archive');
+  await botSettings.locator('summary').filter({ hasText: /^Review skills$/ }).click();
   await botSettings.getByText('Show deleted skills', { exact: true }).click();
   await botSettings.getByRole('button', { name: /^History · revision/ }).click();
   await botSettings.locator('details > summary').filter({ hasText: new RegExp(`^Revision ${resourceRevision} ·`) }).click();
@@ -139,7 +141,8 @@ try {
   await until(async () => !(await api(`/learning/skills/${fixture.skill.id}`)).skill.deleted, 'package rollback');
   assert.ok((await api(`/learning/skills/${fixture.skill.id}`)).skill.resources['templates/report.md'], 'rollback restores the full resource package');
   await botSettings.getByRole('button', { name: /^Memories/ }).click();
-  await botSettings.getByText('Review memory changes', { exact: true }).click();
+  await botSettings.locator('summary').filter({ hasText: /^More$/ }).click();
+  await botSettings.getByText('Pending changes', { exact: true }).click();
   await botSettings.getByText(/replace preference · pending/).click();
   await botSettings.getByRole('button', { name: `Open conversation source ${fixture.daily.generation}:${fixture.daily.seq}`, exact: true }).click();
   await botSettings.getByText(fixture.dailySourceText, { exact: true }).waitFor();
@@ -148,7 +151,8 @@ try {
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 });
     // The media query changes before React switches to the full-width phone pane.
-    await page.locator('.app.is-mobile.pane-chat').waitFor();
+    await page.locator('.app.is-mobile').waitFor();
+    await botSettings.waitFor({ state: 'visible' });
     await page.evaluate(() => document.fonts.ready.then(() => undefined));
     const memoryLayout = await botSettings.locator('.bot-settings-page__content').evaluate(el => {
       const bounds = el.getBoundingClientRect();
@@ -174,7 +178,7 @@ try {
   await botSettings.getByRole('button', { name: 'Approve memory change', exact: true }).click();
   await until(async () => (await api(`/bots/${fixture.quinn.id}/memories`)).memories.some(m => m.text.startsWith('Prefers daily')), 'staged memory approval');
   console.log('PASS package archive/rollback and sourced memory approval');
-  await botSettings.getByRole('button', { name: 'Close', exact: true }).click();
+  await botSettings.getByRole('button', { name: 'Cancel', exact: true }).click();
   assert.equal(await page.getByText('INTERNAL_NARRATIVE_MUST_NOT_LEAK', { exact: true }).count(), 0);
   assert.equal(await page.getByText('INTERNAL_ASSISTANT_MUST_NOT_LEAK', { exact: true }).count(), 0);
   // The first approved library send succeeds at the real server, but its response
@@ -184,20 +188,26 @@ try {
     sends.push({ key: route.request().headers()['idempotency-key'], body: route.request().postData() });
     if (!lost) { lost = true; const response = await route.fetch(); assert.equal(response.status(), 200); await route.abort('connectionreset'); } else await route.continue();
   });
+  const openSavedDelivery = async () => {
+    await page.getByRole('button', { name: `Preview ${fixture.artifact.filename}`, exact: true }).click();
+    await page.locator('.artifact-viewer').getByText('Send to a connected channel', { exact: true }).click();
+  };
   const openReports = async () => {
     const details = page.getByRole('complementary', { name: 'Conversation details', exact: true });
     if (!await details.isVisible()) await page.getByRole('button', { name: 'Show details', exact: true }).click();
-    await details.getByRole('navigation', { name: 'Conversation details sections' }).getByRole('button', { name: 'Files', exact: true }).click();
-    await details.getByRole('button', { name: 'View Files', exact: true }).click();
+    await details.getByRole('navigation', { name: 'Conversation details sections' }).getByRole('button', { name: 'Artifacts', exact: true }).click();
+    await details.locator('.pb-entry-card__open').filter({ hasText: 'Artifacts' }).click();
+    await openSavedDelivery();
   };
   await openReports();
-  const saved = page.getByRole('region', { name: 'Files', exact: true });
-  await saved.getByRole('button', { name: 'Review delivery destination', exact: true }).click();
-  await saved.getByText('Confirm delivery to Files', { exact: true }).waitFor();
+  const saved = page.locator('.artifact-viewer').getByRole('region', { name: 'Artifacts', exact: true });
+  await saved.locator('summary').filter({ hasText: /^Send artifact$/ }).click();
+  await saved.getByRole('button', { name: 'Review destination', exact: true }).click();
+  await saved.getByText('Confirm delivery to Artifacts', { exact: true }).waitFor();
   await saved.getByRole('button', { name: 'Confirm delivery', exact: true }).click();
   await saved.getByRole('button', { name: 'Resume saved request', exact: true }).waitFor();
   await page.reload();
-  await openReports();
+  await openSavedDelivery();
   await saved.getByRole('button', { name: 'Resume saved request', exact: true }).click();
   await until(async () => (await saved.getByRole('button', { name: 'Resume saved request', exact: true }).count()) === 0, 'saved delivery resolution');
   assert.equal(sends.length, 2); assert.deepEqual(sends[0], sends[1]); assert.ok(sends[0].key);
@@ -210,11 +220,12 @@ try {
   await until(async () => (await api(`/deliverables/deliveries/${fixture.uncertain.id}`)).delivery.status === 'failed', 'unknown verification');
   assert.equal((await api(`/deliverables/deliveries/${fixture.uncertain.id}`)).delivery.attempts.length, 1, 'verification must not send');
   console.log('PASS stable delivery after response loss/reload and unknown verification without send');
+  await page.getByRole('button', { name: 'Close artifact', exact: true }).click();
   await page.locator('.sidebar').getByRole('button', { name: /^Tasks(?: \d|$)/ }).click();
   const workSections = page.getByRole('navigation', { name: 'Work sections' });
   await workSections.getByRole('button', { name: 'Goals', exact: true }).click();
   const workflows = page.getByRole('region', { name: 'Goals and workflows', exact: true });
-  await workflows.getByRole('button', { name: 'New workflow', exact: true }).click();
+  await workflows.getByRole('button', { name: 'New', exact: true }).click();
   await workflows.getByLabel('Workflow name', { exact: true }).fill('Research to report');
   await workflows.getByLabel('Task 1 title', { exact: true }).fill('Research sources');
   await workflows.getByLabel('Task 1 instructions', { exact: true }).fill('Research original evidence and return named source links.');
@@ -227,9 +238,11 @@ try {
   await page.getByRole('heading', { name: /^Research to report · / }).waitFor();
   const created = (await api('/workflows')).workflows.find(w => w.title === 'Research to report');
   assert.equal(created.tasks[0].workerBotId, fixture.nia.id); assert.equal(created.tasks[1].workerBotId, fixture.ellis.id); assert.deepEqual(created.tasks[1].dependsOn, [created.tasks[0].id]);
+  await workflows.getByRole('button', { name: 'Close', exact: true }).click();
   await workSections.getByRole('button', { name: 'Team', exact: true }).click();
   const team = page.getByRole('region', { name: 'Team snapshot', exact: true });
-  await team.getByRole('button', { name: 'Refresh board', exact: true }).click();
+  await team.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await team.locator('summary').filter({ hasText: /^Details$/ }).click();
   await team.getByRole('heading', { name: 'Research to report', exact: true }).waitFor();
   await workSections.getByRole('button', { name: 'Goals', exact: true }).click();
   const workflowCard = workflows.locator('.work-row').filter({ has: page.getByRole('heading', { name: 'Research to report', exact: true }) });
@@ -244,8 +257,10 @@ try {
   const artifactResponse = await fetch(apiBase + workerArtifact.downloadUrl, { headers: { cookie } });
   assert.equal(artifactResponse.status, 200); assert.match(await artifactResponse.text(), /Owner:.*Source:/s);
   console.log('PASS dependent permanent workers and real validated/downloaded artifacts');
+  await workflows.getByRole('button', { name: 'Close', exact: true }).click();
   await workSections.getByRole('button', { name: 'Team', exact: true }).click();
-  await page.getByRole('button', { name: 'Refresh board', exact: true }).click();
+  await team.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await team.locator('summary').filter({ hasText: /^Details$/ }).click();
   await page.screenshot({ path: path.join(evidenceDir, 'team-board-desktop.png'), animations: 'disabled' });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator('.tasks-view__scroll').waitFor({ state: 'visible' });
@@ -296,8 +311,8 @@ try {
   await page.getByRole('button', { name: 'Bot settings', exact: true }).click();
   const ellisSettings = page.getByRole('main', { name: 'Ellis settings', exact: true });
   await ellisSettings.getByRole('button', { name: /^Skills/ }).click();
-  const procedureCard = ellisSettings.locator('article.knowledge-item').filter({ has: page.getByText('Frozen report triage', { exact: true }) });
-  await procedureCard.getByText('Package, protections, and history', { exact: true }).click();
+  const procedureCard = ellisSettings.locator('.layout-card').filter({ has: page.getByText('Frozen report triage', { exact: true }) });
+  await procedureCard.getByText('Skill details', { exact: true }).click();
   await procedureCard.getByRole('button', { name: 'History · revision 1', exact: true }).click();
   await procedureCard.locator('summary').filter({ hasText: /^Automatic improvement policy/ }).click();
   const policyEditor = procedureCard.getByLabel('Standing policy and frozen cases', { exact: true });
@@ -308,7 +323,7 @@ try {
   assert.equal(savedPolicy.revision, 1); assert.deepEqual(savedPolicy.policy.cases, fixture.evaluationPolicy.cases);
   assert.equal((await api(`/learning/skills/${fixture.evaluationSkill.id}`)).skill.revision, 1, 'saving a policy alone cannot activate a candidate');
   await page.screenshot({ path: path.join(evidenceDir, 'owner-promotion-policy-desktop.png'), animations: 'disabled' });
-  await ellisSettings.getByRole('button', { name: 'Close', exact: true }).click();
+  await ellisSettings.getByRole('button', { name: 'Cancel', exact: true }).click();
   const evalSettings = await api(`/learning/settings?botId=${fixture.ellis.id}`);
   await api('/learning/settings', 'PATCH', { botId: fixture.ellis.id, expectedRevision: evalSettings.revision, settings: { automaticReview: true, memoryTurnInterval: 1, skillIterationInterval: 1, skillApproval: false } });
   await api(`/bots/${fixture.ellis.id}/messages`, 'POST', { text: 'Improve urgent classification under my frozen report-triage policy. mock: say Decision-table review requested.' });
@@ -320,7 +335,7 @@ try {
   assert.equal(promoted.promotion.rollback.revision, 1); assert.equal(promoted.promotion.policyRevision, 1);
   await page.getByRole('button', { name: 'Bot settings', exact: true }).click();
   await ellisSettings.getByRole('button', { name: /^Skills/ }).click();
-  await procedureCard.getByText('Package, protections, and history', { exact: true }).click();
+  await procedureCard.getByText('Skill details', { exact: true }).click();
   await procedureCard.getByRole('button', { name: 'History · revision 2', exact: true }).click();
   await procedureCard.locator('summary').filter({ hasText: /^Revision 2 · automatic-promotion/ }).click();
   await procedureCard.getByText('Automatically promoted under policy revision 1. Rollback target: revision 1.', { exact: true }).waitFor();

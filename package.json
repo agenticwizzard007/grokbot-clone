@@ -37,7 +37,7 @@
     "test:quiet-runs": "node --import tsx --test --test-concurrency=1 tests/quiet-runs.test.mts",
     "test:dst-overlap": "node --import tsx --test --test-concurrency=1 tests/dst-overlap.test.mts",
     "test:routine-followups": "node --import tsx --test --test-concurrency=1 tests/routine-followups.test.mts",
-    "test:routine-checks": "node --import tsx --test --test-concurrency=1 tests/routine-checks.test.mts",
+    "test:routine-checks": "node --import tsx --test --test-concurrency=1 tests/routine-checks.test.mts tests/routine-checks-tenant.test.mts",
     "test:routines-launch": "node --import tsx --test --test-concurrency=1 tests/routines-launch.test.mts",
     "test:composer-steer": "node --import tsx --test --test-concurrency=1 tests/composer-steer.test.mts && node tests/composer-steer-ui.mjs",
     "test:feature-flags": "node --import tsx --test --test-concurrency=1 tests/feature-flags.test.mts",
@@ -160,7 +160,10 @@
     "test:phone-mac": "node --import tsx --test --test-concurrency=1 tests/phone-mac-control.test.mts tests/mac-start-run-client.test.mts && node --test --test-concurrency=1 companion/tests/phone-control.test.mjs && node tests/phone-mac-control-ui.mjs",
     "test:texting": "node --import tsx --test tests/texting-*.test.mts && node tests/texting-settings-ui.mjs",
     "test:launch-web": "npm run build -w web && node --require ./tests/with-all-flags.cjs --import tsx --test --test-concurrency=1 tests/fix-1205-c.test.mts tests/computer-jobs-fix.test.mts tests/web-manifest.test.mts tests/artifact-collaboration.test.mts && node --require ./tests/with-all-flags.cjs tests/launch-web-ui.mjs && node --require ./tests/with-all-flags.cjs tests/artifacts-ui.mjs",
-    "test:free-voice": "node --import tsx --test --test-concurrency=1 tests/free-voice.test.mts tests/free-voice-call.test.mts tests/platform-voice.test.mts && node tests/free-voice-ui.mjs"
+    "test:free-voice": "node --import tsx --test --test-concurrency=1 tests/free-voice.test.mts tests/free-voice-call.test.mts tests/platform-voice.test.mts && node tests/free-voice-ui.mjs",
+    "ops:activation": "node server/dist/ops/activation-cli.js",
+    "test:activation": "node --import tsx --test tests/activation-operator.test.mts",
+    "test:activation-chat": "node --require ./tests/with-all-flags.cjs --import tsx --test --test-concurrency=1 tests/feature-activation-chat.test.mts tests/native-review-subscription.test.mts"
   },
   "engines": {
     "node": ">=22"

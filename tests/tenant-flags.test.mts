@@ -9,10 +9,8 @@ import { FakeFly } from './fixtures/fly-tenants.mts';
 import { fakeDocker, image } from './fixtures/docker-engine.mts';
 
 const tenant = 'usr_flag_transport_test', region = 'iad';
-// Read the registry without importing flags.ts, which initializes the application database.
-const registry = fs.readFileSync(new URL('../server/src/lib/flags.ts', import.meta.url), 'utf8')
-  .split('export const FLAGS = {')[1].split('} as const')[0];
-const names = [...registry.matchAll(/^\s+(\w+): '(?:off|log|on)',/gm)].map(m => `SWARM_FLAG_${m[1].toUpperCase()}`);
+import { ACTIVATION_FLAG_NAMES, flagEnvironmentName } from '../server/src/lib/flag-metadata.js';
+const names = ACTIVATION_FLAG_NAMES.map(flagEnvironmentName);
 const credentials = Object.fromEntries(['DATABASE_URL', 'MIGRATION_DATABASE_URL', 'FLY_API_TOKEN',
   'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'COMPOSIO_API_KEY', 'COMPOSIO_WEBHOOK_SECRET',
   'GOOGLE_CLIENT_SECRET', 'APPLE_PRIVATE_KEY', 'PLATFORM_PRIVATE_KEY', 'SESSION_SECRET']
@@ -101,6 +99,7 @@ for (const mode of [undefined, 'off', 'log', 'on'] as const) {
     environment(t, flags);
     const appEnv = await nestedAppEnvironment();
     assert.deepEqual(onlyFlags(appEnv), flags);
+    assert.equal(appEnv.SWARM_APP_IMAGE, image, 'nested operator must see its pinned application image');
     noParentCredentials(appEnv, true);
   });
 }
@@ -135,4 +134,24 @@ test('Docker forwards all flag modes and rejects malformed or credential entries
     raw.Config.Env = [...original, entry];
     await assert.rejects(driver.machine(app, tenant, machine.id), /Unsafe Docker tenant environment/);
   }
+});
+
+for (const mode of ['on', 'off'] as const) {
+  test(`narrow product gates survive Fly, Docker and nested app transport (${mode})`, async t => {
+    const gates = { UI_CUSTOMIZATION: mode, UI_ADAPT: mode, UI_AGENT_WIDGETS: mode, HANDOFFS_DISABLED: mode === 'on' ? '0' : '1' };
+    environment(t, { ...gates, SWARM_NO_SCHEDULER: '1', APNS_KEY_P8: 'fixture-not-forwarded' });
+    const fly = (await createFly(new FakeFly())).machine.config.env;
+    const nested = await nestedAppEnvironment();
+    const engine = await fakeDocker(); t.after(() => engine.close());
+    const driver = new DockerTenants(engine.host), { app } = await driver.ensureApp(tenant);
+    const volume = await driver.ensureVolume(app, tenant, region);
+    const docker = (await driver.ensureMachine(app, tenant, volume.id, image, region, '1')).config.env;
+    for (const env of [fly, nested, docker]) {
+      for (const [key, value] of Object.entries(gates)) assert.equal(env[key], value);
+      for (const key of ['SWARM_NO_SCHEDULER', 'APNS_KEY_P8']) assert.equal(Object.hasOwn(env, key), false);
+    }
+  });
+}
+test('product forwarding rejects unrecognized modes and similarly named credentials', () => {
+  assert.deepEqual(forwardedFlags({ UI_CUSTOMIZATION: 'secret', UI_ADAPT: 'staff', UI_AGENT_WIDGETS: 'true', HANDOFFS_DISABLED: 'on', UI_ADAPT_STAFF_IDS: 'private', UI_CUSTOMIZATION_SECRET: 'on' }), {});
 });

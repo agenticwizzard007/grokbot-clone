@@ -44,10 +44,10 @@ try {
   await page.getByRole('navigation',{name:'Conversation details sections'}).getByRole('button',{name:'Setup',exact:true}).click();
   await page.getByRole('tab',{name:'History',exact:true}).click();
   const history=page.getByRole('region',{name:'Bot change history',exact:true});
-  // The header matches the tab label, and the page title reads "<Bot> · History".
+  // The History section remains within the Bot setup view; the selected tab names it.
   await history.getByRole('heading',{name:'History',exact:true}).waitFor();
   assert.equal(await history.getByRole('heading',{name:'Agent history',exact:true}).count(),0);
-  await page.getByRole('heading',{name:/^.+ · History$/}).waitFor();
+  assert.equal(await page.getByRole('tab',{name:'History',exact:true}).getAttribute('aria-selected'),'true');
   const setupRow = history.locator('.agent-history__entry').filter({ has: page.locator('summary').filter({ hasText: /^Setup updated/ }) }).last();
   await setupRow.locator('summary').first().click();
   await setupRow.getByText('Technical details', { exact: true }).click();
@@ -79,7 +79,8 @@ try {
   await refreshed.getByText('Technical details', { exact: true }).click();
   await history.getByText(/skill revision 37$/).waitFor();
   await history.getByText('New accepted procedure after the history page opened.',{exact:true}).waitFor();
-  await page.getByRole('button',{name:'Close details',exact:true}).click();
+  await page.keyboard.press('Escape');
+  await history.waitFor({state:'hidden'});
   await page.setViewportSize({width:390,height:844});
   const pinned = page.locator('button.pinned__tile[title="Quinn"]');
   if (await pinned.isVisible()) await pinned.click();

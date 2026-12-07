@@ -7,9 +7,9 @@
   "themes": ["light", "dark"],
   "routeViews": 208,
   "reviewedDifferences": {
-    "1280-dark-settings": {
-      "reason": "web-4: replace the tertiary Diagnostics control with a standard Support row.",
-      "reference": "docs/lr-web-ui-review.md",
+    "1280-dark-settings-subscriptions": {
+      "reason": "Default-on multi_plan_accounts exposes the two provider account cards and keeps existing billing controls.",
+      "reference": "docs/feature-activation/ui-review.md",
       "nodes": [
         {"tag": "H2", "class": "", "rect": [16, 20, 255, 24], "font": "600 18px / 24px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
         {"tag": "SECTION", "class": "layout-section settings-nav__group", "rect": [8, 124, 271, 480], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
@@ -18,27 +18,252 @@
         {"tag": "SECTION", "class": "layout-section settings-nav__group", "rect": [8, 628, 271, 216], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
         {"tag": "H2", "class": "", "rect": [16, 630, 86.13, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
         {"tag": "DIV", "class": "layout-card layout-card--list settings-nav__items", "rect": [8, 668, 271, 176], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "0px", "radius": "16px"},
-        {"tag": "DIV", "class": "layout-page app-settings__page", "rect": [384, 0, 800, 716], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "40px 32px 64px", "gap": "normal", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-page app-settings__page", "rect": [384, 0, 800, 1133], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "40px 32px 64px", "gap": "normal", "radius": "0px"},
         {"tag": "H1", "class": "", "rect": [416, 40, 736, 36], "font": "600 28px / 36px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
-        {"tag": "SECTION", "class": "layout-section settings-appearance", "rect": [416, 116, 736, 244], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
+        {"tag": "SECTION", "class": "layout-section", "rect": [416, 116, 736, 114], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
+        {"tag": "H2", "class": "", "rect": [416, 118, 40.41, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [416, 156, 736, 74], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(32, 32, 34)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [433, 157, 702, 72], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-button-group settings-billing cfg-seg", "rect": [959, 167, 176, 52], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(45, 45, 48)", "padding": "4px", "gap": "4px", "radius": "10px"},
+        {"tag": "SECTION", "class": "layout-section", "rect": [416, 270, 736, 94], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
+        {"tag": "H2", "class": "", "rect": [416, 272, 73.44, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-card", "rect": [416, 310, 736, 54], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(32, 32, 34)", "padding": "16px", "gap": "normal", "radius": "16px"},
+        {"tag": "SECTION", "class": "layout-section", "rect": [416, 404, 736, 207], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
+        {"tag": "H2", "class": "", "rect": [416, 406, 36.42, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [416, 444, 736, 131], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(32, 32, 34)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [433, 445, 702, 65], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [433, 510, 702, 64], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"},
+        {"tag": "SECTION", "class": "layout-section", "rect": [416, 651, 736, 188], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
+        {"tag": "H2", "class": "", "rect": [416, 653, 94.22, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-card layout-card--list plan-accounts", "rect": [416, 691, 736, 66], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(32, 32, 34)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [433, 692, 702, 64], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-card layout-card--list plan-accounts", "rect": [416, 773, 736, 66], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(32, 32, 34)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [433, 774, 702, 64], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"},
+        {"tag": "SECTION", "class": "layout-section", "rect": [416, 879, 736, 106], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
+        {"tag": "H2", "class": "", "rect": [416, 881, 78.66, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [416, 919, 736, 66], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(32, 32, 34)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [433, 920, 702, 64], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"}
+      ]
+    },
+    "1280-dark-bot-settings-general": {
+      "reason": "Default-on per_bot_binding exposes the selected Runs on controls in the existing Bot General form.",
+      "reference": "docs/feature-activation/ui-review.md",
+      "rectangles": [
+        {"index": 2, "class": "layout-page", "tag": "DIV", "before": [484, 64, 704, 579], "after": [484, 64, 704, 751]},
+        {"index": 3, "class": "layout-section", "tag": "SECTION", "before": [516, 96, 640, 515], "after": [516, 96, 640, 687]},
+        {"index": 4, "class": "layout-row pb-approvals-row", "tag": "DIV", "before": [516, 490, 640, 61], "after": [516, 662, 640, 61]}
+      ]
+    },
+    "1280-light-settings-subscriptions": {
+      "reason": "Default-on multi_plan_accounts exposes the two provider account cards and keeps existing billing controls.",
+      "reference": "docs/feature-activation/ui-review.md",
+      "nodes": [
+        {"tag": "H2", "class": "", "rect": [16, 20, 255, 24], "font": "600 18px / 24px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
+        {"tag": "SECTION", "class": "layout-section settings-nav__group", "rect": [8, 124, 271, 480], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
+        {"tag": "H2", "class": "", "rect": [16, 126, 77.11, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-card layout-card--list settings-nav__items", "rect": [8, 164, 271, 440], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "0px", "radius": "16px"},
+        {"tag": "SECTION", "class": "layout-section settings-nav__group", "rect": [8, 628, 271, 216], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
+        {"tag": "H2", "class": "", "rect": [16, 630, 86.13, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-card layout-card--list settings-nav__items", "rect": [8, 668, 271, 176], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "0px", "radius": "16px"},
+        {"tag": "DIV", "class": "layout-page app-settings__page", "rect": [384, 0, 800, 1133], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "40px 32px 64px", "gap": "normal", "radius": "0px"},
+        {"tag": "H1", "class": "", "rect": [416, 40, 736, 36], "font": "600 28px / 36px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
+        {"tag": "SECTION", "class": "layout-section", "rect": [416, 116, 736, 114], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
+        {"tag": "H2", "class": "", "rect": [416, 118, 40.41, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [416, 156, 736, 74], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(255, 255, 255)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [433, 157, 702, 72], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-button-group settings-billing cfg-seg", "rect": [959, 167, 176, 52], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(244, 244, 244)", "padding": "4px", "gap": "4px", "radius": "10px"},
+        {"tag": "SECTION", "class": "layout-section", "rect": [416, 270, 736, 94], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
+        {"tag": "H2", "class": "", "rect": [416, 272, 73.44, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-card", "rect": [416, 310, 736, 54], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(255, 255, 255)", "padding": "16px", "gap": "normal", "radius": "16px"},
+        {"tag": "SECTION", "class": "layout-section", "rect": [416, 404, 736, 207], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
+        {"tag": "H2", "class": "", "rect": [416, 406, 36.42, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [416, 444, 736, 131], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(255, 255, 255)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [433, 445, 702, 65], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [433, 510, 702, 64], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"},
+        {"tag": "SECTION", "class": "layout-section", "rect": [416, 651, 736, 188], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
+        {"tag": "H2", "class": "", "rect": [416, 653, 94.22, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-card layout-card--list plan-accounts", "rect": [416, 691, 736, 66], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(255, 255, 255)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [433, 692, 702, 64], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-card layout-card--list plan-accounts", "rect": [416, 773, 736, 66], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(255, 255, 255)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [433, 774, 702, 64], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"},
+        {"tag": "SECTION", "class": "layout-section", "rect": [416, 879, 736, 106], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
+        {"tag": "H2", "class": "", "rect": [416, 881, 78.66, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [416, 919, 736, 66], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(255, 255, 255)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [433, 920, 702, 64], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"}
+      ]
+    },
+    "1280-light-bot-settings-general": {
+      "reason": "Default-on per_bot_binding exposes the selected Runs on controls in the existing Bot General form.",
+      "reference": "docs/feature-activation/ui-review.md",
+      "rectangles": [
+        {"index": 2, "class": "layout-page", "tag": "DIV", "before": [484, 64, 704, 579], "after": [484, 64, 704, 751]},
+        {"index": 3, "class": "layout-section", "tag": "SECTION", "before": [516, 96, 640, 515], "after": [516, 96, 640, 687]},
+        {"index": 4, "class": "layout-row pb-approvals-row", "tag": "DIV", "before": [516, 490, 640, 61], "after": [516, 662, 640, 61]}
+      ]
+    },
+    "390-dark-chat-loading": {
+      "reason": "Default-on enter_steers adds the composer hint; retain the connection prompt, input and navigation with exact phone geometry.",
+      "reference": "docs/feature-activation/ui-review.md",
+      "rectangles": [
+        {"index": 1, "class": "layout-page transcript-page", "tag": "DIV", "before": [0, 56, 390, 554], "after": [0, 56, 390, 530]},
+        {"index": 2, "class": "layout-page chat-dock", "tag": "DIV", "before": [0, 744, 390, 100], "after": [0, 720, 390, 124]},
+        {"index": 3, "class": "composer", "tag": "DIV", "before": [16, 744, 358, 84], "after": [16, 720, 358, 84]},
+        {"index": 4, "class": "composer__input", "tag": "TEXTAREA", "before": [25, 755, 340, 24], "after": [25, 731, 340, 24]}
+      ]
+    },
+    "390-dark-settings-subscriptions": {
+      "reason": "Default-on multi_plan_accounts exposes the two provider account cards and keeps existing billing controls.",
+      "reference": "docs/feature-activation/ui-review.md",
+      "nodes": [
+        {"tag": "HEADER", "class": "shell-header", "rect": [0, 0, 390, 56], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(32, 32, 34)", "padding": "0px 8px", "gap": "6px", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-page app-settings__page", "rect": [0, 56, 390, 1061], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "24px 16px 40px", "gap": "normal", "radius": "0px"},
+        {"tag": "SECTION", "class": "layout-section", "rect": [16, 80, 358, 170], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
+        {"tag": "H2", "class": "", "rect": [16, 82, 40.41, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [16, 120, 358, 130], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(32, 32, 34)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [33, 121, 324, 128], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "12px", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-button-group settings-billing cfg-seg", "rect": [33, 187, 324, 52], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(45, 45, 48)", "padding": "4px", "gap": "4px", "radius": "10px"},
+        {"tag": "SECTION", "class": "layout-section", "rect": [16, 282, 358, 94], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
+        {"tag": "H2", "class": "", "rect": [16, 284, 73.44, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-card", "rect": [16, 322, 358, 54], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(32, 32, 34)", "padding": "16px", "gap": "normal", "radius": "16px"},
+        {"tag": "SECTION", "class": "layout-section", "rect": [16, 408, 358, 227], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
+        {"tag": "H2", "class": "", "rect": [16, 410, 36.42, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [16, 448, 358, 131], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(32, 32, 34)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [33, 449, 324, 65], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "12px", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [33, 514, 324, 64], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "12px", "radius": "0px"},
+        {"tag": "SECTION", "class": "layout-section", "rect": [16, 667, 358, 188], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
+        {"tag": "H2", "class": "", "rect": [16, 669, 94.22, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-card layout-card--list plan-accounts", "rect": [16, 707, 358, 66], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(32, 32, 34)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [33, 708, 324, 64], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "12px", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-card layout-card--list plan-accounts", "rect": [16, 789, 358, 66], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(32, 32, 34)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [33, 790, 324, 64], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "12px", "radius": "0px"},
+        {"tag": "SECTION", "class": "layout-section", "rect": [16, 887, 358, 106], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
+        {"tag": "H2", "class": "", "rect": [16, 889, 78.66, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [16, 927, 358, 66], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(32, 32, 34)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [33, 928, 324, 64], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "12px", "radius": "0px"}
+      ]
+    },
+    "390-dark-bot-settings-general": {
+      "reason": "Default-on per_bot_binding exposes the selected Runs on controls in the existing Bot General form.",
+      "reference": "docs/feature-activation/ui-review.md",
+      "rectangles": [
+        {"index": 1, "class": "layout-page", "tag": "DIV", "before": [0, 168, 390, 575], "after": [0, 168, 390, 851]},
+        {"index": 2, "class": "layout-section", "tag": "SECTION", "before": [16, 184, 358, 543], "after": [16, 184, 358, 819]},
+        {"index": 3, "class": "layout-row pb-approvals-row", "tag": "DIV", "before": [16, 578, 358, 89], "after": [16, 854, 358, 89]}
+      ]
+    },
+    "390-dark-room": {
+      "reason": "Default-on enter_steers adds the composer hint; retain the connection prompt, input and navigation with exact phone geometry.",
+      "reference": "docs/feature-activation/ui-review.md",
+      "rectangles": [
+        {"index": 1, "class": "layout-page transcript-page", "tag": "DIV", "before": [0, 56, 390, 554], "after": [0, 56, 390, 530]},
+        {"index": 2, "class": "layout-card empty-chat", "tag": "DIV", "before": [16, 176, 358, 314], "after": [16, 164, 358, 314]},
+        {"index": 3, "class": "empty-chat__title", "tag": "H1", "before": [78.63, 248, 232.73, 32], "after": [78.63, 236, 232.73, 32]},
+        {"index": 4, "class": "layout-button-group layout-button-group--stack empty-chat__suggestions", "tag": "DIV", "before": [16, 336, 358, 154], "after": [16, 324, 358, 154]},
+        {"index": 5, "class": "layout-page chat-dock", "tag": "DIV", "before": [0, 744, 390, 100], "after": [0, 720, 390, 124]},
+        {"index": 6, "class": "composer", "tag": "DIV", "before": [16, 744, 358, 84], "after": [16, 720, 358, 84]},
+        {"index": 7, "class": "composer__input", "tag": "TEXTAREA", "before": [25, 755, 340, 24], "after": [25, 731, 340, 24]}
+      ]
+    },
+    "390-light-chat-loading": {
+      "reason": "Default-on enter_steers adds the composer hint; retain the connection prompt, input and navigation with exact phone geometry.",
+      "reference": "docs/feature-activation/ui-review.md",
+      "rectangles": [
+        {"index": 1, "class": "layout-page transcript-page", "tag": "DIV", "before": [0, 56, 390, 554], "after": [0, 56, 390, 530]},
+        {"index": 2, "class": "layout-page chat-dock", "tag": "DIV", "before": [0, 744, 390, 100], "after": [0, 720, 390, 124]},
+        {"index": 3, "class": "composer", "tag": "DIV", "before": [16, 744, 358, 84], "after": [16, 720, 358, 84]},
+        {"index": 4, "class": "composer__input", "tag": "TEXTAREA", "before": [25, 755, 340, 24], "after": [25, 731, 340, 24]}
+      ]
+    },
+    "390-light-settings-subscriptions": {
+      "reason": "Default-on multi_plan_accounts exposes the two provider account cards and keeps existing billing controls.",
+      "reference": "docs/feature-activation/ui-review.md",
+      "nodes": [
+        {"tag": "HEADER", "class": "shell-header", "rect": [0, 0, 390, 56], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(255, 255, 255)", "padding": "0px 8px", "gap": "6px", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-page app-settings__page", "rect": [0, 56, 390, 1061], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "24px 16px 40px", "gap": "normal", "radius": "0px"},
+        {"tag": "SECTION", "class": "layout-section", "rect": [16, 80, 358, 170], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
+        {"tag": "H2", "class": "", "rect": [16, 82, 40.41, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [16, 120, 358, 130], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(255, 255, 255)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [33, 121, 324, 128], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "12px", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-button-group settings-billing cfg-seg", "rect": [33, 187, 324, 52], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(244, 244, 244)", "padding": "4px", "gap": "4px", "radius": "10px"},
+        {"tag": "SECTION", "class": "layout-section", "rect": [16, 282, 358, 94], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
+        {"tag": "H2", "class": "", "rect": [16, 284, 73.44, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-card", "rect": [16, 322, 358, 54], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(255, 255, 255)", "padding": "16px", "gap": "normal", "radius": "16px"},
+        {"tag": "SECTION", "class": "layout-section", "rect": [16, 408, 358, 227], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
+        {"tag": "H2", "class": "", "rect": [16, 410, 36.42, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [16, 448, 358, 131], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(255, 255, 255)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [33, 449, 324, 65], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "12px", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [33, 514, 324, 64], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "12px", "radius": "0px"},
+        {"tag": "SECTION", "class": "layout-section", "rect": [16, 667, 358, 188], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
+        {"tag": "H2", "class": "", "rect": [16, 669, 94.22, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-card layout-card--list plan-accounts", "rect": [16, 707, 358, 66], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(255, 255, 255)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [33, 708, 324, 64], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "12px", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-card layout-card--list plan-accounts", "rect": [16, 789, 358, 66], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(255, 255, 255)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [33, 790, 324, 64], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "12px", "radius": "0px"},
+        {"tag": "SECTION", "class": "layout-section", "rect": [16, 887, 358, 106], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
+        {"tag": "H2", "class": "", "rect": [16, 889, 78.66, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [16, 927, 358, 66], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(255, 255, 255)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [33, 928, 324, 64], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "12px", "radius": "0px"}
+      ]
+    },
+    "390-light-bot-settings-general": {
+      "reason": "Default-on per_bot_binding exposes the selected Runs on controls in the existing Bot General form.",
+      "reference": "docs/feature-activation/ui-review.md",
+      "rectangles": [
+        {"index": 1, "class": "layout-page", "tag": "DIV", "before": [0, 168, 390, 575], "after": [0, 168, 390, 851]},
+        {"index": 2, "class": "layout-section", "tag": "SECTION", "before": [16, 184, 358, 543], "after": [16, 184, 358, 819]},
+        {"index": 3, "class": "layout-row pb-approvals-row", "tag": "DIV", "before": [16, 578, 358, 89], "after": [16, 854, 358, 89]}
+      ]
+    },
+    "390-light-room": {
+      "reason": "Default-on enter_steers adds the composer hint; retain the connection prompt, input and navigation with exact phone geometry.",
+      "reference": "docs/feature-activation/ui-review.md",
+      "rectangles": [
+        {"index": 1, "class": "layout-page transcript-page", "tag": "DIV", "before": [0, 56, 390, 554], "after": [0, 56, 390, 530]},
+        {"index": 2, "class": "layout-card empty-chat", "tag": "DIV", "before": [16, 176, 358, 314], "after": [16, 164, 358, 314]},
+        {"index": 3, "class": "empty-chat__title", "tag": "H1", "before": [78.63, 248, 232.73, 32], "after": [78.63, 236, 232.73, 32]},
+        {"index": 4, "class": "layout-button-group layout-button-group--stack empty-chat__suggestions", "tag": "DIV", "before": [16, 336, 358, 154], "after": [16, 324, 358, 154]},
+        {"index": 5, "class": "layout-page chat-dock", "tag": "DIV", "before": [0, 744, 390, 100], "after": [0, 720, 390, 124]},
+        {"index": 6, "class": "composer", "tag": "DIV", "before": [16, 744, 358, 84], "after": [16, 720, 358, 84]},
+        {"index": 7, "class": "composer__input", "tag": "TEXTAREA", "before": [25, 755, 340, 24], "after": [25, 731, 340, 24]}
+      ]
+    },
+    "1280-dark-settings": {
+      "reason": "web-4: replace the tertiary Diagnostics control with a standard Support row. Default-on native_notifications exposes the Notifications row; retain the reviewed Support row and existing General controls. Main #450 adds the full-tool-details preference and expands the run-log transcript; reviewed in both themes and widths.",
+      "reference": "docs/feature-activation/ui-review.md",
+      "nodes": [
+        {"tag": "H2", "class": "", "rect": [16, 20, 255, 24], "font": "600 18px / 24px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
+        {"tag": "SECTION", "class": "layout-section settings-nav__group", "rect": [8, 124, 271, 480], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
+        {"tag": "H2", "class": "", "rect": [16, 126, 77.11, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-card layout-card--list settings-nav__items", "rect": [8, 164, 271, 440], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "0px", "radius": "16px"},
+        {"tag": "SECTION", "class": "layout-section settings-nav__group", "rect": [8, 628, 271, 216], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
+        {"tag": "H2", "class": "", "rect": [16, 630, 86.13, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-card layout-card--list settings-nav__items", "rect": [8, 668, 271, 176], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "0px", "radius": "16px"},
+        {"tag": "DIV", "class": "layout-page app-settings__page", "rect": [384, 0, 800, 985], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "40px 32px 64px", "gap": "normal", "radius": "0px"},
+        {"tag": "H1", "class": "", "rect": [416, 40, 736, 36], "font": "600 28px / 36px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
+        {"tag": "SECTION", "class": "layout-section settings-appearance", "rect": [416, 116, 736, 351], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
         {"tag": "H2", "class": "", "rect": [416, 118, 82.7, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
-        {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [416, 156, 736, 204], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(32, 32, 34)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
+        {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [416, 156, 736, 311], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(32, 32, 34)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
         {"tag": "DIV", "class": "layout-row", "rect": [433, 157, 702, 73], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"},
         {"tag": "DIV", "class": "layout-row", "rect": [433, 230, 702, 65], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"},
-        {"tag": "DIV", "class": "layout-row", "rect": [433, 295, 702, 64], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"},
-        {"tag": "SECTION", "class": "layout-section", "rect": [416, 400, 736, 106], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
-        {"tag": "H2", "class": "", "rect": [416, 402, 65.27, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
-        {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [416, 440, 736, 66], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(32, 32, 34)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
-        {"tag": "DIV", "class": "layout-row", "rect": [433, 441, 702, 64], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"},
-        {"tag": "SECTION", "class": "layout-section", "rect": [416, 546, 736, 106], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
-        {"tag": "H2", "class": "", "rect": [416, 548, 54.64, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
-        {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [416, 586, 736, 66], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(32, 32, 34)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
-        {"tag": "DIV", "class": "layout-row", "rect": [433, 587, 702, 64], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"}
+        {"tag": "DIV", "class": "layout-row", "rect": [433, 295, 702, 65], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [433, 360, 702, 106], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"},
+        {"tag": "SECTION", "class": "layout-section", "rect": [416, 507, 736, 122], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
+        {"tag": "H2", "class": "", "rect": [416, 509, 31.97, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [416, 547, 736, 82], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(32, 32, 34)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [433, 548, 702, 80], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"},
+        {"tag": "SECTION", "class": "layout-section", "rect": [416, 669, 736, 106], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
+        {"tag": "H2", "class": "", "rect": [416, 671, 65.27, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [416, 709, 736, 66], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(32, 32, 34)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [433, 710, 702, 64], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"},
+        {"tag": "SECTION", "class": "layout-section", "rect": [416, 815, 736, 106], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
+        {"tag": "H2", "class": "", "rect": [416, 817, 54.64, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [416, 855, 736, 66], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(32, 32, 34)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [433, 856, 702, 64], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"}
       ]
     },
     "1280-dark-settings-general": {
-      "reason": "web-4: replace the tertiary Diagnostics control with a standard Support row.",
-      "reference": "docs/lr-web-ui-review.md",
+      "reason": "web-4: replace the tertiary Diagnostics control with a standard Support row. Default-on native_notifications exposes the Notifications row; retain the reviewed Support row and existing General controls. Main #450 adds the full-tool-details preference and expands the run-log transcript; reviewed in both themes and widths.",
+      "reference": "docs/feature-activation/ui-review.md",
       "nodes": [
         {"tag": "H2", "class": "", "rect": [16, 20, 255, 24], "font": "600 18px / 24px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
         {"tag": "SECTION", "class": "layout-section settings-nav__group", "rect": [8, 124, 271, 480], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
@@ -47,22 +272,27 @@
         {"tag": "SECTION", "class": "layout-section settings-nav__group", "rect": [8, 628, 271, 216], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
         {"tag": "H2", "class": "", "rect": [16, 630, 86.13, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
         {"tag": "DIV", "class": "layout-card layout-card--list settings-nav__items", "rect": [8, 668, 271, 176], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "0px", "radius": "16px"},
-        {"tag": "DIV", "class": "layout-page app-settings__page", "rect": [384, 0, 800, 716], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "40px 32px 64px", "gap": "normal", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-page app-settings__page", "rect": [384, 0, 800, 985], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "40px 32px 64px", "gap": "normal", "radius": "0px"},
         {"tag": "H1", "class": "", "rect": [416, 40, 736, 36], "font": "600 28px / 36px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
-        {"tag": "SECTION", "class": "layout-section settings-appearance", "rect": [416, 116, 736, 244], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
+        {"tag": "SECTION", "class": "layout-section settings-appearance", "rect": [416, 116, 736, 351], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
         {"tag": "H2", "class": "", "rect": [416, 118, 82.7, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
-        {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [416, 156, 736, 204], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(32, 32, 34)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
+        {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [416, 156, 736, 311], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(32, 32, 34)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
         {"tag": "DIV", "class": "layout-row", "rect": [433, 157, 702, 73], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"},
         {"tag": "DIV", "class": "layout-row", "rect": [433, 230, 702, 65], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"},
-        {"tag": "DIV", "class": "layout-row", "rect": [433, 295, 702, 64], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"},
-        {"tag": "SECTION", "class": "layout-section", "rect": [416, 400, 736, 106], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
-        {"tag": "H2", "class": "", "rect": [416, 402, 65.27, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
-        {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [416, 440, 736, 66], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(32, 32, 34)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
-        {"tag": "DIV", "class": "layout-row", "rect": [433, 441, 702, 64], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"},
-        {"tag": "SECTION", "class": "layout-section", "rect": [416, 546, 736, 106], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
-        {"tag": "H2", "class": "", "rect": [416, 548, 54.64, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
-        {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [416, 586, 736, 66], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(32, 32, 34)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
-        {"tag": "DIV", "class": "layout-row", "rect": [433, 587, 702, 64], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"}
+        {"tag": "DIV", "class": "layout-row", "rect": [433, 295, 702, 65], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [433, 360, 702, 106], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"},
+        {"tag": "SECTION", "class": "layout-section", "rect": [416, 507, 736, 122], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
+        {"tag": "H2", "class": "", "rect": [416, 509, 31.97, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [416, 547, 736, 82], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(32, 32, 34)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [433, 548, 702, 80], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"},
+        {"tag": "SECTION", "class": "layout-section", "rect": [416, 669, 736, 106], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
+        {"tag": "H2", "class": "", "rect": [416, 671, 65.27, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [416, 709, 736, 66], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(32, 32, 34)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [433, 710, 702, 64], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"},
+        {"tag": "SECTION", "class": "layout-section", "rect": [416, 815, 736, 106], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
+        {"tag": "H2", "class": "", "rect": [416, 817, 54.64, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [416, 855, 736, 66], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(32, 32, 34)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [433, 856, 702, 64], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"}
       ]
     },
     "1280-dark-settings-keys": {
@@ -91,8 +321,8 @@
       ]
     },
     "1280-light-settings": {
-      "reason": "web-4: replace the tertiary Diagnostics control with a standard Support row.",
-      "reference": "docs/lr-web-ui-review.md",
+      "reason": "web-4: replace the tertiary Diagnostics control with a standard Support row. Default-on native_notifications exposes the Notifications row; retain the reviewed Support row and existing General controls. Main #450 adds the full-tool-details preference and expands the run-log transcript; reviewed in both themes and widths.",
+      "reference": "docs/feature-activation/ui-review.md",
       "nodes": [
         {"tag": "H2", "class": "", "rect": [16, 20, 255, 24], "font": "600 18px / 24px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
         {"tag": "SECTION", "class": "layout-section settings-nav__group", "rect": [8, 124, 271, 480], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
@@ -101,27 +331,32 @@
         {"tag": "SECTION", "class": "layout-section settings-nav__group", "rect": [8, 628, 271, 216], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
         {"tag": "H2", "class": "", "rect": [16, 630, 86.13, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
         {"tag": "DIV", "class": "layout-card layout-card--list settings-nav__items", "rect": [8, 668, 271, 176], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "0px", "radius": "16px"},
-        {"tag": "DIV", "class": "layout-page app-settings__page", "rect": [384, 0, 800, 716], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "40px 32px 64px", "gap": "normal", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-page app-settings__page", "rect": [384, 0, 800, 985], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "40px 32px 64px", "gap": "normal", "radius": "0px"},
         {"tag": "H1", "class": "", "rect": [416, 40, 736, 36], "font": "600 28px / 36px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
-        {"tag": "SECTION", "class": "layout-section settings-appearance", "rect": [416, 116, 736, 244], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
+        {"tag": "SECTION", "class": "layout-section settings-appearance", "rect": [416, 116, 736, 351], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
         {"tag": "H2", "class": "", "rect": [416, 118, 82.7, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
-        {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [416, 156, 736, 204], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(255, 255, 255)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
+        {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [416, 156, 736, 311], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(255, 255, 255)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
         {"tag": "DIV", "class": "layout-row", "rect": [433, 157, 702, 73], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"},
         {"tag": "DIV", "class": "layout-row", "rect": [433, 230, 702, 65], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"},
-        {"tag": "DIV", "class": "layout-row", "rect": [433, 295, 702, 64], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"},
-        {"tag": "SECTION", "class": "layout-section", "rect": [416, 400, 736, 106], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
-        {"tag": "H2", "class": "", "rect": [416, 402, 65.27, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
-        {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [416, 440, 736, 66], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(255, 255, 255)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
-        {"tag": "DIV", "class": "layout-row", "rect": [433, 441, 702, 64], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"},
-        {"tag": "SECTION", "class": "layout-section", "rect": [416, 546, 736, 106], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
-        {"tag": "H2", "class": "", "rect": [416, 548, 54.64, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
-        {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [416, 586, 736, 66], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(255, 255, 255)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
-        {"tag": "DIV", "class": "layout-row", "rect": [433, 587, 702, 64], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"}
+        {"tag": "DIV", "class": "layout-row", "rect": [433, 295, 702, 65], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [433, 360, 702, 106], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"},
+        {"tag": "SECTION", "class": "layout-section", "rect": [416, 507, 736, 122], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
+        {"tag": "H2", "class": "", "rect": [416, 509, 31.97, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [416, 547, 736, 82], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(255, 255, 255)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [433, 548, 702, 80], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"},
+        {"tag": "SECTION", "class": "layout-section", "rect": [416, 669, 736, 106], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
+        {"tag": "H2", "class": "", "rect": [416, 671, 65.27, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [416, 709, 736, 66], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(255, 255, 255)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [433, 710, 702, 64], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"},
+        {"tag": "SECTION", "class": "layout-section", "rect": [416, 815, 736, 106], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
+        {"tag": "H2", "class": "", "rect": [416, 817, 54.64, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [416, 855, 736, 66], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(255, 255, 255)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [433, 856, 702, 64], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"}
       ]
     },
     "1280-light-settings-general": {
-      "reason": "web-4: replace the tertiary Diagnostics control with a standard Support row.",
-      "reference": "docs/lr-web-ui-review.md",
+      "reason": "web-4: replace the tertiary Diagnostics control with a standard Support row. Default-on native_notifications exposes the Notifications row; retain the reviewed Support row and existing General controls. Main #450 adds the full-tool-details preference and expands the run-log transcript; reviewed in both themes and widths.",
+      "reference": "docs/feature-activation/ui-review.md",
       "nodes": [
         {"tag": "H2", "class": "", "rect": [16, 20, 255, 24], "font": "600 18px / 24px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
         {"tag": "SECTION", "class": "layout-section settings-nav__group", "rect": [8, 124, 271, 480], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
@@ -130,22 +365,27 @@
         {"tag": "SECTION", "class": "layout-section settings-nav__group", "rect": [8, 628, 271, 216], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
         {"tag": "H2", "class": "", "rect": [16, 630, 86.13, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
         {"tag": "DIV", "class": "layout-card layout-card--list settings-nav__items", "rect": [8, 668, 271, 176], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "0px", "radius": "16px"},
-        {"tag": "DIV", "class": "layout-page app-settings__page", "rect": [384, 0, 800, 716], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "40px 32px 64px", "gap": "normal", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-page app-settings__page", "rect": [384, 0, 800, 985], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "40px 32px 64px", "gap": "normal", "radius": "0px"},
         {"tag": "H1", "class": "", "rect": [416, 40, 736, 36], "font": "600 28px / 36px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
-        {"tag": "SECTION", "class": "layout-section settings-appearance", "rect": [416, 116, 736, 244], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
+        {"tag": "SECTION", "class": "layout-section settings-appearance", "rect": [416, 116, 736, 351], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
         {"tag": "H2", "class": "", "rect": [416, 118, 82.7, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
-        {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [416, 156, 736, 204], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(255, 255, 255)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
+        {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [416, 156, 736, 311], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(255, 255, 255)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
         {"tag": "DIV", "class": "layout-row", "rect": [433, 157, 702, 73], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"},
         {"tag": "DIV", "class": "layout-row", "rect": [433, 230, 702, 65], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"},
-        {"tag": "DIV", "class": "layout-row", "rect": [433, 295, 702, 64], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"},
-        {"tag": "SECTION", "class": "layout-section", "rect": [416, 400, 736, 106], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
-        {"tag": "H2", "class": "", "rect": [416, 402, 65.27, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
-        {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [416, 440, 736, 66], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(255, 255, 255)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
-        {"tag": "DIV", "class": "layout-row", "rect": [433, 441, 702, 64], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"},
-        {"tag": "SECTION", "class": "layout-section", "rect": [416, 546, 736, 106], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
-        {"tag": "H2", "class": "", "rect": [416, 548, 54.64, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
-        {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [416, 586, 736, 66], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(255, 255, 255)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
-        {"tag": "DIV", "class": "layout-row", "rect": [433, 587, 702, 64], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"}
+        {"tag": "DIV", "class": "layout-row", "rect": [433, 295, 702, 65], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [433, 360, 702, 106], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"},
+        {"tag": "SECTION", "class": "layout-section", "rect": [416, 507, 736, 122], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
+        {"tag": "H2", "class": "", "rect": [416, 509, 31.97, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [416, 547, 736, 82], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(255, 255, 255)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [433, 548, 702, 80], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"},
+        {"tag": "SECTION", "class": "layout-section", "rect": [416, 669, 736, 106], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
+        {"tag": "H2", "class": "", "rect": [416, 671, 65.27, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [416, 709, 736, 66], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(255, 255, 255)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [433, 710, 702, 64], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"},
+        {"tag": "SECTION", "class": "layout-section", "rect": [416, 815, 736, 106], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
+        {"tag": "H2", "class": "", "rect": [416, 817, 54.64, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [416, 855, 736, 66], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(255, 255, 255)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [433, 856, 702, 64], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "16px", "radius": "0px"}
       ]
     },
     "1280-light-settings-keys": {
@@ -174,20 +414,25 @@
       ]
     },
     "390-dark-settings-general": {
-      "reason": "web-4: replace the tertiary Diagnostics control with a standard Support row.",
-      "reference": "docs/lr-web-ui-review.md",
+      "reason": "web-4: replace the tertiary Diagnostics control with a standard Support row. Default-on native_notifications exposes the Notifications row; retain the reviewed Support row and existing General controls. Main #450 adds the full-tool-details preference and expands the run-log transcript; reviewed in both themes and widths.",
+      "reference": "docs/feature-activation/ui-review.md",
       "nodes": [
         {"tag": "HEADER", "class": "shell-header", "rect": [0, 0, 390, 56], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(32, 32, 34)", "padding": "0px 8px", "gap": "6px", "radius": "0px"},
-        {"tag": "DIV", "class": "layout-page app-settings__page", "rect": [0, 56, 390, 435], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "24px 16px 40px", "gap": "normal", "radius": "0px"},
-        {"tag": "SECTION", "class": "layout-section settings-appearance", "rect": [16, 80, 358, 233], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-page app-settings__page", "rect": [0, 56, 390, 750], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "24px 16px 40px", "gap": "normal", "radius": "0px"},
+        {"tag": "SECTION", "class": "layout-section settings-appearance", "rect": [16, 80, 358, 376], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
         {"tag": "H2", "class": "", "rect": [16, 82, 82.7, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
-        {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [16, 120, 358, 193], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(32, 32, 34)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
+        {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [16, 120, 358, 336], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(32, 32, 34)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
         {"tag": "DIV", "class": "layout-row", "rect": [33, 121, 324, 127], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "12px", "radius": "0px"},
-        {"tag": "DIV", "class": "layout-row", "rect": [33, 248, 324, 64], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "12px", "radius": "0px"},
-        {"tag": "SECTION", "class": "layout-section", "rect": [16, 345, 358, 106], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
-        {"tag": "H2", "class": "", "rect": [16, 347, 54.64, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
-        {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [16, 385, 358, 66], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(32, 32, 34)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
-        {"tag": "DIV", "class": "layout-row", "rect": [33, 386, 324, 64], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "12px", "radius": "0px"}
+        {"tag": "DIV", "class": "layout-row", "rect": [33, 248, 324, 65], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "12px", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [33, 313, 324, 142], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "12px", "radius": "0px"},
+        {"tag": "SECTION", "class": "layout-section", "rect": [16, 488, 358, 140], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
+        {"tag": "H2", "class": "", "rect": [16, 490, 31.97, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [16, 528, 358, 100], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(32, 32, 34)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [33, 529, 324, 98], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "12px", "radius": "0px"},
+        {"tag": "SECTION", "class": "layout-section", "rect": [16, 660, 358, 106], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
+        {"tag": "H2", "class": "", "rect": [16, 662, 54.64, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [16, 700, 358, 66], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(32, 32, 34)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [33, 701, 324, 64], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "12px", "radius": "0px"}
       ]
     },
     "390-dark-settings-keys": {
@@ -209,20 +454,25 @@
       ]
     },
     "390-light-settings-general": {
-      "reason": "web-4: replace the tertiary Diagnostics control with a standard Support row.",
-      "reference": "docs/lr-web-ui-review.md",
+      "reason": "web-4: replace the tertiary Diagnostics control with a standard Support row. Default-on native_notifications exposes the Notifications row; retain the reviewed Support row and existing General controls. Main #450 adds the full-tool-details preference and expands the run-log transcript; reviewed in both themes and widths.",
+      "reference": "docs/feature-activation/ui-review.md",
       "nodes": [
         {"tag": "HEADER", "class": "shell-header", "rect": [0, 0, 390, 56], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(255, 255, 255)", "padding": "0px 8px", "gap": "6px", "radius": "0px"},
-        {"tag": "DIV", "class": "layout-page app-settings__page", "rect": [0, 56, 390, 435], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "24px 16px 40px", "gap": "normal", "radius": "0px"},
-        {"tag": "SECTION", "class": "layout-section settings-appearance", "rect": [16, 80, 358, 233], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-page app-settings__page", "rect": [0, 56, 390, 750], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "24px 16px 40px", "gap": "normal", "radius": "0px"},
+        {"tag": "SECTION", "class": "layout-section settings-appearance", "rect": [16, 80, 358, 376], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
         {"tag": "H2", "class": "", "rect": [16, 82, 82.7, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
-        {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [16, 120, 358, 193], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(255, 255, 255)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
+        {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [16, 120, 358, 336], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(255, 255, 255)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
         {"tag": "DIV", "class": "layout-row", "rect": [33, 121, 324, 127], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "12px", "radius": "0px"},
-        {"tag": "DIV", "class": "layout-row", "rect": [33, 248, 324, 64], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "12px", "radius": "0px"},
-        {"tag": "SECTION", "class": "layout-section", "rect": [16, 345, 358, 106], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
-        {"tag": "H2", "class": "", "rect": [16, 347, 54.64, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
-        {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [16, 385, 358, 66], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(255, 255, 255)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
-        {"tag": "DIV", "class": "layout-row", "rect": [33, 386, 324, 64], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "12px", "radius": "0px"}
+        {"tag": "DIV", "class": "layout-row", "rect": [33, 248, 324, 65], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "12px", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [33, 313, 324, 142], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "12px", "radius": "0px"},
+        {"tag": "SECTION", "class": "layout-section", "rect": [16, 488, 358, 140], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
+        {"tag": "H2", "class": "", "rect": [16, 490, 31.97, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [16, 528, 358, 100], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(255, 255, 255)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [33, 529, 324, 98], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "12px", "radius": "0px"},
+        {"tag": "SECTION", "class": "layout-section", "rect": [16, 660, 358, 106], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "16px", "radius": "0px"},
+        {"tag": "H2", "class": "", "rect": [16, 662, 54.64, 20], "font": "500 14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "0px", "gap": "normal", "radius": "0px"},
+        {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [16, 700, 358, 66], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(255, 255, 255)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
+        {"tag": "DIV", "class": "layout-row", "rect": [33, 701, 324, 64], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "12px", "radius": "0px"}
       ]
     },
     "390-light-settings-keys": {
@@ -244,111 +494,345 @@
       ]
     },
     "390-light-chat": {
-      "reason": "chat-7: remove Research setup from Coordinator chat; the empty state centers in the available height. Before and after screenshots inspected.",
-      "reference": "docs/launch-readiness-chat-ui-review.md",
+      "reason": "chat-7: remove Research setup from Coordinator chat; the empty state centers in the available height. Before and after screenshots inspected. Default-on enter_steers adds the composer hint; retain the connection prompt, input and navigation with exact phone geometry.",
+      "reference": "docs/feature-activation/ui-review.md",
       "rectangles": [
-        {"index":1,"class":"layout-page transcript-page","tag":"DIV","before":[0,56,390,719.91],"after":[0,56,390,554]},
-        {"index":2,"class":"layout-card empty-chat","tag":"DIV","before":[16,72,358,314],"after":[16,176,358,314]},
-        {"index":3,"class":"empty-chat__title","tag":"H1","before":[78.63,144,232.73,32],"after":[78.63,248,232.73,32]},
-        {"index":4,"class":"layout-button-group layout-button-group--stack empty-chat__suggestions","tag":"DIV","before":[16,232,358,154],"after":[16,336,358,154]}
+        {"index": 1, "class": "layout-page transcript-page", "tag": "DIV", "before": [0, 56, 390, 719.91], "after": [0, 56, 390, 530]},
+        {"index": 2, "class": "layout-card empty-chat", "tag": "DIV", "before": [16, 72, 358, 314], "after": [16, 164, 358, 314]},
+        {"index": 3, "class": "empty-chat__title", "tag": "H1", "before": [78.63, 144, 232.73, 32], "after": [78.63, 236, 232.73, 32]},
+        {"index": 4, "class": "layout-button-group layout-button-group--stack empty-chat__suggestions", "tag": "DIV", "before": [16, 232, 358, 154], "after": [16, 324, 358, 154]},
+        {"index": 5, "class": "layout-page chat-dock", "tag": "DIV", "before": [0, 744, 390, 100], "after": [0, 720, 390, 124]},
+        {"index": 6, "class": "composer", "tag": "DIV", "before": [16, 744, 358, 84], "after": [16, 720, 358, 84]},
+        {"index": 7, "class": "composer__input", "tag": "TEXTAREA", "before": [25, 755, 340, 24], "after": [25, 731, 340, 24]}
       ]
     },
     "390-light-chat-empty": {
-      "reason": "chat-7: remove Research setup from Coordinator chat; the empty state centers in the available height. Before and after screenshots inspected.",
-      "reference": "docs/launch-readiness-chat-ui-review.md",
+      "reason": "chat-7: remove Research setup from Coordinator chat; the empty state centers in the available height. Before and after screenshots inspected. Default-on enter_steers adds the composer hint; retain the connection prompt, input and navigation with exact phone geometry.",
+      "reference": "docs/feature-activation/ui-review.md",
       "rectangles": [
-        {"index":1,"class":"layout-page transcript-page","tag":"DIV","before":[0,56,390,719.91],"after":[0,56,390,554]},
-        {"index":2,"class":"layout-card empty-chat","tag":"DIV","before":[16,72,358,314],"after":[16,176,358,314]},
-        {"index":3,"class":"empty-chat__title","tag":"H1","before":[78.63,144,232.73,32],"after":[78.63,248,232.73,32]},
-        {"index":4,"class":"layout-button-group layout-button-group--stack empty-chat__suggestions","tag":"DIV","before":[16,232,358,154],"after":[16,336,358,154]}
+        {"index": 1, "class": "layout-page transcript-page", "tag": "DIV", "before": [0, 56, 390, 719.91], "after": [0, 56, 390, 530]},
+        {"index": 2, "class": "layout-card empty-chat", "tag": "DIV", "before": [16, 72, 358, 314], "after": [16, 164, 358, 314]},
+        {"index": 3, "class": "empty-chat__title", "tag": "H1", "before": [78.63, 144, 232.73, 32], "after": [78.63, 236, 232.73, 32]},
+        {"index": 4, "class": "layout-button-group layout-button-group--stack empty-chat__suggestions", "tag": "DIV", "before": [16, 232, 358, 154], "after": [16, 324, 358, 154]},
+        {"index": 5, "class": "layout-page chat-dock", "tag": "DIV", "before": [0, 744, 390, 100], "after": [0, 720, 390, 124]},
+        {"index": 6, "class": "composer", "tag": "DIV", "before": [16, 744, 358, 84], "after": [16, 720, 358, 84]},
+        {"index": 7, "class": "composer__input", "tag": "TEXTAREA", "before": [25, 755, 340, 24], "after": [25, 731, 340, 24]}
       ]
     },
     "390-light-chat-approval": {
-      "reason": "chat-7: remove Research setup from Coordinator chat; the shorter transcript returns to its normal alignment. Before and after screenshots inspected.",
-      "reference": "docs/launch-readiness-chat-ui-review.md",
+      "reason": "chat-7: remove Research setup from Coordinator chat; the shorter transcript returns to its normal alignment. Before and after screenshots inspected. Default-on enter_steers adds the composer hint; retain the connection prompt, input and navigation with exact phone geometry. Main #450 adds the full-tool-details preference and expands the run-log transcript; reviewed in both themes and widths.",
+      "reference": "docs/feature-activation/ui-review.md",
       "rectangles": [
-        {"index":1,"class":"layout-page transcript-page","tag":"DIV","before":[0,56,390,1095.91],"after":[0,56,390,722]}
+        {
+          "index": 1,
+          "class": "layout-page transcript-page",
+          "tag": "DIV",
+          "before": [
+            0,
+            56,
+            390,
+            1095.91
+          ],
+          "after": [
+            0,
+            56,
+            390,
+            822
+          ]
+        },
+        {
+          "index": 2,
+          "class": "layout-card card approval-card",
+          "tag": "DIV",
+          "before": [
+            16,
+            356,
+            358,
+            406
+          ],
+          "after": [
+            16,
+            456,
+            358,
+            406
+          ]
+        },
+        {
+          "index": 3,
+          "class": "layout-button-group layout-button-group--stack card__actions",
+          "tag": "DIV",
+          "before": [
+            33,
+            597,
+            324,
+            148
+          ],
+          "after": [
+            33,
+            697,
+            324,
+            148
+          ]
+        },
+        {
+          "index": 4,
+          "class": "layout-page chat-dock",
+          "tag": "DIV",
+          "before": [
+            0,
+            744,
+            390,
+            100
+          ],
+          "after": [
+            0,
+            720,
+            390,
+            124
+          ]
+        },
+        {
+          "index": 5,
+          "class": "composer",
+          "tag": "DIV",
+          "before": [
+            16,
+            744,
+            358,
+            84
+          ],
+          "after": [
+            16,
+            720,
+            358,
+            84
+          ]
+        },
+        {
+          "index": 6,
+          "class": "composer__input",
+          "tag": "TEXTAREA",
+          "before": [
+            25,
+            755,
+            340,
+            24
+          ],
+          "after": [
+            25,
+            731,
+            340,
+            24
+          ]
+        }
       ]
     },
     "390-light-chat-declined": {
-      "reason": "chat-7: remove Research setup from Coordinator chat; the shorter transcript returns to its normal alignment. Before and after screenshots inspected.",
-      "reference": "docs/launch-readiness-chat-ui-review.md",
+      "reason": "chat-7: remove Research setup from Coordinator chat; the shorter transcript returns to its normal alignment. Before and after screenshots inspected. Default-on enter_steers adds the composer hint; retain the connection prompt, input and navigation with exact phone geometry.",
+      "reference": "docs/feature-activation/ui-review.md",
       "rectangles": [
-        {"index":1,"class":"layout-page transcript-page","tag":"DIV","before":[0,56,390,947.91],"after":[0,56,390,574]}
+        {"index": 1, "class": "layout-page transcript-page", "tag": "DIV", "before": [0, 56, 390, 947.91], "after": [0, 56, 390, 574]},
+        {"index": 3, "class": "layout-page chat-dock", "tag": "DIV", "before": [0, 744, 390, 100], "after": [0, 720, 390, 124]},
+        {"index": 4, "class": "composer", "tag": "DIV", "before": [16, 744, 358, 84], "after": [16, 720, 358, 84]},
+        {"index": 5, "class": "composer__input", "tag": "TEXTAREA", "before": [25, 755, 340, 24], "after": [25, 731, 340, 24]}
       ]
     },
     "390-light-chat-voice": {
-      "reason": "chat-7: remove Research setup from Coordinator chat; the empty state centers in the available height. Before and after screenshots inspected.",
-      "reference": "docs/launch-readiness-chat-ui-review.md",
+      "reason": "chat-7: remove Research setup from Coordinator chat; the empty state centers in the available height. Before and after screenshots inspected. Default-on enter_steers adds the composer hint; retain the connection prompt, input and navigation with exact phone geometry.",
+      "reference": "docs/feature-activation/ui-review.md",
       "rectangles": [
-        {"index":1,"class":"layout-page transcript-page","tag":"DIV","before":[0,56,390,719.91],"after":[0,56,390,446]},
-        {"index":2,"class":"layout-card empty-chat","tag":"DIV","before":[16,72,358,314],"after":[16,122,358,314]},
-        {"index":3,"class":"empty-chat__title","tag":"H1","before":[78.63,144,232.73,32],"after":[78.63,194,232.73,32]},
-        {"index":4,"class":"layout-button-group layout-button-group--stack empty-chat__suggestions","tag":"DIV","before":[16,232,358,154],"after":[16,282,358,154]}
+        {"index": 1, "class": "layout-page transcript-page", "tag": "DIV", "before": [0, 56, 390, 719.91], "after": [0, 56, 390, 422]},
+        {"index": 2, "class": "layout-card empty-chat", "tag": "DIV", "before": [16, 72, 358, 314], "after": [16, 110, 358, 314]},
+        {"index": 3, "class": "empty-chat__title", "tag": "H1", "before": [78.63, 144, 232.73, 32], "after": [78.63, 182, 232.73, 32]},
+        {"index": 4, "class": "layout-button-group layout-button-group--stack empty-chat__suggestions", "tag": "DIV", "before": [16, 232, 358, 154], "after": [16, 270, 358, 154]},
+        {"index": 5, "class": "layout-page chat-dock", "tag": "DIV", "before": [0, 636, 390, 208], "after": [0, 612, 390, 232]},
+        {"index": 6, "class": "layout-card vcall is-live is-listening", "tag": "DIV", "before": [16, 636, 358, 100], "after": [16, 612, 358, 100]},
+        {"index": 7, "class": "composer", "tag": "DIV", "before": [16, 744, 358, 84], "after": [16, 720, 358, 84]},
+        {"index": 8, "class": "composer__input", "tag": "TEXTAREA", "before": [25, 755, 340, 24], "after": [25, 731, 340, 24]}
       ]
     },
     "390-light-chat-error": {
-      "reason": "chat-7: remove Research setup from Coordinator chat; the shorter transcript returns to its normal alignment. Before and after screenshots inspected.",
-      "reference": "docs/launch-readiness-chat-ui-review.md",
+      "reason": "chat-7: remove Research setup from Coordinator chat; the shorter transcript returns to its normal alignment. Before and after screenshots inspected. Default-on enter_steers adds the composer hint; retain the connection prompt, input and navigation with exact phone geometry.",
+      "reference": "docs/feature-activation/ui-review.md",
       "rectangles": [
-        {"index":3,"class":"layout-page transcript-page","tag":"DIV","before":[0,190,390,709.91],"after":[0,190,390,420]},
-        {"index":4,"class":"layout-card plan-feedback","tag":"DIV","before":[16,372,358,138],"after":[16,456,358,138]},
-        {"index":5,"class":"layout-row","tag":"DIV","before":[33,389,324,44],"after":[33,473,324,44]},
-        {"index":6,"class":"layout-button-group layout-button-group--stack","tag":"DIV","before":[33,449,324,44],"after":[33,533,324,44]}
+        {"index": 3, "class": "layout-page transcript-page", "tag": "DIV", "before": [0, 190, 390, 709.91], "after": [0, 190, 390, 396]},
+        {"index": 4, "class": "layout-card plan-feedback", "tag": "DIV", "before": [16, 372, 358, 138], "after": [16, 432, 358, 138]},
+        {"index": 5, "class": "layout-row", "tag": "DIV", "before": [33, 389, 324, 44], "after": [33, 449, 324, 44]},
+        {"index": 6, "class": "layout-button-group layout-button-group--stack", "tag": "DIV", "before": [33, 449, 324, 44], "after": [33, 509, 324, 44]},
+        {"index": 7, "class": "layout-page chat-dock", "tag": "DIV", "before": [0, 744, 390, 100], "after": [0, 720, 390, 124]},
+        {"index": 8, "class": "composer", "tag": "DIV", "before": [16, 744, 358, 84], "after": [16, 720, 358, 84]},
+        {"index": 9, "class": "composer__input", "tag": "TEXTAREA", "before": [25, 755, 340, 24], "after": [25, 731, 340, 24]}
       ]
     },
     "390-dark-chat": {
-      "reason": "chat-7: remove Research setup from Coordinator chat; the empty state centers in the available height. Before and after screenshots inspected.",
-      "reference": "docs/launch-readiness-chat-ui-review.md",
+      "reason": "chat-7: remove Research setup from Coordinator chat; the empty state centers in the available height. Before and after screenshots inspected. Default-on enter_steers adds the composer hint; retain the connection prompt, input and navigation with exact phone geometry.",
+      "reference": "docs/feature-activation/ui-review.md",
       "rectangles": [
-        {"index":1,"class":"layout-page transcript-page","tag":"DIV","before":[0,56,390,719.91],"after":[0,56,390,554]},
-        {"index":2,"class":"layout-card empty-chat","tag":"DIV","before":[16,72,358,314],"after":[16,176,358,314]},
-        {"index":3,"class":"empty-chat__title","tag":"H1","before":[78.63,144,232.73,32],"after":[78.63,248,232.73,32]},
-        {"index":4,"class":"layout-button-group layout-button-group--stack empty-chat__suggestions","tag":"DIV","before":[16,232,358,154],"after":[16,336,358,154]}
+        {"index": 1, "class": "layout-page transcript-page", "tag": "DIV", "before": [0, 56, 390, 719.91], "after": [0, 56, 390, 530]},
+        {"index": 2, "class": "layout-card empty-chat", "tag": "DIV", "before": [16, 72, 358, 314], "after": [16, 164, 358, 314]},
+        {"index": 3, "class": "empty-chat__title", "tag": "H1", "before": [78.63, 144, 232.73, 32], "after": [78.63, 236, 232.73, 32]},
+        {"index": 4, "class": "layout-button-group layout-button-group--stack empty-chat__suggestions", "tag": "DIV", "before": [16, 232, 358, 154], "after": [16, 324, 358, 154]},
+        {"index": 5, "class": "layout-page chat-dock", "tag": "DIV", "before": [0, 744, 390, 100], "after": [0, 720, 390, 124]},
+        {"index": 6, "class": "composer", "tag": "DIV", "before": [16, 744, 358, 84], "after": [16, 720, 358, 84]},
+        {"index": 7, "class": "composer__input", "tag": "TEXTAREA", "before": [25, 755, 340, 24], "after": [25, 731, 340, 24]}
       ]
     },
     "390-dark-chat-empty": {
-      "reason": "chat-7: remove Research setup from Coordinator chat; the empty state centers in the available height. Before and after screenshots inspected.",
-      "reference": "docs/launch-readiness-chat-ui-review.md",
+      "reason": "chat-7: remove Research setup from Coordinator chat; the empty state centers in the available height. Before and after screenshots inspected. Default-on enter_steers adds the composer hint; retain the connection prompt, input and navigation with exact phone geometry.",
+      "reference": "docs/feature-activation/ui-review.md",
       "rectangles": [
-        {"index":1,"class":"layout-page transcript-page","tag":"DIV","before":[0,56,390,719.91],"after":[0,56,390,554]},
-        {"index":2,"class":"layout-card empty-chat","tag":"DIV","before":[16,72,358,314],"after":[16,176,358,314]},
-        {"index":3,"class":"empty-chat__title","tag":"H1","before":[78.63,144,232.73,32],"after":[78.63,248,232.73,32]},
-        {"index":4,"class":"layout-button-group layout-button-group--stack empty-chat__suggestions","tag":"DIV","before":[16,232,358,154],"after":[16,336,358,154]}
+        {"index": 1, "class": "layout-page transcript-page", "tag": "DIV", "before": [0, 56, 390, 719.91], "after": [0, 56, 390, 530]},
+        {"index": 2, "class": "layout-card empty-chat", "tag": "DIV", "before": [16, 72, 358, 314], "after": [16, 164, 358, 314]},
+        {"index": 3, "class": "empty-chat__title", "tag": "H1", "before": [78.63, 144, 232.73, 32], "after": [78.63, 236, 232.73, 32]},
+        {"index": 4, "class": "layout-button-group layout-button-group--stack empty-chat__suggestions", "tag": "DIV", "before": [16, 232, 358, 154], "after": [16, 324, 358, 154]},
+        {"index": 5, "class": "layout-page chat-dock", "tag": "DIV", "before": [0, 744, 390, 100], "after": [0, 720, 390, 124]},
+        {"index": 6, "class": "composer", "tag": "DIV", "before": [16, 744, 358, 84], "after": [16, 720, 358, 84]},
+        {"index": 7, "class": "composer__input", "tag": "TEXTAREA", "before": [25, 755, 340, 24], "after": [25, 731, 340, 24]}
       ]
     },
     "390-dark-chat-approval": {
-      "reason": "chat-7: remove Research setup from Coordinator chat; the shorter transcript returns to its normal alignment. Before and after screenshots inspected.",
-      "reference": "docs/launch-readiness-chat-ui-review.md",
+      "reason": "chat-7: remove Research setup from Coordinator chat; the shorter transcript returns to its normal alignment. Before and after screenshots inspected. Default-on enter_steers adds the composer hint; retain the connection prompt, input and navigation with exact phone geometry. Main #450 adds the full-tool-details preference and expands the run-log transcript; reviewed in both themes and widths.",
+      "reference": "docs/feature-activation/ui-review.md",
       "rectangles": [
-        {"index":1,"class":"layout-page transcript-page","tag":"DIV","before":[0,56,390,1095.91],"after":[0,56,390,722]}
+        {
+          "index": 1,
+          "class": "layout-page transcript-page",
+          "tag": "DIV",
+          "before": [
+            0,
+            56,
+            390,
+            1095.91
+          ],
+          "after": [
+            0,
+            56,
+            390,
+            822
+          ]
+        },
+        {
+          "index": 2,
+          "class": "layout-card card approval-card",
+          "tag": "DIV",
+          "before": [
+            16,
+            356,
+            358,
+            406
+          ],
+          "after": [
+            16,
+            456,
+            358,
+            406
+          ]
+        },
+        {
+          "index": 3,
+          "class": "layout-button-group layout-button-group--stack card__actions",
+          "tag": "DIV",
+          "before": [
+            33,
+            597,
+            324,
+            148
+          ],
+          "after": [
+            33,
+            697,
+            324,
+            148
+          ]
+        },
+        {
+          "index": 4,
+          "class": "layout-page chat-dock",
+          "tag": "DIV",
+          "before": [
+            0,
+            744,
+            390,
+            100
+          ],
+          "after": [
+            0,
+            720,
+            390,
+            124
+          ]
+        },
+        {
+          "index": 5,
+          "class": "composer",
+          "tag": "DIV",
+          "before": [
+            16,
+            744,
+            358,
+            84
+          ],
+          "after": [
+            16,
+            720,
+            358,
+            84
+          ]
+        },
+        {
+          "index": 6,
+          "class": "composer__input",
+          "tag": "TEXTAREA",
+          "before": [
+            25,
+            755,
+            340,
+            24
+          ],
+          "after": [
+            25,
+            731,
+            340,
+            24
+          ]
+        }
       ]
     },
     "390-dark-chat-declined": {
-      "reason": "chat-7: remove Research setup from Coordinator chat; the shorter transcript returns to its normal alignment. Before and after screenshots inspected.",
-      "reference": "docs/launch-readiness-chat-ui-review.md",
+      "reason": "chat-7: remove Research setup from Coordinator chat; the shorter transcript returns to its normal alignment. Before and after screenshots inspected. Default-on enter_steers adds the composer hint; retain the connection prompt, input and navigation with exact phone geometry.",
+      "reference": "docs/feature-activation/ui-review.md",
       "rectangles": [
-        {"index":1,"class":"layout-page transcript-page","tag":"DIV","before":[0,56,390,947.91],"after":[0,56,390,574]}
+        {"index": 1, "class": "layout-page transcript-page", "tag": "DIV", "before": [0, 56, 390, 947.91], "after": [0, 56, 390, 574]},
+        {"index": 3, "class": "layout-page chat-dock", "tag": "DIV", "before": [0, 744, 390, 100], "after": [0, 720, 390, 124]},
+        {"index": 4, "class": "composer", "tag": "DIV", "before": [16, 744, 358, 84], "after": [16, 720, 358, 84]},
+        {"index": 5, "class": "composer__input", "tag": "TEXTAREA", "before": [25, 755, 340, 24], "after": [25, 731, 340, 24]}
       ]
     },
     "390-dark-chat-voice": {
-      "reason": "chat-7: remove Research setup from Coordinator chat; the empty state centers in the available height. Before and after screenshots inspected.",
-      "reference": "docs/launch-readiness-chat-ui-review.md",
+      "reason": "chat-7: remove Research setup from Coordinator chat; the empty state centers in the available height. Before and after screenshots inspected. Default-on enter_steers adds the composer hint; retain the connection prompt, input and navigation with exact phone geometry.",
+      "reference": "docs/feature-activation/ui-review.md",
       "rectangles": [
-        {"index":1,"class":"layout-page transcript-page","tag":"DIV","before":[0,56,390,719.91],"after":[0,56,390,446]},
-        {"index":2,"class":"layout-card empty-chat","tag":"DIV","before":[16,72,358,314],"after":[16,122,358,314]},
-        {"index":3,"class":"empty-chat__title","tag":"H1","before":[78.63,144,232.73,32],"after":[78.63,194,232.73,32]},
-        {"index":4,"class":"layout-button-group layout-button-group--stack empty-chat__suggestions","tag":"DIV","before":[16,232,358,154],"after":[16,282,358,154]}
+        {"index": 1, "class": "layout-page transcript-page", "tag": "DIV", "before": [0, 56, 390, 719.91], "after": [0, 56, 390, 422]},
+        {"index": 2, "class": "layout-card empty-chat", "tag": "DIV", "before": [16, 72, 358, 314], "after": [16, 110, 358, 314]},
+        {"index": 3, "class": "empty-chat__title", "tag": "H1", "before": [78.63, 144, 232.73, 32], "after": [78.63, 182, 232.73, 32]},
+        {"index": 4, "class": "layout-button-group layout-button-group--stack empty-chat__suggestions", "tag": "DIV", "before": [16, 232, 358, 154], "after": [16, 270, 358, 154]},
+        {"index": 5, "class": "layout-page chat-dock", "tag": "DIV", "before": [0, 636, 390, 208], "after": [0, 612, 390, 232]},
+        {"index": 6, "class": "layout-card vcall is-live is-listening", "tag": "DIV", "before": [16, 636, 358, 100], "after": [16, 612, 358, 100]},
+        {"index": 7, "class": "composer", "tag": "DIV", "before": [16, 744, 358, 84], "after": [16, 720, 358, 84]},
+        {"index": 8, "class": "composer__input", "tag": "TEXTAREA", "before": [25, 755, 340, 24], "after": [25, 731, 340, 24]}
       ]
     },
     "390-dark-chat-error": {
-      "reason": "chat-7: remove Research setup from Coordinator chat; the shorter transcript returns to its normal alignment. Before and after screenshots inspected.",
-      "reference": "docs/launch-readiness-chat-ui-review.md",
+      "reason": "chat-7: remove Research setup from Coordinator chat; the shorter transcript returns to its normal alignment. Before and after screenshots inspected. Default-on enter_steers adds the composer hint; retain the connection prompt, input and navigation with exact phone geometry.",
+      "reference": "docs/feature-activation/ui-review.md",
       "rectangles": [
-        {"index":3,"class":"layout-page transcript-page","tag":"DIV","before":[0,190,390,709.91],"after":[0,190,390,420]},
-        {"index":4,"class":"layout-card plan-feedback","tag":"DIV","before":[16,372,358,138],"after":[16,456,358,138]},
-        {"index":5,"class":"layout-row","tag":"DIV","before":[33,389,324,44],"after":[33,473,324,44]},
-        {"index":6,"class":"layout-button-group layout-button-group--stack","tag":"DIV","before":[33,449,324,44],"after":[33,533,324,44]}
+        {"index": 3, "class": "layout-page transcript-page", "tag": "DIV", "before": [0, 190, 390, 709.91], "after": [0, 190, 390, 396]},
+        {"index": 4, "class": "layout-card plan-feedback", "tag": "DIV", "before": [16, 372, 358, 138], "after": [16, 432, 358, 138]},
+        {"index": 5, "class": "layout-row", "tag": "DIV", "before": [33, 389, 324, 44], "after": [33, 449, 324, 44]},
+        {"index": 6, "class": "layout-button-group layout-button-group--stack", "tag": "DIV", "before": [33, 449, 324, 44], "after": [33, 509, 324, 44]},
+        {"index": 7, "class": "layout-page chat-dock", "tag": "DIV", "before": [0, 744, 390, 100], "after": [0, 720, 390, 124]},
+        {"index": 8, "class": "composer", "tag": "DIV", "before": [16, 744, 358, 84], "after": [16, 720, 358, 84]},
+        {"index": 9, "class": "composer__input", "tag": "TEXTAREA", "before": [25, 755, 340, 24], "after": [25, 731, 340, 24]}
       ]
     },
     "1280-light-chat": {
@@ -370,12 +854,60 @@
       ]
     },
     "1280-light-chat-approval": {
-      "reason": "chat-7: remove Research setup from Coordinator chat; the shorter transcript returns to its normal alignment. Before and after screenshots inspected.",
-      "reference": "docs/launch-readiness-chat-ui-review.md",
+      "reason": "chat-7: remove Research setup from Coordinator chat; the shorter transcript returns to its normal alignment. Before and after screenshots inspected. Main #450 adds the full-tool-details preference and expands the run-log transcript; reviewed in both themes and widths.",
+      "reference": "docs/feature-activation/ui-review.md",
       "rectangles": [
-        {"index":2,"class":"layout-page transcript-page","tag":"DIV","before":[364,64,824,964.52],"after":[364,64,824,638]},
-        {"index":3,"class":"layout-card card approval-card","tag":"DIV","before":[396,380,760,286],"after":[396,384,760,286]},
-        {"index":4,"class":"layout-button-group layout-button-group--stack card__actions","tag":"DIV","before":[413,605,726,44],"after":[413,609,726,44]}
+        {
+          "index": 2,
+          "class": "layout-page transcript-page",
+          "tag": "DIV",
+          "before": [
+            364,
+            64,
+            824,
+            964.52
+          ],
+          "after": [
+            364,
+            64,
+            824,
+            734
+          ]
+        },
+        {
+          "index": 3,
+          "class": "layout-card card approval-card",
+          "tag": "DIV",
+          "before": [
+            396,
+            380,
+            760,
+            286
+          ],
+          "after": [
+            396,
+            480,
+            760,
+            286
+          ]
+        },
+        {
+          "index": 4,
+          "class": "layout-button-group layout-button-group--stack card__actions",
+          "tag": "DIV",
+          "before": [
+            413,
+            605,
+            726,
+            44
+          ],
+          "after": [
+            413,
+            705,
+            726,
+            44
+          ]
+        }
       ]
     },
     "1280-light-chat-declined": {
@@ -425,12 +957,60 @@
       ]
     },
     "1280-dark-chat-approval": {
-      "reason": "chat-7: remove Research setup from Coordinator chat; the shorter transcript returns to its normal alignment. Before and after screenshots inspected.",
-      "reference": "docs/launch-readiness-chat-ui-review.md",
+      "reason": "chat-7: remove Research setup from Coordinator chat; the shorter transcript returns to its normal alignment. Before and after screenshots inspected. Main #450 adds the full-tool-details preference and expands the run-log transcript; reviewed in both themes and widths.",
+      "reference": "docs/feature-activation/ui-review.md",
       "rectangles": [
-        {"index":2,"class":"layout-page transcript-page","tag":"DIV","before":[364,64,824,964.52],"after":[364,64,824,638]},
-        {"index":3,"class":"layout-card card approval-card","tag":"DIV","before":[396,380,760,286],"after":[396,384,760,286]},
-        {"index":4,"class":"layout-button-group layout-button-group--stack card__actions","tag":"DIV","before":[413,605,726,44],"after":[413,609,726,44]}
+        {
+          "index": 2,
+          "class": "layout-page transcript-page",
+          "tag": "DIV",
+          "before": [
+            364,
+            64,
+            824,
+            964.52
+          ],
+          "after": [
+            364,
+            64,
+            824,
+            734
+          ]
+        },
+        {
+          "index": 3,
+          "class": "layout-card card approval-card",
+          "tag": "DIV",
+          "before": [
+            396,
+            380,
+            760,
+            286
+          ],
+          "after": [
+            396,
+            480,
+            760,
+            286
+          ]
+        },
+        {
+          "index": 4,
+          "class": "layout-button-group layout-button-group--stack card__actions",
+          "tag": "DIV",
+          "before": [
+            413,
+            605,
+            726,
+            44
+          ],
+          "after": [
+            413,
+            705,
+            726,
+            44
+          ]
+        }
       ]
     },
     "1280-dark-chat-declined": {

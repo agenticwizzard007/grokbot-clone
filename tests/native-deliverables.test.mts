@@ -15,6 +15,7 @@ Object.assign(process.env, { DB_PATH: path.join(root, 'swarm.db'), FILES_DIR: pa
 const { db } = await import('../server/src/db.js');
 const { acceptJob, beginJob, finishJob } = await import('../server/src/agent/jobs.js');
 const d = await import('../server/src/deliverables/index.js');
+const { setOverride } = await import('../server/src/lib/flags.js');
 const { initRoutines, runRoutine, unscheduleRoutine } = await import('../server/src/routines.js');
 const { Hono } = await import('hono');
 const { deliverablesApi } = await import('../server/src/routes-deliverables.js');
@@ -189,7 +190,11 @@ test('approval pins recipient/revision/artifact before sending and refuses chang
   assert.notEqual(retry.destination.proof, pinned.destination.proof, 'an approval for initial delivery cannot authorize a retry');
 });
 
-test('real exited owner recovery marks running work and claimed sends unknown without regeneration', async () => {
+test('legacy delivery-only recovery marks running work and claimed sends unknown without regeneration', async t => {
+  // Exercise the explicit off compatibility path. Checkpoint resume and on-mode
+  // cursor settlement are covered by durable-runs and feature-activation-checkpoints.
+  setOverride(owner, 'routine_recovery', 'off');
+  t.after(() => setOverride(owner, 'routine_recovery', null));
   const id = routine('routine_crash');
   const moduleUrl = (name: string) => pathToFileURL(path.join(import.meta.dirname, '..', 'server/src', name)).href;
   const child = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', `
@@ -257,7 +262,7 @@ test('authenticated downloads enforce ownership and safe attachment headers; Lib
   assert.equal(csrf.status, 403);
 });
 
-test('fresh-process recovery leaves held routine/delivery state frozen and drains another owner past the oldest held item', async () => {
+test('legacy delivery-only recovery leaves held state frozen and drains another owner past the oldest held item', async () => {
   const { holdLegacyDatabase, assertLegacyDatabaseFences } = await import('../server/src/platform/legacy-database-fence.js');
   const heldOwner = 'usr_deliveryheld', activeOwner = 'usr_deliveryactive';
   const sent: { userId: string; deliveryId: string; content: string }[] = [];
@@ -282,6 +287,10 @@ test('fresh-process recovery leaves held routine/delivery state frozen and drain
     return { botId, runId: run.id, artifact, sendingId: sending.id, pendingId: pending.id };
   }
   const held = await seed(heldOwner, 1), active = await seed(activeOwner, 2);
+  // Pin legacy routine recovery before the migration hold; delivery ownership
+  // and unknown-send invariants remain exercised with all other defaults intact.
+  setOverride(heldOwner, 'routine_recovery', 'off');
+  setOverride(activeOwner, 'routine_recovery', 'off');
   const snapshot = () => ({
     runs: db.prepare('SELECT * FROM routine_executions WHERE user_id=? ORDER BY id').all(heldOwner),
     jobs: db.prepare('SELECT * FROM routine_execution_jobs WHERE run_id=? ORDER BY job_id').all(held.runId),

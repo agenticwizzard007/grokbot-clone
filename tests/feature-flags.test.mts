@@ -33,7 +33,7 @@ const withEnv = (key: string, value: string | undefined, fn: () => void) => {
   try { fn(); } finally { if (prev === undefined) delete process.env[key]; else process.env[key] = prev; }
 };
 
-test('registry lists every slice flag; all default to off except boot recording', () => {
+test('shipping registry lists every slice flag; all product defaults and boot are on', () => {
   assert.equal(FLAGS.boot, 'on');
   assert.equal(flagMode('boot'), 'on');
   const expected = ['turn_retry', 'plan_limit_hold', 'bot_waits', 'routine_occurrences', 'routine_overlap', 'routine_strip', 'routine_recovery', 'chat_restart_recovery',
@@ -41,10 +41,10 @@ test('registry lists every slice flag; all default to off except boot recording'
     'overflow_recovery', 'window_compaction', 'routine_test_run', 'dst_unified', 'backup_plan', 'multi_plan_accounts', 'tenant_stream', 'native_notifications', 'native_connect_prompt', 'remote_push'];
   assert.deepEqual(Object.keys(FLAGS).sort(), [...expected, 'boot'].sort());
   for (const name of expected) {
-    assert.equal(flagMode(name as any), 'off', name);
-    assert.equal(flagMode(name as any, 'u1'), 'off', name);
-    assert.equal(isOn(name as any, 'u1'), false);
-    assert.equal(isLogOrOn(name as any, 'u1'), false);
+    assert.equal(flagMode(name as any), 'on', name);
+    assert.equal(flagMode(name as any, 'u1'), 'on', name);
+    assert.equal(isOn(name as any, 'u1'), true);
+    assert.equal(isLogOrOn(name as any, 'u1'), true);
   }
 });
 
@@ -52,7 +52,7 @@ test('resolution table: default, env, override over env, invalid env, override r
   const warn = mock.method(console, 'warn', () => {});
   try {
     const cases: { name: string; env?: string; override?: 'off' | 'log' | 'on'; expect: string }[] = [
-      { name: 'default', expect: 'off' },
+      { name: 'default', expect: 'on' },
       { name: 'env log', env: 'log', expect: 'log' },
       { name: 'env on', env: 'on', expect: 'on' },
       { name: 'env off', env: 'off', expect: 'off' },
@@ -60,14 +60,14 @@ test('resolution table: default, env, override over env, invalid env, override r
       { name: 'override over env', env: 'on', override: 'log', expect: 'log' },
       { name: 'override off over env on', env: 'on', override: 'off', expect: 'off' },
       { name: 'override without env', override: 'on', expect: 'on' },
-      { name: 'invalid env ignored', env: 'yes', expect: 'off' },
+      { name: 'invalid env ignored', env: 'yes', expect: 'on' },
     ];
     for (const c of cases) {
       withEnv('SWARM_FLAG_TURN_RETRY', c.env, () => {
         setOverride('u1', 'turn_retry', c.override ?? null);
         assert.equal(flagMode('turn_retry', 'u1'), c.expect, c.name);
         // Overrides are per account: u2 sees only env or default.
-        const envOnly = c.env && ['off', 'log', 'on'].includes(c.env.trim().toLowerCase()) ? c.env.trim().toLowerCase() : 'off';
+        const envOnly = c.env && ['off', 'log', 'on'].includes(c.env.trim().toLowerCase()) ? c.env.trim().toLowerCase() : 'on';
         assert.equal(flagMode('turn_retry', 'u2'), envOnly, `${c.name} (other account)`);
         assert.equal(flagMode('turn_retry'), envOnly, `${c.name} (no account)`);
       });
@@ -79,7 +79,7 @@ test('resolution table: default, env, override over env, invalid env, override r
       setOverride('u1', 'turn_retry', null);
       assert.equal(flagMode('turn_retry', 'u1'), 'log');
     });
-    assert.equal(flagMode('turn_retry', 'u1'), 'off');
+    assert.equal(flagMode('turn_retry', 'u1'), 'on');
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM feature_overrides').get().n, 0);
     // The invalid value warns once, however often it is read.
     withEnv('SWARM_FLAG_BOT_WAITS', 'maybe', () => { flagMode('bot_waits'); flagMode('bot_waits', 'u1'); flagMode('bot_waits'); });
@@ -92,7 +92,7 @@ test('resolution table: default, env, override over env, invalid env, override r
 });
 
 test('override flips take effect on the very next call', () => {
-  assert.equal(isOn('job_notify', 'u1'), false);
+  assert.equal(isOn('job_notify', 'u1'), true);
   setOverride('u1', 'job_notify', 'on');
   assert.equal(isOn('job_notify', 'u1'), true);
   setOverride('u1', 'job_notify', 'log');
@@ -101,11 +101,11 @@ test('override flips take effect on the very next call', () => {
   setOverride('u1', 'job_notify', 'off');
   assert.equal(isLogOrOn('job_notify', 'u1'), false);
   setOverride('u1', 'job_notify', null);
-  assert.equal(flagMode('job_notify', 'u1'), 'off');
+  assert.equal(flagMode('job_notify', 'u1'), 'on');
 });
 
 test('per-kind stop gates resolve the same way and fall back to stop_gates', () => {
-  assert.equal(flagMode('stop_gates_unverified_claim', 'u1'), 'off');
+  assert.equal(flagMode('stop_gates_unverified_claim', 'u1'), 'on');
   withEnv('SWARM_FLAG_STOP_GATES', 'log', () => {
     assert.equal(flagMode('stop_gates_unverified_claim', 'u1'), 'log');
     withEnv('SWARM_FLAG_STOP_GATES_UNVERIFIED_CLAIM', 'on', () => assert.equal(flagMode('stop_gates_unverified_claim', 'u1'), 'on'));
@@ -138,7 +138,7 @@ test('unknown flag names resolve to off in production', async () => {
     cwd: repo, encoding: 'utf8',
     env: { ...process.env, NODE_ENV: 'production', SWARM_ROLE: 'standalone', DB_PATH: path.join(dir, 'app.db'), FILES_DIR: path.join(dir, 'files'), DEV_LOGIN: '' },
   });
-  assert.deepEqual(JSON.parse(out.trim().split('\n').pop()!), ['off', false, 'off']);
+  assert.deepEqual(JSON.parse(out.trim().split('\n').pop()!), ['off', false, 'on']);
 });
 
 test('feature_overrides cascade when the account is deleted', () => {
@@ -147,7 +147,7 @@ test('feature_overrides cascade when the account is deleted', () => {
   assert.equal(flagMode('turn_steer', 'gone'), 'on');
   db.prepare('DELETE FROM users WHERE id=?').run('gone');
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM feature_overrides WHERE user_id='gone'").get().n, 0);
-  assert.equal(flagMode('turn_steer', 'gone'), 'off');
+  assert.equal(flagMode('turn_steer', 'gone'), 'on');
 });
 
 test('observe writes exactly one redacted, capped row with the resolved mode', () => {
@@ -168,7 +168,7 @@ test('observe writes exactly one redacted, capped row with the resolved mode', (
   db.prepare('DELETE FROM gate_observations').run();
   observe({ flag: 'turn_retry', kind: 'retry', decision: 'skip', userId: 'u2', detail: 'token=ghp_abcdefghijklmnopqrstuvwxyz012345 ' + 'é'.repeat(5000) });
   const [big] = observations();
-  assert.equal(big.mode, 'off');
+  assert.equal(big.mode, 'on');
   assert.equal(big.bot_id, null);
   assert.ok(Buffer.byteLength(big.detail, 'utf8') <= 4096, `detail is ${Buffer.byteLength(big.detail, 'utf8')} bytes`);
   assert.doesNotMatch(big.detail, /ghp_/);
@@ -364,7 +364,7 @@ test('boot reason from real processes: SIGKILL, SIGTERM through the shutdown han
     recordBoot({ revision: process.env.BOOT_REV });
     const action = process.env.BOOT_ACTION;
     if (action === 'kill') process.kill(process.pid, 'SIGKILL');
-    if (action === 'sigterm') { await import(${JSON.stringify(path.join(repo, 'server/src/computers/this-computer.ts'))}); process.kill(process.pid, 'SIGTERM'); await new Promise(r => setTimeout(r, 5000)); }
+    if (action === 'sigterm') { const { installShutdown } = await import(${JSON.stringify(path.join(repo, 'server/src/lifecycle/shutdown.ts'))}); installShutdown(); await import(${JSON.stringify(path.join(repo, 'server/src/computers/this-computer.ts'))}); process.kill(process.pid, 'SIGTERM'); await new Promise(r => setTimeout(r, 5000)); }
     if (action === 'reject') Promise.reject(new Error('rejected with Bearer abcdefghijklmnopqrstuvwxyz'));`;
   const run = (action: string, rev: string) => spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], {
     cwd: repo, encoding: 'utf8', timeout: 60_000,
@@ -397,6 +397,23 @@ test('boot reason from real processes: SIGKILL, SIGTERM through the shutdown han
   assert.deepEqual(table, ['boot boot on clean_stop 1', 'boot boot on crash 1', 'boot boot on crash_or_kill 1', 'boot boot on deploy 1', 'boot boot on unknown 1']);
 });
 
+test('neutral inventory includes explicit stop kinds and diagnostics preserve precedence', async () => {
+  const { ACTIVATION_FLAG_NAMES, FLAG_METADATA, INTENDED_FLAG_DEFAULTS } = await import('../server/src/lib/flag-metadata.js');
+  assert.equal(FLAG_METADATA.productFlags.length, 27);
+  assert.deepEqual(FLAGS, INTENDED_FLAG_DEFAULTS);
+  assert.deepEqual(FLAG_METADATA.stopGateKinds.map(row => row.feature).sort(), ['stop_gates_follow_up', 'stop_gates_unbacked_claim', 'stop_gates_announced_action', 'stop_gates_open_checklist'].sort());
+  assert.equal(ACTIVATION_FLAG_NAMES.length, 32);
+  for (const row of FLAG_METADATA.productFlags) { assert.ok(row.owner); assert.ok(row.probe); assert.equal(row.desired, 'on'); }
+  withEnv('SWARM_FLAG_STOP_GATES', 'on', () => withEnv('SWARM_FLAG_STOP_GATES_FOLLOW_UP', 'log', () => {
+    setOverride('u1', 'stop_gates_follow_up', 'off');
+    const first = flags.flagState('stop_gates_follow_up', 'u1');
+    assert.equal(first.resolvedFrom, 'account_override'); assert.equal(first.effective, 'off');
+    assert.equal(first.environment, 'log');
+    assert.equal(flags.flagState('stop_gates_follow_up', 'u2').effective, 'log');
+    setOverride('u1', 'stop_gates_follow_up', null);
+  }));
+});
+
 // Must stay last: it closes the shared database.
 test('observe never throws when the db is closed, and flags fall back to env and default', () => {
   const warn = mock.method(console, 'warn', () => {});
@@ -404,7 +421,7 @@ test('observe never throws when the db is closed, and flags fall back to env and
     db.close();
     assert.doesNotThrow(() => observe({ flag: 'turn_retry', kind: 'k', decision: 'd', userId: 'u1', detail: { a: 1 } }));
     assert.equal(observe({ flag: 'turn_retry', kind: 'k', decision: 'd', userId: 'u1' }), null);
-    assert.equal(flagMode('turn_retry', 'u1'), 'off');
+    assert.equal(flagMode('turn_retry', 'u1'), 'on');
     withEnv('SWARM_FLAG_TURN_RETRY', 'log', () => assert.equal(flagMode('turn_retry', 'u1'), 'log'));
     assert.doesNotThrow(() => tickProactive(Date.now() + 10 * 365 * DAY));
   } finally { warn.mock.restore(); }
