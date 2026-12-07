@@ -46,14 +46,15 @@ try {
  await page.getByRole('menuitem',{name:'Bot settings',exact:true}).click();
  const settings=page.getByRole('main',{name:/ settings$/});
  await page.getByRole('button',{name:'Skills',exact:true}).click();
+ await page.getByRole('button',{name:'Review skill',exact:true}).click();
  await page.getByText('1 pending review.',{exact:true}).waitFor();
- await page.locator('summary').filter({hasText:'Learned skill changes'}).click();
  await page.getByText('Weekly report · New skill · pending',{exact:true}).click();
  await page.getByLabel('Proposed skill diff').waitFor();
- assert.ok(await settings.getByText('The current skill stays active until a change is approved.',{exact:true}).isVisible());
+ assert.ok(await settings.getByText('This new skill will be active after you approve it.',{exact:true}).isVisible());
+ assert.equal((await api(`/learning/bots/${bot.id}/skills`)).skills.length,0);
  fs.mkdirSync('.context/native-shots',{recursive:true});await page.screenshot({path:'.context/native-shots/skill-review.png',animations:'disabled'});
  await page.getByRole('button',{name:'Approve',exact:true}).click();
- await page.getByText('Package, protections, and history',{exact:true}).click();
+ await page.locator('summary').filter({hasText:'Skill details'}).click();
  await page.getByRole('button',{name:'History · revision 1',exact:true}).waitFor();
  const approved=(await api(`/bots/${bot.id}/skill-proposals`)).proposals[0];
  assert.equal(approved.status,'approved');assert.equal(approved.promotion,null,'owner approval must not be labeled automatic promotion');
