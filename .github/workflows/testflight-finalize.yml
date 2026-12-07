@@ -1,0 +1,40 @@
+name: Finalize internal TestFlight
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testflight-finalize
+  cancel-in-progress: false
+
+jobs:
+  finalize:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          clean: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check builds and configure internal testing for both apps
+        env:
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_KEY_P8: ${{ secrets.APP_STORE_CONNECT_KEY_P8 }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: node scripts/apple-testflight-finalize.mjs
+      - name: Remove private API key files
+        if: always()
+        shell: bash
+        run: |
+          case "${TESTFLIGHT_FINALIZE_TEMP:-}" in
+            "$RUNNER_TEMP"/swarm-testflight-finalize-*) rm -rf -- "$TESTFLIGHT_FINALIZE_TEMP" ;;
+            "") ;;
+            *) echo '::error::Refusing cleanup outside the finalize temp directory'; exit 1 ;;
+          esac
