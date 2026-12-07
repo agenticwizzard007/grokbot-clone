@@ -220,7 +220,10 @@ jobs:
         env:
           SWARM_PARITY_OUT: ${{ runner.temp }}/mac-parity
           SWARM_PARITY_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: scripts/mac-release/unsigned-build.sh parity-smoke
+        run: |
+          scripts/mac-release/unsigned-build.sh parity-smoke
+          SWARM_PARITY_APPEARANCE=Dark SWARM_PARITY_APP="$PWD/apple/build-parity/Build/Products/Debug/Swarm.app" \
+            SWARM_PARITY_OUT="$RUNNER_TEMP/mac-parity/dark" scripts/mac-release/unsigned-build.sh parity-smoke connect connect-plan
 
       - name: Upload results and screenshots
         if: always()

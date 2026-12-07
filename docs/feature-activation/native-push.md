@@ -20,7 +20,7 @@ Use a test-owned account and fixture bot only. Record server revision, signed bu
 4. Exercise foreground local-to-remote registration and repeated polls. Confirm a single alert per fixture item, including when the OS notification has been dismissed.
 5. Deny notification permission, then separately disable the account preference. Confirm no new alerts. Restore the prior values.
 6. Sign out, switch to a second test account, create a fixture on the first, and confirm no first-account alert arrives. Then verify a second-account fixture arrives once. Delete both test registrations and resolve fixtures when finished.
-7. Check the selected bot with no model access and then with a usable selection. Verify the native prompt appears/disappears and repeated navigation produces no concurrent requests.
+7. Check the selected bot with no model access and then with a usable selection. Verify exactly one web model-access prompt appears without access and disappears with usable access, with no native overlay. Repeated navigation must not create a separate native model-access request. Older web clients retain the native fallback.
 8. Verify native global Stop, phone-to-Mac takeover/return, separate browser profiles and idle reopen on the matching companion. Verify free voice/dictation, permission denial and cancellation on the physical devices. These capabilities are owned by their separate implementation lanes; record actual installed revisions and results.
 
 Physical device delivery, signed build qualification, current-runtime production behavior and the access/voice journeys remain pending until their receipts exist. An unsigned archive, simulator UI test or fake transport must not fill a production verification timestamp.

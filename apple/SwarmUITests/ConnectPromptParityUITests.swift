@@ -1,10 +1,7 @@
 import XCTest
 
-/// PAR-56: the native "Connect a plan to start" prompt on iPhone (apple/Swarm/ConnectPromptView.swift).
-/// Scenarios tests/fixtures/parity-scenarios/connect.mts (no plan) and connect-plan.mts (with a plan),
-/// both with native_connect_prompt on for the demo account. The web page underneath shows its own
-/// connect prompt with similar words, so these tests find the native card by its accessibility
-/// identifiers, never by text alone. Runs in .github/workflows/ios-ci.yml (job "parity").
+/// Current native web views use the web model-access prompt. The native fallback must stay hidden
+/// even when native_connect_prompt is on. The connect-plan demo starts a usable test computer bridge.
 enum ConnectPromptElements {
     static func card(in app: XCUIApplication) -> XCUIElement { app.descendants(matching: .any)["connect-prompt"] }
 
@@ -36,36 +33,26 @@ enum ConnectPromptElements {
 final class ConnectPromptParityUITests: ParityUITestCase {
     override var scenario: String { "connect" }
 
-    /// No plan: the prompt is present with the exact copy and both buttons, stays after a return to the
-    /// foreground, and steps aside on Settings, Models & access ("Log in to cloud").
+    /// One web card owns the state and the connect action, including after foreground rechecks.
     func testConnectPromptWithoutPlan() throws {
         let app = launchScenario()
-        assertVisible(["Planner"])
+        assertVisible(["Planner", "Connect a plan to start chatting"])
         let card = ConnectPromptElements.card(in: app)
-        XCTAssertTrue(card.waitForExistence(timeout: 60), "The connect prompt did not appear for an account without a plan")
-        XCTAssertEqual(app.staticTexts["connect-prompt-title"].label, "Connect a plan to start")
-        XCTAssertEqual(app.staticTexts["connect-prompt-body"].label, "Swarm runs on your Claude or Codex plan. Link a Mac that has it, or sign in with Swarm cloud.")
-        let link = app.buttons["connect-prompt-primary"], cloud = app.buttons["connect-prompt-secondary"]
-        XCTAssertEqual(link.label, "Link a Mac")
-        XCTAssertEqual(cloud.label, "Log in to cloud")
-        XCTAssertTrue(link.isHittable && cloud.isHittable)
-        attachScreenshot(named: "connect-prompt-visible")
+        let title = app.webViews.staticTexts["Connect a plan to start chatting"]
+        XCTAssertEqual(app.webViews.staticTexts.matching(identifier: "Connect a plan to start chatting").count, 1)
+        XCTAssertTrue(ConnectPromptElements.staysAbsent(card, for: 3), "The native fallback overlaps the web prompt")
+        attachScreenshot(named: "connect-single-web-prompt")
 
         ConnectPromptElements.backgroundAndReturn(app)
-        XCTAssertTrue(card.waitForExistence(timeout: 30), "The connect prompt went away after returning to the foreground without a plan")
-
-        // Link a Mac opens the existing link flow (the scanner, with Enter a code and Paste a link).
-        link.tap()
-        XCTAssertTrue(app.buttons["Enter a code"].waitForExistence(timeout: 15), "Link a Mac did not open the link flow")
-        XCTAssertTrue(app.buttons["Paste a link"].exists)
-        attachScreenshot(named: "connect-prompt-link-a-mac")
-        app.buttons["Close"].tap()
-        XCTAssertTrue(card.waitForExistence(timeout: 15))
-
-        cloud.tap()
-        XCTAssertTrue(ConnectPromptElements.disappears(card, within: 15), "The connect prompt stayed over Settings")
+        XCTAssertTrue(title.waitForExistence(timeout: 30))
+        XCTAssertEqual(app.webViews.staticTexts.matching(identifier: "Connect a plan to start chatting").count, 1)
+        XCTAssertFalse(card.exists)
+        app.webViews.links["Connect a plan"].tap()
         assertVisible(["Models & access"], timeout: 30)
+        XCTAssertFalse(card.exists, "The native prompt appeared over Settings")
+        attachScreenshot(named: "connect-model-settings")
     }
+
 }
 
 final class ConnectPromptWithPlanParityUITests: ParityUITestCase {
@@ -75,10 +62,16 @@ final class ConnectPromptWithPlanParityUITests: ParityUITestCase {
     func testConnectPromptAbsentWithPlan() throws {
         let app = launchScenario()
         assertVisible(["Your week is planned on your Claude plan."])
+        // Wait for actual catalog readiness, not merely the absence of a card during loading.
+        let ready = app.webViews.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Uses your Claude")).firstMatch
+        XCTAssertTrue(ready.waitForExistence(timeout: 60), "The demo plan never became usable")
+        let webTitle = app.webViews.staticTexts["Connect a plan to start chatting"]
+        XCTAssertFalse(webTitle.exists)
         let card = ConnectPromptElements.card(in: app)
         XCTAssertTrue(ConnectPromptElements.staysAbsent(card, for: 8), "The connect prompt appeared for an account with a plan")
         ConnectPromptElements.backgroundAndReturn(app)
         XCTAssertTrue(ConnectPromptElements.staysAbsent(card, for: 5), "The connect prompt appeared after returning to the foreground with a plan")
+        XCTAssertFalse(webTitle.exists)
         attachScreenshot(named: "connect-prompt-absent")
     }
 }

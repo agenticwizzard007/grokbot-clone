@@ -250,12 +250,16 @@ jobs:
           status=0
           out="$RUNNER_TEMP/parity"
           mkdir -p "$out"
-          for name in $(cd .. && node --import tsx tests/fixtures/parity-scenarios/seed.mts --list ios); do
-            info="$out/$name.json"
-            (cd .. && exec node scripts/apple-screenshot-server.mjs --port 8787 --info "$info" --scenario "$name") > "$out/$name-server.log" 2>&1 &
+          for run_case in $(cd .. && node --import tsx tests/fixtures/parity-scenarios/seed.mts --list ios) connect-dark connect-plan-dark; do
+            name="${run_case%-dark}"
+            theme=light
+            if [[ "$run_case" == *-dark ]]; then theme=dark; fi
+            xcrun simctl ui "${{ steps.sim.outputs.udid }}" appearance "$theme"
+            info="$out/$run_case.json"
+            (cd .. && exec node scripts/apple-screenshot-server.mjs --port 8787 --info "$info" --scenario "$name") > "$out/$run_case-server.log" 2>&1 &
             server=$!
             for i in $(seq 1 120); do [ -f "$info" ] && break; sleep 1; done
-            if [ ! -f "$info" ]; then cat "$out/$name-server.log"; echo "::error::$name: demo server did not start"; status=1; kill "$server" || true; continue; fi
+            if [ ! -f "$info" ]; then cat "$out/$run_case-server.log"; echo "::error::$name: demo server did not start"; status=1; kill "$server" || true; continue; fi
             read_info() { python3 -c 'import json,sys; v=json.load(open(sys.argv[1]))[sys.argv[2]]; print(v if isinstance(v,str) else json.dumps(v))' "$info" "$1"; }
             # The notification scenario owns this simulator app. Start with fresh OS permission
             # and notification history so reused runners cannot hide its one-time alert.
@@ -268,16 +272,16 @@ jobs:
             xcodebuild test-without-building -project Swarm.xcodeproj -scheme Swarm-iOS \
               -only-testing:Swarm-iOSUITests -skip-testing:Swarm-iOSUITests/SwarmLaunchTests \
               -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" -derivedDataPath build-parity \
-              -resultBundlePath "$RUNNER_TEMP/results/parity-$name.xcresult" > "$out/$name-test.log" 2>&1 || status=1
-            grep -iE "Test case .*(passed|failed|skipped)|error:|Executed" "$out/$name-test.log" || true
+              -resultBundlePath "$RUNNER_TEMP/results/parity-$run_case.xcresult" > "$out/$run_case-test.log" 2>&1 || status=1
+            grep -iE "Test case .*(passed|failed|skipped)|error:|Executed" "$out/$run_case-test.log" || true
             if [ "$name" = notify ]; then
               xcrun simctl spawn "${{ steps.sim.outputs.udid }}" log show --last 10m --style compact \
                 --predicate 'process == "Swarm"' > "$out/notify-app.log" 2>&1 || true
             fi
             # S26 (PAR-61): every screenshot the tests attached, as PNG files named <test>-<state>.
-            shots="$out/screenshots/$name"
+            shots="$out/screenshots/$run_case"
             mkdir -p "$shots"
-            if xcrun xcresulttool export attachments --path "$RUNNER_TEMP/results/parity-$name.xcresult" --output-path "$shots" > "$out/$name-export.log" 2>&1; then
+            if xcrun xcresulttool export attachments --path "$RUNNER_TEMP/results/parity-$run_case.xcresult" --output-path "$shots" > "$out/$run_case-export.log" 2>&1; then
               python3 - "$shots" <<'PY' || echo "::warning::$name: could not name the exported screenshots"
           import json, os, re, sys
           folder = sys.argv[1]
@@ -292,7 +296,7 @@ jobs:
               echo "::warning::$name: could not export screenshots from the result bundle (see $name-export.log)"
             fi
             echo "$name: $( (ls "$shots"/*.png 2>/dev/null || true) | wc -l | tr -d ' ') screenshots" >> "$out/screenshots/summary.txt"
-            passed=$(grep -ciE "Test case .* passed" "$out/$name-test.log" || true)
+            passed=$(grep -ciE "Test case .* passed" "$out/$run_case-test.log" || true)
             if [ "${passed:-0}" = 0 ]; then echo "::error::$name: no ParityUITestCase subclass passed for this scenario (add one, or leave ios out of its platforms)"; status=1; fi
             kill "$server" 2>/dev/null || true; wait "$server" 2>/dev/null || true
           done

@@ -17,32 +17,32 @@ export default {
     absent: ['Connect a plan to start chatting', 'Connect a plan to get a reply', 'Add an API key'],
     // Absence during catalog loading proves nothing. Wait for the composer to confirm plan access.
     readySelector: '.model-pill[aria-busy="false"][aria-label*="Uses your Claude"]',
-    async setup(base) {
-      const ws = new WebSocket(`${base.replace(/^http/, 'ws')}/api/cli-bridge`);
-      let timer: ReturnType<typeof setTimeout>;
-      try {
-        await new Promise<void>((resolve, reject) => {
-          timer = setTimeout(() => reject(new Error('connect-plan: demo bridge did not answer status')), 10_000);
-          ws.onopen = () => ws.send(JSON.stringify({ type: 'hello', version: 1, token: BRIDGE_TOKEN, device: 'Parity web test', nativeMcp: true, noGenerationDeadline: true, claudeLivePreview: true }));
-          ws.onerror = () => reject(new Error('connect-plan: demo bridge connection failed'));
-          ws.onclose = () => reject(new Error('connect-plan: demo bridge closed before status'));
-          ws.onmessage = event => {
-            const m = JSON.parse(String(event.data));
-            if (!m.method) return;
-            const reply = (result: unknown) => ws.send(JSON.stringify({ id: m.id, type: 'result', result }));
-            if (m.method === 'status') {
-              reply({ claude: { installed: true, authenticated: true, subscription: true }, codex: { installed: false, authenticated: false, subscription: false } });
-              resolve();
-            } else if (m.method === 'catalog') {
-              reply({ models: [{ id: 'claude/default', name: 'Claude Code default', efforts: ['low', 'medium', 'high'], defaultEffort: 'medium', vision: true }],
-                defaultModel: 'claude/default', plan: null, usage: { available: false, checkedAt: Date.now(), windows: [] } });
-            } else ws.send(JSON.stringify({ id: m.id, type: 'error', error: 'Not available in this test.' }));
-          };
-        });
-        return () => ws.close();
-      } catch (error) { ws.close(); throw error; }
-      finally { clearTimeout(timer!); }
-    },
+  },
+  async setup(base) {
+    const ws = new WebSocket(`${base.replace(/^http/, 'ws')}/api/cli-bridge`);
+    let timer: ReturnType<typeof setTimeout>;
+    try {
+      await new Promise<void>((resolve, reject) => {
+        timer = setTimeout(() => reject(new Error('connect-plan: demo bridge did not answer status')), 10_000);
+        ws.onopen = () => ws.send(JSON.stringify({ type: 'hello', version: 1, token: BRIDGE_TOKEN, device: 'Parity test computer', nativeMcp: true, noGenerationDeadline: true, claudeLivePreview: true }));
+        ws.onerror = () => reject(new Error('connect-plan: demo bridge connection failed'));
+        ws.onclose = () => reject(new Error('connect-plan: demo bridge closed before status'));
+        ws.onmessage = event => {
+          const m = JSON.parse(String(event.data));
+          if (!m.method) return;
+          const reply = (result: unknown) => ws.send(JSON.stringify({ id: m.id, type: 'result', result }));
+          if (m.method === 'status') {
+            reply({ claude: { installed: true, authenticated: true, subscription: true }, codex: { installed: false, authenticated: false, subscription: false } });
+            resolve();
+          } else if (m.method === 'catalog') {
+            reply({ models: [{ id: 'claude/default', name: 'Claude Code default', efforts: ['low', 'medium', 'high'], defaultEffort: 'medium', vision: true }],
+              defaultModel: 'claude/default', plan: null, usage: { available: false, checkedAt: Date.now(), windows: [] } });
+          } else ws.send(JSON.stringify({ id: m.id, type: 'error', error: 'Not available in this test.' }));
+        };
+      });
+      return () => ws.close();
+    } catch (error) { ws.close(); throw error; }
+    finally { clearTimeout(timer!); }
   },
   async seed(h) {
     const { userId } = await h.createUser({ id: 'parity-connect-plan-owner', name: 'Alex Demo' });

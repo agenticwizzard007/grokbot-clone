@@ -2,6 +2,14 @@ import XCTest
 
 /// PAR-56: when the native "Connect a plan to start" prompt is visible, and its exact copy.
 final class ConnectPromptVisibilityTests: XCTestCase {
+    func testWebOwnershipNeverBecomesNativeReadinessOrAnOverlay() {
+        let web = ConnectPromptStatus(json: #"{"show":true,"owner":"web"}"#)
+        XCTAssertEqual(web?.owner, .web)
+        XCTAssertEqual(web?.show, false)
+        XCTAssertNil(ConnectPromptStatus(json: #"{"show":true,"owner":"unknown"}"#))
+        XCTAssertEqual(ConnectPromptStatus(json: #"{"show":true}"#)?.owner, .native)
+    }
+
     private let server = try! ServerAddress("https://swarm.example.com")
     private let chat = URL(string: "https://swarm.example.com/#bot/planner")!
 

@@ -24,13 +24,17 @@ enum ConnectPromptCopy {
 
 /// The server's answer from GET /api/native/connect-prompt (server/src/routes-connect-prompt.ts).
 struct ConnectPromptStatus: Equatable {
+    enum Owner: String { case native, web }
+    let owner: Owner
+
     /// True only when the native_connect_prompt flag is on and the account has no plan and no key.
     let show: Bool
     /// How often to check again while the prompt is visible.
     let recheck: TimeInterval
 
-    init(show: Bool, recheck: TimeInterval = ConnectPromptVisibility.defaultRecheck) {
-        self.show = show
+    init(show: Bool, recheck: TimeInterval = ConnectPromptVisibility.defaultRecheck, owner: Owner = .native) {
+        self.owner = owner
+        self.show = owner == .native && show
         self.recheck = recheck
     }
 
@@ -41,7 +45,8 @@ struct ConnectPromptStatus: Equatable {
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let show = root["show"] as? Bool else { return nil }
         let seconds = (root["recheckSeconds"] as? NSNumber)?.doubleValue ?? ConnectPromptVisibility.defaultRecheck
-        self.init(show: show, recheck: min(max(seconds, ConnectPromptVisibility.minimumRecheck), ConnectPromptVisibility.maximumRecheck))
+        guard let owner = Owner(rawValue: root["owner"] as? String ?? "native") else { return nil }
+        self.init(show: show, recheck: min(max(seconds, ConnectPromptVisibility.minimumRecheck), ConnectPromptVisibility.maximumRecheck), owner: owner)
     }
 }
 
@@ -51,6 +56,21 @@ enum ConnectPromptVisibility {
     static let maximumRecheck: TimeInterval = 300
     /// The server route the apps read with the page's own session.
     static let path = "/api/native/connect-prompt"
+
+    /// Current web views own both the prompt and the model catalog request. Older web clients
+    /// can still use the native-only fallback. A DOM check also recognizes their existing card.
+    /// Ownership is independent of readiness: loading and connected states still belong to web.
+    static let checkScript = """
+    if (document.querySelector('meta[name="swarm-model-access-owner"][content="web"]') ||
+        document.querySelector('[data-testid="model-access-prompt"]')) {
+      return JSON.stringify({ show: false, owner: 'web' });
+    }
+    const parts = location.hash.slice(1).split('/');
+    const bot = parts[0] === 'bot' ? decodeURIComponent(parts[1] || '') : '';
+    const r = await fetch(path + '?platform=' + platform + (bot ? '&bot=' + encodeURIComponent(bot) : ''),
+      { credentials: 'include', cache: 'no-store' });
+    return r.ok ? await r.text() : '';
+    """
 
     /// Shown only when the server says so for the page that is open now: a Swarm page on this server,
     /// no reconnect screen, and not a page that is itself the way to connect (Settings, the Link a Mac
