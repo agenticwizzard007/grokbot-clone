@@ -44,8 +44,17 @@ export interface OtherPlan { provider: 'codex' | 'claude'; models: PickerModel[]
 export const MODEL_LOAD_TIMEOUT_MS = 10_000;
 export const MODELS_ERROR = "Couldn't load models";
 
+/** No answer from the server: offline, a restart, or a gateway saying the app is starting. */
+class ServerUnanswered extends Error {}
 async function req<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
-  const r = await fetch(`/api${path}`, { method, signal, credentials: 'include', headers: body ? { 'content-type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined });
+  let r: Response;
+  try {
+    r = await fetch(`/api${path}`, { method, signal, credentials: 'include', headers: body ? { 'content-type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined });
+  } catch (error) {
+    if ((error as Error | undefined)?.name === 'AbortError') throw error;
+    throw new ServerUnanswered('The server did not answer.');
+  }
+  if (r.status === 502 || r.status === 503 || r.status === 504) throw new ServerUnanswered(`The server is restarting (${r.status}).`);
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error ?? `Request failed (${r.status})`);
   return j as T;
@@ -81,12 +90,17 @@ let retryTimer: ReturnType<typeof setTimeout> | undefined;
 let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
 let retryAttempt = 0;
 let activeVersion: number | undefined;
+/**
+ * The last failure got no answer from the server (offline, a restart, or the app reconnecting).
+ * That is transient: it never ends in "Models unavailable", which needs an answer from the server.
+ */
+let waitingForServer = false;
 const retryDelays = [1000, 2000, 4000, 8000];
 // A known background refresh is checked within eight seconds of completion.
-// Transport failures back off to thirty seconds.
+// Transport failures back off to ten seconds, the same ceiling as the live stream reconnect.
 function retryLoad(version: number, refreshing = false) {
   clearTimeout(retryTimer);
-  const delay = retryDelays[retryAttempt++] ?? 30_000;
+  const delay = retryDelays[retryAttempt++] ?? 10_000;
   retryTimer = setTimeout(() => {
     retryTimer = undefined;
     if (version === loadVersion) void useModels.getState().load(true);
@@ -97,7 +111,7 @@ function armDeadline() {
   if (deadlineTimer !== undefined) return;
   deadlineTimer = setTimeout(() => {
     deadlineTimer = undefined;
-    if (useModels.getState().status !== 'ready') useModels.setState({ status: 'error', error: MODELS_ERROR });
+    if (useModels.getState().status !== 'ready' && !waitingForServer) useModels.setState({ status: 'error', error: MODELS_ERROR });
   }, MODEL_LOAD_TIMEOUT_MS);
 }
 function clearDeadline() { clearTimeout(deadlineTimer); deadlineTimer = undefined; }
@@ -118,7 +132,12 @@ export const useModels = create<ModelsState>((set, get) => ({
     try {
       const r = await readDeadline(signal => req<{ provider: ModelProvider; billing: 'api' | 'plan'; access?: 'ready' | 'none'; botAccess?: Record<string, 'ready' | 'none'>; defaultModel?: string | null; plan?: string | null; usage?: PlanUsage; canFast: boolean; models: PickerModel[]; favourites: string[]; plans?: OtherPlan[]; stale?: boolean; error?: string }>('GET', '/models', undefined, signal), 5000);
       if (version !== loadVersion) return;
-      if (r.error) {
+      waitingForServer = false;
+      if (r.error && get().status === 'ready' && get().models.length) {
+        // A provider that briefly fails after a restart keeps the last list and selection.
+        set({ stale: true });
+        retryLoad(version);
+      } else if (r.error) {
         // The provider answered with a reason: show it now instead of waiting. Retries continue.
         clearDeadline(); set({ status: 'error', error: MODELS_ERROR, errorDetail: r.error, stale: true, plans: Array.isArray(r.plans) ? r.plans : get().plans });
         retryLoad(version);
@@ -134,12 +153,17 @@ export const useModels = create<ModelsState>((set, get) => ({
         if (r.stale) retryLoad(version, true);
         else retryAttempt = 0;
       }
-    } catch {
+    } catch (error) {
       if (version !== loadVersion) return;
-      // A failed read is recoverable, including an auth-restore race or abort. It keeps
-      // display caches and neutral loading copy while retrying, bounded by the deadline.
-      if (get().status !== 'error') set({ status: 'loading', stale: true, error: null });
-      armDeadline();
+      waitingForServer = error instanceof ServerUnanswered || !useStore.getState().sseConnected;
+      // A failed read is recoverable, including an auth-restore race or abort. A loaded list and
+      // its selection stay on screen. A first load keeps neutral loading copy while retrying,
+      // bounded by the deadline only while the server is answering.
+      if (get().status === 'ready') set({ stale: true });
+      else {
+        if (get().status !== 'error') set({ status: 'loading', stale: true, error: null });
+        armDeadline();
+      }
       retryLoad(version);
     } finally {
       if (activeVersion === version) activeVersion = undefined;
@@ -162,7 +186,7 @@ export const useModels = create<ModelsState>((set, get) => ({
 useStore.subscribe((state, previous) => {
   if (state.user?.id === previous.user?.id) return;
   loadVersion++;
-  clearTimeout(retryTimer); retryTimer = undefined; retryAttempt = 0; activeVersion = undefined; clearDeadline();
+  clearTimeout(retryTimer); retryTimer = undefined; retryAttempt = 0; activeVersion = undefined; clearDeadline(); waitingForServer = false;
   useModels.setState({ ...EMPTY, byId: new Map() });
 });
 
@@ -172,7 +196,7 @@ const resumeModels = () => {
 };
 if (typeof window !== 'undefined') window.addEventListener('focus', resumeModels);
 useStore.subscribe((state, previous) => {
-  if (state.sseConnected && !previous.sseConnected) resumeModels();
+  if (state.sseConnected && !previous.sseConnected) { retryAttempt = 0; resumeModels(); }
 });
 
 const ORDER = EFFORT_ORDER;

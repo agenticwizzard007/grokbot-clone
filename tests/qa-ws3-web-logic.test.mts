@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import type { Effort } from '../server/src/types.js';
 import { effortCycleOrder, nextEffort } from '../web/src/lib/effortCycle.js';
 import { SHORTCUTS, isNewBotShortcut, shortcutKeys, shortcutLabel } from '../web/src/lib/shortcuts.js';
-import { createSseWatchdog, expectRowsAfterSend, noteRowsEvent, SSE_STALE_MS, ROWS_FALLBACK_MS } from '../web/src/lib/sseWatchdog.js';
+import { createSseWatchdog, expectRowsAfterSend, noteRowsEvent, SSE_STALE_MS, SSE_SUSPECT_MS, ROWS_FALLBACK_MS } from '../web/src/lib/sseWatchdog.js';
 import { consumeSignedInRedirect } from '../web/src/lib/signedIn.js';
 import { queuedPhrase } from '../web/src/lib/queued.js';
 import { currentToast, dismissToast, toast } from '../web/src/lib/toast.js';
@@ -36,25 +36,45 @@ test('shortcut glyphs follow the platform and every handled shortcut is listed (
   assert.equal(isNewBotShortcut(key({ altKey: true, code: 'KeyN', key: 'n' })), false);
 });
 
-test('SSE watchdog reconnects after 45 s without any event, pings included (MF-011)', () => {
+test('SSE watchdog reconnects after 25 s without any event, pings included (MF-011)', () => {
   let now = 0;
   let tick: (() => void) | undefined;
   const clock = { now: () => now, setInterval: (fn: () => void) => { tick = fn; return 1; }, clearInterval: () => { tick = undefined; } };
   let stale = 0;
   const dog = createSseWatchdog(() => { stale++; }, { clock });
   dog.start();
-  for (const at of [20_000, 40_000, 60_000]) { now = at; dog.beat(); tick!(); } // pings every 20 s keep it quiet
+  for (const at of [10_000, 20_000, 40_000, 60_000]) { now = at; dog.beat(); tick!(); } // pings keep it quiet
   assert.equal(stale, 0);
   now = 60_000 + SSE_STALE_MS - 1; tick!();
-  assert.equal(stale, 0, 'just under 45 s is still healthy');
+  assert.equal(stale, 0, 'just under 25 s is still healthy');
   now = 60_000 + SSE_STALE_MS; tick!();
-  assert.equal(stale, 1, 'silence for 45 s forces one reconnect');
+  assert.equal(stale, 1, 'silence for 25 s forces one reconnect');
   now += 1_000; tick!();
   assert.equal(stale, 1, 'one reconnect per stale window');
   now += SSE_STALE_MS; tick!();
   assert.equal(stale, 2);
   dog.stop();
   assert.equal(tick, undefined);
+});
+
+test('SSE watchdog checks the server once after one missed ping, before the stale reconnect', () => {
+  let now = 0;
+  let tick: (() => void) | undefined;
+  const clock = { now: () => now, setInterval: (fn: () => void) => { tick = fn; return 1; }, clearInterval: () => { tick = undefined; } };
+  let stale = 0, suspect = 0;
+  const dog = createSseWatchdog(() => { stale++; }, { clock, onSuspect: () => { suspect++; } });
+  dog.start();
+  assert.ok(SSE_SUSPECT_MS > 10_000 && SSE_SUSPECT_MS < SSE_STALE_MS, 'after one 10 s ping interval, before the stale window');
+  now = 10_000; dog.beat(); tick!();
+  now = 10_000 + SSE_SUSPECT_MS - 1; tick!();
+  assert.equal(suspect, 0);
+  now = 10_000 + SSE_SUSPECT_MS; tick!();
+  now += 1_000; tick!();
+  assert.equal(suspect, 1, 'one check per silence');
+  dog.beat(); now += SSE_SUSPECT_MS; tick!();
+  assert.equal(suspect, 2, 'a new silence after an event checks again');
+  assert.equal(stale, 0);
+  dog.stop();
 });
 
 test('a send reloads rows once only when no rows event arrives within 10 s (MF-011)', () => {

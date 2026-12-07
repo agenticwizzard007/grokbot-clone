@@ -11,16 +11,27 @@ export class ApiError extends Error {
 /** The session is valid, but this change needs a sign-in from the last few minutes. */
 export const needsReauth = (err: unknown): err is ApiError => err instanceof ApiError && err.status === 401 && err.code === 'reauth_required';
 
+/** lib/events.ts checks the live stream when this fires (a restart can leave it open but silent). */
+const serverUnreachable = () => { if (typeof window !== 'undefined') window.dispatchEvent(new Event('swarm:unreachable')); };
+
 async function req<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   requireActiveSession();
-  const res = await fetch(`/api${path}`, {
-    method,
-    signal,
-    credentials: 'include',
-    headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, {
+      method,
+      signal,
+      credentials: 'include',
+      headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  } catch (error) {
+    // A network failure while the live stream still looks open: the server may have restarted.
+    if (!signal?.aborted) serverUnreachable();
+    throw error;
+  }
   requireActiveSession();
+  if (res.status === 502 || res.status === 503 || res.status === 504) serverUnreachable();
   if (!res.ok) {
     let msg = res.statusText, code: string | undefined;
     try { const body = (await res.json()) as { error?: string; code?: string }; msg = body.error ?? msg; code = body.code; } catch { /* not json */ }

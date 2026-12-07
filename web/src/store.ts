@@ -169,7 +169,8 @@ export const useStore = create<State>((set, get) => ({
     const epoch = accountEpoch;
     const request = ++rosterRequest;
     const current = () => get().user?.id === accountId && epoch === accountEpoch && request === rosterRequest;
-    set({ botsLoading: true });
+    // A silent resync of a roster already on screen (a reconnect) is not a visible load.
+    if (!(opts.silent && get().botsLoaded)) set({ botsLoading: true });
     try {
       const firstLoad = !get().botsLoaded;
       const { bots, live } = await api.bots();
@@ -231,9 +232,11 @@ export const useStore = create<State>((set, get) => ({
       return state.user?.id === accountId && epoch === accountEpoch && rowRequests.get(id) === request
         && state.bots.some(bot => bot.id === id);
     };
+    // A reconnect resync of a conversation already on screen refreshes it quietly, with no banner.
+    const quiet = opts.resync && previous?.loaded && previous.generation === expectedGeneration;
     set(s => ({ transcripts: { ...s.transcripts, [id]: {
       ...(previous?.generation === expectedGeneration ? previous : { generation: expectedGeneration, bySeq: {}, loaded: false }),
-      loading: true,
+      ...(quiet ? {} : { loading: true }),
     } } }));
     try {
       const latest = await api.rows(id);

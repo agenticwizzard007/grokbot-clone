@@ -69,21 +69,27 @@ try {
     await page.waitForFunction(() => document.querySelector('.model-pill')?.getAttribute('aria-busy') === 'false');
     await page.keyboard.press('Escape');
 
+    // CB-C2 F3: a failed refresh (here a 503, as during a restart) keeps the loaded catalog and
+    // selection on screen: no loading state, no error, and the automatic retry refreshes it.
     failed = true; pending = gate();
-    await chip.click(); await loading.waitFor(); pending.release();
+    const beforeFailure = requests;
+    await chip.click(); pending.release();
     await page.waitForTimeout(250);
     assert.equal(await name.innerText(), 'Codex', 'failed reads preserve the label while automatic retry is pending');
+    assert.equal(await loading.count(), 0, 'a failed refresh keeps the loaded catalog');
     assert.doesNotMatch(await page.locator('body').innerText(), /Models unavailable/);
     await shot('retry-pending');
     failed = false;
-    await page.waitForFunction(() => document.querySelector('.model-pill')?.getAttribute('aria-busy') === 'false');
+    for (let i = 0; i < 100 && requests < beforeFailure + 2; i++) await page.waitForTimeout(100);
+    assert.ok(requests >= beforeFailure + 2, 'the automatic retry ran');
     await page.keyboard.press('Escape');
 
     // The deadline bounds each attempt. Recovery never needs a picker click.
     pending = gate();
-    await chip.click(); await loading.waitFor();
+    await chip.click();
     await page.waitForTimeout(5500);
     assert.equal(await name.innerText(), 'Codex');
+    assert.equal(await loading.count(), 0, 'a slow refresh keeps the loaded catalog');
     assert.doesNotMatch(await page.locator('body').innerText(), /Models unavailable/);
     pending.release();
     await page.waitForFunction(() => document.querySelector('.model-pill')?.getAttribute('aria-busy') === 'false');

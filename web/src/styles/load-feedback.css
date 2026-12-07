@@ -17,7 +17,11 @@
 .chat__notices + .transcript-wrap > :is(.computer-live-band, .computer-live) { translate: 0 var(--chat-notices-height, 0px); }
 /* Paper error banner: under the header, before the thread. */
 .connection-page.layout-page { flex-shrink: 0; padding-top: var(--space-3); padding-bottom: 0; }
-.connection-feedback.layout-card { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border: 0; border-radius: 12px; background: var(--color-danger-bg); color: var(--color-danger-text); }
+.connection-feedback.layout-card { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border: 0; border-radius: 12px; background: var(--color-bg-tertiary); color: var(--color-text-primary); }
+.connection-feedback__text p { color: var(--color-text-secondary) !important; }
+.connection-feedback__spin { animation: connection-feedback-spin 1.2s linear infinite; }
+@keyframes connection-feedback-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .connection-feedback__spin { animation: none; } }
 .connection-feedback__text { display: flex; align-items: flex-start; gap: 10px; flex: 1; min-width: 0; }
 .connection-feedback__text > svg { flex-shrink: 0; margin-top: 1px; }
 .connection-feedback__text strong { display: block; font-size: 14px; line-height: 20px; font-weight: 600; }

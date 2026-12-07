@@ -54,7 +54,7 @@ for(const width of widths)for(const theme of themes) {
   await page.locator(['landing','signin-code'].includes(name)?'.signin':name==='join'?'.join':'.shell-header').waitFor();
   await page.waitForTimeout(500);
   if(name==='chat-voice') await page.evaluate(() => window.__pbeVoice.setState({status:'live',botId:'coordinator',callId:'fixture',startedAt:Date.now(),listening:true}));
-  if(name==='error') { await page.evaluate(() => window.__pbeStore.setState({sseConnected:false})); await page.getByText('Connection lost',{exact:true}).waitFor(); }
+  if(name==='error') { await page.evaluate(() => window.__pbeStore.setState({sseConnected:false})); await page.locator('.connection-feedback',{hasText:'Reconnecting...'}).waitFor(); }
   if(name==='chat-run') await page.getByRole('button',{name:/Run log/}).click();
   if(name==='search') {await page.getByRole('textbox',{name:'Search',exact:true}).fill('launch');await page.waitForTimeout(450);}
   if(name==='signin-code') {await page.locator('input[type=tel]').fill('+15555550123');await page.getByRole('button',{name:'Continue with phone'}).click();await page.getByRole('textbox',{name:'6-digit code'}).evaluate(input => { const clipboardData = new DataTransfer(); clipboardData.setData('text','481 900'); input.dispatchEvent(new ClipboardEvent('paste',{clipboardData,bubbles:true,cancelable:true})); }); assert.equal(await page.getByRole('textbox',{name:'6-digit code'}).inputValue(),'481900');await page.getByRole('button',{name:'Verify',exact:true}).click();await page.getByRole('alert').waitFor();}

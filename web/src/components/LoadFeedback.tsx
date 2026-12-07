@@ -25,6 +25,9 @@ export function RosterFeedback() {
   const loading = useStore(s => s.botsLoading);
   const error = useStore(s => s.botsError);
   const hasBots = useStore(s => s.bots.length > 0);
+  // While the live connection is down the chat says Reconnecting... instead: a roster already on
+  // screen stays as it is, and the resync on reconnect refreshes it quietly.
+  const reconnecting = useStore(s => !s.sseConnected);
   // A refresh of a roster already on screen (a roster event, a reconnect resync) stays quiet unless it is
   // slow, so a fast refresh never flashes a banner (FIX-E).
   const refreshing = loaded && loading && !error;
@@ -34,7 +37,7 @@ export function RosterFeedback() {
     const timer = setTimeout(() => setSlow(true), 800);
     return () => clearTimeout(timer);
   }, [refreshing]);
-  if (loaded && !error && !(refreshing && slow)) return null;
+  if (loaded && (reconnecting || (!error && !(refreshing && slow)))) return null;
   return <LoadFeedback label="Bots" error={error} loading={loading || (!loaded && !error)} stale={loaded || hasBots} onRetry={() => { void useStore.getState().loadBots().catch(() => {}); }} />;
 }
 
@@ -64,28 +67,45 @@ export function ChatNotices() {
   return <div className="chat__notices"><div ref={ref} className="chat__notice-content"><RosterFeedback /><ConnectionFeedback /></div></div>;
 }
 
-/** True once live updates have been down for 5 seconds; brief reconnects stay quiet. */
+/** A drop shows after this long, so an instant reconnect stays silent. The first connect gets longer. */
+export const RECONNECTING_NOTICE_MS = 1500;
+export const FIRST_CONNECT_NOTICE_MS = 5000;
+/** Reconnecting retries on its own; a manual Try again appears only after this long. */
+export const RECONNECT_TRY_AGAIN_MS = 30_000;
+let connectedOnce = false;
+/** True once live updates have been down briefly; reconnects that complete quickly stay quiet. */
 export function useConnectionLost() {
   const connected = useStore(s => s.sseConnected);
   const [lost, setLost] = useState(false);
   useEffect(() => {
-    if (connected) { setLost(false); return; }
-    const timer = setTimeout(() => setLost(true), 5000);
+    if (connected) { connectedOnce = true; setLost(false); return; }
+    const timer = setTimeout(() => setLost(true), connectedOnce ? RECONNECTING_NOTICE_MS : FIRST_CONNECT_NOTICE_MS);
     return () => clearTimeout(timer);
   }, [connected]);
   return lost;
 }
 
-/** Under the chat header, with its height reserved before the thread (see .chat__notices). */
+/**
+ * Under the chat header, with its height reserved before the thread (see .chat__notices). The
+ * messages stay as they are; the stream retries with backoff and the notice clears on reconnect.
+ */
 export function ConnectionFeedback() {
   const lost = useConnectionLost();
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    setSlow(false);
+    if (!lost) return;
+    const timer = setTimeout(() => setSlow(true), RECONNECT_TRY_AGAIN_MS);
+    return () => clearTimeout(timer);
+  }, [lost]);
   if (!lost) return null;
+  const offline = typeof navigator !== 'undefined' && !navigator.onLine;
   return <Page type="chat" className="connection-page"><Card className="connection-feedback" role="status">
     <div className="connection-feedback__text">
-      <WifiOff size={18} aria-hidden />
-      <div><strong>Connection lost</strong><p>Sends when you reconnect.</p></div>
+      {offline ? <WifiOff size={18} aria-hidden /> : <RefreshCw size={18} className="connection-feedback__spin" aria-hidden />}
+      <div><strong>{offline ? 'You are offline' : 'Reconnecting...'}</strong><p>Messages send when the connection is back.</p></div>
     </div>
-    <button type="button" className="btn btn--secondary" onClick={() => window.dispatchEvent(new Event('swarm:resume'))}><RefreshCw size={16} aria-hidden />Try again</button>
+    {slow && <button type="button" className="btn btn--secondary" onClick={() => window.dispatchEvent(new Event('swarm:resume'))}><RefreshCw size={16} aria-hidden />Try again</button>}
   </Card></Page>;
 }
 
