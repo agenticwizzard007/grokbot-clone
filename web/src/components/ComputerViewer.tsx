@@ -8,6 +8,7 @@ import { botVars } from '../lib/colors';
 import { useSelectedBot, useStore } from '../store';
 import { computerStatusText } from './DetailsPanel';
 import { useConfigUI } from '../configStore';
+import type { ComputerState } from '@shared/types';
 import './viewer-loading.css';
 
 type Mode = 'watch' | 'control';
@@ -19,15 +20,18 @@ export const RESTART_GRACE_MS = 30_000;
  * short grace after it returns (the computer's companion reconnects and reports its open browsers
  * a few seconds after the server), a computer that was running stays shown as running: the last
  * frame with Reconnecting... and automatic retries, never the asleep or browser closed panel.
+ * A newer state that says the computer is not running (asleep, stopped, starting, an error) ends
+ * the hold at once. A local PC reports 'absent' until its companion reconnects, so that alone keeps it.
  */
-function useRunningThroughRestart(running: boolean, connected: boolean, state: unknown) {
+function useRunningThroughRestart(running: boolean, connected: boolean, state: ComputerState | null) {
   const [holding, setHolding] = useState(false);
   const wasRunning = useRef(running);
   // The state on screen when the connection dropped is stale: only a newer one can end the hold.
-  const stale = useRef<unknown>(undefined);
+  const stale = useRef<ComputerState | null | undefined>(undefined);
+  const notRunning = !!state && state.status !== 'running' && !(state.provider === 'local' && state.status === 'absent');
   useEffect(() => { if (connected && !holding) wasRunning.current = running; }, [connected, running, holding]);
   useEffect(() => { if (!connected && wasRunning.current) { stale.current = state; setHolding(true); } }, [connected]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (holding && connected && running && state !== stale.current) setHolding(false); }, [holding, connected, running, state]);
+  useEffect(() => { if (holding && connected && (running || notRunning) && state !== stale.current) setHolding(false); }, [holding, connected, running, notRunning, state]);
   useEffect(() => {
     if (!holding || !connected) return;
     const timer = setTimeout(() => setHolding(false), RESTART_GRACE_MS);

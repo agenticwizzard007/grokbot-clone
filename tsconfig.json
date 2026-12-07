@@ -1,0 +1,7 @@
+{
+  "//": "Only for tsx when tests run from the repo root: web modules import values through @shared, as web/tsconfig.json maps it. Each workspace typechecks with its own tsconfig.",
+  "compilerOptions": {
+    "paths": { "@shared/*": ["./server/src/*"] }
+  },
+  "files": []
+}

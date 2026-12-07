@@ -41,6 +41,7 @@ try {
     { name: 'Mac desktop transient', native: 'macOS', mac: true, terminal: null },
     { name: 'web app restart', appRestart: true, terminal: null },
     { name: 'iOS app restart', appRestart: true, native: 'iOS', terminal: null },
+    { name: 'web app restart, computer asleep after', appRestart: true, asleepAfter: true, terminal: null },
   ]) {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, ...(scenario.native ? { userAgent: `Mozilla/5.0 AppleWebKit/605.1.15 SwarmNative/1.0 (${scenario.native})` } : {}) });
     page.setDefaultTimeout(12000);
@@ -127,6 +128,25 @@ try {
       await frozen.waitFor();
       assert.deepEqual(await readPixel(frozen), [40, 90, 180, 255], 'last frame kept during the restart');
       await page.waitForTimeout(2500);
+      if (scenario.asleepAfter) {
+        // CB-C2 Minor 5: the VM went to sleep during the restart. The first status after the reconnect
+        // says so: the hold ends at once instead of showing the old frame with an asleep chip for 30 s.
+        computer.status = 'suspended'; computer.screens = []; statusError = false;
+        const upAt = Date.now();
+        await page.evaluate(() => { window.testAppDown = false; });
+        await viewer.locator('.viewer__overlay--asleep').waitFor();
+        const shownAfter = Date.now() - upAt;
+        await until(async () => await frozen.count() === 0);
+        assert.ok(shownAfter < 12_000, `asleep panel within the reconnect backoff, not the 30 s hold (${shownAfter} ms)`);
+        assert.equal(await chip.count(), 0, 'no Reconnecting... chip over the asleep panel');
+        assert.equal(await viewer.locator('.live-screen__chip').count(), 0, 'no chip at all');
+        await page.evaluate(() => clearInterval(window.__panelTimer));
+        assert.equal(wakes, 0);
+        assert.deepEqual(errors, []);
+        await page.close(); desktop.off('connection', connect);
+        console.log(`PASS ${scenario.name}: asleep panel ${shownAfter} ms after the app is back, old frame dropped`);
+        continue;
+      }
       // Back up, but the computer's companion has not reported its open browsers yet.
       computer.screens = []; statusError = false;
       await page.evaluate(() => { window.testAppDown = false; });
