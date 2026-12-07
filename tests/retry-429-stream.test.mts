@@ -16,8 +16,8 @@ Object.assign(process.env, { NODE_ENV: 'test', SWARM_ROLE: 'standalone', DEV_LOG
   COMPUTER_PROVIDER: 'local', COMPOSIO_API_KEY: 'fixture', DIRECT_API_KEY: 'fixture', OPENROUTER_API_KEY: '',
   LLM_PROVIDER: 'direct', DIRECT_BASE_URL: model.url, DIRECT_MODEL: 'fixture-default', INKBOX_TUNNEL: '0',
 });
-delete process.env.SWARM_FLAG_TURN_RETRY;
-delete process.env.SWARM_FLAG_PLAN_LIMIT_HOLD;
+process.env.SWARM_FLAG_TURN_RETRY = 'off';
+process.env.SWARM_FLAG_PLAN_LIMIT_HOLD = 'off';
 const { db } = await import('../server/src/db.js');
 (await import('../server/src/agent/subagents.js')).initSubagents();
 (await import('../server/src/agent/rooms.js')).initRooms();

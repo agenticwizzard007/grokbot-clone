@@ -72,7 +72,7 @@ describe('GET /api/bots composer hint', async () => {
   Object.assign(process.env, { NODE_ENV: 'test', SWARM_ROLE: 'standalone', DEV_LOGIN: '1', SWARM_NO_SCHEDULER: '1',
     DB_PATH: path.join(temp, 'app.db'), FILES_DIR: path.join(temp, 'files'), SESSION_SECRET: 'composer-steer-fixture',
     COMPUTER_PROVIDER: 'local', COMPOSIO_API_KEY: 'fixture', DIRECT_API_KEY: 'fixture', OPENROUTER_API_KEY: '', LLM_PROVIDER: 'direct', INKBOX_TUNNEL: '0' });
-  delete process.env.SWARM_FLAG_TURN_STEER; delete process.env.SWARM_FLAG_ENTER_STEERS;
+  process.env.SWARM_FLAG_TURN_STEER = 'off'; process.env.SWARM_FLAG_ENTER_STEERS = 'off';
   const { db } = await import('../server/src/db.js');
   (await import('../server/src/agent/subagents.js')).initSubagents();
   (await import('../server/src/agent/rooms.js')).initRooms();

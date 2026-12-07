@@ -31,6 +31,10 @@ Object.assign(process.env, {
   OPENROUTER_MODEL: 'api/default', LLM_PROVIDER: 'openrouter', XAI_API_KEY: '',
 });
 const { db } = await import('../server/src/db.js');
+const { FLAGS } = await import('../server/src/lib/flags.js');
+for (const name of Object.keys(FLAGS)) process.env[`SWARM_FLAG_${name.toUpperCase()}`] = 'on';
+(await import('../server/src/agent/subagents.js')).initSubagents();
+(await import('../server/src/agent/rooms.js')).initRooms();
 const { createCliPairing, selectCli, selectedCli } = await import('../server/src/cli/store.js');
 const { attachCliSocket, disconnectCli, refreshCli } = await import('../server/src/cli/bridge.js');
 // Hermetic: no bundled Codex model list, so the CLI alias path below is what runs.
@@ -111,9 +115,11 @@ after(async () => {
 });
 
 async function fixture(provider: Provider) {
-  const userId = `review-${provider}-${++sequence}`, botId = `bot-${userId}`, at = Date.now();
+  const userId = `review-${provider}-${++sequence}`, at = Date.now();
   db.prepare('INSERT INTO users(id,email,name,created_at) VALUES(?,?,?,?)').run(userId, `${userId}@example.test`, provider, at);
-  db.prepare('INSERT INTO bots(id,user_id,name,created_at,updated_at) VALUES(?,?,?,?,?)').run(botId, userId, provider, at, at);
+  const { createBot } = await import('../server/src/bots.js');
+  const botId = createBot(userId, { name: provider }).id;
+  db.prepare("UPDATE bot_setups SET onboarding_status='active',confirmed_at=? WHERE bot_id=?").run(at, botId);
   const source = appendRow(botId, 'message', { type: 'message', role: 'user', text: 'I prefer daily reports with named owners and original source links.' });
   const bridge = new ReviewBridge(userId); await bridge.connect(); selectCli(userId, provider);
   const args = { action: 'add', expected_revision: 0, text: 'Prefers daily reports with named owners and original source links.', target: 'user',
@@ -130,6 +136,53 @@ async function fixture(provider: Provider) {
 }
 
 for (const provider of ['claude', 'codex'] as const) {
+  test(`${provider}: gated CLI preview never publishes a rejected claim, while progress remains live`, { timeout: 15000 }, async () => {
+    const f = await fixture(provider);
+    const { enqueue, settleAgentJobs } = await import('../server/src/agent/loop.js');
+    const { hub } = await import('../server/src/lib/hub.js');
+    const rejected = 'I sent the weekly report.', accepted = 'The weekly report has not been sent.';
+    const events: any[] = [];
+    db.prepare('UPDATE bots SET model=? WHERE id=?').run(f.body.model, f.botId);
+    const unsubscribe = hub.subscribe(f.userId, event => { if (('botId' in event && event.botId === f.botId) || (event.type === 'live' && event.state.botId === f.botId)) events.push(structuredClone(event)); });
+    f.bridge.generate = rpc => {
+      const text = f.bridge.generations.length === 1 ? rejected : accepted;
+      f.bridge.ws.send(JSON.stringify({ id: rpc.id, type: 'delta', text }));
+      f.bridge.ws.send(JSON.stringify({ id: rpc.id, type: 'progress', status: 'writing' }));
+      setTimeout(() => f.bridge.reply(rpc.id, { ...envelope(text), ...(provider === 'codex' ? { model: 'default' } : {}) }), 100);
+      return HOLD;
+    };
+    try {
+      enqueue(f.botId, { type: 'user', text: 'Send the weekly report.' });
+      await settleAgentJobs();
+      assert.equal(f.bridge.generations.length, 2);
+      assert.ok(!events.some(e => e.type === 'draft' && e.text.includes(rejected)));
+      const visible = events.filter(e => e.type === 'rows').flatMap(e => e.rows).filter(r => r.body.type === 'message' && r.body.role === 'assistant' && r.audience !== 'internal' && r.body.audience !== 'internal');
+      assert.deepEqual(visible.map(r => r.body.text), [accepted]);
+      assert.ok(events.some(e => JSON.stringify(e).includes('Writing the reply')), 'plain transport progress must remain available before final acceptance');
+    } finally { unsubscribe(); }
+  });
+
+  test(`${provider}: completed chat reaches automatic review through the real settlement outbox`, { timeout: 15000 }, async () => {
+    const f = await fixture(provider);
+    const { enqueue, settleAgentJobs } = await import('../server/src/agent/loop.js');
+    const { learningSettings, patchLearningSettings } = await import('../server/src/knowledge/settings.js');
+    const { runLearningReview } = await import('../server/src/agent/learning.js');
+    const current = learningSettings(f.userId, f.botId);
+    patchLearningSettings(f.userId, { botId: f.botId, expectedRevision: current.revision, settings: { memoryTurnInterval: 1 } });
+    db.prepare('UPDATE bots SET model=? WHERE id=?').run(f.body.model, f.botId);
+    const jobId = enqueue(f.botId, { type: 'user', text: 'Please use named owners and source links in my daily reports.' });
+    await settleAgentJobs();
+    const review = db.prepare('SELECT * FROM knowledge_learning_reviews WHERE parent_job_id=?').get(jobId) as any;
+    assert.ok(review, 'eligible CLI chat must create review intent through settlement, without invoking onLearningTurn by hand');
+    assert.equal(review.provider, `${provider}-cli`);
+    assert.equal((db.prepare('SELECT COUNT(*) n FROM knowledge_learning_turns WHERE job_id=?').get(jobId) as any).n, 1);
+    const result = await runLearningReview(review.id);
+    assert.equal(result?.status, 'completed', result?.error);
+    assert.equal(f.bridge.generations.length, 2);
+    assert.ok(f.bridge.generations[1].params.actionNames.includes('manage_memory'));
+    assert.deepEqual(paidRequests, []);
+  });
+
   test(`${provider}: production reviewer keeps its five-minute deadline after an unbounded foreground request`, { timeout: 10000 }, async () => {
     const f = await fixture(provider);
     const { acceptJob, beginJob, finishJob } = await import('../server/src/agent/jobs.js');

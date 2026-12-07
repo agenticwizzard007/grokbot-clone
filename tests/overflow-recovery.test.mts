@@ -15,8 +15,8 @@ Object.assign(process.env, { NODE_ENV: 'test', SWARM_ROLE: 'standalone', DEV_LOG
   COMPUTER_PROVIDER: 'local', COMPOSIO_API_KEY: 'fixture', DIRECT_API_KEY: 'fixture', OPENROUTER_API_KEY: '',
   LLM_PROVIDER: 'direct', DIRECT_BASE_URL: model.url, DIRECT_MODEL: 'fixture-default', INKBOX_TUNNEL: '0',
 });
-delete process.env.SWARM_FLAG_OVERFLOW_RECOVERY;
-delete process.env.SWARM_FLAG_TURN_RETRY;
+process.env.SWARM_FLAG_OVERFLOW_RECOVERY = 'off';
+process.env.SWARM_FLAG_TURN_RETRY = 'off';
 const { db } = await import('../server/src/db.js');
 (await import('../server/src/agent/subagents.js')).initSubagents();
 (await import('../server/src/agent/rooms.js')).initRooms();
@@ -41,7 +41,7 @@ const B132 = 'This chat is too long for fixture-default, even after summarizing.
 const tooLarge = { status: 413, error: { message: 'Request too large for this model.' } } as const;
 const lengthExceeded = { status: 400, error: { message: "This model's maximum context length is 128000 tokens. However, your messages resulted in 140000 tokens.", code: 'context_length_exceeded', type: 'invalid_request_error' } } as const;
 
-function mode(m: 'off' | 'log' | 'on') { setOverride(user.id, 'overflow_recovery', m === 'off' ? null : m); }
+function mode(m: 'off' | 'log' | 'on') { setOverride(user.id, 'overflow_recovery', m); }
 function bot() {
   const b = createBot(user.id, { name: 'Overflow bot' });
   db.prepare("UPDATE bot_setups SET onboarding_status='active',confirmed_at=? WHERE bot_id=?").run(Date.now(), b.id);

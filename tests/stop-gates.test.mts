@@ -188,7 +188,7 @@ async function turn(id: string, text: string, steps: any[]) {
 }
 const observations = (botId: string) => (db.prepare('SELECT * FROM gate_observations WHERE bot_id=? ORDER BY kind').all(botId) as any[])
   .map(r => ({ ...r, detail: r.detail ? JSON.parse(r.detail) : null }));
-const clearOverrides = () => { for (const flag of ['stop_gates', ...GATE_KINDS.map(k => `stop_gates_${k}`)]) setOverride(userId, flag as any, null); };
+const clearOverrides = () => { process.env.SWARM_FLAG_STOP_GATES = 'off'; for (const flag of ['stop_gates', ...GATE_KINDS.map(k => `stop_gates_${k}`)]) setOverride(userId, flag as any, null); };
 
 test('off mode: nothing runs and no observation is written', async () => {
   clearOverrides();

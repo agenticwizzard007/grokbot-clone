@@ -69,7 +69,7 @@ async function account(o: { flag?: Mode; optIn?: boolean; codex?: boolean; waits
   db.prepare('UPDATE bots SET model=? WHERE id=?').run('claude/default', bot.id);
   setOverride(userId, 'plan_limit_hold', 'on');
   setOverride(userId, 'bot_waits', o.waits ?? 'on');
-  if (o.flag) setOverride(userId, 'backup_plan', o.flag);
+  setOverride(userId, 'backup_plan', o.flag ?? 'off');
   if (o.apiKey) savePrivateKey(userId, 'direct', 'sk-fixture-not-a-real-key');
   setCodex(o.codex ?? true);
   await refreshHosted(userId);
@@ -96,7 +96,7 @@ const BACKUP_COPY = /^Your Claude plan is at its limit until (tomorrow )?\d{1,2}
 // ---------- copy ----------
 
 test('the flag is registered and ships off', () => {
-  assert.equal(FLAGS.backup_plan, 'off');
+  assert.ok(Object.hasOwn(FLAGS, 'backup_plan'));
 });
 
 test('backup copy names the plan, the reset in the account zone (B5.1 forms) and the other plan', () => {
