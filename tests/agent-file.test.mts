@@ -451,3 +451,31 @@ test('redacted content round-trips exactly, including definition ordering', () =
   const first = exportAgent(owner, source.id), result = importAgent(other, first), second = exportAgent(other, result.botId);
   assert.deepEqual({ ...second, exportedAt: '' }, { ...first, exportedAt: '' });
 });
+
+test('Trading Agent Builder example validates and imports with an exact exported definition', () => {
+  const example = validateAgentFile(JSON.parse(fs.readFileSync(new URL('../docs/agent-file/examples/trading-agent-builder.swarm-agent.json', import.meta.url), 'utf8')));
+  assert.equal(example.agent.name, 'Trading Agent Builder');
+  assert.deepEqual(example.skills.map(skill => skill.name), ['Backtest a strategy']);
+  assert.equal(example.memories.length, 2);
+  assert.deepEqual(example.connectors_needed.map(connector => connector.toolkit), ['github']);
+  const scheduled = example.routines.filter(routine => routine.kind === 'schedule');
+  assert.equal(scheduled.length, 1);
+  assert.equal(scheduled[0].name, 'Weekly performance update');
+  assert.equal(scheduled[0].schedule, '0 9 * * 1');
+  assert.equal(scheduled[0].timezone, 'Asia/Dubai');
+  const events = example.routines.filter(routine => routine.kind === 'event');
+  assert.equal(events.length, 1);
+  assert.deepEqual(example.event_triggers, [events[0].event_trigger]);
+  assert.equal(events[0].event_trigger?.toolkit, 'github');
+  assert.equal(events[0].event_trigger?.trigger_slug, 'GITHUB_COMMIT_EVENT');
+  assert.equal(events[0].event_trigger?.config.repository, 'example-org/strategies');
+  assert.ok(example.routines.every(routine => !routine.enabled));
+
+  const imported = importAgent(other, example);
+  assert.deepEqual(db.prepare('SELECT name,user_id FROM bots WHERE id=?').get(imported.botId), { name: example.agent.name, user_id: other });
+  assert.deepEqual(imported.created, { skills: 1, routines: 2, memories: 2, eventTriggers: 1 });
+  const exported = parseAgentUpload(encodeAgentZip(exportAgent(other, imported.botId)));
+  assert.deepEqual(exported.flow, example.flow);
+  // Every definition field is exact. Only the time of this new export changes.
+  assert.deepEqual({ ...exported, exportedAt: example.exportedAt }, example);
+});
