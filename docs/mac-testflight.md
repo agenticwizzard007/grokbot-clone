@@ -40,8 +40,11 @@ Developer ID profile or Sparkle seed is required for this lane.
 The shared manual bootstrap creates or reuses Apple Distribution and Mac Installer
 Distribution identities in `$HOME/.swarm-ci-signing/swarm-ci.keychain-db`. It never
 uses a development identity, changes the default keychain, or revokes certificates.
-An existing App ID with Sign in with Apple enabled is required. Each target gets an
-owned App Store profile, selected by exact bundle ID and certificate.
+An existing App ID is required. Each target gets an owned App Store profile,
+selected by exact bundle ID and certificate. If the profile omits Sign in with Apple,
+the Mac archive uses a job-private entitlements file without that one key and emits
+a warning. The signed app hides Apple sign-in and linking buttons when its running
+signature lacks the entitlement. iOS continues to require Sign in with Apple.
 
 Archive and export use manual signing without provisioning-update or API flags.
 Export uses `method=app-store-connect`, `destination=export`, exact signing identity
@@ -91,7 +94,7 @@ they cannot prove effective signing entitlements.
 | `com.apple.security.network.client` | WebKit, HTTPS/WebSocket API requests, voice and native notifications |
 | `com.apple.security.files.user-selected.read-write` | Existing NSOpenPanel uploads and NSSavePanel downloads |
 | `com.apple.security.device.audio-input` | Voice and dictation, with the existing microphone prompt |
-| `com.apple.developer.applesignin` | Preserve the app's Sign in with Apple capability |
+| `com.apple.developer.applesignin` | Included only when the App Store profile authorizes `[Default]` |
 
 There is no network-server entitlement, broad filesystem access, Apple Events
 exception, Accessibility exception, child-process inheritance or Node JIT entitlement.

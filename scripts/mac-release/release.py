@@ -140,14 +140,16 @@ def validate_profile(profile, cert_der, now=None, team=None):
     appid = prefix + "." + BUNDLE
     require(allowed.get("com.apple.application-identifier") == appid, "Profile must authorize the explicit Mac app ID")
     require(allowed.get("com.apple.developer.team-identifier") == team, "Wrong entitlement team")
-    require(allowed.get("com.apple.developer.applesignin") == ["Default"], "Profile must authorize Sign in with Apple Default")
     require(allowed.get("get-task-allow", False) is False and allowed.get("com.apple.security.get-task-allow", False) is False, "Debug profiles are forbidden")
     # Do not copy the profile's wildcard keychain group. Request only this app's group.
     groups = allowed.get("keychain-access-groups", [])
     require(isinstance(groups, list) and (appid in groups or prefix + ".*" in groups), "Profile does not authorize this app's keychain group")
-    return {"com.apple.application-identifier": appid, "com.apple.developer.team-identifier": team,
-            "keychain-access-groups": [appid], "com.apple.developer.applesignin": ["Default"],
-            "com.apple.security.device.audio-input": True, "com.apple.security.automation.apple-events": True}
+    entitlements = plistlib.loads((ROOT / "apple/Configuration/Swarm.entitlements").read_bytes())
+    if allowed.get("com.apple.developer.applesignin") != ["Default"]:
+        entitlements.pop("com.apple.developer.applesignin", None)
+    entitlements.update({"com.apple.application-identifier": appid,
+                         "com.apple.developer.team-identifier": team, "keychain-access-groups": [appid]})
+    return entitlements
 
 
 def decode_secret(value, destination):
@@ -364,6 +366,8 @@ def sign(config, env, private):
         require("1.2.840.113635.100.6.1.13" in certificate, "Certificate lacks Developer ID Application extension")
         decoded = plistlib.loads(run("security", "cms", "-D", "-i", profile))
         app_entitlements = validate_profile(decoded, der, team=team)
+        if "com.apple.developer.applesignin" not in app_entitlements:
+            print("::warning::Native Sign in with Apple is disabled in this Mac build because the Developer ID profile does not authorize it")
         embedded_profile = APP / "Contents/embedded.provisionprofile"
         shutil.copyfile(profile, embedded_profile)
         embedded_profile.chmod(0o644)  # Public signed resource, readable after an administrator installs the app.
@@ -377,6 +381,7 @@ def sign(config, env, private):
     config["unsigned_sha256"] = {rel: hashlib.sha256((APP / rel).read_bytes()).hexdigest() for rel in native}
     node_entitlements = sign_bundle(APP, native, private, app_entitlements, identity, keychain_args)
     config["signed_sha256"] = {rel: hashlib.sha256((APP / rel).read_bytes()).hexdigest() for rel in native}
+    config["nativeSignInWithApple"] = app_entitlements.get("com.apple.developer.applesignin") == ["Default"]
     config["entitlements"] = {"app": app_entitlements, "node": node_entitlements, "launcher": {}}
     if release:
         key_id = env.get("APP_STORE_CONNECT_KEY_ID") or env.get("APPLE_ASC_KEY_ID", "")

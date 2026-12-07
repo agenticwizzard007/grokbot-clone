@@ -20,7 +20,7 @@ Use Settings > Secrets and variables > Actions > Repository secrets. Do not use 
 | `APP_STORE_CONNECT_KEY_P8` | Base64 of the `.p8` file, exactly the same format as iOS TestFlight. |
 | `APPLE_DEVELOPER_ID_P12` | Base64 of a password-protected `.p12` containing one Developer ID Application certificate and its private key. Development, Distribution and Installer certificates do not work here. |
 | `APPLE_DEVELOPER_ID_P12_PASSWORD` | The nonempty `.p12` export password. |
-| `APPLE_DEVELOPER_ID_PROFILE` | Base64 Developer ID provisioning profile for `so.swarms.app.macos`, authorizing Sign in with Apple (`Default`) and the signing certificate. |
+| `APPLE_DEVELOPER_ID_PROFILE` | Base64 Developer ID provisioning profile for `so.swarms.app.macos`, authorizing the signing certificate. Native Sign in with Apple is enabled only when its entitlements grant `Default`. |
 | `SPARKLE_ED_PRIVATE_KEY` | Base64 of the 32-byte Ed25519 seed corresponding to `SUPublicEDKey` in `apple/Configuration/macOS-Info.plist`. Keep this key stable across releases. |
 
 Legacy `APPLE_ASC_KEY_ID`, `APPLE_ASC_ISSUER_ID` and raw PEM `APPLE_ASC_PRIVATE_KEY` are still accepted as fallbacks for the App Store Connect names. The new names take precedence. These API credentials are separate from the server's Sign in with Apple key.
@@ -57,3 +57,15 @@ python3 -m unittest discover -s scripts/mac-release -p 'test_*.py'
 ```
 
 The Python suite covers credential selection, source policy, increasing builds, Sparkle's nested inventory, signing and notarization order, appcast provenance, unsigned fallback restrictions and cleanup. Synthetic tests do not prove real Apple signing, notarization, permissions or installation. Those need a macOS release and device testing.
+
+
+Mac signing derives its effective entitlements from the reviewed source template.
+When the Developer ID profile does not authorize `com.apple.developer.applesignin`
+as `[Default]`, the release omits only that entitlement, emits a warning, and records
+`nativeSignInWithApple: false` in `release-manifest.json`. An authorized profile
+preserves the entitlement and records `true`. The app checks its running signature
+and hides Apple sign-in, reauthentication and account-linking buttons when disabled;
+Google, OpenRouter and phone sign-in remain available. Native authorization is also
+guarded against direct invocation. All signature, notarization, staple, Gatekeeper
+and appcast gates still apply. Portal grouping is owner work; no Apple account
+configuration is changed by the release.

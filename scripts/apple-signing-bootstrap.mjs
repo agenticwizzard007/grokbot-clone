@@ -110,13 +110,14 @@ export function requiredCapabilities(entitlements) {
   if (entitlements['com.apple.developer.associated-domains']) result.push('ASSOCIATED_DOMAINS');
   return result;
 }
-export async function findBundle(api, target) {
+export async function findBundle(api, target, platform = 'ios') {
   const items = await api.all(`/v1/bundleIds?filter[identifier]=${encodeURIComponent(target.bundle)}&limit=200`);
   const exact = items.filter(item => item.attributes.identifier === target.bundle);
   check(exact.length === 1, 'bundle ID', `Expected an existing App ID for ${target.bundle}; found ${exact.length} exact matches. Create/configure this App ID on the owner side.`);
   const capabilities = await api.all(`/v1/bundleIds/${encodeURIComponent(exact[0].id)}/bundleIdCapabilities?limit=200`);
   const enabled = new Set(capabilities.map(c => c.attributes.capabilityType));
-  const missing = requiredCapabilities(target.entitlements).filter(capability => !enabled.has(capability));
+  const missing = requiredCapabilities(target.entitlements).filter(capability =>
+    !(platform === 'mac' && capability === 'APPLE_ID_AUTH') && !enabled.has(capability));
   check(!missing.length, 'capabilities', `${target.bundle} is missing capabilities: ${missing.join(', ')}. No App ID or capability was changed.`);
   return exact[0];
 }
@@ -138,6 +139,15 @@ export async function ensureProfile(api, target, bundle, certificate, platform) 
   } })).data;
   if (!created.attributes.profileContent) created = (await api.call(`/v1/profiles/${encodeURIComponent(created.id)}`)).data;
   return created;
+}
+export function signingEntitlements(platform, requested, grants, warn = console.warn) {
+  const result = { ...requested };
+  if (platform === 'mac' && 'com.apple.developer.applesignin' in result &&
+      JSON.stringify(grants['com.apple.developer.applesignin']) !== JSON.stringify(['Default'])) {
+    delete result['com.apple.developer.applesignin'];
+    warn('::warning::Native Sign in with Apple is disabled in this Mac build because the App Store profile does not authorize it');
+  }
+  return result;
 }
 export function profileCheck(profile, target, certificate, team) {
   const grants = profile.Entitlements || {}, prefix = profile.ApplicationIdentifierPrefix?.[0];
@@ -174,6 +184,7 @@ export function configureTargets(project, targets, profiles, fingerprint, team, 
     for (const config of configurations) Object.assign(project.objects[config].buildSettings ||= {}, {
       CODE_SIGN_STYLE: 'Manual', CODE_SIGN_IDENTITY: fingerprint, DEVELOPMENT_TEAM: team,
       PROVISIONING_PROFILE_SPECIFIER: profiles[target.bundle].name,
+      ...(target.entitlementsFile ? { CODE_SIGN_ENTITLEMENTS: target.entitlementsFile } : {}),
       OTHER_CODE_SIGN_FLAGS: `--keychain "${keychain}"`,
     });
     const attributes = project.objects[project.rootObject].attributes?.TargetAttributes?.[target.id];
@@ -268,7 +279,7 @@ export async function bootstrap(platform, env = process.env) {
   const key = fs.readFileSync(env.ASC_KEY_PATH);
   const api = new AppleAPI(() => appleToken(key, env.APP_STORE_CONNECT_KEY_ID, env.APP_STORE_CONNECT_ISSUER_ID));
   const bundles = [];
-  for (const target of targets) bundles.push(await findBundle(api, target));
+  for (const target of targets) bundles.push(await findBundle(api, target, platform));
   const { cache, keychain } = JSON.parse(command('python3', [path.join(ROOT, 'scripts/apple-signing-keychain.py'), 'begin']));
   const native = new Native(cache, keychain, job, team);
   await native.intermediates();
@@ -282,10 +293,17 @@ export async function bootstrap(platform, env = process.env) {
     const profileFile = path.join(job, `profile-${i}.mobileprovision`);
     fs.writeFileSync(profileFile, Buffer.from(record.attributes.profileContent, 'base64'), { mode: 0o600 });
     const profile = decodePlist(command('security', ['cms', '-D', '-i', profileFile]));
+    const effective = signingEntitlements(platform, target.entitlements, profile.Entitlements || {});
+    if (JSON.stringify(effective) !== JSON.stringify(target.entitlements)) {
+      target.entitlementsFile = path.join(job, `target-${i}.entitlements`);
+      writePlist(target.entitlementsFile, effective);
+      target.entitlements = effective;
+    }
     const appId = profileCheck(profile, target, distribution, team);
     check(profile.Name === record.attributes.name, 'profile', 'Profile name does not match the API record.');
     command('python3', [path.join(ROOT, 'scripts/apple-signing-keychain.py'), 'install-profile', profileFile, platform, profile.UUID]);
-    profiles[target.bundle] = { name: profile.Name, uuid: profile.UUID, appId, entitlements: target.entitlements };
+    profiles[target.bundle] = { name: profile.Name, uuid: profile.UUID, appId, entitlements: target.entitlements,
+      nativeSignInWithApple: JSON.stringify(target.entitlements['com.apple.developer.applesignin']) === JSON.stringify(['Default']) };
   }
   configureTargets(project, targets, profiles, distribution.fingerprint, team, keychain);
   writePlist(file, project);
@@ -322,6 +340,8 @@ export function verifyArchive(archive, job, run = command) {
           for (const name of fs.readdirSync(job).filter(n => /^archive-certificate-\d+$/.test(n))) fs.unlinkSync(path.join(job, name));
         }
         const entitlements = decodePlist(run('codesign', ['--display', '--entitlements', ':-', bundle]));
+        if (expected.entitlements) check(JSON.stringify(entitlements['com.apple.developer.applesignin']) ===
+          JSON.stringify(expected.entitlements['com.apple.developer.applesignin']), 'archive', 'Signed Apple sign-in entitlement differs from the profile-approved signing plan.');
         check(!entitlements['get-task-allow'] && !entitlements['com.apple.security.get-task-allow'], 'archive', 'Distribution archive permits debugging.');
         check((entitlements['application-identifier'] || entitlements['com.apple.application-identifier']) === expected.appId && entitlements['com.apple.developer.team-identifier'] === plan.team, 'archive', 'Signed application/team identifier mismatch.');
         const profile = decodePlist(run('security', ['cms', '-D', '-i', path.join(bundle, mac ? 'Contents/embedded.provisionprofile' : 'embedded.mobileprovision')]));

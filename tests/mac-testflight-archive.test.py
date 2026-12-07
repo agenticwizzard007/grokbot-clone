@@ -71,6 +71,20 @@ class ArchiveTests(unittest.TestCase):
         self.profile['ProvisionedDevices'] = ['synthetic-build-mac']
         with self.assertRaisesRegex(ValueError, 'Apple Distribution'): self.check()
 
+    def test_apple_signin_can_be_omitted_only_when_profile_does_not_authorize_it(self):
+        for grant in (None, [], ["Other"]):
+            if grant is None:
+                self.profile['Entitlements'].pop('com.apple.developer.applesignin', None)
+            else:
+                self.profile['Entitlements']['com.apple.developer.applesignin'] = grant
+            self.entitlements.pop('com.apple.developer.applesignin', None)
+            self.check()
+            self.entitlements['com.apple.developer.applesignin'] = ['Default']
+            with self.assertRaisesRegex(ValueError, 'Unexpected sandbox entitlement'): self.check()
+        self.profile['Entitlements']['com.apple.developer.applesignin'] = ['Default']
+        del self.entitlements['com.apple.developer.applesignin']
+        with self.assertRaisesRegex(ValueError, 'Missing signed entitlement'): self.check()
+
     def test_rejects_wrong_bundle_build_encryption_and_category(self):
         for key, value in [('CFBundleIdentifier', 'so.swarms.app'), ('CFBundleVersion', '100'), ('ITSAppUsesNonExemptEncryption', True), ('LSApplicationCategoryType', '')]:
             original = self.info[key]; self.info[key] = value; self.save_info()

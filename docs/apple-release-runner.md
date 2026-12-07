@@ -84,8 +84,12 @@ ID. Today's iOS scheme has one app, `so.swarms.app`, and no extension targets. T
 Mac App Store scheme has `so.swarms.app.macos`. Each target gets its own profile
 specifier and entry in ExportOptions. Missing App IDs or capabilities stop with
 the exact bundle/capability name; this tool never creates or alters App IDs.
-Both existing targets require Sign in with Apple (`APPLE_ID_AUTH`). Push and app
-group entitlements are not currently declared. Their Apple-side configuration
+iOS requires Sign in with Apple (`APPLE_ID_AUTH`) and its profile grant. On Mac,
+a missing grant disables only native Apple sign-in, with a warning and a derived
+entitlements file for that archive. The signing plan records
+`nativeSignInWithApple` per bundle. The app hides Apple sign-in/linking buttons when
+its running signature lacks the entitlement. Push and app group entitlements are
+not currently declared. Their Apple-side configuration
 cannot be verified in Linux; new entitlements must match the App ID and profile.
 
 Archive verification checks the selected distribution fingerprint, team,

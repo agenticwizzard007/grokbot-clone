@@ -111,6 +111,18 @@ class ReleasePolicyTests(unittest.TestCase):
         self.assertNotIn("com.apple.security.cs.allow-jit", ent)
         self.assertEqual(len(ent), 6)
 
+    def test_missing_apple_signin_grant_strips_only_that_entitlement(self):
+        authorized = release.validate_profile(self.profile, b"actual certificate")
+        for grant in (None, [], ["Other"], "Default"):
+            profile = copy.deepcopy(self.profile)
+            if grant is None:
+                del profile["Entitlements"]["com.apple.developer.applesignin"]
+            else:
+                profile["Entitlements"]["com.apple.developer.applesignin"] = grant
+            with self.subTest(grant=grant):
+                actual = release.validate_profile(profile, b"actual certificate")
+                self.assertEqual(actual, {k: v for k, v in authorized.items() if k != "com.apple.developer.applesignin"})
+
     def test_prefix_comes_from_profile_not_certificate_team(self):
         self.profile["ApplicationIdentifierPrefix"] = ["ABCDEFGHIJ"]
         self.profile["Entitlements"]["com.apple.application-identifier"] = "ABCDEFGHIJ." + release.BUNDLE
@@ -125,7 +137,7 @@ class ReleasePolicyTests(unittest.TestCase):
             profile = {**self.profile, key: value}
             with self.subTest(key=key), self.assertRaises(ValueError):
                 release.validate_profile(profile, b"actual certificate")
-        for key, value in (("com.apple.application-identifier", release.TEAM + ".*"), ("com.apple.developer.team-identifier", "OTHERTEAM1"), ("com.apple.developer.applesignin", []), ("get-task-allow", True), ("com.apple.security.get-task-allow", True), ("keychain-access-groups", ["OTHERTEAM1.*"])):
+        for key, value in (("com.apple.application-identifier", release.TEAM + ".*"), ("com.apple.developer.team-identifier", "OTHERTEAM1"), ("get-task-allow", True), ("com.apple.security.get-task-allow", True), ("keychain-access-groups", ["OTHERTEAM1.*"])):
             profile = copy.deepcopy(self.profile)
             profile["Entitlements"][key] = value
             with self.subTest(key=key), self.assertRaises(ValueError):
@@ -322,6 +334,12 @@ class SigningSequenceTests(unittest.TestCase):
                 release.sign_bundle(Path(folder) / "Swarm.app", {"Contents/MacOS/Swarm": ["arm64"]}, Path(folder), {})
 
     def test_synthetic_developer_id_signing_notary_and_staple_order(self):
+        self.exercise_developer_id_signing(True)
+
+    def test_missing_apple_grant_warns_records_manifest_and_keeps_all_release_gates(self):
+        self.exercise_developer_id_signing(False)
+
+    def exercise_developer_id_signing(self, apple_signin):
         # Synthetic subprocess receipts exercise control flow only, never Apple services.
         with tempfile.TemporaryDirectory() as folder:
             folder = Path(folder)
@@ -342,6 +360,8 @@ class SigningSequenceTests(unittest.TestCase):
             fixture.setUp()
             profile = fixture.profile
             profile["DeveloperCertificates"] = [cert]
+            if not apple_signin:
+                del profile["Entitlements"]["com.apple.developer.applesignin"]
             env = {**fixture.env, **{name: "synthetic" for name in release.LEGACY_SECRET_NAMES}}
             import base64
             env.update(APPLE_DEVELOPER_ID_P12=base64.b64encode(b"synthetic p12").decode(), APPLE_DEVELOPER_ID_PROFILE=base64.b64encode(b"synthetic cms").decode(), APPLE_ASC_KEY_ID="ABCDEFGHIJ", APPLE_ASC_ISSUER_ID="12345678-1234-1234-1234-123456789abc")
@@ -375,8 +395,14 @@ class SigningSequenceTests(unittest.TestCase):
                 command(*args)
                 return subprocess.CompletedProcess(args, 0, b"", b"")
             config = {**release.inputs(env), "mode": "developer-id"}
-            with patch.object(release, "APP", app), patch.object(release, "OUTPUT", output), patch.object(release, "import_p12"), patch.object(release.subprocess, "run", side_effect=certificate_verification), patch.object(release, "inventory", return_value=native), patch.object(release, "signature_check") as check, patch.object(release, "run", side_effect=command):
+            messages = io.StringIO()
+            with patch.object(release, "APP", app), patch.object(release, "OUTPUT", output), patch.object(release, "import_p12"), patch.object(release.subprocess, "run", side_effect=certificate_verification), patch.object(release, "inventory", return_value=native), patch.object(release, "signature_check") as check, patch.object(release, "run", side_effect=command), contextlib.redirect_stdout(messages):
                 release.sign(config, env, private)
+            manifest = json.loads((output / "release-manifest.json").read_text())
+            self.assertEqual(manifest["nativeSignInWithApple"], apple_signin)
+            self.assertEqual("com.apple.developer.applesignin" in manifest["entitlements"]["app"], apple_signin)
+            self.assertEqual("com.apple.developer.applesignin" in plistlib.loads((private / "app-entitlements.plist").read_bytes()), apple_signin)
+            self.assertEqual("::warning::Native Sign in with Apple is disabled" in messages.getvalue(), not apple_signin)
             signs = [args for args in calls if args[0] == "codesign" and "--sign" in args]
             self.assertEqual([args[-1] for args in signs], [str(app / target) for target, _, _ in release.signing_plan(native)] + [str(app), str(output / "Swarm-macOS.dmg")])
             verification = next(i for i, args in enumerate(calls) if args[:2] == ("security", "verify-cert"))
