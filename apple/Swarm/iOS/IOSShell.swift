@@ -50,7 +50,7 @@ struct IOSShell: ViewModifier {
                 Task { @MainActor in
                     try? await Task.sleep(nanoseconds: 1_500_000_000)
                     if !model.loading, model.failure == nil, !model.webView.isLoading, model.webView.url == nil {
-                        model.failure = "Couldn\u{2019}t reach Swarm. Check your connection and server address, then try again."
+                        model.failure = AppModel.connectionFailureMessage
                     }
                 }
             }

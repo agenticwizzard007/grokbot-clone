@@ -1,5 +1,30 @@
 import Foundation
 
+/// Load checks stop at commit. A failed handoff must not survive a later retry or sign-in.
+struct SwarmLoadState {
+    private(set) var attempt: UUID?
+    var pendingConnectReturn: ConnectReturn?
+
+    mutating func begin() -> UUID {
+        let next = UUID()
+        attempt = next
+        return next
+    }
+
+    func isChecking(_ attempt: UUID) -> Bool { self.attempt == attempt }
+    mutating func cancelChecks() { attempt = nil }
+    mutating func fail() {
+        cancelChecks()
+        pendingConnectReturn = nil
+    }
+
+    static func isReachable(_ response: URLResponse, server: ServerAddress) -> Bool {
+        // /api/version answers 503 without a release manifest, including on healthy dev servers.
+        guard let http = response as? HTTPURLResponse, let url = http.url else { return false }
+        return server.contains(url)
+    }
+}
+
 /// A connection callback can refresh the saved server, but cannot select another server.
 struct ConnectReturn {
     let path: String?

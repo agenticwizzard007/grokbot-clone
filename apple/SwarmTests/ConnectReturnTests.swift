@@ -45,6 +45,54 @@ final class ConnectReturnTests: XCTestCase {
         }
     }
 
+    func testAnySameOriginHTTPStatusProvesReachability() throws {
+        let url = server.url.appendingPathComponent("api/version")
+        for status in [200, 204, 301, 401, 404, 500, 503] {
+            let response = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil))
+            XCTAssertTrue(SwarmLoadState.isReachable(response, server: server), "HTTP \(status)")
+        }
+        let foreign = try XCTUnwrap(HTTPURLResponse(url: URL(string: "https://other.example/api/version")!, statusCode: 200, httpVersion: nil, headerFields: nil))
+        XCTAssertFalse(SwarmLoadState.isReachable(foreign, server: server))
+        XCTAssertFalse(SwarmLoadState.isReachable(URLResponse(url: url, mimeType: nil, expectedContentLength: 0, textEncodingName: nil), server: server))
+    }
+
+    func testCommitCancelsChecksWithoutDiscardingTheQueuedChat() throws {
+        var state = SwarmLoadState()
+        state.pendingConnectReturn = try XCTUnwrap(ConnectReturn(callback(path: "/#bot/cold_start"), server: server))
+        let attempt = state.begin()
+        XCTAssertTrue(state.isChecking(attempt), "A transport failure before commit must still fail the load")
+        state.cancelChecks() // didCommit
+        XCTAssertFalse(state.isChecking(attempt), "A late health failure cannot cover a committed page")
+        XCTAssertEqual(state.pendingConnectReturn?.path, "/#bot/cold_start", "The destination is kept until didFinish")
+        state.cancelChecks() // didFinish also cancels safely
+        XCTAssertFalse(state.isChecking(attempt))
+        XCTAssertEqual(state.pendingConnectReturn?.path, "/#bot/cold_start")
+    }
+
+    func testFailedHandoffCannotReappearAfterRetryOrSignIn() throws {
+        var state = SwarmLoadState()
+        state.pendingConnectReturn = try XCTUnwrap(ConnectReturn(callback(path: "/#bot/failed_attempt"), server: server))
+        let failed = state.begin()
+        state.fail()
+        XCTAssertNil(state.pendingConnectReturn)
+        XCTAssertFalse(state.isChecking(failed))
+        let retry = state.begin() // Try again and sign-in both load home.
+        XCTAssertTrue(state.isChecking(retry))
+        XCTAssertFalse(state.isChecking(failed))
+        XCTAssertNil(state.pendingConnectReturn)
+        state.cancelChecks()
+        XCTAssertNil(state.pendingConnectReturn)
+    }
+
+    func testNewLoadRejectsAnOlderChecksFailure() {
+        var state = SwarmLoadState()
+        let old = state.begin(), current = state.begin()
+        XCTAssertFalse(state.isChecking(old))
+        XCTAssertTrue(state.isChecking(current))
+        state.fail()
+        XCTAssertFalse(state.isChecking(current))
+    }
+
     private func instance(_ pid: Int32, bundle: String? = "so.swarms.app.macos", time: TimeInterval = 1) -> ConnectReturnInstance {
         ConnectReturnInstance(processID: pid, bundleIdentifier: bundle, launchDate: Date(timeIntervalSince1970: time))
     }

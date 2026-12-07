@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import WebKit
 #if os(macOS)
@@ -58,7 +59,15 @@ struct SwarmApp: App {
             }
             Divider()
             Button("Quit Swarm") { NSApplication.shared.terminate(nil) }
-        } label: { MacControlMenuLabel(control: model.macControl) }
+        } label: {
+            MacControlMenuLabel(control: model.macControl)
+                // This stays mounted when the main window is closed, including in a forwarded copy.
+                .onReceive(connectReturnDelegate.$pendingURL.compactMap { $0 }.receive(on: RunLoop.main)) { url in
+                    connectReturnDelegate.pendingURL = nil
+                    openWindow(id: "main")
+                    model.connected(url)
+                }
+        }
         #else
         WindowGroup("Swarm") { content }
         #endif
@@ -84,14 +93,7 @@ struct SwarmApp: App {
                 }
             }
             #endif
-            #if os(macOS)
-            .onReceive(connectReturnDelegate.$pendingURL) { url in
-                if let url {
-                    connectReturnDelegate.pendingURL = nil
-                    model.connected(url)
-                }
-            }
-            #else
+            #if os(iOS)
             .onOpenURL { url in
                 // Only the browser authentication session may exchange sign-in credentials.
                 if ConnectReturn.isCallback(url) { model.connected(url) }
@@ -126,7 +128,8 @@ final class ConnectReturnAppDelegate: NSObject, NSApplicationDelegate, Observabl
         guard let pid = ConnectReturnDuplicate.target(for: url, isColdStart: !finishedLaunching,
                   current: instance(.current), running: running.map(instance)),
               let other = running.first(where: { $0.processIdentifier == pid }) else { return false }
-        other.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
+        if #available(macOS 14.0, *) { other.activate() }
+        else { other.activate(options: [.activateAllWindows, .activateIgnoringOtherApps]) }
         if let appURL = other.bundleURL {
             // Address the running copy explicitly rather than resolving the shared scheme again.
             let configuration = NSWorkspace.OpenConfiguration()
