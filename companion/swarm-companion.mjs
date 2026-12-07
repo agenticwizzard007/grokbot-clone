@@ -66,7 +66,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { fileURLToPath } from 'node:url';
 import http from 'node:http';
 import https from 'node:https';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 const VERSION = '1.6.4';
 const W = 1280;
@@ -1770,7 +1770,13 @@ export function cloudMcpBootstrap(cli, captchaDetector) {
       const finished = request => pending.delete(request);
       this.page.on('request', requested).on('requestfinished', finished).on('requestfailed', finished);
       try {
-        await callback(); // Playwright's normal actionability and navigation-commit checks still apply.
+        try { await callback(); } // Playwright's normal actionability and navigation-commit checks still apply.
+        catch (e) {
+          // The input was delivered (Playwright logged "<action> action done") but its navigation did not commit in
+          // time, for example a slow form POST. Reporting a timeout would invite a retry and a second submit.
+          if (e?.name !== 'TimeoutError' || !/ action done/.test(String(e.message))) throw e;
+          const c = calls.getStore(); if (c) { c.loading = true; c.submitted = true; }
+        }
         record('actionMs', elapsed(start));
         const settle = performance.now();
         await this.waitForTimeout(this.context.config.timeouts?.settle ?? 150);
@@ -1798,6 +1804,23 @@ export function cloudMcpBootstrap(cli, captchaDetector) {
     if (out.length > limit) { out = out.slice(0, limit); out = out.slice(0, out.lastIndexOf('\n')); omitted = true; }
     return out + (omitted ? '\n[Compact snapshot. Use browser_find or browser_snapshot for omitted content.]' : '');
   };
+  // The subtree of the field's nearest form (else its parent) in a full YAML snapshot, or null.
+  const fieldRegion = (text, ref) => {
+    const lines = text.split('\n');
+    const at = lines.findIndex(line => line.includes(`[ref=${ref}]`));
+    if (at < 0) return null;
+    const indentOf = line => line.search(/\S/);
+    const ancestors = [];
+    for (let i = at - 1, indent = indentOf(lines[at]); i >= 0 && indent > 0; i--) {
+      const own = indentOf(lines[i]);
+      if (own >= 0 && own < indent && /^\s*- /.test(lines[i])) { ancestors.push(i); indent = own; }
+    }
+    const top = ancestors.find(i => /^\s*- form(?:\s|:|$)/.test(lines[i])) ?? ancestors[0] ?? at;
+    const base = indentOf(lines[top]);
+    let end = top + 1;
+    while (end < lines.length && (lines[end].trim() === '' || indentOf(lines[end]) > base)) end++;
+    return lines.slice(top, end).join('\n');
+  };
   const previous = new WeakMap();
   const changing = new Set(['browser_navigate','browser_navigate_back','browser_click','browser_type','browser_fill_form','browser_select_option','browser_press_key','browser_drag','browser_file_upload','browser_handle_dialog','browser_tabs','browser_wait_for']);
   for (const tool of tools.browserTools) {
@@ -1816,36 +1839,63 @@ export function cloudMcpBootstrap(cli, captchaDetector) {
       if (!tab || tab.modalStates().length || response._errors.length) return;
       if (!automatic && name !== 'browser_snapshot') return;
       const c = calls.getStore();
-      const stateStart = performance.now();
-      // Combine readiness and the existing CAPTCHA check in one cheap page evaluation.
-      const state = await tab.page.evaluate(`(() => ({url:location.href,title:document.title,readyState:document.readyState,captcha:(${captchaDetector})()}))()`);
-      record('stateMs', elapsed(stateStart));
-      if (c) c.captcha = state.captcha?.kind ? state.captcha : null;
-      response.addTextResult(`### Page\n- Page URL: ${state.url}\n- Page Title: ${state.title}\nReady state: ${state.readyState}${state.readyState !== 'complete' || c?.loading ? '\nPage is still loading. Use browser_find or browser_wait_for for the content you need.' : ''}`);
-      if (c?.pendingRequests) response.addTextResult('Page has pending requests; content may still change. Wait for the specific text you need before relying on it.');
-      if (!automatic) return;
-      let root;
-      const fields = name === 'browser_fill_form' ? params.fields : name === 'browser_type' || name === 'browser_select_option' ? [params] : [];
-      // A field edit needs its form/parent, not a new full-page accessibility traversal.
-      if (fields.length && !params.submit) {
-        const target = await tab.targetLocator(fields[0]);
-        root = target.locator.locator('xpath=ancestor::form[1]');
-        if (!await root.count()) root = target.locator.locator('xpath=..');
-      }
-      const snap = await tab.captureSnapshot(root, root ? 6 : undefined, false, undefined, 'text', false);
-      let text = compact(snap.ariaSnapshot, root ? 4000 : 12000);
-      const old = previous.get(tab);
-      if (!root && name === 'browser_click' && old?.url === state.url) {
-        const oldLines = new Set(old.text.split('\n'));
-        const changed = text.split('\n').filter(line => !oldLines.has(line));
-        const newLines = new Set(text.split('\n'));
-        const removed = old.text.split('\n').some(line => !newLines.has(line));
-        const diff = changed.join('\n');
-        if (diff.length < text.length / 2) text = `Changed elements:\n${diff || '(no new elements)'}${removed ? '\nSome previous elements were removed. Use browser_snapshot if needed.' : ''}`;
-      }
-      if (!root) previous.set(tab, {url:state.url, text:compact(snap.ariaSnapshot)});
-      else previous.delete(tab);
-      response.addTextResult(`${root ? 'Field region.\n' : ''}### Snapshot\n\`\`\`yaml\n${text}\n\`\`\``);
+      if (c?.submitted) response.addTextResult('The action was performed and the page is still loading its response. Do not repeat it: use browser_wait_for or browser_snapshot to see the result.');
+      // A dialog can open after the action settled (for example an alert 200 ms after a click). Page reads block
+      // while it is open, so race them against modal states; the response then reports the dialog to handle.
+      const results = [];
+      let abandoned = false;
+      const observe = async () => {
+        const stateStart = performance.now();
+        let state;
+        try {
+          // Combine readiness and the existing CAPTCHA check in one cheap page evaluation.
+          state = await tab.page.evaluate(`(() => ({url:location.href,title:document.title,readyState:document.readyState,captcha:(${captchaDetector})()}))()`);
+        } catch (e) {
+          if (!c?.submitted) throw e;
+          state = {url:tab.page.url(), title:'', readyState:'loading', captcha:null}; // the document is being replaced
+        }
+        record('stateMs', elapsed(stateStart));
+        if (abandoned) return;
+        if (c) c.captcha = state.captcha?.kind ? state.captcha : null;
+        results.push(`### Page\n- Page URL: ${state.url}\n- Page Title: ${state.title}\nReady state: ${state.readyState}${state.readyState !== 'complete' || c?.loading ? '\nPage is still loading. Use browser_find or browser_wait_for for the content you need.' : ''}`);
+        if (c?.pendingRequests) results.push('Page has pending requests; content may still change. Wait for the specific text you need before relying on it.');
+        if (!automatic) return;
+        const fields = name === 'browser_fill_form' ? params.fields : name === 'browser_type' || name === 'browser_select_option' ? [params] : [];
+        // A field edit shows only its form or parent. The capture still covers the whole page: a region-only
+        // capture would replace the page's ref map, and refs from the previous full snapshot would stop resolving.
+        let ref = null;
+        if (fields.length && !params.submit) {
+          ref = /^(f\d+)?e\d+$/.test(fields[0].target) ? fields[0].target : null;
+          if (!ref) {
+            const target = await tab.targetLocator(fields[0]).catch(() => null);
+            // Refs are cached per element, so the single-element capture names the same ref as the full one below.
+            const own = target && await target.locator.ariaSnapshot({mode:'ai', depth:0, timeout:1000}).catch(() => '');
+            ref = own?.match(/\[ref=((?:f\d+)?e\d+)\]/)?.[1] ?? null;
+          }
+        }
+        let snap;
+        try { snap = await tab.captureSnapshot(undefined, undefined, false, undefined, 'text', false); }
+        catch (e) { if (!c?.submitted) throw e; return; }
+        if (abandoned || snap.modalStates?.length) return;
+        const full = compact(snap.ariaSnapshot);
+        const region = ref ? fieldRegion(snap.ariaSnapshot, ref) : null;
+        let text = region ? compact(region, 4000) : full;
+        const old = previous.get(tab);
+        if (!region && name === 'browser_click' && old?.url === state.url) {
+          const oldLines = new Set(old.text.split('\n'));
+          const changed = text.split('\n').filter(line => !oldLines.has(line));
+          const newLines = new Set(text.split('\n'));
+          const removed = old.text.split('\n').some(line => !newLines.has(line));
+          const diff = changed.join('\n');
+          if (diff.length < text.length / 2) text = `Changed elements:\n${diff || '(no new elements)'}${removed ? '\nSome previous elements were removed. Use browser_snapshot if needed.' : ''}`;
+        }
+        previous.set(tab, {url:state.url, text:full});
+        results.push(`${region ? 'Field region.\n' : ''}### Snapshot\n\`\`\`yaml\n${text}\n\`\`\``);
+      };
+      const modal = await tab._raceAgainstModalStates(observe);
+      abandoned = true;
+      // When a dialog won the race, the response's own modal state section tells the Bot to handle it.
+      if (!modal.length) for (const text of results) response.addTextResult(text);
     };
   }
   const call = tools.BrowserBackend.prototype.callTool;
@@ -1860,6 +1910,12 @@ export function cloudMcpBootstrap(cli, captchaDetector) {
     });
   };
 }
+
+/** MCP flags for the cloud adapter. Actions keep the stock 5 second budget: a shorter one turned slow submits
+ * into errors that invite a duplicate retry. Navigation is bounded by the adapter's commit-aware handling. */
+export const CLOUD_MCP_ARGS = Object.freeze(['--timeout-navigation', '3000', '--timeout-action', '5000', '--codegen', 'none', '--snapshot-mode', 'none']);
+/** Identifies the cloud browser adapter (its code and MCP flags), so latency artifacts name what they measured. */
+export const cloudAdapterSha256 = () => createHash('sha256').update(cloudMcpBootstrap.toString()).update(JSON.stringify(CLOUD_MCP_ARGS)).digest('hex');
 
 /** A minimal MCP client over stdio (newline-delimited JSON-RPC). */
 class McpProcess {
@@ -2315,7 +2371,7 @@ async function createScreen(botId) {
         fs.mkdirSync(out, { recursive: true });
         mcp = await new McpProcess(PLAYWRIGHT_MCP, ['--cdp-endpoint', `http://127.0.0.1:${cdpPort}`, '--output-dir', out, '--image-responses', 'allow',
           '--timeout-settle', String(bounded(process.env.SWARM_BROWSER_SETTLE_MS ?? '150', 150, 0, 2000)),
-          ...(process.env.SWARM_BROWSER_FAST !== '0' ? ['--timeout-navigation', '3000', '--timeout-action', '3000', '--codegen', 'none', '--snapshot-mode', 'none'] : [])], out).init();
+          ...(process.env.SWARM_BROWSER_FAST !== '0' ? CLOUD_MCP_ARGS : [])], out).init();
         return mcp;
       })().finally(() => { mcpStarting = null; }));
     };
