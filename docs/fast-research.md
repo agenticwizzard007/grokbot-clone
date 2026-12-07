@@ -13,8 +13,10 @@ key and an explicit scraper, Brave runs first and that scraper is the fallback.
 Unset, empty and `none` disable scraping. `auto` is not accepted. There are no
 Tavily or Exa provider paths. API keys are read through `env.ts` and never logged.
 
-Without a Brave key or an explicit scraper, `search_web` returns a tool error
-without making a network request:
+Without a Brave key or an explicit scraper (an invalid `SEARCH_PROVIDER` counts
+as unconfigured), `search_web` is not offered at all and `research_web` becomes a
+URL reader whose schema requires `urls` and omits `queries`. A direct call that
+still reaches `search_web` returns a tool error without making a network request:
 
 > Server web search is not configured. Use your built-in web search if you have one; otherwise use find_places for places or fetch_url only on URLs you already have. Never guess a domain.
 
@@ -22,18 +24,19 @@ When FR-A confirms native search support for the selected plan and approval
 policy, `search_web` is omitted from the offered catalog and CLI MCP manifest.
 `research_web` is marked as a URL reader with server search unavailable: its schema requires `urls` and omits
 `queries`. It complements native search without offering a second search tool.
-API models, including those without provider search, retain the server search
-schemas. Free `find_places` and `fetch_url` stay available in either mode.
+API models with a configured server search provider retain the server search
+schemas. Free `find_places` and `fetch_url` stay available in every mode.
 
 FR-A integration: tool selection calls the shared
-`nativeWebSearchEnabled(userId, botId)` helper from
-`server/src/cli/native-web-search.ts`. It respects the pinned run's billing,
-approval policy and advertised CLI capability. Older or unconfirmed remote
+`nativeWebSearchForTurn(userId, botId, roomId)` helper from
+`server/src/cli/native-web-search.ts`, the same value `loop.ts` sends to the CLI
+as `webSearch`. It respects the pinned run's billing, approval policy and
+advertised CLI capability, and is false for group turns and internal runs, so
+those keep `search_web` when server search is configured. Older or unconfirmed remote
 bridges and tenant workers without confirmed support retain `search_web` and
 the `research_web` search schema, so configured server search remains usable.
 
-This branch is stacked on FR-A PR #447 at
-`2f16da756ad9610cd3b851ed35201367420f3b30`. PR #448 keeps `main` as its base;
+This branch is stacked on FR-A PR #447 (branch `fr-native-search`). PR #448 keeps `main` as its base;
 merge #447 first, then #448. No local approximation of the helper remains.
 
 Search requests have a three-second provider timeout and a twelve-second
@@ -48,6 +51,16 @@ results, other tools or the user. Supplying `urls` always skips server search,
 even when `queries` or a search provider are configured. It deduplicates URLs,
 reads up to five pages concurrently, and returns at most 1,500 passage characters
 per source plus numbered citation instructions. No search key is needed.
+
+For places, the routing prompt asks for native search (or `search_web`) plus at
+most one `find_places` call, answering directly when that already gives five
+good options. `research_web` is only for specific gaps, and independent calls go
+in the same round instead of a serial native search, `find_places`,
+`research_web` chain. The target is an answer in under 20 seconds.
+
+The `browser_navigate` description is a Swarm override applied by
+`scripts/gen-browser-tools.mjs` (`DESCRIPTION_OVERRIDES`), so regenerating
+`server/src/computers/browser-tools.ts` keeps it.
 
 When `urls` is omitted, the full API schema can search one to three queries
 concurrently if server search is configured; otherwise it returns the same

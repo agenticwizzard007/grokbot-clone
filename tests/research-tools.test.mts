@@ -9,7 +9,7 @@ import type { FetchedResource, SafeFetchOptions } from '../server/src/agent/web-
 
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'research-fixture-'));
 Object.assign(process.env, { NODE_ENV: 'test', SWARM_ROLE: 'standalone', SESSION_SECRET: 'research-fixture', DB_PATH: path.join(temp, 'test.db'), FILES_DIR: path.join(temp, 'files'), COMPUTER_PROVIDER: 'local', COMPOSIO_API_KEY: '', INKBOX_TUNNEL: '0', BRAVE_SEARCH_API_KEY: '', TAVILY_API_KEY: '', EXA_API_KEY: '', GOOGLE_PLACES_API_KEY: '', SEARCH_PROVIDER: 'none' });
-const { parseBingHtml, parseDdgHtml, searchDestination, searchProviders, researchConfig, hasRelevantResults, createResearchClient, RESEARCH_TOOLS, RESEARCH_LIMITS, SERVER_SEARCH_NOT_CONFIGURED, researchToolForModel, shapeOsmPlaces, shapeGooglePlaces } = await import('../server/src/agent/research-tools.js');
+const { parseBingHtml, parseDdgHtml, searchDestination, searchProviders, researchConfig, hasRelevantResults, createResearchClient, RESEARCH_TOOLS, RESEARCH_LIMITS, SERVER_SEARCH_NOT_CONFIGURED, researchToolForModel, serverSearchConfigured, shapeOsmPlaces, shapeGooglePlaces } = await import('../server/src/agent/research-tools.js');
 const { safeFetch } = await import('../server/src/agent/web-fetch.js');
 const { withRun } = await import('../server/src/agent/run-scope.js');
 const fixture = (name: string) => fs.readFileSync(new URL(`fixtures/research/${name}`, import.meta.url), 'utf8');
@@ -323,7 +323,7 @@ test('CORE tools remain direct in large catalogs and the CLI MCP manifest, with 
   }
   const { createBot } = await import('../server/src/bots.js');
   const { selectCli, setCliRuntime } = await import('../server/src/cli/store.js');
-  const { nativeWebSearchEnabled } = await import('../server/src/cli/native-web-search.js');
+  const { nativeWebSearchEnabled, nativeWebSearchForTurn } = await import('../server/src/cli/native-web-search.js');
   const { saveAccountPreferences } = await import('../server/src/settings.js');
   const { setOverride } = await import('../server/src/lib/flags.js');
   const { setBotBilling, planBilled } = await import('../server/src/agent/binding.js');
@@ -332,9 +332,9 @@ test('CORE tools remain direct in large catalogs and the CLI MCP manifest, with 
   const owner = 'research-manifest-fixture';
   db.prepare('INSERT INTO users(id,email,name,created_at) VALUES (?,?,?,?)').run(owner, 'research@example.test', 'Research fixture', Date.now());
   const bot = createBot(owner, { name: 'Research fixture', isPrimary: true });
-  const offered = () => functionSchemas(bot.id);
-  const checkSearch = (enabled: boolean) => {
-    const schemas = offered();
+  const offered = (ctx?: { userId: string; depth: number; roomId?: string }) => functionSchemas(bot.id, ctx);
+  const checkSearch = (enabled: boolean, ctx?: { userId: string; depth: number; roomId?: string }) => {
+    const schemas = offered(ctx);
     assert.equal(schemas.some(t => t.name === 'search_web'), enabled);
     const research = schemas.find(t => t.name === 'research_web')!;
     assert.ok(research); assert.equal((research.parameters.required as string[]).includes('urls'), !enabled);
@@ -347,37 +347,60 @@ test('CORE tools remain direct in large catalogs and the CLI MCP manifest, with 
   };
   selectCli(owner, null); saveAccountPreferences(owner, { apiApprovalLevel: 'every_action' });
   assert.deepEqual(withUsage({ userId: owner, botId: bot.id }, () => serverTools()), [], 'API without provider search retains server tools');
-  checkSearch(true);
-  await t.test('plan-billed bridge without confirmed native search keeps configured server search; supported runtime gets URL-only research', () => {
-    process.env.BRAVE_SEARCH_API_KEY = 'manifest-brave-fixture';
+  await t.test('without a server search provider, search_web is not offered and research_web requires urls', () => {
+    assert.equal(serverSearchConfigured(), false);
+    const reader = checkSearch(false);
+    assert.deepEqual(reader.parameters.required, ['question', 'urls']);
+    assert.match(reader.description, /Server web search is not configured/);
     try {
-      for (const provider of ['codex', 'claude'] as const) {
-        selectCli(owner, provider);
-        setCliRuntime(owner, 'bridge'); // No advertised capability: an unconfirmed Connect your computer bridge.
-        assert.equal(withUsage({ userId: owner, botId: bot.id }, () => planBilled()), true);
-        assert.equal(nativeWebSearchEnabled(owner, bot.id), false);
-        assert.deepEqual(searchProviders(researchConfig()), ['brave']);
-        const fallback = checkSearch(true);
-        assert.ok('queries' in (fallback.parameters.properties as object));
-        setCliRuntime(owner, 'server');
-        assert.equal(nativeWebSearchEnabled(owner, bot.id), true);
-        const reader = checkSearch(false);
-        assert.deepEqual(reader.parameters.required, ['question', 'urls']);
-        assert.equal('queries' in (reader.parameters.properties as object), false);
-      }
-    } finally { process.env.BRAVE_SEARCH_API_KEY = ''; setCliRuntime(owner, 'server'); }
+      for (const mode of ['bing', 'duckduckgo']) { process.env.SEARCH_PROVIDER = mode; assert.equal(serverSearchConfigured(), true); checkSearch(true); }
+      process.env.SEARCH_PROVIDER = 'typo'; assert.equal(serverSearchConfigured(), false, 'an invalid SEARCH_PROVIDER is unconfigured'); checkSearch(false);
+      process.env.SEARCH_PROVIDER = 'none'; process.env.BRAVE_SEARCH_API_KEY = 'manifest-brave-fixture'; checkSearch(true);
+    } finally { process.env.SEARCH_PROVIDER = 'none'; process.env.BRAVE_SEARCH_API_KEY = ''; }
   });
-  for (const provider of ['codex', 'claude'] as const) {
-    selectCli(owner, provider);
-    assert.match(checkSearch(false).description, /Server search is unavailable.*built-in search/);
-  }
-  // Per-bot billing overrides the account preference; approval policy is checked independently.
-  setOverride(owner, 'per_bot_binding', 'on');
-  setBotBilling(owner, bot.id, 'api'); checkSearch(true);
-  selectCli(owner, null); setBotBilling(owner, bot.id, 'plan_codex');
-  checkSearch(true); // The account asks before every action, so native search is off.
-  saveAccountPreferences(owner, { apiApprovalLevel: 'standard' }); checkSearch(false);
-  setOverride(owner, 'per_bot_binding', null); setBotBilling(owner, bot.id, null);
+  process.env.BRAVE_SEARCH_API_KEY = 'manifest-brave-fixture';
+  try {
+    checkSearch(true);
+    await t.test('plan-billed bridge without confirmed native search keeps configured server search; supported runtime gets URL-only research', () => {
+      try {
+        for (const provider of ['codex', 'claude'] as const) {
+          selectCli(owner, provider);
+          setCliRuntime(owner, 'bridge'); // No advertised capability: an unconfirmed Connect your computer bridge.
+          assert.equal(withUsage({ userId: owner, botId: bot.id }, () => planBilled()), true);
+          assert.equal(nativeWebSearchEnabled(owner, bot.id), false);
+          assert.deepEqual(searchProviders(researchConfig()), ['brave']);
+          const fallback = checkSearch(true);
+          assert.ok('queries' in (fallback.parameters.properties as object));
+          setCliRuntime(owner, 'server');
+          assert.equal(nativeWebSearchEnabled(owner, bot.id), true);
+          const reader = checkSearch(false);
+          assert.deepEqual(reader.parameters.required, ['question', 'urls']);
+          assert.equal('queries' in (reader.parameters.properties as object), false);
+        }
+      } finally { setCliRuntime(owner, 'server'); }
+    });
+    for (const provider of ['codex', 'claude'] as const) {
+      selectCli(owner, provider);
+      assert.match(checkSearch(false).description, /Server search is unavailable.*built-in search/);
+    }
+    await t.test('search_web is hidden exactly when native search is passed to the CLI: not for internal runs or group turns', () => {
+      assert.equal(nativeWebSearchForTurn(owner, bot.id), true); checkSearch(false);
+      withUsage({ userId: owner, botId: bot.id, audience: 'internal' }, () => {
+        assert.equal(nativeWebSearchForTurn(owner, bot.id), false); checkSearch(true);
+      });
+      withUsage({ userId: owner, botId: bot.id, audience: 'user' }, () => checkSearch(false));
+      assert.equal(nativeWebSearchForTurn(owner, bot.id, 'room_fixture'), false);
+      checkSearch(true, { userId: owner, depth: 0, roomId: 'room_fixture' });
+      checkSearch(false, { userId: owner, depth: 0 });
+    });
+    // Per-bot billing overrides the account preference; approval policy is checked independently.
+    setOverride(owner, 'per_bot_binding', 'on');
+    setBotBilling(owner, bot.id, 'api'); checkSearch(true);
+    selectCli(owner, null); setBotBilling(owner, bot.id, 'plan_codex');
+    checkSearch(true); // The account asks before every action, so native search is off.
+    saveAccountPreferences(owner, { apiApprovalLevel: 'standard' }); checkSearch(false);
+    setOverride(owner, 'per_bot_binding', null); setBotBilling(owner, bot.id, null);
+  } finally { process.env.BRAVE_SEARCH_API_KEY = ''; }
   assert.equal(activityFor('search_web').kind, 'searching_web'); assert.equal(activityFor('research_web').kind, 'reading_web');
   process.env.SEARCH_PROVIDER = 'none';
   try {
@@ -390,18 +413,27 @@ test('CORE tools remain direct in large catalogs and the CLI MCP manifest, with 
   } finally { process.env.SEARCH_PROVIDER = 'none'; }
 });
 
-test('native-search schema offers only explicit URL reading and leaves API schemas unchanged', () => {
-  for (const tool of RESEARCH_TOOLS) assert.equal(researchToolForModel(tool, false), tool);
-  assert.equal(researchToolForModel(RESEARCH_TOOLS.find(t => t.name === 'search_web')!, true), undefined);
-  const reader = researchToolForModel(RESEARCH_TOOLS.find(t => t.name === 'research_web')!, true)!;
-  assert.equal(reader.effect, 'read'); assert.deepEqual(reader.parameters.required, ['question', 'urls']);
-  assert.equal((reader.parameters.properties as any).urls.maxItems, 5);
-  assert.equal((reader.parameters.properties as any).queries, undefined);
+test('research schemas: search_web only with server search and no native search; otherwise research_web requires urls', () => {
+  for (const tool of RESEARCH_TOOLS) assert.equal(researchToolForModel(tool, { nativeSearch: false, serverSearch: true }), tool);
+  for (const search of [{ nativeSearch: true, serverSearch: true }, { nativeSearch: true, serverSearch: false }, { nativeSearch: false, serverSearch: false }]) {
+    assert.equal(researchToolForModel(RESEARCH_TOOLS.find(t => t.name === 'search_web')!, search), undefined);
+    const reader = researchToolForModel(RESEARCH_TOOLS.find(t => t.name === 'research_web')!, search)!;
+    assert.equal(reader.effect, 'read'); assert.deepEqual(reader.parameters.required, ['question', 'urls']);
+    assert.equal((reader.parameters.properties as any).urls.maxItems, 5);
+    assert.equal((reader.parameters.properties as any).queries, undefined);
+    assert.match(reader.description, search.nativeSearch ? /built-in web search results/ : /Server web search is not configured/);
+    assert.doesNotMatch(reader.description, /[\u2013\u2014]/);
+    for (const name of ['find_places', 'fetch_url']) { const tool = RESEARCH_TOOLS.find(t => t.name === name); if (tool) assert.equal(researchToolForModel(tool, search), tool); }
+  }
+  assert.equal(serverSearchConfigured({}), false);
+  assert.equal(serverSearchConfigured({ braveKey: 'fixture' }), true);
+  assert.equal(serverSearchConfigured({ searchProvider: 'duckduckgo' }), true);
+  assert.equal(serverSearchConfigured({ braveKey: 'fixture', searchProvider: 'typo' }), false);
 });
 
 test('routing prompt covers information, interactive exceptions, known URLs, places and citations with no long dashes', () => {
   const prompt = fs.readFileSync(new URL('../server/src/agent/prompt.ts', import.meta.url), 'utf8');
-  for (const phrase of ['questions, lookups, recommendations, comparisons, news, prices and facts', 'built-in web search', 'Do not open the browser or computer', 'sign in, fill forms, book, buy, post', 'JS-only pages that fetch_url cannot read', 'when the user asks to watch', 'Never guess a domain', 'find_places plus a web search for reviews', '5 by default', 'one or two tool rounds', 'Cite every claim with a link', 'research_web urls for parallel reading without server search']) assert.ok(prompt.includes(phrase), phrase);
+  for (const phrase of ['questions, lookups, recommendations, comparisons, news, prices and facts', 'built-in web search', 'Do not open the browser or computer', 'sign in, fill forms, book, buy, post', 'JS-only pages that fetch_url cannot read', 'when the user asks to watch', 'Never guess a domain', 'at most one find_places call', 'answer from those when they already give 5 good options', 'research_web only to fill specific gaps', 'Do not chain native search, then find_places, then research_web', 'under 20 seconds', '5 by default', 'one or two tool rounds', 'Cite every claim with a link', 'research_web urls for parallel reading without server search']) assert.ok(prompt.includes(phrase), phrase);
   assert.doesNotMatch(prompt, /[\u2013\u2014]/);
   for (const file of ['research-tools.ts', 'web-fetch-tools.ts']) assert.doesNotMatch(fs.readFileSync(new URL(`../server/src/agent/${file}`, import.meta.url), 'utf8'), /[\u2013\u2014]/);
   for (const file of ['cloudvm.ts', 'local.ts', 'orgo.ts']) {
@@ -410,6 +442,31 @@ test('routing prompt covers information, interactive exceptions, known URLs, pla
   }
   const browser = fs.readFileSync(new URL('../server/src/computers/browser-tools.ts', import.meta.url), 'utf8');
   assert.match(browser, /for interactive work; for reading or researching use web search, research_web or fetch_url/);
+  // The wording lives in the generator, so regenerating browser-tools.ts keeps it.
+  const generator = fs.readFileSync(new URL('../scripts/gen-browser-tools.mjs', import.meta.url), 'utf8');
+  const override = generator.match(/browser_navigate: '([^']+)'/)?.[1];
+  assert.ok(override && browser.includes(JSON.stringify(override)), 'browser_navigate override matches the generated file');
+  assert.match(generator, /DESCRIPTION_OVERRIDES\[name\] \?\? t\.description/);
+  assert.doesNotMatch(generator, /[\u2013\u2014]/);
   const llm = fs.readFileSync(new URL('../server/src/lib/llm.ts', import.meta.url), 'utf8');
   assert.match(llm, /type: 'openrouter:web_search'/); assert.match(llm, /type: 'web_search'/);
+});
+
+test('no computer provider prompt says to do all web work in the browser', async () => {
+  const { PROMPT, cloudvmProvider } = await import('../server/src/computers/cloudvm.js');
+  const { orgoProvider } = await import('../server/src/computers/orgo.js');
+  const { localProvider } = await import('../server/src/computers/local.js');
+  const routing = 'For public information, use built-in web search or search_web/research_web and fetch_url without opening the computer. Use browser_* only for signing in, forms, booking, buying, posting, interactive or JS-only pages that fetch_url cannot read, or when the user asks to watch.';
+  assert.ok(PROMPT.includes(routing), 'cloud computer prompt opens browser guidance with the routing rule');
+  assert.ok(PROMPT.indexOf(routing) < PROMPT.indexOf('browser_navigate'), 'routing comes before browser instructions');
+  for (const prompt of [PROMPT, cloudvmProvider.promptLine, orgoProvider.promptLine, localProvider.promptLine, localProvider.promptFor?.('prompt-fixture') ?? '']) {
+    assert.doesNotMatch(prompt, /Do all web work/); assert.doesNotMatch(prompt, /[\u2013\u2014]/);
+  }
+  // Every provider variant, including ones chosen by environment at load time (Mac, desktop, browser only).
+  for (const dir of ['../server/src/computers/', '../server/src/agent/', '../companion/']) {
+    for (const file of fs.readdirSync(new URL(dir, import.meta.url))) {
+      if (!/\.(ts|mjs)$/.test(file)) continue;
+      assert.doesNotMatch(fs.readFileSync(new URL(dir + file, import.meta.url), 'utf8'), /Do all web work/, file);
+    }
+  }
 });

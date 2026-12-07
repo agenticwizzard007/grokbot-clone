@@ -25,6 +25,10 @@ export function searchProviders(config: ResearchConfig): SearchProvider[] {
   if (mode === 'bing' || mode === 'duckduckgo') return [...providers, mode];
   throw new Error('SEARCH_PROVIDER must be none, bing or duckduckgo.');
 }
+/** True when search_web can run: a Brave key or an explicit bing/duckduckgo opt-in. An invalid SEARCH_PROVIDER counts as unconfigured. */
+export function serverSearchConfigured(config: ResearchConfig = researchConfig()): boolean {
+  try { return searchProviders(config).length > 0; } catch { return false; }
+}
 
 export interface SearchResult { title: string; url: string; snippet: string }
 type Node = DefaultTreeAdapterMap['node'];
@@ -375,18 +379,23 @@ export const RESEARCH_TOOLS: ToolDef[] = [
   { name: 'research_web', description: 'Read explicit urls from native search results, other tools or the user in parallel without server search or a computer. If urls are omitted, server search must be configured to search up to 3 queries. Reads at most 5 distinct pages within about 12 seconds. Returns short source passages and numbered citation instructions [n](url). Prefer this for quick comparisons and recommendations. Never guess domains.',
     parameters: obj({ question: textSchema, urls: urlsSchema, queries: { type: 'array', minItems: 1, maxItems: 3, items: textSchema }, max_pages: countSchema(5) }, ['question']),
     effect: 'read', activity: 'reading_web', label: 'Researching the web', impl: async a => result(`Research: ${clip((a.urls ?? a.queries ?? [a.question]).join('; '), 400)}`, () => researchWeb(a)) },
-  { name: 'find_places', description: 'Find restaurants, bars, hotels or shops near a city or address without a computer. Free OpenStreetMap results include location and known details, without ratings. Google Places is used only when configured; ratings are attributed to Google Maps. Pair with web search for reviews and give a short ranked list of 5 by default with name, why, sourced rating if known, area/address and link. Never invent ratings.',
+  { name: 'find_places', description: 'Find restaurants, bars, hotels or shops near a city or address without a computer. Free OpenStreetMap results include location and known details, without ratings. Google Places is used only when configured; ratings are attributed to Google Maps. One call is usually enough. Pair with web search for reviews and give a short ranked list of 5 by default with name, why, sourced rating if known, area/address and link. Never invent ratings.',
     parameters: obj({ query: textSchema, near: textSchema, limit: countSchema(10) }, ['query', 'near']),
     effect: 'read', activity: 'searching_web', label: 'Finding places', impl: async a => result(`Places: ${clip(a.query, 200)} near ${clip(a.near, 200)}`, () => findPlaces(a)) },
 ];
 
-/** Native-search models see a URL reader, never a duplicate server search entry point. */
-export function researchToolForModel(tool: ToolDef, nativeSearch: boolean): ToolDef | undefined {
-  if (!nativeSearch) return tool;
+/**
+ * search_web is offered only when server search can run and the model has no native search.
+ * Otherwise research_web becomes a URL reader that requires urls, so no tool is offered that can only fail.
+ */
+export function researchToolForModel(tool: ToolDef, search: { nativeSearch: boolean; serverSearch: boolean }): ToolDef | undefined {
+  if (!search.nativeSearch && search.serverSearch) return tool;
   if (tool.name === 'search_web') return undefined;
   if (tool.name !== 'research_web') return tool;
   return { ...tool,
-    description: 'Read up to 5 explicit URLs from your built-in web search results, other tools or the user in parallel. Server search is unavailable in this mode: use built-in search first and supply urls. Returns short passages and numbered citations [n](url), without opening a computer. Never guess a domain.',
+    description: search.nativeSearch
+      ? 'Read up to 5 explicit URLs from your built-in web search results, other tools or the user in parallel. Server search is unavailable in this mode: use built-in search first and supply urls. Returns short passages and numbered citations [n](url), without opening a computer. Never guess a domain.'
+      : 'Read up to 5 explicit URLs from other tools or the user in parallel. Server web search is not configured, so supply urls; use find_places for places. Returns short passages and numbered citations [n](url), without opening a computer. Never guess a domain.',
     parameters: obj({ question: textSchema, urls: urlsSchema, max_pages: countSchema(5) }, ['question', 'urls']),
   };
 }

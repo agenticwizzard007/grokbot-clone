@@ -1,6 +1,6 @@
 import { CHECKPOINT_TOOLS } from './checkpoints.js';
 import { asksBeforeEveryAction, MAX_APPROVAL_PREFIX } from './approval-level.js';
-import { nativeWebSearchEnabled } from '../cli/native-web-search.js';
+import { nativeWebSearchForTurn } from '../cli/native-web-search.js';
 import { db, now } from '../db.js';
 import { botTargetChoice, listVisibleAgents, resolveBotTarget } from '../bots.js';
 import { BROWSER_TOOLS } from '../computers/browser-tools.js';
@@ -48,7 +48,7 @@ import { WORKFLOW_TOOLS } from './workflow-tools.js';
 import { WORKFLOW_PLAN_TOOLS } from './workflow-plan-tools.js';
 import { DELIVERABLE_TOOLS } from './deliverable-tools.js';
 import { WEB_FETCH_TOOLS } from './web-fetch-tools.js';
-import { RESEARCH_TOOLS, researchToolForModel } from './research-tools.js';
+import { RESEARCH_TOOLS, researchToolForModel, serverSearchConfigured } from './research-tools.js';
 import { readArtifact, recordArtifact } from '../deliverables/index.js';
 import { savedFileFor } from '../deliverables/saved-files.js';
 import { accountPreferences } from '../settings.js';
@@ -929,8 +929,9 @@ export function functionSchemas(botId?: string, ctx?: Pick<ToolCtx, 'userId' | '
   const canCreate = !!bot?.is_primary && !bot.hidden && bot.kind !== 'room';
   const uiAvailable = !!botId && uiToolsOffered({ botId, ...ctx });
   const handoffsAvailable = !!bot && bot.kind !== 'room' && (!ctx?.userId || ctx.userId === bot.user_id) && handoffsEnabled(bot.user_id);
-  const nativeSearch = nativeWebSearchEnabled(ctx?.userId ?? bot?.user_id ?? currentUserId(), botId ?? currentBotId());
-  const offeredTools = TOOLS.flatMap(tool => { const offered = researchToolForModel(tool, nativeSearch); return offered ? [offered] : []; });
+  // The same decision loop.ts sends to the CLI as webSearch, so a turn never loses both search paths.
+  const search = { nativeSearch: nativeWebSearchForTurn(ctx?.userId ?? bot?.user_id ?? currentUserId(), botId ?? currentBotId(), ctx?.roomId), serverSearch: serverSearchConfigured() };
+  const offeredTools = TOOLS.flatMap(tool => { const offered = researchToolForModel(tool, search); return offered ? [offered] : []; });
   return offeredTools.filter(t => !handoffToolNames.has(t.name) || handoffsAvailable).filter((t) => (!UI_TOOL_NAMES.has(t.name) || uiAvailable) && (!botId || allowedDuringSetup(botId, t.name)) && (t.name !== 'save_agent_setup' || !!botId && isConfiguring(botId)))
     .filter(t => !REQUIREMENTS_TOOL_NAMES.has(t.name) || uiAvailable && !!bot && uiAdaptEnabled(db, bot.user_id))
     .filter(t => !ROUTINE_FOLLOWUP_TOOL_NAMES.has(t.name) || routineFollowupsOffered(ctx?.jobId))
