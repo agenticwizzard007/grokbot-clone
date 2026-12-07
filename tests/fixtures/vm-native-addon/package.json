@@ -1,0 +1,9 @@
+{
+  "name": "vm-native-addon-fixture",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "install": "node-gyp rebuild",
+    "test": "node -e \"if (require('./build/Release/fixture.node').answer !== 42) process.exit(1)\""
+  }
+}

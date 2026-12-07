@@ -3,12 +3,17 @@ import { after, afterEach, mock, test } from 'node:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import http from 'node:http';
+import {once} from 'node:events';
+import {WebSocket} from 'ws';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-image-test-'));
-Object.assign(process.env, { DB_PATH: path.join(root, 'app.db'), FILES_DIR: path.join(root, 'files'), SESSION_SECRET: 'isolated-image-test', COMPUTER_PROVIDER: 'cloudvm', VM_DRIVER: 'fake', VM_IMAGE: 'test-image:v2', VM_IMAGE_UPDATE_ON_SLEEP: '1', FLY_API_TOKEN: '', COMPOSIO_API_KEY: '' });
+Object.assign(process.env, { DB_PATH: path.join(root, 'app.db'), FILES_DIR: path.join(root, 'files'), SESSION_SECRET: 'isolated-image-test', COMPUTER_PROVIDER: 'cloudvm', VM_DRIVER: 'fake', VM_IMAGE: 'test-image:v2', VM_IMAGE_UPDATE_ON_SLEEP: '1', VM_IMAGE_UPDATE_ON_WAKE: '1', SWARM_NO_SCHEDULER: '1', FLY_API_TOKEN: 'fixture-token', FLY_VM_APP: 'fixture-vms', FLY_API_BASE: 'http://fixture.invalid', COMPOSIO_API_KEY: '' });
 const { db } = await import('../server/src/db.js');
-const { driver, suspendVm, vmFor } = await import('../server/src/computers/cloudvm.js');
-afterEach(() => mock.restoreAll());
+const { driver, suspendVm, vmFor, ensureVm, setBackgroundJobSource } = await import('../server/src/computers/cloudvm.js');
+const {attachCompanionSocket,createPairing} = await import('../server/src/computers/local.js');
+const {flyDriver} = await import('../server/src/computers/vm/fly.js');
+afterEach(() => {mock.restoreAll();setBackgroundJobSource(()=>0);});
 after(() => { db.close(); fs.rmSync(root, { recursive: true, force: true }); });
 
 function seed(id: string, image: string) {
@@ -58,4 +63,113 @@ test('a failed provider update never records the new image or discards the persi
   await assert.rejects(suspendVm('failed', 'idle'), /provider unavailable/);
   assert.equal(vmFor('failed')?.image, 'test-image:v1');
   assert.equal(vmFor('failed')?.volume_id, 'disk-failed');
+});
+
+
+async function wakeCompanion(t: any, id: string) {
+  const server=http.createServer();attachCompanionSocket(server);
+  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const ws=new WebSocket(`ws://127.0.0.1:${(server.address() as any).port}/api/companion`);
+  t.after(async()=>{ws.terminate();await new Promise<void>(resolve=>server.close(()=>resolve()));});
+  await once(ws,'open');
+  const welcome=once(ws,'message');
+  ws.send(JSON.stringify({type:'hello',token:createPairing(id,`vm-${id}`),mode:'multi',platform:'linux',capabilities:{browser:true}}));
+  const [raw]=await welcome;assert.equal(JSON.parse(String(raw)).type,'welcome');
+}
+
+test('sleeping VMs upgrade before their next agent wake, keeping the machine and volume',async t=>{
+  for(const state of ['suspended','stopped','suspending','stopping'] as const) await t.test(state,async t=>{
+    // The provider's image wins even when a stopped VM's database record is stale.
+    const id=`wake-${state}`;seed(id,state==='stopped' ? 'test-image:v2' : 'test-image:v1');
+    db.prepare('UPDATE vms SET status=? WHERE user_id=?').run(state,id);
+    const calls:string[]=[];
+    mock.method(driver,'get',async()=>({id:`machine-${id}`,state,image:'test-image:v1'}));
+    mock.method(driver,'setImage',async(machine,image)=>{
+      assert.equal(machine,`machine-${id}`);assert.equal(image,'test-image:v2');calls.push('image');
+    });
+    mock.method(driver,'start',async()=>{calls.push('start');await wakeCompanion(t,id);});
+    const [a,b]=await Promise.all([ensureVm(id),ensureVm(id)]);
+    assert.equal(a,b,'concurrent calls share one wake');
+    assert.deepEqual(calls,['image','start']);
+    assert.equal(a.ext_id,`machine-${id}`);assert.equal(a.volume_id,`disk-${id}`);
+    assert.equal(a.image,'test-image:v2');assert.equal(a.status,'running');
+  });
+});
+
+test('a suspended background job resumes on its old image without losing memory',async t=>{
+  const id='wake-busy';seed(id,'test-image:v1');
+  db.prepare("UPDATE vms SET status='suspended' WHERE user_id=?").run(id);
+  setBackgroundJobSource(userId=>userId===id ? 1 : 0);
+  mock.method(driver,'get',async()=>({id:`machine-${id}`,state:'suspended' as const,image:'test-image:v1'}));
+  const image=mock.method(driver,'setImage',async()=>{throw new Error('must not update');});
+  mock.method(driver,'start',async()=>{await wakeCompanion(t,id);});
+  await ensureVm(id);
+  assert.equal(image.mock.callCount(),0);assert.equal(vmFor(id)?.image,'test-image:v1');
+  assert.equal(vmFor(id)?.volume_id,`disk-${id}`);
+});
+
+test('a current-image VM resumes normally and an already running VM is never updated',async t=>{
+  for(const state of ['suspended','started'] as const) await t.test(state,async t=>{
+    const id=`skip-${state}`;seed(id,state==='started' ? 'test-image:v1' : 'test-image:v2');
+    db.prepare("UPDATE vms SET status='suspended' WHERE user_id=?").run(id);
+    mock.method(driver,'get',async()=>({id:`machine-${id}`,state,image:vmFor(id)!.image!}));
+    const image=mock.method(driver,'setImage',async()=>{throw new Error('must not update');});
+    const start=mock.method(driver,'start',async()=>{await wakeCompanion(t,id);});
+    if(state==='started') await wakeCompanion(t,id);
+    await ensureVm(id);
+    assert.equal(image.mock.callCount(),0);assert.equal(start.mock.callCount(),state==='started' ? 0 : 1);
+  });
+});
+
+test('a failed wake-time image update does not boot or record the new image',async()=>{
+  const id='wake-failed';seed(id,'test-image:v1');
+  db.prepare("UPDATE vms SET status='suspended' WHERE user_id=?").run(id);
+  mock.method(driver,'get',async()=>({id:`machine-${id}`,state:'suspended' as const,image:'test-image:v1'}));
+  mock.method(driver,'setImage',async()=>{throw new Error('image unavailable');});
+  const start=mock.method(driver,'start',async()=>{});
+  await assert.rejects(ensureVm(id),/image unavailable/);
+  assert.equal(start.mock.callCount(),0);assert.equal(vmFor(id)?.image,'test-image:v1');
+  assert.equal(vmFor(id)?.ext_id,`machine-${id}`);assert.equal(vmFor(id)?.volume_id,`disk-${id}`);
+});
+
+test('Fly image update waits for stop and preserves every config field, including volume and pairing',async t=>{
+  for(const state of ['suspended','suspending','stopping','stopped']) await t.test(state,async()=>{
+    const config={image:'old:v1',mounts:[{volume:'fixture-volume',path:'/home/agent'}],env:{SWARM_SERVER:'https://fixture.invalid'},files:[{guest_path:'/run/swarm/token',raw_value:'fixture'}],metadata:{swarm_user:'fixture-user'},guest:{memory_mb:2048,cpus:2}};
+    const calls:string[]=[];
+    mock.method(globalThis,'fetch',async(input,options)=>{
+      const url=new URL(String(input)),method=options?.method;
+      calls.push(`${method} ${url.pathname}${url.search}`);
+      if(url.pathname.endsWith('/stop')) return Response.json({});
+      if(url.pathname.endsWith('/wait')) return Response.json({state:url.searchParams.get('state')});
+      if(method==='POST') {
+        if(state!=='stopped') assert.match(calls.at(-2)!,/wait\?state=stopped/);
+        assert.deepEqual(JSON.parse(String(options?.body)),{config:{...config,image:'new:v2'},skip_launch:true});
+        return Response.json({});
+      }
+      return Response.json({state,instance_id:'fixture-instance',config});
+    });
+    await flyDriver.setImage('fixture-machine','new:v2');
+    assert.equal(calls.length,{suspended:4,suspending:5,stopping:3,stopped:2}[state]);
+    if(state==='suspending') assert.match(calls[1],/wait\?state=suspended/);
+    assert.equal(calls.filter(c=>c.includes('/stop') && c.startsWith('POST')).length,['suspended','suspending'].includes(state) ? 1 : 0);
+  });
+});
+
+test('Fly refuses live image replacement and a failed stop wait cannot proceed to config update',async t=>{
+  for(const state of ['started','stopping'] as const) await t.test(state,async()=>{
+    const mutations:string[]=[];
+    mock.method(globalThis,'fetch',async(input,options)=>{
+      if(options?.method!=='GET') mutations.push(String(input));
+      if(String(input).includes('/wait?')) return new Response('fixture wait failed',{status:500});
+      return Response.json({state,instance_id:'fixture-instance',config:{image:'old:v1'}});
+    });
+    await assert.rejects(flyDriver.setImage('fixture-machine','new:v2'),state==='started' ? /must be asleep/ : /fixture wait failed/);
+    assert.deepEqual(mutations,[]);
+  });
+});
+
+test('production selects the build-tools image and enables the guarded wake migration',()=>{
+  const config=fs.readFileSync(new URL('../fly.toml',import.meta.url),'utf8');
+  assert.match(config,/VM_IMAGE = "registry\.fly\.io\/swarm-team-app-vms:v2"/);
+  assert.match(config,/VM_IMAGE_UPDATE_ON_WAKE = "1"/);
 });

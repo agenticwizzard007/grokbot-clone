@@ -93,9 +93,9 @@ Compare p50 and p95 for warm chat, first request after VM sleep, desktop input a
 
 ## Rollout
 
-1. Build and publish a **new, versioned VM image** from `infra/vm-image/Dockerfile` (FFmpeg is installed there). Set `VM_IMAGE` on the app to that new tag or digest; reusing `v1` does not trigger the existing image-upgrade comparison.
+1. Build and publish a **new, versioned VM image** from `infra/vm-image/Dockerfile` (FFmpeg is installed there). The current build-tools image is `registry.fly.io/swarm-team-app-vms:v2`; see [build, verification and rollout commands](vm-build-tools.md). Publish it before releasing the app configuration selecting that tag; reusing `v1` does not trigger image-upgrade comparison.
 2. Deploy the app/companion changes and updated 15-minute idle setting together. Old companions remain compatible with the new relay, and new companions fall back to JSON with old relays.
-3. Let the existing VM upgrade process move idle VMs to the new image. Preserve the `/home/agent` volume and avoid interrupting active tasks. Check companion logs for screenshot fallback, then verify a real viewer and browser task.
+3. With `VM_IMAGE_UPDATE_ON_WAKE=1`, sleeping VMs move to the new image before their next agent-triggered wake; recorded running background jobs defer the update. Preserve the `/home/agent` volume and avoid interrupting active tasks. Check companion logs for screenshot fallback, then verify a real viewer and browser task.
 4. Compare `[latency]` timings and actual viewer FPS on representative user connections. Model generation still depends on the selected provider/model; no model or reasoning-effort settings were silently changed.
 
 These changes are verified locally, **not deployed to Fly**. This workspace has no configured Fly API token. Production model/WAN benchmarks remain outstanding.
