@@ -66,6 +66,25 @@ function restart(program: string, exitCode = 0) {
   assert.equal(child.status, exitCode, child.stderr || child.stdout);
 }
 
+test('AF-C: activation retains delivered events, while a pending pause blocks retention and admission', () => {
+  const f = fixture();
+  db.prepare('UPDATE routines SET enabled=0,activation_target=1 WHERE id=?').run(f.routine);
+  onTrigger(event(f, 'during-activation'), 'activation');
+  drainTriggerEvents(enqueue);
+  assert.equal(receipts(f).length, 1);
+  assert.equal(jobs(f).length, 0);
+  db.prepare('UPDATE routines SET enabled=1,activation_target=0 WHERE id=?').run(f.routine);
+  onTrigger(event(f, 'during-pause'), 'pause');
+  drainTriggerEvents(enqueue);
+  assert.equal(receipts(f).length, 1);
+  assert.equal(jobs(f).length, 0);
+  db.prepare('UPDATE routines SET activation_target=NULL WHERE id=?').run(f.routine);
+  drainTriggerEvents(enqueue);
+  assert.equal(jobs(f).length, 1);
+  assert.match(JSON.parse(jobs(f)[0].trigger).prompt, /during-activation/);
+  complete(f);
+});
+
 test('distinct events during queued and running work are retained and processed in one later batch', () => {
   const f = fixture();
   onTrigger(event(f, 'first'), 'first'); drainTriggerEvents(enqueue);

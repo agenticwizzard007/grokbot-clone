@@ -23,7 +23,7 @@ mock.method(globalThis, 'fetch', async input => {
 const { db } = await import('../server/src/db.js');
 const { composio } = await import('../server/src/composio.js');
 const { setEnvOverride } = await import('../server/src/env.js');
-const { initTriggers, refreshTriggerSubscription, createEventRoutine } = await import('../server/src/triggers.js');
+const { initTriggers, refreshTriggerSubscription, createEventRoutine, retryPendingEventRoutines } = await import('../server/src/triggers.js');
 const { initSubagents } = await import('../server/src/agent/subagents.js'); initSubagents();
 const { api } = await import('../server/src/routes.js');
 const app = new Hono().route('/api', api);
@@ -279,4 +279,89 @@ test('P-07: pending activation still reserves the existing routine cap', async (
     assert.equal(row('over-cap').activation_target, null);
   } finally { release.resolve(); routineLimits.maxPerBot = previousLimit; }
   assert.equal((await first).status, 200);
+});
+
+test('AF-C: background reconciliation restores failed subscriptions and honors a later pause', async () => {
+  fixture('reconnect'); fixture('stay-paused');
+  let reportError!: () => void;
+  mock.method(client.triggers, 'subscribe', async (_callback: any, _filters: any, onError: () => void) => { reportError = onError; });
+  assert.equal((await toggle('reconnect', true)).status, 200);
+  assert.equal((await toggle('stay-paused', true)).status, 200);
+  reportError();
+  assert.equal(row('reconnect').activation_target, 1);
+  assert.equal((await toggle('stay-paused', false)).status, 200);
+  await retryPendingEventRoutines();
+  assert.equal(row('reconnect').enabled, 1);
+  assert.equal(row('reconnect').activation_error, null);
+  assert.equal(row('stay-paused').enabled, 0);
+});
+
+test('AF-C: recovered app configuration restores desired subscriptions while a failed pause retries only disable', async () => {
+  fixture('restore'); fixture('pause-retry', 1);
+  db.prepare('UPDATE routines SET activation_target=1 WHERE id=?').run('restore');
+  db.prepare('UPDATE routines SET activation_target=0 WHERE id=?').run('pause-retry');
+  await refreshTriggerSubscription();
+  assert.equal(row('restore').enabled, 1);
+  await retryPendingEventRoutines();
+  assert.equal(row('pause-retry').enabled, 0);
+  assert.equal(row('pause-retry').activation_target, null);
+});
+
+test('AF-C: background retries do not overtake in-flight owner changes', async () => {
+  fixture('owner-pause', 1);
+  const started = deferred(), release = deferred();
+  mock.method(client.triggers, 'disable', async () => { started.resolve(); await release.promise; });
+  const pause = toggle('owner-pause', false);
+  await started.promise;
+  await retryPendingEventRoutines();
+  release.resolve();
+  assert.equal((await pause).status, 200);
+  assert.equal(row('owner-pause').enabled, 0);
+  assert.equal((client.triggers.enable as any).mock.callCount(), 0);
+});
+
+test('AF-C: startup installs a periodic reconciler that repairs saved intent without another event', () => {
+  fixture('periodic');
+  const child = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '--eval', `
+    import assert from 'node:assert/strict';
+    globalThis.fetch = async () => { throw Error('Network refused.'); };
+    let tick;
+    const interval = globalThis.setInterval;
+    globalThis.setInterval = (callback, delay, ...args) => {
+      if (delay === 60000) tick = callback;
+      return interval(callback, delay, ...args);
+    };
+    const { composio } = await import('./server/src/composio.ts');
+    const provider = composio().triggers;
+    provider.pusherService.connection = { channel: { subscribed: true, bind() {}, unbind() {} } };
+    provider.subscribe = async () => {};
+    provider.unsubscribe = async () => {};
+    provider.enable = async () => {};
+    provider.disable = async () => {};
+    const { initTriggers } = await import('./server/src/triggers.ts');
+    const { db } = await import('./server/src/db.ts');
+    await initTriggers(() => {});
+    assert.equal(typeof tick, 'function');
+    db.prepare("UPDATE routines SET activation_target=1 WHERE id='periodic'").run();
+    tick();
+    for(let i=0;i<50;i++) {
+      await new Promise(resolve => setImmediate(resolve));
+      if(db.prepare("SELECT enabled FROM routines WHERE id='periodic'").get().enabled) break;
+    }
+    assert.equal(db.prepare("SELECT enabled FROM routines WHERE id='periodic'").get().enabled,1);
+    db.close();
+  `], { env: process.env, encoding: 'utf8', timeout: 20_000 });
+  assert.equal(child.status, 0, child.stderr);
+});
+
+test('AF-C: bounded reconciliation rotates past persistent failures', async () => {
+  for (let i = 0; i < 51; i++) {
+    const id = `zzz-fair-${String(i).padStart(3, '0')}`;
+    fixture(id);
+    db.prepare('UPDATE routines SET activation_target=1,trigger_id=? WHERE id=?').run(i < 50 ? null : 'fixture-ready', id);
+  }
+  await retryPendingEventRoutines();
+  assert.equal(row('zzz-fair-050').enabled, 0);
+  await retryPendingEventRoutines();
+  assert.equal(row('zzz-fair-050').enabled, 1);
 });

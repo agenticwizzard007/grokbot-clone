@@ -2,6 +2,7 @@ import { isTenant, tenantId } from './deployment.js';
 import { gatewayRequest } from './runtime/gateway-client.js';
 import { db, now } from './db.js';
 import { APPS_OFF, composio } from './composio.js';
+import { legacyWorkHeld } from './security/legacy-work.js';
 import { env } from './env.js';
 import { hub } from './lib/hub.js';
 import { waitForTriggerSubscription } from './trigger-subscription.js';
@@ -18,6 +19,8 @@ import { retainTriggerEvent, drainTriggerEvents } from './trigger-events.js';
 let enqueueFn: ((botId: string, t: any) => string | void) | null = null;
 let drainTimer: ReturnType<typeof setInterval> | undefined;
 let drainScheduled = false;
+let reconciliationTimer: ReturnType<typeof setInterval> | undefined;
+let retryCursor = '';
 let subscribed = false;
 let subscriptionAttempt: Promise<void> | null = null;
 const routineChanges = new Map<string, Promise<void>>();
@@ -29,6 +32,9 @@ export const isEventSchedule = (schedule: string) => schedule.startsWith('event:
 export async function initTriggers(enqueue: (botId: string, t: any) => string | void) {
   enqueueFn = enqueue;
   drainTimer ??= setInterval(() => drainTriggerEvents(enqueueFn!), 1000).unref();
+  reconciliationTimer ??= setInterval(() => {
+    void retryPendingEventRoutines().catch(() => console.warn('[triggers] reconciliation deferred'));
+  }, 60_000).unref();
   drainTriggerEvents(enqueue);
   await reconcileEventRoutines();
 }
@@ -98,20 +104,31 @@ async function reconcileEventRoutines() {
   await Promise.allSettled(rows.map(row => setEventRoutineEnabled(row.id, !!row.target)));
 }
 
+/** Retry persisted intent in bounded, rotating batches, without overtaking owner changes. */
+export async function retryPendingEventRoutines() {
+  if (!db.open) return;
+  const rows = db.prepare(`SELECT r.id,r.activation_target target,b.user_id FROM routines r JOIN bots b ON b.id=r.bot_id
+    WHERE r.schedule LIKE 'event:%' AND r.activation_target IS NOT NULL
+    ORDER BY (r.id>?) DESC,r.id`).all(retryCursor) as { id: string; target: number; user_id: string }[];
+  const batch = rows.filter(r => (!isTenant || r.user_id === tenantId) && !routineChanges.has(r.id) && !legacyWorkHeld(r.user_id)).slice(0, 50);
+  if (batch.length) retryCursor = batch.at(-1)!.id;
+  await Promise.allSettled(batch.map(r => setEventRoutineEnabled(r.id, !!r.target)));
+}
+
 /** Live key changes must reconnect event delivery to the current project too. */
 export function refreshTriggerSubscription(): Promise<void> {
   if (isTenant) return Promise.resolve();
   subscriptionChange = subscriptionChange.catch(() => {}).then(async () => {
     await subscriptionAttempt?.catch(() => {});
     const next = env.composioEnabled ? composio() : null;
-    if (subscriptionClient === next && subscribed) return;
+    if (subscriptionClient === next && subscribed) { await retryPendingEventRoutines(); return; }
     const previous = subscriptionClient;
     subscriptionClient = null;
     subscribed = false;
     await previous?.triggers.unsubscribe();
     if (!next) { failActiveSubscriptions(); return; }
     if (!enqueueFn) return;
-    const active = db.prepare("SELECT 1 FROM routines WHERE schedule LIKE 'event:%' AND enabled=1 LIMIT 1").get();
+    const active = db.prepare("SELECT 1 FROM routines WHERE schedule LIKE 'event:%' AND COALESCE(activation_target,enabled)=1 LIMIT 1").get();
     if (active) {
       try { await retryChange(ensureSubscribed); }
       catch {
@@ -119,6 +136,7 @@ export function refreshTriggerSubscription(): Promise<void> {
         throw new Error('Event delivery could not connect. Check the connected app and retry.');
       }
     }
+    await retryPendingEventRoutines();
   });
   return subscriptionChange;
 }

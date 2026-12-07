@@ -79,3 +79,24 @@ test('a dispatched write then 503: not retried', async () => {
   assert.equal(rows(rt).length, 1);
   assert.equal(model.requests.length, 2, 'no further model call');
 });
+
+test('event failure through the real loop retries the original payload after a definition edit', async () => {
+  const { bot: botId, rt } = bot();
+  db.prepare("UPDATE routines SET schedule='event:TEST_EVENT',trigger_id=? WHERE id=?").run('fixture-retry-trigger', rt);
+  const { retainTriggerEvent, drainTriggerEvents } = await import('../server/src/trigger-events.js');
+  model.use((_body, index) => index === 0 ? { status: 503, error: { message: 'upstream overloaded' } } : { output: [msg('Processed the retained finding.')] });
+  retainTriggerEvent({ id: 'fixture-retry-trigger', eventId: 'fixture-event', payload: { finding: 'RETRY_PAYLOAD_ONLY' } });
+  drainTriggerEvents(enqueue);
+  await settleAgentJobs();
+  assert.deepEqual(rows(rt).map(r => r.status), ['failed', 'queued']);
+  db.prepare('UPDATE routines SET prompt=? WHERE id=?').run('Edited prompt without event data.', rt);
+  tickRoutineRecovery(rows(rt)[1].hold_until);
+  await settleAgentJobs();
+  assert.deepEqual(rows(rt).map(r => r.status), ['failed', 'completed']);
+  assert.equal(model.requests.length, 2);
+  assert.match(JSON.stringify(model.requests[1].input), /RETRY_PAYLOAD_ONLY/);
+  const retry = rows(rt)[1];
+  const accepted = db.prepare('SELECT trigger FROM agent_jobs WHERE id=? AND bot_id=?').get(retry.job_id, botId) as any;
+  assert.match(JSON.parse(accepted.trigger).prompt, /RETRY_PAYLOAD_ONLY/);
+  assert.doesNotMatch(JSON.parse(accepted.trigger).prompt, /Edited prompt/);
+});

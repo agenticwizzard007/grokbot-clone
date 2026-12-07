@@ -67,7 +67,7 @@ export function retainTriggerEvent(data: any, deliveryId?: string) {
     : `content:${createHash('sha256').update(canonical(data)).digest('hex')}`;
   db.transaction(() => {
     const routines = db.prepare(`SELECT r.id,r.schedule,b.user_id FROM routines r JOIN bots b ON b.id=r.bot_id
-      WHERE r.trigger_id IN (${ids.map(() => '?').join(',')}) AND r.enabled=1`).all(...ids) as { id: string; schedule: string; user_id: string }[];
+      WHERE r.trigger_id IN (${ids.map(() => '?').join(',')}) AND COALESCE(r.activation_target,r.enabled)=1`).all(...ids) as { id: string; schedule: string; user_id: string }[];
     for (const r of routines) {
       if (legacyWorkHeld(r.user_id)) throw new Error('This account is being migrated.');
       db.prepare(`INSERT OR IGNORE INTO routine_event_receipts(routine_id,receipt_id,slug,payload,received_at)
@@ -81,11 +81,11 @@ export function drainTriggerEvents(enqueue: Enqueue) {
   if (isDraining()) return;
   if (!db.open || db.inTransaction) return;
   const pending = db.prepare(`SELECT r.id FROM routines r JOIN routine_event_receipts e ON e.routine_id=r.id
-    WHERE r.enabled=1 AND e.job_id IS NULL GROUP BY r.id ORDER BY MIN(e.received_at),r.id`).all() as { id: string }[];
+    WHERE r.enabled=1 AND COALESCE(r.activation_target,1)=1 AND e.job_id IS NULL GROUP BY r.id ORDER BY MIN(e.received_at),r.id`).all() as { id: string }[];
   for (const { id } of pending) {
     try {
       db.transaction(() => {
-        const r = db.prepare('SELECT r.*,b.user_id FROM routines r JOIN bots b ON b.id=r.bot_id WHERE r.id=? AND r.enabled=1').get(id) as any;
+        const r = db.prepare('SELECT r.*,b.user_id FROM routines r JOIN bots b ON b.id=r.bot_id WHERE r.id=? AND r.enabled=1 AND COALESCE(r.activation_target,1)=1').get(id) as any;
         if (!r || legacyWorkHeld(r.user_id)) return;
         // Also cover jobs accepted by older versions before execution records existed.
         if (db.prepare(`SELECT 1 FROM agent_jobs WHERE bot_id=? AND state IN ('queued','running')

@@ -91,6 +91,52 @@ const notices = (bot: string) => listRows(bot, { limit: 500 }).map(r => r.body a
 const enqueuedFor = (rt: string) => enqueued.filter(e => e.t.routineId === rt);
 const observations = (user: string, kind?: string) => db.prepare('SELECT * FROM gate_observations WHERE user_id=? AND flag=? AND (? IS NULL OR kind=?) ORDER BY created_at,rowid').all(user, 'routine_recovery', kind ?? null, kind ?? null) as any[];
 
+test('AF-C: event retries keep the accepted payload and definition rather than a later edit', () => {
+  const a = account('on'), rt = routine(a.bot, 'event:TEST_EVENT');
+  const original = startRun(a, rt);
+  const prompt = 'Original event request\n[Event: TEST_EVENT]\n{"finding":"invoice-ready"}';
+  db.prepare("UPDATE agent_jobs SET trigger=json_set(trigger,'$.prompt',?) WHERE id=?").run(prompt, original.jobId);
+  fail(a, original.jobId, failureOf(http503()));
+  const retry = runRows(rt)[1];
+  db.prepare('UPDATE routines SET prompt=? WHERE id=?').run('Edited request with no event data', rt);
+  assert.equal(R.tickRoutineRecovery(retry.hold_until), 1);
+  const admitted = enqueuedFor(rt)[0];
+  assert.equal(admitted.t.prompt, prompt);
+  assert.equal(admitted.t.routineRunId, retry.id);
+  succeed(a, admitted.id);
+});
+
+test('AF-C: watch cursor follows a safe retry and commits only after its success', () => {
+  const a = account('on'), rt = routine(a.bot), original = startRun(a, rt);
+  const prompt = 'Check the inbox.\n<<<CHECK_ITEMS\n[{"finding":"new"}]\nCHECK_ITEMS>>>';
+  db.prepare("UPDATE agent_jobs SET trigger=json_set(trigger,'$.prompt',?) WHERE id=?").run(prompt, original.jobId);
+  db.prepare('INSERT INTO routine_check_state(user_id,routine_id,cursor,pending_cursor,pending_run_id,updated_at) VALUES(?,?,?,?,?,?)')
+    .run(a.user, rt, '{"seen":[]}', '{"seen":["new"]}', original.runId, Date.now());
+  fail(a, original.jobId, failureOf(http503()));
+  const retry = runRows(rt)[1];
+  const cursor = () => db.prepare('SELECT * FROM routine_check_state WHERE routine_id=?').get(rt) as any;
+  assert.equal(cursor().pending_run_id, retry.id);
+  assert.equal(cursor().cursor, '{"seen":[]}');
+  R.tickRoutineRecovery(retry.hold_until);
+  const admitted = enqueuedFor(rt)[0];
+  assert.equal(admitted.t.prompt, prompt);
+  succeed(a, admitted.id);
+  assert.equal(cursor().cursor, '{"seen":["new"]}');
+  assert.equal(cursor().pending_run_id, null);
+});
+
+test('AF-C: automatic event pause handles asynchronous provider refusal', async () => {
+  const a = account('on'), rt = routine(a.bot, 'event:TEST_EVENT');
+  let attempts = 0;
+  R.configureRoutineRecovery({ unschedule: async () => { attempts++; throw new Error('Provider temporarily unavailable'); } });
+  try {
+    for (let i = 0; i < 5; i++) fail(a, startRun(a, rt).jobId, { cause: 'signed_out', provider: 'claude' });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(attempts, 1);
+    assert.equal((db.prepare('SELECT enabled FROM routines WHERE id=?').get(rt) as any).enabled, 0);
+  } finally { R.configureRoutineRecovery({ unschedule: routines.unscheduleRoutine }); }
+});
+
 // ================= flags =================
 test('flags: routine recovery defaults match the shipping inventory and explicit off wins', () => {
   assert.equal(FLAGS.routine_recovery, INTENDED_FLAG_DEFAULTS.routine_recovery);
@@ -577,4 +623,48 @@ test('tenancy: owner_notices rows carry user_id', () => {
   const cols = (db.prepare('PRAGMA table_info(owner_notices)').all() as any[]).map(c => c.name);
   assert.ok(cols.includes('user_id'));
   assert.ok(now() > 0);
+});
+
+for (const pendingPause of [false, true]) test(`AF-C: cancelling a watch retry releases its cursor, pending pause=${pendingPause}`, () => {
+  const a = account('on'), rt = routine(a.bot), original = startRun(a, rt);
+  db.prepare('INSERT INTO routine_check_state(user_id,routine_id,cursor,pending_cursor,pending_run_id,updated_at) VALUES(?,?,?,?,?,?)')
+    .run(a.user, rt, 'old', 'new', original.runId, Date.now());
+  fail(a, original.jobId, failureOf(http503()));
+  const retry = runRows(rt)[1];
+  if (pendingPause) db.prepare('UPDATE routines SET activation_target=0 WHERE id=?').run(rt);
+  else db.prepare('UPDATE routines SET enabled=0 WHERE id=?').run(rt);
+  assert.equal(R.tickRoutineRecovery(retry.hold_until), 0);
+  assert.equal(runRows(rt)[1].status, 'cancelled');
+  const state = db.prepare('SELECT * FROM routine_check_state WHERE routine_id=?').get(rt) as any;
+  assert.equal(state.pending_run_id, null);
+  assert.equal(state.pending_cursor, null);
+  assert.equal(state.cursor, 'old');
+});
+
+test('AF-C: a failed watch retry releases findings without making a second retry', () => {
+  const a = account('on'), rt = routine(a.bot), original = startRun(a, rt);
+  db.prepare('INSERT INTO routine_check_state(user_id,routine_id,cursor,pending_cursor,pending_run_id,updated_at) VALUES(?,?,?,?,?,?)')
+    .run(a.user, rt, 'old', 'new', original.runId, Date.now());
+  fail(a, original.jobId, failureOf(http503()));
+  R.tickRoutineRecovery(runRows(rt)[1].hold_until);
+  fail(a, enqueuedFor(rt)[0].id, failureOf(http503()));
+  assert.equal(runRows(rt).length, 2);
+  const state = db.prepare('SELECT * FROM routine_check_state WHERE routine_id=?').get(rt) as any;
+  assert.equal(state.pending_run_id, null);
+  assert.equal(state.cursor, 'old');
+});
+
+test('AF-C: retry waits through a subscription outage instead of cancelling desired work', () => {
+  const a = account('on'), rt = routine(a.bot, 'event:TEST_EVENT'), original = startRun(a, rt);
+  fail(a, original.jobId, failureOf(http503()));
+  const retry = runRows(rt)[1];
+  db.prepare('UPDATE routines SET enabled=0,activation_target=1 WHERE id=?').run(rt);
+  assert.equal(R.tickRoutineRecovery(retry.hold_until), 0);
+  assert.equal(runRows(rt)[1].status, 'queued');
+  assert.ok(runRows(rt)[1].hold_until > retry.hold_until);
+  assert.equal(enqueuedFor(rt).length, 0);
+  db.prepare('UPDATE routines SET enabled=1,activation_target=NULL WHERE id=?').run(rt);
+  assert.equal(R.tickRoutineRecovery(runRows(rt)[1].hold_until), 1);
+  succeed(a, enqueuedFor(rt)[0].id);
+  assert.equal(runRows(rt)[1].status, 'completed');
 });
