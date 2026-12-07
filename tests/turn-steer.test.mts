@@ -222,23 +222,45 @@ test('steers still pending when the turn ends convert to one queued turn', async
   assert.deepEqual(getLive(id).steers?.map(s => s.status), ['converted', 'converted']);
 });
 
-test('restart fixture: pending steers convert after recovery, not lost', async () => {
+test('restart fixture: checkpoint-resumed job retains pending steers without another admission', async () => {
   const id = bot();
   const job = 'job_steer_' + Math.random().toString(36).slice(2, 8);
   db.prepare("INSERT INTO agent_jobs(id,user_id,bot_id,state,trigger,created_at,started_at) VALUES(?,?,?,'running',?,?,?)").run(job, user.id, id, JSON.stringify({ type: 'user', text: 'Draft the weekly summary.' }), Date.now() - 5000, Date.now() - 4000);
   db.prepare("INSERT INTO turn_steers(id,user_id,bot_id,job_id,text,status,created_at) VALUES ('stz_fixture_1',?,?,?,'Keep it short.','pending',?)").run(user.id, id, job, Date.now() - 3000);
   db.prepare("INSERT INTO turn_steers(id,user_id,bot_id,job_id,text,status,created_at) VALUES ('stz_fixture_2',?,?,?,'Use bullets.','pending',?)").run(user.id, id, job, Date.now() - 2000);
   const queued = recoverJobs();
-  assert.deepEqual(steers(id).map(s => s.status), ['converted', 'converted']);
+  assert.deepEqual(steers(id).map(s => s.status), ['pending', 'pending']);
   const mine = queued.filter(q => q.bot_id === id);
-  const resumes = 1; // Durable runs resume the original job ahead of converted steers.
-  assert.equal(mine.length, 1 + resumes);
-  assert.deepEqual(JSON.parse(mine[resumes].trigger), { type: 'user', text: 'Keep it short.\n\nUse bullets.' });
+  assert.deepEqual(mine.map(q => q.id), [job]);
   assert.equal((db.prepare('SELECT state FROM agent_jobs WHERE id=?').get(job) as any).state, 'queued');
-  // A second restart neither loses nor duplicates them.
+  // A second restart neither loses nor converts the retained steers.
   const again = recoverJobs().filter(q => q.bot_id === id);
   assert.deepEqual(again.map(q => q.id), mine.map(q => q.id));
-  assert.equal(jobs(id).length, 2);
+  assert.equal(jobs(id).length, 1);
+  assert.deepEqual(steers(id).map(s => s.status), ['pending', 'pending']);
+});
+
+for (const legacy of [false, true]) test(`restart conversion remains for nonresumable jobs, legacy=${legacy}`, () => {
+  const id = bot(), job = `job_orphan_${id}`;
+  db.prepare("INSERT INTO agent_jobs(id,user_id,bot_id,state,trigger,created_at,started_at) VALUES(?,?,?,'running',?,?,?)")
+    .run(job, user.id, id, JSON.stringify({ type: 'user', text: 'Send the report.' }), Date.now() - 5000, Date.now() - 4000);
+  db.prepare("INSERT INTO tool_dispatches(bot_id,call_id,tool,arguments_hash,state,created_at,job_id) VALUES(?,?,?,?,'dispatching',?,?)")
+    .run(id, `unknown_${id}`, 'send_to_bot', 'fixture-hash', Date.now() - 3000, job);
+  db.prepare("INSERT INTO turn_steers(id,user_id,bot_id,job_id,text,status,created_at) VALUES (?,?,?,?,?,'pending',?)")
+    .run(`orphan_${id}`, user.id, id, job, 'Include the garden report.', Date.now() - 2000);
+  const previous = process.env.SWARM_DURABLE_RUNS;
+  if (legacy) process.env.SWARM_DURABLE_RUNS = '0';
+  try {
+    const queued = recoverJobs().filter(q => q.bot_id === id);
+    assert.deepEqual(steers(id).map(s => s.status), ['converted']);
+    assert.equal(queued.length, 1);
+    assert.notEqual(queued[0].id, job);
+    assert.deepEqual(JSON.parse(queued[0].trigger), { type: 'user', text: 'Include the garden report.' });
+    assert.equal(jobs(id).find(j => j.id === job)?.state, 'uncertain');
+  } finally {
+    if (previous === undefined) delete process.env.SWARM_DURABLE_RUNS;
+    else process.env.SWARM_DURABLE_RUNS = previous;
+  }
 });
 
 test('Stop drops pending steers and queued messages and returns their text (B12.4)', async () => {

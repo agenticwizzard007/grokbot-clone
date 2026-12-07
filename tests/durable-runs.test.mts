@@ -136,3 +136,25 @@ test('verification falls back to a screenshot and includes the image in the mode
     assert.equal(f.calls().filter(x => x === 'click').length, 1);
   } finally { await f.cleanup(); }
 });
+
+test('routine automatic recovery resumes once, then retains its run at a checkpoint report', async () => {
+  const f = await fixture('4000', { SWARM_FLAG_ROUTINE_RECOVERY: 'on' });
+  try {
+    f.db.prepare('INSERT INTO routines(id,bot_id,name,prompt,schedule,timezone,enabled,created_at) VALUES (?,?,?,?,?,?,0,?)')
+      .run('routine-cap-fixture', f.bot.id, 'Fixture routine', 'cap-fixture', '0 9 * * *', 'UTC', Date.now());
+    assert.equal((await f.request('/routines/routine-cap-fixture/run', {})).status, 200);
+    await f.until(() => f.calls().includes('generation'), 'routine model running');
+    const execution = f.db.prepare("SELECT * FROM routine_executions WHERE routine_id='routine-cap-fixture'").get() as any;
+    await f.stop(); await f.start();
+    await f.until(() => f.calls().filter(call => call === 'generation').length === 2, 'one automatic continuation');
+    assert.equal(f.job(execution.job_id).resume_count, 1);
+    await f.stop(); await f.start();
+    await f.until(() => f.rows().some(row => row.checkpoint?.jobId === execution.job_id), 'routine cap report');
+    assert.equal(f.calls().filter(call => call === 'generation').length, 2);
+    assert.equal(f.job(execution.job_id).state, 'uncertain');
+    assert.match(f.rows().find(row => row.checkpoint?.jobId === execution.job_id).text, /after one restart/);
+    const runs = f.db.prepare("SELECT id,job_id,status FROM routine_executions WHERE routine_id='routine-cap-fixture'").all() as any[];
+    assert.equal(runs.length, 1); assert.equal(runs[0].id, execution.id); assert.equal(runs[0].job_id, execution.job_id);
+    assert.ok(['queued', 'running', 'waiting'].includes(runs[0].status), 'checkpoint keeps the same run pending for the owner');
+  } finally { await f.cleanup(); }
+});

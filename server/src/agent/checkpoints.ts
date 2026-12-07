@@ -155,14 +155,28 @@ function closeInterruptedRows(job: Job) {
 export function recoverCheckpointJob(jobId: string) {
   const job = jobFor(jobId)!;
   importDispatches(job);
+  // A steer safe-point checkpoint is not an approval. Its consumed instructions may
+  // still live only in pending_turns when a later tool is interrupted. Restore them
+  // with any missing outputs before deleting that checkpoint, in recoverJobs' transaction.
+  const pendingRow = db.prepare("SELECT state FROM pending_turns WHERE bot_id=? AND json_extract(state,'$.jobId')=?").get(job.bot_id, jobId) as { state: string } | undefined;
+  const savedSteer = pendingRow && JSON.parse(pendingRow.state);
+  if (savedSteer?.steerCheckpoint && !savedSteer.approvalId) {
+    const answered = new Set(loadHistory(job.bot_id).filter(item => item.type === 'function_call_output').map(item => item.call_id));
+    appendHistory(job.bot_id, [
+      ...(savedSteer.outputs ?? []).filter((item: any) => !answered.has(item.call_id)).map(({ __endTurn, ...item }: any) => item),
+      ...(savedSteer.steerInputs ?? []),
+    ]);
+    db.prepare("DELETE FROM pending_turns WHERE bot_id=? AND json_extract(state,'$.jobId')=?").run(job.bot_id, jobId);
+  }
   checkpoint(jobId);
   closeInterruptedRows(job);
   db.prepare("UPDATE job_checkpoint_steps SET status='uncertain' WHERE job_id=? AND status='dispatching'").run(jobId);
   const pending = db.prepare("SELECT 1 FROM pending_turns WHERE bot_id=? AND json_extract(state,'$.jobId')=?").get(job.bot_id, jobId);
   const blocked = unknownSteps(jobId).some(unverifiable);
-  if (blocked || pending || job.resume_count >= 3) {
+  const resumeLimit = JSON.parse(job.trigger).type === 'routine' ? 1 : 3;
+  if (blocked || pending || job.resume_count >= resumeLimit) {
     db.prepare("UPDATE agent_jobs SET state='uncertain',parked_at=NULL,finished_at=?,resume_mode=NULL WHERE id=?").run(now(), jobId);
-    postCheckpointReport(jobId, blocked ? 'Please check the unknown external action before continuing.' : pending ? 'An approval was pending when this run paused. Review it before continuing.' : 'Automatic resume paused after three restarts. Review the checkpoint to continue.');
+    postCheckpointReport(jobId, blocked ? 'Please check the unknown external action before continuing.' : pending ? 'An approval was pending when this run paused. Review it before continuing.' : resumeLimit === 1 ? 'Automatic resume paused after one restart. Review the checkpoint to continue.' : 'Automatic resume paused after three restarts. Review the checkpoint to continue.');
     return;
   }
   db.prepare("UPDATE agent_jobs SET state='queued',parked_at=NULL,finished_at=NULL,resume_count=resume_count+1,resume_mode='automatic' WHERE id=?").run(jobId);
