@@ -139,7 +139,7 @@ test('parser: content above the token is delivered without the token', () => {
 test('history copy: "Ran at 9:00 AM. Nothing new." in the account zone', () => {
   const nineNy = Date.parse('2026-03-02T09:00:00-05:00');
   assert.equal(quiet.quietHistoryNote(nineNy, 'America/New_York'), 'Ran at 9:00 AM. Nothing new.');
-  assert.equal(quiet.quietHistoryNote(nineNy, 'UTC'), 'Ran at 2:00 PM. Nothing new.');
+  assert.equal(quiet.quietHistoryNote(nineNy, 'UTC'), 'Ran at 2:00 PM UTC. Nothing new.');
   assert.equal(quiet.quietHistoryNote(nineNy, 'America/New_York', 'Ran at 9:00 AM to catch up on the 8:00 AM run.'), 'Ran at 9:00 AM to catch up on the 8:00 AM run. Nothing new.');
 });
 

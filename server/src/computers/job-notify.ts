@@ -1,3 +1,4 @@
+import { displayTime } from '../lib/display-time.js';
 /**
  * Background job notes and wake on exit (S15; MPR-07.1 to 07.5, MPR-33.4, PAR-55, copy B10.1 to B10.3). Flag job_notify.
  *
@@ -121,7 +122,7 @@ const safeZone = (zone: unknown) => { try { if (typeof zone === 'string' && zone
 function accountZone(userId: string): string {
   try { return safeZone((db.prepare('SELECT timezone FROM users WHERE id=?').get(userId) as { timezone?: string | null } | undefined)?.timezone); } catch { return 'UTC'; }
 }
-const clockLabel = (time: number, zone: string) => new Intl.DateTimeFormat('en-US', { timeZone: zone, hour: 'numeric', minute: '2-digit' }).format(new Date(time)).replace(/[  ]/g, ' ');
+const clockLabel = displayTime;
 
 /** B10.3: Too many notes this hour (60). Next allowed at 4:10 PM. */
 export const tooManyNotesText = (nextAllowedAt: number, zone: string) =>

@@ -209,7 +209,7 @@ describe('MPR-07.3 limits and B10.3', () => {
     }
     const over = await notify.receiveJobNote(token, { text: 'one more', seq: 60 }, base + 61_000);
     assert.equal(over.status, 429);
-    assert.equal(over.body.error, 'Too many notes this hour (60). Next allowed at 4:10 PM.');
+    assert.equal(over.body.error, 'Too many notes this hour (60). Next allowed at 4:10 PM UTC.');
     // A retry of an accepted seq is still 202 (not counted again).
     assert.equal((await notify.receiveJobNote(token, { text: 'n3', seq: 3, tell: true }, base + 62_000)).status, 202);
     // Once the oldest note is an hour old, notes are allowed again.

@@ -133,8 +133,8 @@ test('B6.3 copy: known reset, weekly window, unknown reset; at most 8 waits', ()
   const d = R.decideFailure({ ...base, holdCount: 0, resetsAt: reset, window: 'five_hour' }) as any;
   assert.equal(d.action, 'hold');
   assert.equal(d.until, reset + 60_000);
-  assert.equal(d.note, "Waiting for your Claude plan's 5-hour limit to reset at 3:40 PM. It will run then.");
-  assert.equal((R.decideFailure({ ...base, holdCount: 0, resetsAt: reset, window: 'weekly' }) as any).note, "Waiting for your Claude plan's weekly limit to reset at 3:40 PM. It will run then.");
+  assert.equal(d.note, "Waiting for your Claude plan's 5-hour limit to reset at 3:40 PM UTC. It will run then.");
+  assert.equal((R.decideFailure({ ...base, holdCount: 0, resetsAt: reset, window: 'weekly' }) as any).note, "Waiting for your Claude plan's weekly limit to reset at 3:40 PM UTC. It will run then.");
   const unknown = R.decideFailure({ ...base, holdCount: 0 }) as any;
   assert.equal(unknown.note, "Waiting for your Claude plan's limit to reset. Swarm checks again every 15 minutes.");
   assert.equal(unknown.until, base.time + 15 * 60_000);
@@ -150,7 +150,7 @@ test('B6.4 and B6.6 copy', () => {
   assert.equal(L.pausedText('the model service had an error'), "Paused after 5 failures in a row: the model service had an error. Turn it back on when it's fixed.");
   assert.equal(R.busyNote('Scout'), 'Waiting to start: Scout is busy with another task.');
   assert.equal(R.busySkippedNote('Scout'), 'Skipped: Scout was busy for an hour.');
-  assert.equal(R.limitRanNote('claude', Date.UTC(2026, 11, 6, 15, 40), 'UTC'), 'Ran when your Claude limit reset at 3:40 PM.');
+  assert.equal(R.limitRanNote('claude', Date.UTC(2026, 11, 6, 15, 40), 'UTC'), 'Ran when your Claude limit reset at 3:40 PM UTC.');
 });
 
 test('MPR-09.3: failure streak counts only same-signature failures in a row', () => {
@@ -273,7 +273,7 @@ test('MPR-03.13 / B6.3: a usage limit holds the run as queued until reset + 60 s
   assert.equal(row.hold_reason, 'usage_limit:claude');
   assert.equal(row.hold_until, reset + 60_000);
   assert.equal(row.hold_count, 1);
-  const clockText = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', hour: 'numeric', minute: '2-digit' }).format(new Date(reset)).replace(/[  ]/g, ' ');
+  const clockText = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', hour: 'numeric', minute: '2-digit' }).format(new Date(reset)).replace(/[  ]/g, ' ') + ' UTC';
   assert.equal(row.history_note, `Waiting for your Claude plan's 5-hour limit to reset at ${clockText}. It will run then.`);
   assert.equal(runs.getRoutineRun(a.user, runId).status, 'queued');
   // A restart while held does not mark it unknown.
@@ -520,7 +520,7 @@ test('PAR-06 / B6.7: a fake hold clear admits one occurrence; Once retires the r
   assert.equal(enqueuedFor(every).length, 1);
   assert.equal(enqueuedFor(once).length, 1);
   const row = runRows(every)[0];
-  assert.equal(row.history_note, 'Ran when your Claude limit reset at 3:40 PM.');
+  assert.equal(row.history_note, 'Ran when your Claude limit reset at 3:40 PM UTC.');
   assert.equal((db.prepare('SELECT enabled FROM routines WHERE id=?').get(once) as any).enabled, 0, 'Once runs one time');
   R.tickRoutineRecovery(t0 + 62_000);
   assert.equal(enqueuedFor(every).length, 1, 'one occurrence per clear');

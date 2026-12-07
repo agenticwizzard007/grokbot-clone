@@ -25,3 +25,16 @@ export function acknowledgeSubmission(draftKey: string, id: string) {
   // A late receipt must not clear a newer draft from another mounted composer.
   if (pendingSubmission(draftKey)?.id === id) sessionStorage.removeItem(storageKey(draftKey));
 }
+
+/** A successful HTTP response alone is not a durable admission acknowledgement. */
+export function requireSubmissionReceipt(value: unknown, sent: { botId: string; submissionId: string; text: string; room?: boolean }): void {
+  const receipt = value as any;
+  const row = receipt?.row;
+  const queued = Array.isArray(receipt?.jobIds) && (receipt.jobIds.length > 0 || sent.room === true) && receipt.jobIds.every((id: unknown) => typeof id === 'string' && id.length > 0);
+  const steered = typeof receipt?.steerId === 'string' && receipt.steerId.length > 0 && row?.body?.steerId === receipt.steerId;
+  if (receipt?.submissionId !== sent.submissionId || row?.botId !== sent.botId || !Number.isSafeInteger(row?.seq) || row.seq < 1
+    || !Number.isSafeInteger(row?.generation) || row.generation < 1 || row?.kind !== 'message' || row?.body?.type !== 'message' || row.body.role !== 'user' || row.body.text !== sent.text
+    || (!queued && !steered) || receipt.status === 'dropped') {
+    throw new Error('Message delivery was not confirmed. Your text is still here. Try again.');
+  }
+}

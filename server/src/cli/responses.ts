@@ -5,7 +5,7 @@ import { cliRequest, type CliStreamHandler } from './bridge.js';
 import type { CliProvider } from './store.js';
 import { nativeWebSearchEnabled } from './native-web-search.js';
 import { currentBotId, currentUserId } from '../usage-context.js';
-import { nativeToolHandler, nativeToolSession } from './native-tools.js';
+import { nativeActionConfirmation, nativeToolHandler, nativeToolSession } from './native-tools.js';
 
 const envelopeSchema = {
   type: 'object', additionalProperties: false, required: ['text', 'tool_calls'],
@@ -124,6 +124,7 @@ export function cliResponsesClient(userId: string, provider: CliProvider, timeou
             if (session && parsed.tool_calls.length) throw new Error('The CLI returned JSON actions instead of using its registered Swarm MCP tools. No actions were replayed.');
             const allowed = new Set((body.tools ?? []).filter((t: any) => t.type === 'function').map((t: any) => t.name));
             text = parsed.text;
+            if (!text.trim() && !parsed.tool_calls.length && !session?.stopped && body.swarm_management_review !== true) text = nativeActionConfirmation(userId) ?? text;
             output = text ? [message(text)] : [];
             for (const call of parsed.tool_calls) {
               if (!allowed.has(call.name)) throw new Error(`CLI requested an unavailable tool: ${call.name}`);

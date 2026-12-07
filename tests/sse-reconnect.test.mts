@@ -378,3 +378,46 @@ test('resync drops a reply preview from a run that ended while disconnected', as
     assert.deepEqual(Object.keys(useStore.getState().drafts), ['cached']);
   } finally { stop(); }
 });
+
+test('session bootstrap suggests the device zone only for an unset account and fences a late response', async t => {
+  setup(t);
+  const zoneUser = { ...user, timezone: null };
+  t.mock.method(api, 'me', async () => ({ user: zoneUser } as any));
+  const capture = Promise.withResolvers<{ timezone: string; captured: boolean }>();
+  const calls = t.mock.method(api, 'captureTimezone', () => capture.promise);
+  const real = Intl.DateTimeFormat;
+  t.mock.method(Intl, 'DateTimeFormat', function (...args: any[]) { return new real(...(args.length ? args : ['en-US', { timeZone: 'Asia/Dubai' }]) as any); } as any);
+  await useStore.getState().checkAuth();
+  assert.deepEqual(calls.mock.calls[0].arguments, ['Asia/Dubai', user.id]);
+  capture.resolve({ timezone: 'Asia/Dubai', captured: true }); await settle();
+  assert.equal(useStore.getState().user?.timezone, 'Asia/Dubai');
+  zoneUser.timezone = 'Europe/London' as any;
+  await useStore.getState().checkAuth();
+  assert.equal(calls.mock.callCount(), 1, 'explicit zone is never suggested over');
+  zoneUser.timezone = null;
+  const late = Promise.withResolvers<{ timezone: string; captured: boolean }>();
+  calls.mock.mockImplementation(() => late.promise);
+  await useStore.getState().checkAuth();
+  useStore.setState({ user: { ...user, id: 'another-account', timezone: null } });
+  late.resolve({ timezone: 'Asia/Dubai', captured: true }); await settle();
+  assert.equal(useStore.getState().user?.timezone, null, 'a response from the old account cannot update the new one');
+});
+
+test('durable background rows survive an idle or different run, while stale generations and drafts stay fenced', t => {
+  setup(t);
+  useStore.setState({ live: { selected: { botId: 'selected', isRunning: false, runId: 'old', revision: 10, activity: null, awaiting: null, startedAt: null } } });
+  const event = { type: 'rows' as const, botId: 'selected', runId: 'wait', runBotId: 'selected', generation: 1, rows: [row('selected', 2, 4)] };
+  useStore.getState().handleEvent(event);
+  assert.equal(useStore.getState().transcripts.selected.bySeq[2].updatedSeq, 4);
+  useStore.getState().handleEvent({ ...event, rows: [row('selected', 2, 3)] });
+  assert.equal(useStore.getState().transcripts.selected.bySeq[2].updatedSeq, 4);
+  useStore.getState().handleEvent({ type: 'draft', botId: 'selected', runId: 'wait', runBotId: 'selected', text: 'old preview' } as any);
+  assert.equal(useStore.getState().drafts.selected, undefined);
+  useStore.setState({ drafts: { selected: { text: 'Current preview', runId: 'new-chat' } } });
+  useStore.getState().handleEvent(event);
+  assert.equal(useStore.getState().drafts.selected.text, 'Current preview', 'a previous run final cannot erase the new run preview');
+  useStore.getState().handleEvent({ type: 'cleared', botId: 'selected', generation: 2 });
+  useStore.getState().handleEvent({ ...event, runId: 'new-chat' });
+  assert.equal(useStore.getState().transcripts.selected.bySeq[2], undefined);
+  assert.equal(useStore.getState().drafts.selected.text, 'Current preview', 'a stale generation cannot clear the current preview');
+});

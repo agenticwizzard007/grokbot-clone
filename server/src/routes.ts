@@ -169,6 +169,22 @@ api.route('/computers', computersApi);
 api.route('/', appSuggestionsApi);
 // Live tool activity: replay after a cursor and per Bot history (session required above).
 api.route('/', activityApi);
+// Capture a device suggestion once. Explicit account choices always win, including concurrent writes.
+api.post('/account/timezone', apiBodyLimit, async c => {
+  const parsed = await readJson(c, z.object({ timezone: mePatchSchema.shape.timezone, expectedUserId: z.string().min(1) }).strict());
+  if (!parsed.ok) return parsed.response;
+  const userId = c.get('user').id;
+  if (parsed.data.expectedUserId !== userId) return c.json({ error: 'Your account changed. Reload before saving the time zone.' }, 409);
+  const timezone = new Intl.DateTimeFormat('en-US', { timeZone: parsed.data.timezone }).resolvedOptions().timeZone;
+  const changed = db.transaction(() => {
+    if (!db.prepare('UPDATE users SET timezone=? WHERE id=? AND timezone IS NULL').run(timezone, userId).changes) return false;
+    adoptAccountTimezone(userId, timezone);
+    return true;
+  })();
+  if (changed) hub.emit(userId, { type: 'synopses', timezone });
+  const saved = db.prepare('SELECT timezone FROM users WHERE id=?').get(userId) as { timezone: string | null };
+  return c.json({ timezone: saved.timezone, captured: changed });
+});
 // Steering a running turn (flag turn_steer); hands every request on to the routes below when off.
 api.route('/', steerApi);
 // Plan limit notice actions (B5.1 to B5.5).

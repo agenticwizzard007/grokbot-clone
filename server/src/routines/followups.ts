@@ -1,3 +1,4 @@
+import { displayTime } from '../lib/display-time.js';
 /**
  * S11 (PAR-11, PAR-12, B8.1, B8.2): bot-owned follow-ups inside routines, flag routine_followups.
  *
@@ -270,7 +271,7 @@ export function recentReports(routineId: string, userId: string, excludeRunId: s
 }
 
 const when = (time: number, tz: string) => {
-  try { return new Intl.DateTimeFormat('en-US', { timeZone: tz, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(time)).replace(/[  ]/g, ' '); }
+  try { return displayTime(time, tz, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); }
   catch { return new Date(time).toISOString(); }
 };
 

@@ -69,7 +69,7 @@ test('B8.8 locally: "remind me in 2 minutes to stretch" sets a follow-up, it fir
   assert.equal(set[0].prompted, 1);
   const at = JSON.parse(set[0].spec).at as number;
   const setText = story(id).find(s => s.startsWith('event: '))!;
-  assert.match(setText, /^event: Scout will follow up at \d{1,2}:\d{2} [AP]M\.$/);
+  assert.match(setText, /^event: Scout will follow up at \d{1,2}:\d{2} [AP]M UTC\.$/);
 
   model.use(() => ({ output: [msg('Time to stretch: stand up and reach for the ceiling.')] }));
   await Promise.all([scanWaits(at), scanWaits(at)]);
@@ -79,7 +79,7 @@ test('B8.8 locally: "remind me in 2 minutes to stretch" sets a follow-up, it fir
   assert.match(inputText(model.requests[0]), /\[System notice\] A follow-up you set with wait_until is due/);
   assert.match(inputText(model.requests[0]), /Remind them to stretch/);
   const s = story(id);
-  const fired = s.findIndex(line => /^event: Follow-up: it's \d{1,2}:\d{2} [AP]M\.$/.test(line));
+  const fired = s.findIndex(line => /^event: Follow-up: it's \d{1,2}:\d{2} [AP]M UTC\.$/.test(line));
   assert.ok(fired > 0, JSON.stringify(s));
   assert.equal(s[fired + 1], 'bot: Time to stretch: stand up and reach for the ceiling.', 'the Bot turn follows the row');
   assert.equal(s.filter(line => line.startsWith('event: Follow-up:')).length, 1, 'the row shows once');

@@ -3,7 +3,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { LoaderCircle, Mic, Paperclip, PhoneOff, TextCursorInput } from 'lucide-react';
 import type { Bot } from '@shared/types';
 import { api } from '../lib/api';
-import { acknowledgeSubmission, beginSubmission, pendingSubmission } from '../lib/chatSubmission';
+import { acknowledgeSubmission, beginSubmission, pendingSubmission, requireSubmissionReceipt } from '../lib/chatSubmission';
 import { useConfigUI } from '../configStore';
 import { useCustomization } from '../customization/store.js';
 import { useStore } from '../store';
@@ -277,7 +277,8 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
   }, [accountId, bot.id]);
 
   const send = async (intent: SendIntent = 'send') => {
-    const t = text.trim();
+    const originalText = ref.current?.value ?? text;
+    const t = originalText.trim();
     const attachmentIds = files.readyIds;
     if ((!t && !files.items.length) || sending || pendingSends.has(draftKey) || !isActiveComposer(accountId, bot.id)) return;
     if (files.uploading) { setError('Wait for the files to finish uploading.'); return; }
@@ -285,6 +286,7 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
     const request = Symbol();
     pendingSends.set(draftKey, request); sendErrors.delete(draftKey);
     const current = () => useStore.getState().user?.id === accountId && pendingSends.get(draftKey) === request;
+    drafts.set(draftKey, originalText);
     setSending(true); setError(null);
     const sentAt = Date.now();
     // Only text steers; a message with files queues behind the turn.
@@ -293,9 +295,9 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
     try {
       const submission = beginSubmission(draftKey, t, attachmentIds);
       const sent = await api.send(bot.id, t, submission.id, undefined, attachmentIds, mode);
-      // A late steer has no steerId. Its normal-admission receipt carries the durable
-      // conversion tag; show that row even if live updates have not caught up yet.
-      if (current() && sent?.status === 'converted' && !sent.steerId && sent.row) {
+      requireSubmissionReceipt(sent, { botId: bot.id, submissionId: submission.id, text: t, room: bot.kind === 'room' });
+      // Render the durable acknowledgement even if the stream is delayed.
+      if (current()) {
         useStore.getState().upsertRows(bot.id, sent.row.generation, [sent.row]);
       }
       if (steering && sent?.steerId) noteSteer(sent.steerId, sent.status ?? 'pending');
@@ -306,7 +308,7 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
       const botId = bot.id;
       expectRowsAfterSend(botId, () => { if (useStore.getState().user?.id === accountId) useStore.getState().loadRows(botId).catch(() => {}); }, { since: sentAt });
       // Notify any newly mounted composer for this bot, preserving drafts edited during the request.
-      if (current() && drafts.get(draftKey) === text) drafts.delete(draftKey);
+      if (current() && drafts.get(draftKey) === originalText) drafts.delete(draftKey);
     } catch (e) {
       if (current()) sendErrors.set(draftKey, (e as Error).message || 'Message failed to send');
     } finally {

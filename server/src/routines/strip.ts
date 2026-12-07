@@ -1,3 +1,4 @@
+import { displayTime } from '../lib/display-time.js';
 // S7 run outcome strip and truthful run rows (flag routine_strip, default off).
 //
 // MPR-13.1: each routine carries its last 7 outcomes (B2.1), the week count, the next time and the
@@ -44,8 +45,7 @@ export const COPY = {
   undelivered: "couldn't deliver the report",
 } as const;
 
-const clock = (time: number, tz: string) =>
-  new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }).format(new Date(time)).replace(/[  ]/g, ' ');
+const clock = displayTime;
 
 /** A short, plain reason from a stored error: first sentence, no trailing period, at most 60 characters. */
 export function shortReason(text: string | null | undefined): string | null {

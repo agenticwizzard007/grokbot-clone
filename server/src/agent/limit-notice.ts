@@ -1,3 +1,4 @@
+import { displayTime } from '../lib/display-time.js';
 /**
  * Plan limit notices and carrying on after the reset (PRD MPR-03.4, MPR-03.8 to MPR-03.10, B5.1 to B5.6).
  *
@@ -39,7 +40,6 @@ export const limitWaitsOn = (userId: string) => limitNoticesOn(userId) && flagMo
 
 // ---------- copy (B5.1 to B5.5) ----------
 
-const spaces = (text: string) => text.replace(/[  ]/g, ' ');
 function localDay(ms: number, timeZone: string): number {
   const parts = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(ms));
   const get = (type: string) => Number(parts.find(p => p.type === type)?.value);
@@ -56,7 +56,7 @@ function zoneOrUtc(timeZone: string | null | undefined): string {
  */
 export function resetWhen(resetsAt: number, timeZone: string, time: number): { at: string; until: string } {
   const zone = zoneOrUtc(timeZone);
-  const clockText = spaces(new Intl.DateTimeFormat('en-US', { timeZone: zone, hour: 'numeric', minute: '2-digit' }).format(new Date(resetsAt)));
+  const clockText = displayTime(resetsAt, zone);
   const days = localDay(resetsAt, zone) - localDay(time, zone);
   if (days <= 0) return { at: `at ${clockText}`, until: clockText };
   const day = days === 1 ? 'tomorrow'

@@ -1,3 +1,4 @@
+import { displayTime } from '../lib/display-time.js';
 /**
  * S9 quiet routine runs (PAR-07, B7.1, B7.2), flag routine_quiet.
  *
@@ -80,8 +81,7 @@ export function holdsRoutineDraft(userId: string, jobId: string | undefined | nu
 
 // ---------- history copy (B7.1) ----------
 
-const clock = (time: number, tz: string) =>
-  new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }).format(new Date(time)).replace(/[  ]/g, ' ');
+const clock = displayTime;
 
 /** The account's IANA zone (users.timezone), or UTC. */
 export function accountZone(userId: string): string {

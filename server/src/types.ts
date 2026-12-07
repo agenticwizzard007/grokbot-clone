@@ -12,7 +12,7 @@ export type AvatarShape =
 export type AvatarColor =
   | 'black' | 'brown' | 'red' | 'orange' | 'yellow' | 'green' | 'cyan' | 'blue' | 'violet' | 'magenta' | 'gray';
 
-export interface User { id: string; email: string; name: string; avatarUrl: string | null }
+export interface User { id: string; email: string; name: string; avatarUrl: string | null; timezone?: string | null }
 
 export interface McpServerView {
   id: string; name: string; transport: 'http' | 'sse' | 'stdio';

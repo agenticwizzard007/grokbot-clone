@@ -44,7 +44,7 @@ export interface TurnDispatch {
   effect: EffectClass;
 }
 export interface PendingApproval { id: string; callId?: string; tool: string; slug?: string; effect?: EffectClass }
-export interface GateInput { replyText: string; dispatches: readonly TurnDispatch[]; pendingApprovals?: readonly PendingApproval[] }
+export interface GateInput { requestText?: string; replyText: string; dispatches: readonly TurnDispatch[]; pendingApprovals?: readonly PendingApproval[] }
 export interface GateResult {
   kind: GateKind;
   decision: 'fire' | 'pass';
@@ -351,13 +351,18 @@ function announcedAction(list: string[], language: string): GateResult {
 const STOP_REQUEST = /\b(?:let me know|tell me|your call|which (?:one|ones|of these|option|would you)|should i|do you want|want me to|waiting (?:for|on) (?:you|your)|over to you|stopping here|i'll stop|i will stop|paused|pausing|need your|once you (?:confirm|approve|reply|decide)|reply with|let me know)\b/i;
 const FOR_THE_USER = /\b(?:your|a|an)\s+(?:[\w-]+\s+){0,3}(?:checklist|template)\b|\b(?:packing|shopping|grocery|travel) (?:list|checklist)\b|\byou can (?:use|copy|print|track|tick|check off|follow)\b|\bfor you to (?:use|copy|track|fill)\b/i;
 
-function openChecklist(code: string, list: string[], language: string): GateResult {
+function openChecklist(code: string, list: string[], language: string, requestText = ''): GateResult {
   const lines = code.split('\n').map(line => line.match(CHECKLIST_LINE)).filter((m): m is RegExpMatchArray => !!m);
   const open = lines.filter(m => m[1] === ' ');
   if (!open.length) return result('open_checklist', 'pass', lines.length ? 'all_checked' : 'no_checklist', language);
   const prose = list.join(' ');
   if (list.some(s => /\?\s*$/.test(s)) || STOP_REQUEST.test(prose)) return result('open_checklist', 'pass', 'stop_requested', language);
-  if (FOR_THE_USER.test(prose)) return result('open_checklist', 'pass', 'checklist_for_user', language);
+  // A requested list is the deliverable, not a promise to perform its unchecked steps.
+  const requestedList = /\b(?:make|create|write|give|show|provide|draft|prepare|build|produce|return)\b[^.!?\n]{0,100}\b(?:checklist|check[ -]list|packing list|to-do list)\b/i.test(requestText);
+  const ownWork = new RegExp(FUTURE, 'i').test(prose) || /\b(?:i|we)\s+(?:still\s+)?(?:will|must|need to|have to|am going to|are going to)\b|\b(?:my|our)\s+(?:remaining|unfinished|pending)\s+(?:work|steps|tasks)\b/i.test(prose);
+  const requestedExecution = /\b(?:complete|execute|perform|carry out|work through|do)\b[^.!?\n]{0,50}\b(?:items|steps|tasks|checklist|everything)\b/i.test(requestText);
+  if (requestedList && !ownWork && !requestedExecution) return result('open_checklist', 'pass', 'requested_checklist', language);
+  if (FOR_THE_USER.test(prose) && !ownWork && !requestedExecution) return result('open_checklist', 'pass', 'checklist_for_user', language);
   return result('open_checklist', 'fire', `unchecked_items_${open.length}`, language, [], open[0][2].trim() || '[ ]');
 }
 
@@ -371,7 +376,7 @@ export function evaluateStopGates(input: GateInput, kinds: readonly GateKind[] =
   return kinds.map(kind => kind === 'follow_up' ? followUp(list, input, language)
     : kind === 'unbacked_claim' ? unbackedClaim(list, input, language)
     : kind === 'announced_action' ? announcedAction(list, language)
-    : openChecklist(code, list, language));
+    : openChecklist(code, list, language, input.requestText));
 }
 
 // ---------- accept point hook ----------
@@ -409,7 +414,7 @@ export function turnLedger(userId: string, botId: string, jobId: string, toolRow
   return { dispatches, pendingApprovals };
 }
 
-export interface AcceptPoint { userId: string; botId: string; jobId: string; replyText: string; toolRows: readonly number[] }
+export interface AcceptPoint { userId: string; botId: string; jobId: string; requestText?: string; replyText: string; toolRows: readonly number[] }
 
 /**
  * Record only form of the accept point hook (S13): one gate_observations row per kind that is not off. Never throws
@@ -420,7 +425,7 @@ export function observeStopGates(point: AcceptPoint): GateResult[] {
     const modes = stopGateModes(point.userId);
     if (!modes.size) return [];
     const ledger = turnLedger(point.userId, point.botId, point.jobId, point.toolRows);
-    const results = evaluateStopGates({ replyText: point.replyText, ...ledger }, [...modes.keys()]);
+    const results = evaluateStopGates({ replyText: point.replyText, requestText: point.requestText, ...ledger }, [...modes.keys()]);
     for (const r of results) {
       observe({ flag: 'stop_gates', kind: r.kind, decision: r.decision, mode: modes.get(r.kind), userId: point.userId, botId: point.botId, jobId: point.jobId,
         detail: { reason: r.reason, language: r.language, ...(r.snippet ? { snippet: r.snippet } : {}), evidence: r.evidence } });
@@ -494,7 +499,7 @@ export function stopGatesAtAccept(point: AcceptPoint & { turn: StopGateTurn; bef
     const modes = stopGateModes(point.userId);
     if (!modes.size) return null;
     const ledger = turnLedger(point.userId, point.botId, point.jobId, point.toolRows);
-    const results = evaluateStopGates({ replyText: point.replyText, ...ledger }, [...modes.keys()]);
+    const results = evaluateStopGates({ replyText: point.replyText, requestText: point.requestText, ...ledger }, [...modes.keys()]);
     const { turn } = point;
     let noteKind: GateKind | undefined;
     const actions = new Map<GateKind, OnAction>();

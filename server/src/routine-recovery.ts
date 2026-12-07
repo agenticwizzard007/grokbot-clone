@@ -1,3 +1,4 @@
+import { displayTime } from './lib/display-time.js';
 /**
  * S8 (flag routine_recovery, ships off): routine failures handled by cause, restart recovery for routine runs and
  * limit-reset schedules (flag limit_schedules, ships off).
@@ -68,11 +69,7 @@ export const busyNote = (bot: string) => `Waiting to start: ${bot} is busy with 
 export const busySkippedNote = (bot: string) => `Skipped: ${bot} was busy for an hour.`;
 export const SELF_CAP_TEXT = 'Stopped this routine run: it used more than 3 times what its recent runs used.';
 
-const clock = (time: number, tz: string) => {
-  let zone = tz || 'UTC';
-  try { new Intl.DateTimeFormat('en-US', { timeZone: zone }); } catch { zone = 'UTC'; }
-  return new Intl.DateTimeFormat('en-US', { timeZone: zone, hour: 'numeric', minute: '2-digit' }).format(new Date(time)).replace(/[  ]/g, ' ');
-};
+const clock = displayTime;
 const windowLabel = (window?: string | null) => window === 'five_hour' ? '5-hour limit' : window === 'weekly' ? 'weekly limit' : 'limit';
 
 /** B6.3, exact copy. */

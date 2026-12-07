@@ -11,17 +11,17 @@ export interface NativeToolResult {
   diagnostic?: { tool: string; pendingApproval: boolean; approvalId?: string };
 }
 export type NativeToolHandler = (call: NativeToolCall) => Promise<NativeToolResult>;
-interface Context { userId: string; call: NativeToolHandler; drain: () => Promise<void>; close: () => void }
+interface Context { userId: string; call: NativeToolHandler; drain: () => Promise<void>; close: () => void; confirmation?: () => string | undefined }
 const nativeTools = new AsyncLocalStorage<Context>();
 
 /** Bind callbacks to one Bot turn. Independent Bots retain independent queues. */
-export async function withNativeTools<T>(userId: string, handler: NativeToolHandler, work: () => Promise<T>): Promise<T> {
+export async function withNativeTools<T>(userId: string, handler: NativeToolHandler, work: () => Promise<T>, confirmation?: () => string | undefined): Promise<T> {
   let tail = Promise.resolve(), closed = false;
   // WebSocket/HTTP callbacks arrive outside the Bot's async chain. Preserve its
   // usage, account and computer scope instead of inheriting the transport's.
   const inTurn = AsyncLocalStorage.snapshot();
   const context: Context = {
-    userId,
+    userId, confirmation,
     call: call => {
       if (closed) return Promise.reject(new Error('This tool session has ended.'));
       const pending = tail.then(() => {
@@ -46,6 +46,12 @@ export async function withNativeTools<T>(userId: string, handler: NativeToolHand
 export function nativeToolHandler(userId: string): NativeToolHandler | undefined {
   const context = nativeTools.getStore();
   return context?.userId === userId ? context.call : undefined;
+}
+
+/** Only the owning turn can supply a confirmation from a completed trusted action. */
+export function nativeActionConfirmation(userId: string): string | undefined {
+  const context = nativeTools.getStore();
+  return context?.userId === userId ? context.confirmation?.() : undefined;
 }
 
 /** Validate/deduplicate against this generation's manifest before any execution. */

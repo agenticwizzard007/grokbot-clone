@@ -1,3 +1,4 @@
+import { displayTime } from '../lib/display-time.js';
 /**
  * S10 checks before the model (PAR-08, PAR-09, PAR-10, MPR-35.2, MPR-33.4; B7.3 to B7.6), flag routine_checks.
  *
@@ -341,8 +342,7 @@ async function readSource(userId: string, s: CheckSource, cursor: Cursor | undef
 
 // ---------- copy (B7.3 to B7.6) and the fence (MPR-33.4) ----------
 
-const clock = (time: number, tz: string) =>
-  new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }).format(new Date(time)).replace(/[\u202f\u00a0]/g, ' ');
+const clock = displayTime;
 const SOURCE_NAME: Record<CheckSource['source'], string> = { page: 'the page', feed: 'the feed', app_new: 'the app', routine_runs: 'the routine runs' };
 
 export const CHECK_COPY = {

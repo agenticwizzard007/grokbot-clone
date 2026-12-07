@@ -103,6 +103,8 @@ export interface ToolResult {
   /** Responses API function_call_output.output: string or content array (text + images). */
   output: string | any[];
   summary?: string;
+  /** Trusted action confirmation, safe as the final reply when the model finishes silently. */
+  confirmation?: string;
   savedFile?: ToolCallBody['savedFile'];
   /** Preserve tool-reported failures in the dispatch journal, UI and native MCP result. */
   isError?: boolean;
@@ -325,7 +327,7 @@ export const TOOLS: ToolDef[] = [
       const content = Buffer.from(String(a.content), 'utf8');
       const artifact = recordArtifact({ userId: ctx.userId, botId: ctx.botId, jobId: ctx.jobId, filename: name, content });
       const library = workHash({ tab: 'Reports', botSlug: botSlug(getBotRow(ctx.botId)!) });
-      return { output: `Saved ${name} to Artifacts. [View Artifacts](${library})`, summary: `Saved ${name}`, savedFile: savedFileFor(artifact, content, library) };
+      return { output: `Saved ${name} to Artifacts. [View Artifacts](${library})`, summary: `Saved ${name}`, confirmation: `Saved ${name} to Artifacts. [View Artifacts](${library})`, savedFile: savedFileFor(artifact, content, library) };
     },
   },
   {
@@ -418,7 +420,7 @@ export const TOOLS: ToolDef[] = [
       await scheduleRoutine(r);
       appendRow(ctx.botId, 'event', { type: 'event', event: 'routine-created', text: `Routine created: ${a.name} · ${describeCron(a.schedule)}`, ref: id });
       hub.emit(ctx.userId, { type: 'routines', botId: ctx.botId });
-      return { output: `Created the routine "${r.name}". Schedule: ${r.description} (${r.timezone}).`, summary: `Created routine ${a.name}` };
+      return { output: `Created the routine "${r.name}". Schedule: ${r.description} (${r.timezone}).`, summary: `Created routine ${a.name}`, confirmation: `Created the routine "${r.name}". Schedule: ${r.description} (${r.timezone}).` };
     },
   },
   {
