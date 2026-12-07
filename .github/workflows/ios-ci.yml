@@ -5,6 +5,10 @@ name: iOS CI
 on:
   workflow_dispatch:
     inputs:
+      parity_only:
+        description: Run only parity qualification (reuse existing unit/build receipts)
+        type: boolean
+        default: false
       screenshots:
         description: Capture App Store screenshots (iPhone 16 Plus and iPhone 16) from a local demo server
         type: boolean
@@ -17,7 +21,7 @@ permissions:
   contents: read
 concurrency:
   # Adding a label must not cancel the build run for the same commit, or a run for another label.
-  group: ios-ci-${{ github.ref }}-${{ github.event.action == 'labeled' && format('label-{0}', github.event.label.name) || 'build' }}
+  group: ios-ci-${{ github.ref }}-${{ inputs.parity_only && 'parity-only' || 'full' }}-${{ github.event.action == 'labeled' && format('label-{0}', github.event.label.name) || 'build' }}
   cancel-in-progress: true
 defaults:
   run:
@@ -26,7 +30,7 @@ jobs:
   project:
     name: Xcode project matches project.yml
     # A label event only needs to start the screenshots or parity job; the nightly run is parity only.
-    if: github.event.action != 'labeled' && github.event_name != 'schedule'
+    if: inputs.parity_only != true && github.event.action != 'labeled' && github.event_name != 'schedule'
     runs-on: ${{ fromJSON(vars.APPLE_RUNNER || '"macos-15"') }}
     timeout-minutes: 10
     steps:
@@ -43,7 +47,7 @@ jobs:
 
   build-test:
     name: Build, unit tests and UI launch test
-    if: github.event.action != 'labeled' && github.event_name != 'schedule'
+    if: inputs.parity_only != true && github.event.action != 'labeled' && github.event_name != 'schedule'
     runs-on: ${{ fromJSON(vars.APPLE_RUNNER || '"macos-15"') }}
     timeout-minutes: 45
     steps:
@@ -250,6 +254,8 @@ jobs:
           status=0
           out="$RUNNER_TEMP/parity"
           mkdir -p "$out"
+          xcrun simctl boot "${{ steps.sim.outputs.udid }}" 2>/dev/null || true
+          xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}" -b >/dev/null
           for run_case in $(cd .. && node --import tsx tests/fixtures/parity-scenarios/seed.mts --list ios) connect-dark connect-plan-dark; do
             name="${run_case%-dark}"
             theme=light
