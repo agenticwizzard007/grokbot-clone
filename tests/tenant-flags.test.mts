@@ -99,6 +99,7 @@ for (const mode of [undefined, 'off', 'log', 'on'] as const) {
     environment(t, flags);
     const appEnv = await nestedAppEnvironment();
     assert.deepEqual(onlyFlags(appEnv), flags);
+    assert.equal(appEnv.SWARM_APP_IMAGE, image, 'nested operator must see its pinned application image');
     noParentCredentials(appEnv, true);
   });
 }
