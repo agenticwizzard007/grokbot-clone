@@ -45,6 +45,22 @@ function count(table: string, userId: string, where = '1'): number | null {
   if (!tableExists(table)) return null;
   return (db.prepare(`SELECT count(*) AS n FROM ${table} WHERE user_id=? AND (${where})`).get(userId) as {n: number}).n;
 }
+/** Admission is permanent history. Only a matching settled run/job proves its work is finished. */
+function pendingOccurrences(userId: string): number | null {
+  if (!['routine_occurrences', 'routine_executions', 'routine_execution_jobs', 'agent_jobs'].every(tableExists)) return null;
+  return count('routine_occurrences', userId, `status='pending' OR (status='admitted' AND NOT EXISTS (
+    SELECT 1 FROM routine_executions e
+    JOIN routines r ON r.id=e.routine_id AND r.bot_id=e.bot_id
+    JOIN bots b ON b.id=e.bot_id AND b.user_id=e.user_id
+    JOIN routine_execution_jobs binding ON binding.run_id=e.id AND binding.job_id=e.job_id
+    JOIN agent_jobs j ON j.id=binding.job_id AND j.user_id=e.user_id AND j.bot_id=e.bot_id
+    WHERE e.id=routine_occurrences.run_id AND e.user_id=routine_occurrences.user_id
+      AND e.routine_id=routine_occurrences.routine_id AND e.occurrence_key=routine_occurrences.occurrence_key
+      AND e.definition_rev=routine_occurrences.definition_rev
+      AND e.status IN ('completed','failed','cancelled') AND e.finished_at IS NOT NULL
+      AND j.state IN ('completed','cancelled') AND j.finished_at IS NOT NULL
+  ))`);
+}
 /** Read-only counterpart of reset admission. Never calls runHoldRef, which can migrate profiles. */
 function pendingLimitResets(userId: string): number | null {
   if (!tableExists('routine_limit_resets') || !(db.prepare('PRAGMA table_info(routines)').all() as {name:string}[]).some(c => c.name === 'limit_cleared_through')) return null;
@@ -74,7 +90,7 @@ function pending(userId: string) {
   return {
     waits: count('bot_waits', userId, "status='waiting'"),
     followups: count('routine_followups', userId, "status IN ('waiting','queued')"),
-    occurrences: count('routine_occurrences', userId, "status IN ('pending','admitted')"),
+    occurrences: pendingOccurrences(userId),
     checkCursors: count('routine_check_state', userId, 'pending_cursor IS NOT NULL OR pending_run_id IS NOT NULL'),
     jobs: count('agent_jobs', userId, "state IN ('queued','running','uncertain')"),
     approvals: (db.prepare("SELECT count(*) AS n FROM approvals a JOIN bots b ON b.id=a.bot_id WHERE b.user_id=? AND a.status='pending'").get(userId) as {n:number}).n,
