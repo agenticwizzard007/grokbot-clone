@@ -10,7 +10,7 @@ The audit found implemented autonomy paths with broken automatic learning admiss
 
 `tenant-app.ts:148` starts durable jobs, learning, coordination, delivery, routines, triggers and proactive ticks unless `SWARM_NO_SCHEDULER=1`. That switch is absent from `fly.toml` and `deploy/`, so the repository production configuration starts them. The coordinator confirmed production routine flags are enabled through Fly secrets since 2026-12-06 13:05Z, and live `routine_occurrences` rows exist. This audit did not read secrets or production directly.
 
-Feature resolution in `lib/flags.ts` is account `feature_overrides`, then `SWARM_FLAG_<UPPERCASE_NAME>`, then the code default. The feature environment variables below are absent from `fly.toml` and `deploy/`, but that does not establish their live values. Production routine flags are enabled according to the coordinator. The table documents code defaults and effects, not a claim that production uses those defaults. SQLite alone cannot inspect the server process environment. The coordinator did not supply a separate inventory of every optional switch.
+Feature resolution in `lib/flags.ts` is account `feature_overrides`, then `SWARM_FLAG_<UPPERCASE_NAME>`, then the code default. The feature environment variables below are absent from `fly.toml` and `deploy/`, but that does not establish their live values. Production routine flags are enabled according to the coordinator. The table documents code defaults and effects, not a claim that production uses those defaults. SQLite alone cannot inspect the server process environment. The coordinator confirmed all routine `SWARM_FLAG_*` switches are on. Effective values of unrelated optional switches were not supplied.
 
 | Switch | Repository production default | Effect |
 | --- | --- | --- |
@@ -124,13 +124,15 @@ Primary system jobs originate in `coordination/supervision.ts::reviewCoordinatio
 Two additional defects were reproduced and fixed:
 
 1. `workflowPreTurn()` implicitly adopted coordination/check-in turns into any active standalone goal on the primary. This spent unrelated goal turns, could fail supervision on an exhausted budget, and changed goal counters included in the wake fingerprint. Supervision now skips implicit adoption, while explicit workflow/goal bindings and inherited continuation budgets still apply. Regression tests failed before the fix; CLI tests prove goal counters and the operational fingerprint remain unchanged.
-2. A successful polling heartbeat cleared `coordination_supervision.last_error`, and `teamState()` then reported healthy even when the latest review had failed. Health now remains degraded until a later review completes. Both CLI tests cover failure, another tick without retry churn, and successful recovery.
+2. A successful polling heartbeat cleared `coordination_supervision.last_error`, and `teamState()` then reported healthy even when the latest review had failed. Health now remains degraded until a later review completes. Both CLI tests cover failure, another tick without retry churn, and successful recovery. A dropped bridge connection during a live review must retain an uncertain job and failed wake.
+
+Repository history identifies a separate historical wake loop. Before `816095e6` (2026-12-06 23:07Z), `sourceReviewAttempt` counted failed as well as completed reviews while human sources remained pending. A failed review therefore changed its own wake fingerprint and could enqueue another attempt, subject to the existing hourly cap. The old prompt only said that no user message was required, and `stay_silent` was absent from the initial core tool manifest. That commit, already in this PR's base, counts only successful paging reviews, explicitly requests `stay_silent`, and exposes the tool directly. The CLI tests verify those fixes together with AF-C's changes. Confirm the production deployed revision before attributing old rows to current behavior.
 
 The goal-binding defect is a verified possible source of failed primary jobs, not proven attribution of all 374 historical rows. Production category counts and the SQL join from coordination jobs to goal runs are still needed to establish that split. AF-C does not rewrite uncertain history as success or replay possibly executed actions.
 
 ## Initial Phase 2 validation checkpoint
 
-All commands ran in the isolated `sprint-af-c-autonomy` worktree. No web tests were edited.
+All commands ran in the isolated `sprint-af-c-autonomy` worktree. At this initial checkpoint no web tests had been edited.
 
 ```sh
 npm run typecheck
@@ -147,3 +149,26 @@ node --import tsx --test --test-concurrency=1 tests/autonomy-lifecycle.test.mts 
 Broad server verification: 390 tests, 383 passed, seven failed, 125.0 seconds. All seven failures reproduce the Phase 1 `Legacy ownership mapping is missing: boot_heartbeats` issue in the excluded migration/export boundary. No new failures were introduced. The affected cases are migration holds in evolution, coordination, deliverables, native events, ingestion, knowledge startup and learning runtime. The migration/export builder must repair that mapping before claiming full migration qualification.
 
 The preceding counts describe the initial PR checkpoint before the coordinator follow-up. The updated validation below includes CLI defaults, proactive defaults, supervision goal isolation and failure health. Post-deployment execution still needs the coordinator, using the confirmed live flags and the SQL appendix. The appendix now contains 37 read-only queries.
+
+
+## Follow-up validation after rebase
+
+Rebased on `23f84f24` from `origin/main`. Final production code passed typecheck and the affected browser flow. The default initializer defers until bot eligibility columns exist, so scanner-only startup does not block routine processing. The browser test now expects enabled defaults, targets current Artifacts labels and handles preserved report navigation.
+
+```sh
+npm run typecheck
+npm run build -w web
+node tests/synopsis-ui.mjs
+node --import tsx --test tests/autonomy-cli.test.mts
+node --import tsx --test --test-name-pattern='B1.1|PAR-34' tests/routine-occurrences.test.mts tests/routine-recovery.test.mts
+```
+
+Results: server/web typecheck passed; web build passed; synopsis browser passed at desktop and mobile sizes, including default-on, opt-out, timezone refresh, factual report and delivery receipt. The final CLI suite passed 2/2 in 19.7 seconds, including actual bridge interruption preserving uncertain state. Scanner startup regressions passed 4/4. The lifecycle test executes all 37 evidence queries with owner-isolation assertions.
+
+```sh
+node --import tsx --test --test-concurrency=1 tests/autonomy-lifecycle.test.mts tests/autonomy-cli.test.mts tests/routine-events.test.mts tests/routine-events-runtime.test.mts tests/routine-activation.test.mts tests/routine-occurrences.test.mts tests/routine-recovery.test.mts tests/routine-recovery-loop.test.mts tests/routine-checks.test.mts tests/native-synopsis.test.mts tests/native-workflows.test.mts tests/native-knowledge-ingestion.test.mts tests/native-learning-lifecycle.test.mts tests/native-learning-promotion.test.mts tests/native-coordination-lifecycle.test.mts tests/native-knowledge.test.mts tests/agent-evolution.test.mts tests/native-learning-coverage.test.mts tests/native-coordination.test.mts tests/native-coordination-boundaries.test.mts tests/native-events.test.mts tests/native-deliverables.test.mts tests/native-delivery-reliability.test.mts tests/routine-followups.test.mts tests/handoffs/server-api.test.mts tests/handoffs/server-loops.test.mts tests/handoffs/server-recovery.test.mts
+```
+
+427 tests, 419 passed, eight failed, 174.6 seconds. Every failure reports `Legacy ownership mapping is missing: boot_heartbeats`: the same seven migration-hold areas listed in the initial checkpoint, plus the newly included workflow migration-hold case. No failure remains in the changed ordinary execution paths. Export/import ownership mapping remains excluded by the sprint instructions. The final CLI interruption assertions were added after this broad run and passed in the separate CLI command above. No web application code changed.
+
+Outstanding production work: deploy the reviewed PR, verify the deployed revision includes `816095e6`, and run the appendix before/after real CLI turns, daily reports, event delivery and granted knowledge use. Routine flags are already enabled; no flag change is requested. The precise historical breakdown of Quinn's 374 uncertain jobs still needs the sanitized category and goal-binding query results. No production data, settings, flags or credentials were modified by AF-C.

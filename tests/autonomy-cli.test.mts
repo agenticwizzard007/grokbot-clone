@@ -41,7 +41,7 @@ for (const provider of ['codex', 'claude'] as const) test(`${provider}: real CLI
   db.prepare("UPDATE bot_setups SET onboarding_status='active',confirmed_at=? WHERE bot_id=?").run(Date.now(), botId);
   selectCli(userId, provider);
   const token = createCliPairing(userId), ws = new WebSocket(`ws://127.0.0.1:${port}/api/cli-bridge`);
-  let mode: 'chat' | 'review' | 'coordination' | 'invalid' | 'malformed' = 'chat', reviewStep = 0;
+  let mode: 'chat' | 'review' | 'coordination' | 'invalid' | 'malformed' | 'interrupted' = 'chat', reviewStep = 0;
   const generations: any[] = [], callbacks: any[] = [];
   let reviewActions: any[] = [];
   const send = (frame: any) => ws.send(JSON.stringify(frame));
@@ -53,6 +53,7 @@ for (const provider of ['codex', 'claude'] as const) test(`${provider}: real CLI
     if (frame.method === 'catalog') send({ id: frame.id, result: { models: [{ id: `${provider}/default`, name: 'Fixture', efforts: ['medium'], defaultEffort: 'medium', vision: true }], defaultModel: `${provider}/default`, plan: 'Fixture', usage: { available: false, checkedAt: Date.now(), windows: [] } } });
     if (frame.method === 'generate') {
       generations.push(frame.params);
+      if (mode === 'interrupted') return;
       if (mode === 'invalid') finish(frame.id, '');
       else if (mode === 'malformed') send({ id: frame.id, result: { text: 'invalid fixture envelope' } });
       else if (mode === 'coordination') send({ id: frame.id, type: 'tool_call', call: { id: 'silent-fixture', name: 'stay_silent', arguments: { reason: 'No action needed.' } } });
@@ -137,4 +138,16 @@ for (const provider of ['codex', 'claude'] as const) test(`${provider}: real CLI
   db.prepare('UPDATE coordination_supervision SET last_review_at=0 WHERE user_id=?').run(userId);
   reviewCoordination(); await settleAgentJobs();
   assert.equal(teamState(userId).health.runtime, 'healthy', 'a newer successful review clears degradation');
+  mode = 'interrupted';
+  const generationsBefore = generations.length;
+  appendRow(botId, 'message', { type: 'message', role: 'user', text: 'Observe a later change without claiming completion.' });
+  db.prepare('UPDATE coordination_supervision SET last_review_at=0 WHERE user_id=?').run(userId);
+  reviewCoordination();
+  await until(() => generations.length > generationsBefore);
+  const interrupted = one("SELECT * FROM coordination_wakes WHERE user_id=? AND status='admitted'", userId);
+  assert.ok(interrupted);
+  disconnectCli(userId); await settleAgentJobs();
+  assert.equal(one('SELECT state FROM agent_jobs WHERE id=?', interrupted.job_id).state, 'uncertain');
+  assert.equal(one('SELECT status FROM coordination_job_outcomes WHERE job_id=?', interrupted.job_id).status, 'failed');
+  assert.equal(one('SELECT status FROM coordination_wakes WHERE id=?', interrupted.id).status, 'failed');
 });

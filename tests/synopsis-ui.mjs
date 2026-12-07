@@ -24,10 +24,13 @@ try{
  browser=await chromium.launch({executablePath:process.env.CHROME_PATH||'/usr/bin/google-chrome',args:['--no-sandbox']});
  const context=await browser.newContext({viewport:{width:1440,height:1000}});await context.addCookies([{name:'swarm_session',value:'synopsis-browser-token',url:base}]);
  const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(String(e)));page.setDefaultTimeout(15000);
+ const showSynopses=async()=>{
+  if(!await page.locator('section[aria-label="Daily synopses"]').isVisible())await page.getByRole('button',{name:'Daily synopses',exact:true}).click();
+ };
  const openSynopses=async()=>{
   await page.locator('.sidebar').getByRole('button',{name: /^Tasks(?: \d|$)/}).click();
   await page.getByRole('navigation',{name:'Work sections'}).getByRole('button',{name:'Artifacts',exact:true}).click();
-  await page.getByRole('button',{name:'Daily synopses',exact:true}).click();
+  await showSynopses();
  };
  // Keep the account unset while checking the UTC fallback; the explicit picker save follows below.
  await page.route('**/api/auth/me',route=>route.request().method()==='PATCH'?route.abort():route.continue());
@@ -66,7 +69,7 @@ try{
  await page.getByRole('navigation',{name:'Work sections'}).waitFor();
  assert.equal(new URL(page.url()).hash,'#reports');
  await page.waitForFunction(()=>document.title==='Artifacts · Swarm');
- await page.getByRole('button',{name:'Daily synopses',exact:true}).click();
+ await showSynopses();
  await panel.scrollIntoViewIfNeeded();assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'synopsis fits phone');
  await page.screenshot({path:path.join(evidence,'synopsis-mobile.png'),fullPage:true});assert.deepEqual(errors,[]);
  fs.writeFileSync(path.join(evidence,'result.json'),JSON.stringify({passed:true,reportId:before.id,attempts:report.report.delivery.attempts.length}));
