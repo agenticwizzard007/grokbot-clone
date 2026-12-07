@@ -1,0 +1,7 @@
+.viewer__screen { position: relative; }
+.live-screen__live, .live-screen__frame { position: absolute; inset: 0; width: 100%; height: 100%; }
+.live-screen__frame { pointer-events: none; }
+.live-screen__frame canvas { width: 100%; height: 100%; object-fit: contain; }
+.live-screen__live:empty { pointer-events: none; }
+.live-screen__chip { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 24px); display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-radius: 16px; background: #202020e8; color: #fff; font-size: 13px; text-align: center; z-index: 1; }
+.live-screen__chip button { color: inherit; text-decoration: underline; white-space: nowrap; min-height: 32px; }

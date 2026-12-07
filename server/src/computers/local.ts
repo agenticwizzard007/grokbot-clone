@@ -1,3 +1,4 @@
+import { keepViewerAlive } from './viewer-keepalive.js';
 import { runSignal } from '../agent/run-scope.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -411,6 +412,7 @@ function onCompanion(ws: WebSocket) {
 // ---------- live viewer: an RFB server fed by the browser's screencast ----------
 
 async function viewer(client: WebSocket, userId: string, botId: string, mode: 'watch' | 'control', options: ViewerOptions = {}) {
+  keepViewerAlive(client);
   let comp: Companion;
   try { comp = need(userId); } catch { client.close(1011, 'Your computer is offline'); return; }
   const revision = localAccess(userId).revision;
@@ -534,6 +536,12 @@ async function viewer(client: WebSocket, userId: string, botId: string, mode: 'w
 
   try {
     // Watching never opens a Bot's browser (closed while idle, or never opened): only the Bot's own use does.
+    // A replacement companion has not reported its open browsers yet. Do not call that sleep.
+    if (comp.multi && !comp.welcomeAcknowledged) {
+      client.close(1013, 'Reconnecting to the computer.');
+      cleanup();
+      return;
+    }
     if (comp.multi && !comp.browsers.has(botId)) {
       try { client.close(4404, "This Bot's browser is closed. It opens again when the Bot uses it."); } catch { /* */ }
       cleanup();

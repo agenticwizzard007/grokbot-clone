@@ -8,19 +8,21 @@ import { once } from 'node:events';
 import { WebSocket, WebSocketServer } from 'ws';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-viewer-ready-'));
-Object.assign(process.env, { DB_PATH: path.join(root, 'test.db'), FILES_DIR: root, SESSION_SECRET: 'viewer-test', COMPUTER_PROVIDER: 'cloudvm', VM_ALLOWED_USERS: '*' });
+Object.assign(process.env, { DB_PATH: path.join(root, 'test.db'), FILES_DIR: root, SESSION_SECRET: 'viewer-test', COMPUTER_PROVIDER: 'cloudvm', VM_DRIVER: 'fake', VM_ALLOWED_USERS: '*' });
 const { db } = await import('../server/src/db.js');
 const { attachCompanionSocket, createPairing, localProvider } = await import('../server/src/computers/local.js');
+const { cloudvmProvider } = await import('../server/src/computers/cloudvm.js');
 db.prepare('INSERT INTO users(id,email,name,created_at) VALUES (?,?,?,?)').run('viewer-user', 'viewer@example.com', 'Viewer', Date.now());
 const server = http.createServer();
 attachCompanionSocket(server);
 const viewers = new WebSocketServer({ noServer: true });
 server.on('upgrade', (req, socket, head) => {
+  if (req.url === '/cloud') viewers.handleUpgrade(req, socket, head, ws => { void cloudvmProvider.viewer!(ws, 'viewer-user', 'viewer-bot', 'watch'); });
   if (req.url === '/viewer') viewers.handleUpgrade(req, socket, head, ws => { void localProvider.viewer!(ws, 'viewer-user', 'viewer-bot', 'watch'); });
 });
 await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
 const origin = `ws://127.0.0.1:${(server.address() as { port: number }).port}`;
-const companion = new WebSocket(`${origin}/api/companion`);
+let companion = new WebSocket(`${origin}/api/companion`);
 await once(companion, 'open');
 const welcome = once(companion, 'message');
 companion.send(JSON.stringify({ type: 'hello', token: createPairing('viewer-user'), mode: 'multi', width: 1920, height: 1080 }));
@@ -88,4 +90,39 @@ test('closing the viewer during startup does not capture or stream afterwards', 
   reply(prepare, { content: [], isError: false });
   await sleep(100);
   assert.equal(requests.length, 0);
+});
+
+
+test('an awake VM retries while its companion reconnects after a deploy, but an asleep VM waits', async () => {
+  db.prepare('INSERT INTO vms(vm_id,user_id,driver,ext_id,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?)')
+    .run('viewer-vm', 'viewer-user', 'fake', 'viewer-machine', 'running', Date.now(), Date.now());
+  companion.close();
+  await once(companion, 'close');
+  const waiting = new WebSocket(`${origin}/cloud`);
+  assert.equal((await once(waiting, 'close'))[0], 1013, 'missing companion is transient');
+
+  companion = new WebSocket(`${origin}/api/companion`);
+  await once(companion, 'open');
+  const welcome = once(companion, 'message');
+  companion.send(JSON.stringify({ type: 'hello', token: createPairing('viewer-user'), mode: 'multi', width: 1920, height: 1080 }));
+  await welcome;
+  requests.length = 0;
+  companion.on('message', raw => requests.push(JSON.parse(raw.toString())));
+  const inventoryPending = new WebSocket(`${origin}/cloud`);
+  assert.equal((await once(inventoryPending, 'close'))[0], 1013, 'waiting for browser inventory is transient');
+  companion.send(JSON.stringify({ event: 'browsers', bots: ['viewer-bot'] }));
+  await sleep(50);
+  const viewer = new WebSocket(`${origin}/cloud`);
+  await once(viewer, 'open');
+  reply(await request(), { content: [], isError: false });
+  const screenshot = await request();
+  const greeting = once(viewer, 'message');
+  reply(screenshot, { data: Buffer.from([255, 216, 255, 217]).toString('base64') });
+  assert.equal((await greeting)[0].toString(), 'RFB 003.008\n', 'viewer reattaches to the new companion');
+  viewer.close();
+  await once(viewer, 'close');
+
+  db.prepare("UPDATE vms SET status='suspended' WHERE vm_id='viewer-vm'").run();
+  const asleep = new WebSocket(`${origin}/cloud`);
+  assert.equal((await once(asleep, 'close'))[0], 4404, 'sleep remains terminal and never wakes the VM');
 });

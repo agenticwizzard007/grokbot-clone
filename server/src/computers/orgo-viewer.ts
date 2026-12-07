@@ -1,3 +1,4 @@
+import { keepViewerAlive } from './viewer-keepalive.js';
 import { WebSocket } from 'ws';
 import { vncAuthResponse } from '../lib/des.js';
 import { orgo } from '../orgo.js';
@@ -43,6 +44,7 @@ async function upstreamHandshake(q: ByteQueue, send: (b: Buffer) => void, passwo
 }
 
 export async function orgoViewer(client: WebSocket, userId: string, botId: string, mode: 'watch' | 'control') {
+  keepViewerAlive(client);
   const fromClient = new ByteQueue();
   const fromUp = new ByteQueue();
   let upstream: WebSocket | null = null;
