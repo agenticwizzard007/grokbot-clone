@@ -81,9 +81,14 @@ test('native contract sends exact operations, routes ids, and ignores cancelled 
   engine.listenCancel(); assert.deepEqual(operations.at(-1), { op: 'listenCancel', id: listen.id });
   dispatch({ type: 'final', id: listen.id, text: 'late' });
   assert.equal(events.length, 1);
+  dispatch({ type: 'models', state: 'downloading', progress: 0.5 });
+  assert.equal(events.length, 1, 'model progress stays inside NativeEngine');
   engine.speak('Bonjour', { voice: 'apple', rate: 1.2 });
   const speak = operations.at(-1);
   assert.deepEqual(speak, { op: 'speak', id: speak.id, text: 'Bonjour', voice: 'apple', rate: 1.2 });
+  engine.speak('Encore', { locale: 'fr-FR' }); assert.equal(operations.at(-1).voice, 'fr-FR');
+  engine.speak('Automatic', { locale: 'auto' }); assert.equal(operations.at(-1).voice, undefined);
+  engine.speak('Explicit', { locale: 'fr-FR', voice: 'en-US' }); assert.equal(operations.at(-1).voice, 'en-US');
   engine.speakStop(); assert.deepEqual(operations.at(-1), { op: 'speakStop' });
   dispatch({ type: 'speakStart', id: speak.id }); assert.equal(events.length, 1);
   engine.dispose(); dispatch({ type: 'error', code: 'failed', message: 'late' }); assert.equal(events.length, 1);
@@ -112,10 +117,10 @@ test('browser recognition requests interim and continuous results, cancels and s
 });
 test('optional key copy does not present a missing voice credential as an error', () => {
   const source = readFileSync('web/src/components/config/AppSettings.tsx', 'utf8');
-  assert.ok(source.includes('Optional. Free on-device voice is used when this is empty.'));
+  assert.ok(source.includes('Optional. Free built-in device or browser speech is used when this is empty.'));
   assert.ok(source.includes("name === 'voice' ? 'Optional'"));
   const privateKeys = readFileSync('web/src/components/config/PrivateKeysSettings.tsx', 'utf8');
-  assert.ok(privateKeys.includes('Optional. Free on-device voice is used when this is empty.'));
+  assert.ok(privateKeys.includes('Optional. Free built-in device or browser speech is used when this is empty.'));
   assert.ok(privateKeys.includes("provider === 'voice' ? 'Optional'"));
 });
 
@@ -123,4 +128,14 @@ test('a corrected final cannot speak a fragment from an already consumed sentenc
   const splitter = new SentenceSplitter();
   assert.deepEqual(splitter.push('It is Monday. More'), ['It is Monday.']);
   assert.deepEqual(splitter.push('Actually it is Tuesday.', true), []);
+});
+
+test('native dictation capability is independent of Talk and is backwards compatible', () => {
+  const browser = { stt: true, tts: true };
+  const caps = { ...native, stt: null, sttReady: false, dictation: 'parakeet' as const };
+  assert.equal(engineSelection(caps, browser, true, false, 'dictation').stt, 'native');
+  assert.equal(engineSelection(caps, browser, true, false, 'talk').stt, 'browser');
+  assert.equal(engineSelection({ ...native, dictation: null }, browser, true, false, 'dictation').stt, 'browser');
+  assert.equal(engineSelection(native, browser, true, false, 'dictation').stt, 'native');
+  assert.equal(engineSelection({ ...native, dictation: 'apple', sttReady: false }, browser, true, false, 'dictation').stt, null);
 });

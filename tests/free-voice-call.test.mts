@@ -70,7 +70,7 @@ function fixture(t: TestContext, native = false, preferFree = false) {
     else if (type === 'endOfTurn') recognition.onend?.();
     else recognition.onresult?.({ resultIndex: 0, results: [{ isFinal: type === 'final', 0: { transcript: text } }] });
   };
-  const final = async (text: string) => { event('final', text); t.mock.timers.tick(701); await settle(); };
+  const final = async (text: string) => { if (native) { event('partial', text); event('endOfTurn'); } event('final', text); t.mock.timers.tick(701); await settle(); };
   const draft = (text: string, job = `job-${seq}`) => { state.drafts.bot = { text, runId: job }; state.live.bot = { isRunning: true, runId: job }; emit(); };
   return { state, requests, operations, spoken, event, final, draft, emit, nativeEvent, mic: () => mic, cancels: () => cancels };
 }
@@ -139,4 +139,70 @@ test('native marker with a missing bridge cannot open a browser recording fallba
   const f = fixture(t, true); delete (globalThis as any).window.webkit;
   voice.startCall('bot'); await settle(); t.mock.timers.tick(1501); await settle();
   assert.equal(voice.useVoice.getState().status, 'unavailable'); assert.equal(f.mic(), 0); assert.equal(f.requests.length, 0);
+});
+
+test('native Talk waits for Swift final after endOfTurn, sends it once, and restarts even after an empty final', async t => {
+  const f = fixture(t, true); voice.startCall('bot'); await settle();
+  const session = f.operations.findLast(o => o.op === 'listenStart');
+  f.event('partial', 'Please read my calendar'); f.event('endOfTurn');
+  t.mock.timers.tick(900); await settle();
+  assert.equal(f.requests.length, 0);
+  assert.equal(f.operations.filter(o => o.op === 'listenStart').length, 1, 'endOfTurn must not replace the listening id');
+  assert.ok(!f.operations.some(o => o.op === 'listenCancel' && o.id === session.id));
+  f.nativeEvent({ type: 'final', id: session.id, text: 'Please read my calendar.' }); await settle();
+  assert.equal(f.requests.length, 1); assert.equal(f.requests[0].body.text, 'Please read my calendar.');
+  assert.equal(f.operations.filter(o => o.op === 'listenStart').length, 2);
+  f.nativeEvent({ type: 'final', id: session.id, text: 'Late duplicate' }); await settle();
+  assert.equal(f.requests.length, 1);
+  await f.final('');
+  assert.equal(f.requests.length, 1); assert.equal(f.operations.filter(o => o.op === 'listenStart').length, 3);
+  assert.equal(voice.useVoice.getState().status, 'live');
+});
+
+test('mic onset while thinking does not interrupt a reply that has no queued speech', async t => {
+  const f = fixture(t, true); voice.startCall('bot'); await settle(); await f.final('Help me');
+  const id = f.operations.findLast(o => o.op === 'listenStart').id;
+  f.nativeEvent({ type: 'level', id, value: 0.2 });
+  f.event('speechStart'); f.event('partial', '');
+  f.draft('I can help. ');
+  assert.deepEqual(f.operations.filter(o => o.op === 'speak').map(o => o.text), ['I can help.']);
+  assert.equal(voice.useVoice.getState().status, 'live');
+});
+
+test('a 40 sentence native reply keeps at most eight outstanding speech operations and drains in order', async t => {
+  const f = fixture(t, true); voice.startCall('bot'); await settle(); await f.final('Tell me more');
+  const lines = Array.from({ length: 40 }, (_, i) => `Sentence number ${i + 1}.`);
+  f.draft(lines.join('\n') + '\n');
+  const speech = () => f.operations.filter(o => o.op === 'speak');
+  assert.equal(speech().length, 8);
+  for (let i = 0; i < 40; i++) {
+    assert.ok(speech().length - i <= 8);
+    const current = speech()[i]; assert.equal(current.text, lines[i]);
+    f.nativeEvent({ type: 'speakStart', id: current.id });
+    f.nativeEvent({ type: 'speakEnd', id: current.id });
+    assert.equal(voice.useVoice.getState().status, 'live');
+  }
+  assert.deepEqual(speech().map(o => o.text), lines);
+  assert.equal(voice.useVoice.getState().speaking, false);
+});
+
+for (const message of ['The voice queue is full.', 'No installed voice is available.']) test(`native TTS failure is nonfatal: ${message}`, async t => {
+  const f = fixture(t, true); voice.startCall('bot'); await settle(); await f.final('A long reply');
+  f.draft(Array.from({ length: 40 }, (_, i) => `Line ${i + 1}.`).join('\n') + '\n');
+  const ops = f.operations.filter(o => o.op === 'speak');
+  f.nativeEvent({ type: 'error', id: ops[0].id, code: 'unavailable', message });
+  assert.equal(voice.useVoice.getState().status, 'live'); assert.equal(voice.useVoice.getState().error, null);
+  assert.equal(f.operations.at(-1).op, 'speakStop');
+  f.nativeEvent({ type: 'speakEnd', id: ops[1].id });
+  f.draft('Updated reply. ');
+  assert.equal(f.operations.filter(o => o.op === 'speak').length, 8, 'failed playback drops the queued remainder');
+  await f.final('Continue in chat'); assert.equal(f.requests.length, 2);
+  assert.equal(voice.useVoice.getState().status, 'live');
+});
+
+test('browser playback failure does not stop a working conversation', async t => {
+  const f = fixture(t); voice.startCall('bot'); await settle(); await f.final('Hello'); f.draft('Hi there. ');
+  f.spoken[0].onerror({ error: 'synthesis-unavailable' });
+  assert.equal(voice.useVoice.getState().status, 'live');
+  await f.final('Another question'); assert.equal(f.requests.length, 2);
 });

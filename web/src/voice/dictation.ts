@@ -147,7 +147,7 @@ export function useDictation(
           if (event.code === 'unavailable') { complete(r); r.onCancel?.(); (r.onNotice ?? r.onError)(event.message); }
           else fail(r, event.message);
         }
-      });
+      }, 'dictation');
       if (!isCurrent(r)) { engines.dispose(); return; }
       r.engines = engines;
       if (engines.stt) {

@@ -32,19 +32,29 @@ try {
       window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
       Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: { getVoices: () => [],
         speak(u) { window.spoken.push(u.text); u.onstart?.(); setTimeout(() => u.onend?.(), 40); }, cancel() { window.cancelSpeech++; } } });
+      const transcripts = new Map();
       const emit = detail => window.dispatchEvent(new CustomEvent('swarm-voice', { detail }));
       if (native) {
         window.__swarmNativeVoice = { version: 1 };
+        window.nativeVoiceCapabilities = { type: 'capabilities', stt: 'apple', dictation: 'parakeet', tts: 'apple', sttReady: true, ttsReady: true };
         window.webkit = { messageHandlers: { swarmVoice: { postMessage(message) {
           window.operations.push(message);
-          if (message.op === 'capabilities') emit({ type: 'capabilities', stt: 'apple', tts: 'apple', sttReady: true, ttsReady: true });
+          if (message.op === 'capabilities') emit(window.nativeVoiceCapabilities);
           if (message.op === 'listenStart') emit({ type: 'listening', id: message.id });
-          if (message.op === 'listenStop') emit({ type: 'endOfTurn', id: message.id });
+          if (message.op === 'listenStop') emit({ type: 'final', id: message.id, text: transcripts.get(message.id) ?? '' });
           if (message.op === 'speak') { window.spoken.push(message.text); emit({ type: 'speakStart', id: message.id }); setTimeout(() => { emit({ type: 'speakEnd', id: message.id }); emit({ type: 'speakIdle' }); }, 40); }
         } } } };
       }
       window.say = (text, final = false) => {
-        if (native) emit({ type: final ? 'final' : 'partial', id: window.operations.findLast(o => o.op === 'listenStart').id, text });
+        if (native) {
+          const listen = window.operations.findLast(o => o.op === 'listenStart');
+          transcripts.set(listen.id, text);
+          emit({ type: 'partial', id: listen.id, text });
+          if (final && listen.mode === 'talk') {
+            emit({ type: 'endOfTurn', id: listen.id });
+            emit({ type: 'final', id: listen.id, text });
+          }
+        }
         else window.recognition.onresult?.({ resultIndex: 0, results: [{ isFinal: final, 0: { transcript: text } }] });
       };
     }, native);
@@ -83,6 +93,8 @@ ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(
     await page.getByRole('button', { name: 'Preview', exact: true }).click();
     await until(() => page.evaluate(() => window.spoken.length === 1));
     await page.getByRole('button', { name: 'Preview', exact: true }).waitFor();
+    // Parakeet Dictate remains native even when Apple Talk recognition is unavailable.
+    if (native) await page.evaluate(() => { window.nativeVoiceCapabilities.stt = null; window.nativeVoiceCapabilities.sttReady = false; });
     await input.fill('Before old after'); await input.evaluate(el => el.setSelectionRange(7, 10));
     const dictate = async () => {
       await page.getByRole('button', { name: 'More actions', exact: true }).click();
@@ -97,6 +109,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(
     await dictate(); await page.evaluate(() => window.say('cancel this'));
     await page.getByRole('button', { name: 'Cancel dictation', exact: true }).click();
     assert.equal(await input.inputValue(), 'Before final words after');
+    if (native) await page.evaluate(() => { window.nativeVoiceCapabilities.stt = 'apple'; window.nativeVoiceCapabilities.sttReady = true; });
     await page.getByRole('button', { name: 'Start voice chat', exact: true }).click();
     await page.locator('.vcall.is-live').waitFor();
     await page.evaluate(() => window.say('Hello Quinn', true));

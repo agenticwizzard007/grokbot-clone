@@ -21,6 +21,7 @@ export class FreeCall {
   private muted = false;
   private final = '';
   private partial = '';
+  private awaitingFinal = false;
   private inputId = crypto.randomUUID();
   private timer?: ReturnType<typeof setTimeout>;
   private level = 0;
@@ -50,7 +51,7 @@ export class FreeCall {
       this.listen();
     } catch { this.end('Voice could not start. Allow microphone access and try again.'); }
   }
-  private listen() { this.engines?.stt?.listenStart({ mode: 'talk', locale: this.bot?.voiceLanguage }); }
+  private listen() { this.awaitingFinal = false; this.engines?.stt?.listenStart({ mode: 'talk', locale: this.bot?.voiceLanguage }); }
   private caption(id: string, role: 'user' | 'assistant', text: string, final: boolean) {
     // The call owner supplies a functional update to preserve other captions.
     this.update({ caption: { id, role, text, final } });
@@ -61,7 +62,7 @@ export class FreeCall {
     if (event.type === 'speakIdle') { this.speaking = false; this.turn?.gate.idle(); this.update({ speaking: false, listening: !this.muted }); return; }
     if (event.type === 'error') {
       // Playback failure should not close a working chat. Recognition errors stop capture.
-      if (event.message.includes('playback')) { this.update({ speaking: false }); return; }
+      if (event.source === 'tts') { this.turn?.gate.interrupt(); this.engines?.tts?.speakStop(); this.speaking = false; this.update({ speaking: false, listening: !this.muted }); return; }
       if (event.code === 'unavailable') { this.end(); this.update({ status: 'unavailable', error: event.message }); }
       else this.end(event.message);
       return;
@@ -76,23 +77,30 @@ export class FreeCall {
     if (event.type === 'speechStart' || event.type === 'partial') {
       this.bargeIn(); clearTimeout(this.timer);
     }
-    if (event.type === 'partial') {
+    if (event.type === 'partial' && !this.awaitingFinal) {
       this.partial = event.text;
       this.caption(this.inputId, 'user', [this.final, this.partial].filter(Boolean).join(' '), false);
     }
     if (event.type === 'final') {
-      this.bargeIn(); this.final = [this.final, event.text.trim()].filter(Boolean).join(' '); this.partial = '';
-      this.caption(this.inputId, 'user', this.final, false);
-      clearTimeout(this.timer); this.timer = setTimeout(() => this.flush(), 700);
+      this.bargeIn(); this.partial = '';
+      if (this.engines?.stt?.label === 'On-device') {
+        // Swift ends capture before delivering final. Keep the listening id until this callback.
+        this.final = event.text.trim(); this.flush();
+        this.listen();
+      } else {
+        this.final = [this.final, event.text.trim()].filter(Boolean).join(' ');
+        this.caption(this.inputId, 'user', this.final, false);
+        clearTimeout(this.timer); this.timer = setTimeout(() => this.flush(), 700);
+      }
     }
     if (event.type === 'endOfTurn') {
-      this.flush();
-      // Native listen sessions can finish after an utterance. Start a fresh id.
-      if (this.engines?.stt?.label === 'On-device' && !this.muted) this.listen();
+      if (this.engines?.stt?.label === 'On-device') this.awaitingFinal = true;
+      else this.flush();
     }
   }
   private bargeIn() {
-    if (this.turn) this.turn.gate.interrupt();
+    if (!this.speaking && !this.turn?.gate.speaking) return;
+    this.turn?.gate.interrupt();
     this.engines?.tts?.speakStop(); this.speaking = false;
     this.update({ speaking: false, listening: true });
   }
@@ -132,7 +140,7 @@ export class FreeCall {
       if (body.type === 'notice' && body.terminal && !turn.finalRows.has(row.seq)) {
         turn.waiting = true; turn.finalRows.add(row.seq);
         this.caption(`notice-${row.seq}`, 'assistant', spokenText(body.text), true);
-        if (turn.gate.canSpeak) this.engines?.tts?.speak(spokenText(body.text), { locale: this.bot?.voiceLanguage, rate: this.bot?.voiceSpeed });
+        this.speak(turn, spokenText(body.text));
         continue;
       }
       if (body.type === 'card' && body.status === 'pending') turn.waiting = true;
@@ -154,8 +162,12 @@ export class FreeCall {
   private say(turn: Turn, text: string, final: boolean, id: string) {
     this.caption(id, 'assistant', spokenText(text), final);
     const sentences = turn.splitter.push(text, final);
-    if (!turn.gate.canSpeak) return;
-    for (const sentence of sentences) this.engines?.tts?.speak(sentence, { locale: this.bot?.voiceLanguage, rate: this.bot?.voiceSpeed });
+    for (const sentence of sentences) this.speak(turn, sentence);
+  }
+  private speak(turn: Turn, text: string) {
+    if (!text || !turn.gate.canSpeak || !this.engines?.tts) return;
+    turn.gate.startSpeech();
+    this.engines.tts.speak(text, { locale: this.bot?.voiceLanguage, rate: this.bot?.voiceSpeed });
   }
   setMuted(muted: boolean) {
     this.muted = muted; clearTimeout(this.timer); this.final = ''; this.partial = ''; this.level = 0;

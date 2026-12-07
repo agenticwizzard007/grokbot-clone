@@ -42,7 +42,7 @@ window.dispatchEvent(new CustomEvent('swarm-voice', { detail }))
 The detail union is:
 
 ```ts
-{ type: 'capabilities', stt: 'parakeet' | 'apple' | null, tts: 'kokoro' | 'apple' | null, sttReady: boolean, ttsReady: boolean }
+{ type: 'capabilities', dictation?: 'parakeet' | 'apple' | null, stt: 'parakeet' | 'apple' | null, tts: 'kokoro' | 'apple' | null, sttReady: boolean, ttsReady: boolean }
 { type: 'listening', id }
 { type: 'partial', id, text }
 { type: 'final', id, text }
@@ -53,23 +53,16 @@ The detail union is:
 { type: 'speakEnd', id }
 { type: 'speakIdle' }
 { type: 'error', id?, code: 'permission' | 'unavailable' | 'failed', message }
+{ type: 'models', state, progress } // consumed by the engine, not a recognition event
 ```
 
-Every listening session and spoken sentence gets a unique id. Cancelled ids are ignored. Native queues speech and sends speakEnd for each id. Native speechStart, partial text, or level onset flushes speech. Native endOfTurn finishes an utterance; browser final results use a 700 ms gap to combine adjacent finalized phrases. Interim results never submit a chat message on their own.
+Every listening session and spoken sentence gets a unique id. Cancelled ids are ignored. JavaScript holds at most eight outstanding native speak operations and replenishes the queue on speakEnd. Native queues speech and sends speakEnd for each id. Errors belonging to a speech id drop playback without ending Talk. Native speechStart, partial text, or level onset flushes active or queued speech. A reply that is still thinking is not interrupted. Native endOfTurn marks capture as finishing. JavaScript waits for final on that same id before sending the transcript and starting the next listen session, even when final text is empty; browser final results use a 700 ms gap to combine adjacent finalized phrases. Interim results never submit a chat message on their own.
 
-STT and TTS are selected separately. If native reports stt null, browser recognition is used when available. If native reports tts null, browser synthesis is used. A capability timeout or a model that is not ready does not transfer microphone ownership to a recording fallback.
+STT and TTS are selected separately. Dictate uses the optional dictation capability, falling back to stt only when that field is absent. Talk uses stt and sttReady. Model progress events are consumed by NativeEngine; the web does not install models. If native reports stt null, browser recognition is used when available. If native reports tts null, browser synthesis is used. A capability timeout or a model that is not ready does not transfer microphone ownership to a recording fallback.
 
 ## Models and licenses
 
-| Component | Source or license |
-| --- | --- |
-| Web Speech recognition and speechSynthesis | Browser built-ins |
-| Apple Speech and AVSpeechSynthesizer | Apple system frameworks |
-| Optional FluidAudio | Apache 2.0 |
-| Optional Parakeet TDT v3 | CC-BY-4.0 |
-| Optional Kokoro 82M | Apache 2.0 |
-
-This change contains only the JavaScript bridge. Native models, downloads, attribution, and platform permission prompts are managed by the native shells. No code is copied from FluidVoice (GPLv3).
+See [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md) for current model attribution and licenses, and [Native voice](../native-voice.md) for the Apple implementation, model choices and permissions. Browser recognition and synthesis are built-in browser APIs. No code is copied from FluidVoice (GPLv3).
 
 ## Checks
 
@@ -77,4 +70,4 @@ This change contains only the JavaScript bridge. Native models, downloads, attri
 
 ## Layout review
 
-Reviewed both 390 px API keys screenshots in light and dark. Optional xAI guidance wraps to two lines, grows the voice row from 64 to 80 px, and moves the following section down by 16 px. Text and controls fit with no overlap. Only these two exact reviewed records change; desktop geometry and comparison tolerances stay the same.
+Reviewed both 390 px API keys screenshots in light and dark. The revised optional xAI guidance still wraps to two lines in the existing 80 px voice row. Text and controls fit with no overlap. The existing reviewed geometry records still match, so no expectations or comparison tolerances change.

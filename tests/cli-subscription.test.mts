@@ -60,7 +60,7 @@ const { appendRow, listRows, loadHistory, getLive } = await import('../server/sr
 const { consolidateBot } = await import('../server/src/agent/memory.js');
 const { saveMcpServer, mcpToolName } = await import('../server/src/mcp/store.js');
 const { voiceApi } = await import('../server/src/voice.js');
-const { synthesize, transcribe, SUBSCRIPTION_VOICE_UNAVAILABLE } = await import('../server/src/lib/speech.js');
+const { synthesize, transcribe, SpeechUnavailable, SUBSCRIPTION_VOICE_UNAVAILABLE } = await import('../server/src/lib/speech.js');
 
 attachCliSocket(server);
 const app = new Hono().route('/api/cli', cliApi).route('/api', modelsApi);
@@ -973,19 +973,20 @@ test('background memory consolidation uses the Bot owner subscription, schema an
   assert.equal(events(bob).length, 0);
 });
 
-test('voice session, preview and dictation return 409 in either selected CLI mode despite configured API keys', async () => {
+test('voice session, preview and dictation are cleanly unavailable in either CLI mode despite configured API keys', async () => {
   await connect(alice);
+  const bot = newBot(alice);
   for (const provider of ['codex', 'claude'] as const) {
     await choose(alice, provider);
     for (const endpoint of ['session', 'preview', 'stt']) {
       const response = await app.request(`/authenticated/voice/${endpoint}`, {
-        method: 'POST', headers: { cookie: `swarm_session=${alice}`, 'content-type': 'application/json' }, body: '{}',
+        method: 'POST', headers: { cookie: `swarm_session=${alice}`, 'content-type': 'application/json' }, body: JSON.stringify({ botId: bot.id }),
       });
-      assert.equal(response.status, 409, `${provider}: ${endpoint}`);
-      assert.deepEqual(await response.json(), { error: SUBSCRIPTION_VOICE_UNAVAILABLE });
+      assert.equal(response.status, 200, `${provider}: ${endpoint}`);
+      assert.deepEqual(await response.json(), endpoint === 'session' ? { available: false, realtime: false, serverSpeech: false } : endpoint === 'stt' ? { available: false, text: '' } : { available: false });
     }
-    await assert.rejects(withUsage({ userId: alice }, () => synthesize('hello')), /subscription/i);
-    await assert.rejects(withUsage({ userId: alice }, () => transcribe({ data: Buffer.alloc(512), mime: 'audio/webm' })), /subscription/i);
+    await assert.rejects(withUsage({ userId: alice }, () => synthesize('hello')), new SpeechUnavailable(SUBSCRIPTION_VOICE_UNAVAILABLE));
+    await assert.rejects(withUsage({ userId: alice }, () => transcribe({ data: Buffer.alloc(512), mime: 'audio/webm' })), new SpeechUnavailable(SUBSCRIPTION_VOICE_UNAVAILABLE));
   }
   assert.equal((await app.request('/authenticated/voice/session', { method: 'POST', body: '{}' })).status, 401);
   assert.equal(events(alice).length, 0);
