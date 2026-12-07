@@ -1,3 +1,4 @@
+import { installAPNsSender } from './push/apns.js';
 import { publicVersion } from './public-config.js';
 import { macDownloadRoutes } from './downloads.js';
 import { startTenantMeter } from './runtime/tenant-meter.js';
@@ -59,6 +60,8 @@ import { initMessaging, inkboxWebhook, messagingApi, messagingPublic } from './m
 
 if (!desSelfTest()) throw new Error('DES self-test failed');
 loadSettings();
+const pushReadiness = installAPNsSender();
+if (!pushReadiness.ready) console.warn('[push] remote delivery unavailable:', pushReadiness.blocker);
 initSubagents();
 initRooms();
 assertLegacyDatabaseFences(db);

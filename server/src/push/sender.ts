@@ -1,13 +1,3 @@
-/**
- * S28 (PAR-58): who delivers a remote push.
- *
- * Real sends stay disabled. There is no Apple push sender in this build: activePushSender() is
- * null unless a test (or a later change, once the owner supplies the Apple push key through the
- * secure form) installs one with setPushSender. With no sender the dispatch pass sends nothing
- * and records nothing, so items still waiting when a sender arrives get their push then.
- *
- * No credential is read, stored, printed or logged here.
- */
 import { createHash } from 'node:crypto';
 import { redactText } from '../activity/redact.js';
 import type { NeedsYouItem } from '../routes-attention.js';
@@ -25,11 +15,12 @@ export type PushPayload = {
 export type PushMessage = { collapseId: string; payload: PushPayload };
 
 /**
- * sent: delivered to Apple (or the request may have reached it; never sent twice).
+ * sent: Apple accepted the request. uncertain: transport outcome unknown, never replay.
  * gone: Apple says the token is no longer valid; the device is removed.
- * retry: definitely not delivered (refused before sending); tried again on a later pass.
+ * retry: explicit rejection or failure before submission; bounded retries on later passes.
+ * rejected: permanent rejection; retained for diagnosis, never counted as a send.
  */
-export type PushOutcome = 'sent' | 'gone' | 'retry';
+export type PushOutcome = 'sent' | 'gone' | 'retry' | 'uncertain' | 'rejected';
 
 export interface PushSender {
   readonly name: string;

@@ -127,7 +127,7 @@ final class ConnectPromptController: ObservableObject {
         guard !checking else { pending = true; return }
         guard let webView, let server = address(), let page = webView.url, server.contains(page), !webView.isLoading else { update(); return }
         checking = true
-        let script = "const r = await fetch(path + '?platform=' + platform, { credentials: 'include', cache: 'no-store' }); return r.ok ? await r.text() : '';"
+        let script = "const parts = location.hash.slice(1).split('/'); const bot = parts[0] === 'bot' ? decodeURIComponent(parts[1] || '') : ''; const r = await fetch(path + '?platform=' + platform + (bot ? '&bot=' + encodeURIComponent(bot) : ''), { credentials: 'include', cache: 'no-store' }); return r.ok ? await r.text() : '';"
         Task { @MainActor [weak self] in
             let answer: String?
             do {
@@ -139,7 +139,7 @@ final class ConnectPromptController: ObservableObject {
             self.checking = false
             // A thrown read (the page navigated away mid-request) is unknown: keep the last answer. A server
             // without the route, a signed out page or an error answers '' and hides the prompt.
-            if let answer, self.address() == server {
+            if let answer, self.address() == server, webView.url == page {
                 self.status = ConnectPromptStatus(json: answer)
                 self.statusServer = server
             }
@@ -152,7 +152,7 @@ final class ConnectPromptController: ObservableObject {
     private func pageChanged(_ page: URL?) {
         let previous = lastPage
         lastPage = page
-        if ConnectPromptVisibility.shouldCheck(.leftConnectRoute(from: previous, to: page)) { check() } else { update() }
+        if previous?.fragment != page?.fragment || ConnectPromptVisibility.shouldCheck(.leftConnectRoute(from: previous, to: page)) { check() } else { update() }
     }
 
     private func update() {

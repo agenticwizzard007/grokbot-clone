@@ -13,9 +13,12 @@
  * Tokens are never logged or echoed back.
  */
 import { Hono, type Context } from 'hono';
-import type { AuthVars } from '../lib/auth.js';
+import { sessionFromCookie, sessionHash, type AuthVars } from '../lib/auth.js';
 import { flagMode } from '../lib/flags.js';
 import { PushRegistrationError, pushDevices, registerPushDevice, unregisterPushDevice } from './devices.js';
+
+import { activePushSender } from './sender.js';
+import { needsYouNotificationsEnabled } from '../notification-preferences.js';
 
 export const pushApi = new Hono<AuthVars>();
 
@@ -38,7 +41,7 @@ const failure = (c: Context<AuthVars>, e: unknown) => {
 pushApi.get('/push/config', (c, next) => {
   const mode = flagMode('remote_push', c.get('user').id);
   if (mode === 'off') return next();
-  return c.json({ remotePush: mode, environments: ['sandbox', 'production'] });
+  return c.json({ remotePush: mode, senderReady: activePushSender() !== null, blocker: activePushSender() ? null : 'no_sender', notificationsEnabled: needsYouNotificationsEnabled(c.get('user').id), environments: ['sandbox', 'production'] });
 });
 
 pushApi.post('/push/devices', async (c, next) => {
@@ -47,7 +50,7 @@ pushApi.post('/push/devices', async (c, next) => {
   const input = await body(c);
   if (!input) return c.json({ error: 'Send JSON: { "token": "<hex>", "platform": "ios", "environment": "production" }.' }, 400);
   try {
-    const { created } = registerPushDevice(userId, { token: input.token, platform: input.platform, environment: input.environment });
+    const { created } = registerPushDevice(userId, { token: input.token, platform: input.platform, environment: input.environment, sessionHash: sessionHash(sessionFromCookie(c.req.header('cookie'))!) });
     return c.json({ ok: true, created }, created ? 201 : 200);
   } catch (e) { return failure(c, e); }
 });

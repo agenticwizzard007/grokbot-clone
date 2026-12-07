@@ -65,7 +65,7 @@ export class AppleAPI {
   async call(url, method = 'GET', data) {
     const parsed = new URL(url, ORIGIN);
     check(parsed.origin === ORIGIN && parsed.pathname.startsWith('/v1/'), 'Apple API', 'Unexpected API origin/path.');
-    check(method === 'GET' || (method === 'POST' && ['/v1/certificates', '/v1/profiles'].includes(parsed.pathname)), 'Apple API', 'Only read and certificate/profile creation requests are permitted.');
+    check(method === 'GET' || (method === 'POST' && (['/v1/certificates', '/v1/profiles'].includes(parsed.pathname) || (parsed.pathname === '/v1/bundleIdCapabilities' && data?.type === 'bundleIdCapabilities' && data?.attributes?.capabilityType === 'PUSH_NOTIFICATIONS'))), 'Apple API', 'Only read, certificate/profile creation and push capability requests are permitted.');
     let response, body;
     const token = this.token(); issuedTokens.add(token);
     try { response = await this.request(parsed.href, { method, redirect: 'error', signal: AbortSignal.timeout(30_000), headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' }, ...(data ? { body: JSON.stringify({ data }) } : {}) }); }

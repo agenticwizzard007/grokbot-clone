@@ -39,6 +39,14 @@ final class NotificationsTests: XCTestCase {
         XCTAssertEqual(Set(NeedsYouPlan.make(items: [], notified: seen, delivered: delivered).remove), Set(delivered))
     }
 
+    func testRemoteRegistrationRespectsExplicitPreferenceAndKeepsMissingSenderHonest() throws {
+        let optedOut = try JSONDecoder().decode(RemotePushConfig.self, from: Data(#"{"remotePush":"on","notificationsEnabled":false,"senderReady":true}"#.utf8))
+        XCTAssertFalse(optedOut.shouldRegister)
+        let pending = try JSONDecoder().decode(RemotePushConfig.self, from: Data(#"{"remotePush":"on","notificationsEnabled":true,"senderReady":false}"#.utf8))
+        XCTAssertTrue(pending.shouldRegister, "A missing sender must retain eligible work for the device")
+        XCTAssertEqual(pending.senderReady, false)
+    }
+
     // MARK: Dedupe
 
     func testEachNewItemIsPostedOnce() {

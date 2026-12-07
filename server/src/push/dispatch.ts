@@ -10,7 +10,7 @@
  *   off  (default) nothing: no reads beyond the flag check, no rows, no sends. Behavior equals main.
  *   log  records which items would get a push (push_sent status 'logged' and one gate observation
  *        per pass) and sends nothing.
- *   on   sends through the installed sender. Real sends stay disabled: without a sender
+ *   on   sends through the installed sender. Without a sender
  *        (sender.ts) the pass sends and records nothing.
  *
  * A row is written before each send, so a crash or an uncertain send never pushes the same item twice.
@@ -63,7 +63,7 @@ export async function pushPassFor(userId: string, time = now()): Promise<PushPas
   if (mode === 'on' && !sender) return result;
 
   const items = needsYou(userId);
-  const recorded = db.prepare('SELECT 1 FROM push_sent WHERE device_id=? AND item_id=?');
+  const recorded = db.prepare('SELECT status,attempts,retry_at FROM push_sent WHERE device_id=? AND item_id=?');
   const record = db.prepare('INSERT OR IGNORE INTO push_sent(user_id,device_id,item_id,status,created_at) VALUES (?,?,?,?,?)');
   const setStatus = db.prepare('UPDATE push_sent SET status=? WHERE user_id=? AND device_id=? AND item_id=?');
   const unrecord = db.prepare('DELETE FROM push_sent WHERE user_id=? AND device_id=? AND item_id=?');
@@ -71,7 +71,9 @@ export async function pushPassFor(userId: string, time = now()): Promise<PushPas
   for (const device of devices) {
     let budget = MAX_PER_PASS;
     for (const item of items) {
-      if (recorded.get(device.id, item.id)) continue;
+      const previous = recorded.get(device.id, item.id) as { status: string; attempts: number; retry_at: number } | undefined;
+      if (previous && !(previous.status === 'retry' && previous.retry_at <= time)) continue;
+      if (previous) unrecord.run(userId, device.id, item.id);
       // Waiting before this device registered: the app was open then and showed it.
       if (item.createdAt < device.createdAt || budget <= 0) {
         record.run(userId, device.id, item.id, 'skipped', time);
@@ -88,12 +90,17 @@ export async function pushPassFor(userId: string, time = now()): Promise<PushPas
       let outcome: PushOutcome;
       try { outcome = await sender!.send(device, pushMessageFor(item)); } catch {
         // The request may have reached Apple: never send it again.
-        outcome = 'sent';
+        outcome = 'uncertain';
       }
-      if (outcome === 'retry') { unrecord.run(userId, device.id, item.id); continue; }
+      if (outcome === 'retry') {
+        const attempts = (previous?.attempts ?? 0) + 1;
+        db.prepare('UPDATE push_sent SET status=?,attempts=?,retry_at=? WHERE user_id=? AND device_id=? AND item_id=?')
+          .run(attempts >= 3 ? 'rejected' : 'retry', attempts, time + 60_000 * attempts, userId, device.id, item.id);
+        continue;
+      }
       if (outcome === 'gone') { forgetPushDevice(userId, device.id); result.gone++; break; }
-      setStatus.run('sent', userId, device.id, item.id);
-      result.sent++;
+      setStatus.run(outcome, userId, device.id, item.id);
+      if (outcome === 'sent') result.sent++;
     }
   }
 

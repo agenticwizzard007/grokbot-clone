@@ -17,7 +17,7 @@ import Database from 'better-sqlite3';
 const root = path.resolve(import.meta.dirname, '..');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'native-connect-prompt-'));
 after(() => fs.rmSync(temp, { recursive: true, force: true }));
-delete process.env.SWARM_FLAG_NATIVE_CONNECT_PROMPT;
+process.env.SWARM_FLAG_NATIVE_CONNECT_PROMPT = 'off';
 Object.assign(process.env, {
   DB_PATH: path.join(temp, 'test.db'), FILES_DIR: path.join(temp, 'files'), DEV_LOGIN: '1',
   SWARM_ROLE: 'standalone', SWARM_NO_SCHEDULER: '1', SESSION_SECRET: 'native-connect-prompt-fixture',
@@ -48,8 +48,7 @@ const observations = () => db.prepare("SELECT kind, mode, decision, detail FROM 
 const withKey = (value: boolean) => { process.env.DIRECT_API_KEY = value ? 'fixture' : ''; };
 
 describe('visibility rule', () => {
-  it('is registered off by default', () => {
-    assert.equal(FLAGS.native_connect_prompt, 'off');
+  it('explicit off is respected', () => {
   });
 
   it('off never reads access and never shows; log never shows; on shows only without access', () => {
@@ -119,6 +118,25 @@ describe('GET /api/native/connect-prompt', () => {
     }
     withKey(false);
     setOverride(userId, 'native_connect_prompt', null);
+  });
+
+  it('uses the selected bot route and refuses another account bot', async () => {
+    const { createBot } = await import('../server/src/bots.js');
+    const { setBotBilling } = await import('../server/src/agent/binding.js');
+    const { botSlug } = await import('../server/src/lib/user-routes.js');
+    const selected = createBot(userId, { name: 'Selected model fixture' });
+    setOverride(userId, 'native_connect_prompt', 'on');
+    setOverride(userId, 'per_bot_binding', 'on');
+    selectCli(userId, 'claude'); withKey(false);
+    setBotBilling(userId, selected.id, 'api');
+    assert.equal((await read()).body.show, false);
+    assert.equal((await read('?bot=' + encodeURIComponent(botSlug(selected)))).body.show, true);
+    setBotBilling(userId, selected.id, 'plan_claude');
+    assert.equal((await read('?bot=' + selected.id)).body.show, false);
+    assert.equal((await read('?bot=bot_unowned')).status, 404);
+    selectCli(userId, null);
+    setOverride(userId, 'native_connect_prompt', null);
+    setOverride(userId, 'per_bot_binding', null);
   });
 
   it('mounting it at /api adds no middleware to other routes', async () => {

@@ -14,6 +14,7 @@
 import crypto from 'node:crypto';
 import { db, now } from '../db.js';
 import { assertTenant } from '../deployment.js';
+import { activeSessionPredicate, activeSessionBounds } from '../lib/auth.js';
 import { newId } from '../lib/ids.js';
 
 db.exec(`CREATE TABLE IF NOT EXISTS push_devices (
@@ -35,6 +36,10 @@ CREATE TABLE IF NOT EXISTS push_sent (
   PRIMARY KEY(device_id, item_id)
 );
 CREATE INDEX IF NOT EXISTS push_sent_user ON push_sent(user_id, created_at);`);
+
+for (const [table, column, type] of [['push_devices', 'session_hash', 'TEXT'], ['push_sent', 'attempts', 'INTEGER NOT NULL DEFAULT 0'], ['push_sent', 'retry_at', 'INTEGER NOT NULL DEFAULT 0']]) {
+  if (!(db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).some(row => row.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+}
 
 export type PushPlatform = 'ios';
 export type PushEnvironment = 'sandbox' | 'production';
@@ -64,7 +69,7 @@ export const tokenLabel = (token: string) => crypto.createHash('sha256').update(
  * Registers a token for this account. Same account again: refreshes the row (and environment).
  * Another account's token: PushRegistrationError 409 (MPR-33.3), nothing changes.
  */
-export function registerPushDevice(userId: string, input: { token: unknown; platform?: unknown; environment?: unknown }, time = now()): { id: string; created: boolean } {
+export function registerPushDevice(userId: string, input: { token: unknown; platform?: unknown; environment?: unknown; sessionHash?: string }, time = now()): { id: string; created: boolean } {
   assertTenant(userId);
   const token = normalizeToken(input.token);
   if (!token) throw new PushRegistrationError(400, 'Send the device token as hex.');
@@ -73,15 +78,16 @@ export function registerPushDevice(userId: string, input: { token: unknown; plat
   const environment = input.environment ?? 'production';
   if (environment !== 'sandbox' && environment !== 'production') throw new PushRegistrationError(400, 'environment must be sandbox or production.');
   return db.transaction(() => {
+    pruneExpiredPushDevices();
     const existing = db.prepare('SELECT id, user_id FROM push_devices WHERE token=?').get(token) as { id: string; user_id: string } | undefined;
     if (existing && existing.user_id !== userId) throw new PushRegistrationError(409, TOKEN_TAKEN);
     if (existing) {
-      db.prepare('UPDATE push_devices SET environment=?, updated_at=? WHERE id=? AND user_id=?').run(environment, time, existing.id, userId);
+      db.prepare('UPDATE push_devices SET environment=?, updated_at=?, session_hash=COALESCE(?,session_hash) WHERE id=? AND user_id=?').run(environment, time, input.sessionHash ?? null, existing.id, userId);
       return { id: existing.id, created: false };
     }
     const id = newId('pushdev');
-    db.prepare('INSERT INTO push_devices(id,user_id,platform,environment,token,created_at,updated_at) VALUES (?,?,?,?,?,?,?)')
-      .run(id, userId, platform, environment, token, time, time);
+    db.prepare('INSERT INTO push_devices(id,user_id,platform,environment,token,created_at,updated_at,session_hash) VALUES (?,?,?,?,?,?,?,?)')
+      .run(id, userId, platform, environment, token, time, time, input.sessionHash ?? null);
     const extra = db.prepare('SELECT id FROM push_devices WHERE user_id=? ORDER BY updated_at DESC, created_at DESC LIMIT -1 OFFSET ?')
       .all(userId, MAX_DEVICES_PER_ACCOUNT) as { id: string }[];
     for (const row of extra) removeDeviceRows(userId, row.id);
@@ -113,6 +119,7 @@ function removeDeviceRows(userId: string, deviceId: string) {
 /** This account's devices. Only ever reads one account. */
 export function pushDevices(userId: string): PushDevice[] {
   assertTenant(userId);
+  pruneExpiredPushDevices();
   return (db.prepare('SELECT id, user_id, platform, environment, token, created_at FROM push_devices WHERE user_id=? ORDER BY created_at').all(userId) as any[])
     .map((r) => ({ id: r.id, userId: r.user_id, platform: r.platform, environment: r.environment, token: r.token, createdAt: r.created_at }));
 }
@@ -120,4 +127,11 @@ export function pushDevices(userId: string): PushDevice[] {
 /** Accounts with at least one device (one account in a tenant process). */
 export function accountsWithDevices(): string[] {
   return (db.prepare('SELECT DISTINCT user_id FROM push_devices').all() as { user_id: string }[]).map((r) => r.user_id);
+}
+
+/** Never extend session lifetime by polling for delivery. Revoked or expired registrations are removed. */
+export function pruneExpiredPushDevices(): void {
+  const rows = db.prepare(`SELECT id,user_id FROM push_devices d WHERE session_hash IS NOT NULL AND NOT EXISTS
+    (SELECT 1 FROM auth_sessions s WHERE s.token=d.session_hash AND s.user_id=d.user_id AND ${activeSessionPredicate})`).all(...activeSessionBounds()) as { id: string; user_id: string }[];
+  for (const row of rows) removeDeviceRows(row.user_id, row.id);
 }

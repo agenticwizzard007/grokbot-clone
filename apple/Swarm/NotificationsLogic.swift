@@ -272,9 +272,11 @@ enum NeedsYouPermission: Equatable {
 /// The body of GET /api/push/config.
 struct RemotePushConfig: Decodable, Equatable {
     let remotePush: String
+    var notificationsEnabled: Bool? = nil
+    var senderReady: Bool? = nil
 
     /// Register for remote notifications only when the server sends them ('on'); 'log' records only.
-    var shouldRegister: Bool { remotePush == "on" }
+    var shouldRegister: Bool { remotePush == "on" && notificationsEnabled != false }
 }
 
 enum RemotePush {
