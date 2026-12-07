@@ -1,5 +1,5 @@
 import { asksBeforeEveryAction } from '../agent/approval-level.js';
-import { currentBotId, currentUserId } from '../usage-context.js';
+import { currentBotId, currentUserId, executionAudience } from '../usage-context.js';
 import { agentCli } from './catalog.js';
 import { cliSupportsNativeWebSearch } from './bridge.js';
 
@@ -14,4 +14,13 @@ export function nativeWebSearchEnabled(userId: string | null | undefined,
   if (!userId || asksBeforeEveryAction(userId)) return false;
   const provider = agentCli(userId, botId);
   return !!provider && cliSupportsNativeWebSearch(userId, provider);
+}
+
+/**
+ * The exact per-turn decision: loop.ts passes this as the CLI webSearch flag and tools.ts uses it to
+ * hide server search, so the model never loses both. Group turns and internal runs do not get native search.
+ */
+export function nativeWebSearchForTurn(userId: string | null | undefined, botId: string | null | undefined, roomId?: string | null): boolean {
+  if (roomId || !botId || executionAudience(botId) === 'internal') return false;
+  return nativeWebSearchEnabled(userId, botId);
 }

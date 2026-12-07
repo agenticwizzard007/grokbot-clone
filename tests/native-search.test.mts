@@ -110,6 +110,14 @@ test('nativeWebSearchEnabled follows hosted billing, approval policy and the pin
   saveAccountPreferences(userId, { apiApprovalLevel: 'standard' });
   assert.equal(nativeWebSearchEnabled(userId, bot.id), true);
   assert.equal(nativeWebSearchEnabled(null, bot.id), false);
+  const { nativeWebSearchForTurn } = await import('../server/src/cli/native-web-search.js');
+  assert.equal(nativeWebSearchForTurn(userId, bot.id), true, 'a user turn gets native search');
+  assert.equal(nativeWebSearchForTurn(userId, bot.id, 'room_fixture'), false, 'group turns never get native search');
+  assert.equal(nativeWebSearchForTurn(userId, null), false);
+  withUsage({ userId, botId: bot.id, audience: 'internal' }, () => {
+    assert.equal(nativeWebSearchForTurn(userId, bot.id), false, 'internal runs never get native search');
+  });
+  withUsage({ userId, botId: bot.id, audience: 'user' }, () => assert.equal(nativeWebSearchForTurn(userId, bot.id), true));
   db.prepare("UPDATE agent_jobs SET state='cancelled' WHERE id=?").run(job.id);
   setOverride(userId, 'per_bot_binding', null);
 });
