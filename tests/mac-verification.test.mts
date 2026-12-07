@@ -120,6 +120,63 @@ describe('parity summary', () => {
 describe('Mac launch smoke script and workflow', () => {
   const script = read('scripts/mac-release/unsigned-build.sh');
   const smoke = script.slice(script.indexOf('parity_smoke() {'), script.indexOf('\ncase "${1:-}" in'));
+  const hiddenHelpers = script.slice(script.indexOf('launch_hidden() {'), script.indexOf('\nsmoke() {'));
+
+  it('launches a separate hidden app, waits for it, and preserves parity arguments with or without open log support', () => {
+    const dir = tempDir(), bundle = path.join(dir, 'Swarm.app'), output = path.join(dir, 'app.log');
+    const argv = ['-serverAddress', 'http://127.0.0.1:8797', '--parity-server', 'http://127.0.0.1:8797',
+      '--parity-scenario', 'smoke', '--parity-info', path.join(dir, 'info.json'), '--parity-out', dir, '--parity-timeout', '120'];
+    fs.writeFileSync(path.join(dir, 'open'), `#!/usr/bin/env bash
+if [[ "$1" == -h ]]; then echo "$OPEN_HELP" >&2; exit 1; fi
+printf '%s\\n' "$@" > "$LAUNCH_ARGS"
+exit "$OPEN_STATUS"
+`, { mode: 0o755 });
+    for (const supported of [true, false]) {
+      for (const args of [[], argv]) {
+        const env = { ...process.env, PATH: `${dir}:${process.env.PATH}`, OPEN_HELP: supported ? '--stdout --stderr' : 'usage: open',
+          LAUNCH_ARGS: path.join(dir, 'args'), OPEN_STATUS: '0' };
+        const run = spawnSync('bash', ['-c', `set -euo pipefail\n${hiddenHelpers}\nlaunch_hidden "$@"`, 'test', bundle, output, ...args], { env, encoding: 'utf8' });
+        assert.equal(run.status, 0, run.stderr);
+        assert.deepEqual(fs.readFileSync(env.LAUNCH_ARGS, 'utf8').trim().split('\n'),
+          ['-g', '-j', '-n', '-W', bundle, ...(supported ? ['--stdout', output, '--stderr', output] : []), '--args', ...args]);
+        const failed = spawnSync('bash', ['-c', `${hiddenHelpers}\nlaunch_hidden "$@"`, 'test', bundle, output, ...args],
+          { env: { ...env, OPEN_STATUS: '1' }, encoding: 'utf8' });
+        assert.equal(failed.status, 1, 'a launch failure must not become a passing smoke');
+      }
+    }
+    assert.match(script, /launch_hidden "\$app" "\$out" &/);
+    assert.match(smoke, /launch_hidden "\$debug_app" "\$dir\/app.log" -serverAddress/);
+    assert.match(smoke, /waited < 180/);
+    assert.match(smoke, /stop_hidden_app "\$debug_app" "\$pid"\s+code=124/);
+  });
+
+  it('cleanup only signals the exact built binary, including paths with spaces and regex characters', () => {
+    const dir = tempDir(), bundle = path.join(dir, 'build [parity].1', 'Swarm.app');
+    fs.mkdirSync(path.join(bundle, 'Contents/MacOS'), { recursive: true });
+    const binary = fs.realpathSync(path.join(bundle, 'Contents/MacOS')) + '/Swarm';
+    const others = ['  42 /Applications/Swarm.app/Contents/MacOS/Swarm',
+      `  43 ${binary}-other`, `  44 ${binary.replace('[parity].1', 'pX1')}`];
+    for (const ignoresTerm of [false, true]) {
+      const signals = path.join(dir, `signals-${ignoresTerm}`), stopped = path.join(dir, `stopped-${ignoresTerm}`);
+      const run = spawnSync('bash', ['-c', `set -euo pipefail
+${hiddenHelpers}
+ps() {
+  if [[ ! -f "$STOPPED" ]]; then printf '  41 %s\\n' "$BINARY"; fi
+  printf '%s\\n' "$OTHER_PROCESSES"
+}
+kill() {
+  printf '%s\\n' "$*" >> "$SIGNALS"
+  if [[ "$*" == '-TERM 41' && "$IGNORES_TERM" == false ]]; then touch "$STOPPED"; fi
+}
+sleep() { :; }
+stop_hidden_app "$1" 99
+`, 'test', bundle], { env: { ...process.env, BINARY: binary, OTHER_PROCESSES: others.join('\n'), SIGNALS: signals,
+        STOPPED: stopped, IGNORES_TERM: String(ignoresTerm) }, encoding: 'utf8', timeout: 10_000 });
+      assert.equal(run.status, 0, run.stderr);
+      assert.deepEqual(fs.readFileSync(signals, 'utf8').trim().split('\n'),
+        ['-TERM 41', ...(ignoresTerm ? ['-KILL 41'] : []), '99']);
+    }
+  });
 
   it('parity-smoke runs every case, fails before the build when one is not on mac, and needs screenshots', () => {
     assert.equal(spawnSync('bash', ['-n', path.join(root, 'scripts/mac-release/unsigned-build.sh')]).status, 0);
@@ -182,6 +239,10 @@ describe('Mac launch smoke script and workflow', () => {
     const triggers = wf.slice(wf.indexOf('\non:'), wf.indexOf('\npermissions:'));
     assert.match(triggers, /\n  workflow_dispatch:/);
     assert.deepEqual([...triggers.matchAll(/^  ([a-z_]+):/gm)].map(m => m[1]), ['workflow_dispatch']);
+    // t287u: a normal manual build must not launch the Debug app on the owner's desktop.
+    const workflow = YAML.parse(wf);
+    assert.equal(workflow.on.workflow_dispatch.inputs.parity.default, false);
+    assert.equal(workflow.jobs['parity-smoke'].if, "github.event_name == 'workflow_dispatch' && inputs.parity");
   });
 });
 

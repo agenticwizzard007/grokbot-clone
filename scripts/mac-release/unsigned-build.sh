@@ -78,6 +78,38 @@ verify() {
   spctl --assess --type execute --verbose=2 "$app" 2>&1 || true
 }
 
+launch_hidden() {
+  local bundle="$1" output="$2"
+  shift 2
+  # Call in the background: $! tracks open -W until this app exits. -n keeps LaunchServices
+  # from reusing the owner's installed app with the same bundle ID; -g -j prevents activation.
+  if [[ "$(open -h 2>&1)" == *--stdout* ]]; then
+    exec open -g -j -n -W "$bundle" --stdout "$output" --stderr "$output" --args "$@" >"$output" 2>&1
+  else
+    exec open -g -j -n -W "$bundle" --args "$@" >"$output" 2>&1
+  fi
+}
+
+hidden_app_pids() {
+  local binary pid executable
+  binary="$(cd "$1/Contents/MacOS" && pwd -P)/Swarm"
+  # comm excludes arguments. Compare the full path literally, including spaces and regex
+  # characters, so cleanup never matches /Applications/Swarm.app or another build.
+  while read -r pid executable; do
+    if [[ "$executable" == "$binary" ]]; then echo "$pid"; fi
+  done < <(ps -axww -o pid=,comm=)
+}
+
+stop_hidden_app() {
+  local bundle="$1" launcher="$2" pid waited=0
+  while read -r pid; do kill -TERM "$pid" 2>/dev/null || true; done < <(hidden_app_pids "$bundle")
+  while [[ -n "$(hidden_app_pids "$bundle")" ]] && (( waited < 5 )); do sleep 1; waited=$((waited + 1)); done
+  # Bound cleanup too if the app ignores TERM. Recheck the exact binary path before killing.
+  while read -r pid; do kill -KILL "$pid" 2>/dev/null || true; done < <(hidden_app_pids "$bundle")
+  kill "$launcher" 2>/dev/null || true
+  wait "$launcher" 2>/dev/null || true
+}
+
 smoke() {
   local native=x64 log="$HOME/Library/Logs/Swarm/Swarm.log" out stamp pid
   [[ "$(uname -m)" == arm64 ]] && native=arm64
@@ -93,7 +125,7 @@ smoke() {
   rm -f "$log"
   out="$(mktemp -t swarm-smoke)"
   stamp="$(mktemp -t swarm-smoke-start)"
-  "$app/Contents/MacOS/Swarm" >"$out" 2>&1 &
+  launch_hidden "$app" "$out" &
   pid=$!
   local waited=0
   while (( waited < 20 )); do
@@ -101,8 +133,8 @@ smoke() {
     sleep 1; waited=$((waited + 1))
   done
   local alive=no
-  kill -0 "$pid" 2>/dev/null && alive=yes
-  echo "Process $pid alive after ${waited}s: $alive"
+  kill -0 "$pid" 2>/dev/null && [[ -n "$(hidden_app_pids "$app")" ]] && alive=yes
+  echo "App alive after ${waited}s: $alive (open -W PID $pid)"
   if [[ "$alive" == yes ]]; then
     # Informational: give the first page up to 25 s more to finish loading, then capture the screen.
     local extra=0
@@ -119,8 +151,7 @@ smoke() {
   log show --style compact --last 2m --predicate 'subsystem == "so.swarms.app"' 2>/dev/null | tail -n 20 || true
   echo '-- stdout/stderr (last 40 lines)'
   tail -n 40 "$out" || true
-  if [[ "$alive" == yes ]]; then kill "$pid" 2>/dev/null || true; fi
-  wait "$pid" 2>/dev/null || true
+  stop_hidden_app "$app" "$pid"
   local reports
   reports="$(find "$HOME/Library/Logs/DiagnosticReports" /Library/Logs/DiagnosticReports -maxdepth 1 -name 'Swarm*' -newer "$stamp" 2>/dev/null || true)"
   if [[ -n "$reports" ]]; then
@@ -201,15 +232,21 @@ parity_smoke() {
     fi
     base="$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).base)' "$info")"
     # -serverAddress is read through the argument domain (not saved), so the first load is local too.
-    "$debug_app/Contents/MacOS/Swarm" -serverAddress "$base" --parity-server "$base" --parity-scenario "$name" \
-      --parity-info "$info" --parity-out "$dir" --parity-timeout 120 > "$dir/app.log" 2>&1 &
+    launch_hidden "$debug_app" "$dir/app.log" -serverAddress "$base" --parity-server "$base" --parity-scenario "$name" \
+      --parity-info "$info" --parity-out "$dir" --parity-timeout 120 &
     pid=$!
     waited=0
     while kill -0 "$pid" 2>/dev/null && (( waited < 180 )); do sleep 1; waited=$((waited + 1)); done
-    if kill -0 "$pid" 2>/dev/null; then kill "$pid" 2>/dev/null || true; echo "The app did not finish within 180 s."; fi
-    code=0; wait "$pid" 2>/dev/null || code=$?
+    code=0
+    if kill -0 "$pid" 2>/dev/null; then
+      stop_hidden_app "$debug_app" "$pid"
+      code=124; echo "The app did not finish within 180 s."
+    else
+      wait "$pid" 2>/dev/null || code=$?
+    fi
     kill "$server" 2>/dev/null || true; wait "$server" 2>/dev/null || true
-    echo "-- parity-result.json (exit $code)"
+    # open reports launch/wait errors, not the app's exit status; the result file decides success.
+    echo "-- parity-result.json (launcher status $code)"
     cat "$dir/parity-result.json" 2>/dev/null || { echo '(none)'; tail -n 40 "$dir/app.log"; }
     if [[ "$code" == 0 ]] && node -e 'process.exit(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).ok === true ? 0 : 1)' "$dir/parity-result.json" 2>/dev/null; then
       if [[ -s "$dir/parity-$name.png" ]]; then echo "Parity smoke $name passed."; else failed+=("$name (no screenshot)"); fi
