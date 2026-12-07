@@ -139,7 +139,7 @@ for (const c of [
 }
 
 test('B3.3 copy is only written with dst_unified on', () => {
-  const a = account({ routine_occurrences: 'on' }), id = routine(a.bot, '30 2 * * *', 'Europe/Prague');
+  const a = account({ routine_occurrences: 'on', dst_unified: 'off' }), id = routine(a.bot, '30 2 * * *', 'Europe/Prague');
   scan(Z('2026-03-29T00:50:00Z'));
   scan(Z('2026-03-29T01:00:30Z'));
   const r = runsOf(id, 'schedule');
@@ -195,7 +195,7 @@ for (const c of [
   { tz: 'America/New_York', time: '01:30', set: '2026-10-31T16:00:00Z', ticks: ['2026-11-01T05:29:00Z', '2026-11-01T05:30:30Z', '2026-11-01T06:29:00Z', '2026-11-01T06:30:30Z', '2026-11-01T06:45:00Z'], dueAt: 1, slot: '2026-11-01 01:30' },
 ]) {
   test(`check-ins ${c.time} in ${c.tz} on the ${c.slot.slice(5, 10)} night: one slot at the D5 time, same with dst_unified off and on`, () => {
-    const off = account(), on = account({ dst_unified: 'on' });
+    const off = account({ dst_unified: 'off' }), on = account({ dst_unified: 'on' });
     const result: Record<string, any[][]> = {};
     for (const a of [off, on]) {
       p.setCheckins(a.user, { enabled: true, times: [c.time], timezone: c.tz }, Z(c.set));
@@ -212,7 +212,7 @@ for (const c of [
 }
 
 test('check-ins: a long offline span coalesces the same way with dst_unified off and on', () => {
-  const off = account(), on = account({ dst_unified: 'on' });
+  const off = account({ dst_unified: 'off' }), on = account({ dst_unified: 'on' });
   for (const a of [off, on]) {
     p.setCheckins(a.user, { enabled: true, times: ['01:30', '02:30', '09:00'], timezone: 'Europe/Prague', quietHours: [{ start: '00:00', end: '23:59' }] }, Z('2026-01-10T12:00:00Z'));
     p.tickProactive(Z('2026-11-20T12:00:00Z'));
