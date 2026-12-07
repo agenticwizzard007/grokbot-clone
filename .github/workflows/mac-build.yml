@@ -10,6 +10,10 @@ on:
         description: 'Marketing version (CFBundleShortVersionString)'
         type: string
         default: '1.0.0'
+      parity_only:
+        description: 'Run only the Debug native parity smoke'
+        type: boolean
+        default: false
       parity:
         description: 'Run the parity launch smoke (Debug app, local demo server)'
         type: boolean
@@ -28,7 +32,7 @@ permissions:
 
 concurrency:
   # A label event must not cancel the build run for the same commit.
-  group: mac-build-${{ github.event.pull_request.number || github.ref }}-${{ github.event.action == 'labeled' && format('label-{0}', github.event.label.name) || github.event_name == 'schedule' && 'nightly' || 'build' }}
+  group: mac-build-${{ inputs.parity_only && 'parity-only' || 'full' }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event.action == 'labeled' && format('label-{0}', github.event.label.name) || github.event_name == 'schedule' && 'nightly' || 'build' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -76,7 +80,7 @@ jobs:
   build:
     name: Build, test and package (unsigned)
     # A label event only starts parity-smoke; the nightly run is parity-smoke only.
-    if: inputs.disk_report != true && inputs.reclaim_ci_builds != true && github.event.action != 'labeled' && github.event_name != 'schedule'
+    if: inputs.parity_only != true && inputs.disk_report != true && inputs.reclaim_ci_builds != true && github.event.action != 'labeled' && github.event_name != 'schedule'
     runs-on: ${{ fromJSON(vars.APPLE_RUNNER || '"macos-15"') }}
     timeout-minutes: 60
     env:

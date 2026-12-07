@@ -159,7 +159,7 @@ const seedEnv = (dir: string) => ({ PATH: process.env.PATH, HOME: dir, NODE_ENV:
 
 describe('parity scenarios connect and connect-plan', () => {
   for (const [name, plan, expect] of [
-    ['connect', false, ['Planner', 'Native connect prompt: hidden', 'Connect a plan to start chatting']],
+    ['connect', false, ['Planner', 'Native connect prompt: hidden', 'Connect a plan to start chatting', 'Can you help me plan my week?']],
     ['connect-plan', true, ['Your week is planned on your Claude plan.', 'Native connect prompt: hidden']],
   ] as const) {
     it(`${name} seeds one account with the flag on for it only${plan ? ' and a Claude plan' : ' and no plan'}`, () => {
