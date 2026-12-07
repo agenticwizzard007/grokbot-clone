@@ -10,7 +10,9 @@ struct SwarmApp: App {
     @Environment(\.scenePhase) private var scenePhase
     #if os(macOS)
     @Environment(\.openWindow) private var openWindow
+    #if !SWARM_APP_STORE
     @StateObject private var updates = MacUpdates()
+    #endif
     #endif
 
     // Needs-you notifications (Notifications.swift): the tap delegate and the iOS background refresh.
@@ -21,10 +23,12 @@ struct SwarmApp: App {
         Window("Swarm", id: "main") { content }
         .defaultSize(width: 1200, height: 800)
         .commands {
+            #if !SWARM_APP_STORE
             CommandGroup(after: .appInfo) {
                 Button("Check for Updates...") { updates.checkForUpdates() }
                     .disabled(!updates.canCheckForUpdates)
             }
+            #endif
             CommandGroup(replacing: .appSettings) {
                 Button("Computer & Device Access…") { openWindow(id: "main"); model.showComputerSettings() }.keyboardShortcut(",")
                 Button("Server Settings…") { model.showingSettings = true }

@@ -31,10 +31,10 @@ async function json(url, token, origin, request = fetch) {
   return response.json();
 }
 
-export async function uploadedHighWater(token, request = fetch) {
+export async function uploadedHighWater(token, request = fetch, bundleId = 'so.swarms.app') {
   const origin = 'https://api.appstoreconnect.apple.com';
-  const apps = await json(`${origin}/v1/apps?filter[bundleId]=so.swarms.app&limit=2`, token, origin, request);
-  if (apps.data?.length !== 1) throw new Error('Create the so.swarms.app record in App Store Connect before uploading.');
+  const apps = await json(`${origin}/v1/apps?filter[bundleId]=${encodeURIComponent(bundleId)}&limit=2`, token, origin, request);
+  if (apps.data?.length !== 1) throw new Error(`Create the ${bundleId} app record in App Store Connect before uploading.`);
   let url = `${origin}/v1/builds?filter[app]=${encodeURIComponent(apps.data[0].id)}&limit=200`;
   let high = 0;
   const seen = new Set();
@@ -55,7 +55,7 @@ export async function uploadedHighWater(token, request = fetch) {
 
 // The reservation artifact is written before archive/upload. It covers Apple's processing delay
 // and uncertain upload outcomes. App Store Connect is a second high-water mark after expiration.
-export async function reservationRun(token, repository, request = fetch) {
+export async function reservationRun(token, repository, request = fetch, prefix = 'ios-build-number') {
   const origin = 'https://api.github.com';
   // GitHub lists newest first. Walk past unrelated artifacts without deleting a prior
   // reservation on rerun; an interrupted artifact upload must leave the old mark intact.
@@ -63,7 +63,7 @@ export async function reservationRun(token, repository, request = fetch) {
     const result = await json(`${origin}/repos/${repository}/actions/artifacts?per_page=100&page=${page}`, token, origin, request);
     const artifacts = result.artifacts;
     if (!Array.isArray(artifacts)) throw new Error('Invalid build reservation response.');
-    const latest = artifacts.filter(a => /^ios-build-number-\d+-\d+$/.test(a.name)).sort((a, b) => b.id - a.id)[0];
+    const latest = artifacts.filter(a => a.name.startsWith(`${prefix}-`) && /^\d+-\d+$/.test(a.name.slice(prefix.length + 1))).sort((a, b) => b.id - a.id)[0];
     if (latest?.expired) throw new Error('The latest build reservation expired. Recover its high-water mark before releasing.');
     if (latest) return { id: latest.id, run: latest.workflow_run.id };
     if (artifacts.length < 100) return null;

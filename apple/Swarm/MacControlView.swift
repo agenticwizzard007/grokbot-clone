@@ -34,6 +34,13 @@ struct MacControlView: View {
     private var desktopReady: Bool { control.accessibilityAllowed && control.screenRecordingAllowed }
 
     var body: some View {
+        #if SWARM_APP_STORE
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Mac control is unavailable in this App Store build").font(.headline)
+            Text("Chat, voice, notifications and files you choose remain available. Local terminal commands, full file access, browser automation and desktop control require the direct-download Mac app.")
+                .fixedSize(horizontal: false, vertical: true)
+        }.padding(20)
+        #else
         VStack(alignment: .leading, spacing: 20) {
             Text("Device access").font(MacControlBrand.font(15))
             ScrollView {
@@ -148,6 +155,7 @@ struct MacControlView: View {
         .padding(1).frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(MacControlBrand.paper)
         .task { control.refreshPermissions(); await control.refresh() }
+        #endif
     }
 
     private var hairline: some View { Rectangle().fill(MacControlBrand.hairline).frame(height: 1) }
@@ -325,6 +333,10 @@ struct MacControlMenu: View {
     @ObservedObject var control: MacControlController
     let showControls: () -> Void
     var body: some View {
+        #if SWARM_APP_STORE
+        Text("Mac control requires the direct-download app")
+        Button("Computer & Device Access…", action: showControls)
+        #else
         Text("Mac control: \(control.statusLabel)")
         if let acting = control.agentStatus.label { Text(acting) }
         if !control.accountID.isEmpty { Text(control.accountLabel) }
@@ -333,14 +345,19 @@ struct MacControlMenu: View {
             .keyboardShortcut(.escape, modifiers: [.control, .option, .command])
             .disabled(!control.running && !control.busy && !control.restarting)
         Button("Disconnect this Mac", role: .destructive) { control.disconnect() }.disabled(!control.canDisconnect)
+        #endif
     }
 }
 
 struct MacControlMenuLabel: View {
     @ObservedObject var control: MacControlController
     var body: some View {
+        #if SWARM_APP_STORE
+        Label("Swarm", systemImage: "desktopcomputer")
+        #else
         Label(control.agentStatus.label ?? (control.running ? "Swarm Mac control running" : "Swarm Mac control stopped"),
               systemImage: control.running ? "desktopcomputer.and.arrow.down" : "desktopcomputer")
+        #endif
     }
 }
 

@@ -1,4 +1,4 @@
-#if os(macOS)
+#if os(macOS) && !SWARM_APP_STORE
 import Combine
 import Foundation
 import Sparkle
