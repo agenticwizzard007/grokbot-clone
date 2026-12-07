@@ -1765,24 +1765,45 @@ export function cloudMcpBootstrap(cli, captchaDetector) {
     await this.waitForInitialized();
     await this._raceAgainstModalStates(async () => {
       const start = performance.now();
+      const budget = Number(this.context.config.timeouts?.action ?? 5000);
       const pending = new Set();
-      const requested = request => pending.add(request);
-      const finished = request => pending.delete(request);
-      this.page.on('request', requested).on('requestfinished', finished).on('requestfailed', finished);
+      const main = this.page.mainFrame();
+      // A form the action submitted: its main-frame navigation request, and whether that navigation committed.
+      let navigation = null, committed = false, onCommit = null;
+      const requested = request => {
+        pending.add(request);
+        try { if (!navigation && request.isNavigationRequest() && request.frame() === main) navigation = request; } catch { /* worker request */ }
+      };
+      // A navigation request that finishes without committing (a download, a 204) is not a page still loading.
+      let ended = false;
+      const finished = request => { pending.delete(request); if (request === navigation && !committed) { ended = true; onCommit?.(); } };
+      const navigated = frame => { if (frame === main && navigation) { committed = true; onCommit?.(); } };
+      this.page.on('request', requested).on('requestfinished', finished).on('requestfailed', finished).on('framenavigated', navigated);
       try {
+        const c = calls.getStore();
         try { await callback(); } // Playwright's normal actionability and navigation-commit checks still apply.
         catch (e) {
-          // The input was delivered (Playwright logged "<action> action done") but its navigation did not commit in
-          // time, for example a slow form POST. Reporting a timeout would invite a retry and a second submit.
-          if (e?.name !== 'TimeoutError' || !/ action done/.test(String(e.message))) throw e;
-          const c = calls.getStore(); if (c) { c.loading = true; c.submitted = true; }
+          // The input was delivered but its navigation did not commit in time, for example a slow form POST: Playwright
+          // logged "<action> action done" (click), or the action already sent the main-frame navigation request
+          // (Enter on a field). Reporting a timeout would invite a retry and a second submit.
+          if (e?.name !== 'TimeoutError' || !(/ action done/.test(String(e.message)) || (navigation && !committed))) throw e;
+          if (c) { c.loading = true; c.submitted = true; }
         }
         record('actionMs', elapsed(start));
         const settle = performance.now();
         await this.waitForTimeout(this.context.config.timeouts?.settle ?? 150);
+        // Keyboard submits (Enter) return before their navigation commits. Give it the rest of the action budget,
+        // as a click gets; reading the old page meanwhile blocks and then fails when the new document replaces it.
+        if (navigation && !committed && !ended) {
+          const left = budget - (performance.now() - start);
+          if (left > 0) await new Promise(resolve => { onCommit = resolve; setTimeout(resolve, left); });
+        }
+        if (navigation && !committed && !ended) {
+          if (c) { c.loading = true; c.submitted = true; c.navigationUrl = navigation.url(); }
+        } else if (committed) await this.page.waitForLoadState('domcontentloaded', { timeout: 750 }).catch(() => {});
         record('settleMs', elapsed(settle));
-        const c = calls.getStore(); if (c) c.pendingRequests = pending.size;
-      } finally { this.page.off('request', requested).off('requestfinished', finished).off('requestfailed', finished); }
+        if (c) c.pendingRequests = pending.size;
+      } finally { this.page.off('request', requested).off('requestfinished', finished).off('requestfailed', finished).off('framenavigated', navigated); }
     });
   };
   const capture = tabProto.captureSnapshot;
@@ -1845,6 +1866,11 @@ export function cloudMcpBootstrap(cli, captchaDetector) {
       const results = [];
       let abandoned = false;
       const observe = async () => {
+        if (c?.navigationUrl) {
+          // The submitted page has not arrived yet. Reading the old document would block until the new one replaces it.
+          results.push(`### Page\n- Page URL: ${tab.page.url()}\n- Loading URL: ${c.navigationUrl}\nReady state: loading\nPage is still loading. Use browser_find or browser_wait_for for the content you need.`);
+          return;
+        }
         const stateStart = performance.now();
         let state;
         try {

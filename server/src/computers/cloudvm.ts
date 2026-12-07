@@ -8,7 +8,7 @@ import type { ComputerState } from '../types.js';
 import { keepCloudBrowsersWarm, companionConnected, createPairing, dropCompanion, localProvider, revokeVmTokens, setComputerStateSource, waitForCompanion } from './local.js';
 import { ComputerError, ComputerNotReady, type ComputerProvider } from './types.js';
 import { BROWSER_TOOLS } from './browser-tools.js';
-import { browserProbeActive } from './browser-probe-lease.js';
+import { probeLease } from './browser-probe-lease.js';
 import { vmAllowed } from './vm-access.js';
 import type { VmDriver } from './vm/driver.js';
 import { fakeDriver } from './vm/fake.js';
@@ -64,6 +64,9 @@ export const vmFor = (userId: string) => db.prepare('SELECT * FROM vms WHERE use
 const BOOT_TIMEOUT_MS = Number(process.env.VM_BOOT_TIMEOUT_SEC ?? 240) * 1000;
 const IMAGE_UPDATE_ON_SLEEP = process.env.VM_IMAGE_UPDATE_ON_SLEEP === '1';
 const IMAGE_UPDATE_ON_WAKE = process.env.VM_IMAGE_UPDATE_ON_WAKE === '1';
+/** A failed wake-time image update boots the old image; the next attempt waits this long (one cold boot per try). */
+const IMAGE_UPDATE_RETRY_MS = Number(process.env.VM_IMAGE_UPDATE_RETRY_MIN ?? 60) * 60_000;
+const imageUpdateFailedAt = new Map<string, number>();
 
 /** Running background computer jobs keep the VM awake (set by computers/jobs.ts; avoids an import cycle). */
 let jobsRunning: (userId: string) => number = () => 0;
@@ -72,7 +75,8 @@ export const backgroundJobsRunning = (userId: string) => jobsRunning(userId) > 0
 
 /** Why this VM must stay awake now, or null (idle suspend; see idle.ts). Viewers don't count. */
 export function vmBusy(userId: string): string | null {
-  if (browserProbeActive(env.dbPath, userId)) return 'an isolated browser latency probe is running';
+  const probe = probeLease(env.dbPath, userId);
+  if (probe) return `a ${probe.mode} browser latency probe is running`;
   const busyBots = computerBotsBusy(userId);
   if (busyBots.length) keepCloudBrowsersWarm(userId, busyBots);
   const jobs = jobsRunning(userId);
@@ -217,13 +221,27 @@ function ensureVmOpen(userId: string): Promise<VmRow> {
           return ensureVm(userId);
         }
         // Only replace an asleep machine's root image. A frozen background job must resume intact.
+        const retryAt = (imageUpdateFailedAt.get(vm.vm_id) ?? -Infinity) + IMAGE_UPDATE_RETRY_MS;
         if (IMAGE_UPDATE_ON_WAKE && ['suspended', 'suspending', 'stopped', 'stopping'].includes(info.state)
-            && (info.image ?? vm.image) !== env.vmImage && !backgroundJobsRunning(userId)) {
+            && (info.image ?? vm.image) !== env.vmImage && !backgroundJobsRunning(userId) && Date.now() >= retryAt) {
           dropCompanion(userId, 'computer updating');
-          await driver.setImage(vm.ext_id, env.vmImage);
-          assertLegacyWorkOpen(userId);
-          db.prepare('UPDATE vms SET image=? WHERE vm_id=?').run(env.vmImage, vm.vm_id);
-          info = { ...info, state: 'stopped' };
+          try {
+            await driver.setImage(vm.ext_id, env.vmImage);
+            assertLegacyWorkOpen(userId);
+            db.prepare('UPDATE vms SET image=? WHERE vm_id=?').run(env.vmImage, vm.vm_id);
+            imageUpdateFailedAt.delete(vm.vm_id);
+            info = { ...info, state: 'stopped' };
+          } catch (e: any) {
+            if (legacyWorkHeld(userId)) throw e;
+            // The update is optional; the computer is not. Boot the image the machine still has, and retry later.
+            imageUpdateFailedAt.set(vm.vm_id, Date.now());
+            console.warn(`[cloudvm] image update failed for user=${userId}; booting its current image: ${String(e?.message ?? e).slice(0, 300)}`);
+            const current = await driver.get(vm.ext_id);
+            assertLegacyWorkOpen(userId);
+            if (!current) throw e;
+            info = current;
+            if (current.image) db.prepare('UPDATE vms SET image=? WHERE vm_id=?').run(current.image, vm.vm_id);
+          }
         }
         if (info.state === 'suspended' || info.state === 'suspending') { setStatus(vm.vm_id, 'resuming'); await driver.start(vm.ext_id); }
         else if (info.state === 'stopped' || info.state === 'stopping' || info.state === 'creating') { setStatus(vm.vm_id, 'starting'); await driver.start(vm.ext_id); }

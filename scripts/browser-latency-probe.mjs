@@ -63,7 +63,9 @@ export async function remoteTestVm(userId, {cold = false, live = false} = {}) {
   const leaseDir = path.join(path.dirname(process.env.DB_PATH),'browser-latency-probes');
   const leaseFile = path.join(leaseDir,`${userId}.json`), runId = randomUUID();
   fs.mkdirSync(leaseDir,{recursive:true,mode:0o700});
-  const leaseText = () => JSON.stringify({runId,mode:live ? 'live' : 'isolated',expiresAt:Date.now()+20*60_000});
+  // startedAt is fixed: renewals extend expiresAt, but the app keeps the VM awake for at most an hour per run.
+  const startedAt = Date.now();
+  const leaseText = () => JSON.stringify({runId,mode:live ? 'live' : 'isolated',startedAt,expiresAt:Date.now()+20*60_000});
   try {if(JSON.parse(fs.readFileSync(leaseFile,'utf8')).expiresAt <= Date.now()) fs.unlinkSync(leaseFile);} catch {}
   fs.writeFileSync(leaseFile,leaseText(),{flag:'wx',mode:0o600});
   const renew = setInterval(()=> {

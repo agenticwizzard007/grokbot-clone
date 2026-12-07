@@ -298,3 +298,26 @@ test('older bridges cannot dispatch Codex generation but keep Claude available',
   const status = await cliRequest(legacy.userId, 'status', {}, 1000);
   assert.equal(status.claude.subscription, true);
 });
+
+test('native tool callbacks over the personal bridge run in the turn that requested the generation', async t => {
+  const b = await bridge(t);
+  const { withUsage, currentJobId, currentBotId } = await import('../server/src/usage-context.js');
+  db.prepare('INSERT INTO bots(id,user_id,name,created_at,updated_at) VALUES (?,?,?,?,?)').run('bot_bridge_ctx', b.userId, 'Bridge context', Date.now(), Date.now());
+  db.prepare("INSERT INTO agent_jobs(id,user_id,bot_id,trigger,state,created_at) VALUES ('job_bridge_ctx',?,'bot_bridge_ctx','{\"type\":\"user\",\"text\":\"x\"}','running',?)").run(b.userId, Date.now());
+  const { noteAgentComputerUse, computerBotsBusy } = await import('../server/src/computers/agent-use.js');
+  const seen: unknown[] = [];
+  const job = withUsage({ userId: b.userId, botId: 'bot_bridge_ctx', jobId: 'job_bridge_ctx' }, () =>
+    cliRequest(b.userId, 'generate', { ...params, timeoutMs: 0 }, 0, undefined, async () => {
+      seen.push({ jobId: currentJobId(), botId: currentBotId() });
+      noteAgentComputerUse(b.userId); // a computer tool reads the job from the turn's context
+      return { output: 'ok' };
+    }));
+  await until(() => b.calls().length === 1);
+  // The socket's message handler runs outside the turn; the callback must not.
+  b.send({ id: b.calls()[0].id, type: 'tool_call', call: call('ctx-1') });
+  await until(() => b.replies().length === 1);
+  b.send({ id: b.calls()[0].id, result: { text: 'done' } });
+  await job;
+  assert.deepEqual(seen, [{ jobId: 'job_bridge_ctx', botId: 'bot_bridge_ctx' }]);
+  assert.deepEqual(computerBotsBusy(b.userId), ['bot_bridge_ctx'], 'the running turn keeps the computer awake between calls');
+});

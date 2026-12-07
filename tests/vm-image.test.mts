@@ -11,7 +11,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-image-test-'));
 Object.assign(process.env, { DB_PATH: path.join(root, 'app.db'), FILES_DIR: path.join(root, 'files'), SESSION_SECRET: 'isolated-image-test', COMPUTER_PROVIDER: 'cloudvm', VM_DRIVER: 'fake', VM_IMAGE: 'test-image:v2', VM_IMAGE_UPDATE_ON_SLEEP: '1', VM_IMAGE_UPDATE_ON_WAKE: '1', SWARM_NO_SCHEDULER: '1', FLY_API_TOKEN: 'fixture-token', FLY_VM_APP: 'fixture-vms', FLY_API_BASE: 'http://fixture.invalid', COMPOSIO_API_KEY: '' });
 const { db } = await import('../server/src/db.js');
 const { driver, suspendVm, vmFor, ensureVm, setBackgroundJobSource } = await import('../server/src/computers/cloudvm.js');
-const {attachCompanionSocket,createPairing} = await import('../server/src/computers/local.js');
+const {attachCompanionSocket,createPairing,dropCompanion} = await import('../server/src/computers/local.js');
 const {flyDriver} = await import('../server/src/computers/vm/fly.js');
 afterEach(() => {mock.restoreAll();setBackgroundJobSource(()=>0);});
 after(() => { db.close(); fs.rmSync(root, { recursive: true, force: true }); });
@@ -121,15 +121,27 @@ test('a current-image VM resumes normally and an already running VM is never upd
   });
 });
 
-test('a failed wake-time image update does not boot or record the new image',async()=>{
-  const id='wake-failed';seed(id,'test-image:v1');
-  db.prepare("UPDATE vms SET status='suspended' WHERE user_id=?").run(id);
-  mock.method(driver,'get',async()=>({id:`machine-${id}`,state:'suspended' as const,image:'test-image:v1'}));
-  mock.method(driver,'setImage',async()=>{throw new Error('image unavailable');});
-  const start=mock.method(driver,'start',async()=>{});
-  await assert.rejects(ensureVm(id),/image unavailable/);
-  assert.equal(start.mock.callCount(),0);assert.equal(vmFor(id)?.image,'test-image:v1');
-  assert.equal(vmFor(id)?.ext_id,`machine-${id}`);assert.equal(vmFor(id)?.volume_id,`disk-${id}`);
+test('a failed wake-time image update boots the old image instead of leaving the VM down, and backs off',async t=>{
+  for(const state of ['suspended','stopped'] as const) await t.test(state,async t=>{
+    const id=`wake-failed-${state}`;seed(id,'test-image:v1');
+    db.prepare('UPDATE vms SET status=? WHERE user_id=?').run(state,id);
+    // The provider may have stopped a suspended machine before the config update failed.
+    let machineState:'suspended'|'stopped'=state;
+    mock.method(driver,'get',async()=>({id:`machine-${id}`,state:machineState,image:'test-image:v1'}));
+    const update=mock.method(driver,'setImage',async()=>{machineState='stopped';throw new Error('image unavailable');});
+    const start=mock.method(driver,'start',async()=>{await wakeCompanion(t,id);});
+    const warn=mock.method(console,'warn',()=>{});
+    const row=await ensureVm(id);
+    assert.equal(row.status,'running','the computer still starts');
+    assert.equal(update.mock.callCount(),1);assert.equal(start.mock.callCount(),1);
+    assert.equal(vmFor(id)?.image,'test-image:v1','the old image stays recorded');
+    assert.equal(vmFor(id)?.ext_id,`machine-${id}`);assert.equal(vmFor(id)?.volume_id,`disk-${id}`);
+    assert.match(String(warn.mock.calls.at(-1)?.arguments[0]),/image update failed.*booting its current image/);
+    // The next wake within the backoff boots the old image without another update attempt.
+    dropCompanion(id,'test sleep');machineState='suspended';db.prepare("UPDATE vms SET status='suspended' WHERE user_id=?").run(id);
+    await ensureVm(id);
+    assert.equal(update.mock.callCount(),1,'no retry inside the backoff window');assert.equal(start.mock.callCount(),2);
+  });
 });
 
 test('Fly image update waits for stop and preserves every config field, including volume and pairing',async t=>{
