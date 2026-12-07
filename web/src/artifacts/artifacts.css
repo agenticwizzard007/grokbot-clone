@@ -176,3 +176,5 @@
 
 @container (max-width: 600px) { .artifact-intro { padding: 14px; align-items: center; } .artifact-intro h2 { font-size: 15px; margin: 0; } .artifact-intro p { display: none; } }
 @media (max-width: 760px) { .artifact-members select { flex: 0 0 156px; width: 156px; max-width: 156px; } .artifact-members > li > div { flex: 1 1 105px; } }
+
+@media (max-width: 360px) { .artifact-viewer__tabs { gap: 10px; padding-left: 12px; } .artifact-icon-button { min-width: 44px; } }

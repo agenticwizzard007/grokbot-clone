@@ -4,7 +4,9 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import { chromium } from 'playwright';
-const origin = process.env.UI_ORIGIN ?? 'http://127.0.0.1:5198';
+import { layoutServer } from './layout-fixture.mjs';
+const server = process.env.UI_ORIGIN ? null : await layoutServer();
+const origin = process.env.UI_ORIGIN ?? server.base;
 assert.match(origin, /^http:\/\/(127\.0\.0\.1|localhost):\d+$/);
 const out = new URL('../.context/routines-ui/', import.meta.url);
 await fs.mkdir(out, { recursive: true });
@@ -30,6 +32,7 @@ try {
     if (url.origin !== origin) { errors.push(`external ${url.href}`); return route.abort(); }
     if (!p.startsWith('/api/')) return route.continue();
     if (p.endsWith('/suggested-apps')) return route.fulfill({ json: { suggestions: [] } });
+    if (p === '/api/usage/connections/refresh') return route.fulfill({status:202,json:{ok:true}});
     if (method !== 'GET') calls.push(`${method} ${p}`);
     if (method === 'POST' && p === '/api/routines/daily-hi/run') {
       runs = [{ id: 'run-1', botId: 'quinn', routineId: 'daily-hi', routineName: 'Daily hi', jobId: null, kind: 'manual', status: 'queued', error: null, createdAt: Date.now(), startedAt: null, finishedAt: null }];
@@ -68,9 +71,14 @@ try {
   // R2F-028: the Bot settings tab is linkable, so the page opens straight on Routines.
   await page.goto(`${origin}/#bot/quinn/settings/routines`);
   const settings = page.getByRole('main', { name: 'Quinn settings' });
-  const dailyRun = settings.getByRole('button', { name: 'Run Daily hi now', exact: true });
+  const item = name => settings.locator('.cfg-item--routine').filter({has:page.locator('.cfg-item__title').filter({hasText:name})});
+  const openManage = async name => { const d=item(name).locator('details'); await d.waitFor(); if (await d.getAttribute('open') === null) await d.locator('summary').click(); };
+  const openHistory = async () => { const d=settings.locator('details.pb-disclosure').filter({has:page.locator('.routine-history')}); if (await d.getAttribute('open') === null) await d.locator('summary').click(); };
+  const dailyRun = item('Daily hi').getByRole('button', {name:'Run now',exact:true});
+  await openManage('Daily hi');
   await dailyRun.waitFor();
   const history = settings.getByRole('region', { name: 'Routine run history' });
+  await openHistory();
   await history.getByText('No recorded runs yet.', { exact: true }).waitFor();
   const dialog = page.locator('.confirm-dialog');
 
@@ -83,7 +91,7 @@ try {
 
   // Delete: the question waits as long as needed, the other icons stay put, and Delete works first time.
   const before = await dailyRun.boundingBox();
-  await settings.getByRole('button', { name: 'Delete Daily hi', exact: true }).click();
+  await item('Daily hi').getByRole('button', {name:'Delete',exact:true}).click();
   await dialog.getByRole('heading', { name: 'Delete Daily hi?', exact: true }).waitFor();
   await dialog.getByText('Future runs stop. Past runs and reports stay.', { exact: true }).waitFor();
   assert.deepEqual(await dailyRun.boundingBox(), before, 'Run now does not move when the confirm opens');
@@ -96,7 +104,8 @@ try {
   assert.ok(!calls.some(call => call.endsWith('/run')), 'the run endpoint is never called by a delete');
 
   // A failed delete shows an error and keeps the routine.
-  await settings.getByRole('button', { name: 'Delete Weekly recap', exact: true }).click();
+  await openManage('Weekly recap');
+  await item('Weekly recap').getByRole('button', {name:'Delete',exact:true}).click();
   await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
   await page.locator('.toast--error').filter({ hasText: 'Routine store unavailable.' }).waitFor();
   await settings.getByText('Weekly recap', { exact: true }).waitFor();
@@ -105,6 +114,8 @@ try {
   // R2F-016: after Run now the history shows the run without pressing Refresh.
   routines = [routine('daily-hi', 'Daily hi'), routine('weekly-recap', 'Weekly recap')];
   await page.reload();
+  await openManage('Daily hi');
+  await openHistory();
   await dailyRun.waitFor();
   await history.getByText('No recorded runs yet.', { exact: true }).waitFor();
   await dailyRun.click();
@@ -131,11 +142,12 @@ try {
   assert.equal(await schedule.getAttribute('aria-checked'), 'false');
 
   // PD-R2-02: ask the Bot to add a routine in chat, with a starting prompt to finish.
-  await settings.getByRole('button', { name: 'Ask Quinn to add a routine', exact: true }).click();
+  await settings.getByRole('button', {name:'New routine',exact:true}).filter({visible:true}).first().click();
   const composer = page.locator('.composer__input');
   await composer.waitFor();
+  await page.waitForFunction(() => document.querySelector('.composer__input')?.value?.startsWith('Please add a routine: '));
   assert.match(await composer.inputValue(), /^Please add a routine: /);
   assert.ok(!calls.some(call => call.startsWith('POST /api/bots/quinn/messages')), 'the prompt is not sent for the user');
   assert.deepEqual(errors, []);
   console.log('PASS routines: no-timeout delete confirm, fixed icons, Run now confirm, error toast, history refresh after Run now, ask in chat');
-} finally { await browser.close(); }
+} finally { await browser.close(); await server?.close(); }

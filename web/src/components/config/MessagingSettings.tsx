@@ -187,7 +187,7 @@ function PhoneSection({ status, setStatus, code, setCode }: SectionProps & { cod
     {status.line ? <Row leading={<SettingIcon icon={MessageCircle} />} title={fmtPhone(status.line.number)}
       subtitle={status.line.direct ? 'iMessage and SMS' : 'iMessage connection line'}
       trailing={<button type="button" className="cfg-btn cfg-btn--primary" disabled={!!busy} onClick={() => void connect()}>{code ? 'Get a new link code' : 'Get a link code'}</button>} />
-      : <Row leading={<SettingIcon icon={MessageCircle} />} title="Phone" subtitle={<><span className="cfg-chip">Not set up</span><div className="cfg-row__sub msg-not-configured">Texting is not set up on this server yet. An administrator needs to enable it.</div></>} />}
+      : <Row leading={<SettingIcon icon={MessageCircle} />} title="Phone" subtitle={<><span className="cfg-chip">Not set up</span><div className="cfg-row__sub msg-not-configured">{status.owner ? 'Texting is not set up on this server yet. Configure the texting line below.' : 'Texting is not available yet. You can chat with your Bots here.'}</div></>} />}
     {status.account.phone && <Row title="Verified phone" subtitle={fmtPhone(status.account.phone)} />}
     {channels.map(([channel, label]) => {
       const link = status.links.find(l => l.channel === channel);
@@ -316,7 +316,7 @@ function AccountSection() {
           {gmailError ? <button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => setAttempt(value => value + 1)}>Retry Gmail status</button> : <button type="button" className="cfg-btn cfg-btn--secondary" disabled={!!busy || !appsConfigured || gmailConnected === null} onClick={() => void connectGmail()}>
             {busy === 'gmail' ? 'Opening' : gmailConnected === null ? 'Checking' : gmailConnected ? 'Manage Gmail' : 'Connect Gmail'}
           </button>}
-      </SettingRow></Card>{gmailError && <div className="cfg-error" role="alert">Unavailable. Gmail connection status could not be loaded.</div>}{!appsConfigured && gmailConnected !== null && !gmailError && <p className="cfg-field__hint">Connected apps need a Composio project key from the server owner.</p>}<Note note={note} /></Section>
+      </SettingRow></Card>{gmailError && <div className="cfg-error" role="alert">Unavailable. Gmail connection status could not be loaded.</div>}{!appsConfigured && gmailConnected !== null && !gmailError && <p className="cfg-field__hint">Connected apps are not available yet. You can keep chatting with your Bots.</p>}<Note note={note} /></Section>
   );
 }
 
@@ -372,7 +372,7 @@ function VoiceRepliesRow({ status, patch }: { status: MessagingStatus; patch: (p
   };
   return (
     <Row className="cfg-key__form msg-voice" leading={<SettingIcon icon={MessageCircle} />} title={<>Reply by voice</>} subtitle={<><div className="cfg-row__sub">
-          {available ? `Bots also answer with a voice note on iMessage (speech by ${status.speech.speech === 'xai' ? 'platform voice' : status.speech.speech === 'openrouter' ? 'OpenRouter' : 'custom provider'}). Text it /voice to change this from your phone.` : 'Ask your platform admin to enable voice on this server.'}
+          {available ? `Bots also answer with a voice note on iMessage (speech by ${status.speech.speech === 'xai' ? 'platform voice' : status.speech.speech === 'openrouter' ? 'OpenRouter' : 'custom provider'}). Text it /voice to change this from your phone.` : status.owner ? 'Enable a voice provider to use voice replies.' : 'Voice replies are not available yet. Your Bots can still reply with text.'}
           {err && <span className="msg-voice__err"> {err}</span>}
         </div></>} trailing={<><div className="msg-voice__controls">
         <Segmented label="Reply by voice" value={status.prefs.voiceReplies} onChange={(v) => void patch({ voiceReplies: v })}

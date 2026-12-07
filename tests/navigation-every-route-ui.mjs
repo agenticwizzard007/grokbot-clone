@@ -361,7 +361,9 @@ try {
     await page.goBack(); await hashIs(canonical(from));
     await page.goForward(); await hashIs(canonical(hash));
     if (parentScreen(current) && current.kind !== 'settings') {
-      await back.click(); await hashIs(canonical(screenHash(parentScreen(current))));
+      // #408 makes Routines return to its opener, including after browser history navigation.
+      const destination = current.kind === 'bot-settings' && current.tab === 'routines' ? from : screenHash(parentScreen(current));
+      await back.click(); await hashIs(canonical(destination));
     }
    }
    assert.deepEqual(errors, [], `${hash}: no page errors`);
@@ -412,8 +414,8 @@ try {
   results.push({route:'Settings connection sheet, masked key and app catalog',width,theme,back:'pass'});
 
   assert.deepEqual(errors, [], `${width} ${theme}: no browser errors`);
-  // Suggestions and usage refresh use POST for reads without saving account changes.
-  assert.deepEqual(writes.filter(({ method, path }) => method !== 'POST' || !(path === '/api/usage/connections/refresh' || /^\/api\/bots\/[^/]+\/suggested-apps$/.test(path))), [], 'Navigation does not mutate account data');
+  // Suggestions and usage refresh use POST for reads. Phone Settings also creates its temporary pairing code.
+  assert.deepEqual(writes.filter(({ method, path }) => method !== 'POST' || !(path === '/api/usage/connections/refresh' || path === '/api/mac/link' || /^\/api\/bots\/[^/]+\/suggested-apps$/.test(path))), [], 'Navigation does not mutate account data');
   // Opening a route must retain the unsaved Bot settings guard.
   await page.goto(`${process.env.UI_ORIGIN}/#bot/coordinator/settings/general`);
   const name = page.getByRole('textbox', { name: 'Name', exact: true });
