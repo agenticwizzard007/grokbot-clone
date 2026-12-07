@@ -1,0 +1,28 @@
+# Additive CI project. The existing Swarm.xcodeproj and DMG target are unchanged.
+include:
+  - project.yml
+name: SwarmAppStore
+targets:
+  Swarm-macOS-AppStore:
+    type: application
+    platform: macOS
+    sources: [Swarm]
+    # No Sparkle dependency and no staged Node/Playwright/MacControl payload.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: so.swarms.app.macos
+        PRODUCT_NAME: Swarm
+        INFOPLIST_FILE: Configuration/macOS-AppStore-Info.plist
+        CODE_SIGN_ENTITLEMENTS: Configuration/Swarm-AppStore.entitlements
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) SWARM_APP_STORE
+        ENABLE_APP_SANDBOX: YES
+        SKIP_INSTALL: NO
+        ARCHS: arm64 x86_64
+        ONLY_ACTIVE_ARCH: NO
+schemes:
+  Swarm-macOS-AppStore:
+    build:
+      targets:
+        Swarm-macOS-AppStore: all
+    archive:
+      config: Release

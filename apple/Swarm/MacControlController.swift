@@ -80,8 +80,13 @@ final class MacControlController: NSObject, ObservableObject, WKHTTPCookieStoreO
         catch { return error.localizedDescription }
     }
     private var browserReady: Bool { browserEndpoint.isEmpty || (browserEndpointApproved && browserEndpointError == nil) }
+    #if SWARM_APP_STORE
+    var canStart: Bool { false }
+    var canDisconnect: Bool { false }
+    #else
     var canStart: Bool { identity != nil && consent.complete && browserReady && !busy && !running && !stopping }
     var canDisconnect: Bool { identity != nil && !busy && (localSelected || savedPairing || running) }
+    #endif
     var statusLabel: String { stopping ? "Stopping…" : restarting ? "Restarting…" : running ? (connected ? "Running · connected" : "Running · connecting") : "Stopped" }
 
     init(cookies: WKHTTPCookieStore, address: ServerAddress) {
@@ -90,6 +95,7 @@ final class MacControlController: NSObject, ObservableObject, WKHTTPCookieStoreO
         self.address = address
         self.serverLabel = address.url.absoluteString
         super.init()
+        #if !SWARM_APP_STORE
         cookies.add(self)
         refreshPermissions()
         observers.append(NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
@@ -118,6 +124,7 @@ final class MacControlController: NSObject, ObservableObject, WKHTTPCookieStoreO
                 if tick % 6 == 0 { await self.refresh() }
             }
         }
+        #endif
     }
 
     func refreshPermissions() {
