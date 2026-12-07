@@ -15,7 +15,7 @@ Object.assign(process.env, { NODE_ENV: 'test', SWARM_ROLE: 'standalone', DEV_LOG
   COMPUTER_PROVIDER: 'local', COMPOSIO_API_KEY: 'fixture', DIRECT_API_KEY: 'fixture', OPENROUTER_API_KEY: '',
   LLM_PROVIDER: 'direct', DIRECT_BASE_URL: model.url, DIRECT_MODEL: 'fixture-default', INKBOX_TUNNEL: '0',
 });
-delete process.env.SWARM_FLAG_TURN_RETRY;
+process.env.SWARM_FLAG_TURN_RETRY = 'off';
 const { db } = await import('../server/src/db.js');
 (await import('../server/src/agent/subagents.js')).initSubagents();
 (await import('../server/src/agent/rooms.js')).initRooms();
@@ -37,7 +37,7 @@ const B43 = 'The model ended without a reply twice. Try again, or switch this bo
 const TODAY_EMPTY = 'Something went wrong: The model ended without a reply. Please retry your request.';
 const unavailable = { status: 503, error: { message: 'upstream overloaded' } } as const;
 
-function mode(m: 'off' | 'log' | 'on') { setOverride(user.id, 'turn_retry', m === 'off' ? null : m); }
+function mode(m: 'off' | 'log' | 'on') { setOverride(user.id, 'turn_retry', m); }
 function bot() {
   const b = createBot(user.id, { name: 'Retry bot' });
   db.prepare("UPDATE bot_setups SET onboarding_status='active',confirmed_at=? WHERE bot_id=?").run(Date.now(), b.id);

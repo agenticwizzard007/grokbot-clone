@@ -100,7 +100,7 @@ function account(o: { flag?: 'on' | 'log' | 'off'; plan?: 'claude' | null } = {}
   db.prepare('INSERT INTO users(id,email,name,created_at,timezone) VALUES(?,?,?,?,?)').run(userId, `${userId}@example.test`, 'Fixture account', Date.now(), 'UTC');
   db.prepare('INSERT INTO auth_sessions(token,user_id,created_at,expires_at,authenticated_at) VALUES(session_hash(?),?,?,?,?)').run(userId, userId, Date.now(), Date.now() + 3600_000, Date.now());
   if (o.plan !== null) selectCli(userId, o.plan ?? 'claude');
-  if (o.flag) setOverride(userId, 'per_bot_binding', o.flag);
+  setOverride(userId, 'per_bot_binding', o.flag ?? 'off');
   const bot = (name: string, primary = false) => {
     const b = createBot(userId, { name, isPrimary: primary });
     db.prepare("UPDATE bot_setups SET onboarding_status='active',confirmed_at=? WHERE bot_id=?").run(Date.now(), b.id);
