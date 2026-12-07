@@ -64,6 +64,9 @@ struct MacControlView: View {
                             Text(control.connected ? "Connected" : "Not connected")
                                 .foregroundStyle(MacControlBrand.secondary)
                         }.padding(.vertical, 16)
+                        Text(control.agentsRunOnLabel).font(MacControlBrand.font(14))
+                        Text("Switch the computer from your phone or the web app.")
+                            .foregroundStyle(MacControlBrand.secondary).padding(.bottom, 16)
                     }
                     VStack(alignment: .leading, spacing: 12) {
                         HStack(alignment: .top, spacing: 16) {
@@ -136,7 +139,7 @@ struct MacControlView: View {
                         Button("Disconnect") { control.disconnect() }.buttonStyle(MacControlButtonStyle())
                     }
                 }
-                Text("Stop keeps this Mac selected but offline. Disconnect returns agents to the cloud computer. Press \(MacStopShortcut.symbols) (\(MacStopShortcut.spoken)) anywhere to stop.")
+                Text("Stop keeps this Mac offline until you connect again. Disconnect removes this Mac's pairing. Press \(MacStopShortcut.symbols) (\(MacStopShortcut.spoken)) anywhere to stop.")
                     .foregroundStyle(MacControlBrand.secondary)
             }
         }
@@ -328,10 +331,13 @@ struct MacControlMenu: View {
         Button("Computer & Device Access…", action: showControls)
         #else
         Text("Mac control: \(control.statusLabel)")
+        Text(control.agentsRunOnLabel)
+        Text("Switch the computer from your phone or the web app.")
         Button("Set up Mac access...") { openWindow(id: "mac-access"); NSApplication.shared.activate(ignoringOtherApps: true) }
         Text("Remote control: \(control.allowPhoneControl ? "On" : "Off")")
         Toggle("Allow control from my phone", isOn: Binding(get: { control.allowPhoneControl }, set: control.setAllowPhoneControl))
             .disabled(control.accountID.isEmpty)
+            .help("Turning this off blocks the live screen and remote actions from your phone. Chats with Bots still run on the selected computer. Stop halts everything.")
         if let acting = control.agentStatus.label { Text(acting) }
         if !control.accountID.isEmpty { Text(control.accountLabel) }
         Button("Computer & Device Access…", action: showControls)
@@ -497,7 +503,7 @@ struct MacControlPermissionsView: View {
                 Text("If you enabled Screen Recording, restart Swarm to apply the change.").font(.callout).foregroundStyle(.secondary)
                 Button("Restart Swarm") { control.restartSwarm() }
             }
-            Text("macOS requires you to approve access on this Mac. Input Monitoring is not required.").font(.callout).foregroundStyle(.secondary)
+            Text("macOS requires you to approve access on this Mac. Input Monitoring is not required, because Swarm sends clicks and typing through Accessibility and the Stop shortcut does not read your keyboard.").font(.callout).foregroundStyle(.secondary)
         }.padding(14)
     }
     private func row(_ name: String, status: MacPermissionState, detail: String, pane: String, request: @escaping () -> Void) -> some View {
@@ -522,6 +528,8 @@ struct MacControlConnectionPreferences: View {
         VStack(alignment: .leading, spacing: 12) {
             Toggle("Allow control from my phone", isOn: Binding(get: { control.allowPhoneControl }, set: control.setAllowPhoneControl))
                 .disabled(control.accountID.isEmpty)
+            Text("Turning this off blocks the live screen and remote actions from your phone. Chats with Bots still run on the selected computer. Stop halts everything.")
+                .font(.callout).foregroundStyle(.secondary)
             Toggle("Connect automatically when Swarm opens", isOn: Binding(get: { control.connectAutomatically }, set: control.setConnectAutomatically))
                 .disabled(!control.savedPairing)
             Text("Enabled after your first connection. Uses only this account's saved grant. Stop keeps it off until you choose Connect again.")

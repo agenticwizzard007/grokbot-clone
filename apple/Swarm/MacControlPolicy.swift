@@ -38,6 +38,19 @@ struct MacControlBinding: Equatable {
 }
 
 enum MacControlPolicy {
+    /// Computer selection routes agent work; it never revokes the Mac's consent or pairing.
+    static func connectionGranted(granted: Bool?, enabled: Bool, paired: Bool) -> Bool {
+        (granted ?? enabled) && paired
+    }
+
+    static func agentComputerLabel(selected: String?) -> String {
+        switch selected {
+        case "mac": return "Your Mac"
+        case "cloud": return "Cloud computer"
+        default: return "Not reported"
+        }
+    }
+
     static func validatePairServer(_ value: String, address: ServerAddress) throws {
         let returned = try ServerAddress(value, allowLocalHTTP: address.url.scheme == "http")
         guard address.contains(returned.url) else { throw MacControlError.contextChanged }

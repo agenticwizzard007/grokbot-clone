@@ -29,7 +29,7 @@ test('native permission probes do not request TCC grants during polling and Sett
 
 test('relaunch uses verified saved grants and ordinary Quit still completes process cleanup', () => {
   const source = read('apple/Swarm/MacControlController.swift');
-  assert.match(source, /savedGrant\?\.allowsAutomaticReconnect == true && status.enabled && status.paired/);
+  assert.match(source, /savedGrant\?\.allowsAutomaticReconnect == true && status.connectionGranted/);
   assert.match(source, /if automatic && grant == nil[\s\S]*?throw MacControlError/);
   assert.match(source, /if disableReconnect \{ suspendReconnect\(\) \}/);
   assert.match(source, /"type": "prepare-quit"/);
@@ -46,6 +46,29 @@ test('relaunch uses verified saved grants and ordinary Quit still completes proc
   assert.match(source, /SMAppService.mainApp.register\(\)/);
   assert.match(source, /SMAppService.mainApp.unregister\(\)/);
   assert.match(source, /awake.update\(connected: running && connected, enabled: keepAwake\)/);
+});
+
+test('grant permission controls stop, pairing and relaunch while selection is display only', () => {
+  const api = read('apple/Swarm/MacControlAPI.swift');
+  const policy = read('apple/Swarm/MacControlPolicy.swift');
+  const source = read('apple/Swarm/MacControlController.swift');
+  assert.match(api, /let granted: Bool\?/);
+  assert.match(api, /let selected: String\?/);
+  assert.match(api, /MacControlPolicy.connectionGranted\(granted: granted, enabled: enabled, paired: paired\)/);
+  assert.match(policy, /\(granted \?\? enabled\) && paired/);
+  assert.doesNotMatch(source, /status\.enabled|localSelected/);
+  assert.match(source, /if !status.connectionGranted \{ grant = nil \}/);
+  assert.match(source, /savedGrant\?\.allowsAutomaticReconnect == true && status.connectionGranted/);
+  assert.match(source, /if !status.connectionGranted \{ stop\(/);
+  assert.match(source, /accessGranted = status.accessGranted/);
+  assert.equal(source.match(/status\.selected/g)?.length, 1, 'Selection is consumed only for display');
+  assert.match(source, /selectedComputer = status.selected/);
+  assert.match(source, /selectedComputer = nil/);
+  const view = read('apple/Swarm/MacControlView.swift');
+  assert.equal(view.match(/Text\(control.agentsRunOnLabel\)/g)?.length, 2, 'Settings and menu show the same read-only selection');
+  assert.equal(view.match(/Switch the computer from your phone or the web app\./g)?.length, 2);
+  assert.ok(view.includes('Input Monitoring is not required, because Swarm sends clicks and typing through Accessibility and the Stop shortcut does not read your keyboard.'));
+  assert.ok(view.includes('Turning this off blocks the live screen and remote actions from your phone. Chats with Bots still run on the selected computer. Stop halts everything.'));
 });
 
 test('new native documentation and UI copy avoid em and en dashes', () => {

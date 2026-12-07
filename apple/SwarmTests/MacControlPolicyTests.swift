@@ -166,6 +166,44 @@ final class MacControlPolicyTests: XCTestCase {
     }
 
     #if !SWARM_APP_STORE
+    func testConnectionPermissionPrefersGrantAndStillRequiresPairing() {
+        let grants: [Bool?] = [nil, false, true]
+        for enabled in [false, true] {
+            XCTAssertTrue(MacControlPolicy.connectionGranted(granted: true, enabled: enabled, paired: true))
+            XCTAssertFalse(MacControlPolicy.connectionGranted(granted: false, enabled: enabled, paired: true), "Explicit revocation overrides the legacy field")
+            for granted in grants {
+                XCTAssertFalse(MacControlPolicy.connectionGranted(granted: granted, enabled: enabled, paired: false), "Consent alone never replaces pairing")
+            }
+            XCTAssertEqual(MacControlPolicy.connectionGranted(granted: nil, enabled: enabled, paired: true), enabled, "Old servers retain their existing behavior")
+        }
+    }
+
+    func testComputerSelectionNeverChangesDecodedConnectionPermission() throws {
+        for selected in ["mac", "cloud", "future-computer"] {
+            for enabled in [false, true] {
+                for granted in [false, true] {
+                    let data = try JSONSerialization.data(withJSONObject: ["enabled": enabled, "granted": granted, "selected": selected,
+                        "paired": true, "connected": true, "desktop": true, "browser": true] as [String: Any])
+                    let status = try JSONDecoder().decode(MacControlStatus.self, from: data)
+                    XCTAssertEqual(status.selected, selected)
+                    XCTAssertEqual(status.accessGranted, granted)
+                    XCTAssertEqual(status.connectionGranted, granted, "Cloud selection cannot stop, re-pair or prevent reconnect; revocation still can")
+                }
+            }
+        }
+        for enabled in [false, true] {
+            let data = try JSONSerialization.data(withJSONObject: ["enabled": enabled, "paired": true, "connected": false, "desktop": true, "browser": true])
+            let old = try JSONDecoder().decode(MacControlStatus.self, from: data)
+            XCTAssertNil(old.granted)
+            XCTAssertNil(old.selected)
+            XCTAssertEqual(old.connectionGranted, enabled)
+        }
+        XCTAssertEqual(MacControlPolicy.agentComputerLabel(selected: "mac"), "Your Mac")
+        XCTAssertEqual(MacControlPolicy.agentComputerLabel(selected: "cloud"), "Cloud computer")
+        XCTAssertEqual(MacControlPolicy.agentComputerLabel(selected: nil), "Not reported")
+        XCTAssertEqual(MacControlPolicy.agentComputerLabel(selected: "future-computer"), "Not reported")
+    }
+
     func testSavedGrantRelaunchRequiresPriorConnectionAndRespectsStopAndOptOut() throws {
         let scope = try MacControlScope(address: ServerAddress("https://swarm.example.com"), accountID: "account-a")
         var grant = MacControlGrant(scope: scope, token: "swc_synthetic", consent: MacControlConsent(terminal: true, files: true, browsers: true, desktop: true), version: 1)

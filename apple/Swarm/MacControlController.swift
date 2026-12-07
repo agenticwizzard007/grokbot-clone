@@ -42,7 +42,7 @@ final class MacControlController: NSObject, ObservableObject, WKHTTPCookieStoreO
     @Published private(set) var agentStatus = MacAgentStatus.idle { didSet { updateIndicator() } }
     /// An unexpected companion exit is being recovered (bounded, see MacControlRestartPolicy).
     @Published private(set) var restarting = false { didSet { updateStopShortcut() } }
-    @Published private(set) var localSelected = false
+    @Published private(set) var accessGranted = false
     @Published private(set) var savedPairing = false
     @Published private(set) var accessibilityAllowed = false
     @Published private(set) var screenRecordingAllowed = false
@@ -50,6 +50,8 @@ final class MacControlController: NSObject, ObservableObject, WKHTTPCookieStoreO
     @Published private(set) var failure: String?
 
     #if !SWARM_APP_STORE
+    @Published private(set) var selectedComputer: String?
+    var agentsRunOnLabel: String { "Agents run on: \(MacControlPolicy.agentComputerLabel(selected: selectedComputer))" }
     @Published private(set) var fullDiskAccess: MacPermissionState = .unknown
     @Published private(set) var automationAccess: MacPermissionState = .notAsked
     @Published private(set) var screenRestartSuggested = false
@@ -110,7 +112,7 @@ final class MacControlController: NSObject, ObservableObject, WKHTTPCookieStoreO
     var canDisconnect: Bool { false }
     #else
     var canStart: Bool { identity != nil && consent.complete && browserReady && !busy && !running && !stopping && !relaunching }
-    var canDisconnect: Bool { identity != nil && !busy && (localSelected || savedPairing || running) }
+    var canDisconnect: Bool { identity != nil && !busy && (accessGranted || savedPairing || running) }
     #endif
     var statusLabel: String { stopping ? "Stopping…" : restarting ? "Restarting…" : running ? (connected ? "Running · connected" : "Running · connecting") : "Stopped" }
 
@@ -238,7 +240,7 @@ final class MacControlController: NSObject, ObservableObject, WKHTTPCookieStoreO
                 let status = try await self.api.status(identity: current, address: target)
                 try self.check(expected, binding: approved.binding, current: current.binding, consent: approvedConsent, address: target, browserEndpoint: approvedEndpoint)
                 var grant = try self.tokens.read(current.binding.scope)
-                if !status.enabled || !status.paired { grant = nil }
+                if !status.connectionGranted { grant = nil }
                 if automatic && grant == nil {
                     throw MacControlError.unavailable("This Mac's connection is no longer valid, so it was not restarted. Choose Connect this Mac to approve again.")
                 }
@@ -296,7 +298,7 @@ final class MacControlController: NSObject, ObservableObject, WKHTTPCookieStoreO
                 self.connected = false
                 self.hasConnected = false
                 self.startedAt = Date()
-                self.localSelected = true
+                self.accessGranted = true
                 self.savedPairing = true
                 self.message = automatic ? "Restarted the Mac companion. Reconnecting…"
                     : "Connecting this Mac. Keep Swarm open while bots use your computer. Press \(MacStopShortcut.symbols) anytime to stop."
@@ -316,7 +318,7 @@ final class MacControlController: NSObject, ObservableObject, WKHTTPCookieStoreO
               binding.permits(current, consent: consent), self.consent == consent else { throw MacControlError.contextChanged }
     }
 
-    func stop(message: String = "Mac control stopped. Your account stays in local mode while this Mac is offline.", disableReconnect: Bool = true) {
+    func stop(message: String = "Mac control stopped. Choose Connect this Mac to resume.", disableReconnect: Bool = true) {
         #if !SWARM_APP_STORE
         if disableReconnect { suspendReconnect() }
         #endif
@@ -417,13 +419,13 @@ final class MacControlController: NSObject, ObservableObject, WKHTTPCookieStoreO
                 guard self.generation == expected else { return }
                 try self.tokens.remove(current.binding.scope)
                 self.savedPairing = false
-                self.localSelected = false
+                self.accessGranted = false
                 self.consent = MacControlConsent()
                 self.message = "Disconnected. This account now uses the server’s default computer."
             } catch is CancellationError {}
             catch {
                 guard self.generation == expected else { return }
-                self.failure = "Mac control is stopped. Disconnect could not be confirmed. Your account may remain in local mode; reconnect to this server and retry Disconnect. \(self.safeMessage(error))"
+                self.failure = "Mac control is stopped. Disconnect could not be confirmed. Reconnect to this server and retry Disconnect. \(self.safeMessage(error))"
             }
         }
     }
@@ -450,10 +452,11 @@ final class MacControlController: NSObject, ObservableObject, WKHTTPCookieStoreO
             accountID = current.binding.scope.accountID
             let status = try await api.status(identity: current, address: target)
             guard generation == expected, identity?.binding == current.binding, address == target else { return }
-            localSelected = status.enabled
+            accessGranted = status.accessGranted
             let savedGrant = try tokens.read(current.binding.scope)
             savedPairing = savedGrant != nil
             #if !SWARM_APP_STORE
+            selectedComputer = status.selected
             if loadedPreferencesScope != current.binding.scope {
                 loadedPreferencesScope = current.binding.scope
                 connectAutomatically = savedGrant?.connectAutomatically ?? false
@@ -462,7 +465,7 @@ final class MacControlController: NSObject, ObservableObject, WKHTTPCookieStoreO
             }
             if !running && !restarting && !stopping && !reconnectChecked.contains(current.binding.scope.storageKey) {
                 reconnectChecked.insert(current.binding.scope.storageKey)
-                if savedGrant?.allowsAutomaticReconnect == true && status.enabled && status.paired && !UserDefaults.standard.bool(forKey: "MacControlStopPending") {
+                if savedGrant?.allowsAutomaticReconnect == true && status.connectionGranted && !UserDefaults.standard.bool(forKey: "MacControlStopPending") {
                     launch(automatic: true)
                     sessionApproved = running || busy
                     return
@@ -470,7 +473,7 @@ final class MacControlController: NSObject, ObservableObject, WKHTTPCookieStoreO
             }
             #endif
             if running {
-                if !status.enabled || !status.paired { stop(message: "The server disabled or revoked this Mac connection."); return }
+                if !status.connectionGranted { stop(message: "The server disabled or revoked this Mac connection."); return }
                 if status.connected {
                     guard status.desktop && status.browser else {
                         stop(message: "The companion did not report the required desktop and browser capabilities. Update the installed Mac control payload.")
@@ -491,7 +494,7 @@ final class MacControlController: NSObject, ObservableObject, WKHTTPCookieStoreO
                     if connectedSince == nil { connectedSince = Date() }
                     if let since = connectedSince, Date().timeIntervalSince(since) > MacControlRestartPolicy.healthyAfter { restartAttempts = 0 }
                     message = accessibilityAllowed && screenRecordingAllowed
-                        ? "Bots can use this Mac for the approved account while Swarm stays open."
+                        ? "This Mac stays connected while Swarm is open. Agents use the selected computer."
                         : "Terminal and Playwright are connected. Desktop screenshots need Screen Recording; clicking and typing need Accessibility. Approve them in macOS when you want desktop access."
                     // The companion has read the secret; retain only the Keychain copy.
                     tokenFile?.remove()
@@ -507,7 +510,7 @@ final class MacControlController: NSObject, ObservableObject, WKHTTPCookieStoreO
                     let neverConnected = !hasConnected && now.timeIntervalSince(startedAt ?? .distantPast) > 25
                     let offlineTooLong = hasConnected && now.timeIntervalSince(offlineSince) > MacControlRestartPolicy.offlineGrace
                     if !waking && (neverConnected || offlineTooLong) {
-                        stop(message: "The local companion did not stay connected. Your account remains local and offline.")
+                        stop(message: "The local companion did not stay connected. This Mac is offline.")
                         failure = "Check your server connection and Mac permissions. If the grant expired before first connection, use Disconnect, then approve Start again."
                     } else if hasConnected {
                         message = "Connection lost. Reconnecting this Mac…"
@@ -557,8 +560,9 @@ final class MacControlController: NSObject, ObservableObject, WKHTTPCookieStoreO
         browserEndpoint = ""
         browserEndpointApproved = false
         savedPairing = false
-        localSelected = false
+        accessGranted = false
         #if !SWARM_APP_STORE
+        selectedComputer = nil
         loadedPreferencesScope = nil
         connectAutomatically = false
         allowPhoneControl = true
@@ -583,7 +587,7 @@ final class MacControlController: NSObject, ObservableObject, WKHTTPCookieStoreO
         let savedGrant = identity.flatMap { try? tokens.read($0.binding.scope) } != nil
         let attempt = restartAttempts
         // Also reap descendants after unexpected exits.
-        stop(message: "The Mac companion stopped. Your account stays local and offline.", disableReconnect: false)
+        stop(message: "The Mac companion stopped. This Mac is offline.", disableReconnect: false)
         // Restart only the connection the user started in this session, while its grant, account, server
         // and consent are unchanged (launch rechecks all of them), with backoff and a small limit.
         if let delay = MacControlRestartPolicy.delay(attempt: attempt, sessionApproved: approved, consentComplete: consent.complete,
