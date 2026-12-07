@@ -292,30 +292,48 @@ def import_p12(p12, keychain, password):
 
 
 def developer_id_identity(keychain, team, private):
-    def valid():
-        output = run("security", "find-identity", "-v", "-p", "codesigning", keychain).decode()
-        matches = re.findall(r'([A-Fa-f0-9]{40}) "(Developer ID Application:[^"\n]+)"', output)
-        return output, [item for item in matches if item[1].endswith("(" + team + ")")]
+    # find-identity -v can omit a usable imported identity on a persistent runner.
+    # Select the private-key identity here, then validate its certificate separately.
+    output = run("security", "find-identity", "-p", "codesigning", keychain).decode()
+    candidates = re.findall(r'([A-Fa-f0-9]{40}) "(Developer ID Application:[^"\n]+)"', output)
+    # Non -v output can repeat an identity in matching and valid sections.
+    matches = sorted(set((fingerprint.upper(), name) for fingerprint, name in candidates
+                         if name.endswith("(" + team + ")")))
 
-    output, matches = valid()
+    def diagnostics():
+        print("Temporary keychain identities (all):\n" + output)
+        result = subprocess.run(["security", "find-identity", "-v", "-p", "codesigning", str(keychain)],
+                                capture_output=True, env=child_environment())
+        print("Temporary keychain identities (valid, diagnostic only):\n" + result.stdout.decode(errors="replace"))
+
     if len(matches) != 1:
-        all_identities = run("security", "find-identity", "-p", "codesigning", keychain).decode()
-        # These commands report public identity names, fingerprints and trust flags only.
-        print("Temporary keychain identities (all):\n" + all_identities)
-        print("Temporary keychain identities (valid):\n" + output)
-        if "CSSMERR_TP_NOT_TRUSTED" in all_identities:
-            url = "https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer"
-            with urlopen(url, timeout=30) as response:
-                certificate = response.read()
-            require(hashlib.sha256(certificate).hexdigest() == "f16cd3c54c7f83cea4bf1a3e6a0819c8aaa8e4a1528fd144715f350643d2df3a",
-                    "Apple Developer ID G2 intermediate checksum mismatch")
-            intermediate = private / "DeveloperIDG2CA.cer"
-            intermediate.write_bytes(certificate)
-            run("security", "import", intermediate, "-k", keychain)
-            output, matches = valid()
-            print("Temporary keychain identities after importing pinned Developer ID G2 (valid):\n" + output)
-    require(len(matches) == 1, "Require exactly one valid Developer ID Application identity for the intended team; inspect public identity/trust diagnostics above")
-    return matches[0]
+        diagnostics()
+    require(len(matches) == 1, "Require exactly one Developer ID Application identity for the intended team; inspect public identity diagnostics above")
+    identity, name = matches[0]
+    pem = run("security", "find-certificate", "-c", name, "-p", keychain)
+    require(pem.count(b"BEGIN CERTIFICATE") == 1, "Ambiguous signing certificate")
+    leaf = private / "developer-id-leaf.pem"
+    leaf.write_bytes(pem)
+    leaf.chmod(0o600)
+
+    def verify():
+        result = subprocess.run(["security", "verify-cert", "-c", str(leaf), "-p", "codeSign", "-k", str(keychain)],
+                                capture_output=True, env=child_environment())
+        print(f"Developer ID certificate verification: exit={result.returncode}")
+        return result.returncode == 0
+
+    if not verify():
+        diagnostics()
+        url = "https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer"
+        with urlopen(url, timeout=30) as response:
+            certificate = response.read()
+        require(hashlib.sha256(certificate).hexdigest() == "f16cd3c54c7f83cea4bf1a3e6a0819c8aaa8e4a1528fd144715f350643d2df3a",
+                "Apple Developer ID G2 intermediate checksum mismatch")
+        intermediate = private / "DeveloperIDG2CA.cer"
+        intermediate.write_bytes(certificate)
+        run("security", "import", intermediate, "-k", keychain)
+        require(verify(), "Developer ID certificate chain verification failed after importing the pinned G2 intermediate")
+    return identity, name
 
 
 def sign(config, env, private):
