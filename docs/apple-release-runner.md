@@ -128,3 +128,17 @@ Local checks: `npm run test:apple-signing`, `npm run test:apple-runner`,
 Tests use synthetic identities and mocked Apple/security commands. This Linux
 workspace cannot verify Xcode 27.2 signing or which uploader is installed; the
 runtime probe and the first native release exercise those paths.
+
+## App Store Connect query compatibility
+
+The bootstrap uses only `filter[identifier]` and `limit` on the bundle-ID collection,
+`limit` on the certificate collection, and `filter[profileType]` and `limit` on the
+profile collection. Detail and relationship requests have no query parameters;
+collection responses still follow Apple's `links.next` when present. It does not
+request `/bundleIds/{id}/profiles`, or send `include`/`fields` parameters.
+
+These requests were checked against Apple's [published OpenAPI specification](https://developer.apple.com/sample-code/app-store-connect/app-store-connect-openapi-specification.zip)
+on 2026-12-07. The schema lists `limit` for bundle-ID capabilities, but the live API
+rejects it with `PARAMETER_ERROR.ILLEGAL`; omit it there and on certificate
+relationships. The current iOS archive embeds no extension targets and requires
+only `so.swarms.app`. Future embedded app/extension App IDs are checked explicitly.

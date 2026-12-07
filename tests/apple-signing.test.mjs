@@ -85,6 +85,7 @@ test('bundle lookup requires one exact identifier and required capabilities, nev
   const bundles = [{ id: 'mac', attributes: { identifier: 'so.swarms.app.macos' } }, { id: 'ios', attributes: { identifier: target.bundle } }];
   const paths = [], api = { all: async url => { paths.push(url); return url.includes('Capabilities') ? [{ attributes: { capabilityType: 'APPLE_ID_AUTH' } }] : bundles; } };
   assert.equal((await findBundle(api, target)).id, 'ios'); assert.match(paths[0], /limit=200/);
+  assert.equal(paths[1], '/v1/bundleIds/ios/bundleIdCapabilities');
   await assert.rejects(findBundle({ all: async () => [] }, target), /so.swarms.app.*0 exact matches/);
   await assert.rejects(findBundle({ all: async url => url.includes('Capabilities') ? [] : bundles }, target), /APPLE_ID_AUTH/);
   await assert.rejects(findBundle(api, { ...target, bundle: 'so.swarms.app.widget' }), /so.swarms.app.widget.*0 exact matches/);
@@ -93,14 +94,16 @@ test('bundle lookup requires one exact identifier and required capabilities, nev
 const target = { bundle: 'so.swarms.app', entitlements: { 'com.apple.developer.applesignin': ['Default'] } };
 const owned = { id: 'p', attributes: { name: 'swarm-ci IOS_APP_STORE so.swarms.app', profileState: 'ACTIVE', expirationDate: future, profileContent: 'synthetic' } };
 function profileAPI(profiles, certID = record.id) {
-  const calls = [];
-  return { calls, all: async url => url.includes('/certificates') ? [{ id: certID }] : profiles,
+  const calls = [], lists = [];
+  return { calls, lists, all: async url => { lists.push(url); return url.includes('/certificates') ? [{ id: certID }] : profiles; },
     call: async (url, method, data) => { calls.push([url, method, data]); return { data: method === 'POST' ? { id: 'new', attributes: { ...data.attributes, profileContent: 'synthetic' } } : { id: 'bundle' } }; } };
 }
 test('own active matching profile is reused, other profiles are not adopted', async () => {
   const api = profileAPI([owned]);
   assert.equal((await ensureProfile(api, target, { id: 'bundle' }, info, 'ios')).id, 'p');
   assert.ok(api.calls.every(c => c[1] !== 'POST'));
+  assert.deepEqual(api.lists, ['/v1/profiles?filter[profileType]=IOS_APP_STORE&limit=200', '/v1/profiles/p/certificates']);
+  assert.equal(api.calls[0][0], '/v1/profiles/p/bundleId');
   const foreign = profileAPI([{ ...owned, attributes: { ...owned.attributes, name: 'Owner profile' } }]);
   assert.equal((await ensureProfile(foreign, target, { id: 'bundle' }, info, 'ios')).id, 'new');
 });
