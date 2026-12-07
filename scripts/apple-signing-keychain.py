@@ -177,6 +177,7 @@ def restore(cache, run=command):
     previous = state.get('search_list')
     if not isinstance(previous, list) or not all(isinstance(p, str) and p.startswith('/') for p in previous):
         raise RuntimeError('Invalid saved keychain search list')
+    previous = [p for p in previous if p != str(keychain)]
     errors = []
     for args in [('security', 'list-keychains', '-d', 'user', '-s', *previous),
                  ('security', 'lock-keychain', keychain)]:

@@ -178,6 +178,16 @@ class KeychainTests(unittest.TestCase):
         with patch.object(keys.apple_signing.subprocess, 'run', side_effect=subprocess.TimeoutExpired('security', 120)), self.assertRaisesRegex(RuntimeError, 'timed out'):
             keys.command('security', 'find-identity', '/ci')
 
+    def test_old_journal_cannot_restore_ci_keychain_into_search_list(self):
+        keychain = self.begin()
+        journal = self.cache / 'active-job.json'
+        state = json.loads(journal.read_text()); state['search_list'].append(str(keychain))
+        keys.write_json(journal, state); self.calls.clear()
+        keys.restore(self.cache, self.command)
+        restored = next(c for c in self.calls if c[1] == 'list-keychains')
+        self.assertNotIn(str(keychain), restored)
+        self.assertEqual(self.calls[-1], ('security', 'lock-keychain', str(keychain)))
+
     def test_stale_restore_without_journal_locks_cache_and_removes_only_its_search_entry(self):
         keychain = self.begin(); keys.restore(self.cache, self.command)
         self.calls.clear()
