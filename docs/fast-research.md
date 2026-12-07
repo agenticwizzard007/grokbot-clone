@@ -18,19 +18,23 @@ without making a network request:
 
 > Server web search is not configured. Use your built-in web search if you have one; otherwise use find_places for places or fetch_url only on URLs you already have. Never guess a domain.
 
-For a plan-billed run with asks-before-every-action off, `search_web` is omitted
-from the offered catalog and CLI MCP manifest. `research_web` is marked as a URL
-reader with server search unavailable: its schema requires `urls` and omits
+When FR-A confirms native search support for the selected plan and approval
+policy, `search_web` is omitted from the offered catalog and CLI MCP manifest.
+`research_web` is marked as a URL reader with server search unavailable: its schema requires `urls` and omits
 `queries`. It complements native search without offering a second search tool.
 API models, including those without provider search, retain the server search
 schemas. Free `find_places` and `fetch_url` stay available in either mode.
 
-FR-A integration: until its helper is merged, the single local
-`researchNativeWebSearchEnabled(userId, botId)` predicate in `agent/tools.ts`
-scopes `planBilled()` and `!asksBeforeEveryAction(userId)` to the requested Bot,
-including its pinned run binding. Replace this predicate with FR-A's
-`nativeWebSearchEnabled(userId, botId)` helper under `server/src/cli/` when merging
-the two PRs. This PR does not change CLI launch flags.
+FR-A integration: tool selection calls the shared
+`nativeWebSearchEnabled(userId, botId)` helper from
+`server/src/cli/native-web-search.ts`. It respects the pinned run's billing,
+approval policy and advertised CLI capability. Older or unconfirmed remote
+bridges and tenant workers without confirmed support retain `search_web` and
+the `research_web` search schema, so configured server search remains usable.
+
+This branch is stacked on FR-A PR #447 at
+`2f16da756ad9610cd3b851ed35201367420f3b30`. PR #448 keeps `main` as its base;
+merge #447 first, then #448. No local approximation of the helper remains.
 
 Search requests have a three-second provider timeout and a twelve-second
 shared budget. Parsed results are capped at ten, with a bounded ten-minute
@@ -69,7 +73,7 @@ Activity summaries contain queries or URLs, never fetched page text.
 Run the fixture checks with:
 
 ```sh
-node --import tsx --test --test-concurrency=1 tests/research-tools.test.mts tests/native-tool-discovery.test.mts tests/cli-tool-manifest.test.mts tests/live-activity.test.mts tests/readiness-kk.test.mts tests/openrouter.test.mts
+node --import tsx --test --test-concurrency=1 tests/research-tools.test.mts tests/native-search.test.mts tests/cli-tool-manifest.test.mts
 npm run typecheck
 npm run build
 ```

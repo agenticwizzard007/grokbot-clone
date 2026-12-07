@@ -309,7 +309,7 @@ test('safeFetch POST and headers retain SSRF protection and never forward creden
   assert.equal(calls.at(-1)!.auth, undefined); assert.equal(calls.at(-1)!.body, ''); assert.equal(calls.at(-1)!.method, 'GET');
 });
 
-test('CORE tools remain direct in large catalogs and the CLI MCP manifest, with read effects and useful activity summaries', async () => {
+test('CORE tools remain direct in large catalogs and the CLI MCP manifest, with read effects and useful activity summaries', async t => {
   const { assembleToolCatalog } = await import('../server/src/agent/tool-catalog.js');
   const { TOOLS, toolMap, activityFor, functionSchemas } = await import('../server/src/agent/tools.js');
   const { prepareCliRequest } = await import('../server/src/cli/responses.js');
@@ -322,10 +322,11 @@ test('CORE tools remain direct in large catalogs and the CLI MCP manifest, with 
     assert.ok(core.some(t => t.name === name), name); assert.ok(manifest.some((t: any) => t.name === name), name); assert.equal(toolMap.get(name)!.effect, 'read');
   }
   const { createBot } = await import('../server/src/bots.js');
-  const { selectCli } = await import('../server/src/cli/store.js');
+  const { selectCli, setCliRuntime } = await import('../server/src/cli/store.js');
+  const { nativeWebSearchEnabled } = await import('../server/src/cli/native-web-search.js');
   const { saveAccountPreferences } = await import('../server/src/settings.js');
   const { setOverride } = await import('../server/src/lib/flags.js');
-  const { setBotBilling } = await import('../server/src/agent/binding.js');
+  const { setBotBilling, planBilled } = await import('../server/src/agent/binding.js');
   const { withUsage } = await import('../server/src/usage-context.js');
   const { serverTools } = await import('../server/src/lib/llm.js');
   const owner = 'research-manifest-fixture';
@@ -347,6 +348,25 @@ test('CORE tools remain direct in large catalogs and the CLI MCP manifest, with 
   selectCli(owner, null); saveAccountPreferences(owner, { apiApprovalLevel: 'every_action' });
   assert.deepEqual(withUsage({ userId: owner, botId: bot.id }, () => serverTools()), [], 'API without provider search retains server tools');
   checkSearch(true);
+  await t.test('plan-billed bridge without confirmed native search keeps configured server search; supported runtime gets URL-only research', () => {
+    process.env.BRAVE_SEARCH_API_KEY = 'manifest-brave-fixture';
+    try {
+      for (const provider of ['codex', 'claude'] as const) {
+        selectCli(owner, provider);
+        setCliRuntime(owner, 'bridge'); // No advertised capability: an unconfirmed Connect your computer bridge.
+        assert.equal(withUsage({ userId: owner, botId: bot.id }, () => planBilled()), true);
+        assert.equal(nativeWebSearchEnabled(owner, bot.id), false);
+        assert.deepEqual(searchProviders(researchConfig()), ['brave']);
+        const fallback = checkSearch(true);
+        assert.ok('queries' in (fallback.parameters.properties as object));
+        setCliRuntime(owner, 'server');
+        assert.equal(nativeWebSearchEnabled(owner, bot.id), true);
+        const reader = checkSearch(false);
+        assert.deepEqual(reader.parameters.required, ['question', 'urls']);
+        assert.equal('queries' in (reader.parameters.properties as object), false);
+      }
+    } finally { process.env.BRAVE_SEARCH_API_KEY = ''; setCliRuntime(owner, 'server'); }
+  });
   for (const provider of ['codex', 'claude'] as const) {
     selectCli(owner, provider);
     assert.match(checkSearch(false).description, /Server search is unavailable.*built-in search/);
