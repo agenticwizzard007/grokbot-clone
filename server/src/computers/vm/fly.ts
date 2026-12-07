@@ -28,10 +28,37 @@ async function api<T = any>(method: string, path: string, body?: unknown): Promi
 }
 
 const gone = (e: unknown) => e instanceof FlyError && e.status === 404;
+/** Fly refuses to start a machine while its config update is still replacing it (412 failed_precondition). */
+const replacing = (e: unknown) => e instanceof FlyError && (e.status === 412 || /getting replaced|failed_precondition/i.test(e.message));
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/** How long an image replace may take (the image pull dominates: about 20 s measured) and how often to poll. */
+export const flyTiming = { settleMs: 120_000, pollMs: 2_000 };
+const BUSY = new Set(['replacing', 'updating', 'created', 'starting', 'stopping', 'suspending']);
+
+/**
+ * Wait until a machine leaves Fly's transitional states, preferring Fly's wait endpoint (bound to an instance,
+ * when known) and polling the machine as a fallback. Returns the settled machine; throws after flyTiming.settleMs.
+ */
+async function settled(id: string, opts: { state?: 'stopped'; instanceId?: string } = {}): Promise<any> {
+  const deadline = Date.now() + flyTiming.settleMs;
+  for (;;) {
+    const left = deadline - Date.now();
+    if (opts.state && opts.instanceId && left > 1000) {
+      // Fly's wait endpoint accepts at most 60 s. A failure here (timeout, older API) falls back to polling.
+      await api('GET', `/machines/${id}/wait?state=${opts.state}&instance_id=${encodeURIComponent(opts.instanceId)}&timeout=${Math.max(1, Math.min(60, Math.floor(left / 1000)))}`).catch(() => {});
+    }
+    const m = await api('GET', `/machines/${id}`);
+    const instanceOk = !opts.instanceId || !m.instance_id || m.instance_id === opts.instanceId;
+    if (opts.state ? m.state === opts.state && instanceOk : !BUSY.has(m.state)) return m;
+    if (Date.now() >= deadline) throw new Error(`The computer is still ${m.state === 'replacing' || m.state === 'updating' ? 'updating' : m.state}. Try again in a minute.`);
+    await sleep(Math.min(flyTiming.pollMs, Math.max(0, deadline - Date.now())));
+  }
+}
 
 const STATES: Record<string, VmState> = {
   created: 'creating', starting: 'starting', started: 'started', stopping: 'stopping', stopped: 'stopped',
-  suspending: 'suspending', suspended: 'suspended', destroying: 'destroying', destroyed: 'destroyed', replacing: 'starting', updating: 'starting',
+  suspending: 'suspending', suspended: 'suspended', destroying: 'destroying', destroyed: 'destroyed', replacing: 'updating', updating: 'updating',
 };
 
 const info = (m: any): VmInfo => ({
@@ -85,8 +112,21 @@ export const flyDriver: VmDriver = {
   },
 
   async start(id) {
-    try { await api('POST', `/machines/${id}/start`); }
-    catch (e) { if (gone(e)) throw Object.assign(new Error('VM not found'), { gone: true }); throw e; }
+    for (let attempt = 1; ; attempt++) {
+      try { await api('POST', `/machines/${id}/start`); return; }
+      catch (e) {
+        if (gone(e)) throw Object.assign(new Error('VM not found'), { gone: true });
+        // A just-applied image or config update is still replacing the machine: wait for it to settle, then start.
+        if (!replacing(e) || attempt >= 3) throw e;
+        const m = await settled(id);
+        if (m.state === 'started') return;
+      }
+    }
+  },
+
+  async settle(id) {
+    try { return info(await settled(id)); }
+    catch (e) { if (gone(e)) return null; throw e; }
   },
 
   async suspend(id) { await api('POST', `/machines/${id}/suspend`); },
@@ -121,7 +161,10 @@ export const flyDriver: VmDriver = {
     if (state === 'suspending') { await wait('suspended'); state = 'suspended'; }
     if (state === 'suspended') await api('POST', `/machines/${id}/stop`, {});
     if (state !== 'stopped') await wait('stopped');
-    await api('POST', `/machines/${id}`, { config: { ...m.config, image }, skip_launch: true });
+    const updated = await api<{ instance_id?: string }>('POST', `/machines/${id}`, { config: { ...m.config, image }, skip_launch: true });
+    // Fly accepts the update before the replace (including the image pull) finishes; starting earlier fails with
+    // 412 "machine getting replaced". Wait for the new instance to reach stopped.
+    await settled(id, { state: 'stopped', instanceId: updated?.instance_id });
   },
 
   async resize(id, memoryMb, cpus) {

@@ -133,6 +133,9 @@ export const fakeDriver: VmDriver = {
     return { id, state, vmId: vm.vmId, userId: vm.userId, image: vm.image, memoryMb: vm.memoryMb };
   },
 
+  // Local processes never pass through a replacing state.
+  async settle(id) { return fakeDriver.get(id); },
+
   async list() {
     if (!fs.existsSync(ROOT)) return [];
     const out: VmInfo[] = [];
