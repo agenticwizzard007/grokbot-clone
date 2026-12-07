@@ -1,5 +1,6 @@
 import { normalizeModelEfforts } from '../lib/model-efforts.js';
 import { classifyFailure } from '../lib/failure-cause.js';
+import { onHoldCleared } from '../providers/plan-hold-events.js';
 import { z } from 'zod';
 import { cliRequest, cliStatus, type CliProviders } from './bridge.js';
 import { cliRuntime, selectedCli, type CliProvider, type CliRuntime } from './store.js';
@@ -513,6 +514,8 @@ export function invalidatePlanModelCatalog(userId: string, provider: CliProvider
   pending.delete(key);
   forcedReads.delete(key);
 }
+
+onHoldCleared(invalidatePlanModelCatalog);
 
 /** Generation failures must not leave catalog decisions from around a limit in place. */
 export function noteCliModelFailure(userId: string, provider: CliProvider, error: unknown) {
