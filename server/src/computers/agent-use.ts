@@ -33,6 +33,7 @@ export function computerBotsBusy(userId: string): string[] {
   const bots = new Set<string>();
   try {
     // Keep an existing VM awake even while a job is thinking before its first computer call.
+    // Durable runs remain running with parked_at set, then queue the same ID on automatic or manual resume.
     const active = db.prepare(`SELECT DISTINCT bot_id FROM agent_jobs
       WHERE user_id=? AND state IN ('queued','running')`).all(userId) as { bot_id: string }[];
     for (const row of active) bots.add(row.bot_id);

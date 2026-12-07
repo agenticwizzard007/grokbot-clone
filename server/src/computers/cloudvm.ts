@@ -14,6 +14,7 @@ import type { VmDriver } from './vm/driver.js';
 import { fakeDriver } from './vm/fake.js';
 import { flyDriver } from './vm/fly.js';
 import { computerBotsBusy, lastAgentComputerUse, noteAgentComputerUse } from './agent-use.js';
+import { isDraining } from '../lifecycle/shutdown.js';
 
 /**
  * Cloud VMs (COMPUTER_PROVIDER=cloudvm): every user gets exactly one VM, created automatically
@@ -81,15 +82,23 @@ export function vmBusy(userId: string): string | null {
 
 /** Start waking while the job prepares its model request. Only Bots with prior computer use qualify. */
 export async function prewarmComputerJob(userId: string, botId: string, jobId: string) {
-  if (env.computerProvider !== 'cloudvm' || !vmAllowed(userId) || localAccess(userId).enabled || legacyWorkHeld(userId)) return;
+  // Parked durable runs retain their VM lease, but must not start browser work until beginJob resumes them.
+  const runnable = () => !isDraining() && env.computerProvider === 'cloudvm' && vmAllowed(userId)
+    && !localAccess(userId).enabled && !legacyWorkHeld(userId)
+    && db.prepare("SELECT 1 FROM agent_jobs WHERE id=? AND user_id=? AND bot_id=? AND state='running' AND parked_at IS NULL").get(jobId, userId, botId);
+  if (!runnable()) return;
   const usesComputer = db.prepare(`SELECT 1 FROM tool_dispatches WHERE bot_id=?
-    AND (tool GLOB 'browser_*' OR tool GLOB 'computer_*' OR tool IN ('open_browser','shell')) LIMIT 1`).get(botId);
-  if (!usesComputer || !db.prepare("SELECT 1 FROM agent_jobs WHERE id=? AND user_id=? AND bot_id=? AND state='running'").get(jobId, userId, botId)) return;
+    AND (tool GLOB 'browser_*' OR tool GLOB 'computer_*' OR tool IN ('open_browser','shell')) LIMIT 1`).get(botId)
+    || db.prepare('SELECT 1 FROM computer_agent_jobs WHERE user_id=? AND bot_id=? LIMIT 1').get(userId, botId)
+    || db.prepare(`SELECT 1 FROM job_checkpoint_steps WHERE job_id=?
+      AND (tool GLOB 'browser_*' OR tool GLOB 'computer_*' OR tool IN ('open_browser','shell')) LIMIT 1`).get(jobId);
+  if (!usesComputer) return;
   noteAgentComputerUse(userId, Date.now(), jobId);
   await ensureVm(userId);
-  if (!db.prepare("SELECT 1 FROM agent_jobs WHERE id=? AND state='running'").get(jobId)) return;
+  if (!runnable()) return;
   keepCloudBrowsersWarm(userId, [botId]);
-  await (await localProvider.screen(userId, botId)).browser?.('browser_tabs', { action: 'list' });
+  const screen = await localProvider.screen(userId, botId);
+  if (runnable()) await screen.browser?.('browser_tabs', { action: 'list' });
 }
 
 /** Last agent activity on the VM, or when it last changed state (woke up): the idle clock starts there. */

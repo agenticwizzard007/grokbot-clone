@@ -33,7 +33,8 @@ const { computerBotsBusy, resetAgentComputerUse, noteAgentComputerUse } = await 
 const { createIdleWatcher, idleConfig, viewerOpened, viewerClosed } = await import('../server/src/idle.js');
 const { withUsage } = await import('../server/src/usage-context.js');
 const { functionSchemas } = await import('../server/src/agent/tools.js');
-const { recoverJobs } = await import('../server/src/agent/jobs.js');
+const { beginJob, recoverJobs } = await import('../server/src/agent/jobs.js');
+const { parkJob, recoverCheckpointJob, resumeCheckpoint } = await import('../server/src/agent/checkpoints.js');
 const { createAccount } = await import('../server/src/accounts.js');
 const { createJobRunner } = await import('../companion/swarm-companion.mjs');
 const { api: appApi } = await import('../server/src/routes.js');
@@ -606,4 +607,77 @@ test('persisted browser activity is scoped to the owner even with a supplied for
   assert.equal(db.prepare("SELECT 1 FROM computer_agent_jobs WHERE job_id='warm-foreign'").get(),undefined);
   assert.ok(!computerBotsBusy('vm-user').includes('bot-alice'));
   db.prepare("UPDATE agent_jobs SET state='completed' WHERE id='warm-foreign'").run();
+});
+
+test('durable parked and resumed jobs retain VM warmth and pre-wake from checkpoint history', async () => {
+  const botId = 'bot-warm-durable', jobId = 'warm-durable';
+  db.prepare('INSERT INTO bots(id,user_id,name,created_at,updated_at) VALUES (?,?,?,?,?)').run(botId,'vm-user','Durable fixture',t0,t0);
+  db.prepare("INSERT INTO agent_jobs(id,user_id,bot_id,trigger,state,created_at,started_at) VALUES (?,'vm-user',?,'{}','running',?,?)").run(jobId,botId,t0,t0);
+  // Native checkpoint history may exist without a legacy tool_dispatches row.
+  db.prepare(`INSERT INTO job_checkpoint_steps(job_id,call_id,ordinal,tool,args_summary,args_hash,status,started_at)
+    VALUES (?,'checkpoint-browser',1,'browser_navigate','{}','fixture','completed',?)`).run(jobId,t0);
+  const before = requests.filter(m=>m==='browser').length;
+  try {
+    parkJob(jobId);
+    assert.ok(computerBotsBusy('vm-user').includes(botId), 'parked running jobs keep the VM awake');
+    await cloud.prewarmComputerJob('vm-user',botId,jobId);
+    assert.equal(requests.filter(m=>m==='browser').length,before, 'parking prevents new browser work');
+    recoverCheckpointJob(jobId);
+    assert.ok(computerBotsBusy('vm-user').includes(botId), 'queued automatic resume retains the lease');
+    assert.equal(beginJob(jobId),true);
+    await until(() => requests.filter(m=>m==='browser').length===before+1);
+    assert.deepEqual({...db.prepare('SELECT started_at,parked_at,resume_count,resume_mode FROM agent_jobs WHERE id=?').get(jobId) as object},
+      {started_at:t0,parked_at:null,resume_count:1,resume_mode:'automatic'});
+    db.prepare("UPDATE agent_jobs SET state='uncertain' WHERE id=?").run(jobId);
+    resumeCheckpoint('vm-user',botId,jobId);
+    assert.ok(computerBotsBusy('vm-user').includes(botId), 'queued manual resume retains the lease');
+    assert.equal(beginJob(jobId),true);
+    await until(() => requests.filter(m=>m==='browser').length===before+2);
+  } finally {
+    db.prepare("UPDATE agent_jobs SET state='completed' WHERE id=?").run(jobId);
+  }
+  assert.ok(!computerBotsBusy('vm-user').includes(botId), 'completion releases the lease');
+});
+
+test('persisted computer use pre-wakes a resumed job without dispatch or checkpoint history', async () => {
+  const botId = 'bot-warm-persisted', jobId = 'warm-persisted';
+  db.prepare('INSERT INTO bots(id,user_id,name,created_at,updated_at) VALUES (?,?,?,?,?)').run(botId,'vm-user','Persisted fixture',t0,t0);
+  db.prepare("INSERT INTO agent_jobs(id,user_id,bot_id,trigger,state,created_at) VALUES (?,'vm-user',?,'{}','running',?)").run(jobId,botId,t0);
+  noteAgentComputerUse('vm-user',t0,jobId);
+  const before = requests.filter(m=>m==='browser').length;
+  try {
+    await cloud.prewarmComputerJob('vm-user',botId,jobId);
+    assert.equal(requests.filter(m=>m==='browser').length,before+1);
+  } finally {
+    db.prepare("UPDATE agent_jobs SET state='completed' WHERE id=?").run(jobId);
+  }
+});
+
+test('parking during a VM wake preserves the lease without starting browser work', async () => {
+  const jobId = 'warm-park-race';
+  db.prepare("INSERT INTO agent_jobs(id,user_id,bot_id,trigger,state,created_at) VALUES (?,'vm-sleep','bot-vm-sleep','{}','running',?)").run(jobId,t0);
+  noteAgentComputerUse('vm-sleep',t0,jobId);
+  let finishWake!: () => void;
+  const waking = new Promise<void>(resolve => { finishWake=resolve; });
+  const get = mock.method(cloud.driver,'get',async () => {
+    await waking;
+    return {id:'machine-vm-sleep',state:'suspended' as const};
+  });
+  let socket: WebSocket | undefined;
+  mock.method(cloud.driver,'start',async () => { socket=(await companion(createPairing('vm-sleep','vm-vm-sleep'))).ws; });
+  const before = requests.filter(m=>m==='browser').length;
+  const warm = cloud.prewarmComputerJob('vm-sleep','bot-vm-sleep',jobId);
+  try {
+    await until(() => get.mock.callCount()===1);
+    parkJob(jobId);
+    finishWake();
+    await warm;
+    assert.equal(requests.filter(m=>m==='browser').length,before);
+    assert.ok(computerBotsBusy('vm-sleep').includes('bot-vm-sleep'));
+  } finally {
+    finishWake();
+    await warm;
+    socket?.terminate();
+    db.prepare("UPDATE agent_jobs SET state='completed' WHERE id=?").run(jobId);
+  }
 });

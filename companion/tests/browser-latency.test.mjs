@@ -1,6 +1,25 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { startProbe, resultText, remoteTestVm } from '../../scripts/browser-latency-probe.mjs';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { startProbe, resultText, remoteTestVm, probeRevision } from '../../scripts/browser-latency-probe.mjs';
+
+test('production probe reports the build revision without Git installed', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(),'swarm-probe-revision-'));
+  const originalPath = process.env.PATH;
+  t.after(() => {
+    if (originalPath === undefined) delete process.env.PATH; else process.env.PATH = originalPath;
+    fs.rmSync(root,{recursive:true,force:true});
+  });
+  process.env.PATH = '';
+  fs.mkdirSync(path.join(root,'server/dist'),{recursive:true});
+  const revision = 'a'.repeat(40);
+  fs.writeFileSync(path.join(root,'server/dist/release-manifest.json'),JSON.stringify({revision}));
+  assert.equal(probeRevision(root),revision);
+  fs.unlinkSync(path.join(root,'server/dist/release-manifest.json'));
+  assert.equal(probeRevision(root),null, 'missing metadata does not discard the measurements');
+});
 
 test('cloud browser latency adapter preserves real MCP behavior', {timeout:90000}, async t => {
   const probe = await startProbe();

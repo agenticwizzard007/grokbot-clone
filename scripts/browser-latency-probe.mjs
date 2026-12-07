@@ -23,6 +23,14 @@ export const resultText = r => (r.content ?? []).filter(c => c.type === 'text').
 export const percentile = (values, p) => [...values].sort((a,b) => a-b)[Math.max(0, Math.ceil(values.length*p)-1)] ?? null;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+export function probeRevision(root = fileURLToPath(new URL('..', import.meta.url))) {
+  const revision = spawnSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).stdout?.trim();
+  if (revision) return revision;
+  // The production image contains the build manifest, but no Git binary or checkout.
+  try { return JSON.parse(fs.readFileSync(path.join(root,'server/dist/release-manifest.json'),'utf8')).revision ?? null; }
+  catch { return null; }
+}
+
 // Reads only the explicitly allowlisted test VM. The app database is never opened for writing.
 export async function remoteTestVm(userId, {cold = false} = {}) {
   if (!userId || !/^[A-Za-z0-9_-]{1,128}$/.test(userId)) throw new Error('An explicit --user test account id is required.');
@@ -232,7 +240,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
     const report = await measure(probe,{iterations,coldIterations});
     if (remote) report.vm = {initialState:remote.initialState,wakeMs:remote.wakeMs,companionConnectMs,firstNavigateTotalMs:remote.wakeMs+companionConnectMs+report.samples[0].ms, n:1};
-    report.revision = spawnSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).stdout.trim();
+    report.revision = probeRevision();
     report.environment = {node:process.version,platform:process.platform,arch:process.arch,screen:'1280x800',trackerMs:12000};
     if (!remote) {
       report.companionSha256 = createHash('sha256').update(fs.readFileSync(arg('--companion') ?? new URL('../companion/swarm-companion.mjs',import.meta.url))).digest('hex');
