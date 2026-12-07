@@ -1,7 +1,5 @@
 # Cloud VM build tools and v2 rollout
 
-Wake-time image updates are temporarily disabled in production until the image-replacement wait is fixed in `cb-browser-fix3`; sleeping VMs keep their current image.
-
 `registry.fly.io/swarm-team-app-vms:v2` adds Debian `build-essential` (including `make`, GCC and G++), `python3-venv` and `pkg-config`. Python 3 and Git remain installed. This fixes native Node dependency builds that failed with `node-gyp: not found: make`, and provides Python virtual environments for shell jobs. Packages use `--no-install-recommends`; apt lists are removed from the image.
 
 The companion still runs as `swarm`, and Bots' shells and browsers run as `agent`. The token permissions, sudo rules and metadata/private-network firewall in `infra/vm-image/entrypoint.sh` are unchanged.
