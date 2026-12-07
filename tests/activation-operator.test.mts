@@ -94,6 +94,17 @@ test('verify requires exact current runtime and live receipts even when every ef
  const fake=structuredClone(input);fake.receipts[0].source='fixture' as any;
  assert.equal(service.verifyActivationState(state,fake).ok,false);
 });
+test('UI capability inspection preserves explicit choices and approval policy across activation',()=>{
+ db.prepare("INSERT INTO account_preferences(user_id,ui_custom_enabled,ui_adapt,ui_agent_widgets,ui_agent_apply,updated_at) VALUES (?,0,0,0,'ask',?) ON CONFLICT(user_id) DO UPDATE SET ui_custom_enabled=0,ui_adapt=0,ui_agent_widgets=0,ui_agent_apply='ask'").run(ids[0],Date.now());
+ Object.assign(process.env,{UI_CUSTOMIZATION:'on',UI_ADAPT:'on',UI_AGENT_WIDGETS:'on'});
+ const p=plan();service.applyActivation(p);
+ const rows=service.inspectActivation(ids).accounts;
+ assert.equal(rows[0].nonRegistry.uiCustomization,false);assert.equal(rows[0].nonRegistry.uiAdapt,false);assert.equal(rows[0].nonRegistry.uiAgentWidgets,false);assert.equal(rows[0].nonRegistry.uiAgentApply,'ask');
+ assert.equal(rows[1].nonRegistry.uiCustomization,true);assert.equal(rows[1].nonRegistry.uiAdapt,true);assert.equal(rows[1].nonRegistry.uiAgentWidgets,true);
+ service.revertActivation({id:p.id,reason:'restore fixture'});
+ db.prepare('DELETE FROM account_preferences WHERE user_id=?').run(ids[0]);
+ for(const key of ['UI_CUSTOMIZATION','UI_ADAPT','UI_AGENT_WIDGETS'])delete process.env[key];
+});
 test('owner-only Unix socket serves actual process state and CLI never reads a second database',async()=>{
  const socket=path.join(root,'operator','activation.sock');
  const server=await startActivationOperator(socket);assert.ok(server);
