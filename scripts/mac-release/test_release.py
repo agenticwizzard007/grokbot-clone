@@ -8,6 +8,7 @@ import importlib.util
 import json
 from pathlib import Path
 import plistlib
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -369,11 +370,19 @@ class SigningSequenceTests(unittest.TestCase):
                 if args[:3] == ("xcrun", "notarytool", "log"):
                     return b'{"status":"Accepted"}'
                 return b""
+            def certificate_verification(args, **kwargs):
+                self.assertEqual(args[:2], ["security", "verify-cert"])
+                command(*args)
+                return subprocess.CompletedProcess(args, 0, b"", b"")
             config = {**release.inputs(env), "mode": "developer-id"}
-            with patch.object(release, "APP", app), patch.object(release, "OUTPUT", output), patch.object(release, "import_p12"), patch.object(release, "inventory", return_value=native), patch.object(release, "signature_check") as check, patch.object(release, "run", side_effect=command):
+            with patch.object(release, "APP", app), patch.object(release, "OUTPUT", output), patch.object(release, "import_p12"), patch.object(release.subprocess, "run", side_effect=certificate_verification), patch.object(release, "inventory", return_value=native), patch.object(release, "signature_check") as check, patch.object(release, "run", side_effect=command):
                 release.sign(config, env, private)
             signs = [args for args in calls if args[0] == "codesign" and "--sign" in args]
             self.assertEqual([args[-1] for args in signs], [str(app / target) for target, _, _ in release.signing_plan(native)] + [str(app), str(output / "Swarm-macOS.dmg")])
+            verification = next(i for i, args in enumerate(calls) if args[:2] == ("security", "verify-cert"))
+            first_sign = next(i for i, args in enumerate(calls) if args[0] == "codesign")
+            self.assertLess(verification, first_sign)
+            self.assertTrue(all("--keychain" in args for args in signs))
             self.assertTrue(all("--deep" not in args and "--timestamp" in args for args in signs))
             self.assertTrue(all("runtime" in args for args in signs[:-1]))
             self.assertEqual(check.call_count, len(native))
@@ -405,7 +414,7 @@ class SigningSequenceTests(unittest.TestCase):
                 if tuple(args[:3]) == ("xcrun", "notarytool", "submit"):
                     return b'{"status":"In Progress","id":"12345678-1234-1234-1234-123456789abc"}'
                 return result
-            with patch.object(release, "APP", app), patch.object(release, "OUTPUT", output), patch.object(release, "import_p12"), patch.object(release, "inventory", return_value=native), patch.object(release, "signature_check"), patch.object(release, "run", side_effect=rejected), self.assertRaisesRegex(ValueError, "not Accepted"):
+            with patch.object(release, "APP", app), patch.object(release, "OUTPUT", output), patch.object(release, "import_p12"), patch.object(release.subprocess, "run", side_effect=certificate_verification), patch.object(release, "inventory", return_value=native), patch.object(release, "signature_check"), patch.object(release, "run", side_effect=rejected), self.assertRaisesRegex(ValueError, "not Accepted"):
                 release.sign(config, env, private)
             self.assertFalse(any(args[:3] == ("xcrun", "stapler", "staple") for args in calls))
 
