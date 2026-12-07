@@ -265,7 +265,7 @@ test('a resumed run asks before repeating a write that completed before the paus
     await f.start();
     await f.until(() => f.rows().some(r => r.card === 'approval' && r.repeatOf !== undefined), 'repeat confirmation card');
     const card = f.rows().find(r => r.card === 'approval' && r.repeatOf !== undefined);
-    assert.equal(card.repeatOf, 1); assert.match(card.title, /again\? This already completed as step 1 before the app update\./);
+    assert.equal(card.repeatOf, 1); assert.match(card.title, /again\? Step 1 did this same action at the same place before the app update\./);
     assert.equal(f.calls().filter(c => c === 'type').length, 1, 'the server refused the identical write without the owner');
     assert.equal((await f.request(`/approvals/${card.approvalId}`, { decision: 'always' })).status, 200);
     await f.until(() => f.rows().some(r => r.text === 'Repeat confirmed.'), 'owner-confirmed repeat');

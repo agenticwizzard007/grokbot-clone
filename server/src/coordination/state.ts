@@ -1,4 +1,6 @@
 import './schema.js';
+// agent_jobs.resume_mode: schema only, no runtime imports.
+import '../agent/job-schema.js';
 import { db, now } from '../db.js';
 import { sha256 } from '../lib/ids.js';
 import { latestNativeEventSeq, recordContextReceipt } from '../native/events.js';
@@ -24,10 +26,13 @@ export function teamState(userId:string) {
  return db.transaction(()=>{
  const bots=db.prepare(`SELECT b.id,b.name,b.is_primary,b.parent_bot_id,b.updated_at,b.generation,s.onboarding_status,s.revision FROM bots b LEFT JOIN bot_setups s ON s.bot_id=b.id
  WHERE b.user_id=? AND (COALESCE(b.hidden,0)=0 OR b.parent_bot_id IS NOT NULL) AND COALESCE(b.kind,'agent')!='room' ORDER BY b.id`).all(userId) as any[];
- const rawJobs=db.prepare(`SELECT j.id,j.bot_id,j.state,j.created_at,j.finished_at,j.trigger,r.workflow_id,r.task_id,r.goal_id FROM agent_jobs j
+ const rawJobs=db.prepare(`SELECT j.id,j.bot_id,j.state,j.created_at,j.finished_at,j.trigger,j.resume_mode,r.workflow_id,r.task_id,r.goal_id FROM agent_jobs j
  LEFT JOIN native_workflow_runs r ON r.job_id=j.id WHERE j.user_id=? AND EXISTS(SELECT 1 FROM bots b WHERE b.id=j.bot_id AND b.user_id=j.user_id)
  ORDER BY CASE WHEN j.state IN ('queued','running','uncertain') THEN 0 ELSE 1 END,j.created_at DESC,j.id DESC LIMIT 200`).all(userId) as any[];
- const jobs=rawJobs.map(j=>({id:j.id,botId:j.bot_id,state:j.state,createdAt:j.created_at,parentJobId:JSON.parse(j.trigger).parentJobId??null,workflowId:j.workflow_id??null,taskId:j.task_id??null,goalId:j.goal_id??null}));
+ const jobs=rawJobs.map(j=>({id:j.id,botId:j.bot_id,state:j.state,createdAt:j.created_at,parentJobId:JSON.parse(j.trigger).parentJobId??null,workflowId:j.workflow_id??null,taskId:j.task_id??null,goalId:j.goal_id??null,
+  // Interrupted by an app restart and continued (automatic) or continued by the owner (manual): work in progress, not a lost or uncertain outcome.
+  // Present only on resumed jobs, so other jobs keep their state hash.
+  ...(j.resume_mode?{resumedAfterRestart:j.resume_mode}:{})}));
  const workflows=listWorkflows(userId).map(w=>({id:w.id,botId:w.botId,goalId:w.goalId,title:w.title,status:w.status,reason:w.reason,updatedAt:w.updatedAt,tasks:w.tasks.map(t=>({id:t.id,title:t.title,status:t.status,assignedBotId:t.assignedBotId,workerBotId:t.workerBotId,dependsOn:t.dependsOn,reason:t.reason,resultValidated:t.resultValidated,evidence:t.evidence,activeJobId:t.activeJobId}))}));
  const artifacts=tableExists('output_artifacts')?(db.prepare(`SELECT a.* FROM output_artifacts a JOIN bots b ON b.id=a.bot_id AND b.user_id=a.user_id WHERE a.user_id=? ORDER BY a.created_at DESC,a.id LIMIT 100`).all(userId) as any[]).map(a=>({id:a.id,botId:a.bot_id,status:'available',title:a.filename,revision:a.sha256})):[];
  const deliveries=tableExists('artifact_deliveries')?(db.prepare(`SELECT d.*,a.bot_id FROM artifact_deliveries d JOIN output_artifacts a ON a.id=d.artifact_id AND a.user_id=d.user_id JOIN bots b ON b.id=a.bot_id AND b.user_id=d.user_id WHERE d.user_id=? ORDER BY d.updated_at DESC,d.id LIMIT 100`).all(userId) as any[]).map(d=>({id:d.id,botId:d.bot_id,artifactId:d.artifact_id,status:d.status,revision:sha256(JSON.stringify([d.status,d.updated_at,d.error]))})):[];

@@ -126,12 +126,26 @@ test('invalid paging and source offsets fail before data access',()=>{
 });
 
 test('canonical cancellation and restart uncertainty wake Quinn without a model completion',()=>{
+ // A run the restart cannot resume (here: its resume limit is spent) settles as uncertain, and Quinn is told.
  const f=fixture(),work=jobs.acceptJob(f.worker.id,{type:'user',text:'Work awaiting recovery'});jobs.beginJob(work.id);
+ db.prepare('UPDATE agent_jobs SET resume_count=3 WHERE id=?').run(work.id);
  let reviewJob=review(f);parsed(f,reviewJob.jobId);finish(f,reviewJob);
  jobs.recoverJobs();const recovered=review(f);assert.notEqual(recovered.jobId,reviewJob.jobId);
  assert.ok(parsed(f).jobs.some((j:any)=>j.id===work.id&&j.state==='uncertain'));finish(f,recovered);
  db.prepare("UPDATE agent_jobs SET state='cancelled',finished_at=? WHERE id=?").run(Date.now(),work.id);
  assert.notEqual(review(f).jobId,recovered.jobId);
+});
+test('a run interrupted by a restart and resumed automatically wakes Quinn as resumed work, not as an uncertain outcome',()=>{
+ const f=fixture(),work=jobs.acceptJob(f.worker.id,{type:'user',text:'Work that resumes'});jobs.beginJob(work.id);
+ const reviewJob=review(f);finish(f,reviewJob);
+ jobs.recoverJobs();const recovered=review(f);assert.notEqual(recovered.jobId,reviewJob.jobId);
+ const seen=parsed(f).jobs.find((j:any)=>j.id===work.id);
+ assert.equal(seen.state,'queued');assert.equal(seen.resumedAfterRestart,'automatic');
+ finish(f,recovered);
+ // The resumed run finishing is the next canonical transition Quinn sees.
+ jobs.beginJob(work.id);jobs.finishJob(work.id,true);
+ assert.notEqual(review(f).jobId,recovered.jobId);
+ assert.equal(c.teamState(f.userId).jobs.find((j:any)=>j.id===work.id)?.state,'completed');
 });
 test('ambiguous primary identity fails closed for source access and automatic supervision',()=>{
  const f=fixture();human(f,'Private source');const source=sources.listHumanSources(f.userId).sources[0];

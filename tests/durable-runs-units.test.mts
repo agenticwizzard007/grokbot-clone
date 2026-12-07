@@ -7,7 +7,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'durable-units-'));
-Object.assign(process.env, { DB_PATH: path.join(root, 'app.db'), FILES_DIR: path.join(root, 'files'), SESSION_SECRET: 'durable-units',
+Object.assign(process.env, { DB_PATH: path.join(root, 'app.db'), FILES_DIR: path.join(root, 'files'), SESSION_SECRET: 'durable-units', DEV_LOGIN: '1',
   SWARM_NO_SCHEDULER: '1', COMPOSIO_API_KEY: '', NODE_ENV: 'test' });
 const { db } = await import('../server/src/db.js');
 await import('../server/src/agent/tools.js');
@@ -226,4 +226,58 @@ test('fix2 F5: the resume prompt lists tools already described, with their schem
   cp.checkpointToolResult(ctx, 'd-2', 'tool_describe', { output: [{ type: 'input_text', text: '{"schema_hash":"hash_shell99"}' }] });
   const prompt = cp.checkpointPrompt(id);
   assert.match(prompt, /Tools already described in this run[^.]*GMAIL_FETCH_EMAILS \(schema_hash hash_abc123\), shell \(schema_hash hash_shell99\)\. Do not describe them again\./);
+});
+
+test('fix3 Major 2: boot recovery works before agent/waits.ts has created bot_waits', () => {
+  const b = bot(), id = job(b);
+  db.exec('ALTER TABLE bot_waits RENAME TO bot_waits_absent');
+  try {
+    assert.doesNotThrow(() => db.transaction(() => cp.recoverCheckpointJob(id))());
+    assert.equal(jobRow(id).state, 'queued');
+    assert.deepEqual(cp.checkpointComputerJobs(id), []);
+  } finally { db.exec('ALTER TABLE bot_waits_absent RENAME TO bot_waits'); }
+});
+
+test('fix3 Minor 3: a repeated click is fenced only on the same page; an unknown page stays fail-safe', () => {
+  const b = bot(), id = job(b);
+  const observe = (callId: string, url: string) => {
+    step(id, callId, 'browser_snapshot', {}, 'completed', { finished: true });
+    db.prepare('UPDATE job_checkpoint_steps SET evidence=? WHERE job_id=? AND call_id=?').run(JSON.stringify({ url }), id, callId);
+  };
+  observe('s-1', 'https://shop.test/list?page=1');
+  step(id, 'c-1', 'browser_click', { target: 'e7' }, 'completed', { finished: true });
+  cp.recoverCheckpointJob(id);
+  assert.equal(cp.repeatedCheckpointWrite(id, 'browser_click', { target: 'e7' })?.step, 2, 'no page seen since the resume: ask');
+  observe('s-2', 'https://shop.test/list?page=1');
+  assert.equal(cp.repeatedCheckpointWrite(id, 'browser_click', { target: 'e7' })?.step, 2, 'same page, same target: ask');
+  observe('s-3', 'https://shop.test/list?page=2');
+  assert.equal(cp.repeatedCheckpointWrite(id, 'browser_click', { target: 'e7' }), undefined, 'Next on a new page is new work');
+  assert.match(cp.repeatCheckpointTitle('Nia', 'click in the browser', 'browser_click', 2), /^Allow Nia to click in the browser again\? Step 2 did this same action at the same place before the app update\./);
+  assert.equal(cp.repeatCheckpointTitle('Nia', 'send an email', 'GMAIL_SEND_EMAIL', 1), 'Allow Nia to send an email again? This already completed as step 1 before the app update.');
+});
+
+test('fix3 Minor 2: Retry on a resumed note is refused while its run is queued or running, with recovery flags off', async () => {
+  const { api } = await import('../server/src/routes.js');
+  const { createBot } = await import('../server/src/bots.js');
+  const { Hono } = await import('hono');
+  const app = new Hono().route('/api', api);
+  const login = await app.request('/api/auth/dev', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'retry-fence@example.test', name: 'Fixture' }) });
+  assert.equal(login.status, 200);
+  const cookie = login.headers.get('set-cookie')!.split(';')[0];
+  const userId = (db.prepare('SELECT id FROM users WHERE email=?').get('retry-fence@example.test') as any).id as string;
+  const botId = createBot(userId, { name: 'Retry fence' }).id;
+  const id = job({ userId, botId });
+  db.transaction(() => cp.recoverCheckpointJob(id))();
+  const note = (db.prepare("SELECT seq,body FROM rows WHERE bot_id=? AND json_extract(body,'$.resumed')=1").get(botId) as any);
+  assert.ok(JSON.parse(note.body).retry, 'the offer exists until the run starts');
+  const retry = () => app.request(`/api/bots/${botId}/rows/${note.seq}/retry`, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: '{}' });
+  for (const state of ['queued', 'running']) {
+    db.prepare('UPDATE agent_jobs SET state=? WHERE id=?').run(state, id);
+    const res = await retry();
+    assert.equal(res.status, 409);
+    assert.match((await res.json() as any).error, /resumed after the app update and is still running/);
+  }
+  assert.equal((db.prepare("SELECT count(*) n FROM agent_jobs WHERE bot_id=?").get(botId) as any).n, 1, 'no second copy started');
+  db.prepare("UPDATE agent_jobs SET state='cancelled' WHERE id=?").run(id);
+  assert.doesNotMatch(JSON.stringify(await (await retry()).json()), /still running/, 'a resumed run that ended without finishing can be retried');
 });

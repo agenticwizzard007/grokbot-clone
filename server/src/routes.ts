@@ -676,6 +676,11 @@ api.post('/bots/:id/rows/:seq/retry', (c) => {
       const row = getRow(b.id, seq);
       if (row?.body.type !== 'notice' || !row.body.retry || row.body.code) throw new NotRetryable('This request can no longer be retried.');
       if (row.body.retriedJobId) return { jobIds: [row.body.retriedJobId], replayed: true };
+      // A run that resumed after an app update is still the same request: no second copy while it is queued or running,
+      // whatever the recovery flags say. Retry is for a resumed run that ended without finishing.
+      if (row.body.resumed && row.body.jobId && db.prepare(`SELECT 1 FROM agent_jobs WHERE bot_id=? AND user_id=? AND state IN ('queued','running')
+        AND (id=? OR json_extract(trigger,'$.parentJobId')=?) LIMIT 1`).get(b.id, userId, row.body.jobId, row.body.jobId))
+        throw new NotRetryable('This request resumed after the app update and is still running. Wait for it to finish.');
       const retryState = chatRetryState(userId, b.id, row.body.recovery?.jobId ?? row.body.jobId);
       if (retryState?.safe === false) throw new NotRetryable(retryState.text);
       // Checked inside the admission so a replay above still returns its job after access changes.

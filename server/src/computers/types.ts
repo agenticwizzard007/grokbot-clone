@@ -54,6 +54,13 @@ export class ComputerError extends Error {
   constructor(message: string, public status = 502) { super(message); }
 }
 
+/**
+ * The computer could not take the action at all: it failed to start, is not connected, or the request was refused
+ * before anything was sent to it. Nothing ran, so the outcome is a known failure, never an unknown one.
+ * Throw it only before the first command reaches the computer.
+ */
+export class ComputerNotReady extends ComputerError {}
+
 export interface ComputerProvider {
   kind: 'orgo' | 'local' | 'cloudvm';
   /** shell: a command line; browser: Playwright browser tools on the Bot's Chrome (see browser-tools.ts). */
