@@ -2,6 +2,7 @@
 process.env.SWARM_DURABLE_RUNS = '0';
 // Local fault injection with every product flag on. No external service or user data is used.
 import assert from 'node:assert/strict';
+import { ACTIVATION_FLAG_NAMES } from '../server/src/lib/flag-metadata.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -16,8 +17,7 @@ Object.assign(process.env, { NODE_ENV: 'test', SWARM_ROLE: 'standalone', DEV_LOG
   DB_PATH: path.join(root, 'app.db'), FILES_DIR: path.join(root, 'files'), SESSION_SECRET: 'local-chat-fixture',
   COMPUTER_PROVIDER: 'local', COMPOSIO_API_KEY: '', DIRECT_API_KEY: 'fixture', OPENROUTER_API_KEY: '',
   LLM_PROVIDER: 'direct', DIRECT_BASE_URL: model.url, DIRECT_MODEL: 'fixture-default', INKBOX_TUNNEL: '0' });
-const flagSource = fs.readFileSync(new URL('../server/src/lib/flags.ts', import.meta.url), 'utf8').split('export const FLAGS = {')[1].split('} as const')[0];
-for (const [, name] of flagSource.matchAll(/^\s*(\w+): '(?:off|on|log)'/gm)) process.env[`SWARM_FLAG_${name.toUpperCase()}`] = 'on';
+for (const name of ACTIVATION_FLAG_NAMES) process.env[`SWARM_FLAG_${name.toUpperCase()}`] = 'on';
 const realFetch = globalThis.fetch;
 globalThis.fetch = ((input: any, init: any) => {
   const url = new URL(String(input?.url ?? input));
