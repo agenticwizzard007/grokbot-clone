@@ -19,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 from urllib.parse import urlsplit
+from urllib.request import urlopen
 
 TEAM = "A77YW376ZH"
 BUNDLE = "so.swarms.app.macos"
@@ -279,6 +280,44 @@ def sign_bundle(app, native, private, app_entitlements, identity="-", keychain_a
     return node_entitlements
 
 
+def import_p12(p12, keychain, password):
+    # Count only public certificates. Never forward OpenSSL/security import output.
+    probe = subprocess.run(["openssl", "pkcs12", "-in", str(p12), "-nokeys", "-passin", "env:SWARM_P12_PROBE_PASSWORD"],
+                           capture_output=True, env={**child_environment(), "SWARM_P12_PROBE_PASSWORD": password})
+    count = str(probe.stdout.count(b"BEGIN CERTIFICATE")) if probe.returncode == 0 else "unavailable"
+    result = subprocess.run(["security", "import", str(p12), "-k", str(keychain), "-P", password,
+                             "-T", "/usr/bin/codesign", "-T", "/usr/bin/security"], capture_output=True, env=child_environment())
+    print(f"P12 import: exit={result.returncode}; public certificates={count}; certificate probe exit={probe.returncode}")
+    require(result.returncode == 0, "P12 import failed; check the password and PKCS12 encryption compatibility (raw output omitted)")
+
+
+def developer_id_identity(keychain, team, private):
+    def valid():
+        output = run("security", "find-identity", "-v", "-p", "codesigning", keychain).decode()
+        matches = re.findall(r'([A-Fa-f0-9]{40}) "(Developer ID Application:[^"\n]+)"', output)
+        return output, [item for item in matches if item[1].endswith("(" + team + ")")]
+
+    output, matches = valid()
+    if len(matches) != 1:
+        all_identities = run("security", "find-identity", "-p", "codesigning", keychain).decode()
+        # These commands report public identity names, fingerprints and trust flags only.
+        print("Temporary keychain identities (all):\n" + all_identities)
+        print("Temporary keychain identities (valid):\n" + output)
+        if "CSSMERR_TP_NOT_TRUSTED" in all_identities:
+            url = "https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer"
+            with urlopen(url, timeout=30) as response:
+                certificate = response.read()
+            require(hashlib.sha256(certificate).hexdigest() == "f16cd3c54c7f83cea4bf1a3e6a0819c8aaa8e4a1528fd144715f350643d2df3a",
+                    "Apple Developer ID G2 intermediate checksum mismatch")
+            intermediate = private / "DeveloperIDG2CA.cer"
+            intermediate.write_bytes(certificate)
+            run("security", "import", intermediate, "-k", keychain)
+            output, matches = valid()
+            print("Temporary keychain identities after importing pinned Developer ID G2 (valid):\n" + output)
+    require(len(matches) == 1, "Require exactly one valid Developer ID Application identity for the intended team; inspect public identity/trust diagnostics above")
+    return matches[0]
+
+
 def sign(config, env, private):
     release = config["mode"] == "developer-id"
     identity = "-"
@@ -293,12 +332,9 @@ def sign(config, env, private):
         decode_secret(env["APPLE_DEVELOPER_ID_P12"], p12)
         decode_secret(env["APPLE_DEVELOPER_ID_PROFILE"], profile)
         keychain, password = apple_signing.create(private, run=lambda *args: run("security", *args))
-        run("security", "import", p12, "-k", keychain, "-P", env["APPLE_DEVELOPER_ID_P12_PASSWORD"], "-T", "/usr/bin/codesign", "-T", "/usr/bin/security")
+        import_p12(p12, keychain, env["APPLE_DEVELOPER_ID_P12_PASSWORD"])
         run("security", "set-key-partition-list", "-S", "apple-tool:,apple:,codesign:", "-s", "-k", password, keychain)
-        identities = run("security", "find-identity", "-v", "-p", "codesigning", keychain).decode()
-        matches = re.findall(r'([A-Fa-f0-9]{40}) "(Developer ID Application:[^"\n]+)"', identities)
-        require(len(matches) == 1 and matches[0][1].endswith("(" + team + ")"), "Require exactly one valid Developer ID Application identity for the intended team")
-        identity, common_name = matches[0]
+        identity, common_name = developer_id_identity(keychain, team, private)
         pem = run("security", "find-certificate", "-c", common_name, "-p", keychain)
         require(pem.count(b"BEGIN CERTIFICATE") == 1, "Ambiguous signing certificate")
         der = run("openssl", "x509", "-outform", "DER", input=pem)

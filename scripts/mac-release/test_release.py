@@ -370,7 +370,7 @@ class SigningSequenceTests(unittest.TestCase):
                     return b'{"status":"Accepted"}'
                 return b""
             config = {**release.inputs(env), "mode": "developer-id"}
-            with patch.object(release, "APP", app), patch.object(release, "OUTPUT", output), patch.object(release, "inventory", return_value=native), patch.object(release, "signature_check") as check, patch.object(release, "run", side_effect=command):
+            with patch.object(release, "APP", app), patch.object(release, "OUTPUT", output), patch.object(release, "import_p12"), patch.object(release, "inventory", return_value=native), patch.object(release, "signature_check") as check, patch.object(release, "run", side_effect=command):
                 release.sign(config, env, private)
             signs = [args for args in calls if args[0] == "codesign" and "--sign" in args]
             self.assertEqual([args[-1] for args in signs], [str(app / target) for target, _, _ in release.signing_plan(native)] + [str(app), str(output / "Swarm-macOS.dmg")])
@@ -405,7 +405,7 @@ class SigningSequenceTests(unittest.TestCase):
                 if tuple(args[:3]) == ("xcrun", "notarytool", "submit"):
                     return b'{"status":"In Progress","id":"12345678-1234-1234-1234-123456789abc"}'
                 return result
-            with patch.object(release, "APP", app), patch.object(release, "OUTPUT", output), patch.object(release, "inventory", return_value=native), patch.object(release, "signature_check"), patch.object(release, "run", side_effect=rejected), self.assertRaisesRegex(ValueError, "not Accepted"):
+            with patch.object(release, "APP", app), patch.object(release, "OUTPUT", output), patch.object(release, "import_p12"), patch.object(release, "inventory", return_value=native), patch.object(release, "signature_check"), patch.object(release, "run", side_effect=rejected), self.assertRaisesRegex(ValueError, "not Accepted"):
                 release.sign(config, env, private)
             self.assertFalse(any(args[:3] == ("xcrun", "stapler", "staple") for args in calls))
 
