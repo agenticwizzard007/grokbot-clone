@@ -187,6 +187,7 @@ export async function startProbe({ companion = fileURLToPath(new URL('../compani
   const host = remote?.host ? `[${remote.host}]` : '127.0.0.1';
   const url = `http://${host}:${server.address().port}`;
   let child, stopRemote, logs = '';
+  const screens = new Map();
   let closing;
   const close = () => closing ??= (async () => {
     if (child) {
@@ -216,7 +217,16 @@ export async function startProbe({ companion = fileURLToPath(new URL('../compani
       const token = path.join(root, 'token'); fs.writeFileSync(token, pairing, {mode:0o600});
       child = spawn(process.execPath, [companion, '--server', url, '--token-file', token, '--multi', '--no-sandbox', '--data-dir', root, '--screen-width', '1280', '--screen-height', '800'], {stdio:['ignore','pipe','pipe'], env:{...process.env, SWARM_FFMPEG:'swarm-no-ffmpeg'}});
     }
-    child?.stdout.on('data', d => { logs = (logs + d).slice(-8000); });
+    // Each Bot's current screen, from the companion's own launch log (kept apart from the bounded log tail).
+    let pending = '';
+    child?.stdout.on('data', d => {
+      logs = (logs + d).slice(-8000);
+      const lines = (pending + d).split('\n'); pending = lines.pop();
+      for (const line of lines) {
+        const m = line.match(/Screen (:\d+) ready for Bot (\S+) \(DevTools port (\d+)\)/);
+        if (m) screens.set(m[2], {display:m[1], port:Number(m[3])});
+      }
+    });
     child?.stderr.on('data', d => { logs = (logs + d).slice(-8000); });
     if (!await waitForCompanion('latency-fixture',connectTimeoutMs ?? 15000)) {
       const detail = remote ? await stopRemote?.diagnostics?.() : probeDiagnostics(logs,[pairing]);
@@ -248,10 +258,33 @@ export async function startProbe({ companion = fileURLToPath(new URL('../compani
       return {result:r,ms:performance.now()-start};
     } finally { signal('SIGCONT'); }
   } : undefined;
-  return {url, rpc, close, suspendedNavigation, logs:() => logs, browser: async (tool,args={},botId) => {
+  return {url, rpc, close, suspendedNavigation, logs:() => logs, screen:(botId='latency-probe') => screens.get(botId) ?? null, browser: async (tool,args={},botId) => {
     const r = await rpc('browser',{tool,args},botId);
     assert.equal(!!r.isError, false, resultText(r)); return r;
   }};
+}
+
+/**
+ * The Chrome a local probe's companion launched for a Bot: its DevTools port, from the companion's own launch log for
+ * that Bot's current screen (never derived here from a display number), and its browser process id, asked from that
+ * Chrome over DevTools (no process-list parsing: Chrome may rewrite its process title). Null without a screen.
+ */
+export async function probeChrome(probe, botId = 'latency-probe') {
+  const port = probe.screen(botId)?.port;
+  if (!port) return null;
+  try {
+    const {webSocketDebuggerUrl} = await (await fetch(`http://127.0.0.1:${port}/json/version`, {signal:AbortSignal.timeout(2000)})).json();
+    const ws = new WebSocket(webSocketDebuggerUrl);
+    try {
+      await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = () => reject(new Error('DevTools socket failed')); setTimeout(() => reject(new Error('DevTools did not answer')), 2000); });
+      const info = await new Promise((resolve, reject) => {
+        ws.onmessage = e => { const m = JSON.parse(e.data); if (m.id === 1) resolve(m.result ?? {}); };
+        ws.send(JSON.stringify({id:1, method:'SystemInfo.getProcessInfo'}));
+        setTimeout(() => reject(new Error('SystemInfo.getProcessInfo did not answer')), 2000);
+      });
+      return {port, pid:info.processInfo?.find(p => p.type === 'browser')?.id ?? null};
+    } finally { ws.close(); }
+  } catch { return {port, pid:null}; }
 }
 
 export function liveProbeRequest(socketPath, body, {timeoutMs=180000} = {}) {

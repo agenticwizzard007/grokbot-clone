@@ -8,7 +8,6 @@ import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
 import { spawn, spawnSync } from 'node:child_process';
-import { once } from 'node:events';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
@@ -17,15 +16,16 @@ const probeModule = fileURLToPath(new URL('../../scripts/browser-latency-probe.m
 // Each probe runs in its own process: it owns an isolated server database and companion.
 const runner = `
 import readline from 'node:readline';
-import { startProbe, resultText } from ${JSON.stringify(probeModule)};
+import { startProbe, resultText, probeChrome } from ${JSON.stringify(probeModule)};
 const say = o => console.log('@@' + JSON.stringify(o));
 const probe = await startProbe();
 const nav = async () => resultText(await probe.browser('browser_navigate', { url: probe.url }));
-const display = () => [...probe.logs().matchAll(/Screen (:\\d+) ready/g)].at(-1)?.[1] ?? null;
+const display = () => probe.screen()?.display ?? null;
 try { await nav(); say({ ready: true, display: display() }); }
 catch (e) { say({ ready: false, error: e.message }); }
 for await (const line of readline.createInterface({ input: process.stdin })) {
   if (line === 'nav') { try { say({ nav: /Restaurant booking fixture/.test(await nav()), display: display() }); } catch (e) { say({ nav: false, error: e.message }); } }
+  if (line === 'killchrome') { const chrome = await probeChrome(probe); if (chrome?.pid) process.kill(chrome.pid, 'SIGKILL'); say({ killed: chrome?.pid ?? 0 }); }
   if (line === 'close') { await probe.close(); say({ closed: true }); process.exit(0); }
 }`;
 
@@ -88,12 +88,15 @@ test('two companions started together get separate screens, and closing one leav
 });
 
 test('a display whose DevTools port is already in use is skipped', { timeout: 120000 }, async t => {
-  let n = 10;
-  while (fs.existsSync(`/tmp/.X11-unix/X${n}`) || fs.existsSync(`/tmp/.X${n}-lock`)) n++;
-  // Something else (an orphaned Chrome) answers on the next free display's DevTools port.
-  const squatter = net.createServer(sock => sock.destroy());
-  squatter.listen(9200 + n, '127.0.0.1');
-  await once(squatter, 'listening');
+  // Something else (an orphaned Chrome) answers on the DevTools port of the display the companion would pick next
+  // (9200 + display, the companion's rule). A port another program already holds is skipped by the companion too.
+  let n = freeNumber(), squatter;
+  for (;; n = freeNumber(n + 1)) {
+    squatter = net.createServer(sock => sock.destroy());
+    const outcome = await new Promise(resolve => { squatter.once('listening', () => resolve('ok')); squatter.once('error', e => resolve(e.code)); squatter.listen(9200 + n, '127.0.0.1'); });
+    if (outcome === 'ok') break;
+    assert.equal(outcome, 'EADDRINUSE');
+  }
   const c = startRunner();
   t.after(() => { c.kill(); squatter.close(); });
   const ready = await c.next();
@@ -135,9 +138,9 @@ exec ${JSON.stringify(realXvfb)} "$@"
   assert.deepEqual(await c.next(), { closed: true });
 });
 
-const freeNumber = () => {
+const freeNumber = (from = 10) => {
   const abstract = fs.readFileSync('/proc/net/unix', 'utf8');
-  let n = 10;
+  let n = from;
   while (fs.existsSync(`/tmp/.X11-unix/X${n}`) || fs.existsSync(`/tmp/.X${n}-lock`) || abstract.includes(`@/tmp/.X11-unix/X${n}\n`)) n++;
   return n;
 };
@@ -165,9 +168,9 @@ test('a screen survives its Chrome being killed, and a screen whose X server die
   t.after(() => c.kill());
   const ready = await c.next();
   assert.equal(ready.ready, true, ready.error);
-  const port = 9200 + Number(ready.display.slice(1));
   // Chrome dies (crash, OOM kill): the next call starts it again on the same screen.
-  assert.ok(killWhere(args => args.includes(`--remote-debugging-port=${port}`)) >= 1, 'Chrome was killed');
+  c.send('killchrome');
+  assert.ok((await c.next()).killed > 0, 'Chrome was killed');
   c.send('nav');
   const afterChrome = await c.next();
   assert.equal(afterChrome.nav, true, `the next call works after Chrome died: ${afterChrome.error ?? ''}`);

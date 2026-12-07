@@ -5,20 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import http from 'node:http';
 import { once } from 'node:events';
-import fs from 'node:fs';
-import { startProbe, resultText } from '../../scripts/browser-latency-probe.mjs';
-
-/** SIGKILL the Chrome browser process listening on this DevTools port; how many were killed. No pkill: its
- *  option parsing differs between procps versions. */
-function killChrome(port) {
-  let n = 0;
-  for (const pid of fs.readdirSync('/proc').filter(p => /^\d+$/.test(p))) {
-    let args;
-    try { args = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0'); } catch { continue; }
-    if (args.includes(`--remote-debugging-port=${port}`)) { try { process.kill(Number(pid), 'SIGKILL'); n++; } catch { /* gone */ } }
-  }
-  return n;
-}
+import { startProbe, resultText, probeChrome } from '../../scripts/browser-latency-probe.mjs';
 
 const page = (title, body) => `<!doctype html><title>${title}</title><body><main>${body}</main></body>`;
 
@@ -41,9 +28,11 @@ test('slow form submits: click, type submit and press Enter each POST once and s
       if (url.searchParams.get('crash')) {
         const after = url.searchParams.get('crash') === 'after';
         if (after) res.end(page('Submitted fixture', '<h1>Order received</h1>'));
-        const timer = setTimeout(() => {
+        const timer = setTimeout(async () => {
           timers.delete(timer);
-          killed.push(killChrome(cdpPort()));
+          // The Chrome the companion launched for this Bot, by the pid Chrome reports for itself.
+          const chrome = await probeChrome(probe);
+          if (chrome?.pid) { process.kill(chrome.pid, 'SIGKILL'); killed.push(chrome.pid); } else killed.push(0);
         }, after ? 60 : 300);
         timers.add(timer);
         return;
@@ -76,13 +65,20 @@ test('slow form submits: click, type submit and press Enter each POST once and s
   const base = `http://127.0.0.1:${server.address().port}`;
   let probe;
   probe = await startProbe();
-  // The screen's DevTools port, read once: the companion log keeps only its last 8000 characters.
-  let port = null;
+  // The DevTools port of this Bot's current screen, as the companion launched it.
   const cdpPort = () => {
-    port ??= 9200 + Number(probe.logs().match(/Screen :(\d+) ready/)?.[1]);
-    assert.ok(Number.isInteger(port), 'the screen display is known');
+    const port = probe.screen()?.port;
+    assert.ok(Number.isInteger(port), 'the companion reported this Bot\'s DevTools port');
     return port;
   };
+  // When a wait fails, say what the browser looked like: which tabs, and whether the current one was drawing.
+  const diagnose = async error => {
+    const tabs = await probe.rpc('browser', { tool: 'browser_tabs', args: { action: 'list' } }).then(resultText, e => e.message);
+    const drawing = await probe.rpc('browser', { tool: 'browser_evaluate', args: { function: 'async () => JSON.stringify({visibility: document.visibilityState, frame: await Promise.race([new Promise(r => requestAnimationFrame(() => r("drawn"))), new Promise(r => setTimeout(r, 1000, "no frame in 1 s"))])})' } }).then(resultText, e => e.message);
+    error.message += `\n--- browser state ---\n${tabs}\n${drawing}\nDevTools: ${JSON.stringify(await probeChrome(probe))}`;
+    throw error;
+  };
+  const waitFor = (text, time = 10) => browser('browser_wait_for', { text, time }).catch(diagnose);
   t.after(async () => {
     for (const timer of timers) clearTimeout(timer);
     server.closeAllConnections?.();
@@ -91,11 +87,11 @@ test('slow form submits: click, type submit and press Enter each POST once and s
   });
   const browser = probe.browser;
   const submits = {
-    click: () => browser('browser_click', { target: '#send' }),
-    'type submit': () => browser('browser_type', { target: '#item', text: 'Fixture', submit: true }),
+    click: () => browser('browser_click', { target: '#send' }).catch(diagnose),
+    'type submit': () => browser('browser_type', { target: '#item', text: 'Fixture', submit: true }).catch(diagnose),
     'press Enter': async () => {
       await browser('browser_type', { target: '#item', text: 'Fixture' });
-      return browser('browser_press_key', { key: 'Enter' });
+      return browser('browser_press_key', { key: 'Enter' }).catch(diagnose);
     },
   };
   // The same submits without asserting success: when the browser dies, the result is checked by hand.
@@ -174,7 +170,7 @@ test('slow form submits: click, type submit and press Enter each POST once and s
       const r = await submit();
       const text = resultText(r);
       await new Promise(resolve => setTimeout(resolve, 400));
-      assert.ok(killed.length === 1 && killed[0] >= 1, `the browser was killed (${JSON.stringify(killed)})`);
+      assert.ok(killed.length === 1 && killed[0] > 0, `the browser was killed (${JSON.stringify(killed)}, DevTools ${JSON.stringify(probe.screen())})`);
       if (process.env.SWARM_TEST_VERBOSE) console.log('crash', when, how, JSON.stringify(text.slice(0, 400)));
       assert.equal(posts.length, 1, `${how}: the form was submitted exactly once`);
       // The POST reached the server before the browser died, so the submit was sent: never an error or an empty
@@ -197,7 +193,7 @@ test('slow form submits: click, type submit and press Enter each POST once and s
       assert.equal(r.isError, false, text);
       assert.doesNotMatch(text, /Execution context was destroyed|Target closed|### Error/);
       assert.equal(posts.length, 1, `${how}: the form was submitted exactly once`);
-      await browser('browser_wait_for', { text: 'Order received', time: 10 });
+      await waitFor('Order received');
     }
   });
   for (const ms of [4000, 7000]) {
@@ -217,9 +213,9 @@ test('slow form submits: click, type submit and press Enter each POST once and s
         if (!/Order received/.test(text)) {
           assert.match(text, /performed and the page is still loading/);
           assert.match(text, /Do not repeat it/);
-          assert.match(text, /(Loading|Page) URL: http:\/\/127\.0\.0\.1:\d+\/submit\?ms=/, "the result names the submitted page");
+          assert.match(text, /(Loading|Page) URL: http:\/\/127\.0\.0\.1:\d+\/submit\?ms=/, `the result names the submitted page:\n${text}`);
         }
-        await browser('browser_wait_for', { text: 'Order received', time: 10 });
+        await waitFor('Order received');
         assert.match(resultText(await browser('browser_snapshot')), /Order received/);
         assert.equal(posts.length, 1, 'still exactly one POST after the page loaded');
       });

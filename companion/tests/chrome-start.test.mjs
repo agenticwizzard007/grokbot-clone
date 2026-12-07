@@ -90,6 +90,23 @@ test('a Chrome that died before this call (its exit not yet reported) is replace
   assert.ok(h.logs.some((line) => /exited \(code 1\) before this call; starting it again/.test(line)), h.logs.join('\n'));
 });
 
+test('a Chrome whose exit is reported while this call polls DevTools is replaced, not reported as this call failing', async () => {
+  const h = harness({ readyAt: 1_000 });
+  await h.starter.ensure();
+  h.advance(1_000);
+  const dead = h.launches[0];
+  // Killed by an outside process: DevTools is gone, and its exit event lands during this call's DevTools poll.
+  let polls = 0;
+  h.setUp(() => {
+    if (h.launches.length === 2) return true;
+    if (++polls === 2 && !dead.exited) { dead.exited = true; dead.emit('exit', null, 'SIGKILL'); }
+    return false;
+  });
+  await h.starter.ensure();
+  assert.equal(h.launches.length, 2, 'a fresh Chrome was started');
+  assert.ok(h.logs.some((line) => /exited \(signal SIGKILL\) before this call; starting it again/.test(line)), h.logs.join('\n'));
+});
+
 test('Chrome output in diagnostics is redacted', () => {
   const text = redactChromeOutput('GET https://user:pw@example.org/cb?code=abc&state=def#frag token=xyz password: hunter2');
   assert.doesNotMatch(text, /pw@|code=abc|state=def|#frag|xyz|hunter2/);

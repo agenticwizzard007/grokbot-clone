@@ -1874,8 +1874,15 @@ export function cloudMcpBootstrap(cli, captchaDetector) {
       const front = context.currentTab();
       if (!['browser_tabs', 'browser_close', 'browser_install'].includes(name) && front && !front.page.isClosed()) {
         const start = performance.now();
-        const visibility = await Promise.race([front.page.evaluate('document.visibilityState').catch(() => null), new Promise(r => setTimeout(r, 1000, null))]);
-        if (visibility === 'hidden') await front.page.bringToFront().catch(() => {});
+        // Hidden, or not drawing animation frames (Playwright's "stable" check and its waits need them): show the tab.
+        const drawing = () => Promise.race([
+          front.page.evaluate(`document.visibilityState === 'hidden' ? false : new Promise(r => requestAnimationFrame(() => r(true)))`).catch(() => null),
+          new Promise(r => setTimeout(r, 500, false)),
+        ]);
+        if (await drawing() === false) {
+          await front.page.bringToFront().catch(() => {});
+          await drawing();
+        }
         record('frontMs', elapsed(start));
       }
       await handle(context, params, response, signal);
@@ -1933,13 +1940,19 @@ export function cloudMcpBootstrap(cli, captchaDetector) {
             if (!c?.closed) closed();
             const now = liveTab();
             if (now) { tab = now; state = await read(now).catch(() => null); }
+          } else {
+            // The submitted page replaced the document mid-read: read the new document once it has parsed.
+            await tab.page.waitForLoadState('domcontentloaded', { timeout: 750 }).catch(() => {});
+            state = await read(tab).catch(() => null);
           }
           state ??= {url:tab.page.isClosed() ? c?.navigationStarted ?? '' : tab.page.url(), title:'', readyState:'loading', captcha:null};
         }
+        // After a submit the result always names the submitted page, even when the page read is the old document.
+        const loadingUrl = c?.submitted && c.navigationStarted && !c.closed && state.url !== c.navigationStarted && state.readyState !== 'complete' ? c.navigationStarted : null;
         record('stateMs', elapsed(stateStart));
         if (abandoned) return;
         if (c) c.captcha = state.captcha?.kind ? state.captcha : null;
-        results.push(`### Page\n- Page URL: ${state.url}\n- Page Title: ${state.title}\nReady state: ${state.readyState}${state.readyState !== 'complete' || (c?.loading && !c?.closed) ? '\nPage is still loading. Use browser_find or browser_wait_for for the content you need.' : ''}`);
+        results.push(`### Page\n- Page URL: ${state.url}${loadingUrl ? `\n- Loading URL: ${loadingUrl}` : ''}\n- Page Title: ${state.title}\nReady state: ${state.readyState}${state.readyState !== 'complete' || (c?.loading && !c?.closed) ? '\nPage is still loading. Use browser_find or browser_wait_for for the content you need.' : ''}`);
         if (c?.pendingRequests && !c?.closed) results.push('Page has pending requests; content may still change. Wait for the specific text you need before relying on it.');
         if (!automatic) return;
         const fields = name === 'browser_fill_form' ? params.fields : name === 'browser_type' || name === 'browser_select_option' ? [params] : [];
@@ -2363,16 +2376,18 @@ export function chromeStarter({ label, cdpUp, launch, stop, log = () => {}, slee
     let mine = !live;
     if (live) log(`Chrome for ${label} is still starting (${Math.round((clock() - run.startedAt) / 1000)} s); waiting for it instead of restarting it.`);
     for (;;) {
-      if (run.exit && !mine) {
-        log(`Chrome for ${label} exited (${exitText(run.exit)}) before this call; starting it again.`);
-        run = await begin();
-        mine = true;
-      }
       if (await cdpUp()) {
         lastReadyMs = clock() - run.startedAt;
         everUp = true;
         log(`Chrome for ${label} ready in ${lastReadyMs} ms${run.cold ? ' (cold start)' : ''}.`);
         return;
+      }
+      // Checked after the DevTools poll: the exit may be reported while it runs.
+      if (run.exit && !mine) {
+        log(`Chrome for ${label} exited (${exitText(run.exit)}) before this call; starting it again.`);
+        run = await begin();
+        mine = true;
+        continue;
       }
       if (run.exit) {
         const reason = run.exit.error ? `could not run (${run.exit.error})` : `exited (${exitText(run.exit)})`;
@@ -2617,7 +2632,7 @@ async function createScreen(botId) {
     };
     const d = new Desktop(makeLinuxBackend({ display, open: openUrl }), { cwd: botDir, env, user: RUN_AS || undefined });
     await d.init();
-    log(`Screen ${display} ready for Bot ${botId}${PLAYWRIGHT_MCP ? '' : ' (Playwright not found: browser tools unavailable)'}`);
+    log(`Screen ${display} ready for Bot ${botId} (DevTools port ${cdpPort})${PLAYWRIGHT_MCP ? '' : ' (Playwright not found: browser tools unavailable)'}`);
     return { botId, n, display, profile, procs, life, desktop: d, browser, detectCaptcha, warm, closeBrowser: () => mcp?.close() };
   } catch (e) {
     life.closing = true;
