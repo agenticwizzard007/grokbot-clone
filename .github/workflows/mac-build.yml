@@ -59,7 +59,14 @@ jobs:
         run: brew install xcodegen
 
       - name: Generate the Xcode project
-        run: cd apple && xcodegen generate
+        run: scripts/apple-xcodegen.sh
+
+      - name: Upload generated Xcode project
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-generated-project-${{ github.run_number }}
+          path: apple/Swarm.xcodeproj
+          retention-days: 7
 
       - name: Unit tests (Swarm-macOSTests)
         run: |

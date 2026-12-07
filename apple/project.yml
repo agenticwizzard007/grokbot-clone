@@ -102,7 +102,7 @@ targets:
   Swarm-macOSTests:
     type: bundle.unit-test
     platform: macOS
-    sources: [SwarmTests, Swarm/ServerAddress.swift, Swarm/DownloadPolicy.swift, Swarm/AppLog.swift, Swarm/SignInAttempt.swift, Swarm/VoiceShortcut.swift, Swarm/MacControlPolicy.swift, Swarm/MacControlTokenStore.swift, Swarm/MacControlProcessLifecycle.swift, Swarm/NotificationsLogic.swift, Swarm/ConnectPromptVisibility.swift, Swarm/NativeVoiceLogic.swift]
+    sources: [SwarmTests, Swarm/ServerAddress.swift, Swarm/DownloadPolicy.swift, Swarm/AppLog.swift, Swarm/SignInAttempt.swift, Swarm/VoiceShortcut.swift, Swarm/MacControlPolicy.swift, Swarm/MacControlAPI.swift, Swarm/MacControlTokenStore.swift, Swarm/MacControlProcessLifecycle.swift, Swarm/NotificationsLogic.swift, Swarm/ConnectPromptVisibility.swift, Swarm/NativeVoiceLogic.swift]
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
