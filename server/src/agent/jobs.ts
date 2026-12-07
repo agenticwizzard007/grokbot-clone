@@ -71,7 +71,7 @@ export function recoverJobs() {
     }
     // Commit the notice and terminal states together, so another restart cannot lose or duplicate the notice.
     db.prepare(`UPDATE agent_jobs SET state='uncertain',finished_at=? WHERE state='running' AND json_extract(trigger,'$.type')!='learning-review' AND (${jobs})`).run(recoveredAt);
-    convertSteersOnRecovery(acceptJob); // MPR-13.4: unapplied steers become one queued turn per Bot, never lost.
+    convertSteersOnRecovery(acceptJob); // Orphans convert; checkpoint continuations retain their own steers.
     const queued = db.prepare(`SELECT id,user_id,bot_id,trigger FROM agent_jobs WHERE state='queued' AND json_extract(trigger,'$.type')!='learning-review' AND (${jobs}) ORDER BY created_at,rowid`).all() as { id: string; user_id: string; bot_id: string; trigger: string }[];
     // A continuation occupies the interrupted turn's place, ahead of messages accepted while it ran.
     const priority = (job: typeof queued[number]) => isOn('chat_restart_recovery', job.user_id) && JSON.parse(job.trigger).restartOfJobId ? 0 : 1;

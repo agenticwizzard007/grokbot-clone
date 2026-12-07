@@ -54,7 +54,7 @@
     "test:turn-retry": "node --import tsx --test --test-concurrency=1 tests/turn-retry.test.mts",
     "test:retry-429-stream": "node --import tsx --test --test-concurrency=1 tests/retry-429-stream.test.mts",
     "test:routine-recovery": "node --import tsx --test --test-concurrency=1 tests/routine-recovery.test.mts tests/routine-recovery-loop.test.mts",
-    "test:durable-runs": "node --import tsx --test --test-concurrency=1 tests/durable-runs.test.mts",
+    "test:durable-runs": "node --import tsx --test --test-concurrency=1 tests/durable-runs.test.mts tests/durable-steer.test.mts",
     "test:durable-runs-ui": "npm run build -w web && node --import tsx tests/durable-runs-ui.mts",
     "test:chat-restart-recovery": "node --import tsx --test --test-concurrency=1 tests/chat-restart-recovery.test.mts",
     "test:chat-durability": "node --import tsx --test --test-concurrency=1 tests/chat-durability.test.mts",
