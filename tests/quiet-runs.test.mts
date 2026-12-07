@@ -96,7 +96,20 @@ const lastUserText = (body: any) => { const items = (body.input ?? []).filter((i
 test('parser: narration above NOTHING NEW is quiet ("Checked 14 emails.")', () => {
   assert.deepEqual(quiet.parseQuietReply('Checked 14 emails.\nNOTHING NEW'), { token: true, quiet: true, content: 'Checked 14 emails.' });
   assert.equal(quiet.parseQuietReply('NOTHING NEW').quiet, true);
-  assert.equal(quiet.parseQuietReply('Checked 14 emails. No new invoices since yesterday.\n\nNOTHING NEW\n\n').quiet, false, 'unrecognized prose is delivered conservatively');
+  assert.equal(quiet.parseQuietReply('Checked 14 emails. No new invoices since yesterday.\n\nNOTHING NEW\n\n').quiet, true);
+});
+const noFindingNotes = ['Checked 14 emails.', 'Checked your inbox. No new invoices.', 'Nothing new since the last check.',
+  'Nothing new since the last check. No new invoices.', 'Checked the inbox.\nNo new messages since yesterday.'];
+test('launch quiet regression: every supported no-finding note is quiet', () => {
+  for (const content of noFindingNotes) assert.deepEqual(quiet.parseQuietReply(`${content}\nNOTHING NEW`), { token: true, quiet: true, content });
+});
+test('launch quiet regression: findings, structure, and oversized notes are never suppressed', () => {
+  for (const content of ['No new invoices. Production is down.', 'Nothing new since the last check. One invoice needs approval.',
+    'No new invoices, but an old payment failed.', 'Checked 2 new emails.', '2 new invoices.', 'Two new invoices.',
+    '- No new invoices.', '1. No new invoices.', 'No new invoices. https://example.test', '[No new invoices.](https://example.test)',
+    'Nothing new.\nNo new invoices.\nChecked.', 'Nothing new. '.repeat(20).trim()]) {
+    assert.deepEqual(quiet.parseQuietReply(`${content}\nNOTHING NEW`), { token: true, quiet: false, content });
+  }
 });
 test('rout-4: substantive short content is preserved, even beside a check receipt', () => {
   for (const content of ['Production is down. Please investigate now.', 'One new invoice needs approval.',
@@ -172,6 +185,22 @@ test('rout-4: a short substantive report reaches chat and phone with all routine
   assert.deepEqual(v.said, [report]);
   assert.equal(v.texted.length, 1);
   assert.ok(v.texted[0].text.includes(report));
+  assert.notEqual(v.run.report_state, 'quiet');
+});
+test('launch quiet regression: no-finding notes produce no chat, phone, notification, or unread activity', async () => {
+  for (const note of noFindingNotes) {
+    const a = account('on'), v = await routineRun(a, () => ({ output: [msg(`${note}\nNOTHING NEW`)] }));
+    assert.deepEqual(v.said, [], note); assert.deepEqual(v.texted, [], note);
+    assert.deepEqual(v.messageEvents, [], note); assert.deepEqual(v.noticeEvents, [], note);
+    assert.deepEqual(v.drafts, [], note); assert.equal(v.unreadDelta, 0, note);
+    assert.equal(v.run.report_state, 'quiet', note);
+  }
+});
+test('launch quiet regression: a finding alongside a no-finding sentence still reaches chat and phone', async () => {
+  const a = account('on'), report = 'Production is down. Please investigate now.';
+  const v = await routineRun(a, () => ({ output: [msg('No new invoices.'), msg(`${report}\nNOTHING NEW`)] }));
+  assert.deepEqual(v.said, ['No new invoices.', report]);
+  assert.ok(v.texted.some(t => t.text.includes(report)));
   assert.notEqual(v.run.report_state, 'quiet');
 });
 test('on: content above the token is delivered without it (chat and phone)', async () => {
