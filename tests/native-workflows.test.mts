@@ -349,3 +349,23 @@ test('recovery skips held owner/FK scopes without weakening fences and recovers 
   assert.equal(fresh.status,0,fresh.stderr);assert.deepEqual(JSON.parse(fresh.stdout),{interruptedRuns:0,blockedGoals:0});
   assert.deepEqual(snapshot(held.userId),before,'fresh-process recovery must also preserve the held owner');
 });
+
+for(const metadata of [{coordinationWakeId:'fixture-wake'},{proactiveSlotKey:'fixture-checkin'}])test(`AF-C supervision does not consume or become blocked by a standalone goal: ${Object.keys(metadata)[0]}`,()=>{
+ const f=fixture(),g=goals.createGoal(f.userId,f.botId,{title:'Owner objective',maxTurns:1,criteria:[{description:'Verified owner result',kind:'row'}]});
+ const job=acceptJob(f.botId,{type:'system',text:'Review current state.',audience:'internal',...metadata});beginJob(job.id);
+ const ctx={userId:f.userId,botId:f.botId,jobId:job.id};
+ assert.equal(workflows.workflowPreTurn(ctx).allowed,true);
+ assert.equal(goals.getGoal(f.userId,g.id).turnsUsed,0);
+ assert.equal(db.prepare('SELECT 1 FROM native_workflow_runs WHERE job_id=?').get(job.id),undefined);
+ db.prepare('UPDATE native_goals SET turns_used=1 WHERE id=?').run(g.id);
+ assert.equal(workflows.workflowPreTurn(ctx).allowed,true,'an unrelated exhausted goal cannot fail supervision');
+});
+
+test('AF-C supervision metadata cannot bypass an explicitly inherited goal budget',async()=>{
+ const f=fixture(),g=goals.createGoal(f.userId,f.botId,{title:'Bound task',maxTurns:1,criteria:[{description:'Verified result',kind:'row'}]});
+ workflows.startGoalExecution(f.userId,g.id);const first=admit(f);await finish(first,'','waiting');
+ const resumeId=acceptJob(f.botId,{type:'resume',parentJobId:first.jobId,coordinationWakeId:'fixture-wake'}).id;
+ beginJob(resumeId);
+ assert.equal(workflows.workflowPreTurn({userId:f.userId,botId:f.botId,jobId:resumeId}).allowed,false);
+ assert.equal((db.prepare('SELECT goal_id FROM native_workflow_runs WHERE job_id=?').get(resumeId) as any).goal_id,g.id);
+});

@@ -111,9 +111,11 @@ SELECT routine_id, last_checked_at, failures, next_check_at, pending_run_id,
        pending_cursor IS NOT NULL AS has_pending_cursor
 FROM routine_check_state WHERE user_id=:user_id ORDER BY last_checked_at DESC;
 
-SELECT enabled, primary_bot_id, last_tick_at, last_review_at,
-       last_error IS NOT NULL AS degraded, source_cursor
-FROM coordination_supervision WHERE user_id=:user_id;
+SELECT s.enabled, s.primary_bot_id, s.last_tick_at, s.last_review_at,
+       s.last_error IS NOT NULL AS polling_failed, s.source_cursor,
+       (SELECT w.status FROM coordination_wakes w WHERE w.user_id=s.user_id
+        AND w.status IN ('completed','failed') ORDER BY w.updated_at DESC,w.rowid DESC LIMIT 1) AS latest_review_status
+FROM coordination_supervision s WHERE s.user_id=:user_id;
 
 SELECT id, status, job_id, source_cursor, created_at, updated_at
 FROM coordination_wakes WHERE user_id=:user_id ORDER BY created_at DESC LIMIT 100;
@@ -193,3 +195,55 @@ FROM native_job_completions c
 LEFT JOIN knowledge_learning_state s ON s.user_id=c.user_id AND s.bot_id=c.bot_id
 LEFT JOIN knowledge_learning_turns t ON t.user_id=c.user_id AND t.job_id=c.job_id
 WHERE c.user_id=:user_id ORDER BY c.created_at DESC LIMIT 100;
+
+-- (b) Job outcomes and sanitized failure codes, never provider error text.
+-- 'unclassified' includes pre-AF-C completions; it is not a successful result.
+SELECT j.bot_id, json_extract(j.trigger,'$.type') AS trigger_type,
+       json_extract(j.trigger,'$.coordinationWakeId') IS NOT NULL AS coordination_review,
+       j.state, o.status AS outcome_status,
+       COALESCE(json_extract(c.payload,'$.completion.failureCode'),'unclassified') AS failure_code,
+       COUNT(*) AS jobs
+FROM agent_jobs j
+LEFT JOIN coordination_job_outcomes o ON o.job_id=j.id AND o.user_id=j.user_id
+LEFT JOIN native_job_completions c ON c.job_id=j.id AND c.user_id=j.user_id
+WHERE j.user_id=:user_id
+GROUP BY j.bot_id, trigger_type, coordination_review, j.state, o.status, failure_code;
+
+-- (b) Historical primary internal failure categories. These count notices,
+-- not jobs, because old terminal notices do not always carry a job identifier.
+SELECT CASE
+ WHEN json_extract(r.body,'$.text') LIKE '%neither a reply nor an action%' THEN 'empty_cli_envelope'
+ WHEN json_extract(r.body,'$.text') LIKE '%empty response%'
+   OR json_extract(r.body,'$.text') LIKE '%without a reply%' THEN 'empty_reply'
+ WHEN json_extract(r.body,'$.text') LIKE '%invalid Swarm response%' THEN 'invalid_cli_envelope'
+ WHEN json_extract(r.body,'$.text') LIKE '%budget%'
+   OR json_extract(r.body,'$.text') LIKE '%Goal is not active%' THEN 'goal_budget'
+ WHEN json_extract(r.body,'$.text') LIKE '%timed out%' THEN 'timeout'
+ WHEN json_extract(r.body,'$.text') LIKE '%authority changed%' THEN 'authority_changed'
+ WHEN json_extract(r.body,'$.text') LIKE '%limit%' THEN 'limit'
+ ELSE 'other'
+END AS category, COUNT(*) AS notices
+FROM rows r JOIN bots b ON b.id=r.bot_id
+WHERE b.user_id=:user_id AND b.is_primary=1 AND r.kind='notice'
+ AND json_extract(r.body,'$.terminal')=1
+ AND json_extract(r.body,'$.audience')='internal'
+GROUP BY category;
+
+-- (b) Pre-fix supervision accidentally bound to unrelated standalone goals.
+SELECT j.id AS job_id, j.state, r.status AS run_status, r.goal_id,
+       g.status AS goal_status, g.max_turns, g.turns_used,
+       r.parent_job_id IS NOT NULL AS explicit_continuation
+FROM agent_jobs j JOIN native_workflow_runs r ON r.job_id=j.id AND r.bot_id=j.bot_id
+JOIN native_goals g ON g.id=r.goal_id AND g.user_id=j.user_id
+WHERE j.user_id=:user_id AND r.workflow_id IS NULL
+ AND (json_extract(j.trigger,'$.coordinationWakeId') IS NOT NULL
+   OR json_extract(j.trigger,'$.proactiveSlotKey') IS NOT NULL)
+ORDER BY j.created_at DESC LIMIT 100;
+
+-- (f) Pending memory corrections remain staged until approval.
+SELECT id, bot_id, memory_id, base_revision, action, target, run_id, status,
+       json_array_length(evidence) AS evidence_count, created_at, resolved_at
+FROM knowledge_memory_changes WHERE user_id=:user_id ORDER BY created_at DESC LIMIT 100;
+
+SELECT bot_id, foreground_epoch, memory_turns, skill_iterations, last_foreground_at,
+       curator_last_at FROM knowledge_learning_state WHERE user_id=:user_id ORDER BY bot_id;

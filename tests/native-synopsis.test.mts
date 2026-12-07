@@ -47,8 +47,8 @@ async function tick(time:string){
 function artifactPath(f:F,id:string){const a=artifacts.getArtifact(f.userId,id);return path.join(storage,'files',f.bot.id,'Deliverables',a.id,a.filename);}
 after(async()=>{reports.configureSynopsisNarrator();await p.settleProactive();mock.restoreAll();db.close();fs.rmSync(storage,{recursive:true,force:true});});
 
-test('new settings stay disabled, use 09:00/account timezone, and preserve legacy explicit schedules',()=>{
- const f=fixture();assert.deepEqual(p.getCheckins(f.userId),{enabled:false,times:['09:00'],timezone:'UTC',timezoneSource:'utc_fallback',quietHours:[]});
+test('new settings default to daily 09:00/account timezone, and preserve legacy explicit schedules',()=>{
+ const f=fixture();assert.deepEqual(p.getCheckins(f.userId),{enabled:true,times:['09:00'],timezone:'UTC',timezoneSource:'utc_fallback',quietHours:[]});
  if(!(db.prepare('PRAGMA table_info(users)').all() as any[]).some(c=>c.name==='timezone'))db.exec('ALTER TABLE users ADD COLUMN timezone TEXT');
  db.prepare('UPDATE users SET timezone=? WHERE id=?').run('America/New_York',f.userId);
  assert.equal(p.getCheckins(f.userId).timezone,'America/New_York');assert.equal(p.getCheckins(f.userId).timezoneSource,'account');
@@ -260,4 +260,33 @@ test('synopsis freezes pending human-review metadata without raw source text or 
  db.prepare("INSERT INTO native_consumer_cursors(user_id,consumer,seq,updated_at) VALUES(?,'coordination-human-reviewed',?,?)").run(f.userId,latest,Date.now());
  const next=create(f,'manual:pending-human-reviewed');const after=await complete(f,next);
  assert.ok(!after.gaps.some((g:string)=>g.includes('await Quinn review')));assert.ok(reports.getSynopsis(f.userId,id).gaps.some((g:string)=>g.startsWith('2 human conversation')));
+});
+
+test('AF-C default check-ins initialize an active primary once, deliver next day and preserve owner pause', async()=>{
+ const f=fixture();
+ db.prepare("UPDATE bot_setups SET onboarding_status='active' WHERE bot_id=?").run(f.bot.id);
+ assert.equal(db.prepare('SELECT 1 FROM proactivity WHERE user_id=?').get(f.userId),undefined);
+ await tick('2026-12-01T10:00:00Z');
+ const initial=db.prepare('SELECT * FROM proactivity WHERE user_id=?').get(f.userId) as any;
+ assert.equal(initial.enabled,1);assert.equal(initial.times,'["09:00"]');assert.equal(initial.discovered_local,'2026-12-01 10:00');
+ assert.equal(count(f),0,'no historic report burst on first initialization');
+ await tick('2026-12-02T09:00:00Z');
+ assert.equal(count(f),1);assert.equal(reports.getSynopsis(f.userId,rows(f)[0].id).delivery?.status,'delivered');
+ p.setCheckins(f.userId,{enabled:false});
+ await tick('2026-12-03T09:00:00Z');assert.equal(count(f),1);assert.equal(p.getCheckins(f.userId).enabled,false);
+});
+
+test('AF-C defaults wait for primary activation and retain custom schedules and timezone', async()=>{
+ const draft=fixture(),custom=fixture();
+ db.prepare("UPDATE bot_setups SET onboarding_status='interviewing',confirmed_at=NULL WHERE bot_id=?").run(draft.bot.id);
+ db.prepare('UPDATE users SET timezone=? WHERE id=?').run('America/New_York',draft.userId);
+ schedule(custom,'2026-12-01T08:00:00Z',{enabled:false,times:['15:30'],timezone:'Asia/Tokyo'});
+ await tick('2026-12-01T10:00:00Z');
+ assert.equal(db.prepare('SELECT 1 FROM proactivity WHERE user_id=?').get(draft.userId),undefined);
+ db.prepare("UPDATE bot_setups SET onboarding_status='active' WHERE bot_id=?").run(draft.bot.id);
+ await tick('2026-12-01T11:00:00Z');
+ assert.equal(p.getCheckins(draft.userId).timezone,'America/New_York');
+ assert.equal(p.getCheckins(draft.userId).enabled,true);
+ assert.deepEqual(p.getCheckins(custom.userId).times,['15:30']);assert.equal(p.getCheckins(custom.userId).enabled,false);
+ p.setCheckins(draft.userId,{enabled:false});
 });

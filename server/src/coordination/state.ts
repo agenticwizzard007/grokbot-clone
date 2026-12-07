@@ -46,7 +46,11 @@ export function teamState(userId:string) {
  const routines=db.prepare('SELECT id,bot_id AS botId,name,schedule,timezone,enabled,last_run_at AS lastRunAt FROM routines WHERE bot_id IN (SELECT id FROM bots WHERE user_id=?) ORDER BY created_at DESC,id LIMIT 100').all(userId) as any[];
  const supervision=db.prepare('SELECT * FROM coordination_supervision WHERE user_id=?').get(userId) as any;
  const pendingWakes=(db.prepare("SELECT COUNT(*) n FROM coordination_wakes WHERE user_id=? AND status IN ('pending','admitted')").get(userId) as any).n;
- const health={runtime:!supervision?'not_started':!supervision.enabled?'disabled':supervision.last_error?'degraded':supervision.last_tick_at&&now()-supervision.last_tick_at<120000?'healthy':'stale',lastTickAt:supervision?.last_tick_at??null,lastError:supervision?.last_error??null,pendingWakes};
+ // A healthy polling timer does not make a failed review healthy. Preserve the
+ // latest terminal result until a subsequent review actually completes.
+ const latestReview=db.prepare("SELECT status FROM coordination_wakes WHERE user_id=? AND status IN ('completed','failed') ORDER BY updated_at DESC,rowid DESC LIMIT 1").get(userId) as {status:string}|undefined;
+ const lastError=supervision?.last_error??(latestReview?.status==='failed'?'The latest coordination review did not complete. Inspect its activity before retrying.':null);
+ const health={runtime:!supervision?'not_started':!supervision.enabled?'disabled':lastError?'degraded':supervision.last_tick_at&&now()-supervision.last_tick_at<120000?'healthy':'stale',lastTickAt:supervision?.last_tick_at??null,lastError,pendingWakes};
  const sourceVersions={agents:sha256(JSON.stringify(bots.map(b=>({id:b.id,name:b.name,is_primary:b.is_primary,generation:b.generation,onboarding_status:b.onboarding_status,revision:b.revision})))),jobs:sha256(JSON.stringify(jobs)),workflows:sha256(JSON.stringify(workflows)),artifacts:completeRevision(userId,'output_artifacts'),deliveries:completeRevision(userId,'artifact_deliveries'),requests:sha256(JSON.stringify(db.prepare('SELECT id,status,revision FROM coordination_requests WHERE user_id=? ORDER BY seq').all(userId)))};
  const humanSources=humanSourceState(userId);
  const directJobs=(db.prepare(`SELECT COALESCE(MAX(e.seq),0) n FROM native_events e JOIN agent_jobs j ON j.id=e.job_id AND j.user_id=e.user_id

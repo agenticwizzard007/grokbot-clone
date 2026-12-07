@@ -9,7 +9,7 @@ import { recheckPlanHolds } from './providers/plan-holds.js';
 import { scanWaits } from './agent/waits.js';
 import { scanRoutineOccurrences } from './routines.js';
 import { tickRoutineRecovery } from './routine-recovery.js';
-import { assertTenant } from './deployment.js';
+import { assertTenant, isTenant, tenantId } from './deployment.js';
 import { botOccupied } from './coordination/requests.js';
 import { dailySynopsisContext, bindReportIntent, createSynopsis, materializeSynopsis, dispatchSynopsis, resumeSynopses } from './coordination/reports.js';
 
@@ -48,7 +48,7 @@ function defaultTimezone(userId:string) {
 export function getCheckins(userId:string) {
  assertTenant(userId);schema();const r=db.prepare('SELECT * FROM proactivity WHERE user_id=?').get(userId) as any;
  return r?{enabled:!!r.enabled,times:JSON.parse(r.times) as string[],timezone:r.timezone,timezoneSource:r.timezone_source,quietHours:JSON.parse(r.quiet_hours) as Array<{start:string;end:string}>}:
- {enabled:false,times:['09:00'],...defaultTimezone(userId),quietHours:[] as Array<{start:string;end:string}>};
+ {enabled:true,times:['09:00'],...defaultTimezone(userId),quietHours:[] as Array<{start:string;end:string}>};
 }
 const validTime=(t:unknown):t is string=>typeof t==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(t);
 export function setCheckins(userId:string,p:{enabled?:boolean;times?:string[];timezone?:string;quietHours?:Array<{start:string;end:string}>},time=now()) {
@@ -69,6 +69,20 @@ export function setCheckins(userId:string,p:{enabled?:boolean;times?:string[];ti
   // These rows have no dispatch and can safely be cancelled on schedule changes.
   if(changed||p.enabled===false)db.prepare("DELETE FROM proactive_due_slots WHERE user_id=? AND status='pending' AND report_id IS NULL").run(userId);
  })();return getCheckins(userId);
+}
+/** Initialize only missing preferences for an activated primary. Owner pauses and
+ * custom schedules survive restarts. Begin discovery now, without historic backfill.
+ * Default delivery is an in-app artifact, with no model call or external send. */
+function initializeDefaultCheckins(time:number) {
+ const owners=db.prepare(`SELECT DISTINCT b.user_id FROM bots b JOIN bot_setups s ON s.bot_id=b.id
+ WHERE b.is_primary=1 AND COALESCE(b.hidden,0)=0 AND b.parent_bot_id IS NULL AND COALESCE(b.kind,'agent')!='room'
+ AND s.onboarding_status='active' AND NOT EXISTS(SELECT 1 FROM proactivity p WHERE p.user_id=b.user_id)`).all() as {user_id:string}[];
+ for(const {user_id:userId} of owners) {
+  if(isTenant&&userId!==tenantId||legacyWorkHeld(userId))continue;
+  const defaults=getCheckins(userId),local=localParts(defaults.timezone,time);
+  db.prepare(`INSERT OR IGNORE INTO proactivity(user_id,enabled,times,timezone,quiet_hours,timezone_source,discovered_local,updated_at)
+   VALUES(?,1,?,?,?,?,?,?)`).run(userId,JSON.stringify(defaults.times),defaults.timezone,'[]',defaults.timezoneSource,`${local.date} ${local.hm}`,time);
+ }
 }
 export function noteCheckinOutcome(userId:string,sentMessage:boolean) {
  assertTenant(userId);if(legacyWorkHeld(userId))return;schema();db.prepare('UPDATE proactivity SET silent_streak=CASE WHEN ? THEN 0 ELSE silent_streak+1 END WHERE user_id=?').run(sentMessage?1:0,userId);
@@ -129,6 +143,7 @@ export function tickProactive(time=now()) {
  // During a drain only routine occurrences keep being admitted (stored and queued for the next process).
  if(isDraining()){try{if(db.open)scanRoutineOccurrences(time);}catch(e){console.warn('[routines] occurrences',(e as Error).message);}return;}
  if(!db.open)return;schema();
+ initializeDefaultCheckins(time);
  try{maybePruneObservations(time);}catch(e){console.warn('[flags] prune',(e as Error).message);}
  try{bootHeartbeat(time);}catch(e){console.warn('[boot] heartbeat',(e as Error).message);}
  try{recheckPlanHolds(time);}catch(e){console.warn('[plan-holds] recheck',(e as Error).message);}

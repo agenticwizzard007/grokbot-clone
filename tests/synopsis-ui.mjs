@@ -70,6 +70,6 @@ try{
  await panel.scrollIntoViewIfNeeded();assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'synopsis fits phone');
  await page.screenshot({path:path.join(evidence,'synopsis-mobile.png'),fullPage:true});assert.deepEqual(errors,[]);
  fs.writeFileSync(path.join(evidence,'result.json'),JSON.stringify({passed:true,reportId:before.id,attempts:report.report.delivery.attempts.length}));
- console.log('PASS synopsis browser: disabled defaults, visible UTC fallback, enable/disable preservation, model-free factual report, repeated-click identity, receipt and mobile layout');
+ console.log('PASS synopsis browser: enabled defaults, visible UTC fallback, enable/disable preservation, model-free factual report, repeated-click identity, receipt and mobile layout');
 }catch(error){fs.writeFileSync(path.join(evidence,'server.log'),logs.join(''));if(browser){const page=browser.contexts().flatMap(c=>c.pages())[0];if(page)await page.screenshot({path:path.join(evidence,'failure.png'),fullPage:true}).catch(()=>{});}throw error;}
 finally{await browser?.close();for(const child of children.reverse())child.kill('SIGTERM');fs.rmSync(temp,{recursive:true,force:true});}

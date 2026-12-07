@@ -192,7 +192,7 @@ export function onLearningTurn(input: LearningTurn) {
         if (!writable(input.userId, input.botId))
             return;
         const bot = db.prepare('SELECT * FROM bots WHERE id=? AND user_id=?').get(input.botId, input.userId) as any;
-        if (!bot || bot.generation !== input.generation || bot.hidden || input.temporary || input.depth > 0 || input.oneShot || input.skipBackgroundReview || ['learning-review', 'routine', 'checkin', 'bot', 'native-tool', 'workflow'].includes(input.triggerType) || input.status !== 'completed' || !input.finalText?.trim())
+        if (!bot || bot.generation !== input.generation || bot.hidden || input.temporary || input.depth > 0 || input.oneShot || input.skipBackgroundReview || ['learning-review', 'routine', 'coordination', 'checkin', 'bot', 'native-tool', 'workflow'].includes(input.triggerType) || input.status !== 'completed' || !input.finalText?.trim())
             return;
         if (input.foregroundEpoch !== undefined && input.foregroundEpoch !== learningForegroundEpoch(input.userId, input.botId))
             return;
