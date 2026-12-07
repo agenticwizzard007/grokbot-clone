@@ -25,6 +25,7 @@ async function port() { const s = http.createServer().listen(0, '127.0.0.1'); aw
 const apiPort = await port(), uiPort = await port(), modelPort = await port(), controlPort = await port(), brandPort = await port();
 const origin = `http://127.0.0.1:${uiPort}`;
 const env = {
+  ...Object.fromEntries(Object.entries(process.env).filter(([name]) => /^SWARM_FLAG_[A-Z_]+$/.test(name))),
   PATH: process.env.PATH, NODE_ENV: 'test', SWARM_ROLE: 'standalone', DEV_LOGIN: '1', SWARM_NO_SCHEDULER: '1',
   DB_PATH: path.join(tmp, 'db'), FILES_DIR: path.join(tmp, 'files'), CLI_PROFILES_DIR: path.join(tmp, 'profiles'), SESSION_SECRET: 'live-activity-local',
   COMPUTER_PROVIDER: 'local', PORT: String(apiPort), APP_URL: origin, SERVER_URL: origin, SWARM_API: `http://127.0.0.1:${apiPort}`,
@@ -290,12 +291,13 @@ try {
     const qa = await (await fetch(`http://127.0.0.1:${controlPort}/qa-setup`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ botId: bot.id }) })).json();
     assert.equal(qa.name, 'QA Test Bot');
     const { page, errors } = await open(context, bot, 'light');
-    if (width < 761) await page.getByRole('button', { name: /^Quinn/ }).first().click();
+    await page.goto(`${origin}/#bot/${qa.id}`);
     await page.getByRole('button', { name: 'Review agent: QA Test Bot' }).click();
     const dialog = page.getByRole('dialog');
     await dialog.getByRole('tab', { name: 'Review & activate', exact: true }).click();
     await dialog.getByRole('button', { name: /^Activate QA Test Bot/ }).click();
-    await page.getByRole('status').filter({ hasText: 'QA Test Bot activated.' }).first().waitFor();
+    await page.getByRole('status').filter({ hasText: 'QA Test Bot is ready' }).first().waitFor();
+    await page.goto(`${origin}/#bot/${bot.id}`);
     const questions = [
       ['Explain to me what can the QA bot do', 'QA Test Bot reviews each release candidate'],
       ['What should it check first?', 'Start with sign in and checkout'],

@@ -28,7 +28,7 @@ function fixture() {
 }
 after(() => { db.close(); fs.rmSync(storage, { recursive: true, force: true }); });
 
-test('three-agent thread reports actual request/reply count, unique avatars and exact recorded messages', () => {
+test('chat-7: a three-agent thread counts and displays only the selected bot participation', () => {
   const f = fixture(), first = f.send();
   const second = f.send(1, 2, 'Check the sources', first);
   const third = f.send(2, 1, 'Sources checked', second);
@@ -38,17 +38,21 @@ test('three-agent thread reports actual request/reply count, unique avatars and 
   const result = f.list();
   assert.equal(result.exchanges.length, 1);
   const summary = result.exchanges[0];
-  assert.equal(summary.messageCount, 5);
-  assert.deepEqual(new Set(summary.participants.map(p => p.id)), new Set(f.bots.map(b => b.id)));
-  assert.equal(summary.participants.length, 3);
+  assert.equal(summary.messageCount, 2);
+  assert.deepEqual(new Set(summary.participants.map(p => p.id)), new Set(f.bots.slice(0, 2).map(b => b.id)));
+  assert.equal(summary.participants.length, 2);
   assert.ok(summary.participants.every(p => p.avatarShape && p.avatarColor));
   assert.equal(JSON.stringify(summary).includes('Check the sources'), false, 'collapsed summaries contain no message text');
   const detail = readAgentExchange(f.userId, f.bots[0].id, 1, first);
-  assert.equal(detail.messages.length, 5);
-  assert.deepEqual(detail.messages.map(m => m.text), ['Inspect the evidence', 'Check the sources', 'Sources checked', 'Here are the sources', 'One final check']);
+  assert.equal(detail.messages.length, 2);
+  assert.deepEqual(detail.messages.map(m => m.text), ['Inspect the evidence', 'Here are the sources']);
   assert.equal(detail.messages[1].fromBotId, f.bots[1].id);
-  assert.equal(detail.messages[1].toBotId, f.bots[2].id);
-  assert.equal(detail.messages[4].status, 'deferred', 'queued work is not labeled delivered/completed');
+  assert.equal(detail.messages[1].toBotId, f.bots[0].id);
+  const middle = listAgentExchanges(f.userId, f.bots[1].id, 1).exchanges[0];
+  assert.equal(middle.messageCount, 5, 'the middle bot participated in every message');
+  const leaf = readAgentExchange(f.userId, f.bots[2].id, 1, first);
+  assert.equal(leaf.messages.length, 3);
+  assert.equal(leaf.messages.at(-1)!.status, 'deferred', 'queued work is not labeled delivered/completed');
 });
 
 test('recorded automatic result counts once without duplicating request.result', () => {

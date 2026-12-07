@@ -222,6 +222,13 @@ const SCHEDULE_WORDS = /\b(?:remind|reminder|routine|schedule|scheduled|recurrin
 const HYPOTHETICAL = /\b(?:if|once|when|after|before|until|whether|unless|would|could|should|might|will|won't|can|to be|in case|as soon as)\b/i;
 const EARLIER = /\b(?:yesterday|earlier|previously|last (?:week|month|night|time))\b/i;
 
+// Text delivered in the reply needs no write dispatch. Keep the object and the
+// colon adjacent so a claim about a document saved elsewhere still needs evidence.
+// Updating or editing can refer to stored content, even when the new text is shown.
+const TEXT_OBJECT = String.raw`(?:(?:a|an|the|your)\s+)?(?:(?:shorter|short|revised|updated|new|three-line|brief)\s+)?(?:poem|draft|summary|rewrite|translation|version|outline|example|answer|checklist|packing list)`;
+const INLINE_TEXT = new RegExp(String.raw`\b(?:here(?:'s| is)\s+${TEXT_OBJECT}|i(?:'ve| have)?\s+(?:created|written|wrote)\s+${TEXT_OBJECT})\s*:\s*\S`, 'i');
+const INLINE_CLAIM = new RegExp(String.raw`^i(?:'ve| have)?\s+(?:created|written|wrote)\s+${TEXT_OBJECT}\s*:`, 'i');
+
 /** The clause around a match: split on punctuation and joining words, so "Don't worry, I sent it" keeps its claim. */
 function clauseBefore(sentence: string, index: number) {
   const head = sentence.slice(0, index);
@@ -233,8 +240,16 @@ function clauseBefore(sentence: string, index: number) {
 interface Claim { sentence: string; kind: ActionKind }
 function findClaims(list: string[]): Claim[] {
   const claims: Claim[] = [];
+  const hasInlineText = INLINE_TEXT.test(list.join('\n'));
   for (const sentence of list) {
     if (/\?\s*$/.test(sentence) || EARLIER.test(sentence)) continue;
+    if (hasInlineText && /^(?:done|all done|all set|finished)[.!:]?$/i.test(sentence)) continue;
+    // Check the supplied content separately as well: a later "I sent it" is
+    // still a claim, even when an inline draft precedes it.
+    if (hasInlineText && INLINE_CLAIM.test(sentence)) {
+      claims.push(...findClaims(sentences(sentence.slice(sentence.indexOf(':') + 1))));
+      continue;
+    }
     const lead = sentence.match(LEAD_CLAIM);
     // "Done, Standup now runs at 9:00." is a claim; "Done, but I couldn't find it." is not.
     if (lead && !(lead[0].endsWith(',') && NEGATION.test(sentence.slice(lead[0].length)))) {
@@ -321,15 +336,20 @@ function announcesNow(sentence: string) {
   return !DEFERRED.test(sentence) && !TIME_OR_CONDITION.test(sentence);
 }
 
+// A trailing reassurance is not the result of an announced action. Only skip it
+// while looking for an announcement; a reassurance alone makes no action claim.
+const ACTION_REASSURANCE = /^(?:this|it|that) (?:will|should) (?:only |just )?take (?:a |one |a few |\d+ )?(?:moment|second|minute)s?[.!]*$/i;
 function announcedAction(list: string[], language: string): GateResult {
-  // Only the end of the reply matters: an announcement followed by its result is a finished step.
-  const hit = list.slice(-2).find(announcesNow);
+  let end = list.length - 1;
+  while (end > 0 && ACTION_REASSURANCE.test(list[end])) end--;
+  // A substantive answer after an announcement completes the step.
+  const hit = list[end] && announcesNow(list[end]) ? list[end] : undefined;
   return hit ? result('announced_action', 'fire', 'turn_ended_after_announcement', language, [], hit)
     : result('announced_action', 'pass', 'no_announcement', language);
 }
 
 const STOP_REQUEST = /\b(?:let me know|tell me|your call|which (?:one|ones|of these|option|would you)|should i|do you want|want me to|waiting (?:for|on) (?:you|your)|over to you|stopping here|i'll stop|i will stop|paused|pausing|need your|once you (?:confirm|approve|reply|decide)|reply with|let me know)\b/i;
-const FOR_THE_USER = /\b(?:your|a|an)\s+(?:[\w-]+\s+){0,3}(?:checklist|template)\b|\byou can (?:use|copy|print|track|tick|check off|follow)\b|\bfor you to (?:use|copy|track|fill)\b/i;
+const FOR_THE_USER = /\b(?:your|a|an)\s+(?:[\w-]+\s+){0,3}(?:checklist|template)\b|\b(?:packing|shopping|grocery|travel) (?:list|checklist)\b|\byou can (?:use|copy|print|track|tick|check off|follow)\b|\bfor you to (?:use|copy|track|fill)\b/i;
 
 function openChecklist(code: string, list: string[], language: string): GateResult {
   const lines = code.split('\n').map(line => line.match(CHECKLIST_LINE)).filter((m): m is RegExpMatchArray => !!m);
@@ -442,6 +462,7 @@ export function stopGateModes(userId: string): Map<GateKind, FlagMode> {
 type OnAction = 'note' | 'accepted_repeat' | 'accepted_cap' | 'deferred';
 
 /**
+ * Compatibility for callers with already persisted rows. The loop gates before publication instead.
  * Hides this turn's tripped reply: the assistant message rows of the job after its last tool call (and after any
  * reply hidden earlier) become internal, so the person sees only the final reply. A row that already reached a
  * text channel stays delivered there; nothing is deleted.
@@ -468,7 +489,7 @@ function hideTrippedReply(point: AcceptPoint, turn: StopGateTurn) {
  * the reply. Off: returns null before reading anything. Log: records and returns null. On: see the header. Never
  * throws; on any error the reply is accepted.
  */
-export function stopGatesAtAccept(point: AcceptPoint & { turn: StopGateTurn }): string | null {
+export function stopGatesAtAccept(point: AcceptPoint & { turn: StopGateTurn; beforePublish?: boolean }): string | null {
   try {
     const modes = stopGateModes(point.userId);
     if (!modes.size) return null;
@@ -493,7 +514,7 @@ export function stopGatesAtAccept(point: AcceptPoint & { turn: StopGateTurn }): 
     if (!noteKind) return null;
     turn.notes++;
     turn.noted.push(noteKind);
-    hideTrippedReply(point, turn);
+    if (!point.beforePublish) hideTrippedReply(point, turn);
     return STOP_GATE_NOTES[noteKind];
   } catch (e) {
     console.warn('[stop-gates] not evaluated:', (e as Error)?.message ?? String(e));

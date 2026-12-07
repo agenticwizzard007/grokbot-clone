@@ -242,7 +242,226 @@
         {"tag": "DIV", "class": "layout-card layout-card--list", "rect": [16, 387, 358, 98], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgb(255, 255, 255)", "padding": "0px 16px", "gap": "normal", "radius": "16px"},
         {"tag": "DIV", "class": "layout-row", "rect": [33, 388, 324, 96], "font": "14px / 20px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif", "background": "rgba(0, 0, 0, 0)", "padding": "10px 0px", "gap": "12px", "radius": "0px"}
       ]
+    },
+    "390-light-chat": {
+      "reason": "chat-7: remove Research setup from Coordinator chat; the empty state centers in the available height. Before and after screenshots inspected.",
+      "reference": "docs/launch-readiness-chat-ui-review.md",
+      "rectangles": [
+        {"index":1,"class":"layout-page transcript-page","tag":"DIV","before":[0,56,390,719.91],"after":[0,56,390,554]},
+        {"index":2,"class":"layout-card empty-chat","tag":"DIV","before":[16,72,358,314],"after":[16,176,358,314]},
+        {"index":3,"class":"empty-chat__title","tag":"H1","before":[78.63,144,232.73,32],"after":[78.63,248,232.73,32]},
+        {"index":4,"class":"layout-button-group layout-button-group--stack empty-chat__suggestions","tag":"DIV","before":[16,232,358,154],"after":[16,336,358,154]}
+      ]
+    },
+    "390-light-chat-empty": {
+      "reason": "chat-7: remove Research setup from Coordinator chat; the empty state centers in the available height. Before and after screenshots inspected.",
+      "reference": "docs/launch-readiness-chat-ui-review.md",
+      "rectangles": [
+        {"index":1,"class":"layout-page transcript-page","tag":"DIV","before":[0,56,390,719.91],"after":[0,56,390,554]},
+        {"index":2,"class":"layout-card empty-chat","tag":"DIV","before":[16,72,358,314],"after":[16,176,358,314]},
+        {"index":3,"class":"empty-chat__title","tag":"H1","before":[78.63,144,232.73,32],"after":[78.63,248,232.73,32]},
+        {"index":4,"class":"layout-button-group layout-button-group--stack empty-chat__suggestions","tag":"DIV","before":[16,232,358,154],"after":[16,336,358,154]}
+      ]
+    },
+    "390-light-chat-approval": {
+      "reason": "chat-7: remove Research setup from Coordinator chat; the shorter transcript returns to its normal alignment. Before and after screenshots inspected.",
+      "reference": "docs/launch-readiness-chat-ui-review.md",
+      "rectangles": [
+        {"index":1,"class":"layout-page transcript-page","tag":"DIV","before":[0,56,390,1095.91],"after":[0,56,390,722]}
+      ]
+    },
+    "390-light-chat-declined": {
+      "reason": "chat-7: remove Research setup from Coordinator chat; the shorter transcript returns to its normal alignment. Before and after screenshots inspected.",
+      "reference": "docs/launch-readiness-chat-ui-review.md",
+      "rectangles": [
+        {"index":1,"class":"layout-page transcript-page","tag":"DIV","before":[0,56,390,947.91],"after":[0,56,390,574]}
+      ]
+    },
+    "390-light-chat-voice": {
+      "reason": "chat-7: remove Research setup from Coordinator chat; the empty state centers in the available height. Before and after screenshots inspected.",
+      "reference": "docs/launch-readiness-chat-ui-review.md",
+      "rectangles": [
+        {"index":1,"class":"layout-page transcript-page","tag":"DIV","before":[0,56,390,719.91],"after":[0,56,390,446]},
+        {"index":2,"class":"layout-card empty-chat","tag":"DIV","before":[16,72,358,314],"after":[16,122,358,314]},
+        {"index":3,"class":"empty-chat__title","tag":"H1","before":[78.63,144,232.73,32],"after":[78.63,194,232.73,32]},
+        {"index":4,"class":"layout-button-group layout-button-group--stack empty-chat__suggestions","tag":"DIV","before":[16,232,358,154],"after":[16,282,358,154]}
+      ]
+    },
+    "390-light-chat-error": {
+      "reason": "chat-7: remove Research setup from Coordinator chat; the shorter transcript returns to its normal alignment. Before and after screenshots inspected.",
+      "reference": "docs/launch-readiness-chat-ui-review.md",
+      "rectangles": [
+        {"index":3,"class":"layout-page transcript-page","tag":"DIV","before":[0,190,390,709.91],"after":[0,190,390,420]},
+        {"index":4,"class":"layout-card plan-feedback","tag":"DIV","before":[16,372,358,138],"after":[16,456,358,138]},
+        {"index":5,"class":"layout-row","tag":"DIV","before":[33,389,324,44],"after":[33,473,324,44]},
+        {"index":6,"class":"layout-button-group layout-button-group--stack","tag":"DIV","before":[33,449,324,44],"after":[33,533,324,44]}
+      ]
+    },
+    "390-dark-chat": {
+      "reason": "chat-7: remove Research setup from Coordinator chat; the empty state centers in the available height. Before and after screenshots inspected.",
+      "reference": "docs/launch-readiness-chat-ui-review.md",
+      "rectangles": [
+        {"index":1,"class":"layout-page transcript-page","tag":"DIV","before":[0,56,390,719.91],"after":[0,56,390,554]},
+        {"index":2,"class":"layout-card empty-chat","tag":"DIV","before":[16,72,358,314],"after":[16,176,358,314]},
+        {"index":3,"class":"empty-chat__title","tag":"H1","before":[78.63,144,232.73,32],"after":[78.63,248,232.73,32]},
+        {"index":4,"class":"layout-button-group layout-button-group--stack empty-chat__suggestions","tag":"DIV","before":[16,232,358,154],"after":[16,336,358,154]}
+      ]
+    },
+    "390-dark-chat-empty": {
+      "reason": "chat-7: remove Research setup from Coordinator chat; the empty state centers in the available height. Before and after screenshots inspected.",
+      "reference": "docs/launch-readiness-chat-ui-review.md",
+      "rectangles": [
+        {"index":1,"class":"layout-page transcript-page","tag":"DIV","before":[0,56,390,719.91],"after":[0,56,390,554]},
+        {"index":2,"class":"layout-card empty-chat","tag":"DIV","before":[16,72,358,314],"after":[16,176,358,314]},
+        {"index":3,"class":"empty-chat__title","tag":"H1","before":[78.63,144,232.73,32],"after":[78.63,248,232.73,32]},
+        {"index":4,"class":"layout-button-group layout-button-group--stack empty-chat__suggestions","tag":"DIV","before":[16,232,358,154],"after":[16,336,358,154]}
+      ]
+    },
+    "390-dark-chat-approval": {
+      "reason": "chat-7: remove Research setup from Coordinator chat; the shorter transcript returns to its normal alignment. Before and after screenshots inspected.",
+      "reference": "docs/launch-readiness-chat-ui-review.md",
+      "rectangles": [
+        {"index":1,"class":"layout-page transcript-page","tag":"DIV","before":[0,56,390,1095.91],"after":[0,56,390,722]}
+      ]
+    },
+    "390-dark-chat-declined": {
+      "reason": "chat-7: remove Research setup from Coordinator chat; the shorter transcript returns to its normal alignment. Before and after screenshots inspected.",
+      "reference": "docs/launch-readiness-chat-ui-review.md",
+      "rectangles": [
+        {"index":1,"class":"layout-page transcript-page","tag":"DIV","before":[0,56,390,947.91],"after":[0,56,390,574]}
+      ]
+    },
+    "390-dark-chat-voice": {
+      "reason": "chat-7: remove Research setup from Coordinator chat; the empty state centers in the available height. Before and after screenshots inspected.",
+      "reference": "docs/launch-readiness-chat-ui-review.md",
+      "rectangles": [
+        {"index":1,"class":"layout-page transcript-page","tag":"DIV","before":[0,56,390,719.91],"after":[0,56,390,446]},
+        {"index":2,"class":"layout-card empty-chat","tag":"DIV","before":[16,72,358,314],"after":[16,122,358,314]},
+        {"index":3,"class":"empty-chat__title","tag":"H1","before":[78.63,144,232.73,32],"after":[78.63,194,232.73,32]},
+        {"index":4,"class":"layout-button-group layout-button-group--stack empty-chat__suggestions","tag":"DIV","before":[16,232,358,154],"after":[16,282,358,154]}
+      ]
+    },
+    "390-dark-chat-error": {
+      "reason": "chat-7: remove Research setup from Coordinator chat; the shorter transcript returns to its normal alignment. Before and after screenshots inspected.",
+      "reference": "docs/launch-readiness-chat-ui-review.md",
+      "rectangles": [
+        {"index":3,"class":"layout-page transcript-page","tag":"DIV","before":[0,190,390,709.91],"after":[0,190,390,420]},
+        {"index":4,"class":"layout-card plan-feedback","tag":"DIV","before":[16,372,358,138],"after":[16,456,358,138]},
+        {"index":5,"class":"layout-row","tag":"DIV","before":[33,389,324,44],"after":[33,473,324,44]},
+        {"index":6,"class":"layout-button-group layout-button-group--stack","tag":"DIV","before":[33,449,324,44],"after":[33,533,324,44]}
+      ]
+    },
+    "1280-light-chat": {
+      "reason": "chat-7: remove Research setup from Coordinator chat; the empty state centers in the available height. Before and after screenshots inspected.",
+      "reference": "docs/launch-readiness-chat-ui-review.md",
+      "rectangles": [
+        {"index":3,"class":"layout-card empty-chat","tag":"DIV","before":[396,112.75,760,210],"after":[396,278,760,210]},
+        {"index":4,"class":"empty-chat__title","tag":"H1","before":[640.23,184.75,271.53,36],"after":[640.23,350,271.53,36]},
+        {"index":5,"class":"layout-button-group layout-button-group--stack empty-chat__suggestions","tag":"DIV","before":[396,276.75,760,46],"after":[396,442,760,46]}
+      ]
+    },
+    "1280-light-chat-empty": {
+      "reason": "chat-7: remove Research setup from Coordinator chat; the empty state centers in the available height. Before and after screenshots inspected.",
+      "reference": "docs/launch-readiness-chat-ui-review.md",
+      "rectangles": [
+        {"index":3,"class":"layout-card empty-chat","tag":"DIV","before":[396,112.75,760,210],"after":[396,278,760,210]},
+        {"index":4,"class":"empty-chat__title","tag":"H1","before":[640.23,184.75,271.53,36],"after":[640.23,350,271.53,36]},
+        {"index":5,"class":"layout-button-group layout-button-group--stack empty-chat__suggestions","tag":"DIV","before":[396,276.75,760,46],"after":[396,442,760,46]}
+      ]
+    },
+    "1280-light-chat-approval": {
+      "reason": "chat-7: remove Research setup from Coordinator chat; the shorter transcript returns to its normal alignment. Before and after screenshots inspected.",
+      "reference": "docs/launch-readiness-chat-ui-review.md",
+      "rectangles": [
+        {"index":2,"class":"layout-page transcript-page","tag":"DIV","before":[364,64,824,964.52],"after":[364,64,824,638]},
+        {"index":3,"class":"layout-card card approval-card","tag":"DIV","before":[396,380,760,286],"after":[396,384,760,286]},
+        {"index":4,"class":"layout-button-group layout-button-group--stack card__actions","tag":"DIV","before":[413,605,726,44],"after":[413,609,726,44]}
+      ]
+    },
+    "1280-light-chat-declined": {
+      "reason": "chat-7: remove Research setup from Coordinator chat; the shorter transcript returns to its normal alignment. Before and after screenshots inspected.",
+      "reference": "docs/launch-readiness-chat-ui-review.md",
+      "rectangles": [
+        {"index":2,"class":"layout-page transcript-page","tag":"DIV","before":[364,64,824,920.52],"after":[364,64,824,638]},
+        {"index":3,"class":"layout-card card approval-card is-resolved","tag":"DIV","before":[396,350,760,272],"after":[396,398,760,272]}
+      ]
+    },
+    "1280-light-chat-voice": {
+      "reason": "chat-7: remove Research setup from Coordinator chat; the empty state centers in the available height. Before and after screenshots inspected.",
+      "reference": "docs/launch-readiness-chat-ui-review.md",
+      "rectangles": [
+        {"index":2,"class":"layout-page transcript-page","tag":"DIV","before":[364,64,824,604.52],"after":[364,64,824,530]},
+        {"index":3,"class":"layout-card empty-chat","tag":"DIV","before":[396,96,760,210],"after":[396,224,760,210]},
+        {"index":4,"class":"empty-chat__title","tag":"H1","before":[640.23,168,271.53,36],"after":[640.23,296,271.53,36]},
+        {"index":5,"class":"layout-button-group layout-button-group--stack empty-chat__suggestions","tag":"DIV","before":[396,260,760,46],"after":[396,388,760,46]}
+      ]
+    },
+    "1280-light-chat-error": {
+      "reason": "chat-7: remove Research setup from Coordinator chat; the shorter transcript returns to its normal alignment. Before and after screenshots inspected.",
+      "reference": "docs/launch-readiness-chat-ui-review.md",
+      "rectangles": [
+        {"index":4,"class":"layout-page transcript-page","tag":"DIV","before":[364,148,824,698.52],"after":[364,148,824,554]},
+        {"index":5,"class":"layout-card plan-feedback","tag":"DIV","before":[396,346,760,138],"after":[396,532,760,138]},
+        {"index":6,"class":"layout-row","tag":"DIV","before":[413,363,726,44],"after":[413,549,726,44]},
+        {"index":7,"class":"layout-button-group layout-button-group--stack","tag":"DIV","before":[413,423,726,44],"after":[413,609,726,44]}
+      ]
+    },
+    "1280-dark-chat": {
+      "reason": "chat-7: remove Research setup from Coordinator chat; the empty state centers in the available height. Before and after screenshots inspected.",
+      "reference": "docs/launch-readiness-chat-ui-review.md",
+      "rectangles": [
+        {"index":3,"class":"layout-card empty-chat","tag":"DIV","before":[396,112.75,760,210],"after":[396,278,760,210]},
+        {"index":4,"class":"empty-chat__title","tag":"H1","before":[640.23,184.75,271.53,36],"after":[640.23,350,271.53,36]},
+        {"index":5,"class":"layout-button-group layout-button-group--stack empty-chat__suggestions","tag":"DIV","before":[396,276.75,760,46],"after":[396,442,760,46]}
+      ]
+    },
+    "1280-dark-chat-empty": {
+      "reason": "chat-7: remove Research setup from Coordinator chat; the empty state centers in the available height. Before and after screenshots inspected.",
+      "reference": "docs/launch-readiness-chat-ui-review.md",
+      "rectangles": [
+        {"index":3,"class":"layout-card empty-chat","tag":"DIV","before":[396,112.75,760,210],"after":[396,278,760,210]},
+        {"index":4,"class":"empty-chat__title","tag":"H1","before":[640.23,184.75,271.53,36],"after":[640.23,350,271.53,36]},
+        {"index":5,"class":"layout-button-group layout-button-group--stack empty-chat__suggestions","tag":"DIV","before":[396,276.75,760,46],"after":[396,442,760,46]}
+      ]
+    },
+    "1280-dark-chat-approval": {
+      "reason": "chat-7: remove Research setup from Coordinator chat; the shorter transcript returns to its normal alignment. Before and after screenshots inspected.",
+      "reference": "docs/launch-readiness-chat-ui-review.md",
+      "rectangles": [
+        {"index":2,"class":"layout-page transcript-page","tag":"DIV","before":[364,64,824,964.52],"after":[364,64,824,638]},
+        {"index":3,"class":"layout-card card approval-card","tag":"DIV","before":[396,380,760,286],"after":[396,384,760,286]},
+        {"index":4,"class":"layout-button-group layout-button-group--stack card__actions","tag":"DIV","before":[413,605,726,44],"after":[413,609,726,44]}
+      ]
+    },
+    "1280-dark-chat-declined": {
+      "reason": "chat-7: remove Research setup from Coordinator chat; the shorter transcript returns to its normal alignment. Before and after screenshots inspected.",
+      "reference": "docs/launch-readiness-chat-ui-review.md",
+      "rectangles": [
+        {"index":2,"class":"layout-page transcript-page","tag":"DIV","before":[364,64,824,920.52],"after":[364,64,824,638]},
+        {"index":3,"class":"layout-card card approval-card is-resolved","tag":"DIV","before":[396,350,760,272],"after":[396,398,760,272]}
+      ]
+    },
+    "1280-dark-chat-voice": {
+      "reason": "chat-7: remove Research setup from Coordinator chat; the empty state centers in the available height. Before and after screenshots inspected.",
+      "reference": "docs/launch-readiness-chat-ui-review.md",
+      "rectangles": [
+        {"index":2,"class":"layout-page transcript-page","tag":"DIV","before":[364,64,824,604.52],"after":[364,64,824,530]},
+        {"index":3,"class":"layout-card empty-chat","tag":"DIV","before":[396,96,760,210],"after":[396,224,760,210]},
+        {"index":4,"class":"empty-chat__title","tag":"H1","before":[640.23,168,271.53,36],"after":[640.23,296,271.53,36]},
+        {"index":5,"class":"layout-button-group layout-button-group--stack empty-chat__suggestions","tag":"DIV","before":[396,260,760,46],"after":[396,388,760,46]}
+      ]
+    },
+    "1280-dark-chat-error": {
+      "reason": "chat-7: remove Research setup from Coordinator chat; the shorter transcript returns to its normal alignment. Before and after screenshots inspected.",
+      "reference": "docs/launch-readiness-chat-ui-review.md",
+      "rectangles": [
+        {"index":4,"class":"layout-page transcript-page","tag":"DIV","before":[364,148,824,698.52],"after":[364,148,824,554]},
+        {"index":5,"class":"layout-card plan-feedback","tag":"DIV","before":[396,346,760,138],"after":[396,532,760,138]},
+        {"index":6,"class":"layout-row","tag":"DIV","before":[413,363,726,44],"after":[413,549,726,44]},
+        {"index":7,"class":"layout-button-group layout-button-group--stack","tag":"DIV","before":[413,423,726,44],"after":[413,609,726,44]}
+      ]
     }
+
   },
   "reviewedFrom": "424ec86978a697c723c3526b52ed0be73674ccdc",
   "reviewNote": "Ten before/after pairs were visually reviewed for web-3 and web-4. The six General records were corrected and visually reviewed against the stock notification-flags-off fixture after verifier feedback. Exact node snapshots are recorded only for these views, with unchanged token maps and no tolerance increases. The baseline commit is on main so squash merges preserve its availability.",

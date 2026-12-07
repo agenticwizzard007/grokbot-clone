@@ -18,7 +18,6 @@ import { LoadFeedback, PlanFeedback } from './LoadFeedback';
 import { MessageSkeleton } from './ChatSkeleton';
 import { useDisplayText } from '../lib/useDisplayText';
 import { isInternalRow, userFacingLive } from '../lib/audience';
-import { CoworkerSetupCards } from './CoworkerSetupCards';
 import { AgentSetupCard } from './AgentSetupCard';
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Bot, LiveState, MessageBody, Row, ToolCallBody } from '@shared/types';
@@ -806,7 +805,6 @@ export const Transcript = memo(function Transcript({ bot, generation, rows, live
         )}
         <PlanFeedback />
         {bot.kind !== 'room' && <AgentSetupCard bot={bot} />}
-        {bot.isPrimary && <CoworkerSetupCards key={bot.id} coordinator={bot} />}
         {!pendingResponse && showActivity && live && <ActivityLine bot={bot} live={live} rows={visibleRows} secondary={running && <HeartbeatLine botId={bot.id} live={live} inline />} />}
         {loaded && !settled && !paging?.error && <MessageSkeleton />}
       </div></Page>

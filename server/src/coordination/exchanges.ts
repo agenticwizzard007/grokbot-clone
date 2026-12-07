@@ -19,6 +19,7 @@ const scope = `WITH request_events AS (
  FROM owned r LEFT JOIN request_events e ON e.source_id=r.id WHERE r.from_bot_id=@botId OR r.to_bot_id=@botId
 ), visible AS (
  SELECT r.* FROM owned r JOIN participation p ON p.correlation_id=r.correlation_id AND p.position=1 AND p.generation=@generation
+ WHERE r.from_bot_id=@botId OR r.to_bot_id=@botId
 )`;
 
 export class ExchangeUnavailable extends Error {
@@ -39,11 +40,11 @@ export function listAgentExchanges(userId: string, botId: string, generation: nu
     FROM visible GROUP BY correlation_id HAVING MIN(seq)<@before ORDER BY firstSeq DESC LIMIT @limit
   `).all({ ...args, before, limit: limit + 1 }) as Omit<AgentExchange, 'participants'>[];
   const exchanges = rows.slice(0, limit).map(row => {
-    const participants = db.prepare(`WITH members AS (
-      SELECT from_bot_id id,seq FROM coordination_requests WHERE user_id=@userId AND correlation_id=@id
-      UNION ALL SELECT to_bot_id,seq FROM coordination_requests WHERE user_id=@userId AND correlation_id=@id
+    const participants = db.prepare(`${scope}, members AS (
+      SELECT from_bot_id id,seq FROM visible WHERE correlation_id=@id
+      UNION ALL SELECT to_bot_id,seq FROM visible WHERE correlation_id=@id
     ) SELECT b.id,b.name,b.avatar_shape avatarShape,b.avatar_color avatarColor FROM members m
-    JOIN bots b ON b.id=m.id AND b.user_id=@userId GROUP BY b.id ORDER BY MIN(m.seq),b.id`).all({ userId, id: row.id }) as ExchangeParticipant[];
+    JOIN bots b ON b.id=m.id AND b.user_id=@userId GROUP BY b.id ORDER BY MIN(m.seq),b.id`).all({ ...args, id: row.id }) as ExchangeParticipant[];
     return { ...row, participants };
   });
   return { exchanges, nextBefore: rows.length > limit ? exchanges.at(-1)!.firstSeq : null };

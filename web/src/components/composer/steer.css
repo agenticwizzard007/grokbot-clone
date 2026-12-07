@@ -13,5 +13,14 @@
 .app .composer .composer__cta:disabled { opacity: 0.48; cursor: default; }
 .composer__cta--label:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 2px; }
 
+/* Reserve the hint's wrapped height while idle so starting or finishing a reply
+   never moves the transcript. The desktop safety note shares the same space. */
+.composer__guidance { display: grid; margin-top: 8px; }
+.app .composer__guidance > .composer__note { grid-area: 1 / 1; margin: 0; }
+.composer__steer-hint {
+  grid-area: 1 / 1; margin: 0; padding: 0 4px;
+  color: var(--color-text-secondary); font-size: 12px; line-height: 16px; text-align: center;
+}
+
 /* B12.2 bubble tags on the person's messages. */
 .bubble__steer-tag { display: block; margin-top: 2px; font-size: 12px; line-height: 16px; font-weight: 500; opacity: 0.8; }

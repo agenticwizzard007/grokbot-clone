@@ -18,7 +18,9 @@ if (requestedRoutes?.some(name => !ROUTES.some(route => route.name === name))) t
 const selected = ROUTES.filter(route => !requestedRoutes || requestedRoutes.includes(route.name));
 const total = selected.length * baselineSpec.widths.length * baselineSpec.themes.length;
 if (!requestedRoutes && total !== baselineSpec.routeViews) throw new Error(`Expected ${baselineSpec.routeViews} route views, configured ${total}`);
-const fingerprint = createHash('sha256').update(fs.readFileSync(new URL(import.meta.url))).update(JSON.stringify(baselineSpec)).digest('hex');
+// Review expectations affect comparison, not the pinned checkout's capture.
+const { reviewedDifferences: _reviews, ...captureSpec } = baselineSpec;
+const fingerprint = createHash('sha256').update(fs.readFileSync(new URL(import.meta.url))).update(JSON.stringify(captureSpec)).digest('hex');
 const recorded = fs.existsSync(path.join(output, 'baseline.json')) ? JSON.parse(fs.readFileSync(path.join(output, 'baseline.json'), 'utf8')) : null;
 const validBaseline = recorded?.fingerprint === fingerprint && recorded?.passed === baselineSpec.routeViews;
 
@@ -65,8 +67,8 @@ try {
     const pending = new Set(); let lastRequest = 0;
     page.on('request', request => {
       const url = new URL(request.url());
-      if (url.origin === server.base && (['/api/handoff-settings', '/api/handoff-task-links'].includes(url.pathname)
-        || /^\/api\/bots\/[^/]+\/flow$/.test(url.pathname))) {
+      if (url.origin === server.base && url.pathname.startsWith('/api/')
+        && ['fetch', 'xhr'].includes(request.resourceType())) {
         pending.add(request); lastRequest = Date.now();
       }
     });
@@ -82,7 +84,7 @@ try {
         if (route.signedOut) await context.clearCookies();
         if (route.code) await page.route('**/api/auth/phone/start', request => request.fulfill({ json: { id: 'layout-code', delivery: 'sent', textNumber: null, line: null } }));
         const hash = route.hash.replace('{bot}', server.fixture.bot.id).replace('{room}', server.fixture.room);
-        const setups = route.name === 'chat' ? page.waitForResponse(response => new URL(response.url()).pathname === `/api/bots/${server.fixture.bot.id}/coworker-setups`) : null;
+        const setups = baseline && route.name === 'chat' ? page.waitForResponse(response => new URL(response.url()).pathname === `/api/bots/${server.fixture.bot.id}/coworker-setups`) : null;
         // Attach a handler immediately: an earlier navigation failure must not leave
         // this response wait as an unhandled rejection that aborts the remaining views.
         setups?.catch(() => {});
@@ -119,16 +121,27 @@ try {
           await markdown.scrollIntoViewIfNeeded();
           await markdown.locator('h1, h2, p').first().waitFor();
         }
-        // HO-I enables task and message actions after its policy request resolves.
-        // Wait for Flow and handoff responses and their renders before measuring boxes.
+        // A lazy route starts its own data reads only after its skeleton leaves.
+        // Settings also use plain status text while loading. Preserve the explicit
+        // chat-loading fixture, but never snapshot a transient settings placeholder.
+        await page.locator('.skeleton-page:visible, .skeleton-tasks:visible, .skeleton-tasks-board:visible, .skeleton-details:visible, .skeleton-setup:visible, .settings-page-loading:visible, .artifact-skeleton:visible').first().waitFor({ state: 'hidden' });
+        if (route.state !== 'loading') await page.getByRole('status').filter({ hasText: /^Loading\b/ }).first().waitFor({ state: 'hidden' });
+        // These panels fetch data after their route skeleton disappears. Compare
+        // the loaded fixture, not a transient learning form or usage placeholder.
+        if (route.name === 'bot-settings-learning' || route.name === 'settings-learning') await page.locator('.learning-flags').waitFor();
+        if (route.name === 'settings-subscriptions') {
+          await page.locator('.subscription-settings .settings-billing button:not([disabled])').first().waitFor();
+          // The default fixture has no connected plans.
+          await page.locator('.subscription-settings .status-empty').waitFor();
+        }
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        // Wait after the route has rendered and started its effects. EventSource
+        // stays open and is not tracked with the local data requests.
         const deadline = Date.now() + 15000;
         while (pending.size || Date.now() - lastRequest < 500) {
-          if (Date.now() > deadline) throw new Error(`${key}: Flow and handoff data did not settle`);
+          if (Date.now() > deadline) throw new Error(`${key}: route data did not settle`);
           await page.waitForTimeout(50);
         }
-        // Artifact cards load separately from their route; their placeholders also
-        // change Page height. The deliberate chat-loading state remains measurable.
-        await page.locator('.skeleton-page:visible, .skeleton-tasks:visible, .skeleton-tasks-board:visible, .skeleton-details:visible, .skeleton-setup:visible, .settings-page-loading:visible, .artifact-skeleton:visible').first().waitFor({ state: 'hidden' });
         await page.evaluate(() => document.fonts.ready);
         const result = await page.evaluate(() => {
           // Ignore transient chat scroll restoration when comparing structure.

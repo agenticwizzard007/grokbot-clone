@@ -58,7 +58,7 @@ import { localAccess } from '../computers/local-access.js';
 import { currentComputerRevision, executionAudience } from '../usage-context.js';
 import { approvalBinding } from '../security/approval.js';
 import { acceptJob, beginJob, finishJob, recoverJobs, beginTool, finishTool } from './jobs.js';
-import { newStopGateTurn, stopGatesAtAccept } from './stop-gates.js';
+import { newStopGateTurn, stopGatesAtAccept, stopGateModes } from './stop-gates.js';
 import { applySteers, convertSteersAtTurnEnd } from './steer.js';
 import { afterCommit } from '../lib/commit-effects.js';
 import { BrowserRecovery } from './browser-recovery.js';
@@ -644,7 +644,7 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
       iterations++;
       ctx.learningIteration=iterations;
       // turn_retry (PAR-01, PAR-02): the model call alone is retried, never a tool call. Off = as main.
-      const result = await withTurnRetry<{ output: any[] }>({ userId, botId, jobId, signal: ctrl.signal, ...retryProvider(),
+      const result = await withTurnRetry<{ output: any[]; gateNote?: string | null }>({ userId, botId, jobId, signal: ctrl.signal, ...retryProvider(),
         onWait: detail => setLive(botId, { activity: { kind: 'thinking', detail, since: now() } }),
         // overflow_recovery (MPR-35.3): one forced compaction and one more call. Off = as main.
         recover: overflowRecovery({ userId, botId, jobId, signal: ctrl.signal, ...retryProvider(),
@@ -655,7 +655,10 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
         const ranTool = () => toolRows.length !== toolsBefore || !!nativeBoundary || !!nativeFailure;
         callFacts.set(ctx, facts);
         try {
-          const result = await withNativeTools(userId, nativeCall, () => callModel(ctx, tools, ctrl.signal));
+          const result = await withNativeTools(userId, nativeCall, () => callModel(ctx, tools, ctrl.signal, output => {
+            if (nativeBoundary || output.some(item => item.type === 'function_call') || !replyText(output).trim()) return null;
+            return stopGatesAtAccept({ userId, botId, jobId, replyText: replyText(output), toolRows, turn: stopGates, beforePublish: true });
+          }));
           facts.toolCall ||= ranTool() || result.output.some((o: any) => o.type === 'function_call');
           return { ok: true, result, facts };
         } catch (error) {
@@ -675,7 +678,7 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
         if (!finalText.trim()) throw new Error('The model ended without a reply. Please retry your request.');
         // Stop gates (flag stop_gates, per kind stop_gates_<kind>). Off and log accept the reply (log records, S13).
         // A kind that is on returns one hidden note (B9.2): the same turn continues, at most 2 notes (S14). Never throws.
-        const gateNote = stopGatesAtAccept({ userId, botId, jobId, replyText: finalText, toolRows, turn: stopGates });
+        const gateNote = result.gateNote;
         if (gateNote) { appendHistory(botId, [{ role: 'user', content: gateNote }]); continue; }
         break;
       }
@@ -1176,10 +1179,11 @@ function failureCause(error: unknown, facts: { streamedText: boolean; toolDispat
 const planFallbackNotices = new WeakSet<ToolCtx>();
 /** The display name of the model the current generation runs on, for the live status after native tool results. */
 const runModelNames = new WeakMap<ToolCtx, string>();
-async function callModel(ctx: ToolCtx, toolsPromise: Promise<any[]>, signal: AbortSignal, refreshes=0, setupRetries=0): Promise<{ output: any[] }> {
+async function callModel(ctx: ToolCtx, toolsPromise: Promise<any[]>, signal: AbortSignal, acceptReply: (output: any[]) => string | null, refreshes=0, setupRetries=0): Promise<{ output: any[]; gateNote?: string | null }> {
   const { botId, userId } = ctx;
   const bot = pinnedBot(getBotRow(botId), ctx.jobId); // S16 per_bot_binding on: model, effort and Fast pinned for the run
   const operational = !isConfiguring(botId);
+  const gateBeforePublish = [...stopGateModes(userId).values()].includes('on');
   const prepareStart = performance.now();
   const preparedRevision=contextRevision(userId,botId);
   let model = modelFor(bot.model);
@@ -1221,7 +1225,7 @@ async function callModel(ctx: ToolCtx, toolsPromise: Promise<any[]>, signal: Abo
   checkModelBudget();
   if(preparedRevision!==contextRevision(userId,botId)){
     if(refreshes>=3)throw new Error('Knowledge changed repeatedly while preparing context. Retry with the latest version.');
-    return callModel(ctx,toolsPromise,signal,refreshes+1,setupRetries);
+    return callModel(ctx,toolsPromise,signal,acceptReply,refreshes+1,setupRetries);
   }
   modelSnapshots.set(ctx,{systemPrompt:prompt,contextWindow:info?.context,model,provider:llmProvider(),contextRevision:preparedRevision});
   const { tools, manifest } = assembleToolCatalog(allTools);
@@ -1328,7 +1332,7 @@ async function callModel(ctx: ToolCtx, toolsPromise: Promise<any[]>, signal: Abo
     flushTimer = undefined;
     // Validate the entire active response before any row or SSE text is emitted.
     // Checking only a prefix misses refusals copied later in an otherwise normal reply.
-    if (operational || !isConfiguring(botId)) return;
+    if (operational || gateBeforePublish || !isConfiguring(botId)) return;
     const b: RowBody = { type: 'message', role: 'assistant', text, streaming, ...turnAudience(ctx) };
     if (msgSeq === null) msgSeq = appendRow(botId, 'message', b).seq;
     else updateRow(botId, msgSeq, b);
@@ -1412,21 +1416,23 @@ async function callModel(ctx: ToolCtx, toolsPromise: Promise<any[]>, signal: Abo
       (isSetupRefusal(text) || (final.output ?? []).some((item: any) => isSetupRefusal(messageText(item)))))) {
     clearDraft();
     if (setupRetries >= 2) throw new Error('The model repeatedly returned an obsolete setup response. Please retry your request.');
-    return callModel(ctx, toolsPromise, signal, refreshes, setupRetries + 1);
+    return callModel(ctx, toolsPromise, signal, acceptReply, refreshes, setupRetries + 1);
   }
-  if (operational) {
+  const gateNote = acceptReply(final.output ?? []);
+  if (gateNote) clearDraft();
+  if (operational || gateBeforePublish) {
     // No message to replace the preview with (for example only tool calls): withdraw it.
     if (!(final.output ?? []).some((item: any) => item.type === 'message' && messageText(item))) clearDraft();
-    const replyText = routineReplyFilter({ userId, botId, jobId: ctx.jobId, output: final.output ?? [], text: messageText });
+    const filteredText = gateNote ? messageText : routineReplyFilter({ userId, botId, jobId: ctx.jobId, output: final.output ?? [], text: messageText });
     for (const item of final.output ?? []) {
-      if (item.type !== 'message' || !messageText(item) || !replyText(item)) continue;
+      if (item.type !== 'message' || !messageText(item) || !filteredText(item)) continue;
       const citations = (item.content ?? []).flatMap((part: any) => (part.annotations ?? []).filter((a: any) => a.url).map((a: any) => ({ url: a.url, title: a.title })));
-      appendRow(botId, 'message', { type: 'message', role: 'assistant', text: replyText(item), streaming: false, citations: citations.length ? citations : undefined, ...turnAudience(ctx) });
-      noteShown(ctx);
-      if (!ctx.roomId && executionAudience(botId) !== 'internal') db.prepare('UPDATE bots SET unread = unread + 1 WHERE id=?').run(botId);
+      appendRow(botId, 'message', { type: 'message', role: 'assistant', text: filteredText(item), streaming: false, citations: citations.length ? citations : undefined, ...turnAudience(ctx), ...(gateNote ? { audience: 'internal' } : {}) });
+      if (!gateNote) noteShown(ctx);
+      if (!gateNote && !ctx.roomId && executionAudience(botId) !== 'internal') db.prepare('UPDATE bots SET unread = unread + 1 WHERE id=?').run(botId);
     }
   }
-  return { output: tagOutput(final.output ?? [], model) };
+  return { output: tagOutput(final.output ?? [], model), gateNote };
 }
 
 /** Loads the app catalog (cached by composio.ts) for display names, waiting at most 2 s; labels fall back to words. */

@@ -17,8 +17,9 @@ export function AgentExchangeGroup({ group, botId, generation }: { group: Exchan
   const [state, setState] = useState({ messages: [] as AgentExchangeMessage[], loading: false, error: false, more: false });
   const panelId = useId();
   const participants = useMemo(() => [...new Map(group.exchanges.flatMap(exchange => exchange.participants).map(bot => [bot.id, bot])).values()], [group]);
+  const peers = participants.filter(bot => bot.id !== botId);
   const count = group.exchanges.reduce((total, exchange) => total + exchange.messageCount, 0);
-  const label = `${count} ${count === 1 ? 'message' : 'messages'} with ${participants.length} ${participants.length === 1 ? 'Bot' : 'Bots'}`;
+  const label = `${count} ${count === 1 ? 'message' : 'messages'} with ${peers.length} ${peers.length === 1 ? 'Bot' : 'Bots'}`;
   const version = group.exchanges.map(e => `${e.id}:${e.version}:${e.lastSeq}`).join('|');
   useEffect(() => {
     if (!open) return;
@@ -45,9 +46,9 @@ export function AgentExchangeGroup({ group, botId, generation }: { group: Exchan
     <button type="button" className="agent-exchange__toggle" aria-label={label} aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(value => !value)}>
       <span>{count} {count === 1 ? 'message' : 'messages'} with</span>
       <span className="agent-exchange__avatars" aria-hidden="true">
-        {participants.slice(0, 3).map(bot => <BotAvatarFor key={bot.id} bot={bot} size={12} />)}
+        {peers.slice(0, 3).map(bot => <BotAvatarFor key={bot.id} bot={bot} size={12} />)}
       </span>
-      <span>{participants.length} {participants.length === 1 ? 'Bot' : 'Bots'}</span>
+      <span>{peers.length} {peers.length === 1 ? 'Bot' : 'Bots'}</span>
     </button>
     {open && <div id={panelId} className={`agent-exchange__panel${full ? ' is-full' : ''}`} role="region" aria-label="Bot conversation">
       <ol className="agent-exchange__messages">

@@ -28,7 +28,9 @@ export function reviewCoordination() {
  // No self-generated job/request chatter in the wake fingerprint. This avoids
  // supervisor turns perpetually waking themselves. Event cursor remains durable.
  const requestVersions=db.prepare("SELECT id,status,revision FROM coordination_requests WHERE user_id=? AND kind='request' ORDER BY seq").all(userId);
- const sourceReviewAttempt=state.humanSources.pending?(db.prepare("SELECT COUNT(*) n FROM coordination_wakes WHERE user_id=? AND status IN ('completed','failed')").get(userId) as any).n:0;
+ // Successful reviews may continue paging pending sources. A failed review is
+ // not new source work and must wait for a real source or authority change.
+ const sourceReviewAttempt=state.humanSources.pending?(db.prepare("SELECT COUNT(*) n FROM coordination_wakes WHERE user_id=? AND status='completed'").get(userId) as any).n:0;
  const sourceVersion=sha256(JSON.stringify([state.sourceVersions.agents,state.sourceVersions.workflows,state.sourceVersions.artifacts,state.sourceVersions.deliveries,
  state.sourceVersions.operational,state.sourceVersions.humanSources,state.sourceVersions.directJobs,sourceReviewAttempt,requestVersions]));
  const previousCursor=readNativeCursor(userId,'coordination');
@@ -51,7 +53,7 @@ export function reviewCoordination() {
  const recent=(db.prepare("SELECT COUNT(*) n FROM coordination_wakes WHERE user_id=? AND job_id IS NOT NULL AND created_at>?").get(userId,now()-3600000) as any).n;
  if(recent>=8 || s.last_review_at && now()-s.last_review_at<60000)return;
  if(!wake||!coordinationRuntime()||botOccupied(primary)||db.prepare("SELECT 1 FROM coordination_wakes WHERE user_id=? AND status='admitted'").get(userId))return;
- const jobId=coordinationRuntime()!.enqueue(primary,{type:'system',audience:'internal',coordinationWakeId:wake.id,text:`[Team review] Review current operational facts and blockers. Follow up through tracked workflows/internal requests only when needed. Respect pending human decisions and worker setup. Never claim verification or delivery from model text. No user message is required.\n${coordinationPrompt(userId,primary)}`});
+ const jobId=coordinationRuntime()!.enqueue(primary,{type:'system',audience:'internal',coordinationWakeId:wake.id,text:`[Team review] Review current operational facts and blockers. Follow up through tracked workflows/internal requests only when needed. Respect pending human decisions and worker setup. Never claim verification or delivery from model text. No user message is required. After completing the review, call stay_silent to finish without a reply. An empty final response alone does not complete the turn.\n${coordinationPrompt(userId,primary)}`});
  const j=db.prepare('SELECT user_id,bot_id FROM agent_jobs WHERE id=?').get(jobId) as any;if(!j||j.user_id!==userId||j.bot_id!==primary)throw new Error('Review admission did not return an owned durable job.');
  db.prepare("UPDATE coordination_wakes SET status='admitted',job_id=?,updated_at=? WHERE id=? AND status='pending'").run(jobId,now(),wake.id);
  db.prepare('UPDATE coordination_supervision SET source_cursor=? WHERE user_id=?').run(wake.source_cursor,userId);
