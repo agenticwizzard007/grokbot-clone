@@ -55,6 +55,32 @@ function bot() {
 }
 const post = (url: string, body = {}) => app.request(`/api${url}`, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
+for (const legacy of [false, true]) test(`chat-1: schema-only initialization supplies dispatch job ownership, legacy=${legacy}`, () => {
+  const script = `
+    import assert from 'node:assert/strict';
+    globalThis.fetch = async () => { throw new Error('External requests are forbidden'); };
+    const { db } = await import('./server/src/db.js');
+    if (${legacy}) {
+      db.exec(\`CREATE TABLE tool_dispatches (bot_id TEXT NOT NULL, call_id TEXT NOT NULL,
+        tool TEXT NOT NULL, arguments_hash TEXT NOT NULL, state TEXT NOT NULL,
+        created_at INTEGER NOT NULL, finished_at INTEGER, PRIMARY KEY(bot_id,call_id))\`);
+      db.prepare('INSERT INTO tool_dispatches VALUES (?,?,?,?,?,?,?)').run('fixture', 'prior-call', 'save_file', 'fixture', 'uncertain', 1, 2);
+    }
+    // Do not import jobs.ts: schema initialization must include this migration on its own.
+    await import('./server/src/agent/job-schema.js');
+    const column = db.prepare('PRAGMA table_info(tool_dispatches)').all().find(c => c.name === 'job_id');
+    assert.ok(column, 'tool_dispatches.job_id must exist before runtime imports');
+    assert.equal(column.type, 'TEXT');
+    if (${legacy}) assert.deepEqual(db.prepare('SELECT call_id,state,job_id FROM tool_dispatches').get(),
+      { call_id: 'prior-call', state: 'uncertain', job_id: null });
+    db.close();
+  `;
+  const child = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '--eval', script], {
+    env: { ...process.env, DB_PATH: path.join(root, `schema-${legacy}.db`) }, encoding: 'utf8', timeout: 30_000,
+  });
+  assert.equal(child.status, 0, child.stderr);
+});
+
 for (const inHistory of [false, true]) test(`chat-2: restart answers A then queued B once, original history present=${inHistory}`, async () => {
   const id = bot(), a = 'Question A: describe oranges.', b = 'Question B: describe violets.';
   appendRow(id, 'message', { type: 'message', role: 'user', text: a });
