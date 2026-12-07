@@ -151,6 +151,9 @@ api.use('/*', async (c, next) => {
   return requireUser(c, next);
 });
 
+// This API has no platform signup administration; the platform server owns those routes.
+api.get('/platform/signup', c => c.json({ admin: false }));
+
 // R2F-019: byte caps before any JSON is parsed on Bot, card answer and approval routes.
 api.use('/bots', apiBodyLimit);
 api.use('/bots/*', apiBodyLimit);

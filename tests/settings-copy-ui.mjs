@@ -23,6 +23,12 @@ try {
   for (const width of [390, 1280]) {
     const context = await browser.newContext({ viewport: { width, height: 900 }, timezoneId: 'Europe/Malta', reducedMotion: 'reduce' });
     await context.addCookies([{ name: 'swarm_session', value: 'layout-test-token', url: server.base }]);
+    // Standalone has no platform administration, but discovery must return JSON instead of 404.
+    const signup = await context.request.get(`${server.api}/api/platform/signup`);
+    assert.equal(signup.status(), 200);
+    assert.match(signup.headers()['content-type'], /application\/json/);
+    assert.deepEqual(await signup.json(), { admin: false });
+    assert.equal((await context.request.put(`${server.api}/api/platform/signup`, { data: { mode: 'open' } })).status(), 404, 'Standalone exposes no signup write handler');
     await context.addInitScript(id => localStorage.setItem('swarm.selectedBot', id), server.fixture.bot.id);
     // Record any notice paint that shows Markdown link syntax, from the very first frame.
     await context.addInitScript(() => {
@@ -67,6 +73,18 @@ try {
     await page.goto(`${server.base}/#settings/general`);
     const general = page.locator('.settings-general .layout-row').filter({ hasText: 'Time zone' });
     await general.waitFor();
+    const themeRow = page.locator('.settings-general .layout-row').filter({ has: page.getByRole('radiogroup', { name: 'Theme', exact: true }) });
+    for (const [theme, description] of [
+      ['Dark', 'Dark uses a dark appearance.'],
+      ['Light', 'Light uses a light appearance.'],
+      ['System', 'System follows your device’s appearance.'],
+    ]) {
+      await themeRow.getByRole('radio', { name: theme, exact: true }).click();
+      await themeRow.getByText(description, { exact: true }).waitFor();
+      assert.equal(await themeRow.locator('.layout-row__subtitle').innerText(), description);
+      assert.equal(await themeRow.getByRole('radio', { name: theme, exact: true }).getAttribute('aria-checked'), 'true');
+      await themeRow.screenshot({ path: `.context/settings-theme-${theme.toLowerCase()}-${width}.png` });
+    }
     assert.equal(await general.locator('.layout-row__subtitle').innerText(), 'Not set (using UTC)');
     await general.getByRole('button', { name: 'Change', exact: true }).click();
     await page.waitForURL(/#settings\/account$/);
@@ -107,7 +125,7 @@ try {
     await page.locator('.agents-settings').screenshot({ path: `.context/settings-agents-loops-${width}.png` });
     assert.deepEqual(errors, []);
     await context.close();
-    console.log(`PASS settings copy, time zone and Loops card at ${width}px`);
+    console.log(`PASS standalone signup, theme copy, time zone and Loops card at ${width}px`);
   }
 } finally {
   await browser.close();
