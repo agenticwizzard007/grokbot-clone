@@ -78,6 +78,37 @@ verify() {
   spctl --assess --type execute --verbose=2 "$app" 2>&1 || true
 }
 
+launch_hidden() {
+  local bundle="$1" output="$2" help
+  shift 2
+  help="$(open -h 2>&1 || true)"
+  # -n isolates this build from an installed Swarm with the same bundle ID.
+  # -W keeps this launcher alive until the app exits; its status is not the app's exit code.
+  if [[ "$help" == *--stdout* && "$help" == *--stderr* ]]; then
+    exec open -g -j -n -W --stdout "$output" --stderr "$output" "$bundle" --args "$@"
+  else
+    exec open -g -j -n -W "$bundle" --args "$@"
+  fi
+}
+
+app_pids() {
+  local binary candidate executable
+  binary="$(cd "$1" && pwd -P)/Contents/MacOS/Swarm"
+  # macOS ps comm is the executable path without arguments. Compare literally, including spaces.
+  # Never match just Swarm or its bundle ID: the owner's installed app may also be running.
+  ps -axww -o pid= -o comm= | while read -r candidate executable; do
+    if [[ "$executable" == "$binary" ]]; then printf '%s\n' "$candidate"; fi
+  done
+}
+
+stop_app() {
+  local bundle="$1" candidate waited=0
+  for candidate in $(app_pids "$bundle"); do kill -TERM "$candidate" 2>/dev/null || true; done
+  while [[ -n "$(app_pids "$bundle")" ]] && (( waited < 5 )); do sleep 1; waited=$((waited + 1)); done
+  # Bound cleanup even if the app ignores TERM, rechecking the exact binary path before killing.
+  for candidate in $(app_pids "$bundle"); do kill -KILL "$candidate" 2>/dev/null || true; done
+}
+
 smoke() {
   local native=x64 log="$HOME/Library/Logs/Swarm/Swarm.log" out stamp pid
   [[ "$(uname -m)" == arm64 ]] && native=arm64
@@ -93,7 +124,7 @@ smoke() {
   rm -f "$log"
   out="$(mktemp -t swarm-smoke)"
   stamp="$(mktemp -t swarm-smoke-start)"
-  "$app/Contents/MacOS/Swarm" >"$out" 2>&1 &
+  launch_hidden "$app" "$out" >"$out" 2>&1 &
   pid=$!
   local waited=0
   while (( waited < 20 )); do
@@ -119,7 +150,8 @@ smoke() {
   log show --style compact --last 2m --predicate 'subsystem == "so.swarms.app"' 2>/dev/null | tail -n 20 || true
   echo '-- stdout/stderr (last 40 lines)'
   tail -n 40 "$out" || true
-  if [[ "$alive" == yes ]]; then kill "$pid" 2>/dev/null || true; fi
+  stop_app "$app"
+  kill "$pid" 2>/dev/null || true
   wait "$pid" 2>/dev/null || true
   local reports
   reports="$(find "$HOME/Library/Logs/DiagnosticReports" /Library/Logs/DiagnosticReports -maxdepth 1 -name 'Swarm*' -newer "$stamp" 2>/dev/null || true)"
@@ -201,15 +233,20 @@ parity_smoke() {
     fi
     base="$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).base)' "$info")"
     # -serverAddress is read through the argument domain (not saved), so the first load is local too.
-    "$debug_app/Contents/MacOS/Swarm" -serverAddress "$base" --parity-server "$base" --parity-scenario "$name" \
+    launch_hidden "$debug_app" "$dir/app.log" -serverAddress "$base" --parity-server "$base" --parity-scenario "$name" \
       --parity-info "$info" --parity-out "$dir" --parity-timeout 120 > "$dir/app.log" 2>&1 &
     pid=$!
     waited=0
     while kill -0 "$pid" 2>/dev/null && (( waited < 180 )); do sleep 1; waited=$((waited + 1)); done
-    if kill -0 "$pid" 2>/dev/null; then kill "$pid" 2>/dev/null || true; echo "The app did not finish within 180 s."; fi
+    if kill -0 "$pid" 2>/dev/null; then
+      stop_app "$debug_app"
+      kill "$pid" 2>/dev/null || true
+      echo "The app did not finish within 180 s."
+    fi
     code=0; wait "$pid" 2>/dev/null || code=$?
+    if (( waited >= 180 )); then code=124; fi
     kill "$server" 2>/dev/null || true; wait "$server" 2>/dev/null || true
-    echo "-- parity-result.json (exit $code)"
+    echo "-- parity-result.json (launcher exit $code)"
     cat "$dir/parity-result.json" 2>/dev/null || { echo '(none)'; tail -n 40 "$dir/app.log"; }
     if [[ "$code" == 0 ]] && node -e 'process.exit(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).ok === true ? 0 : 1)' "$dir/parity-result.json" 2>/dev/null; then
       if [[ -s "$dir/parity-$name.png" ]]; then echo "Parity smoke $name passed."; else failed+=("$name (no screenshot)"); fi
