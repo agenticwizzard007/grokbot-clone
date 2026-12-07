@@ -798,6 +798,8 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
     if (e instanceof ShutdownPause || ctrl.signal.reason instanceof ShutdownPause) {
       parked = true;
       parkJob(jobId);
+      // Parked, not running: clients stop showing a live tail until the run resumes after the restart.
+      setLive(botId, { isRunning: false, activity: null, awaiting: null, startedAt: null });
       throw e;
     }
     outcome = ctrl.signal.aborted ? 'interrupted' : 'failed';

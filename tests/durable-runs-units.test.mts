@@ -12,7 +12,7 @@ Object.assign(process.env, { DB_PATH: path.join(root, 'app.db'), FILES_DIR: path
 const { db } = await import('../server/src/db.js');
 await import('../server/src/agent/tools.js');
 const cp = await import('../server/src/agent/checkpoints.js');
-const { finishJob, beginTool, finishTool } = await import('../server/src/agent/jobs.js');
+const { finishJob, beginJob, beginTool, finishTool } = await import('../server/src/agent/jobs.js');
 const { appendHistory, appendRow, getRow } = await import('../server/src/store.js');
 await import('../server/src/computers/job-store.js');
 await import('../server/src/agent/waits.js');
@@ -141,7 +141,7 @@ test('Minor 2 and 3: resumable reflects the real state; earlier conversations an
   const seq = (db.prepare('SELECT report_seq FROM job_checkpoints WHERE job_id=?').get(id) as any).report_seq;
   finishJob(id, true);
   const collapsed = getRow(b.botId, seq)!.body as any;
-  assert.equal(collapsed.text, 'Resumed after an app update'); assert.equal(collapsed.tone, 'info'); assert.equal(collapsed.checkpoint, undefined);
+  assert.equal(collapsed.text, 'Resumed after an app update and restart'); assert.equal(collapsed.tone, 'info'); assert.equal(collapsed.checkpoint, undefined);
 
   // The conversation was cleared while the run was paused: no automatic resume, no Resume button.
   const c = bot(), cleared = job(c);
@@ -190,4 +190,40 @@ test('addendum 3: automatic resume folds computer_job_done follow-ups into the c
   assert.equal(jobRow(fired).state, 'cancelled', 'the fired follow-up turn never answers a second time');
   assert.deepEqual(cp.checkpointComputerJobs(id).map(j => j.id), ['cj-1']);
   assert.match(cp.checkpointPrompt(id, undefined, ['Build (job_id cj-1): {"status":"succeeded"}']), /Background computer jobs from this run.*cj-1/s);
+});
+
+test('fix2 F1: Retry only until the resumed run starts, then one quiet line; F4: stale steps settle when the job finishes', () => {
+  const b = bot(), id = job(b);
+  const tool = (callId: string, status: string) => appendRow(b.botId, 'tool-call', { type: 'tool-call', callId, name: 'tool_call', label: 'Using selected tool', status, args: {}, jobId: id } as any);
+  const planned = tool('planned-1', 'queued');
+  cp.recoverCheckpointJob(id);
+  const note = () => (db.prepare("SELECT body FROM rows WHERE bot_id=? AND json_extract(body,'$.resumed')=1").get(b.botId) as any) && JSON.parse((db.prepare("SELECT body FROM rows WHERE bot_id=? AND json_extract(body,'$.resumed')=1").get(b.botId) as any).body);
+  assert.deepEqual(note().retry, { text: 'Do the long task.' }, 'a run that has not started yet keeps a way on');
+  assert.equal(getRow(b.botId, planned.seq)!.body.status, 'interrupted', 'recovery settles a call that never ran');
+  assert.equal(beginJob(id), true);
+  assert.equal(note().retry, undefined); assert.equal(note().text, 'Resumed after an app update and restart'); assert.equal(note().tone, 'info');
+  // The resumed generation leaves a wrapper row queued and a dispatched one running.
+  const wrapper = tool('wrap-1', 'queued'), ran = tool('ran-1', 'running');
+  beginTool(b.botId, 'ran-1', 'tool_call', 'h', id); finishTool(b.botId, 'ran-1', 'completed');
+  finishJob(id, true);
+  assert.equal(getRow(b.botId, wrapper.seq)!.body.status, 'interrupted');
+  assert.equal((getRow(b.botId, wrapper.seq)!.body as any).summary, 'Not run');
+  assert.equal(getRow(b.botId, ran.seq)!.body.status, 'done');
+  // A job waiting on an approval keeps its planned batch.
+  const c = bot(), waiting = job(c);
+  const queued = appendRow(c.botId, 'tool-call', { type: 'tool-call', callId: 'after-approval', name: 'save_file', label: 'Saving', status: 'queued', args: {}, jobId: waiting } as any);
+  db.prepare('INSERT INTO pending_turns(bot_id,state) VALUES (?,?)').run(c.botId, JSON.stringify({ jobId: waiting, approvalId: 'apr_1', calls: [], outputs: [] }));
+  finishJob(waiting, true);
+  assert.equal(getRow(c.botId, queued.seq)!.body.status, 'queued');
+});
+
+test('fix2 F5: the resume prompt lists tools already described, with their schema_hash', () => {
+  const b = bot(), id = job(b);
+  const ctx = { userId: b.userId, botId: b.botId, jobId: id } as any;
+  cp.checkpointToolStart(id, 'd-1', 'tool_describe', { tool_name: 'GMAIL_FETCH_EMAILS' });
+  cp.checkpointToolResult(ctx, 'd-1', 'tool_describe', { output: JSON.stringify({ name: 'GMAIL_FETCH_EMAILS', schema_hash: 'hash_abc123', parameters: {} }) });
+  cp.checkpointToolStart(id, 'd-2', 'tool_describe', { tool_name: 'shell' });
+  cp.checkpointToolResult(ctx, 'd-2', 'tool_describe', { output: [{ type: 'input_text', text: '{"schema_hash":"hash_shell99"}' }] });
+  const prompt = cp.checkpointPrompt(id);
+  assert.match(prompt, /Tools already described in this run[^.]*GMAIL_FETCH_EMAILS \(schema_hash hash_abc123\), shell \(schema_hash hash_shell99\)\. Do not describe them again\./);
 });
