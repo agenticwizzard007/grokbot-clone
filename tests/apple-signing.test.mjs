@@ -7,7 +7,7 @@ import { X509Certificate, createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import YAML from 'yaml';
 import { AppleAPI, certificateInfo, ensureCertificate, ensureProfile, findBundle, profileCheck, targetGraph, configureTargets, Native, verifyArchive, manualExportOptions, signingEntitlements, command } from '../scripts/apple-signing-bootstrap.mjs';
-import { safeBuildNumberDiagnostic } from '../scripts/apple-ios-build-number.mjs';
+import { BuildNumberError, safeBuildNumberDiagnostic } from '../scripts/apple-ios-build-number.mjs';
 
 const team = 'SYNTHETIC1', future = '2099-01-01T00:00:00Z';
 const dir = mkdtempSync(path.join(tmpdir(), 'ci-signing-tests-'));
@@ -213,7 +213,8 @@ test('pinned intermediate import is idempotent and a checksum mismatch never rea
   let pem = '', imports = 0;
   const native = new Native(dir, '/isolated/ci.keychain-db', dir, team, (_exe, args) => {
     if (args[0] === 'find-certificate') return pem;
-    if (args[0] === 'set-key-partition-list') return '';
+    if (args[0] === 'find-identity') return '0 identities found';
+    if (args[0] === 'set-key-partition-list') assert.fail('Public-only import must not partition an empty keychain');
     assert.equal(args[0], 'import'); imports++; pem = cert.toString(); return '';
   });
   const hashes = { [file]: createHash('sha256').update(bytes).digest('hex') };
@@ -223,6 +224,75 @@ test('pinned intermediate import is idempotent and a checksum mismatch never rea
   writeFileSync(path.join(dir, file), 'wrong certificate');
   await assert.rejects(native.intermediates(() => assert.fail('No download for cached file'), hashes), /checksum/);
   assert.equal(imports, 1);
+});
+
+test('partition setup skips empty caches and counts a cached installer private identity', () => {
+  const calls = [], candidate = certificateInfo(installer, team);
+  let identities = '0 identities found';
+  const native = new Native(dir, '/ci.keychain-db', dir, team, (exe, args, options) => {
+    calls.push(args);
+    assert.equal(exe, 'security'); assert.equal(args.at(-1), '/ci.keychain-db');
+    if (args[0] === 'find-identity') { assert.deepEqual(args, ['find-identity', '-p', 'basic', '/ci.keychain-db']); return identities; }
+    assert.equal(args[0], 'set-key-partition-list'); assert.equal(options?.allowedStatuses, undefined);
+    return '';
+  });
+  assert.equal(native.partition(true), false);
+  assert.throws(() => native.partition(), /No private-key identity was found after import/);
+  assert.equal(calls.filter(c => c[0] === 'set-key-partition-list').length, 0);
+  identities = `1) ${candidate.fingerprint} "${candidate.name}"\n0 valid identities found`;
+  assert.equal(native.partition(true), true);
+  assert.equal(calls.filter(c => c[0] === 'set-key-partition-list').length, 1);
+});
+
+test('only the exact missing-item error with a confirmed empty cache may be ignored before import', () => {
+  for (const status of [1, 44]) for (const empty of [true, false]) for (const allowEmpty of [true, false]) {
+    let failed = false;
+    const error = new BuildNumberError('native tool', `security failed (exit ${status}).`, {
+      command: ['security', 'set-key-partition-list'], stderrTail: 'security: SecItemCopyMatching: The specified item could not be found in the keychain.',
+    });
+    const native = new Native(dir, '/ci.keychain-db', dir, team, (_exe, args) => {
+      if (args[0] === 'find-identity') return failed && empty ? '0 identities found' : `1) ${info.fingerprint} "${info.name}"`;
+      assert.equal(args[0], 'set-key-partition-list'); failed = true; throw error;
+    });
+    if (allowEmpty && empty) assert.equal(native.partition(allowEmpty), false);
+    else assert.throws(() => native.partition(allowEmpty), actual => actual === error);
+  }
+  for (const stderrTail of ['User interaction is not allowed', 'errSecInternalComponent', 'security: an unexpected error']) {
+    const error = new BuildNumberError('native tool', 'security failed (exit 1).', { command: ['security', 'set-key-partition-list'], stderrTail });
+    const native = new Native(dir, '/ci.keychain-db', dir, team, (_exe, args) => {
+      if (args[0] === 'find-identity') return `1) ${info.fingerprint} "${info.name}"`;
+      throw error;
+    });
+    assert.throws(() => native.partition(true), actual => actual === error);
+  }
+});
+
+test('fresh distribution and installer certificates are imported before mandatory partition setup', async () => {
+  for (const record of [fixture('fresh-distribution'), fixture('fresh-installer', 'MAC_INSTALLER_DISTRIBUTION')]) {
+    const folder = mkdtempSync(path.join(dir, 'fresh-cache-'));
+    writeFileSync(path.join(folder, 'keychain-password.txt'), 'synthetic-password', { mode: 0o600 });
+    const candidate = certificateInfo(record, team), events = [];
+    let imported = false;
+    const native = new Native(folder, '/ci.keychain-db', folder, team, (exe, args) => {
+      if (exe === 'openssl') { events.push('pkcs12'); writeFileSync(args[args.indexOf('-out') + 1], 'synthetic', { mode: 0o600 }); return ''; }
+      assert.equal(exe, 'security');
+      if (args[0] === 'find-identity') return imported ? `1) ${candidate.fingerprint} "${candidate.name}"` : '0 identities found';
+      if (args[0] === 'import') { events.push('import'); imported = true; return ''; }
+      if (args[0] === 'set-key-partition-list') { assert.ok(imported); events.push('partition'); return ''; }
+      if (args[0] === 'verify-cert') { events.push('verify'); return ''; }
+      assert.fail('Unexpected signing operation');
+    });
+    native.pending = () => { events.push('key-and-csr'); return record; };
+    assert.equal(native.partition(true), false);
+    const api = { call: async (url, method, request) => {
+      assert.equal(url, '/v1/certificates'); assert.equal(method, 'POST');
+      assert.equal(request.attributes.certificateType, record.attributes.certificateType);
+      assert.equal(request.attributes.csrContent, record.csr); events.push('create-certificate'); return { data: record };
+    } };
+    await ensureCertificate(api, native, record.attributes.certificateType, team, []);
+    assert.deepEqual(events, ['key-and-csr', 'create-certificate', 'pkcs12', 'import', 'partition', 'verify']);
+    assert.equal(readdirSync(folder).some(name => name.startsWith('pkcs12-')), false);
+  }
 });
 
 function archiveFixture(mac = false, extension = false, nativeAppleSignIn = true) {

@@ -167,6 +167,15 @@ four explicit Apple tools and reapplies `apple-tool:,apple:,codesign:` partition
 later public certificate imports reapply them too. Unsigned dry runs do not unlock
 or create signing identities.
 
+Public intermediate certificates do not create private keys. Before partition
+setup, TestFlight checks private-key identities in only the CI keychain using the
+`basic` policy, which includes Mac installer identities. Empty caches skip partition
+setup until the distribution key/certificate is imported. The exact missing-item
+error (exit 1 or 44 on different macOS versions) is tolerated during intermediate
+setup only after confirming the cache is empty. Missing identities or partition
+errors after private-key import remain fatal. Developer ID imports its P12 into a
+separate temporary keychain before any partition operation.
+
 At bootstrap, a missing/rejected cached password triggers recovery of exactly
 `~/.swarm-ci-signing/swarm-ci.keychain-db`: restore the prior search list, delete
 only that CI keychain, write a fresh random 0600 password, create/unlock the cache,
