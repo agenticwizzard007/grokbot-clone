@@ -1,3 +1,4 @@
+import type { NativeSearch } from './native-search.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -55,6 +56,8 @@ export interface RunnerOptions {
   onTextDelta?: (text: string) => void;
   /** Progress from a CLI that cannot stream reply text (Codex exec). */
   onProgress?: (status: string) => void;
+  /** Native web searches are activity records, never Swarm action callbacks. */
+  onSearch?: (search: NativeSearch) => void;
   /** tenant_stream on: Codex names each action in plain words (status keys mapped in cli/bridge.ts). */
   plainProgress?: boolean;
   /** tenant_stream on: the isolated tenant runner sends reply previews and progress before its result. */

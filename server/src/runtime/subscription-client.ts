@@ -1,3 +1,4 @@
+import { validateNativeSearch } from '../cli/native-search.js';
 import { WebSocket } from 'ws';
 import { assertTenant, isTenant } from '../deployment.js';
 import type { RunnerOptions, LoginHandle } from '../cli/hosted.js';
@@ -17,6 +18,8 @@ function connect(options: RunnerOptions, message: Record<string, unknown>) {
   // tenant_stream on (resolved by the hosted stream handler): the worker sends the reply text so far ({type:'delta'})
   // and progress ({type:'progress'}) for a generation. Off, nothing is requested and any such message is ignored, exactly as before.
   const live: Pick<RunnerOptions, 'onTextDelta' | 'onProgress'> = message.operation === 'generate' && options.tenantStream === true ? { onTextDelta: options.onTextDelta, onProgress: options.onProgress } : {};
+  const onSearch = message.operation === 'generate' && (message.params as any)?.webSearch === true ? options.onSearch : undefined;
+  const searchStream = onSearch ? { searchEvents: true } : {};
   const stream = live.onTextDelta || live.onProgress ? { stream: true, ...(options.plainProgress === true ? { plainProgress: true } : {}) } : {};
   // ws derives socketPath from its Unix URL and overwrites a socketPath option.
   const ws = new WebSocket(`ws+unix://${process.env.SWARM_RUNNER_SOCKET}:/cli`, { maxPayload: 8 * 1024 * 1024 });
@@ -44,7 +47,7 @@ function connect(options: RunnerOptions, message: Record<string, unknown>) {
     ws.once('open', () => {
       if (options.signal?.aborted) return abort();
       // S22: the plan account's profile key crosses the boundary; absent means today's profile, exactly as before.
-      ws.send(JSON.stringify({ ...message, ...stream, ...(options.planAccount ? { account: options.planAccount } : {}), tenantId: options.tenantUserId, cols: options.cols, rows: options.rows }));
+      ws.send(JSON.stringify({ ...message, ...stream, ...searchStream, ...(options.planAccount ? { account: options.planAccount } : {}), tenantId: options.tenantUserId, cols: options.cols, rows: options.rows }));
     });
     const toolReply = (id: string, reply: Record<string, unknown>) => {
       if (settled || ws.readyState !== WebSocket.OPEN) return;
@@ -60,6 +63,7 @@ function connect(options: RunnerOptions, message: Record<string, unknown>) {
         // Previews only: the hosted stream handler validates them again and shows progress as fixed text.
         else if (value.type === 'delta') { if (typeof value.text === 'string') live.onTextDelta?.(value.text); }
         else if (value.type === 'progress') { if (typeof value.status === 'string' && PROGRESS_KEY.test(value.status)) live.onProgress?.(value.status); }
+        else if (value.type === 'search') { const search = validateNativeSearch(value.search); if (search) onSearch?.(search); }
         else if (value.type === 'tool_call') {
           // Never give status/catalog/login a capability to execute Swarm tools.
           const pending = callbacks.run(value.call);

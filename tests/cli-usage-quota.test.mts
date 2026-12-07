@@ -208,6 +208,7 @@ test('codex: readUsage reads account/rateLimits/read through the signed-in CLI w
   assert.doesNotMatch(JSON.stringify(usage), /secret@example/);
   const calls = await cli.audit();
   assert.equal(calls[0].args[0], 'app-server');
+  assert.ok(calls[0].args.includes('web_search="disabled"'), 'usage probes cannot search');
   assert.ok(calls[0].args.includes('cli_auth_credentials_store="file"'), 'uses the profile’s own CLI credential store');
   assert.deepEqual(calls.filter(call => call.method).map(call => call.method), ['initialize', 'initialized', 'account/read', 'account/rateLimits/read']);
 });

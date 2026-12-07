@@ -784,7 +784,7 @@ export async function readUsage(params, options = {}) {
     const cwd = await mkdtemp(join(tmpdir(), 'swarm-cli-usage-'));
     try {
       const args = ['app-server', '-c', 'forced_login_method="chatgpt"', '-c', 'model_provider="openai"', '-c', 'features.hooks=false', '-c', 'features.plugins=false',
-        '-c', 'features.apps=false', '-c', 'mcp_servers={}', '-c', 'notify=[]'];
+        '-c', 'features.apps=false', '-c', 'web_search="disabled"', '-c', 'mcp_servers={}', '-c', 'notify=[]'];
       if (options.fileCredentials === true) args.push('-c', 'cli_auth_credentials_store="file"');
       return await controlSession('codex', args, options, cwd, signal, async (request, send) => {
         await request('initialize', { clientInfo: { name: 'swarm', version: '1.0.0' } }, 10_000);
@@ -1185,6 +1185,37 @@ export function claudeReplyPreview(onText) {
   };
 }
 
+/** Native search is reporting only; Swarm action execution still goes through MCP. */
+export function nativeSearchObserver(provider, onSearch, onProgress) {
+  const searches = new Map();
+  const report = (id, status, query) => {
+    if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,256}$/.test(id)) return;
+    const previous = searches.get(id);
+    if (!previous && searches.size >= 512) return;
+    if (previous && previous.status !== 'in_progress') return;
+    const search = { id, status, ...(typeof query === 'string' ? { query: query.slice(0, 2000) } : previous?.query !== undefined ? { query: previous.query } : {}) };
+    if (JSON.stringify(search) === JSON.stringify(previous)) return;
+    searches.set(id, search);
+    if (!previous) onProgress?.('searching');
+    onSearch?.(search);
+  };
+  return event => {
+    if (provider === 'codex') {
+      if (!['item.started', 'item.updated', 'item.completed'].includes(event?.type) || event.item?.type !== 'web_search') return;
+      const item = event.item;
+      report(item.id, event.type === 'item.completed' ? (item.status === 'failed' ? 'failed' : 'completed') : 'in_progress', item.query ?? item.action?.query ?? item.action?.queries?.join('; '));
+      return;
+    }
+    const partial = event?.type === 'stream_event' ? event.event : undefined;
+    if (partial?.type === 'content_block_start' && partial.content_block?.type === 'tool_use' && partial.content_block.name === 'WebSearch') onProgress?.('searching');
+    if (!Array.isArray(event?.message?.content)) return;
+    for (const block of event.message.content) {
+      if (event.type === 'assistant' && block?.type === 'tool_use' && block.name === 'WebSearch') report(block.id, 'in_progress', block.input?.query);
+      if (event.type === 'user' && block?.type === 'tool_result' && searches.has(block.tool_use_id)) report(block.tool_use_id, block.is_error ? 'failed' : 'completed');
+    }
+  };
+}
+
 /** Codex exec emits whole items, not reply tokens: report what it is doing instead. */
 export function codexProgress(onProgress, { plain = false } = {}) {
   return (event) => {
@@ -1192,6 +1223,7 @@ export function codexProgress(onProgress, { plain = false } = {}) {
     if (!event || (event.type !== 'item.started' && event.type !== 'item.completed')) return;
     if (event.item?.type === 'reasoning') onProgress('reasoning');
     else if (event.item?.type === 'agent_message') onProgress('writing');
+    else if (event.item?.type === 'web_search') onProgress('searching');
   };
 }
 
@@ -1291,7 +1323,7 @@ async function generateCodex(params, options, cwd, signal) {
   // for this exact manifest only; keep the sandbox and all Swarm checks intact.
   const args = ['exec', '--json', '--output-schema', schemaFile, '--output-last-message', outputFile,
     '--ignore-user-config', '--ignore-rules', '--skip-git-repo-check', '--ephemeral', '--sandbox', 'read-only',
-    '-c', 'model_provider="openai"', '-c', 'web_search="disabled"',
+    '-c', 'model_provider="openai"', '-c', params.webSearch === true ? 'web_search="live"' : 'web_search="disabled"',
     '-c', options.nativeMcp ? `mcp_servers={swarm={url=${JSON.stringify(options.nativeMcp.url)},http_headers={Authorization=${JSON.stringify('Bearer ' + options.nativeMcp.token)}},enabled_tools=${JSON.stringify(params.nativeTools.map(tool => tool.name))},tool_timeout_sec=${Math.ceil(nativeToolTimeout(params) / 1000)},required=true,default_tools_approval_mode="approve"}}` : 'mcp_servers={}', '-c', 'notify=[]', '-c', 'approval_policy="never"'];
   if (options.fileCredentials === true) args.push('-c', 'cli_auth_credentials_store="file"');
   // shell_tool is the supported command-execution gate. unified_exec alone is
@@ -1314,7 +1346,8 @@ async function generateCodex(params, options, cwd, signal) {
   // Codex exec has no reply token events; its item events become progress for the app.
   const progress = typeof options.onProgress === 'function'
     ? jsonLines(options.plainProgress === true ? plainCodexProgress(options.onProgress) : codexProgress(throttled(options.onProgress, 250))) : undefined;
-  const onStdout = progress ? (chunk) => { options.nativeUsage?.observe(chunk); progress(chunk); return false; } : options.nativeUsage?.observe;
+  const search = params.webSearch === true ? jsonLines(nativeSearchObserver('codex', options.onSearch, options.onProgress)) : undefined;
+  const onStdout = chunk => { options.nativeUsage?.observe(chunk); progress?.(chunk); search?.(chunk); return false; };
   const output = await execute(executable('codex', options), args, { cwd, env: childEnvironment(options.env), signal, input: params.prompt, onStdout });
   aborted(signal);
   if (output.code !== 0) throw diagnostic('codex', output.stderr + output.stdout, 'Codex CLI exited unsuccessfully.');
@@ -1336,13 +1369,15 @@ async function generateCodex(params, options, cwd, signal) {
 async function generateClaude(params, options, cwd, signal) {
   // Observe complete assistant events so Swarm actions accidentally emitted as native
   // tool_use blocks can return to the app before Claude loops on "No such tool" errors.
-  const args = ['-p', '--output-format', 'stream-json', '--verbose', '--json-schema', params.schema, '--tools', '',
+  const args = ['-p', '--output-format', 'stream-json', '--verbose', '--json-schema', params.schema, '--tools', params.webSearch === true ? 'WebSearch' : '',
     '--strict-mcp-config', '--mcp-config', options.nativeMcp ? JSON.stringify({ mcpServers: { swarm: { type: 'http', url: options.nativeMcp.url, headers: { Authorization: 'Bearer ' + options.nativeMcp.token }, alwaysLoad: true, timeout: nativeToolTimeout(params) } } }) : '{"mcpServers":{}}', '--setting-sources', '', '--permission-mode', 'dontAsk',
     '--no-session-persistence', '--disable-slash-commands', options.nativeMcp ? '--restricted' : '--safe-mode', '--settings', options.nativeMcp ? '{"disableAllHooks":true,"forceLoginMethod":"claudeai","autoMemoryEnabled":false,"enabledPlugins":{}}' : '{"disableAllHooks":true,"forceLoginMethod":"claudeai"}',
     '--system-prompt', options.nativeMcp
-      ? 'You are the stateless reasoning engine for Swarm. Follow the supplied conversation roles. Use the registered Swarm MCP tools for all actions and consume their results in this generation. Only application tool results establish execution outcomes. Return the requested final JSON schema with text and an empty tool_calls array.'
-      : 'You are the stateless reasoning engine for Swarm. Follow the supplied conversation roles and return the requested JSON schema. Available Swarm tools are actions for the outer application, not native CLI tools. Put requested actions in tool_calls with JSON-encoded arguments, then stop so Swarm can execute them. Do not attempt native tool_use calls, use local tools, or infer that a Swarm action is unavailable from the CLI tool registry. Only supplied application tool results establish execution outcomes.'];
-  if (options.nativeMcp) args.push('--allowedTools', params.nativeTools.map(tool => `mcp__swarm__${tool.name}`).join(','));
+      ? 'You are the stateless reasoning engine for Swarm. Follow the supplied conversation roles. Use the registered Swarm MCP tools for Swarm actions and consume their results in this generation. Only application tool results establish execution outcomes. Return the requested final JSON schema with text and an empty tool_calls array.'
+      : 'You are the stateless reasoning engine for Swarm. Follow the supplied conversation roles and return the requested JSON schema. Available Swarm tools are actions for the outer application, not native CLI tools. Put requested actions in tool_calls with JSON-encoded arguments, then stop so Swarm can execute them. Do not attempt native tool_use calls for Swarm actions, use local tools, or infer that a Swarm action is unavailable from the CLI tool registry. Only supplied application tool results establish execution outcomes.'];
+  if (params.webSearch === true) args[args.indexOf('--system-prompt') + 1] += ' Native WebSearch is allowed for public information. Cite source URLs in your reply. Fetch pages with Swarm fetch_url; use Swarm browser tools for interactive pages.';
+  const allowedTools = [...(options.nativeMcp ? params.nativeTools.map(tool => `mcp__swarm__${tool.name}`) : []), ...(params.webSearch === true ? ['WebSearch'] : [])];
+  if (allowedTools.length) args.push('--allowedTools', allowedTools.join(','));
   // Partial messages let the app show the reply while Claude writes it.
   const sendPreview = typeof options.onTextDelta === 'function' ? throttled(options.onTextDelta, 80) : undefined;
   const preview = sendPreview ? claudeReplyPreview(sendPreview) : undefined;
@@ -1360,6 +1395,7 @@ async function generateClaude(params, options, cwd, signal) {
   // Explicit metadata distinguishes action envelopes from arbitrary structured
   // output schemas, which may coincidentally contain a field called tool_calls.
   const allowed = new Set((options.nativeMcp ? [] : params.actionNames ?? []).filter(name => Array.isArray(names) && names.includes(name)));
+  const search = params.webSearch === true ? nativeSearchObserver('claude', options.onSearch, options.onProgress) : undefined;
   let actionMessage;
   let actionText;
   let pending = '';
@@ -1367,17 +1403,18 @@ async function generateClaude(params, options, cwd, signal) {
   const onStdout = chunk => {
     options.nativeUsage?.observe(chunk);
     options.planUsage?.observe(chunk);
-    if (!allowed.size && !preview) return false;
+    if (!allowed.size && !preview && !search) return false;
     pending += decoder.write(chunk);
     let end;
     while ((end = pending.indexOf('\n')) >= 0) {
       const line = pending.slice(0, end); pending = pending.slice(end + 1);
       let event;
       try { event = JSON.parse(line); } catch { continue; }
+      search?.(event);
       if (event?.type === 'stream_event') { try { preview?.(event.event); } catch {} continue; }
       if (!allowed.size) continue;
       if (event?.type !== 'assistant' || event.error || event.message?.role !== 'assistant' || !Array.isArray(event.message.content)) continue;
-      const calls = event.message.content.filter(block => block?.type === 'tool_use');
+      const calls = event.message.content.filter(block => block?.type === 'tool_use' && !(params.webSearch === true && block.name === 'WebSearch'));
       if (!calls.length || calls.length > 32 || !calls.every(call => allowed.has(call.name) && call.input && typeof call.input === 'object' && !Array.isArray(call.input))) continue;
       const tool_calls = calls.map(call => ({ name: call.name, arguments: JSON.stringify(call.input) }));
       if (tool_calls.some(call => call.arguments.length > 1_000_000)) throw new RunnerError('CLI action arguments are too large.');
@@ -1841,7 +1878,8 @@ async function connection(url, options) {
     const onTextDelta = text => { if (!closed && controllers.get(message.id) === controller && typeof text === 'string') send({ id: message.id, type: 'delta', text }); };
     const onProgress = status => { if (!closed && controllers.get(message.id) === controller && typeof status === 'string') send({ id: message.id, type: 'progress', status }); };
     // A server with plain progress on asks for it per generation; status keys stay short, never event text.
-    const localOptions = { codexPath: options.codexPath, claudePath: options.claudePath, env: options.env, signal: controller.signal, onToolCall, ...(message.method === 'generate' ? { onTextDelta, onProgress, ...(message.progress === 'plain' ? { plainProgress: true } : {}) } : {}) };
+    const onSearch = search => { if (!closed && controllers.get(message.id) === controller) send({ id: message.id, type: 'search', search }); };
+    const localOptions = { codexPath: options.codexPath, claudePath: options.claudePath, env: options.env, signal: controller.signal, onToolCall, ...(message.method === 'generate' ? { onTextDelta, onProgress, onSearch, ...(message.progress === 'plain' ? { plainProgress: true } : {}) } : {}) };
     // S22: a plan account named by the server runs in its own folder on this computer, or fails closed.
     const job = planAccountEnvironment(message.params?.account, options.env ?? process.env, message.params?.provider ?? (message.params?.account ? 'claude' : undefined)).then(accountEnv => { if (accountEnv) localOptions.env = accountEnv; }).then(() => message.method === 'status' ? checkProviders(localOptions) : message.method === 'catalog' ? readCatalog(message.params, localOptions) : message.method === 'usage' ? readUsage(message.params, localOptions) : runGeneration(message.params, localOptions))
       .then((result) => send({ id: message.id, result }), (error) => send({ id: message.id, error: safeError(error), ...limitFields(error), ...(error instanceof RunnerError && error.contextOverflow === true ? { contextOverflow: true } : {}) }))

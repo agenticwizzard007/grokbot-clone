@@ -321,3 +321,15 @@ test('personal WS cancellation and deadline release pending callback replies', a
     assert.match(reply.error, cancel ? /cancelled/ : /timed out/);
   }
 });
+
+for (const provider of ['codex', 'claude']) test(`${provider}: native search coexists with the exact Swarm MCP manifest`, async t => {
+  const f = await fixture(t, provider);
+  await runGeneration(request(provider, { webSearch: true }), { ...f.options, onToolCall: async () => ({ output: 'fixture result' }) });
+  const { args } = (await f.events()).find(event => event.kind === 'start');
+  if (provider === 'codex') assert.ok(args.includes('web_search="live"'));
+  else {
+    assert.equal(args[args.indexOf('--tools') + 1], 'WebSearch');
+    assert.equal(args[args.indexOf('--allowedTools') + 1], 'mcp__swarm__SWARM_READ,WebSearch');
+    assert.ok(!args.includes('WebFetch'));
+  }
+});

@@ -1,0 +1,79 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, test } from 'node:test';
+import { nativeSearchObserver } from '../companion/cli-bridge.mjs';
+import { validateNativeSearch } from '../server/src/cli/native-search.js';
+
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-native-search-'));
+Object.assign(process.env, { DB_PATH: path.join(temp, 'fixture.db'), FILES_DIR: path.join(temp, 'files'), SESSION_SECRET: 'native-search-fixture', INKBOX_TUNNEL: '0' });
+const { db } = await import('../server/src/db.js');
+const { createBot } = await import('../server/src/bots.js');
+const { nativeSearchLog } = await import('../server/src/agent/native-search.js');
+const { listRows } = await import('../server/src/store.js');
+const { botActivity } = await import('../server/src/activity/events.js');
+db.prepare('INSERT INTO users(id,email,name,created_at) VALUES (?,?,?,?)').run('search_fixture', 'search@example.test', 'Search fixture', Date.now());
+after(() => { db.close(); fs.rmSync(temp, { recursive: true, force: true }); });
+
+test('Codex search updates retain queries, deduplicate phases, and ignore other tools', () => {
+  const seen: any[] = [], progress: string[] = [];
+  const observe = nativeSearchObserver('codex', search => seen.push(search), status => progress.push(status));
+  observe({ type: 'item.started', item: { type: 'web_search', id: 'search1' } });
+  observe({ type: 'item.updated', item: { type: 'web_search', id: 'search1', action: { queries: ['fixture sushi', 'fixture Prague'] } } });
+  observe({ type: 'item.completed', item: { type: 'web_search', id: 'search1' } });
+  observe({ type: 'item.completed', item: { type: 'web_search', id: 'search1' } });
+  observe({ type: 'item.started', item: { type: 'mcp_tool_call', id: 'tool1', tool: 'WebSearch' } });
+  assert.deepEqual(seen, [
+    { id: 'search1', status: 'in_progress' },
+    { id: 'search1', status: 'in_progress', query: 'fixture sushi; fixture Prague' },
+    { id: 'search1', status: 'completed', query: 'fixture sushi; fixture Prague' },
+  ]);
+  assert.deepEqual(progress, ['searching']);
+});
+
+test('Claude search maps partial progress, complete queries and error results without replaying tools', () => {
+  const seen: any[] = [], progress: string[] = [];
+  const observe = nativeSearchObserver('claude', search => seen.push(search), status => progress.push(status));
+  observe({ type: 'stream_event', event: { type: 'content_block_start', content_block: { type: 'tool_use', name: 'WebSearch', id: 'toolu_fixture' } } });
+  assert.deepEqual(seen, []);
+  assert.deepEqual(progress, ['searching']);
+  const event = { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'WebSearch', id: 'toolu_fixture', input: { query: 'fixture sushi' } }] } };
+  observe(event); observe(event);
+  observe({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'unrelated', is_error: true }, { type: 'tool_result', tool_use_id: 'toolu_fixture', is_error: true }] } });
+  assert.deepEqual(seen, [
+    { id: 'toolu_fixture', status: 'in_progress', query: 'fixture sushi' },
+    { id: 'toolu_fixture', status: 'failed', query: 'fixture sushi' },
+  ]);
+});
+
+test('search metadata is bounded and validated at the transport boundary', () => {
+  for (const value of [null, {}, { id: 'bad id', status: 'completed' }, { id: 's', status: 'unknown' }, { id: 's', status: 'completed', query: {} }, { id: 's', status: 'completed', query: 'x'.repeat(2001) }]) assert.equal(validateNativeSearch(value), undefined);
+  assert.deepEqual(validateNativeSearch({ id: 's', status: 'completed', query: 'fixture', output: 'discarded provider payload' }), { id: 's', status: 'completed', query: 'fixture' });
+  const seen: any[] = [], observe = nativeSearchObserver('codex', search => seen.push(search));
+  for (let n = 0; n < 600; n++) observe({ type: 'item.completed', item: { type: 'web_search', id: `s${n}`, query: 'x'.repeat(3000) } });
+  assert.equal(seen.length, 512);
+  assert.ok(seen.every(search => search.query.length === 2000));
+});
+
+test('native searches appear once in tool and activity logs and unfinished searches close on interruption', () => {
+  const bot = createBot('search_fixture', { name: 'Fixture search bot' });
+  const log = nativeSearchLog(bot.id, { audience: 'user' });
+  const first = { id: 'first', status: 'in_progress', query: 'fixture sushi Prague' };
+  log.observe(first); log.observe(first);
+  log.observe({ ...first, status: 'completed' }); log.observe({ ...first, status: 'completed' });
+  log.observe({ id: 'second', status: 'in_progress' });
+  log.close(); log.close();
+  const rows = listRows(bot.id).filter(row => row.body.type === 'tool-call');
+  assert.equal(rows.length, 2);
+  assert.deepEqual(rows.map(row => (row.body as any).status), ['done', 'interrupted']);
+  const activity = botActivity('search_fixture', bot.id);
+  assert.equal(activity.length, 2);
+  assert.ok(activity.every(event => event.source === 'web' && event.stepText === 'Searching the web'));
+  assert.match(activity.find(event => event.status === 'done')!.args, /fixture sushi Prague/);
+  // Provider IDs can repeat across generations without reusing a persisted call ID.
+  const another = nativeSearchLog(bot.id, { audience: 'user' });
+  another.observe({ ...first, status: 'completed' });
+  const calls = listRows(bot.id).filter(row => row.body.type === 'tool-call').map(row => (row.body as any).callId);
+  assert.equal(new Set(calls).size, 3);
+});

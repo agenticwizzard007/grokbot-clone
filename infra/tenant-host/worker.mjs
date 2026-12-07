@@ -125,7 +125,9 @@ input.on('line', async line => {
       generationTimer = message.params.timeoutMs === 0 ? undefined : setTimeout(() => controller.abort(), timeout);
       const native = Array.isArray(message.params.nativeTools) && message.params.nativeTools.length > 0;
       const live = message.stream === true ? liveStream(message.plainProgress === true) : undefined;
-      try { result = await runner.runGeneration(message.params, { ...options, ...(native ? { onToolCall } : {}), ...live?.options }); }
+      const searchEvents = message.searchEvents === true && message.params?.webSearch === true
+        ? { onSearch: search => { if (generationActive && !controller.signal.aborted) send({ type: 'search', search }); } } : {};
+      try { result = await runner.runGeneration(message.params, { ...options, ...(native ? { onToolCall } : {}), ...live?.options, ...searchEvents }); }
       finally { live?.stop(); closeTools(); }
     } else if (message.operation === 'login') {
       login = await runner.startLogin(message.provider, options);

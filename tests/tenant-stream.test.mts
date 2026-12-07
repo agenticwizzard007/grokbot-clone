@@ -39,6 +39,10 @@ const ready = { installed: true, authenticated: true, subscription: true };
 export async function checkProviders() { return { codex: { ...ready }, claude: { ...ready } }; }
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 export async function runGeneration(params, options) {
+  if (params.webSearch === true) {
+    options.onSearch?.({ id: 'search_fixture', status: 'in_progress', query: 'fixture sushi Prague' });
+    options.onSearch?.({ id: 'search_fixture', status: 'completed', query: 'fixture sushi Prague' });
+  }
   const words = ${JSON.stringify(REPLY)};
   const live = { delta: typeof options.onTextDelta === 'function', progress: typeof options.onProgress === 'function', plain: options.plainProgress === true };
   // An older runner (or one that cannot stream) never calls the callbacks.
@@ -133,5 +137,19 @@ test('PAR-30: with tenant_stream off nothing is requested or forwarded, exactly 
     assert.deepEqual(deltas, []); assert.deepEqual(progress, []);
     const sent = generationInput().at(-1);
     assert.equal(Object.hasOwn(sent, 'stream'), false); assert.equal(Object.hasOwn(sent, 'plainProgress'), false);
+  }
+});
+
+
+test('native search crosses the real isolated worker with reply previews off', async () => {
+  for (const webSearch of [true, false]) {
+    const seen: any[] = [];
+    const result = await isolatedRunner.runGeneration(params({ webSearch, silent: true }), { ...base, onSearch: search => seen.push(search) });
+    assert.equal(JSON.parse(result.text).text, REPLY.join(' '));
+    assert.deepEqual(seen, webSearch ? ['in_progress', 'completed'].map(status => ({ id: 'search_fixture', status, query: 'fixture sushi Prague' })) : []);
+    const sent = generationInput().at(-1);
+    assert.equal(sent.params.webSearch, webSearch);
+    assert.equal(sent.searchEvents, webSearch ? true : undefined);
+    assert.equal(sent.stream, undefined);
   }
 });

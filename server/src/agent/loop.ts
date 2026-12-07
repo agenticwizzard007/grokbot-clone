@@ -1,6 +1,7 @@
 import { isDraining, registerShutdown, ShutdownPause } from '../lifecycle/shutdown.js';
 import { checkpoint, checkpointToolStart, checkpointToolResult, durableRunsEnabled, parkJob, resumingCheckpoint, checkpointCaptureTools, checkpointPrompt, checkpointVerificationPending, recordCheckpointObservation, safeCheckpointTool, postCheckpointReport, resumeCheckpoint } from './checkpoints.js';
 import { toolReason } from '../activity/details.js';
+import { nativeSearchLog } from './native-search.js';
 import { textApprovalExpired } from '../messaging/store.js';
 import { isReviewApproval } from './review-approvals.js';
 import { apiRunDiagnostic, withApiRunDiagnostics } from './run-diagnostics.js';
@@ -1352,6 +1353,7 @@ async function callModel(ctx: ToolCtx, toolsPromise: Promise<any[]>, signal: Abo
     tools,
     store: false,
     stream: true,
+    ...(planCli ? { webSearch: !asksBeforeEveryAction(userId) && !ctx.roomId && executionAudience(botId) !== 'internal' } : {}),
     ...(ctx.remainingTokens !== undefined ? { max_output_tokens: Math.max(1, ctx.remainingTokens) } : {}),
     ...providerFields({
       effort: bot.effort ?? 'medium',
@@ -1440,6 +1442,7 @@ async function callModel(ctx: ToolCtx, toolsPromise: Promise<any[]>, signal: Abo
     lastFlush = Date.now();
   };
 
+  const searches = nativeSearchLog(botId, turnAudience(ctx));
   const abortStream = () => { clearTimeout(flushTimer); stream.controller?.abort(); };
   signal.addEventListener('abort', abortStream, { once: true });
   if (signal.aborted) abortStream();
@@ -1469,6 +1472,13 @@ async function callModel(ctx: ToolCtx, toolsPromise: Promise<any[]>, signal: Abo
           if (typeof ev.text === 'string') draft(ev.text);
           if (typeof ev.text === 'string' && ev.text) { const facts = callFacts.get(ctx); if (facts) facts.streamedText = true; }
           break;
+        case 'swarm.search':
+          if (body.webSearch === true) {
+            searches.observe(ev.search);
+            const facts = callFacts.get(ctx); if (facts) facts.toolCall = true;
+            if (ev.search?.status === 'in_progress') setLive(botId, { activity: { kind: 'searching_web', since: now() } });
+          }
+          break;
         case 'swarm.status':
           // A runner that cannot stream text reports progress instead (for example Codex writing its reply).
           if (typeof ev.text === 'string' && ev.text && !getLive(botId).step) setLive(botId, { activity: { kind: 'thinking', detail: ev.text.slice(0, 120), since: now() } });
@@ -1497,6 +1507,7 @@ async function callModel(ctx: ToolCtx, toolsPromise: Promise<any[]>, signal: Abo
       }
     }
   } finally {
+    searches.close();
     signal.removeEventListener('abort', abortStream);
     clearTimeout(flushTimer);
     if (msgSeq !== null) flush(false);

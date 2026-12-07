@@ -1,3 +1,4 @@
+import { validateNativeSearch, type NativeSearch } from './native-search.js';
 import type { Server } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
@@ -20,9 +21,9 @@ export interface CliAuthStatus { installed: boolean; authenticated: boolean; sub
 export type CliProviders = Record<CliProvider, CliAuthStatus>;
 interface Pending { finish: (error?: Error, value?: unknown) => void; toolCall: (call: unknown) => void; stream?: CliStreamHandler }
 /** Live output of one generation: the reply text so far, or progress from a runner that cannot stream text. */
-export type CliStreamEvent = { type: 'delta'; text: string } | { type: 'progress'; status: string };
+export type CliStreamEvent = { type: 'delta'; text: string } | { type: 'progress'; status: string } | { type: 'search'; search: NativeSearch };
 export type CliStreamHandler = (event: CliStreamEvent) => void;
-const PROGRESS_TEXT: Record<string, string> = { reasoning: 'Thinking through the reply', writing: 'Writing the reply' };
+const PROGRESS_TEXT: Record<string, string> = { reasoning: 'Thinking through the reply', writing: 'Writing the reply', searching: 'Searching the web' };
 /** Plain progress (tenant_stream on): every runner status key and its words, in one place. */
 const PLAIN_PROGRESS_TEXT: Record<string, string> = {
   reasoning: 'Thinking', writing: 'Writing the reply', command: 'Running a command', editing: 'Editing files',
@@ -45,6 +46,7 @@ export function progressText(status: string, plain = false): string | undefined 
 function validatedStream(onEvent: CliStreamHandler, plain = false): CliStreamHandler {
   return event => {
     if (event.type === 'delta') { if (typeof event.text === 'string' && event.text.length <= 2_000_000) onEvent({ type: 'delta', text: event.text }); }
+    else if (event.type === 'search') { const search = validateNativeSearch(event.search); if (search) onEvent({ type: 'search', search }); }
     else if (typeof event.status === 'string' && event.status.length <= 128) {
       const status = progressText(event.status, plain);
       if (status) onEvent({ type: 'progress', status });
@@ -55,11 +57,11 @@ function validatedStream(onEvent: CliStreamHandler, plain = false): CliStreamHan
  * Runner options for a stream handler (the hosted runner). With tenant_stream on for the account, Codex reports
  * plain progress and the isolated tenant runner carries previews across its boundary.
  */
-export function streamOptions(onEvent?: CliStreamHandler, userId?: string): { onTextDelta?: (text: string) => void; onProgress?: (status: string) => void; plainProgress?: true; tenantStream?: true } {
+export function streamOptions(onEvent?: CliStreamHandler, userId?: string): { onTextDelta?: (text: string) => void; onProgress?: (status: string) => void; onSearch?: (search: NativeSearch) => void; plainProgress?: true; tenantStream?: true } {
   if (!onEvent) return {};
   const plain = isOn('tenant_stream', userId);
   const stream = validatedStream(onEvent, plain);
-  return { onTextDelta: text => stream({ type: 'delta', text }), onProgress: status => stream({ type: 'progress', status }), ...(plain ? { plainProgress: true as const, tenantStream: true as const } : {}) };
+  return { onTextDelta: text => stream({ type: 'delta', text }), onProgress: status => stream({ type: 'progress', status }), onSearch: search => stream({ type: 'search', search }), ...(plain ? { plainProgress: true as const, tenantStream: true as const } : {}) };
 }
 interface Connection { ws: WebSocket; device: string; nativeMcp: boolean; noGenerationDeadline: boolean; codexExecOnly: boolean; codexUltra: boolean; codexUsage: boolean; claudeLivePreview: boolean; planAccounts?: boolean; providers: CliProviders; pending: Map<string, Pending> }
 const connections = new Map<string, Connection>();
@@ -262,6 +264,7 @@ export function attachCliSocket(server: Server) {
         if (!pending) return;
         if (msg.type === 'tool_call') { pending.toolCall(msg.call); return; }
         if (msg.type === 'delta') { if (typeof msg.text === 'string') pending.stream?.({ type: 'delta', text: msg.text }); return; }
+        if (msg.type === 'search') { pending.stream?.({ type: 'search', search: msg.search }); return; }
         if (msg.type === 'progress') { if (typeof msg.status === 'string') pending.stream?.({ type: 'progress', status: msg.status }); return; }
         if (msg.type !== undefined && msg.type !== 'result' && msg.type !== 'error') return;
         pending.finish(typeof msg.error === 'string' ? bridgeError(msg.error, msg.limit, msg.contextOverflow === true) : undefined, msg.result);
