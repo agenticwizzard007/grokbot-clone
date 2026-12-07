@@ -199,13 +199,14 @@ class ReleasePolicyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             private = Path(folder) / "run"
             private.mkdir()
-            (private / "signing.keychain-db").write_text("synthetic")
+            (private / "signing-synthetic.keychain-db").write_text("synthetic")
+            (private / "keychain-state.json").write_text(json.dumps({"keychain": str(private / "signing-synthetic.keychain-db"), "search_list": ["/synthetic/owner.keychain-db"]}))
             (private / "AuthKey.p8").write_text("synthetic")
             sibling = Path(folder) / "unrelated"
             sibling.write_text("keep")
             with patch.object(release, "run") as run:
                 release.cleanup(private)
-                run.assert_called_once_with("security", "delete-keychain", private / "signing.keychain-db")
+                self.assertEqual(run.call_args_list, [unittest.mock.call("security", "delete-keychain", private / "signing-synthetic.keychain-db"), unittest.mock.call("security", "list-keychains", "-d", "user", "-s", "/synthetic/owner.keychain-db")])
             self.assertFalse(private.exists())
             self.assertEqual(sibling.read_text(), "keep")
 
@@ -397,6 +398,7 @@ class SigningSequenceTests(unittest.TestCase):
             self.assertLess(dmg_submit, dmg_staple)
             self.assertTrue((output / "Swarm-macOS.zip").exists())
             # Unaccepted notarization must stop before staple/final ZIP.
+            release.apple_signing.restore(private, run=lambda *args: b"")
             calls.clear()
             def rejected(*args, **kwargs):
                 result = command(*args, **kwargs)
@@ -421,7 +423,7 @@ class SigningSequenceTests(unittest.TestCase):
             def failure(config, unused_env, private):
                 self.assertFalse((output / "old-release.zip").exists())
                 (private / "AuthKey.p8").write_text("synthetic")
-                (private / "signing.keychain-db").write_text("synthetic")
+                (private / "signing-synthetic.keychain-db").write_text("synthetic")
                 (output / "partial.zip").write_text("must not survive")
                 raise ValueError("synthetic signing failure")
             with patch.dict(release.os.environ, env, clear=True), patch.object(release.sys, "argv", ["release.py", "sign"]), patch.object(release.sys, "platform", "darwin"), patch.object(release, "APP", app), patch.object(release, "OUTPUT", output), patch.object(release, "verify_ref", return_value="a" * 40), patch.object(release, "run", return_value=b""), patch.object(release.signal, "signal"), patch.object(release, "sign", side_effect=failure), self.assertRaisesRegex(ValueError, "synthetic signing failure"):
@@ -441,8 +443,9 @@ class CredentialBoundaryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             private = Path(folder) / "private"
             private.mkdir()
-            for name in ("signing.keychain-db", "identity.p12", "AuthKey.p8", "distribution.provisionprofile"):
+            for name in ("signing-synthetic.keychain-db", "identity.p12", "AuthKey.p8", "distribution.provisionprofile"):
                 (private / name).write_text("synthetic")
+            (private / "keychain-state.json").write_text(json.dumps({"keychain": str(private / "signing-synthetic.keychain-db"), "search_list": []}))
             with patch.object(release, "run", side_effect=ValueError("security failed")), self.assertRaisesRegex(ValueError, "security failed"):
                 release.cleanup(private)
             self.assertFalse(private.exists())

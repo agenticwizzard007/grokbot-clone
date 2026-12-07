@@ -16,6 +16,8 @@ on:
       - 'apple/**'
       - '.github/workflows/ios-testflight.yml'
       - 'scripts/apple-ios-build-number.mjs'
+      - 'scripts/apple-runner.py'
+      - 'scripts/apple_signing.py'
   workflow_dispatch:
     inputs:
       dry_run:
@@ -40,13 +42,20 @@ jobs:
   archive:
     name: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.dry_run)) && 'Archive, sign and upload to TestFlight' || 'Dry run (unsigned archive)' }}
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-    runs-on: macos-15
+    # APPLE_RUNNER: ["self-hosted","swarm-mac"]; unset restores GitHub hosting.
+    runs-on: ${{ fromJSON(vars.APPLE_RUNNER || '"macos-15"') }}
     timeout-minutes: 60
     env:
       DRY_RUN: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.dry_run)) && 'false' || 'true' }}
       BUILD_NUMBER_OFFSET: ${{ inputs.build_number_offset || 0 }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          clean: true
+          persist-credentials: false
+
+      - name: Prepare isolated Apple build files
+        run: python3 scripts/apple-runner.py prepare
 
       - name: Check signing secrets
         env:
@@ -56,7 +65,7 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           case "$BUILD_NUMBER_OFFSET" in ''|*[!0-9]*) echo "::error::build_number_offset must be a whole number"; exit 1 ;; esac
-          echo "ARCHIVE=$RUNNER_TEMP/Swarm.xcarchive" >> "$GITHUB_ENV"
+          echo "ARCHIVE=$APPLE_RUN_TEMP/Swarm.xcarchive" >> "$GITHUB_ENV"
           # Only names are ever printed, never values.
           present=() missing=()
           for name in APP_STORE_CONNECT_KEY_ID APP_STORE_CONNECT_ISSUER_ID APP_STORE_CONNECT_KEY_P8 APPLE_TEAM_ID; do
@@ -84,6 +93,12 @@ jobs:
         with:
           node-version: '22'
 
+      - name: Prepare temporary signing keychain
+        if: env.SKIP_RELEASE != 'true' && env.DRY_RUN == 'false'
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: python3 scripts/apple-runner.py keychain --bundle-id so.swarms.app
+
       - name: Write the App Store Connect API key
         if: env.SKIP_RELEASE != 'true' && env.DRY_RUN == 'false'
         env:
@@ -91,7 +106,7 @@ jobs:
           APP_STORE_CONNECT_KEY_P8: ${{ secrets.APP_STORE_CONNECT_KEY_P8 }}
         run: |
           umask 077
-          dir="$RUNNER_TEMP/private_keys"
+          dir="$APPLE_RUN_TEMP/private_keys"
           mkdir -p "$dir"
           key="$dir/AuthKey.p8"
           printf '%s' "$APP_STORE_CONNECT_KEY_P8" | base64 --decode > "$key"
@@ -113,7 +128,7 @@ jobs:
           artifact-ids: ${{ steps.reservation.outputs.artifact_id }}
           run-id: ${{ steps.reservation.outputs.run_id }}
           github-token: ${{ github.token }}
-          path: ${{ runner.temp }}/ios-build-number
+          path: ${{ env.APPLE_RUN_TEMP }}/ios-build-number
           merge-multiple: true
 
       - name: Allocate a build number
@@ -129,7 +144,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ios-build-number-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/build-number.txt
+          path: ${{ env.APPLE_RUN_TEMP }}/build-number.txt
           if-no-files-found: error
           retention-days: 90
 
@@ -147,10 +162,10 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild archive -project Swarm.xcodeproj -scheme Swarm-iOS -configuration Release \
-            -destination 'generic/platform=iOS' -archivePath "$ARCHIVE" -derivedDataPath build-archive \
+            -destination 'generic/platform=iOS' -archivePath "$ARCHIVE" -derivedDataPath "$APPLE_RUN_TEMP/derived-data" \
             CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
-            2>&1 | python3 ../scripts/apple-release-redact.py | tee "$RUNNER_TEMP/archive.log" | grep -E "error:|warning: .*Swarm/|ARCHIVE|\*\*|Release Info.plist" || true
-          grep -q "ARCHIVE SUCCEEDED" "$RUNNER_TEMP/archive.log"
+            2>&1 | python3 ../scripts/apple-release-redact.py | tee "$APPLE_RUN_TEMP/archive.log" | grep -E "error:|warning: .*Swarm/|ARCHIVE|\*\*|Release Info.plist" || true
+          grep -q "ARCHIVE SUCCEEDED" "$APPLE_RUN_TEMP/archive.log"
 
       - name: Archive and sign
         if: env.SKIP_RELEASE != 'true' && env.DRY_RUN == 'false'
@@ -163,12 +178,12 @@ jobs:
           set -o pipefail
           # DEVELOPMENT_TEAM on the command line overrides the team in project.yml.
           xcodebuild archive -project Swarm.xcodeproj -scheme Swarm-iOS -configuration Release \
-            -destination 'generic/platform=iOS' -archivePath "$ARCHIVE" -derivedDataPath build-archive \
+            -destination 'generic/platform=iOS' -archivePath "$ARCHIVE" -derivedDataPath "$APPLE_RUN_TEMP/derived-data" \
             -allowProvisioningUpdates -authenticationKeyPath "$ASC_KEY_PATH" \
             -authenticationKeyID "$APP_STORE_CONNECT_KEY_ID" -authenticationKeyIssuerID "$APP_STORE_CONNECT_ISSUER_ID" \
-            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
-            2>&1 | python3 ../scripts/apple-release-redact.py | tee "$RUNNER_TEMP/archive.log" | grep -E "error:|warning: .*Swarm/|ARCHIVE|\*\*|Signing|Provisioning" || true
-          grep -q "ARCHIVE SUCCEEDED" "$RUNNER_TEMP/archive.log"
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic OTHER_CODE_SIGN_FLAGS="--keychain $APPLE_SIGNING_KEYCHAIN" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            2>&1 | python3 ../scripts/apple-release-redact.py | tee "$APPLE_RUN_TEMP/archive.log" | grep -E "error:|warning: .*Swarm/|ARCHIVE|\*\*|Signing|Provisioning" || true
+          grep -q "ARCHIVE SUCCEEDED" "$APPLE_RUN_TEMP/archive.log"
 
       - name: Verify the archive
         if: env.SKIP_RELEASE != 'true'
@@ -182,7 +197,7 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           set -o pipefail
-          options="$RUNNER_TEMP/ExportOptions.plist"
+          options="$APPLE_RUN_TEMP/ExportOptions.plist"
           write_options() {
             /usr/libexec/PlistBuddy -c "Clear dict" "$options" >/dev/null 2>&1 || true
             rm -f "$options"
@@ -196,14 +211,14 @@ jobs:
               "$options" >/dev/null 2>&1
           }
           export_archive() {
-            xcodebuild -exportArchive -archivePath "$ARCHIVE" -exportOptionsPlist "$options" -exportPath "$RUNNER_TEMP/export" \
+            xcodebuild -exportArchive -archivePath "$ARCHIVE" -exportOptionsPlist "$options" -exportPath "$APPLE_RUN_TEMP/export" \
               -allowProvisioningUpdates -authenticationKeyPath "$ASC_KEY_PATH" \
               -authenticationKeyID "$APP_STORE_CONNECT_KEY_ID" -authenticationKeyIssuerID "$APP_STORE_CONNECT_ISSUER_ID" \
-              2>&1 | python3 scripts/apple-release-redact.py | tee -a "$RUNNER_TEMP/export.log"
+              2>&1 | python3 scripts/apple-release-redact.py | tee -a "$APPLE_RUN_TEMP/export.log"
           }
           # Preferred: export uploads straight to App Store Connect.
           write_options upload
-          if export_archive && grep -qE "EXPORT SUCCEEDED|Upload succeeded|Uploaded" "$RUNNER_TEMP/export.log"; then
+          if export_archive && grep -qE "EXPORT SUCCEEDED|Upload succeeded|Uploaded" "$APPLE_RUN_TEMP/export.log"; then
             echo "::notice title=TestFlight::Build $BUILD_NUMBER uploaded. It appears in App Store Connect > TestFlight after Apple finishes processing."
             exit 0
           fi
@@ -211,35 +226,44 @@ jobs:
           echo "::warning::Direct upload from export failed; exporting an .ipa and uploading with altool."
           write_options export
           export_archive
-          ipa=$(ls "$RUNNER_TEMP"/export/*.ipa | head -1)
-          mkdir -p ~/.appstoreconnect/private_keys
-          cp "$ASC_KEY_PATH" ~/.appstoreconnect/private_keys/"AuthKey_${APP_STORE_CONNECT_KEY_ID}.p8"
-          xcrun altool --upload-app --type ios --file "$ipa" \
-            --apiKey "$APP_STORE_CONNECT_KEY_ID" --apiIssuer "$APP_STORE_CONNECT_ISSUER_ID" \
+          ipa=$(ls "$APPLE_RUN_TEMP"/export/*.ipa | head -1)
+          cp "$ASC_KEY_PATH" "$API_PRIVATE_KEYS_DIR/AuthKey_${APP_STORE_CONNECT_KEY_ID}.p8"
+          # altool searches ./private_keys first, before any personal home directory.
+          (cd "$APPLE_RUN_TEMP" && xcrun altool --upload-app --type ios --file "$ipa" \
+            --apiKey "$APP_STORE_CONNECT_KEY_ID" --apiIssuer "$APP_STORE_CONNECT_ISSUER_ID") \
             2>&1 | python3 scripts/apple-release-redact.py
           echo "::notice title=TestFlight::Build $BUILD_NUMBER uploaded with altool."
 
+      - name: Restore signing state
+        if: always()
+        run: python3 scripts/apple-runner.py restore
+
       - name: Remove the API key
-        if: env.SKIP_RELEASE != 'true' && always()
-        run: rm -rf "$RUNNER_TEMP/private_keys" ~/.appstoreconnect/private_keys
+        if: always()
+        run: |
+          if [[ -n "${APPLE_RUN_TEMP:-}" ]]; then rm -rf "$APPLE_RUN_TEMP/private_keys"; fi
 
       - name: Package the unsigned archive
         if: env.SKIP_RELEASE != 'true' && env.DRY_RUN == 'true'
-        run: ditto -c -k --sequesterRsrc --keepParent "$ARCHIVE" "$RUNNER_TEMP/Swarm-iOS-unsigned-$BUILD_NUMBER.xcarchive.zip"
+        run: ditto -c -k --sequesterRsrc --keepParent "$ARCHIVE" "$APPLE_RUN_TEMP/Swarm-iOS-unsigned-$BUILD_NUMBER.xcarchive.zip"
 
       - name: Upload the unsigned archive
         if: env.SKIP_RELEASE != 'true' && env.DRY_RUN == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: Swarm-iOS-unsigned-xcarchive
-          path: ${{ runner.temp }}/Swarm-iOS-unsigned-${{ env.BUILD_NUMBER }}.xcarchive.zip
+          path: ${{ env.APPLE_RUN_TEMP }}/Swarm-iOS-unsigned-${{ env.BUILD_NUMBER }}.xcarchive.zip
           if-no-files-found: error
           retention-days: 14
 
       - name: Upload logs
-        if: env.SKIP_RELEASE != 'true' && failure()
+        if: env.APPLE_RUN_TEMP != '' && env.SKIP_RELEASE != 'true' && failure()
         uses: actions/upload-artifact@v4
         with:
           name: ios-testflight-logs-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/*.log
+          path: ${{ env.APPLE_RUN_TEMP }}/*.log
           retention-days: 7
+
+      - name: Remove private build files
+        if: always()
+        run: python3 scripts/apple-runner.py cleanup

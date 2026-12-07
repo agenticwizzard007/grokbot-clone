@@ -41,7 +41,7 @@ test('workflow serializes uploads, reserves first and gates real credentials and
   assert.deepEqual(workflow.on.push.branches, ['main']);
   assert.ok(workflow.on.push.paths.includes('apple/**'));
   assert.equal(workflow.on.workflow_dispatch.inputs.dry_run.default, true);
-  assert.equal(workflow.jobs.archive['runs-on'], 'macos-15');
+  assert.equal(workflow.jobs.archive['runs-on'], "${{ fromJSON(vars.APPLE_RUNNER || '\"macos-15\"') }}");
   assert.equal(workflow.jobs.archive['timeout-minutes'], 60);
   assert.deepEqual(workflow.concurrency, { group: 'mac-testflight-upload', 'cancel-in-progress': false });
   assert.deepEqual(workflow.permissions, { contents: 'read', actions: 'read' });

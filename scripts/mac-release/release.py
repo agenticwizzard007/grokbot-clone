@@ -13,7 +13,6 @@ import os
 from pathlib import Path
 import plistlib
 import re
-import secrets
 import shutil
 import signal
 import subprocess
@@ -35,6 +34,8 @@ SPARKLE_CODE = ("Sparkle", "Autoupdate", "Updater.app/Contents/MacOS/Updater")
 SPARKLE_XPC = ("Downloader", "Installer")
 DOWNLOADER_ENTITLEMENTS = {"com.apple.security.app-sandbox": True, "com.apple.security.network.client": True}
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+import apple_signing
 APP = ROOT / "apple/build-distribution/Build/Products/Release/Swarm.app"
 OUTPUT = ROOT / "apple/build-release"
 MACHO = {bytes.fromhex(x) for x in ("feedface", "cefaedfe", "feedfacf", "cffaedfe", "cafebabe", "bebafeca", "cafebabf", "bfbafeca")}
@@ -226,10 +227,8 @@ def signature_check(path, entitlements, release, cpu):
 
 
 def cleanup(directory):
-    keychain = directory / "signing.keychain-db"
     try:
-        if keychain.exists():
-            run("security", "delete-keychain", keychain)
+        apple_signing.restore(directory, run=lambda *args: run("security", *args))
     finally:
         # A Keychain API failure must not retain the P12, .p8, or profile.
         if directory.exists():
@@ -290,13 +289,10 @@ def sign(config, env, private):
     require(app_entitlements == {"com.apple.security.device.audio-input": True,
             "com.apple.developer.applesignin": ["Default"], "com.apple.security.automation.apple-events": True}, "App entitlements need distribution review")
     if release:
-        p12, profile, keychain = (private / name for name in ("identity.p12", "distribution.provisionprofile", "signing.keychain-db"))
+        p12, profile = (private / name for name in ("identity.p12", "distribution.provisionprofile"))
         decode_secret(env["APPLE_DEVELOPER_ID_P12"], p12)
         decode_secret(env["APPLE_DEVELOPER_ID_PROFILE"], profile)
-        password = secrets.token_urlsafe(32)
-        run("security", "create-keychain", "-p", password, keychain)
-        run("security", "set-keychain-settings", "-lut", "21600", keychain)
-        run("security", "unlock-keychain", "-p", password, keychain)
+        keychain, password = apple_signing.create(private, run=lambda *args: run("security", *args))
         run("security", "import", p12, "-k", keychain, "-P", env["APPLE_DEVELOPER_ID_P12_PASSWORD"], "-T", "/usr/bin/codesign", "-T", "/usr/bin/security")
         run("security", "set-key-partition-list", "-S", "apple-tool:,apple:,codesign:", "-s", "-k", password, keychain)
         identities = run("security", "find-identity", "-v", "-p", "codesigning", keychain).decode()
@@ -413,7 +409,7 @@ def main():
         print("Ad-hoc app and nested Sparkle signatures verified")
         return
     env = os.environ
-    private = Path(env.get("RUNNER_TEMP", "/tmp")) / ("swarm-signing-" + env.get("GITHUB_RUN_ID", "local") + "-" + env.get("GITHUB_RUN_ATTEMPT", "1"))
+    private = Path(env.get("APPLE_RUN_TEMP") or env.get("RUNNER_TEMP", "/tmp")) / ("swarm-signing-" + env.get("GITHUB_RUN_ID", "local") + "-" + env.get("GITHUB_RUN_ATTEMPT", "1"))
     if options.action == "cleanup":
         cleanup(private)
         return

@@ -17,6 +17,9 @@ case "${1:-open}" in
   macos-stage) shift; exec ../scripts/package-apple-mac.sh stage "$@" ;;
   macos-package) shift; exec ../scripts/package-apple-mac.sh build "$@" ;;
   ios) xcodebuild -project Swarm.xcodeproj -scheme Swarm-iOS -configuration Debug -derivedDataPath build -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build ;;
-  test) xcodebuild -project Swarm.xcodeproj -scheme Swarm-macOS -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO test ;;
+  test)
+    test_options=()
+    if [[ -n "${APPLE_RUN_TEMP:-}" ]]; then test_options=(-derivedDataPath "$APPLE_RUN_TEMP/native-tests"); fi
+    xcodebuild -project Swarm.xcodeproj -scheme Swarm-macOS -destination 'platform=macOS' ${test_options[@]+"${test_options[@]}"} CODE_SIGNING_ALLOWED=NO test ;;
   *) echo 'Usage: scripts/apple.sh [open|macos|ios|test|macos-stage|macos-package]' >&2; exit 1 ;;
 esac
