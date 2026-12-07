@@ -74,6 +74,10 @@ export function setCheckins(userId:string,p:{enabled?:boolean;times?:string[];ti
  * custom schedules survive restarts. Begin discovery now, without historic backfill.
  * Default delivery is an in-app artifact, with no model call or external send. */
 function initializeDefaultCheckins(time:number) {
+ // Some scanner/maintenance entry points run before subagent and room schema
+ // initialization. Defer defaults until all primary-eligibility fields exist.
+ const columns=new Set((db.prepare('PRAGMA table_info(bots)').all() as {name:string}[]).map(c=>c.name));
+ if(!['hidden','parent_bot_id','kind'].every(name=>columns.has(name)))return;
  const owners=db.prepare(`SELECT DISTINCT b.user_id FROM bots b JOIN bot_setups s ON s.bot_id=b.id
  WHERE b.is_primary=1 AND COALESCE(b.hidden,0)=0 AND b.parent_bot_id IS NULL AND COALESCE(b.kind,'agent')!='room'
  AND s.onboarding_status='active' AND NOT EXISTS(SELECT 1 FROM proactivity p WHERE p.user_id=b.user_id)`).all() as {user_id:string}[];
