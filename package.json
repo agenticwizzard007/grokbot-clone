@@ -162,7 +162,8 @@
     "test:launch-web": "npm run build -w web && node --require ./tests/with-all-flags.cjs --import tsx --test --test-concurrency=1 tests/fix-1205-c.test.mts tests/computer-jobs-fix.test.mts tests/web-manifest.test.mts tests/artifact-collaboration.test.mts && node --require ./tests/with-all-flags.cjs tests/launch-web-ui.mjs && node --require ./tests/with-all-flags.cjs tests/artifacts-ui.mjs",
     "test:free-voice": "node --import tsx --test --test-concurrency=1 tests/free-voice.test.mts tests/free-voice-call.test.mts tests/platform-voice.test.mts && node tests/free-voice-ui.mjs",
     "ops:activation": "node server/dist/ops/activation-cli.js",
-    "test:activation": "node --import tsx --test tests/activation-operator.test.mts"
+    "test:activation": "node --import tsx --test tests/activation-operator.test.mts",
+    "test:activation-chat": "node --require ./tests/with-all-flags.cjs --import tsx --test --test-concurrency=1 tests/feature-activation-chat.test.mts tests/native-review-subscription.test.mts"
   },
   "engines": {
     "node": ">=22"
