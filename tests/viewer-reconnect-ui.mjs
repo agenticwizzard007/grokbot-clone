@@ -39,6 +39,8 @@ try {
     { name: 'Mac native resume', native: 'macOS', terminal: null },
     { name: 'iOS desktop remote off', native: 'iOS', mac: true, terminal: 4403 },
     { name: 'Mac desktop transient', native: 'macOS', mac: true, terminal: null },
+    { name: 'web app restart', appRestart: true, terminal: null },
+    { name: 'iOS app restart', appRestart: true, native: 'iOS', terminal: null },
   ]) {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, ...(scenario.native ? { userAgent: `Mozilla/5.0 AppleWebKit/605.1.15 SwarmNative/1.0 (${scenario.native})` } : {}) });
     page.setDefaultTimeout(12000);
@@ -51,9 +53,10 @@ try {
         if (String(args[0]).includes('/screen?')) args[0] = socketURL;
         return Reflect.construct(Target, args);
       } });
+      // testAppDown: the app server is restarting, so every new stream is refused.
       window.EventSource = class {
         static CLOSED = 2; readyState = 1;
-        constructor() { window.testEvents = this; queueMicrotask(() => this.onopen?.()); }
+        constructor() { window.testEvents = this; queueMicrotask(() => (window.testAppDown ? this.onerror?.() : this.onopen?.())); }
         close() { this.readyState = 2; }
       };
     }, `ws://127.0.0.1:${desktop.address().port}`);
@@ -108,6 +111,40 @@ try {
     const readPixel = locator => locator.evaluate(c => [...c.getContext('2d').getImageData(0, 0, 1, 1).data]);
     await until(async () => await liveCanvas.count() === 1 && (await readPixel(liveCanvas))[0] === 40);
     assert.equal(opened, 1);
+    if (scenario.appRestart) {
+      // CB-C2 F2: the app server restarts. The viewer keeps the frame with Reconnecting... and never
+      // shows the asleep or browser closed panel, even while the computer has not reported yet.
+      await page.evaluate(() => {
+        window.__panels = 0;
+        window.__panelTimer = setInterval(() => { if (document.querySelector('.viewer__overlay')) window.__panels++; }, 25);
+      });
+      reject = true; statusError = true;
+      await page.evaluate(() => { window.testAppDown = true; window.testEvents.onerror?.(); });
+      current.close(1012, 'Server restart');
+      const frozen = viewer.locator('.live-screen__frame canvas');
+      const chip = viewer.locator('.live-screen__chip', { hasText: 'Reconnecting...' });
+      await chip.waitFor();
+      await frozen.waitFor();
+      assert.deepEqual(await readPixel(frozen), [40, 90, 180, 255], 'last frame kept during the restart');
+      await page.waitForTimeout(2500);
+      // Back up, but the computer's companion has not reported its open browsers yet.
+      computer.screens = []; statusError = false;
+      await page.evaluate(() => { window.testAppDown = false; });
+      await page.waitForTimeout(4000);
+      assert.equal(await chip.count(), 1, 'still Reconnecting... while the computer reports');
+      assert.deepEqual(await readPixel(frozen), [40, 90, 180, 255], 'frame kept while the computer reports');
+      // The companion reports: the screen comes back on its own.
+      computer.screens = [{ botId: bot.id, screenId: 'browser' }]; reject = false;
+      await page.evaluate(state => window.testEvents.onmessage?.({ data: JSON.stringify({ type: 'computer', state }) }), computer);
+      await until(async () => await liveCanvas.count() === 1 && await frozen.count() === 0 && (await readPixel(liveCanvas))[0] === 40);
+      assert.equal(await chip.count(), 0, 'Reconnecting... clears on reconnect');
+      assert.equal(await page.evaluate(() => { clearInterval(window.__panelTimer); return window.__panels; }), 0, 'no asleep, closed or loading panel at any point');
+      assert.equal(wakes, 0);
+      assert.deepEqual(errors, []);
+      await page.close(); desktop.off('connection', connect);
+      console.log(`PASS ${scenario.name}: frame and Reconnecting... through an app restart, no asleep panel, live again on its own`);
+      continue;
+    }
     reject = true;
     if (scenario.terminal === 4401) statusError = true;
     if (scenario.terminal === 4404) computer.status = 'suspended';
