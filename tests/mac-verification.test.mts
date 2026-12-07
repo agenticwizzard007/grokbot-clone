@@ -240,7 +240,7 @@ stop_hidden_app "$1" 99
     assert.ok(build.indexOf('unsigned-build.sh parity-absent') < build.indexOf('unsigned-build.sh sign'));
     assert.match(build, /Swarm-macOSTests/);
     const job = wf.slice(wf.indexOf('\n  parity-smoke:'));
-    assert.match(job, /run: scripts\/mac-release\/unsigned-build\.sh parity-smoke\n/);
+    assert.match(job, /run: \|\n\s+scripts\/mac-release\/unsigned-build\.sh parity-smoke\n/);
     assert.match(job, /SWARM_PARITY_SHA: \$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.sha \}\}/);
     assert.match(job, /npm run build -w web/);
     assert.match(job, /if: always\(\)\n\s+uses: actions\/upload-artifact@v4\n\s+with:\n\s+name: mac-parity-\$\{\{ github\.run_number \}\}\n\s+path: \$\{\{ runner\.temp \}\}\/mac-parity\//);

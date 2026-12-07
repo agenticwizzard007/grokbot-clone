@@ -55,6 +55,7 @@ try {
         release();
         if (scenario === 'connect') await page.getByText('Connect a plan to start chatting', { exact: true }).waitFor();
         else await page.locator('.model-pill[aria-busy="false"][aria-label*="Uses your Claude"]').waitFor();
+        await page.getByText('Can you help me plan my week?', { exact: true }).waitFor();
         const cards = await page.locator('[data-testid="model-access-prompt"]').count();
         assert.equal(cards, scenario === 'connect' ? 1 : 0);
         for (let i = 0; i < 3; i++) await checkNative();
