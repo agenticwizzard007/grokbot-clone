@@ -1,3 +1,4 @@
+import { resumeDurableJob } from './agent/loop.js';
 import { visibleConnections, connectionSummary } from './connection-details.js';
 import { isEffort } from './types.js';
 import { Hono, type Context } from 'hono';
@@ -654,6 +655,14 @@ class NotRetryable extends Error {}
  * Retry of a failed request runs it again on its original message: no second message row.
  * Keyed by the failure notice, so double taps and replays return the same job.
  */
+api.post('/bots/:id/checkpoints/:jobId/resume', (c) => {
+  const userId = c.get('user').id;
+  const bot = ownBot(userId, c.req.param('id'));
+  if (!bot) return c.json({ error: 'not found' }, 404);
+  try { return c.json({ jobId: resumeDurableJob(userId, bot.id, c.req.param('jobId')) }); }
+  catch (error) { return c.json({ error: (error as Error).message }, 409); }
+});
+
 api.post('/bots/:id/rows/:seq/retry', (c) => {
   const userId = c.get('user').id;
   const b = ownBot(userId, c.req.param('id'));

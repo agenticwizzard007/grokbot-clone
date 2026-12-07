@@ -1,3 +1,4 @@
+import { isDraining } from './lifecycle/shutdown.js';
 import { Cron } from 'croner';
 import { db, now } from './db.js';
 import { appendRow } from './store.js';
@@ -60,6 +61,7 @@ export function initRoutines(enqueue: (botId: string, t: any) => string | void) 
 function arm(r: Pick<Routine, 'id' | 'botId' | 'schedule' | 'timezone'>) {
   try {
     const job = new Cron(r.schedule, { timezone: r.timezone || 'UTC', protect: true }, () => {
+      if (isDraining()) return;
       const owner = ownerOfBot(r.botId), mode = flagMode(FLAG, owner);
       // The flag was turned on after this timer was armed: the proactive scan owns the routine now.
       if (mode === 'on') return;
@@ -331,6 +333,7 @@ function reconcileTimers(rows: { id: string; bot_id: string; enabled: number; sc
  * while croner still fires; on admits through runRoutine with fire_key schedule:<occurrence_key>.
  */
 export function scanRoutineOccurrences(time = now()) {
+  if (isDraining()) return;
   if (!db.open) return;
   const rows = db.prepare(`SELECT r.id,r.bot_id,r.enabled,r.schedule,r.timezone,b.user_id FROM routines r JOIN bots b ON b.id=r.bot_id
     WHERE r.schedule NOT LIKE 'event:%'

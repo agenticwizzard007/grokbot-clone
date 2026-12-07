@@ -94,7 +94,7 @@ jobs:
         run: |
           image=$(cat .context/staging-release/image.txt)
           [[ "$image" =~ ^registry\.fly\.io/swarm-team-app@sha256:[a-f0-9]{64}$ ]]
-          flyctl deploy --config fly.toml --app swarm-team-app --image "$image" --ha=false
+          flyctl deploy --config fly.toml --app swarm-team-app --image "$image" --ha=false --wait-timeout 5m
           flyctl status -a swarm-team-app --json > .context/staging-release/after.json
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';

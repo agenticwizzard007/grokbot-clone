@@ -1,3 +1,5 @@
+// Exercise the legacy recovery contract with the durable-runs rollback switch.
+process.env.SWARM_DURABLE_RUNS = '0';
 // Local fault injection with every product flag on. No external service or user data is used.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

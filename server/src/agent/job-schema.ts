@@ -18,3 +18,18 @@ CREATE TABLE IF NOT EXISTS tool_dispatches (
 if (!(db.prepare('PRAGMA table_info(tool_dispatches)').all() as { name: string }[]).some(column => column.name === 'job_id')) {
   db.exec('ALTER TABLE tool_dispatches ADD COLUMN job_id TEXT');
 }
+
+// A separate parked marker preserves the legacy state CHECK and all foreign keys.
+for (const [name, type] of Object.entries({ parked_at: 'INTEGER', resume_count: 'INTEGER NOT NULL DEFAULT 0', resume_mode: 'TEXT' })) {
+  if (!(db.prepare('PRAGMA table_info(agent_jobs)').all() as { name: string }[]).some(c => c.name === name)) db.exec(`ALTER TABLE agent_jobs ADD COLUMN ${name} ${type}`);
+}
+db.exec(`CREATE TABLE IF NOT EXISTS job_checkpoints (
+  job_id TEXT PRIMARY KEY REFERENCES agent_jobs(id) ON DELETE CASCADE,
+  generation INTEGER NOT NULL, remaining TEXT NOT NULL, messages TEXT NOT NULL,
+  updated_at INTEGER NOT NULL, report_seq INTEGER, observation TEXT);
+CREATE TABLE IF NOT EXISTS job_checkpoint_steps (
+  job_id TEXT NOT NULL REFERENCES agent_jobs(id) ON DELETE CASCADE,
+  call_id TEXT NOT NULL, ordinal INTEGER NOT NULL, tool TEXT NOT NULL,
+  args_summary TEXT NOT NULL, args_hash TEXT NOT NULL, status TEXT NOT NULL,
+  started_at INTEGER NOT NULL, finished_at INTEGER, result_summary TEXT, output TEXT, evidence TEXT,
+  PRIMARY KEY(job_id,call_id));`);

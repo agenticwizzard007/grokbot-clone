@@ -2,6 +2,9 @@
 # with a volume for the SQLite database, files and Bot setups.
 app = "swarm-team-app"
 primary_region = "iad"
+# Fly allows up to 300 seconds. Leave 30 seconds beyond the app drain deadline.
+kill_signal = "SIGTERM"
+kill_timeout = 120
 
 [build]
   dockerfile = "Dockerfile"
