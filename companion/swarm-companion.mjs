@@ -1867,6 +1867,17 @@ export function cloudMcpBootstrap(cli, captchaDetector) {
       };
       const automatic = changing.has(name) && !(name === 'browser_tabs' && params.action === 'list');
       if (automatic) response.setIncludeSnapshot = () => {}; // explicit browser_snapshot stays complete
+      // Playwright MCP keeps acting on its current tab when Chrome shows another one: a popup the page opened, or
+      // the startup about:blank tab a slow Chrome opens after Playwright made its own page (Playwright may not have
+      // seen that tab yet). A background tab gets no animation frames, so a click waits for "visible, enabled and
+      // stable" until it times out, and gets no key presses, so Enter submits nothing. Show the current tab first.
+      const front = context.currentTab();
+      if (!['browser_tabs', 'browser_close', 'browser_install'].includes(name) && front && !front.page.isClosed()) {
+        const start = performance.now();
+        const visibility = await Promise.race([front.page.evaluate('document.visibilityState').catch(() => null), new Promise(r => setTimeout(r, 1000, null))]);
+        if (visibility === 'hidden') await front.page.bringToFront().catch(() => {});
+        record('frontMs', elapsed(start));
+      }
       await handle(context, params, response, signal);
       let tab = context.currentTab();
       if (response._errors.length || (tab && tab.modalStates().length)) return;

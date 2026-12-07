@@ -51,7 +51,21 @@ function startRunner(env = process.env) {
   return { child, next, send, kill: () => { if (child.exitCode === null) { send('close'); setTimeout(() => child.kill('SIGKILL'), 15000).unref(); } } };
 }
 
-const xvfbOn = display => spawnSync('pgrep', ['-f', `^Xvfb ${display} `], { encoding: 'utf8' }).stdout.trim();
+/** SIGKILL every process whose argv matches; how many. No pkill: its option parsing differs between procps versions. */
+function killWhere(match) {
+  let n = 0;
+  for (const pid of fs.readdirSync('/proc').filter(p => /^\d+$/.test(p))) {
+    let args;
+    try { args = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0'); } catch { continue; }
+    if (match(args)) { try { process.kill(Number(pid), 'SIGKILL'); n++; } catch { /* gone */ } }
+  }
+  return n;
+}
+
+/** Pids of Xvfb processes serving this display, joined (empty when none). */
+const xvfbOn = display => fs.readdirSync('/proc').filter(p => /^\d+$/.test(p)).filter(pid => {
+  try { const args = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0'); return /(^|\/)Xvfb$/.test(args[0]) && args[1] === display; } catch { return false; }
+}).join(' ');
 
 test('two companions started together get separate screens, and closing one leaves the other working', { timeout: 240000 }, async t => {
   const a = startRunner(), b = startRunner();
@@ -153,12 +167,12 @@ test('a screen survives its Chrome being killed, and a screen whose X server die
   assert.equal(ready.ready, true, ready.error);
   const port = 9200 + Number(ready.display.slice(1));
   // Chrome dies (crash, OOM kill): the next call starts it again on the same screen.
-  assert.equal(spawnSync('pkill', ['-KILL', '-f', '--', `--remote-debugging-port=${port}( |$)`]).status, 0, 'Chrome was killed');
+  assert.ok(killWhere(args => args.includes(`--remote-debugging-port=${port}`)) >= 1, 'Chrome was killed');
   c.send('nav');
   const afterChrome = await c.next();
   assert.equal(afterChrome.nav, true, `the next call works after Chrome died: ${afterChrome.error ?? ''}`);
   // The X server dies: Chrome cannot start on that display any more, so the next call gets a new screen.
-  assert.equal(spawnSync('pkill', ['-KILL', '-f', `^Xvfb ${ready.display} `]).status, 0, 'Xvfb was killed');
+  assert.ok(killWhere(args => /(^|\/)Xvfb$/.test(args[0]) && args[1] === ready.display) >= 1, 'Xvfb was killed');
   await new Promise(r => setTimeout(r, 500));
   c.send('nav');
   const afterX = await c.next();

@@ -5,8 +5,20 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import http from 'node:http';
 import { once } from 'node:events';
-import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
 import { startProbe, resultText } from '../../scripts/browser-latency-probe.mjs';
+
+/** SIGKILL the Chrome browser process listening on this DevTools port; how many were killed. No pkill: its
+ *  option parsing differs between procps versions. */
+function killChrome(port) {
+  let n = 0;
+  for (const pid of fs.readdirSync('/proc').filter(p => /^\d+$/.test(p))) {
+    let args;
+    try { args = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0'); } catch { continue; }
+    if (args.includes(`--remote-debugging-port=${port}`)) { try { process.kill(Number(pid), 'SIGKILL'); n++; } catch { /* gone */ } }
+  }
+  return n;
+}
 
 const page = (title, body) => `<!doctype html><title>${title}</title><body><main>${body}</main></body>`;
 
@@ -31,7 +43,7 @@ test('slow form submits: click, type submit and press Enter each POST once and s
         if (after) res.end(page('Submitted fixture', '<h1>Order received</h1>'));
         const timer = setTimeout(() => {
           timers.delete(timer);
-          killed.push(spawnSync('pkill', ['-KILL', '-f', '--', `--remote-debugging-port=${9200 + Number(probe.logs().match(/Screen :(\d+) ready/)?.[1])}( |$)`]).status);
+          killed.push(killChrome(cdpPort()));
         }, after ? 60 : 300);
         timers.add(timer);
         return;
@@ -40,7 +52,7 @@ test('slow form submits: click, type submit and press Enter each POST once and s
       if (url.searchParams.get('kill')) {
         const timer = setTimeout(async () => {
           timers.delete(timer);
-          const port = 9200 + Number(probe.logs().match(/Screen :(\d+) ready/)?.[1]);
+          const port = cdpPort();
           const target = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find(t => t.type === 'page' && /\/form\?.*kill=1/.test(t.url));
           if (target) await fetch(`http://127.0.0.1:${port}/json/close/${target.id}`);
           // The response never comes; destroying the connection would make Chrome retry the POST on a new one.
@@ -57,13 +69,20 @@ test('slow form submits: click, type submit and press Enter each POST once and s
       return;
     }
     const extra = ['close', 'hop', 'kill', 'crash'].filter(k => url.searchParams.get(k)).map(k => `&${k}=${encodeURIComponent(url.searchParams.get(k))}`).join('');
-    res.end(page('Form fixture', `<form method="post" action="/submit?ms=${Number(url.searchParams.get('ms'))}${extra}"><label>Item <input id="item" name="item"></label><button id="send">Send order</button></form>`));
+    res.end(page('Form fixture', `<form method="post" action="/submit?ms=${Number(url.searchParams.get('ms'))}${extra}"><label>Item <input id="item" name="item"></label><button id="send">Send order</button></form><button id="helper" type="button" onclick="window.open('/links')">Open help</button>`));
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const base = `http://127.0.0.1:${server.address().port}`;
   let probe;
   probe = await startProbe();
+  // The screen's DevTools port, read once: the companion log keeps only its last 8000 characters.
+  let port = null;
+  const cdpPort = () => {
+    port ??= 9200 + Number(probe.logs().match(/Screen :(\d+) ready/)?.[1]);
+    assert.ok(Number.isInteger(port), 'the screen display is known');
+    return port;
+  };
   t.after(async () => {
     for (const timer of timers) clearTimeout(timer);
     server.closeAllConnections?.();
@@ -102,11 +121,37 @@ test('slow form submits: click, type submit and press Enter each POST once and s
       assert.ok(performance.now() - started < 3000, `${target} returned without waiting for a commit`);
     }
   });
+  // Chrome shows another tab while the Bot's current tab stays the form: a window the page opened, or the startup
+  // about:blank tab that a slow Chrome opens after Playwright already made its own page. A background tab gets no
+  // animation frames (clicks never become "stable") and no key presses (Enter submits nothing).
+  for (const [front, show] of [
+    ['a popup the page opened', () => browser('browser_click', { target: '#helper' })],
+    ['a blank tab Chrome opened', () => fetch(`http://127.0.0.1:${cdpPort()}/json/new?about:blank`, { method: 'PUT' }).then(r => assert.ok(r.ok))],
+  ]) await t.test(`a slow submit works while ${front} is in front`, async () => {
+    for (const [how, submit] of Object.entries(submits)) {
+      await browser('browser_navigate', { url: `${base}/form?ms=4000` });
+      await show();
+      posts.length = 0;
+      const r = await submit();
+      const text = resultText(r);
+      assert.equal(r.isError, false, text);
+      assert.doesNotMatch(text, /TimeoutError|Timeout \d+ms exceeded/);
+      assert.equal(posts.length, 1, `${how}: the form was submitted exactly once`);
+      assert.match(text, /Order received|performed and the page is still loading/);
+      const tabs = resultText(await browser('browser_tabs', { action: 'list' }));
+      const extra = tabs.match(/^- (\d+): (?!\(current\))/m)?.[1];
+      if (extra) await browser('browser_tabs', { action: 'close', index: Number(extra) });
+    }
+  });
   for (const [mode, query] of [['response closes its popup', ''], ['tab is closed while it is in flight', '&kill=1']]) await t.test(`a submit whose ${mode} reports the submit, never an error`, async () => {
     for (const [how, submit] of Object.entries(submits)) {
       await browser('browser_navigate', { url: `${base}/opener?ms=1000${query}` });
       await browser('browser_click', { target: '#open' });
-      await browser('browser_tabs', { action: 'select', index: 1 });
+      // Select the popup by its URL: a stray startup about:blank tab can also be open.
+      const listed = resultText(await browser('browser_tabs', { action: 'list' }));
+      const index = listed.match(/^- (\d+): .*\/form\?ms=/m)?.[1];
+      assert.ok(index, listed);
+      await browser('browser_tabs', { action: 'select', index: Number(index) });
       posts.length = 0;
       const r = await submit();
       const text = resultText(r);
@@ -129,7 +174,7 @@ test('slow form submits: click, type submit and press Enter each POST once and s
       const r = await submit();
       const text = resultText(r);
       await new Promise(resolve => setTimeout(resolve, 400));
-      assert.deepEqual(killed, [0], 'the browser was killed');
+      assert.ok(killed.length === 1 && killed[0] >= 1, `the browser was killed (${JSON.stringify(killed)})`);
       if (process.env.SWARM_TEST_VERBOSE) console.log('crash', when, how, JSON.stringify(text.slice(0, 400)));
       assert.equal(posts.length, 1, `${how}: the form was submitted exactly once`);
       // The POST reached the server before the browser died, so the submit was sent: never an error or an empty
