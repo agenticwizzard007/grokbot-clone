@@ -555,7 +555,8 @@ async function viewer(client: WebSocket, userId: string, botId: string, mode: 'w
       return;
     }
     if (comp.multi && !comp.browsers.has(botId)) {
-      try { client.close(4404, "This Bot's browser is closed. It opens again when the Bot uses it."); } catch { /* */ }
+      // 4410, not 4404: the computer is awake, only this Bot's browser is closed.
+      try { client.close(4410, "This Bot's browser is closed. It opens again when the Bot uses it."); } catch { /* */ }
       cleanup();
       return;
     }

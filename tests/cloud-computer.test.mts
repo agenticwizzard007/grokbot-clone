@@ -265,7 +265,7 @@ test('a Bot browser closed while idle stays listed (logins kept) and Watch never
   let closed: [number, string] | null = null;
   const client = { readyState: 1, close: (code: number, reason: string) => { closed = [code, reason]; }, once: () => {}, on: () => {}, send: () => {} } as any;
   await computers.viewer(client, 'vm-user', 'bot-vm-user', 'watch');
-  assert.ok(closed && closed[0] === 4404 && /closed/.test(closed[1]), String(closed));
+  assert.ok(closed && closed[0] === 4410 && /closed/.test(closed[1]), String(closed));
   assert.equal(requests.length, before, 'no request reached the VM');
   // The Bot's own next use reopens it: the server lists it as open again.
   vmCompanion.ws.send(JSON.stringify({ event: 'browsers', bots: [], closed: [] }));

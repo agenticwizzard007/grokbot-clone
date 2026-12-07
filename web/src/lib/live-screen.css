@@ -5,3 +5,5 @@
 .live-screen__live:empty { pointer-events: none; }
 .live-screen__chip { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 24px); display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-radius: 16px; background: #202020e8; color: #fff; font-size: 13px; text-align: center; z-index: 1; }
 .live-screen__chip button { color: inherit; text-decoration: underline; white-space: nowrap; min-height: 32px; }
+/* The asleep, waking and first-connect states cover any frame kept from an earlier connection. */
+.viewer__stage > .viewer__overlay { background: var(--color-bg-sidebar); border-radius: inherit; z-index: 1; }

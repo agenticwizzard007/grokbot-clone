@@ -89,7 +89,8 @@ export async function startTenantTunnel(port: number) {
             const socket=r.socket=new WebSocket(`ws://127.0.0.1:${port}${m.path}`,m.protocol==='binary'?['binary']:[],{headers:{...(m.cookie?{cookie:m.cookie}:{}),...(m.origin?{origin:m.origin}:{})},maxPayload:SOCKET_BYTES});
             socket.on('open',()=>{if(m.hello)socket.send(JSON.stringify(m.hello));for(const item of r.socketQueue)socket.send(item.data,{binary:item.binary});r.socketQueue=[];});
             socket.on('message',(data,binary)=>{try{send({type:'socket-data',id:r.id,data:Buffer.from(data as Buffer).toString('base64'),binary});}catch{cancel(r.id);}});
-            socket.on('close',()=>{try{send({type:'end',id:r.id});}catch{}cancel(r.id);});socket.on('error',()=>cancel(r.id));
+            // The gateway passes this code to the browser: 4404 asleep, 4401 signed out, 1013 retry.
+            socket.on('close',(code,reason)=>{try{send({type:'end',id:r.id,code,reason:reason.toString()});}catch{}cancel(r.id);});socket.on('error',()=>cancel(r.id));
           })().catch(()=>{try{send({type:'end',id:r.id});}catch{}cancel(r.id);});
           return;
         }

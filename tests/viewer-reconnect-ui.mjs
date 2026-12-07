@@ -57,10 +57,11 @@ try {
         close() { this.readyState = 2; }
       };
     }, `ws://127.0.0.1:${desktop.address().port}`);
-    let opened = 0, reject = false, statusError = false, current;
+    let opened = 0, reject = false, stall = false, statusError = false, current;
     const connect = socket => {
       opened++; current = socket;
       if (reject) { socket.close(1013, 'Server restarting'); return; }
+      if (stall) return;
       const queue = new ByteQueue();
       socket.on('message', data => queue.push(Buffer.from(data)));
       socket.on('close', () => queue.close(new Error('closed')));
@@ -69,7 +70,7 @@ try {
     desktop.on('connection', connect);
     const computer = { provider: 'cloudvm', status: 'running', screens: [{ botId: bot.id, screenId: 'browser' }], error: null };
     const mac = { linked: true, device: { id: 'fixture', name: 'Phone', kind: 'phone', current: true }, mac: { selected: true, paired: true, online: true, name: 'Fixture Mac', stopped: null, controller: null, activity: [] }, cli: { onMac: false, connected: false }, offlinePolicy: 'wait' };
-    let wakes = 0;
+    let wakes = 0, statusReads = 0, holdStatus = null;
     await page.route('**/api/**', async route => {
       const path = new URL(route.request().url()).pathname;
       let body = {};
@@ -85,6 +86,13 @@ try {
       else if (path === '/api/mac/apps') body = { running: [], installed: [] };
       else if (path === '/api/mac/audit') body = { entries: [] };
       else if (path === '/api/computer') {
+        statusReads++;
+        if (holdStatus) {
+          // A read that is answered late with what was true when it started: the VM was off.
+          const held = holdStatus; holdStatus = null; held.started = true;
+          await held.promise;
+          return route.fulfill({ json: { computer: { ...computer, status: 'suspended' } } });
+        }
         if (statusError) return route.fulfill({ status: 503, json: { error: 'Restarting' } });
         body = { computer };
       } else if (path === '/api/computer/ensure') wakes++;
@@ -106,8 +114,15 @@ try {
     if (scenario.terminal === 4403) mac.mac.stopped = { by: 'mac', at: Date.now() };
     current.close(scenario.terminal ?? 1012, 'Fixture drop');
     const frozen = viewer.locator('.live-screen__frame canvas');
-    await frozen.waitFor();
-    assert.deepEqual(await readPixel(frozen), [40, 90, 180, 255], 'last frame pixels retained');
+    if (scenario.terminal === 4404) {
+      // Asleep: the stale frame goes, and the asleep panel is opaque over the stage.
+      await viewer.locator('.viewer__overlay--asleep').waitFor();
+      await until(async () => await frozen.count() === 0);
+      assert.notEqual(await viewer.locator('.viewer__overlay--asleep').evaluate(e => getComputedStyle(e).backgroundColor), 'rgba(0, 0, 0, 0)');
+    } else {
+      await frozen.waitFor();
+      assert.deepEqual(await readPixel(frozen), [40, 90, 180, 255], 'last frame pixels retained');
+    }
     assert.equal(await viewer.getByRole('button', { name: 'Reconnect', exact: true }).count(), 0, 'no immediate manual button');
     if (scenario.terminal) {
       const message = scenario.terminal === 4404 ? 'The computer is asleep. It wakes when Quinn uses it.' : scenario.terminal === 4403 ? 'Remote control is off. Connect this Mac to see the screen.' : 'Sign in again to see the screen.';
@@ -131,16 +146,79 @@ try {
         assert.ok(opened > before, 'background retries continue after the button appears');
       }
       reject = false;
-      await page.evaluate(event => window.dispatchEvent(new Event(event)), scenario.native ? 'swarm:resume' : 'focus');
+      if (scenario.native) await page.evaluate(() => window.dispatchEvent(new Event('swarm:resume')));
+      else {
+        // The attempt that just failed set the next one 8 to 10 s out: focus and online wait for it.
+        const beforeFocus = opened;
+        await page.evaluate(() => { window.dispatchEvent(new Event('focus')); window.dispatchEvent(new Event('online')); });
+        await page.waitForTimeout(500);
+        assert.equal(opened, beforeFocus, 'focus and online respect the backoff');
+        // Coming back to the tab is a user return and skips it.
+        await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      }
     }
     await until(async () => await liveCanvas.count() === 1 && (await readPixel(liveCanvas))[0] === 40);
     assert.equal(await frozen.count(), 0, 'successful connection replaces the frozen frame');
     assert.equal(await viewer.getByRole('button', { name: 'Reconnect', exact: true }).count(), 0);
-    const beforeCleanClose = opened;
-    const droppedAt = Date.now();
-    current.close(1000, 'Clean transient drop');
-    await until(() => opened > beforeCleanClose);
-    assert.ok(Date.now() - droppedAt < 1500, 'success resets backoff before a clean transient close');
+    const connectedLive = async () => until(async () => await liveCanvas.count() === 1 && await frozen.count() === 0 && (await readPixel(liveCanvas))[0] === 40);
+    const returnNow = () => page.evaluate(native => native ? window.dispatchEvent(new Event('swarm:resume')) : document.dispatchEvent(new Event('visibilitychange')), !!scenario.native);
+    if (scenario.terminal) {
+      const beforeCleanClose = opened;
+      const droppedAt = Date.now();
+      current.close(1000, 'Clean transient drop');
+      await until(() => opened > beforeCleanClose);
+      assert.ok(Date.now() - droppedAt < 1500, 'a fresh ready status after a terminal close starts the backoff over');
+    } else {
+      // A server that accepts and then closes at once must not reset the backoff.
+      const beforeQuickDrop = opened;
+      current.close(1011, 'Accepted then failed');
+      await page.waitForTimeout(1000);
+      assert.equal(opened, beforeQuickDrop, 'a drop right after connecting keeps the backoff');
+      await returnNow();
+      await connectedLive();
+    }
+    if (!scenario.native && !scenario.terminal) {
+      const readsWhileLive = statusReads;
+      await page.clock.runFor(11000);
+      assert.equal(statusReads, readsWhileLive, 'no status polling while the screen is live');
+      const beforeCleanClose = opened;
+      const droppedAt = Date.now();
+      current.close(1000, 'Clean transient drop');
+      await until(() => opened > beforeCleanClose);
+      assert.ok(Date.now() - droppedAt < 1500, 'ten connected seconds reset the backoff');
+      await connectedLive();
+
+      // A status read that started before a reconnect must not end the healthy session.
+      let release;
+      holdStatus = { promise: new Promise(resolve => { release = resolve; }), started: false };
+      const held = holdStatus;
+      current.close(1012, 'Drop while a read starts');
+      await until(() => held.started);
+      await returnNow();
+      await connectedLive();
+      const afterReconnect = opened;
+      release();
+      await page.waitForTimeout(400);
+      assert.equal(await liveCanvas.count(), 1, 'stale status read ignored');
+      assert.equal(await viewer.locator('.viewer__overlay--asleep').count(), 0, 'stale status was not written to the store');
+      assert.equal(await viewer.getByText('Reconnecting...', { exact: true }).count(), 0);
+      assert.equal(opened, afterReconnect);
+
+      // Take control reconnects in the other mode and keeps the frame on screen meanwhile.
+      stall = true;
+      const beforeControl = opened;
+      await viewer.getByRole('button', { name: 'Take control', exact: true }).click();
+      await until(() => opened > beforeControl);
+      await frozen.waitFor();
+      assert.deepEqual(await readPixel(frozen), [40, 90, 180, 255], 'mode switch keeps the last frame');
+      assert.equal(await viewer.locator('.viewer__overlay').count(), 0, 'no loading panel over the kept frame');
+      await viewer.getByText('Connecting...', { exact: true }).waitFor();
+      stall = false;
+      current.close(1012, 'Unstall');
+      await returnNow();
+      await connectedLive();
+      await viewer.getByText("You're in control").waitFor();
+    }
     assert.equal(wakes, 0);
     assert.deepEqual(errors, []);
     await page.close(); desktop.off('connection', connect);

@@ -5,14 +5,14 @@ import { once } from 'node:events';
 import { createHash } from 'node:crypto';
 import { WebSocket } from 'ws';
 import { TunnelBroker } from '../server/src/platform/tunnel.js';
-import { FRAME_BYTES, SOCKET_BYTES, decodeFrame } from '../server/src/runtime/tunnel-protocol.js';
+import { FRAME_BYTES, SOCKET_BYTES, decodeFrame, relayClose } from '../server/src/runtime/tunnel-protocol.js';
 import { TenantSessions } from '../server/src/platform/tenant-sessions.js';
 
 const sessionKey = 'fixture-shared-platform-session-key-0123456789';
 const hash = (v: string) => createHash('sha256').update(v).digest('hex');
 const defer = () => { let resolve!: () => void; const promise = new Promise<void>(done => { resolve = done; }); return { promise, resolve }; };
 
-async function fixture() {
+async function fixture(viewerPingMs?: number) {
   const sessions = new Map(['a','b'].map(id => [id, { tenant_id:id,hash:hash(id),generation:'1',created_at:new Date(),authenticated_at:new Date(),expires_at:new Date(Date.now()+60000) }]));
   const pairings = new Map<string, {tenant_id:string;scope:string;generation:string}>();
   const query = async(sql:string,args:any[]) => {
@@ -25,7 +25,7 @@ async function fixture() {
   };
   const directory = { session: async (raw:string) => sessions.get(raw),pool:{query},transaction:async(fn:any)=>fn({query}) };
   const identity = { verify:async(token:string)=>{if(!sessions.has(token))throw new Error('bad identity');return {tenant:token,generation:'1',machine:token};},sign:async(c:unknown)=>JSON.stringify(c) };
-  const broker = new TunnelBroker(directory as any, identity as any, ['https://swarm.test'], sessionKey);
+  const broker = new TunnelBroker(directory as any, identity as any, ['https://swarm.test'], sessionKey, viewerPingMs);
   broker.setDirectoryReady(true);
   const server = createServer(); broker.attach(server); server.listen(0, '127.0.0.1'); await once(server,'listening');
   const port = (server.address() as any).port;
@@ -164,4 +164,77 @@ for(const notify of [false,true])test(`native pairing revocation during signing 
     f.pairings.delete(hash(token));if(notify)f.broker.revokeCompanions('a','native-local');release.resolve();
     assert.equal((await closed)[0],4401);assert.equal(frames.some(m=>m.type==='socket'),false);
   }finally{release.resolve();await f.close();}
+});
+
+// Verifier Major 10: the browser decides between "sign in again", "asleep" and "retry" from the
+// close code, so the gateway forwards the runtime's code and keeps 4401 for real revocation only.
+async function openViewer(f:Awaited<ReturnType<typeof fixture>>,runtime:WebSocket,options:{autoPong?:boolean}={}) {
+  const incoming=once(runtime,'message');
+  const ws=new WebSocket(`ws://127.0.0.1:${f.port}/api/bots/bot_a/screen`,['binary'],{headers:{cookie:'swarm_session=a',origin:'https://swarm.test'},...options});
+  f.clients.push(ws);ws.on('error',()=>{});
+  const closed=new Promise<[number,string]>(resolve=>ws.once('close',(code,reason)=>resolve([code,reason.toString()])));
+  await once(ws,'open');const [frame]=await incoming;
+  return {ws,closed,id:JSON.parse(frame.toString()).id as string};
+}
+for (const [sent,expected] of [
+  [{code:4404,reason:'The computer is asleep.'},[4404,'The computer is asleep.']],
+  [{code:4410,reason:"This Bot's browser is closed."},[4410,"This Bot's browser is closed."]],
+  [{code:4401,reason:'Session expired or revoked'},[4401,'Session expired or revoked']],
+  [{code:1013,reason:'Reconnecting to the computer.'},[1013,'Reconnecting to the computer.']],
+  [{code:1006,reason:''},[1011,'The screen connection was interrupted.']],
+  [{},[1011,'The screen connection was interrupted.']],
+] as const) test(`viewer forwards the runtime close ${'code' in sent?sent.code:'without a code'} as ${expected[0]}`,async()=>{
+  const f=await fixture();try{
+    const runtime=await f.connect('a');const v=await openViewer(f,runtime);
+    runtime.send(JSON.stringify({type:'end',id:v.id,...sent}));
+    assert.deepEqual(await v.closed,expected);
+  }finally{await f.close();}
+});
+test('a runtime restart or tenant-wide notice is retryable; only a session revocation says sign in again',async()=>{
+  const f=await fixture();try{
+    let runtime=await f.connect('a');let v=await openViewer(f,runtime);
+    runtime.terminate();assert.equal((await v.closed)[0],1012,'tunnel loss is a service restart, not 4401');
+    runtime=await f.connect('a');v=await openViewer(f,runtime);
+    f.broker.revoke('a');assert.equal((await v.closed)[0],1012,'a host revision or suspend is not a sign-out');
+    runtime=await f.connect('a');v=await openViewer(f,runtime);
+    f.broker.setDirectoryReady(false);assert.equal((await v.closed)[0],1012,'a lost revocation feed is retryable');
+    f.broker.setDirectoryReady(true);
+    runtime=await f.connect('a');v=await openViewer(f,runtime);
+    f.broker.revoke('a',hash('a'));assert.equal((await v.closed)[0],4401);
+  }finally{await f.close();}
+});
+for (const autoPong of [true,false]) test(`gateway viewer keepalive ${autoPong?'keeps an idle screen open':'drops a half-open browser'}`,async()=>{
+  const f=await fixture(30);try{
+    const runtime=await f.connect('a');const frames:any[]=[];runtime.on('message',raw=>frames.push(JSON.parse(raw.toString())));
+    const v=await openViewer(f,runtime,{autoPong});let pings=0;v.ws.on('ping',()=>pings++);
+    if (autoPong) {
+      await new Promise(resolve=>setTimeout(resolve,200));
+      assert.equal(v.ws.readyState,WebSocket.OPEN);assert.ok(pings>=3,String(pings));
+    } else {
+      await v.closed;
+      await new Promise(resolve=>setTimeout(resolve,20));
+      assert.ok(frames.some(m=>m.type==='cancel'&&m.id===v.id),'the runtime side is released');
+    }
+  }finally{await f.close();}
+});
+test('an admitted computer companion reconnects after a runtime restart instead of seeing a rejected pairing',async()=>{
+  const f=await fixture();try{
+    let runtime=await f.connect('a');const token='fixture-native-pairing',pairing=createHash('sha256').update(token).digest('hex');
+    f.pairings.set(pairing,{tenant_id:'a',scope:'native-local',generation:'1'});
+    async function companion() {
+      const incoming=once(runtime,'message');const ws=new WebSocket(`ws://127.0.0.1:${f.port}/api/companion/local`);f.clients.push(ws);await once(ws,'open');
+      const closed=new Promise<number>(resolve=>ws.once('close',code=>resolve(code)));
+      ws.send(JSON.stringify({type:'hello',version:1,token}));const [raw]=await incoming;
+      return {closed,id:JSON.parse(raw.toString()).id as string};
+    }
+    let c=await companion();runtime.terminate();assert.equal(await c.closed,1012);
+    runtime=await f.connect('a');c=await companion();runtime.send(JSON.stringify({type:'end',id:c.id,code:4409,reason:'replaced by a newer connection'}));assert.equal(await c.closed,4409);
+    runtime=await f.connect('a');c=await companion();f.broker.revoke('a');assert.equal(await c.closed,1012);
+  }finally{await f.close();}
+});
+test('relayed close codes are always sendable and reasons fit the frame',()=>{
+  for (const code of [1000,1001,1011,1012,1013,3000,4401,4999]) assert.equal(relayClose(code,'x').code,code);
+  for (const code of [1004,1005,1006,1015,999,2999,5000,1.5,'4401',null]) assert.equal(relayClose(code,'x').code,1011);
+  const long=relayClose(4404,'é'.repeat(200));assert.ok(Buffer.byteLength(long.reason)<=123);
+  assert.equal(relayClose(4404,{}).reason,'');
 });

@@ -6,14 +6,17 @@ import { randomUUID, createHash } from 'node:crypto';
 import type { Directory } from './directory.js';
 import type { RuntimeIdentity } from './runtime-identity.js';
 import { TenantSessions, type RelayOwner } from './tenant-sessions.js';
-import { BUFFER_BYTES, CHUNK_BYTES, FRAME_BYTES, SOCKET_BYTES, decodeFrame, readRequest } from '../runtime/tunnel-protocol.js';
+import { BUFFER_BYTES, CHUNK_BYTES, FRAME_BYTES, SOCKET_BYTES, decodeFrame, readRequest, relayClose, RELAY_BUSY, RELAY_RECONNECT, RELAY_REVOKED } from '../runtime/tunnel-protocol.js';
+import { keepViewerAlive } from '../computers/viewer-keepalive.js';
 
 const MAX_BUFFER = BUFFER_BYTES;
 const send = (ws: WebSocket, value: unknown) => {
   if (ws.readyState !== WebSocket.OPEN || ws.bufferedAmount > MAX_BUFFER) throw new Error('Runtime backpressure limit exceeded.');
   ws.send(JSON.stringify(value));
 };
-interface Pending { session: string; companion?: { hash: string; scope: string }; receive: (m: any) => void; close: () => void }
+type Close = { code: number; reason: string };
+/** close() without a reason is a transient relay loss; callers pass RELAY_REVOKED only for a real revocation. */
+interface Pending { session: string; companion?: { hash: string; scope: string }; receive: (m: any) => void; close: (how?: Close) => void }
 interface Tunnel { ws: WebSocket; generation: string; machine: string; requests: Map<string, Pending> }
 export class TunnelBroker {
   private tunnels = new Map<string, Tunnel>();
@@ -27,7 +30,7 @@ export class TunnelBroker {
     }
   }
   private sessions: TenantSessions;
-  constructor(private directory: Directory, private identity: RuntimeIdentity, private origins: string[], sessionKey: string) {
+  constructor(private directory: Directory, private identity: RuntimeIdentity, private origins: string[], sessionKey: string, private viewerPingMs = 25_000) {
     this.sessions = new TenantSessions(directory, sessionKey);
   }
   private async delegation(owner: RelayOwner, tunnel: Tunnel, alive: () => boolean) {
@@ -74,7 +77,7 @@ export class TunnelBroker {
                     ? await this.directory.pool.query('SELECT 1 FROM companion_routes WHERE hash=$1 AND tenant_id=$2 AND generation=$3 AND expires_at>now()', [p.companion.hash,claims.tenant,claims.generation])
                     : await this.directory.pool.query("SELECT 1 FROM sessions WHERE hash=$1 AND tenant_id=$2 AND expires_at>clock_timestamp() AND created_at>clock_timestamp()-interval '7 days' AND last_seen_at>clock_timestamp()-interval '24 hours'", [p.session,claims.tenant]);
                   if (!valid.rowCount) {
-                    p.close(); tunnel.requests.delete(id); send(ws,{type:'cancel',id});
+                    p.close(RELAY_REVOKED); tunnel.requests.delete(id); send(ws,{type:'cancel',id});
                     if (!p.companion) send(ws,{type:'revoke',session:this.sessions.hash(claims.tenant,tunnel.generation,p.session)});
                   }
                 }
@@ -116,11 +119,13 @@ export class TunnelBroker {
         const t = this.tunnels.get(session.tenant_id);
         if (!t || t.generation !== String(session.generation) || t.requests.size >= 32) throw new Error('Runtime unavailable.');
         const id = randomUUID();
-        let client: WebSocket | undefined, ended = false;
-        const close = () => {
-          if (ended) return; ended = true;
+        let client: WebSocket | undefined, ended = false, closing: Close = RELAY_RECONNECT;
+        // The browser decides what to do from this code: 4401 asks the user to sign in again,
+        // 4404 asleep, 4410 browser closed, anything else retries. Forward the runtime's own code.
+        const close = (how: Close = RELAY_RECONNECT) => {
+          if (ended) return; ended = true; closing = how;
           t.requests.delete(id);
-          if (client) client.close(4401,'Session or runtime closed'); else socket.destroy();
+          if (client) client.close(how.code, how.reason); else socket.destroy();
           try { send(t.ws,{type:'cancel',id}); } catch {}
         };
         // Register before authorization/signing waits so revocation cannot miss
@@ -128,19 +133,21 @@ export class TunnelBroker {
         t.requests.set(id, { session: session.hash, close, receive: m => {
             if (!client || ended) return;
             if (m.type === 'socket-data' && typeof m.data === 'string') {
-              if (client.bufferedAmount > MAX_BUFFER) return close();
+              if (client.bufferedAmount > MAX_BUFFER) return close(RELAY_BUSY);
               client.send(decodeFrame(m.data, SOCKET_BYTES), { binary: m.binary === true });
-            } else if (m.type === 'end') close();
+            } else if (m.type === 'end') close(relayClose(m.code, m.reason));
         } });
-        socket.on('close', close);
+        socket.on('close', () => close());
         try {
           const delegated = await this.delegation({tenant:session.tenant_id,generation:t.generation,machine:t.machine,session:session.hash},t,()=>!ended);
           if (!this.directoryReady || ended || this.tunnels.get(session.tenant_id) !== t || socket.destroyed) return close();
           viewers.handleUpgrade(req, socket, head, ws => {
             client = ws;
-            if (ended) return ws.close(4401,'Session closed');
+            if (ended) return ws.close(closing.code, closing.reason);
+            // Fly's proxy drops a socket idle for 60s: a static screen sends nothing, so ping it.
+            keepViewerAlive(ws, this.viewerPingMs);
             ws.on('message', (data,binary) => { try { send(t.ws,{type:'socket-data',id,data:Buffer.from(data as Buffer).toString('base64'),binary}); } catch { close(); } });
-            ws.on('close', close); ws.on('error', close);
+            ws.on('close', () => close()); ws.on('error', () => close());
             try { send(t.ws, { type: 'socket', id, path: url.pathname + url.search, ...delegated, origin: req.headers.origin, protocol: 'binary' }); } catch { close(); }
           });
         } catch { close(); }
@@ -149,14 +156,17 @@ export class TunnelBroker {
   }
   private acceptCompanion(client: WebSocket, path: string, scope: string) {
     let receiving = false, ended = false, admitted = false, bound: { t: Tunnel; id: string } | undefined;
-    const close = () => {
+    // Before admission every failure is an authorization failure. After it, a lost relay is
+    // transient: a companion treats 4401 as a rejected pairing and stops for good.
+    const close = (how?: Close) => {
       if (ended) return; ended = true;
       clearTimeout(timer);
       if (bound) { bound.t.requests.delete(bound.id); try { send(bound.t.ws,{type:'cancel',id:bound.id}); } catch {} }
-      client.close(4401,'Computer authorization closed');
+      const final = how ?? (admitted ? RELAY_RECONNECT : { code: 4401, reason: 'Computer authorization closed' });
+      client.close(final.code, final.reason);
     };
-    const timer = setTimeout(close,5000).unref();
-    client.on('close',close);client.on('error',close);
+    const timer = setTimeout(() => close(),5000).unref();
+    client.on('close',() => close());client.on('error',() => close());
     client.on('message',async(raw,binary)=>{
       try {
         if (ended) return;
@@ -178,9 +188,10 @@ export class TunnelBroker {
         bound={t,id};
         t.requests.set(id,{session:'',companion:{hash,scope},close,receive:m=>{
           if(m.type==='socket-data'){
-            if(client.bufferedAmount>MAX_BUFFER)return close();
+            if(client.bufferedAmount>MAX_BUFFER)return close(RELAY_BUSY);
             client.send(decodeFrame(m.data,SOCKET_BYTES),{binary:m.binary===true});
-          }else close();
+          }else if(m.type==='end')close(relayClose(m.code,m.reason));
+          else close();
         }});
         const authorization=await this.identity.sign({sub:owner.tenant_id,generation:String(owner.generation),pairing:hash,path},`tenant:${owner.tenant_id}`);
         const final=await lookup();
@@ -192,11 +203,13 @@ export class TunnelBroker {
   }
   revokeCompanions(tenant: string, scope: string) {
     const t=this.tunnels.get(tenant);if(!t)return;
-    for(const p of t.requests.values())if(p.companion?.scope===scope)p.close();
+    for(const p of t.requests.values())if(p.companion?.scope===scope)p.close({code:4401,reason:'Computer authorization closed'});
   }
   revoke(tenant: string, session?: string) {
     const t = this.tunnels.get(tenant); if (!t) return;
-    for (const [id,p] of t.requests) if (!session || session === p.session) { p.close(); t.requests.delete(id); }
+    // A tenant-wide notice is a host revision, restart, suspend or move, not a sign-out: the
+    // browser retries and a real sign-out still shows as 401 on its next status read.
+    for (const [id,p] of t.requests) if (!session || session === p.session) { p.close(session ? RELAY_REVOKED : RELAY_RECONNECT); t.requests.delete(id); }
     try { send(t.ws,{type:'revoke',session:session ? this.sessions.hash(tenant,t.generation,session) : undefined}); } catch { t.ws.terminate(); }
     if (!session) t.ws.close(4401,'Tenant revoked');
   }

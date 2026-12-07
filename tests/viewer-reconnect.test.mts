@@ -14,10 +14,17 @@ test('retry delay grows exponentially with jitter, stays capped, and has no atte
 });
 test('only auth, remote-off and asleep closes are terminal, including clean transient closes', () => {
   for (const code of [1000, 1006, 1011, 1012, 1013]) assert.equal(viewerTerminal(code), null);
-  for (const code of [4401, 4403, 4404] as const) {
+  for (const code of [4401, 4403, 4404, 4410] as const) {
     assert.equal(viewerTerminal(code), code);
     assert.doesNotMatch(viewerTerminalMessage(code), /[\u2013\u2014]/);
+    assert.doesNotMatch(viewerTerminalMessage(code, 'Quinn'), /[\u2013\u2014]/);
   }
+});
+test('a closed browser and an asleep computer read differently', () => {
+  assert.match(viewerTerminalMessage(4404), /asleep/);
+  assert.doesNotMatch(viewerTerminalMessage(4410), /asleep/);
+  assert.equal(viewerTerminalMessage(4410, 'Quinn'), "Quinn's browser is closed to save memory. It opens again when Quinn uses it.");
+  assert.equal(viewerTerminalMessage(4404, 'Quinn'), 'The computer is asleep. It wakes when Quinn uses it.');
 });
 
 for (const autoPong of [true, false]) test(`screen keepalive ${autoPong ? 'keeps an idle viewer open' : 'terminates an unresponsive viewer'}`, async () => {
