@@ -3,9 +3,16 @@ import Speech
 
 @MainActor
 protocol NativeSpeechSession: AnyObject {
+    var finalizationTimeout: UInt64 { get }
+    var allowsPartialFinal: Bool { get }
     func append(_ buffer: AVAudioPCMBuffer) throws
     func finish()
     func cancel()
+}
+
+extension NativeSpeechSession {
+    var finalizationTimeout: UInt64 { 2_000_000_000 }
+    var allowsPartialFinal: Bool { true }
 }
 
 @MainActor
