@@ -121,10 +121,23 @@ final class NativePolicyTests: XCTestCase {
     }
 
     #if os(macOS)
+    func testAppStoreVoicePermissionsStayInsideTheSandbox() throws {
+        let configuration = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Configuration")
+        let info = try XCTUnwrap(NSDictionary(contentsOf: configuration.appendingPathComponent("macOS-AppStore-Info.plist")) as? [String: Any])
+        for key in ["NSMicrophoneUsageDescription", "NSSpeechRecognitionUsageDescription"] {
+            let text = try XCTUnwrap(info[key] as? String, key)
+            XCTAssertTrue(text.contains("Swarm"), key)
+            XCTAssertFalse(text.contains("\u{2014}") || text.contains("\u{2013}"), key)
+        }
+        let entitlements = try XCTUnwrap(NSDictionary(contentsOf: configuration.appendingPathComponent("Swarm-AppStore.entitlements")) as? [String: Any])
+        XCTAssertEqual(entitlements["com.apple.security.app-sandbox"] as? Bool, true)
+        XCTAssertEqual(entitlements["com.apple.security.device.audio-input"] as? Bool, true)
+    }
+
     func testMacBundleDeclaresEveryPermissionPromptAndNoRestrictedAdHocEntitlement() throws {
         let configuration = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Configuration")
         let info = try XCTUnwrap(NSDictionary(contentsOf: configuration.appendingPathComponent("macOS-Info.plist")) as? [String: Any])
-        for key in ["NSScreenCaptureUsageDescription", "NSAppleEventsUsageDescription", "NSMicrophoneUsageDescription"] {
+        for key in ["NSScreenCaptureUsageDescription", "NSAppleEventsUsageDescription", "NSMicrophoneUsageDescription", "NSSpeechRecognitionUsageDescription"] {
             let text = try XCTUnwrap(info[key] as? String, key)
             XCTAssertTrue(text.contains("Swarm"), key)
             XCTAssertFalse(text.contains("\u{2014}") || text.contains("\u{2013}"), key)

@@ -88,7 +88,7 @@ struct ContentView: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                WebContent(webView: model.webView)
+                WebContent(webView: model.webView, voice: model.nativeVoice)
                     #if os(iOS)
                     // The page pads itself with env(safe-area-inset-bottom), so it can draw under the home indicator.
                     .ignoresSafeArea(.container, edges: .bottom)
@@ -213,14 +213,20 @@ struct ServerSettings: View {
 #if os(macOS)
 struct WebContent: NSViewRepresentable {
     let webView: WKWebView
-    func makeNSView(context: Context) -> WKWebView { webView }
+    let voice: NativeVoiceBridge
+    func makeCoordinator() -> NativeVoiceBridge { voice }
+    func makeNSView(context: Context) -> WKWebView { voice.pageCommitted(); return webView }
     func updateNSView(_ view: WKWebView, context: Context) {}
+    static func dismantleNSView(_ view: WKWebView, coordinator: NativeVoiceBridge) { coordinator.stopForNavigation() }
 }
 #else
 struct WebContent: UIViewRepresentable {
     let webView: WKWebView
-    func makeUIView(context: Context) -> WKWebView { webView }
+    let voice: NativeVoiceBridge
+    func makeCoordinator() -> NativeVoiceBridge { voice }
+    func makeUIView(context: Context) -> WKWebView { voice.pageCommitted(); return webView }
     func updateUIView(_ view: WKWebView, context: Context) {}
+    static func dismantleUIView(_ view: WKWebView, coordinator: NativeVoiceBridge) { coordinator.stopForNavigation() }
 }
 struct ShareFile: UIViewControllerRepresentable {
     let url: URL

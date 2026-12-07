@@ -31,6 +31,8 @@
 			</array>
 		</dict>
 	</array>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Swarm transcribes your voice on this device when you start voice input.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Swarm uses your microphone for voice calls and dictation when you choose to speak with a bot.</string>
 	<key>LSMinimumSystemVersion</key>

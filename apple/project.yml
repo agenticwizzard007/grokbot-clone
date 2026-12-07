@@ -20,7 +20,6 @@ settings:
     DEVELOPMENT_TEAM: A77YW376ZH
     INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
     SWIFT_EMIT_LOC_STRINGS: YES
-    # Native WebKit already respects safe areas; it exposes no JS-to-native bridge.
     ENABLE_HARDENED_RUNTIME: YES
 targets:
   Swarm-iOS:
@@ -63,7 +62,7 @@ targets:
   Swarm-iOSTests:
     type: bundle.unit-test
     platform: iOS
-    sources: [SwarmTests, Swarm/ServerAddress.swift, Swarm/DownloadPolicy.swift, Swarm/AppLog.swift, Swarm/SignInAttempt.swift, Swarm/VoiceShortcut.swift, Swarm/VoiceShortcutIntent.swift, Swarm/iOS/MacLink.swift, Swarm/NotificationsLogic.swift, Swarm/ConnectPromptVisibility.swift]
+    sources: [SwarmTests, Swarm/ServerAddress.swift, Swarm/DownloadPolicy.swift, Swarm/AppLog.swift, Swarm/SignInAttempt.swift, Swarm/VoiceShortcut.swift, Swarm/VoiceShortcutIntent.swift, Swarm/iOS/MacLink.swift, Swarm/NotificationsLogic.swift, Swarm/ConnectPromptVisibility.swift, Swarm/NativeVoiceLogic.swift]
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
@@ -82,7 +81,7 @@ targets:
   Swarm-macOSTests:
     type: bundle.unit-test
     platform: macOS
-    sources: [SwarmTests, Swarm/ServerAddress.swift, Swarm/DownloadPolicy.swift, Swarm/AppLog.swift, Swarm/SignInAttempt.swift, Swarm/VoiceShortcut.swift, Swarm/MacControlPolicy.swift, Swarm/MacControlTokenStore.swift, Swarm/MacControlProcessLifecycle.swift, Swarm/NotificationsLogic.swift, Swarm/ConnectPromptVisibility.swift]
+    sources: [SwarmTests, Swarm/ServerAddress.swift, Swarm/DownloadPolicy.swift, Swarm/AppLog.swift, Swarm/SignInAttempt.swift, Swarm/VoiceShortcut.swift, Swarm/MacControlPolicy.swift, Swarm/MacControlTokenStore.swift, Swarm/MacControlProcessLifecycle.swift, Swarm/NotificationsLogic.swift, Swarm/ConnectPromptVisibility.swift, Swarm/NativeVoiceLogic.swift]
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
