@@ -3,6 +3,7 @@ import { after, test, mock } from 'node:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { connectReturnLinks, connectReturnPath } from '../server/src/connect-return.js';
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-composio-'));
 Object.assign(process.env, { DB_PATH: path.join(root, 'test.db'), FILES_DIR: path.join(root, 'files'), SESSION_SECRET: 'composio-test-only', COMPUTER_PROVIDER: 'local', COMPOSIO_API_KEY: '', ADMIN_EMAILS: '', ADMIN_PHONES: '', APP_URL: 'https://app.example.com' });
 const backgroundFetch = (url: string | URL | Request) => {
@@ -394,6 +395,8 @@ test('OAuth callbacks only report success for a confirmed connection and refresh
   const html = await (await callback('owner')).text();
   assert.match(html, /"ok":true/);
   assert.ok(html.includes('https://app.example.com'));
+  assert.ok(!html.includes('so.swarms.app://connected'));
+  assert.ok(!html.includes('Open in browser'));
   assert.equal(db.prepare('SELECT 1 FROM composio_sessions WHERE user_id=?').get('owner'), undefined);
   assert.ok(!(await (await callback('owner', '</script><script>alert(1)</script>')).text()).includes('<script>alert(1)'));
 });
@@ -460,7 +463,12 @@ test('native app connection callbacks retain the initiating account across brows
   assert.equal(target.searchParams.get('native'), '1');
   assert.equal(target.searchParams.get('u'), 'owner');
   const visit = (url: URL) => app.request(url.pathname + url.search, { headers: { cookie: 'swarm_session=other' } });
-  assert.match(await (await visit(target)).text(), /App connected/);
+  const response = await visit(target);
+  const html = await response.text();
+  assert.match(html, /App connected/);
+  assertReturnLinks(html);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.equal(response.headers.get('referrer-policy'), 'no-referrer');
   assert.equal(checked.at(-1), 'owner', 'the browser account cannot replace the signed initiating account');
   const previous = checked.length;
   for (const [key, value] of [['u', 'other'], ['slug', 'slack'], ['bot', 'another-bot'], ['seq', '10'], ['expires', '1'], ['sig', 'wrong']]) {
@@ -469,4 +477,125 @@ test('native app connection callbacks retain the initiating account across brows
     assert.match(await (await visit(changed)).text(), /Connection not confirmed/);
   }
   assert.equal(checked.length, previous, 'invalid callbacks do not query or modify connections');
+});
+
+function assertReturnLinks(html: string, to?: string, origin = 'https://app.example.com') {
+  const href = /id="swarm-return" href="([^"]+)"/.exec(html)?.[1];
+  assert.ok(href, 'a visible native return link remains available');
+  const link = new URL(href.replaceAll('&amp;', '&'));
+  assert.equal(link.protocol, 'so.swarms.app:');
+  assert.equal(link.hostname, 'connected');
+  assert.equal(link.searchParams.get('server'), origin);
+  assert.equal(link.searchParams.get('to'), to ?? null);
+  assert.ok(html.includes(`<a href="${origin}${to ?? '/'}">Open in browser</a>`));
+  assert.match(html, /window\.addEventListener\('load',.*\{once:true\}/);
+  return link;
+}
+
+test('native callback returns to the initiating chat and ignores request-provided server and path', async () => {
+  const { Hono } = await import('hono');
+  const { api } = await import('../server/src/routes.js');
+  const { appendRow } = await import('../server/src/store.js');
+  const app = new Hono().route('/api', api);
+  const { client } = freshClient();
+  let callback = '';
+  mock.method(client.toolkits, 'get', async () => ({ items: [], nextCursor: null }));
+  mock.method(client, 'create', async () => ({ sessionId: 'return-chat', authorize: async (_slug: string, options: any) => {
+    callback = options.callbackUrl;
+    return { id: 'return-github', redirectUrl: 'https://connect.example.com/authorize' };
+  } }));
+  mock.method(client.connectedAccounts, 'list', async () => ({ items: [{ id: 'return-github', toolkit: { slug: 'github' }, status: 'ACTIVE' }], nextCursor: null }));
+  db.prepare('INSERT INTO bots(id,user_id,name,created_at,updated_at) VALUES (?,?,?,?,?)').run('return_bot', 'owner', 'Return', Date.now(), Date.now());
+  const row = appendRow('return_bot', 'card', { type: 'card', card: 'connect', toolkit: 'github', toolkitName: 'GitHub', reason: 'Read repos', status: 'pending', answerJobId: 'already-queued' });
+  const start = await app.request('/api/apps/github/connect', {
+    method: 'POST', headers: { cookie: 'swarm_session=owner', 'content-type': 'application/json', 'user-agent': 'SwarmNative/1.0' },
+    body: JSON.stringify({ botId: row.botId, seq: row.seq }),
+  });
+  assert.equal(start.status, 200);
+  const url = new URL(callback);
+  for (const to of ['https://evil.example/chat', '//evil.example', '/chat//evil', '/\\evil']) {
+    url.searchParams.set('to', to);
+    url.searchParams.set('server', 'https://evil.example');
+    const html = await (await app.request(url.pathname + url.search)).text();
+    assert.match(html, /App connected/);
+    assertReturnLinks(html, '/#bot/return_bot');
+    assert.ok(!html.includes('evil.example'));
+  }
+  url.searchParams.set('bot', 'foreign-bot');
+  assertReturnLinks(await (await app.request(url.pathname + url.search)).text());
+});
+
+test('return destinations are built only from valid bot IDs', () => {
+  assert.equal(connectReturnPath('bot_a-123'), '/#bot/bot_a-123');
+  for (const value of [undefined, '', 'https://evil.example', '//evil.example', 'bot//other', '/#bot/a', 'a\\b', 'a\nb', '%2f%2fevil', '<script>']) {
+    assert.equal(connectReturnPath(value), undefined);
+    const link = assertReturnLinks(connectReturnLinks('https://app.example.com/configured/path?ignored=1', value));
+    assert.equal(link.searchParams.get('to'), null);
+  }
+});
+
+test('text-channel callback keeps its existing page without native navigation or browser fallback', async () => {
+  const { Hono } = await import('hono');
+  const { api } = await import('../server/src/routes.js');
+  const { signUser } = await import('../server/src/messaging/store.js');
+  const { textCallbackScope } = await import('../server/src/messaging/actions.js');
+  const { client } = freshClient();
+  mock.method(client.connectedAccounts, 'list', async () => ({ items: [{ id: 'text-gmail', toolkit: { slug: 'gmail' }, status: 'ACTIVE' }], nextCursor: null }));
+  const expires = String(Date.now() + 60_000);
+  const params = new URLSearchParams({ slug: 'gmail', textChannel: 'sms', u: 'owner', expires,
+    sig: signUser('owner', textCallbackScope({ slug: 'gmail', channel: 'sms', expires })) });
+  const response = await new Hono().route('/api', api).request(`/api/apps/callback?${params}`);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.equal(response.headers.get('referrer-policy'), 'no-referrer');
+  assert.equal(await response.text(), '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Connected</title><h1>App connected</h1><p>Return to your Swarm text thread.</p>');
+});
+
+test('tenant gateway persists chat context with the attempt and leaves browser callbacks unchanged', async t => {
+  const { composioGatewayApp } = await import('../server/src/platform/composio-gateway.js');
+  const { ComposioProvider } = await import('../server/src/platform/composio-service.js');
+  const originalKey = process.env.COMPOSIO_API_KEY, originalURL = process.env.PLATFORM_URL;
+  process.env.COMPOSIO_API_KEY = 'test-return-gateway';
+  process.env.PLATFORM_URL = 'https://platform.example.com';
+  t.after(() => {
+    if (originalKey === undefined) delete process.env.COMPOSIO_API_KEY; else process.env.COMPOSIO_API_KEY = originalKey;
+    if (originalURL === undefined) delete process.env.PLATFORM_URL; else process.env.PLATFORM_URL = originalURL;
+  });
+  const attempts = new Map<string, any>();
+  let callback = '';
+  const query = async (sql: string, args: any[] = []) => {
+    let rows: any[] = [];
+    if (sql.includes('SELECT s.hash FROM tenant_sessions')) rows = [{ hash: 'session' }];
+    else if (sql.includes('SELECT composio_user_id')) rows = [{ composio_user_id: 'provider-owner' }];
+    else if (sql.includes('INSERT INTO connection_attempts')) attempts.set(args[0], { tenant_id: args[1], session_hash: args[2], toolkit: args[3] });
+    else if (sql.includes('SET native=')) Object.assign(attempts.get(args[0]), { native: args[1], bot_id: args[2] });
+    else if (sql.includes('SET connection_id=')) attempts.get(args[0]).connection_id = args[1];
+    else if (sql.includes('SET consumed_at=')) rows = [attempts.get(args[0])];
+    else if (sql.includes('FOR UPDATE OF s,t') || sql.includes('INSERT INTO connected_accounts')) rows = [{ id: 'gateway-github' }];
+    else throw new Error(`Unexpected test SQL: ${sql}`);
+    return { rows, rowCount: rows.length };
+  };
+  const directory: any = { pool: { query }, transaction: (fn: any) => fn({ query }), session: async () => ({ tenant_id: 'owner', hash: 'session' }) };
+  const runtime: any = { verify: async () => ({ tenant: 'owner', generation: '1' }) };
+  const probe = new ComposioProvider('test-return-gateway');
+  t.mock.method(Object.getPrototypeOf(probe.sdk.sessions), 'create', async () => ({ authorize: async (_toolkit: string, options: any) => {
+    callback = options.callbackUrl;
+    return { id: 'gateway-github', redirectUrl: 'https://provider.example/authorize' };
+  } }));
+  t.mock.method(Object.getPrototypeOf(probe.sdk.connectedAccounts), 'list', async () => ({ items: [{ id: 'gateway-github', toolkit: { slug: 'github' }, status: 'ACTIVE' }], nextCursor: null }));
+  const app = composioGatewayApp(directory, runtime);
+  for (const [native, botId] of [[true, 'bot_gateway'], [true, '//evil.example'], [true, 'https://evil.example'], [true, null], [false, 'bot_gateway']] as const) {
+    const start = await app.request('/rpc', { method: 'POST', headers: { authorization: 'Bearer runtime', 'content-type': 'application/json' },
+      body: JSON.stringify({ operation: 'connect', sessionHash: 'a'.repeat(64), input: { toolkit: 'github', native, botId, server: 'https://evil.example', to: '//evil.example' } }) });
+    assert.equal(start.status, 200, await start.text());
+    const url = new URL(callback);
+    url.searchParams.set('bot', 'attacker');
+    url.searchParams.set('to', '//evil.example');
+    const response = await app.request(url.pathname + url.search);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.equal(response.headers.get('referrer-policy'), 'no-referrer');
+    const html = await response.text();
+    if (native) assertReturnLinks(html, botId === 'bot_gateway' ? '/#bot/bot_gateway' : undefined, 'https://platform.example.com');
+    else assert.equal(html, '<!doctype html><meta charset="utf-8"><title>App connected</title><p>Your app is connected. Return to Swarm.</p>');
+  }
 });

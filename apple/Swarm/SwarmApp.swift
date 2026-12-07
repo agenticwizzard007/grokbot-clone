@@ -13,6 +13,7 @@ struct SwarmApp: App {
     @Environment(\.scenePhase) private var scenePhase
     #if os(macOS)
     @Environment(\.openWindow) private var openWindow
+    @NSApplicationDelegateAdaptor(ConnectReturnAppDelegate.self) private var connectReturnDelegate
     #if !SWARM_APP_STORE
     @StateObject private var updates = MacUpdates()
     #endif
@@ -83,15 +84,61 @@ struct SwarmApp: App {
                 }
             }
             #endif
+            #if os(macOS)
+            .onReceive(connectReturnDelegate.$pendingURL) { url in
+                if let url {
+                    connectReturnDelegate.pendingURL = nil
+                    model.connected(url)
+                }
+            }
+            #else
             .onOpenURL { url in
                 // Only the browser authentication session may exchange sign-in credentials.
-                if url.scheme == SignInAttempt.callbackScheme && url.host == "connected" { model.resume() }
-                #if os(iOS)
+                if ConnectReturn.isCallback(url) { model.connected(url) }
                 IOSShell.openURL(url, model: model)
-                #endif
             }
+            #endif
     }
 }
+
+#if os(macOS)
+@MainActor
+final class ConnectReturnAppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
+    @Published var pendingURL: URL?
+    private var finishedLaunching = false
+
+    func applicationDidFinishLaunching(_ notification: Notification) { finishedLaunching = true }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        // LaunchServices delivers launch URLs before applicationDidFinishLaunching.
+        // Normal launches and links received by an already open app keep their window.
+        for url in urls where ConnectReturn.isCallback(url) {
+            if handoffToRunningInstance(url) { return }
+            pendingURL = url
+        }
+    }
+
+    private func handoffToRunningInstance(_ url: URL) -> Bool {
+        func instance(_ app: NSRunningApplication) -> ConnectReturnInstance {
+            ConnectReturnInstance(processID: app.processIdentifier, bundleIdentifier: app.bundleIdentifier, launchDate: app.launchDate)
+        }
+        let running = NSWorkspace.shared.runningApplications.filter { !$0.isTerminated }
+        guard let pid = ConnectReturnDuplicate.target(for: url, isColdStart: !finishedLaunching,
+                  current: instance(.current), running: running.map(instance)),
+              let other = running.first(where: { $0.processIdentifier == pid }) else { return false }
+        other.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
+        if let appURL = other.bundleURL {
+            // Address the running copy explicitly rather than resolving the shared scheme again.
+            let configuration = NSWorkspace.OpenConfiguration()
+            configuration.createsNewApplicationInstance = false
+            NSWorkspace.shared.open([url], withApplicationAt: appURL, configuration: configuration) { _, _ in
+                DispatchQueue.main.async { NSApplication.shared.terminate(nil) }
+            }
+        } else { NSApplication.shared.terminate(nil) }
+        return true
+    }
+}
+#endif
 
 struct ContentView: View {
     @ObservedObject var model: AppModel
