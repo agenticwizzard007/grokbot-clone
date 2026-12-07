@@ -95,7 +95,14 @@ for (const provider of ['codex', 'claude'] as const) test(`${provider}: real CLI
   mode = 'chat';
   const routineId = `afc-routine-${provider}`;
   db.prepare("INSERT INTO routines(id,bot_id,name,prompt,schedule,enabled,created_at) VALUES(?,?,?,'Inspect project status.','0 9 * * *',1,?)").run(routineId, botId, 'Project watch', Date.now());
-  for (let n = 0; n < 10; n++) { assert.equal(routines.runRoutine(routineId, 'schedule', { fireKey: `fixture:${n}` }).ok, true); await settleAgentJobs(); }
+  assert.equal(routines.runRoutine(routineId, 'schedule', { fireKey: 'fixture:routine' }).ok, true); await settleAgentJobs();
+  assert.equal(one('SELECT count(*) n FROM knowledge_learning_turns WHERE user_id=?', userId).n, 10, 'routine completion is excluded');
+  assert.equal(one("SELECT count(*) n FROM knowledge_learning_reviews WHERE user_id=? AND status='queued'", userId).n, 0);
+  const chat = async (text: string) => {
+    appendRow(botId, 'message', { type: 'message', role: 'user', text });
+    enqueue(botId, { type: 'user', text }); await settleAgentJobs();
+  };
+  for (let n = 0; n < 10; n++) await chat(`Confirm the updated project observation ${n}.`);
   assert.equal(one('SELECT count(*) n FROM knowledge_learning_turns WHERE user_id=?', userId).n, 20);
   // The first automatic review ran minutes ago: the one-hour per-bot cooldown defers the next one.
   assert.equal(one("SELECT count(*) n FROM knowledge_learning_reviews WHERE user_id=? AND status='queued'", userId).n, 0);
@@ -103,7 +110,7 @@ for (const provider of ['codex', 'claude'] as const) test(`${provider}: real CLI
   // Simulate the hour passing (review inputs, including created_at, are immutable once executed).
   configureAutomaticReviewLimits({ cooldownMs: 0 });
   t.after(() => configureAutomaticReviewLimits());
-  assert.equal(routines.runRoutine(routineId, 'schedule', { fireKey: 'fixture:after-cooldown' }).ok, true); await settleAgentJobs();
+  await chat('Review the next observation after the cooldown.');
   assert.equal(one('SELECT count(*) n FROM knowledge_learning_turns WHERE user_id=?', userId).n, 21);
   review = one("SELECT * FROM knowledge_learning_reviews WHERE user_id=? AND status='queued'", userId); assert.ok(review, 'the first turn after the cooldown queues the deferred review');
   mode = 'review'; reviewActions = []; reviewStep = 0; stop = startLearningRuntime();

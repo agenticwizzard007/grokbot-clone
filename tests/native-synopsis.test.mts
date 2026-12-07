@@ -340,3 +340,39 @@ test('AF-C the per-minute tick scans recent messages only for an account with a 
   assert.equal(count(f),1);
  }finally{spy.mock.restore();p.setCheckins(f.userId,{enabled:false});}
 });
+
+test('AF-C flag rollback stops default-created schedules while owner preferences keep working', async()=>{
+ const f=fixture();defaultsOn(f.userId);
+ db.prepare("UPDATE bot_setups SET onboarding_status='active' WHERE bot_id=?").run(f.bot.id);
+ await tick('2026-12-20T10:00:00Z');
+ const pref=()=>db.prepare('SELECT * FROM proactivity WHERE user_id=?').get(f.userId) as any;
+ assert.equal(pref().default_created,1);
+ flags.setOverride(f.userId,'proactive_default_checkins','off');
+ assert.equal(p.getCheckins(f.userId).enabled,false);
+ await tick('2026-12-21T09:00:00Z');await tick('2026-12-22T09:00:00Z');
+ assert.equal(pref().discovered_local,'2026-12-20 10:00');
+ assert.equal(count(f),0);
+ assert.equal(db.prepare('SELECT 1 FROM proactive_due_slots WHERE user_id=?').get(f.userId),undefined);
+ p.setCheckins(f.userId,{enabled:true},at('2026-12-22T10:00:00Z'));
+ assert.equal(pref().default_created,0);assert.equal(p.getCheckins(f.userId).enabled,true);
+ await tick('2026-12-23T09:00:00Z');assert.equal(count(f),1);
+ p.setCheckins(f.userId,{enabled:false});
+});
+
+test('AF-C flag rollback also holds already-admitted default reports during recovery', async()=>{
+ const f=fixture();defaultsOn(f.userId);
+ db.prepare("UPDATE bot_setups SET onboarding_status='active' WHERE bot_id=?").run(f.bot.id);
+ await tick('2026-12-24T10:00:00Z');
+ const id=create(f,'2026-12-25 09:00',at('2026-12-25T09:00:00Z'));
+ flags.setOverride(f.userId,'proactive_default_checkins','off');
+ await reports.resumeSynopses(at('2026-12-25T09:01:00Z'));
+ assert.equal(rows(f)[0].artifact_id,null);assert.equal(rows(f)[0].delivered_at,null);
+ // Dispatch rechecks permission even if materialization had finished before rollback.
+ await reports.materializeSynopsis(f.userId,id);
+ await reports.dispatchSynopsis(f.userId,id);
+ assert.equal(rows(f)[0].delivered_at,null);
+ p.setCheckins(f.userId,{enabled:true},at('2026-12-25T09:02:00Z'));
+ await reports.resumeSynopses(at('2026-12-25T09:03:00Z'));
+ assert.ok(rows(f)[0].delivered_at);
+ p.setCheckins(f.userId,{enabled:false});
+});

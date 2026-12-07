@@ -400,11 +400,11 @@ test('boot reason from real processes: SIGKILL, SIGTERM through the shutdown han
 
 test('neutral inventory includes explicit stop kinds and diagnostics preserve precedence', async () => {
   const { ACTIVATION_FLAG_NAMES, FLAG_METADATA, INTENDED_FLAG_DEFAULTS } = await import('../server/src/lib/flag-metadata.js');
-  assert.equal(FLAG_METADATA.productFlags.length, 27);
+  assert.equal(FLAG_METADATA.productFlags.length, 28);
   assert.deepEqual(FLAGS, INTENDED_FLAG_DEFAULTS);
   assert.deepEqual(FLAG_METADATA.stopGateKinds.map(row => row.feature).sort(), ['stop_gates_follow_up', 'stop_gates_unbacked_claim', 'stop_gates_announced_action', 'stop_gates_open_checklist'].sort());
-  assert.equal(ACTIVATION_FLAG_NAMES.length, 32);
-  for (const row of FLAG_METADATA.productFlags) { assert.ok(row.owner); assert.ok(row.probe); assert.equal(row.desired, 'on'); }
+  assert.equal(ACTIVATION_FLAG_NAMES.length, 33);
+  for (const row of FLAG_METADATA.productFlags) { assert.ok(row.owner); assert.ok(row.probe); assert.equal(row.desired, row.feature === 'proactive_default_checkins' ? 'off' : 'on'); }
   withEnv('SWARM_FLAG_STOP_GATES', 'on', () => withEnv('SWARM_FLAG_STOP_GATES_FOLLOW_UP', 'log', () => {
     setOverride('u1', 'stop_gates_follow_up', 'off');
     const first = flags.flagState('stop_gates_follow_up', 'u1');

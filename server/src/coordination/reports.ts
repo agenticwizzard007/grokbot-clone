@@ -1,3 +1,4 @@
+import { isOn } from '../lib/flags.js';
 import { plural } from '../lib/plural.js';
 import './schema.js';
 import { db, now } from '../db.js';
@@ -238,7 +239,7 @@ export async function dispatchSynopsis(userId:string,id:string) {
 function synopsisDeliveryPermitted(r:any,time=now()) {
  if(r.slot_key.startsWith('manual:')||!exists('proactivity'))return true;
  const p=db.prepare('SELECT * FROM proactivity WHERE user_id=?').get(r.user_id) as any;
- if(!p)return true;if(!p.enabled)return false;
+ if(!p)return true;if(!p.enabled||p.default_created&&!isOn('proactive_default_checkins',r.user_id))return false;
  const parts=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:p.timezone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(time).map(v=>[v.type,v.value]));
  const hm=`${parts.hour}:${parts.minute}`;
  return !(JSON.parse(p.quiet_hours??'[]') as Array<{start:string;end:string}>).some(q=>q.start===q.end||

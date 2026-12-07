@@ -4,6 +4,7 @@ import { db, now } from './db.js';
 import { APPS_OFF, composio } from './composio.js';
 import { heldLegacyOwners, legacyWorkHeld } from './security/legacy-work.js';
 import { eventAppName } from './lib/event-app.js';
+import { importReconnectNote } from './agent-file/reconnect-note.js';
 import { env } from './env.js';
 import { hub } from './lib/hub.js';
 import { waitForTriggerSubscription } from './trigger-subscription.js';
@@ -39,6 +40,8 @@ export const reconnectFailedText = (schedule: string) => {
   const app = eventAppName(schedule);
   return `Could not reconnect ${app}. Reconnect it, then turn the routine on.`;
 };
+export const pauseFailedText = (schedule: string) =>
+  `Paused locally, but could not pause ${eventAppName(schedule)} events. Reconnect the app, then pause the routine again.`;
 export const MISSING_TRIGGER_TEXT = 'This routine is not connected to an app event. Set it up again to turn it on.';
 
 export async function initTriggers(enqueue: (botId: string, t: any) => string | void) {
@@ -123,12 +126,13 @@ async function reconcileEventRoutines() {
  * once: a pause simply completes, an enable stays off with an error the owner can act on. */
 function settleMissingTriggers(ids?: string[]) {
   const scope = ids ? `AND id IN (SELECT value FROM json_each(?))` : '';
-  const rows = db.prepare(`SELECT id FROM routines WHERE schedule LIKE 'event:%' AND activation_target IS NOT NULL
-    AND (trigger_id IS NULL OR trigger_id='') ${scope}`).all(...(ids ? [JSON.stringify(ids)] : [])) as { id: string }[];
+  const rows = db.prepare(`SELECT * FROM routines WHERE schedule LIKE 'event:%'
+    AND (activation_target IS NOT NULL OR activation_error LIKE 'Routine pause failed%')
+    AND (trigger_id IS NULL OR trigger_id='') ${scope}`).all(...(ids ? [JSON.stringify(ids)] : [])) as { id: string; bot_id: string; name: string; schedule: string; trigger_id: string | null; activation_target: number | null }[];
   if (!rows.length) return;
   const settle = db.prepare(`UPDATE routines SET enabled=0,activation_error=CASE WHEN activation_target=1 THEN ? ELSE NULL END,
-    activation_target=NULL,activation_attempts=0,activation_retry_at=NULL WHERE id=? AND activation_target IS NOT NULL`);
-  for (const row of rows) if (!routineChanges.has(row.id) && settle.run(MISSING_TRIGGER_TEXT, row.id).changes) emitRoutine(row.id);
+    activation_target=NULL,activation_attempts=0,activation_retry_at=NULL WHERE id=?`);
+  for (const row of rows) if (!routineChanges.has(row.id) && settle.run(importReconnectNote(row) ?? MISSING_TRIGGER_TEXT, row.id).changes) emitRoutine(row.id);
 }
 
 /** Retry persisted intent for due routines only. Each routine backs off on its own, and after
@@ -226,11 +230,12 @@ export function setEventRoutineEnabled(routineId: string, enabled: boolean, opts
       if (limit) throw new Error(limit);
     }
     if (!r.trigger_id) {
-      // Nothing to reach at the provider. A pause is complete; an enable can never succeed.
+      // Nothing to reach at the provider. Imported definitions keep their saved reconnect guidance.
+      const message = importReconnectNote(r) ?? MISSING_TRIGGER_TEXT;
       db.prepare('UPDATE routines SET enabled=0,activation_target=NULL,activation_error=?,activation_attempts=0,activation_retry_at=NULL WHERE id=?')
-        .run(enabled ? MISSING_TRIGGER_TEXT : null, routineId);
+        .run(enabled ? message : null, routineId);
       emitRoutine(routineId);
-      if (enabled) throw new Error(MISSING_TRIGGER_TEXT);
+      if (enabled) throw new Error(message);
       return;
     }
     db.prepare('UPDATE routines SET activation_target=?,activation_error=NULL WHERE id=?').run(enabled ? 1 : 0, routineId);
@@ -255,7 +260,7 @@ export function setEventRoutineEnabled(routineId: string, enabled: boolean, opts
       const attempts = ((db.prepare('SELECT activation_attempts n FROM routines WHERE id=?').get(routineId) as { n: number } | undefined)?.n ?? 0) + 1;
       if (attempts >= MAX_ACTIVATION_ATTEMPTS) {
         // Final state: off locally (events are ignored), no more background retries.
-        const message = reconnectFailedText(r.schedule);
+        const message = enabled ? reconnectFailedText(r.schedule) : pauseFailedText(r.schedule);
         db.prepare('UPDATE routines SET enabled=0,activation_target=NULL,activation_error=?,activation_attempts=?,activation_retry_at=NULL WHERE id=?')
           .run(message, attempts, routineId);
         throw new Error(message);

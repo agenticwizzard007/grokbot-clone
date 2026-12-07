@@ -33,6 +33,7 @@ try{
   await showSynopses();
  };
  // Keep the account unset while checking the UTC fallback; the explicit picker save follows below.
+ await page.route('**/api/account/timezone',route=>route.abort());
  await page.route('**/api/auth/me',route=>route.request().method()==='PATCH'?route.abort():route.continue());
  await page.goto(base);await openSynopses();
  const panel=page.locator('section.synopsis-panel[aria-label="Daily synopses"]'),toggle=panel.getByRole('checkbox',{name:'Scheduled daily synopsis',exact:true});
@@ -52,6 +53,7 @@ try{
  assert.notEqual(await panel.locator('.synopsis-source').innerText(),'from your team’s records','sources are named once a synopsis exists');
  // R2F-017: changing the account time zone in Settings refreshes the open synopsis line without Refresh.
  await page.unroute('**/api/auth/me');
+ await page.unroute('**/api/account/timezone');
  await page.evaluate(()=>{location.hash='#settings/account';});
  await page.getByRole('button',{name: /^Time zone:/}).click();
  await page.getByRole('combobox',{name:'Search time zones',exact:true}).fill('London');

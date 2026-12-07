@@ -121,7 +121,7 @@ test('two bots complete scheduled and event work, check in, ingest, share and im
   await settleAgentJobs();
   assert.equal(one('SELECT state FROM agent_jobs WHERE id=?', checkinJob).state, 'completed');
   assert.match(JSON.stringify(model.requests), /Requested check-in/);
-  assert.equal(one('SELECT count(*) n FROM knowledge_learning_turns WHERE user_id=?', owner).n, 2, 'routine work counts for learning; check-ins do not');
+  assert.equal(one('SELECT count(*) n FROM knowledge_learning_turns WHERE user_id=?', owner).n, 0, 'routine work and check-ins stay excluded from automatic learning');
 
   // A multipart upload, claimed by a genuine message, reaches the model before remember.
   const form = new FormData();

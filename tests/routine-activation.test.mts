@@ -428,9 +428,68 @@ test('AF-C: routines with no provider trigger settle once instead of failing for
   assert.deepEqual([row('imported-on').activation_target, row('imported-on').enabled], [null, 0]);
   assert.equal(row('imported-on').activation_error, 'This routine is not connected to an app event. Set it up again to turn it on.');
   assert.equal(db.prepare("SELECT COUNT(*) n FROM routines WHERE activation_error LIKE 'Routine pause failed%'").get().n, 0);
-  // Pausing an imported routine succeeds; enabling explains why it cannot.
+  // Clear a cosmetic failure left by an older boot, even without pending intent.
+  db.prepare("UPDATE routines SET activation_error='Routine pause failed. Check the connected app and retry.' WHERE id='imported-paused'").run();
+  await initTriggers(() => {});
+  assert.equal(row('imported-paused').activation_error, null);
+  // Pausing a trigger-less routine succeeds; enabling explains why it cannot.
   assert.equal((await toggle('imported-paused', false)).status, 200);
   const response = await toggle('imported-on', true);
   assert.equal(response.status, 502);
   assert.match((await response.json()).error, /not connected to an app event/);
+});
+
+test('AF-C: imported event definitions keep reconnect guidance across boot, retries and owner toggles', async () => {
+  (await import('../server/src/agent/rooms.js')).initRooms();
+  const { exportAgent, importAgent } = await import('../server/src/agent-file/service.js');
+  const { encodeAgentZip, parseAgentUpload } = await import('../server/src/agent-file/archive.js');
+  fixture('export-event');
+  db.prepare("UPDATE routines SET schedule='event:GITHUB_PULL_REQUEST_EVENT' WHERE id='export-event'").run();
+  const owner = (db.prepare('SELECT user_id FROM bots WHERE id=?').get(bot.id) as any).user_id;
+  const imported = importAgent(owner, parseAgentUpload(encodeAgentZip(exportAgent(owner, bot.id))));
+  const routine = db.prepare('SELECT * FROM routines WHERE bot_id=?').get(imported.botId) as any;
+  const note = imported.eventRoutinesToReconnect[0].note;
+  assert.match(note, /Connect GitHub.*before enabling the routine/);
+  const shown = async () => (await (await app.request(`/api/bots/${imported.botId}/routines`, { headers: { cookie } })).json()).routines[0];
+  // Fail even on transient writes of the former cosmetic error, not just the final row.
+  db.exec(`CREATE TEMP TRIGGER no_import_pause_failure BEFORE UPDATE OF activation_error ON routines
+    WHEN NEW.id='${routine.id}' AND NEW.activation_error LIKE '%pause failed%'
+    BEGIN SELECT RAISE(ABORT,'Imported routine received pause failure'); END`);
+  try {
+    for (let pass = 0; pass < 2; pass++) {
+      await initTriggers(() => {});
+      await retryPendingEventRoutines();
+      assert.equal(row(routine.id).activation_error, null);
+      assert.equal(row(routine.id).activation_target, null);
+      assert.equal(row(routine.id).enabled, 0);
+      assert.equal((await shown()).importReconnectNote, note);
+    }
+    // Also settle persisted enable intent with the import-specific guidance.
+    db.prepare('UPDATE routines SET activation_target=1 WHERE id=?').run(routine.id);
+    await retryPendingEventRoutines(); await retryPendingEventRoutines();
+    assert.equal(row(routine.id).activation_target, null);
+    assert.equal(row(routine.id).activation_error, note);
+    const enable = await toggle(routine.id, true);
+    assert.equal(enable.status, 502);
+    assert.equal((await enable.json()).error, note);
+    assert.equal((await toggle(routine.id, false)).status, 200);
+    assert.equal(row(routine.id).activation_error, null);
+    assert.equal((await shown()).importReconnectNote, note);
+  } finally { db.exec('DROP TRIGGER no_import_pause_failure'); }
+});
+
+test('AF-C: exhausted pause retries remain paused locally and explain how to finish pausing', async () => {
+  fixture('pause-cap', 1);
+  db.prepare("UPDATE routines SET schedule='event:GITHUB_PULL_REQUEST_EVENT',activation_target=0,activation_attempts=11 WHERE id='pause-cap'").run();
+  const disable = mock.method(client.triggers, 'disable', async () => { throw Error('unavailable'); });
+  await retryPendingEventRoutines();
+  const final = row('pause-cap');
+  assert.equal(final.enabled, 0); assert.equal(final.activation_target, null);
+  assert.equal(final.activation_attempts, 12); assert.equal(final.activation_retry_at, null);
+  assert.equal((await listed('pause-cap')).activationError, 'Paused locally, but could not pause GitHub events. Reconnect the app, then pause the routine again.');
+  assert.doesNotMatch(final.activation_error, /turn the routine on/);
+  const calls = disable.mock.callCount();
+  await retryPendingEventRoutines(Date.now() + 86400_000);
+  await initTriggers(() => {});
+  assert.equal(disable.mock.callCount(), calls);
 });

@@ -29,7 +29,7 @@ function schema() {
  created_at INTEGER NOT NULL,admitted_at INTEGER,PRIMARY KEY(user_id,slot_key));`);
  const columns=(table:string)=>new Set((db.prepare(`PRAGMA table_info(${table})`).all() as any[]).map(c=>c.name));
  const p=columns('proactivity');
- for(const [name,type] of Object.entries({discovered_local:'TEXT',quiet_hours:"TEXT NOT NULL DEFAULT '[]'",timezone_source:"TEXT NOT NULL DEFAULT 'explicit'"}))if(!p.has(name))db.exec(`ALTER TABLE proactivity ADD COLUMN ${name} ${type}`);
+ for(const [name,type] of Object.entries({default_created:'INTEGER NOT NULL DEFAULT 0',discovered_local:'TEXT',quiet_hours:"TEXT NOT NULL DEFAULT '[]'",timezone_source:"TEXT NOT NULL DEFAULT 'explicit'"}))if(!p.has(name))db.exec(`ALTER TABLE proactivity ADD COLUMN ${name} ${type}`);
  const s=columns('proactive_due_slots');
  for(const [name,type] of Object.entries({first_slot:'TEXT',slot_count:'INTEGER NOT NULL DEFAULT 1',timezone:'TEXT',report_id:'TEXT'}))if(!s.has(name))db.exec(`ALTER TABLE proactive_due_slots ADD COLUMN ${name} ${type}`);
 }
@@ -58,7 +58,7 @@ function checkinTimezone(userId:string) {
 }
 export function getCheckins(userId:string) {
  assertTenant(userId);schema();const r=db.prepare('SELECT * FROM proactivity WHERE user_id=?').get(userId) as any;
- return r?{enabled:!!r.enabled,times:JSON.parse(r.times) as string[],timezone:r.timezone,timezoneSource:r.timezone_source,quietHours:JSON.parse(r.quiet_hours) as Array<{start:string;end:string}>}:
+ return r?{enabled:!!r.enabled&&(!r.default_created||isOn(DEFAULT_CHECKINS_FLAG,userId)),times:JSON.parse(r.times) as string[],timezone:r.timezone,timezoneSource:r.timezone_source,quietHours:JSON.parse(r.quiet_hours) as Array<{start:string;end:string}>}:
  {enabled:isOn(DEFAULT_CHECKINS_FLAG,userId),times:['09:00'],...checkinTimezone(userId),quietHours:[] as Array<{start:string;end:string}>};
 }
 const validTime=(t:unknown):t is string=>typeof t==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(t);
@@ -74,7 +74,7 @@ export function setCheckins(userId:string,p:{enabled?:boolean;times?:string[];ti
  const local=localParts(tz,time),baseline=`${local.date} ${local.hm}`;
  db.transaction(()=>{
   db.prepare(`INSERT INTO proactivity(user_id,enabled,times,timezone,quiet_hours,timezone_source,discovered_local,updated_at) VALUES(?,?,?,?,?,?,?,?)
-  ON CONFLICT(user_id) DO UPDATE SET enabled=excluded.enabled,times=excluded.times,timezone=excluded.timezone,quiet_hours=excluded.quiet_hours,
+  ON CONFLICT(user_id) DO UPDATE SET default_created=0,enabled=excluded.enabled,times=excluded.times,timezone=excluded.timezone,quiet_hours=excluded.quiet_hours,
   timezone_source=excluded.timezone_source,discovered_local=CASE WHEN ? THEN excluded.discovered_local ELSE proactivity.discovered_local END,updated_at=excluded.updated_at`)
   .run(userId,(p.enabled??cur.enabled)?1:0,JSON.stringify(times),tz,JSON.stringify(quiet),p.timezone!==undefined?'explicit':cur.timezoneSource,baseline,time,changed?1:0);
   // These rows have no dispatch and can safely be cancelled on schedule changes.
@@ -100,8 +100,8 @@ function initializeDefaultCheckins(time:number) {
  for(const {user_id:userId} of owners) {
   if(isTenant&&userId!==tenantId||legacyWorkHeld(userId)||!isOn(DEFAULT_CHECKINS_FLAG,userId))continue;
   const defaults=getCheckins(userId),local=localParts(defaults.timezone,time);
-  db.prepare(`INSERT OR IGNORE INTO proactivity(user_id,enabled,times,timezone,quiet_hours,timezone_source,discovered_local,updated_at)
-   VALUES(?,1,?,?,?,?,?,?)`).run(userId,JSON.stringify(defaults.times),defaults.timezone,'[]',defaults.timezoneSource,`${local.date} ${local.hm}`,time);
+  db.prepare(`INSERT OR IGNORE INTO proactivity(user_id,enabled,default_created,times,timezone,quiet_hours,timezone_source,discovered_local,updated_at)
+   VALUES(?,1,1,?,?,?,?,?,?)`).run(userId,JSON.stringify(defaults.times),defaults.timezone,'[]',defaults.timezoneSource,`${local.date} ${local.hm}`,time);
  }
 }
 export function noteCheckinOutcome(userId:string,sentMessage:boolean) {
@@ -172,7 +172,7 @@ export function tickProactive(time=now()) {
  try{tickRoutineRecovery(time);}catch(e){console.warn('[routines] recovery',(e as Error).message);}
  try{track(import('./push/dispatch.js').then(m=>m.tickRemotePush(time)));}catch(e){console.warn('[push] tick',(e as Error).message);}
  for(const r of db.prepare('SELECT * FROM proactivity WHERE enabled=1').all() as any[]){
-  if(legacyWorkHeld(r.user_id))continue;
+  if(legacyWorkHeld(r.user_id)||r.default_created&&!isOn(DEFAULT_CHECKINS_FLAG,r.user_id))continue;
   try{
    discover(r,time);
    // Cheap indexed lookups first. The recent-message scan runs only when a slot is due.

@@ -84,9 +84,10 @@ test('counter triggers persist and reset, callback replay is idempotent, snapsho
 });
 test('finalization exclusions and explicit refinement bypass automatic counters and disabled automatic review', () => {
     patch({ memoryTurnInterval: 1, skillIterationInterval: 1 });
-    for (const value of [{ status: 'waiting' }, { status: 'interrupted' }, { finalText: '' }, { depth: 1 }, { temporary: true }, { oneShot: true }, { skipBackgroundReview: true }, { triggerType: 'coordination' }, { triggerType: 'checkin' }, { triggerType: 'learning-review' }])
+    for (const value of [{ status: 'waiting' }, { status: 'interrupted' }, { finalText: '' }, { depth: 1 }, { temporary: true }, { oneShot: true }, { skipBackgroundReview: true }, { triggerType: 'routine' }, { triggerType: 'coordination' }, { triggerType: 'checkin' }, { triggerType: 'learning-review' }])
         turn(value);
     assert.equal(learning.listLearningReviews('owner').reviews.length, 0);
+    assert.equal((db.prepare('SELECT count(*) n FROM knowledge_learning_turns').get() as any).n, 0);
     patch({ automaticReview: false, memoryTurnInterval: 0, skillIterationInterval: 0 });
     assert.equal(turn(), undefined);
     const refine = learning.refineLearning('owner', 'alpha');
