@@ -48,6 +48,9 @@ test('plan/apply/replay/revert preserve exact before values, isolation, and audi
 });
 test('tampered plan and changed process environment or account settings are rejected before any mutation',()=>{
  const p=plan();assert.throws(()=>service.applyActivation({...p,reason:'edited'}),/modified/);
+ const planFile=path.join(root,'stale-process-plan.json');fs.writeFileSync(planFile,JSON.stringify(p),{mode:0o600});
+ const restarted=spawnSync(process.execPath,['--import','tsx','--input-type=module','-e',`import fs from 'node:fs'; const {applyActivation}=await import('./server/src/ops/activation.ts'); applyActivation(JSON.parse(fs.readFileSync(process.argv[1],'utf8')));`,planFile],{cwd:path.resolve(import.meta.dirname,'..'),env:{...process.env},encoding:'utf8'});
+ assert.notEqual(restarted.status,0);assert.match(restarted.stderr,/Stale plan/);
  process.env.SWARM_FLAG_TURN_RETRY='off';assert.throws(()=>service.applyActivation(p),/Stale plan/);delete process.env.SWARM_FLAG_TURN_RETRY;
  const q=plan();setOverride(ids[1],'job_notify','log');assert.throws(()=>service.applyActivation(q),/Stale plan/);
  assert.equal(flagMode('job_notify',ids[1]),'log');setOverride(ids[1],'job_notify',null);
@@ -66,6 +69,14 @@ test('revert retains pending promises and refuses changed source settings',()=>{
  assert.throws(()=>service.revertActivation({id:p.id,reason:'fixture'}),/pending work/);
  assert.equal((db.prepare("SELECT status FROM bot_waits WHERE id='accepted'").get() as any).status,'waiting');
  db.prepare("DELETE FROM bot_waits WHERE id='accepted'").run();
+ db.prepare("INSERT INTO routines(id,bot_id,name,prompt,schedule,created_at) VALUES ('activation-routine','activation-bot','fixture','fixture','0 9 * * *',?)").run(Date.now());
+ for(const status of ['waiting','queued']) {
+  db.prepare("INSERT INTO routine_followups(user_id,routine_id,source_run_id,occurrence_key,due_at,in_minutes,chain,local_day,definition_rev,status,created_at) VALUES (?,'activation-routine','accepted-followup','again:fixture',?,60,1,'2026-12-07',1,?,?)").run(ids[0],Date.now()+3600000,status,Date.now());
+  assert.equal(service.inspectActivation([ids[0]]).accounts[0].pending.followups,1);
+  assert.throws(()=>service.revertActivation({id:p.id,reason:'preserve accepted followup'}),/pending work/);
+  assert.equal((db.prepare("SELECT status FROM routine_followups WHERE source_run_id='accepted-followup'").get() as any).status,status);
+  db.prepare("DELETE FROM routine_followups WHERE source_run_id='accepted-followup'").run();
+ }
  setOverride(ids[1],'turn_retry','log');assert.throws(()=>service.revertActivation({id:p.id,reason:'fixture'}),/Stale revert/);
  for(const id of ids)for(const name of ACTIVATION_FLAG_NAMES)setOverride(id,name,null);
 });
@@ -83,10 +94,13 @@ test('verify requires exact current runtime and live receipts even when every ef
  const state=service.inspectActivation(ids);
  Object.assign(state.runtime,{revision:'a'.repeat(40),image:'registry.fixture.invalid/app@sha256:'+ 'b'.repeat(64),frontendSha256:'c'.repeat(64),serverSha256:'d'.repeat(64)});
  for(const row of state.accounts){for(const flag of row.flags){flag.effective='on';for(const dep of flag.dependencies)dep.ready=true;}row.nonRegistry.schedulerStarted=true;Object.assign(row.nonRegistry.environment,{UI_CUSTOMIZATION:'on',UI_ADAPT:'on',UI_AGENT_WIDGETS:'on'});}
- const features=[...ACTIVATION_FLAG_NAMES,'ui_customization','ui_adaptation','ui_agent_widgets','handoffs','scheduling_runtime'];
+ const features=[...ACTIVATION_FLAG_NAMES,...FLAG_METADATA.additionalCapabilities.filter(row=>row.activationRequired!==false).map(row=>row.feature)];
  const receipts=ids.flatMap(account=>features.map(feature=>({account,feature,status:'verified',evidence:'fixture only, never a production receipt',verifiedAt:new Date().toISOString(),runtime:state.runtime,source:'live' as const,dependenciesVerified:true})));
  const input={accounts:ids,manifest:FLAG_METADATA,expected:state.runtime,requiredAccounts:ids,receipts};
  assert.equal(service.verifyActivationState(state,input).ok,true);
+ assert.equal(service.verifyActivationState(state,{...input,expected:{...state.runtime,image:'registry.fixture.invalid/app:latest'}}).ok,false);
+ assert.equal(service.verifyActivationState(state,{...input,receipts:receipts.filter(r=>r.feature!=='learning_reviews')}).ok,false);
+ assert.equal(service.verifyActivationState(state,{...input,manifest:{...FLAG_METADATA,additionalCapabilities:[]}}).ok,false);
  assert.equal(service.verifyActivationState(state,{...input,receipts:receipts.slice(1)}).ok,false);
  assert.equal(service.verifyActivationState(state,{...input,expected:{...state.runtime,revision:'e'.repeat(40)}}).ok,false);
  const invalid=structuredClone(input);invalid.receipts[0].runtime.instance='old-process';
@@ -119,6 +133,9 @@ test('owner-only Unix socket serves actual process state and CLI never reads a s
   await promisify(execFile)(process.execPath,['--import','tsx','server/src/ops/activation-cli.ts','plan','--socket',socket,'--accounts',ids[0],'--reason','private fixture','--output',file],{cwd:path.resolve(import.meta.dirname,'..'),env:{PATH:process.env.PATH}});
   assert.equal(fs.statSync(file).mode&0o777,0o400);
   await assert.rejects(promisify(execFile)(process.execPath,['--import','tsx','server/src/ops/activation-cli.ts','plan','--socket',socket,'--accounts',ids[0],'--reason','private fixture','--output',file],{cwd:path.resolve(import.meta.dirname,'..'),env:{PATH:process.env.PATH}}),/overwrite/);
+  const expected=path.join(root,'expected.json'),targets=path.join(root,'targets.json'),receipts=path.join(root,'receipts.json');
+  fs.writeFileSync(expected,JSON.stringify(response.runtime));fs.writeFileSync(targets,JSON.stringify([ids[0]]));fs.writeFileSync(receipts,'[]');
+  await assert.rejects(promisify(execFile)(process.execPath,['--import','tsx','server/src/ops/activation-cli.ts','verify','--socket',socket,'--accounts',ids[0],'--expected',expected,'--targets',targets,'--receipts',receipts],{cwd:path.resolve(import.meta.dirname,'..'),env:{PATH:process.env.PATH}}), (error:any)=>error.code===1 && JSON.parse(error.stdout).ok===false);
   await assert.rejects(startActivationOperator(socket),/already serving/);
   await assert.rejects(activationRequest(socket,{command:'inspect',accounts:['foreign']}),/Unknown account/);
   // Metadata preload is safe even when the database path is unusable.

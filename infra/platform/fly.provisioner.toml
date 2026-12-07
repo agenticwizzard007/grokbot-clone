@@ -14,6 +14,10 @@ primary_region = "iad"
 [env]
   NODE_ENV = "production"
   SWARM_ROLE = "provisioner"
+  # Narrow capability values forwarded through the qualified host into new tenants.
+  UI_CUSTOMIZATION = "on"
+  UI_ADAPT = "on"
+  UI_AGENT_WIDGETS = "on"
   # Owned HTTPS origins. The VM host refuses a non-https exchange endpoint (server/src/runtime/host.ts).
   PLATFORM_URL = "https://swarm-platform-staging.fly.dev"
   COMPOSIO_GATEWAY_URL = "https://swarm-gateway-staging.fly.dev"

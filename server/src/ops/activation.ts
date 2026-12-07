@@ -30,7 +30,7 @@ function runtime() {
   return { instance, startedAt, role: deploymentRole, revision: typeof release.revision === 'string' ? release.revision : null,
     frontendSha256: typeof release.frontendSha256 === 'string' ? release.frontendSha256 : null,
     serverSha256: typeof release.serverSha256 === 'string' ? release.serverSha256 : null,
-    image: process.env.FLY_IMAGE_REF ?? process.env.SWARM_APP_IMAGE ?? null,
+    image: process.env.SWARM_APP_IMAGE ?? process.env.FLY_IMAGE_REF ?? null,
     generation: process.env.SWARM_RUNTIME_GENERATION ?? 'standalone' };
 }
 function accounts(input: unknown): string[] {
@@ -48,7 +48,7 @@ function count(table: string, userId: string, where = '1'): number | null {
 function pending(userId: string) {
   return {
     waits: count('bot_waits', userId, "status='waiting'"),
-    followups: count('routine_followups', userId, "status='pending'"),
+    followups: count('routine_followups', userId, "status IN ('waiting','queued')"),
     occurrences: count('routine_occurrences', userId, "status IN ('pending','admitted')"),
     checkCursors: count('routine_check_state', userId, 'pending_cursor IS NOT NULL OR pending_run_id IS NOT NULL'),
     jobs: count('agent_jobs', userId, "state IN ('queued','running','uncertain')"),
@@ -174,7 +174,7 @@ export function revertActivation(input: {id:string; reason:unknown}) {
 }
 
 type Receipt = {account:string; feature:string; status:string; evidence:string; verifiedAt:string; runtime:Snapshot['runtime']; source:'live'; dependenciesVerified:boolean};
-export function verifyActivation(input: {accounts:unknown; manifest:{productFlags:{feature:string;desired:string}[];stopGateKinds:{feature:string;desired:string}[];boot:{desired:string}}; expected:Snapshot['runtime']; requiredAccounts:string[]; receipts:Receipt[]}) {
+export function verifyActivation(input: {accounts:unknown; manifest:{productFlags:{feature:string;desired:string}[];stopGateKinds:{feature:string;desired:string}[];boot:{desired:string}; additionalCapabilities?:{feature:string;activationRequired?:boolean}[]}; expected:Snapshot['runtime']; requiredAccounts:string[]; receipts:Receipt[]}) {
   return verifyActivationState(inspectActivation(input.accounts), input);
 }
 /** Pure verifier for qualification tests; production always supplies a fresh in-process snapshot. */
@@ -182,8 +182,11 @@ export function verifyActivationState(state: Snapshot, input: Parameters<typeof 
   const failures:string[] = [];
   const declared = [...input.manifest.productFlags, ...input.manifest.stopGateKinds, {feature:'boot',desired:input.manifest.boot.desired}];
   if (declared.length !== known.size || new Set(declared.map(row => row.feature)).size !== known.size || declared.some(row => !known.has(row.feature) || row.desired !== 'on')) failures.push('Manifest must cover every registry flag and stop kind exactly once, all on');
-  if (!input.expected || !/^[a-f0-9]{40}$/.test(input.expected.revision ?? '') || !input.expected.image || !input.expected.frontendSha256 || !input.expected.serverSha256) failures.push('Expected immutable release identity is incomplete');
+  if (!input.expected || !/^[a-f0-9]{40}$/.test(input.expected.revision ?? '') || !/^[^\s]+@sha256:[a-f0-9]{64}$/.test(input.expected.image ?? '') || !/^[a-f0-9]{64}$/.test(input.expected.frontendSha256 ?? '') || !/^[a-f0-9]{64}$/.test(input.expected.serverSha256 ?? '')) failures.push('Expected immutable release identity is incomplete');
   for (const key of ['revision','image','generation','frontendSha256','serverSha256'] as const) if (!state.runtime[key] || state.runtime[key] !== input.expected?.[key]) failures.push(`Runtime ${key} is missing or differs from qualified release`);
+  const capabilities = FLAG_METADATA.additionalCapabilities.filter(row => row.activationRequired !== false).map(row => row.feature);
+  const declaredCapabilities = input.manifest.additionalCapabilities?.filter(row => row.activationRequired !== false).map(row => row.feature) ?? [];
+  if (declaredCapabilities.length !== capabilities.length || new Set(declaredCapabilities).size !== capabilities.length || capabilities.some(name => !declaredCapabilities.includes(name))) failures.push('Manifest additional capabilities are missing, unknown or incomplete');
   const selected = state.accounts.map(row => row.account);
   if (!Array.isArray(input.requiredAccounts) || !input.requiredAccounts.length || input.requiredAccounts.some(id => !selected.includes(id)) || selected.some(id => !input.requiredAccounts.includes(id))) failures.push('Pending or mismatched required rollout targets');
   for (const row of state.accounts) {
@@ -192,7 +195,7 @@ export function verifyActivationState(state: Snapshot, input: Parameters<typeof 
       for (const dep of flag.dependencies) if (!dep.ready) failures.push(`${row.account}/${flag.name}: dependency ${dep.name} unavailable`);
     }
     if (!row.nonRegistry.schedulerStarted || row.nonRegistry.environment.HANDOFFS_DISABLED === '1' || ['UI_CUSTOMIZATION','UI_ADAPT','UI_AGENT_WIDGETS'].some(key => row.nonRegistry.environment[key] !== 'on')) failures.push(`${row.account}: required deployment capabilities unavailable`);
-    for (const feature of [...ACTIVATION_FLAG_NAMES, 'ui_customization', 'ui_adaptation', 'ui_agent_widgets', 'handoffs', 'scheduling_runtime']) {
+    for (const feature of [...ACTIVATION_FLAG_NAMES, ...capabilities]) {
       const matches = (input.receipts ?? []).filter(r => r.account === row.account && r.feature === feature);
       const r = matches[0];
       const choice = ({ui_customization:row.nonRegistry.uiCustomization, ui_adaptation:row.nonRegistry.uiAdapt, ui_agent_widgets:row.nonRegistry.uiAgentWidgets, handoffs:row.nonRegistry.handoffs} as Record<string, boolean>)[feature];
