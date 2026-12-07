@@ -1,7 +1,5 @@
 // Test-only preload: enable all feature flags, including fixture child processes.
 // Explicit off/log controls always win. Never inherit provider credentials into fixtures.
-const fs = require('node:fs');
-const path = require('node:path');
 const cp = require('node:child_process');
 const {syncBuiltinESMExports} = require('node:module');
 const inventory = require('../server/src/lib/flag-metadata.json');

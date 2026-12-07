@@ -195,7 +195,9 @@ export function verifyActivationState(state: Snapshot, input: Parameters<typeof 
     for (const feature of [...ACTIVATION_FLAG_NAMES, 'ui_customization', 'ui_adaptation', 'ui_agent_widgets', 'handoffs', 'scheduling_runtime']) {
       const matches = (input.receipts ?? []).filter(r => r.account === row.account && r.feature === feature);
       const r = matches[0];
-      if (matches.length !== 1 || r?.status !== 'verified' || r.source !== 'live' || !r.dependenciesVerified || !r.evidence?.trim() || !Number.isFinite(Date.parse(r.verifiedAt)) || Date.parse(r.verifiedAt) < Date.parse(state.runtime.startedAt) || Date.parse(r.verifiedAt) > Date.now() || hash(r.runtime) !== hash(state.runtime)) failures.push(`${row.account}/${feature}: current live behavior/dependency receipt incomplete`);
+      const choice = ({ui_customization:row.nonRegistry.uiCustomization, ui_adaptation:row.nonRegistry.uiAdapt, ui_agent_widgets:row.nonRegistry.uiAgentWidgets, handoffs:row.nonRegistry.handoffs} as Record<string, boolean>)[feature];
+      const acceptedStatus = r?.status === 'verified' || (r?.status === 'user_opt_out' && choice === false);
+      if (matches.length !== 1 || !acceptedStatus || r.source !== 'live' || !r.dependenciesVerified || !r.evidence?.trim() || !Number.isFinite(Date.parse(r.verifiedAt)) || Date.parse(r.verifiedAt) < Date.parse(state.runtime.startedAt) || Date.parse(r.verifiedAt) > Date.now() || hash(r.runtime) !== hash(state.runtime)) failures.push(`${row.account}/${feature}: current live behavior/dependency receipt incomplete`);
     }
   }
   return {ok:failures.length === 0, failures, state};
