@@ -78,6 +78,8 @@ export interface CreateBotInput {
   model?: string | null;
   brief?: BotBrief;
   source?: SetupSource;
+  /** Defaults to active for the primary Bot and interviewing otherwise. */
+  onboardingStatus?: 'active' | 'interviewing';
 }
 
 function hashPick<T>(id: string, list: T[]): T {
@@ -92,47 +94,54 @@ function clean(value: unknown, max: number) {
 
 export function createBot(userId: string, b: CreateBotInput): Bot {
   const id = newId('bot');
+  try { db.transaction(() => insertBotRows(userId, id, b))(); }
+  catch (e) { removeSetupFiles(id); throw e; }
+  botCreatedEffects(userId, b);
+  return getBot(id)!;
+}
+
+/** The validated rows createBot writes. Call inside a transaction; on rollback call removeSetupFiles(id). */
+export function insertBotRows(userId: string, id: string, b: CreateBotInput): void {
   const shape = AVATAR_SHAPES.includes(b.avatarShape as AvatarShape) ? b.avatarShape : hashPick(id, BIRD_SHAPES);
   const color = AVATAR_COLORS.includes(b.avatarColor as AvatarColor) ? b.avatarColor : hashPick(id, AVATAR_COLORS.filter((c) => c !== 'black'));
   const effort = isEffort(b.effort) ? b.effort : 'medium';
   const model = typeof b.model === 'string' ? b.model.trim().slice(0, BOT_LIMITS.model) || null : null;
-  try {
-    db.transaction(() => {
-      db.prepare(
-        `INSERT INTO bots(id,user_id,name,label,description,instructions,avatar_shape,avatar_color,mode,is_primary,effort,model,created_at,updated_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-      ).run(
-        id,
-        userId,
-        clean(b.name, BOT_LIMITS.name) || 'New Bot',
-        clean(b.label, BOT_LIMITS.label),
-        clean(b.description, BOT_LIMITS.description),
-        String(b.instructions ?? '').trim().slice(0, BOT_LIMITS.instructions),
-        shape,
-        color,
-        b.mode === 'teammate' ? 'teammate' : 'personal',
-        b.isPrimary ? 1 : 0,
-        effort,
-        model,
-        now(),
-        now(),
-      );
-      const purpose = b.brief?.purpose || String(b.description || b.label || 'Help the user with their assigned work.');
-      saveSetup(id, b.brief ?? {
-        purpose, responsibilities: [purpose], out_of_scope: [], success_criteria: ['Complete the user’s assigned work and report results and blockers.'],
-        context_summary: String(b.instructions || purpose), shared_resources: [], handoff_notes: [],
-      }, b.source ?? { messages: [] }, b.isPrimary ? 'active' : 'interviewing');
-    })();
-  } catch (e) {
-    removeSetupFiles(id);
-    throw e;
-  }
+  db.prepare(
+    `INSERT INTO bots(id,user_id,name,label,description,instructions,avatar_shape,avatar_color,mode,is_primary,effort,model,created_at,updated_at)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+  ).run(
+    id,
+    userId,
+    cleanBotName(b.name) || 'New Bot',
+    clean(b.label, BOT_LIMITS.label),
+    clean(b.description, BOT_LIMITS.description),
+    String(b.instructions ?? '').trim().slice(0, BOT_LIMITS.instructions),
+    shape,
+    color,
+    b.mode === 'teammate' ? 'teammate' : 'personal',
+    b.isPrimary ? 1 : 0,
+    effort,
+    model,
+    now(),
+    now(),
+  );
+  const purpose = b.brief?.purpose || String(b.description || b.label || 'Help the user with their assigned work.');
+  saveSetup(id, b.brief ?? {
+    purpose, responsibilities: [purpose], out_of_scope: [], success_criteria: ['Complete the user’s assigned work and report results and blockers.'],
+    context_summary: String(b.instructions || purpose), shared_resources: [], handoff_notes: [],
+  }, b.source ?? { messages: [] }, b.onboardingStatus ?? (b.isPrimary ? 'active' : 'interviewing'));
+}
+
+/** Observable work after the Bot rows commit. */
+export function botCreatedEffects(userId: string, b: Pick<CreateBotInput, 'isPrimary'>): void {
   hub.emit(userId, { type: 'roster' });
   // Cloud VMs: every Bot has its own screen, so an existing VM grows to fit (a background job; it waits until no Bot is
   // working). A Bot never creates a VM: that happens on an agent's first computer tool call.
   if (env.computerProvider === 'cloudvm' && !b.isPrimary && vmAllowed(userId) && hasVm(userId)) void import('./provisioning.js').then((m) => m.enqueueVmJob('resize', { userId })).catch(() => {});
-  return getBot(id)!;
 }
+
+/** The stored form of a Bot name: whitespace collapsed, trimmed and length limited. */
+export const cleanBotName = (value: unknown) => clean(value, BOT_LIMITS.name);
 
 /** Does this account already have a cloud VM (possibly asleep or archived)? */
 const hasVm = (userId: string) => { try { return !!db.prepare('SELECT 1 FROM vms WHERE user_id=?').get(userId); } catch { return false; } };

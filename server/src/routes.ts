@@ -1,4 +1,5 @@
 import { resumeDurableJob } from './agent/loop.js';
+import { agentFileApi } from './agent-file/routes.js';
 import { visibleConnections, connectionSummary } from './connection-details.js';
 import { isEffort } from './types.js';
 import { Hono, type Context } from 'hono';
@@ -161,6 +162,7 @@ api.get('/platform/signup', c => c.json({ admin: false }));
 api.use('/bots', apiBodyLimit);
 api.use('/bots/*', apiBodyLimit);
 api.use('/approvals/*', apiBodyLimit);
+api.route('/', agentFileApi);
 // Password vault: session user scoped, behind requestBoundary (CSRF, nosniff, no-store) from requireUser.
 api.route('/vault', vaultApi);
 // Phone control of the user's Mac, relayed through this server (docs/phone-mac-control.md).

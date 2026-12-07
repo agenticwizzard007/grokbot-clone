@@ -1,0 +1,17 @@
+.modal.agent-file-modal { width: min(560px, calc(100vw - 24px)); max-width: 100%; max-height: calc(100dvh - 24px); overflow: hidden; padding: 0; overflow-wrap: anywhere; }
+.agent-file-content { min-height: 0; padding: 24px; overflow-y: auto; }
+.agent-file-modal h2 { margin: 0 0 16px; }
+.agent-file-modal h3 { margin: 20px 0 8px; }
+.agent-file-modal p, .agent-file-modal li { line-height: 1.5; }
+.agent-file-modal ul { padding-left: 20px; }
+.agent-file-modal li + li { margin-top: 8px; }
+.agent-file-picker { display: grid; gap: 8px; margin: 16px 0; }
+.agent-file-picker input { width: 100%; min-width: 0; font: inherit; }
+.agent-file-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 24px; }
+.agent-file-actions button { min-height: 44px; white-space: normal; }
+.agent-file-export .cfg-btn { display: inline-flex; align-items: center; gap: 8px; }
+@media (max-width: 480px) {
+  .agent-file-content { padding: 20px 16px; }
+  .agent-file-actions button { flex: 1 1 100%; }
+  .agent-file-export .layout-row { flex-wrap: wrap; }
+}

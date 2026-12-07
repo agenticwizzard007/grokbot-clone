@@ -1,3 +1,4 @@
+import { ExportAgent } from './AgentFileTransfer';
 import { ProviderMark } from '../ProviderMark';
 import { providerBrand } from '../../lib/providerBrand';
 import { useModels, effortsFor, effectiveEffort, effortLabel, defaultEffortFor, modelSelection } from '../../lib/models';
@@ -227,6 +228,7 @@ function GeneralTab({ bot, onClose, draft: generalDraft, setDraft }: { bot: Bot;
     <BotBackupPlan key={`backup:${billingRevision}`} bot={bot} />
     <Field label="Instructions" htmlFor="cfg-instructions"><textarea id="cfg-instructions" className="text-input cfg-textarea" rows={4} value={draft.instructions} maxLength={8000} onChange={e => put('instructions', e.target.value)} /></Field>
     <Row className="pb-approvals-row" title="Approvals" trailing={<button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => useConfigUI.getState().openAppSettings('permissions')}>Permissions</button>} />
+    <ExportAgent botId={bot.id} />
     <details className="pb-disclosure"><summary>More</summary>
       <Section title="Appearance"><Row leading={<BotAvatar shape={draft.avatarShape} color={draft.avatarColor} size={32} />} title="Character" trailing={<button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => setPicker(!picker)} aria-expanded={picker}>{picker ? 'Done' : 'Change look'}</button>} />
         {picker && <LookPicker shape={draft.avatarShape} color={draft.avatarColor} onShape={v => put('avatarShape', v)} onColor={v => put('avatarColor', v)} />}
@@ -493,6 +495,7 @@ function RoutineItem({ r, onFlash, testRun }: { r: Routine; onFlash: (t: string)
         <div className="cfg-item__title">{r.name}</div>
         <div className="cfg-item__sub">{enabled ? r.description || r.schedule : 'Paused'}</div>
         <RunStrip routine={r} />
+        {r.importReconnectNote && <p className="cfg-item__sub" aria-label="Imported event reconnect instructions">{r.importReconnectNote}</p>}
         {r.activationPending && <div className="cfg-item__sub" role="status">Updating event subscription...</div>}
         {r.activationError && <div className="cfg-error" role="alert">{r.activationError} <button type="button" disabled={busy} onClick={() => void toggle(r.activationTarget ?? !enabled)}>Retry</button></div>}
 <details><summary>Manage</summary><p>{r.prompt}</p><p>{nextRunLabel(r.nextRunAt, r.timezone)}</p><ButtonGroup><button type="button" className="cfg-btn cfg-btn--secondary" disabled={busy} onClick={() => void runNow()}>Run now</button><button type="button" className="cfg-btn cfg-btn--danger" disabled={busy} onClick={() => void remove()}>Delete</button></ButtonGroup>

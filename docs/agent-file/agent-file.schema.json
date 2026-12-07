@@ -1,0 +1,1392 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "format": {
+      "type": "string",
+      "const": "swarm-agent-file"
+    },
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "exportedAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+    },
+    "agent": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "avatar": {
+          "type": "object",
+          "properties": {
+            "shape": {
+              "type": "string",
+              "maxLength": 200,
+              "pattern": "\\S"
+            },
+            "color": {
+              "type": "string",
+              "maxLength": 200,
+              "pattern": "\\S"
+            }
+          },
+          "required": [
+            "shape",
+            "color"
+          ],
+          "additionalProperties": false
+        },
+        "persona": {
+          "type": "string",
+          "maxLength": 8000
+        },
+        "instructions": {
+          "type": "string",
+          "maxLength": 8000
+        },
+        "communication_style": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "effort": {
+          "type": "string",
+          "enum": [
+            "none",
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+            "ultra",
+            "ultracode"
+          ]
+        },
+        "model_preference": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 120
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "personal",
+            "teammate"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "label",
+        "description",
+        "avatar",
+        "persona",
+        "instructions",
+        "communication_style",
+        "effort",
+        "model_preference",
+        "mode"
+      ],
+      "additionalProperties": false
+    },
+    "setup": {
+      "type": "object",
+      "properties": {
+        "purpose": {
+          "type": "string",
+          "maxLength": 4000,
+          "pattern": "\\S"
+        },
+        "responsibilities": {
+          "minItems": 1,
+          "maxItems": 30,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 2000,
+            "pattern": "\\S"
+          }
+        },
+        "success_criteria": {
+          "minItems": 1,
+          "maxItems": 30,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 2000,
+            "pattern": "\\S"
+          }
+        },
+        "working_principles": {
+          "maxItems": 30,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 2000,
+            "pattern": "\\S"
+          }
+        },
+        "out_of_scope": {
+          "maxItems": 30,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 2000,
+            "pattern": "\\S"
+          }
+        },
+        "context_summary": {
+          "type": "string",
+          "maxLength": 12000,
+          "pattern": "\\S"
+        },
+        "shared_resources": {
+          "maxItems": 30,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 2000,
+            "pattern": "\\S"
+          }
+        },
+        "handoff_notes": {
+          "maxItems": 30,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 2000,
+            "pattern": "\\S"
+          }
+        },
+        "action_boundaries": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "open_questions": {
+          "maxItems": 30,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 2000,
+            "pattern": "\\S"
+          }
+        },
+        "workflows": {
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "maxLength": 120,
+                "pattern": "\\S"
+              },
+              "trigger": {
+                "type": "string",
+                "maxLength": 2000,
+                "pattern": "\\S"
+              },
+              "steps": {
+                "minItems": 1,
+                "maxItems": 30,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 2000,
+                  "pattern": "\\S"
+                }
+              },
+              "output": {
+                "type": "string",
+                "maxLength": 2000,
+                "pattern": "\\S"
+              }
+            },
+            "required": [
+              "name",
+              "trigger",
+              "steps",
+              "output"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "purpose",
+        "responsibilities",
+        "success_criteria",
+        "working_principles",
+        "out_of_scope",
+        "context_summary",
+        "shared_resources",
+        "handoff_notes",
+        "action_boundaries",
+        "open_questions",
+        "workflows"
+      ],
+      "additionalProperties": false
+    },
+    "skills": {
+      "maxItems": 100,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20000
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "body",
+          "revision"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "routines": {
+      "maxItems": 100,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "pattern": "\\S"
+          },
+          "prompt": {
+            "type": "string",
+            "maxLength": 8000
+          },
+          "schedule": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "timezone": {
+            "type": "string",
+            "maxLength": 200,
+            "pattern": "\\S"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "schedule",
+              "event"
+            ]
+          },
+          "event_trigger": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "toolkit": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "pattern": "\\S"
+                  },
+                  "trigger_slug": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "pattern": "\\S"
+                  },
+                  "config": {
+                    "type": "object",
+                    "properties": {
+                      "query": {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      "label": {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      "labels": {
+                        "maxItems": 100,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "maxLength": 2000,
+                          "pattern": "\\S"
+                        }
+                      },
+                      "folder": {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      "repository": {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      "owner": {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      "branch": {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      "status": {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      "event": {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      "events": {
+                        "maxItems": 100,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "maxLength": 2000,
+                          "pattern": "\\S"
+                        }
+                      },
+                      "include_spam_trash": {
+                        "type": "boolean"
+                      },
+                      "include_body": {
+                        "type": "boolean"
+                      },
+                      "max_results": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 1000000
+                      },
+                      "polling_interval": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1000000
+                      },
+                      "interval": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1000000
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "toolkit",
+                  "trigger_slug",
+                  "config"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "prompt",
+          "schedule",
+          "timezone",
+          "enabled",
+          "kind",
+          "event_trigger"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "event_triggers": {
+      "maxItems": 100,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "toolkit": {
+            "type": "string",
+            "maxLength": 200,
+            "pattern": "\\S"
+          },
+          "trigger_slug": {
+            "type": "string",
+            "maxLength": 200,
+            "pattern": "\\S"
+          },
+          "config": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "labels": {
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 2000,
+                  "pattern": "\\S"
+                }
+              },
+              "folder": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "repository": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "owner": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "branch": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "status": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "event": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "events": {
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 2000,
+                  "pattern": "\\S"
+                }
+              },
+              "include_spam_trash": {
+                "type": "boolean"
+              },
+              "include_body": {
+                "type": "boolean"
+              },
+              "max_results": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000
+              },
+              "polling_interval": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1000000
+              },
+              "interval": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1000000
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "toolkit",
+          "trigger_slug",
+          "config"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "proactive": {
+      "type": "object",
+      "properties": {
+        "checkins": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "times": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "maxLength": 5,
+                    "pattern": "\\S"
+                  }
+                },
+                "timezone": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "pattern": "\\S"
+                }
+              },
+              "required": [
+                "enabled",
+                "times",
+                "timezone"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "watches": {
+          "maxItems": 100,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "routine_name": {
+                "type": "string",
+                "maxLength": 200,
+                "pattern": "\\S"
+              },
+              "sources": {
+                "maxItems": 3,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "source": {
+                      "type": "string",
+                      "enum": [
+                        "page",
+                        "feed",
+                        "app_new",
+                        "routine_runs"
+                      ]
+                    },
+                    "url": {
+                      "type": "string",
+                      "maxLength": 2000
+                    },
+                    "toolkit": {
+                      "type": "string",
+                      "maxLength": 200,
+                      "pattern": "\\S"
+                    },
+                    "tool": {
+                      "type": "string",
+                      "maxLength": 200,
+                      "pattern": "\\S"
+                    },
+                    "arguments": {
+                      "type": "object",
+                      "properties": {
+                        "query": {
+                          "type": "string",
+                          "maxLength": 2000
+                        },
+                        "label": {
+                          "type": "string",
+                          "maxLength": 2000
+                        },
+                        "labels": {
+                          "maxItems": 100,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "maxLength": 2000,
+                            "pattern": "\\S"
+                          }
+                        },
+                        "folder": {
+                          "type": "string",
+                          "maxLength": 2000
+                        },
+                        "repository": {
+                          "type": "string",
+                          "maxLength": 2000
+                        },
+                        "owner": {
+                          "type": "string",
+                          "maxLength": 2000
+                        },
+                        "branch": {
+                          "type": "string",
+                          "maxLength": 2000
+                        },
+                        "status": {
+                          "type": "string",
+                          "maxLength": 2000
+                        },
+                        "event": {
+                          "type": "string",
+                          "maxLength": 2000
+                        },
+                        "events": {
+                          "maxItems": 100,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "maxLength": 2000,
+                            "pattern": "\\S"
+                          }
+                        },
+                        "include_spam_trash": {
+                          "type": "boolean"
+                        },
+                        "include_body": {
+                          "type": "boolean"
+                        },
+                        "max_results": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 1000000
+                        },
+                        "polling_interval": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1000000
+                        },
+                        "interval": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1000000
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "sinceArg": {
+                      "type": "string",
+                      "maxLength": 200,
+                      "pattern": "\\S"
+                    },
+                    "itemsPath": {
+                      "type": "string",
+                      "maxLength": 200,
+                      "pattern": "\\S"
+                    },
+                    "idField": {
+                      "type": "string",
+                      "maxLength": 200,
+                      "pattern": "\\S"
+                    },
+                    "bot_name": {
+                      "type": "string",
+                      "maxLength": 200,
+                      "pattern": "\\S"
+                    },
+                    "routine_name": {
+                      "type": "string",
+                      "maxLength": 200,
+                      "pattern": "\\S"
+                    }
+                  },
+                  "required": [
+                    "source"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "routine_name",
+              "sources"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "checkins",
+        "watches"
+      ],
+      "additionalProperties": false
+    },
+    "connectors_needed": {
+      "maxItems": 100,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "toolkit": {
+            "type": "string",
+            "maxLength": 200,
+            "pattern": "\\S"
+          },
+          "display_name": {
+            "type": "string",
+            "maxLength": 200,
+            "pattern": "\\S"
+          },
+          "permissions": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 2000,
+              "pattern": "\\S"
+            }
+          }
+        },
+        "required": [
+          "toolkit",
+          "display_name",
+          "permissions"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "mcp_servers_needed": {
+      "maxItems": 20,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "pattern": "\\S"
+          },
+          "host": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 253
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "transport": {
+            "type": "string",
+            "enum": [
+              "http",
+              "sse",
+              "stdio"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "host",
+          "transport"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "memories": {
+      "maxItems": 1000,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "chat",
+              "learned"
+            ]
+          },
+          "created_at": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "text",
+          "kind",
+          "created_at"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "knowledge": {
+      "maxItems": 1100,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "skills",
+              "memories"
+            ]
+          },
+          "item": {
+            "type": "string",
+            "maxLength": 10000
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "account",
+              "project"
+            ]
+          },
+          "grant_to_bot_names": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 60,
+              "pattern": "\\S"
+            }
+          }
+        },
+        "required": [
+          "kind",
+          "item",
+          "scope",
+          "grant_to_bot_names"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "handoff_links": {
+      "maxItems": 200,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "from_bot_name": {
+            "type": "string",
+            "maxLength": 200,
+            "pattern": "\\S"
+          },
+          "to_bot_name": {
+            "type": "string",
+            "maxLength": 200,
+            "pattern": "\\S"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "off",
+              "suggest",
+              "auto"
+            ]
+          },
+          "trigger": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "template": {
+            "type": "string",
+            "maxLength": 8000
+          },
+          "auto_approve_loops": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "from_bot_name",
+          "to_bot_name",
+          "mode",
+          "trigger",
+          "template",
+          "auto_approve_loops"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "approvals": {
+          "type": "null"
+        },
+        "notifications": {
+          "type": "null"
+        },
+        "quiet_hours": {
+          "maxItems": 6,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "start": {
+                "type": "string",
+                "maxLength": 5
+              },
+              "end": {
+                "type": "string",
+                "maxLength": 5
+              }
+            },
+            "required": [
+              "start",
+              "end"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "learning": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "automaticReview": {
+              "type": "boolean"
+            },
+            "memoryReview": {
+              "type": "boolean"
+            },
+            "skillReview": {
+              "type": "boolean"
+            },
+            "memoryTurnInterval": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            },
+            "skillIterationInterval": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            },
+            "skillApproval": {
+              "type": "boolean"
+            },
+            "maxIterations": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 128
+            },
+            "maxInputTokens": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": -10000000,
+                  "maximum": 10000000
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "auxiliaryModel": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "auxiliaryProvider": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "curatorEnabled": {
+              "type": "boolean"
+            },
+            "curatorIntervalHours": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            },
+            "curatorMinIdleHours": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100000
+            },
+            "curatorStaleDays": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            },
+            "curatorArchiveDays": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            },
+            "curatorConsolidate": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "enabled",
+            "automaticReview",
+            "memoryReview",
+            "skillReview",
+            "memoryTurnInterval",
+            "skillIterationInterval",
+            "skillApproval",
+            "maxIterations",
+            "maxInputTokens",
+            "auxiliaryModel",
+            "auxiliaryProvider",
+            "curatorEnabled",
+            "curatorIntervalHours",
+            "curatorMinIdleHours",
+            "curatorStaleDays",
+            "curatorArchiveDays",
+            "curatorConsolidate"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "approvals",
+        "notifications",
+        "quiet_hours",
+        "learning"
+      ],
+      "additionalProperties": false
+    },
+    "flow": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "definition"
+        },
+        "version": {
+          "type": "number",
+          "const": 1
+        },
+        "triggers": {
+          "maxItems": 301,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "chat",
+                  "schedule",
+                  "event",
+                  "watch"
+                ]
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "schedule": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "timezone": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "toolkit": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "trigger_slug": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "sources": {
+                "maxItems": 3,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "page",
+                    "feed",
+                    "app_new",
+                    "routine_runs"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "kind",
+              "name"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "connectors": {
+          "maxItems": 100,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 200,
+            "pattern": "\\S"
+          }
+        },
+        "mcp_servers": {
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 200,
+            "pattern": "\\S"
+          }
+        },
+        "skills": {
+          "maxItems": 100,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 80
+          }
+        },
+        "workflows": {
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 120
+          }
+        },
+        "reasoning": {
+          "type": "object",
+          "properties": {
+            "effort": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "model_preference": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "personal",
+                "teammate"
+              ]
+            }
+          },
+          "required": [
+            "effort",
+            "model_preference",
+            "mode"
+          ],
+          "additionalProperties": false
+        },
+        "learning": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "automaticReview": {
+              "type": "boolean"
+            },
+            "memoryReview": {
+              "type": "boolean"
+            },
+            "skillReview": {
+              "type": "boolean"
+            },
+            "skillApproval": {
+              "type": "boolean"
+            },
+            "curatorEnabled": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "enabled",
+            "automaticReview",
+            "memoryReview",
+            "skillReview",
+            "skillApproval",
+            "curatorEnabled"
+          ],
+          "additionalProperties": false
+        },
+        "knowledge_sharing": {
+          "maxItems": 1100,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "skills",
+                  "memories"
+                ]
+              },
+              "scope": {
+                "type": "string",
+                "enum": [
+                  "account",
+                  "project"
+                ]
+              },
+              "grant_to_bot_names": {
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 60,
+                  "pattern": "\\S"
+                }
+              }
+            },
+            "required": [
+              "kind",
+              "scope",
+              "grant_to_bot_names"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "handoffs": {
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "direction": {
+                "type": "string",
+                "enum": [
+                  "to",
+                  "from"
+                ]
+              },
+              "bot_name": {
+                "type": "string",
+                "maxLength": 200,
+                "pattern": "\\S"
+              },
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "off",
+                  "suggest",
+                  "auto"
+                ]
+              },
+              "trigger": {
+                "type": "string",
+                "maxLength": 2000
+              }
+            },
+            "required": [
+              "direction",
+              "bot_name",
+              "mode",
+              "trigger"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "outputs": {
+          "maxItems": 7,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "chat",
+              "handoff",
+              "app_action",
+              "mcp_tool",
+              "workflow_output",
+              "memory",
+              "skill"
+            ]
+          }
+        }
+      },
+      "required": [
+        "kind",
+        "version",
+        "triggers",
+        "connectors",
+        "mcp_servers",
+        "skills",
+        "workflows",
+        "reasoning",
+        "learning",
+        "knowledge_sharing",
+        "handoffs",
+        "outputs"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "exportedAt",
+    "agent",
+    "setup",
+    "skills",
+    "routines",
+    "event_triggers",
+    "proactive",
+    "connectors_needed",
+    "mcp_servers_needed",
+    "memories",
+    "knowledge",
+    "handoff_links",
+    "settings",
+    "flow"
+  ],
+  "additionalProperties": false,
+  "$id": "https://swarms.so/schemas/agent-file/v1.json",
+  "title": "Swarm Agent File v1"
+}

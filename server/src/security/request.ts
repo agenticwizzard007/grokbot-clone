@@ -17,7 +17,9 @@ export const requestBoundary: MiddlewareHandler = async (c, next) => {
     // These streams are authenticated by a host-audience JWT at the destination;
     // the normal JSON browser API must not accept arbitrary binary bodies.
     const backupStream=c.req.method==='PUT'&&/^\/internal\/host\/backups\/[a-f0-9]{32}\/(?:manifest|\d{1,6})\.bin$/.test(c.req.path)&&c.req.header('content-type')==='application/octet-stream'&&/^Bearer \S+$/.test(c.req.header('authorization')??'');
-    if (!backupStream && c.req.header('content-type') && !/^(application\/json|multipart\/form-data)(;|$)/i.test(c.req.header('content-type')!)) return c.json({ error: 'Unsupported request format.' }, 415);
+    // Agent file import (POST /api/bots/import only) also takes a raw ZIP or YAML document. Every other route keeps JSON and multipart.
+    const agentUpload = c.req.method === 'POST' && c.req.path === '/api/bots/import' && /^(?:application\/(?:zip|x-yaml)|text\/yaml)(?:;|$)/i.test(c.req.header('content-type') ?? '');
+    if (!backupStream && !agentUpload && c.req.header('content-type') && !/^(application\/json|multipart\/form-data)(;|$)/i.test(c.req.header('content-type')!)) return c.json({ error: 'Unsupported request format.' }, 415);
   }
   await next();
 };
