@@ -22,6 +22,11 @@ try {
   console.log('ok no-plan user: visible connect prompt and usable settings link');
   // Simulate the persisted result of a verified plan connection, without exercising sign-in code.
   db.prepare("UPDATE cli_accounts SET status='connected' WHERE user_id=?").run(server.fixture.userId);
+  await page.evaluate(async () => { const { useModels } = await import('/src/lib/models.ts'); await useModels.getState().load(true); });
+  await historical.getByTestId('model-access-connect').waitFor();
+  assert.equal(await historical.getByText('Model access is connected', { exact: true }).count(), 0);
+  assert.equal((await context.request.get(`${server.base}/api/native/connect-prompt`).then(r => r.json())).show, true);
+  console.log('ok verifier-1: a named sign-in without a selected plan keeps the connect prompt');
   db.prepare("UPDATE bots SET billing='plan_claude',plan_account_ref=?,model='claude/default' WHERE id=?").run(server.fixture.claude.id, server.fixture.bot.id);
   await page.evaluate(async () => { const { useModels } = await import('/src/lib/models.ts'); await useModels.getState().load(true); });
   await historical.getByText('Model access is connected', { exact: true }).waitFor();
@@ -63,4 +68,4 @@ try {
   assert.deepEqual(errors, []);
   await context.close();
 } finally { await browser.close(); db.close(); await server.close(); }
-console.log('Plans launch UI: 4 checks passed.');
+console.log('Plans launch UI: 5 checks passed.');

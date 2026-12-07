@@ -11,7 +11,7 @@ import { Hono } from 'hono';
 import { db } from './db.js';
 import { env } from './env.js';
 import { requireUser, type AuthVars } from './lib/auth.js';
-import { defaultModel, hasModelAccess, llmProvider, openrouterModels, type ModelInfo } from './lib/llm.js';
+import { defaultModel, hasModelAccess, modelAccessByBot, llmProvider, openrouterModels, type ModelInfo } from './lib/llm.js';
 import { verifyDirectKey } from './settings.js';
 import { getBotRow } from './store.js';
 import { ANALYTICS_RANGES, botAnalytics, type AnalyticsRange } from './analytics.js';
@@ -75,6 +75,7 @@ modelsApi.get('/models', async (c) => {
   const user = c.get('user');
   const provider = llmProvider();
   const cli = selectedCli(user.id);
+  const botAccess = modelAccessByBot(user.id);
   if (cli) {
     c.header('Cache-Control', 'no-store');
     try {
@@ -82,8 +83,8 @@ modelsApi.get('/models', async (c) => {
       const ids = new Set(data.models.map(m => m.id));
       const saved = favouritesOf(user.id)?.filter(id => ids.has(id));
       // Plan models carry their own Fast support; canFast says whether any of them has it.
-      return c.json({ provider, billing: 'plan', canFast: data.models.some(m => (m as { fast?: boolean }).fast), ...data, usage: cliPlanUsageReport(user.id, cli), plans: await otherPlans(user.id, cli), favourites: saved?.length ? saved : data.models.slice(0, 12).map(m => m.id) });
-    } catch (e) { return c.json({ provider, billing: 'plan', canFast: false, models: [], favourites: [], plans: await otherPlans(user.id, cli).catch(() => []), error: (e as Error).message }); }
+      return c.json({ provider, botAccess, billing: 'plan', canFast: data.models.some(m => (m as { fast?: boolean }).fast), ...data, usage: cliPlanUsageReport(user.id, cli), plans: await otherPlans(user.id, cli), favourites: saved?.length ? saved : data.models.slice(0, 12).map(m => m.id) });
+    } catch (e) { return c.json({ provider, botAccess, billing: 'plan', canFast: false, models: [], favourites: [], plans: await otherPlans(user.id, cli).catch(() => []), error: (e as Error).message }); }
   }
   let models: (ModelInfo & { short: string })[] = [];
   let error: string | undefined;
@@ -105,7 +106,7 @@ modelsApi.get('/models', async (c) => {
   const saved = favouritesOf(user.id);
   const favourites = (saved ?? SUGGESTED).filter((id) => ids.has(id)).slice(0, 12);
   // access: 'none' when no plan or key can run a model; the composer shows the connect prompt.
-  return c.json({ provider, billing: 'api', access: hasModelAccess(user.id) ? 'ready' : 'none', canFast: provider === 'openrouter', defaultModel: defaultModel(), models: models.map(m => ({ ...m, billing: 'api' })), favourites, suggested: saved === null, error });
+  return c.json({ provider, botAccess, billing: 'api', access: hasModelAccess(user.id) ? 'ready' : 'none', canFast: provider === 'openrouter', defaultModel: defaultModel(), models: models.map(m => ({ ...m, billing: 'api' })), favourites, suggested: saved === null, error });
 });
 
 modelsApi.put('/models/favourites', async (c) => {

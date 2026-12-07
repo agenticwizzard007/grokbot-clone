@@ -4,6 +4,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { WebSocket } from 'ws';
 import { after, mock, test } from 'node:test';
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-plans-launch-'));
 for (const [provider, file] of [['claude', 'plan-accounts-fake-claude'], ['codex', 'backup-fake-codex']]) {
@@ -28,12 +31,12 @@ const { api } = await import('../server/src/routes.js');
 const { modelsApi } = await import('../server/src/routes-models.js');
 const { connectPromptApi } = await import('../server/src/routes-connect-prompt.js');
 const { createBot } = await import('../server/src/bots.js');
-const { selectCli } = await import('../server/src/cli/store.js');
+const { selectCli, createCliPairing } = await import('../server/src/cli/store.js');
 const { savePlanStatus } = await import('../server/src/cli/status-history.js');
 const { settleAgentJobs } = await import('../server/src/agent/loop.js');
 const { acceptJob } = await import('../server/src/agent/jobs.js');
 const { jobBinding } = await import('../server/src/agent/binding.js');
-const { hasModelAccess, llmClient } = await import('../server/src/lib/llm.js');
+const { hasModelAccess, modelAccessByBot, llmClient } = await import('../server/src/lib/llm.js');
 const { withUsage } = await import('../server/src/usage-context.js');
 const { listRows, appendRow } = await import('../server/src/store.js');
 const { scanWaits, createWait } = await import('../server/src/agent/waits.js');
@@ -78,14 +81,27 @@ test('plans-2: no-plan user gets a prompt, then a named plan works without selec
   assert.equal((await a.request('GET', '/models')).body.access, 'none');
   await a.send('Hello before connecting');
   assert.equal(a.rows().filter(r => r.code === 'needs-model-access').length, 1);
-  const claude = a.connected('claude', 'Work'); a.choose(claude);
+  const claude = a.connected('claude', 'Work');
+  assert.equal(hasModelAccess(a.userId), false, 'a named sign-in alone selects no plan');
+  assert.equal(hasModelAccess(a.userId, a.bot.id), false);
+  assert.equal((await a.request('GET', '/models')).body.access, 'none');
+  assert.equal((await a.request('GET', '/native/connect-prompt')).body.show, true);
+  await a.send('Hello with a connected but unselected named account');
+  assert.equal(a.rows().filter(r => r.code === 'needs-model-access').length, 2);
+  assert.equal(a.rows().filter(r => r.type === 'notice' && r.tone === 'error').length, 0);
+  a.choose(claude);
   assert.equal(hasModelAccess(a.userId, a.bot.id), true);
-  assert.equal((await a.request('GET', '/models')).body.access, 'ready');
+  const catalog = (await a.request('GET', '/models')).body;
+  assert.equal(catalog.access, 'none', 'the account default still has no plan');
+  assert.equal(catalog.botAccess[a.bot.id], 'ready');
+  const other = createBot(a.userId, { name: 'Unbound Bot' });
+  assert.equal(modelAccessByBot(a.userId)?.[other.id], 'none');
+  assert.equal(Object.hasOwn((await account().request('GET', '/models')).body.botAccess, a.bot.id), false);
   assert.equal((await a.request('GET', '/native/connect-prompt')).body.access, 'ready');
   assert.equal((await a.request('GET', `/bots/${a.bot.id}/binding`)).body.blocked, null);
   await a.send('Reply using Work');
   assert.ok(a.rows().some(r => r.role === 'assistant' && r.text === `Reply from ${claude.profileKey}.`), JSON.stringify(a.rows()));
-  assert.equal(a.rows().filter(r => r.code === 'needs-model-access').length, 1, 'no false connect notice');
+  assert.equal(a.rows().filter(r => r.code === 'needs-model-access').length, 2, 'no false connect notice');
   assert.equal(a.apiMeter(), 0);
   // Rollout off/log retains the original missing-access result for this same saved configuration.
   for (const mode of ['off', 'log'] as const) {
@@ -100,7 +116,14 @@ test('plans-2: an explicit bot plan counts when the account default has no plan'
   savePlanStatus(a.userId, { claude: { installed: true, authenticated: true, subscription: true }, codex: { installed: false, authenticated: false, subscription: false } });
   db.prepare("UPDATE bots SET billing='plan_claude',model='claude/default' WHERE id=?").run(a.bot.id);
   assert.equal(hasModelAccess(a.userId, a.bot.id), true);
+  assert.equal(hasModelAccess(a.userId), false);
+  assert.equal(modelAccessByBot(a.userId)?.[a.bot.id], 'ready');
+  selectCli(a.userId, 'claude');
   assert.equal(hasModelAccess(a.userId), true);
+  db.prepare("UPDATE bots SET billing='api' WHERE id=?").run(a.bot.id);
+  assert.equal(hasModelAccess(a.userId, a.bot.id), false, 'an API-bound bot cannot use the account plan');
+  process.env.DIRECT_API_KEY = 'fixture-key-not-real';
+  try { assert.equal(hasModelAccess(a.userId, a.bot.id), true); } finally { process.env.DIRECT_API_KEY = ''; }
 });
 
 test('plans-1: cleared and expired notices become historical, reject stale continuation, and stay owner scoped', async () => {
@@ -186,5 +209,60 @@ test('plans-3: both backup paths pin the target profile across default changes a
     assert.ok(calls.at(-1).configDir.includes(`/accounts/${first.profileKey}/`));
     assert.ok(!calls.at(-1).configDir.includes(second.profileKey));
     assert.equal(a.apiMeter(), 0);
+  }
+});
+
+
+test('verifier-2: legacy backup follows the active Mac runtime, while named profiles keep their location', async () => {
+  const a = account(); selectCli(a.userId, 'claude');
+  const signedIn = { installed: true, authenticated: true, subscription: true };
+  const providers = { claude: { ...signedIn }, codex: { ...signedIn } };
+  savePlanStatus(a.userId, providers);
+  pa.ensureLegacyAccounts(a.userId);
+  const legacy = pa.defaultPlanAccount(a.userId, 'codex')!;
+  assert.equal(legacy.profileKey, pa.LEGACY_PROFILE_KEY);
+  assert.equal(legacy.location, 'server');
+  db.prepare("UPDATE bots SET backup_plan='other_plan' WHERE id=?").run(a.bot.id);
+  const { attachCliSocket, cliRequest, disconnectCli, refreshCli } = await import('../server/src/cli/bridge.js');
+  const server = createServer(); attachCliSocket(server);
+  server.listen(0, '127.0.0.1'); await once(server, 'listening');
+  const address = server.address(); assert.ok(address && typeof address !== 'string');
+  const token = createCliPairing(a.userId); // fixture-only pairing also switches the current runtime to Mac
+  const ws = new WebSocket(`ws://127.0.0.1:${address.port}/api/cli-bridge`);
+  const generations: any[] = [];
+  const welcome = new Promise<void>(resolve => ws.on('message', raw => {
+    const frame = JSON.parse(raw.toString());
+    if (frame.type === 'welcome') resolve();
+    if (frame.method === 'status') ws.send(JSON.stringify({ id: frame.id, result: providers }));
+    if (frame.method === 'generate') {
+      generations.push(frame.params);
+      ws.send(JSON.stringify({ id: frame.id, result: { text: 'Mac legacy reply.' } }));
+    }
+  }));
+  try {
+    await once(ws, 'open');
+    ws.send(JSON.stringify({ type: 'hello', version: 1, token, codexExecOnly: true, planAccounts: true }));
+    await welcome; await refreshCli(a.userId);
+    const h = hold(a), job = acceptJob(a.bot.id, { type: 'user', text: 'Use Mac backup' });
+    assert.equal(backup.backupBeforeTurn({ userId: a.userId, botId: a.bot.id, jobId: job.id, hold: h }), true);
+    assert.equal(jobBinding(a.userId, a.bot.id, job.id)?.account_ref, legacy.id);
+    assert.equal(pa.getPlanAccount(a.userId, legacy.id)?.location, 'server', 'migration metadata remains unchanged');
+    const nextJob = acceptJob(a.bot.id, { type: 'user', text: 'Another request' });
+    const decision = () => backup.decideBackup({ userId: a.userId, botId: a.bot.id, jobId: nextJob.id, hold: h, trigger: { type: 'user' } });
+    providers.codex.authenticated = false; await refreshCli(a.userId);
+    assert.equal((decision() as any).reason, 'other_plan_missing', 'current Mac status is authoritative');
+    providers.codex.authenticated = true; await refreshCli(a.userId);
+    const named = a.connected('codex', 'Server only'); pa.makeDefaultPlanAccount(a.userId, named.id);
+    assert.equal((decision() as any).reason, 'other_plan_missing', 'a named server profile cannot run on Mac');
+    const reply = await withUsage({ userId: a.userId, botId: a.bot.id, jobId: job.id, kind: 'chat' },
+      () => cliRequest(a.userId, 'generate', { provider: 'codex', prompt: 'Pinned legacy check', model: 'default' }, 5000));
+    assert.equal(reply.text, 'Mac legacy reply.');
+    assert.equal(generations.length, 1);
+    assert.equal(generations[0].provider, 'codex');
+    assert.equal(generations[0].account, undefined, 'the captured legacy profile is used after the default changes');
+    assert.equal(a.apiMeter(), 0);
+  } finally {
+    disconnectCli(a.userId); ws.terminate();
+    await new Promise<void>(resolve => server.close(() => resolve()));
   }
 });

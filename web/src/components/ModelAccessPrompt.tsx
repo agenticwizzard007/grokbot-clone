@@ -6,7 +6,7 @@ import { useModels } from '../lib/models';
 import '../styles/model-access.css';
 
 /** No connected plan and no API key, once the catalog has answered (never while it loads). */
-export const useModelAccessMissing = () => useModels(s => s.status === 'ready' && s.access === 'none');
+export const useModelAccessMissing = (botId?: string) => useModels(s => s.status === 'ready' && (s.botAccess[botId ?? ''] ?? s.access) === 'none');
 
 // Reserve the dock's height below both the scroll viewport and Jump to latest,
 // so neither messages nor the jump control can sit behind the prompt.
@@ -37,7 +37,7 @@ const open = (section: AppSection) => (event: MouseEvent<HTMLAnchorElement>) => 
  */
 export function ModelAccessPrompt({ botId, botName, variant, seq }: { botId?: string; botName?: string; variant: 'dock' | 'notice'; seq?: number }) {
   const name = botName?.trim() || 'This Bot';
-  const ready = useModels(s => s.status === 'ready' && s.access === 'ready');
+  const ready = useModels(s => s.status === 'ready' && (s.botAccess[botId ?? ''] ?? s.access) === 'ready');
   const resolved = variant === 'notice' && ready;
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {

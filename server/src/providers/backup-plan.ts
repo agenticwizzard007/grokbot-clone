@@ -89,11 +89,13 @@ export type BackupDecision =
 function backupAccount(userId: string, botId: string, provider: CliProvider): { accountRef: string; holdRef: string } | null {
   const resolved = runPlanAccount(userId, provider, botId, null);
   if (resolved) {
-    if (!resolved.ok || resolved.account.location !== cliRuntime(userId)) return null;
-    if (resolved.account.profileKey !== LEGACY_PROFILE_KEY)
+    if (!resolved.ok) return null;
+    if (resolved.account.profileKey !== LEGACY_PROFILE_KEY) {
+      if (resolved.account.location !== cliRuntime(userId)) return null;
       return { accountRef: resolved.account.id, holdRef: holdRef(resolved.account) };
+    }
   }
-  // Only the legacy profile uses the provider-wide connection status.
+  // The legacy profile follows the current runtime, as the runner does. Its stored migration location can be stale.
   if (!connectedCliProviders(userId).includes(provider)) return null;
   return { accountRef: resolved?.account?.id ?? LEGACY_ACCOUNT_REF, holdRef: LEGACY_ACCOUNT_REF };
 }
