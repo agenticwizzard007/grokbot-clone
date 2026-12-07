@@ -4,7 +4,7 @@ This support change was prepared from `23f84f24641d9494a7683b95452450b493382e2c`
 
 ## Runtime repairs
 
-Automatic learning captured `foregroundEpoch` before `beforeForegroundTurn` advanced the epoch. Every normal completed chat then looked stale to the learning consumer. Capture the execution epoch immediately after that fence. Later foreground work still invalidates stale completion snapshots. API, Claude and Codex chat are eligible under the existing learning contract. The routine/workflow, temporary, interrupted, recursive and disabled-review filters are unchanged, as are budgets and model routes.
+Automatic learning captured `foregroundEpoch` before `beforeForegroundTurn` advanced the epoch. Every normal completed chat then looked stale to the learning consumer. Return the execution epoch from that fence's transaction and retain it in the loop. This also prevents a newer admission from lending its epoch to an older completion while the caller awaits the fence. Later foreground work still invalidates stale completion snapshots. API, Claude and Codex chat are eligible under the existing learning contract. The routine/workflow, temporary, interrupted, recursive and disabled-review filters are unchanged, as are budgets and model routes.
 
 Stop gates already buffered stored message rows, but operational API deltas and CLI previews could publish the rejected claim over SSE first. Suppress reply drafts whenever any stop-gate kind resolves to on. The complete response is checked before publication. Plain transport progress remains live. Off/log diagnostic modes retain previews. Text adapters receive only accepted public rows.
 

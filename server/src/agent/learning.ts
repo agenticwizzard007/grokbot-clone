@@ -121,7 +121,7 @@ export function cancelLearningReview(userId: string, id: string) {
     })();
 }
 function fenceForeground(userId: string, botId: string) {
-    db.transaction(() => {
+    return db.transaction(() => {
         assertWritable(userId, botId);
         state(userId, botId);
         db.prepare('UPDATE knowledge_learning_state SET foreground_epoch=foreground_epoch+1,last_foreground_at=? WHERE bot_id=? AND user_id=?').run(now(), botId, userId);
@@ -132,9 +132,11 @@ function fenceForeground(userId: string, botId: string) {
             if (a && a.id === r.id)
                 a.ctrl.abort();
         }
+        return learningForegroundEpoch(userId, botId);
     })();
 }
-export async function beforeForegroundTurn(userId: string, botId: string): Promise<void> { fenceForeground(userId, botId); }
+// Return this admission's epoch before another admission can advance it.
+export async function beforeForegroundTurn(userId: string, botId: string): Promise<number> { return fenceForeground(userId, botId); }
 export function learningForegroundEpoch(userId: string, botId: string) { ownedBot(userId, botId); return (db.prepare('SELECT foreground_epoch FROM knowledge_learning_state WHERE bot_id=? AND user_id=?').get(botId, userId) as any)?.foreground_epoch ?? 0; }
 export function learningSourceSnapshot(botId: string, generation: number) { return sourceSnapshot(botId, generation); }
 function sourceSnapshot(botId: string, generation: number) { return (db.prepare("SELECT generation,seq,kind,body FROM rows WHERE bot_id=? AND generation=? AND kind IN ('message','tool-call') ORDER BY seq").all(botId, generation) as any[]).map(r => ({ generation: r.generation, seq: r.seq, kind: r.kind, hash: hash(r.body) })); }

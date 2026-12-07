@@ -82,6 +82,40 @@ test('eligible API completion creates review intent, persists memory, and uses i
   assert.equal(listMemories('activation-other', other.id).length, 0);
 });
 
+test('a later admission invalidates completion even before the first fence caller resumes', async () => {
+  const b = bot();
+  patchLearningSettings('activation-owner', { botId: b.id, expectedRevision: 0, settings: { memoryTurnInterval: 1 } });
+  const { beforeForegroundTurn, onLearningTurn } = await import('../server/src/agent/learning.js');
+  const { acceptJob, beginJob, finishJob } = await import('../server/src/agent/jobs.js');
+  const completion = (foregroundEpoch: number) => {
+    const job = acceptJob(b.id, { type: 'user', text: 'Remember the report preference.' });
+    assert.equal(beginJob(job.id), true); finishJob(job.id, true);
+    return onLearningTurn({ userId: 'activation-owner', botId: b.id, jobId: job.id, triggerType: 'user', depth: 0,
+      generation: 1, model: 'fixture', provider: 'direct', status: 'completed', finalText: 'Understood.', iterations: 1,
+      foregroundEpoch, messagesSnapshot: [{ role: 'user', content: 'Remember the report preference.' }] });
+  };
+  const firstFence = beforeForegroundTurn('activation-owner', b.id);
+  const laterFence = beforeForegroundTurn('activation-owner', b.id);
+  assert.equal(completion(await firstFence), undefined, 'an older completion must not borrow a newer admission epoch');
+  assert.equal((db.prepare('SELECT count(*) n FROM knowledge_learning_turns WHERE bot_id=?').get(b.id) as any).n, 0);
+  assert.ok(completion(await laterFence), 'the current admission still creates automatic review intent');
+});
+
+test('routine and workflow completions remain excluded from automatic learning', async () => {
+  const b = bot();
+  patchLearningSettings('activation-owner', { botId: b.id, expectedRevision: 0, settings: { memoryTurnInterval: 1, skillIterationInterval: 1 } });
+  const { onLearningTurn } = await import('../server/src/agent/learning.js');
+  const { acceptJob, beginJob, finishJob } = await import('../server/src/agent/jobs.js');
+  for (const triggerType of ['routine', 'workflow']) {
+    const job = acceptJob(b.id, { type: 'user', text: 'Fixture completion eligibility.' });
+    assert.equal(beginJob(job.id), true); finishJob(job.id, true);
+    assert.equal(onLearningTurn({ userId: 'activation-owner', botId: b.id, jobId: job.id, triggerType, depth: 0,
+      generation: 1, model: 'fixture', provider: 'direct', status: 'completed', finalText: 'The check is complete.', iterations: 1 }), undefined);
+  }
+  assert.equal((db.prepare('SELECT count(*) n FROM knowledge_learning_turns WHERE bot_id=?').get(b.id) as any).n, 0);
+  assert.equal((db.prepare('SELECT count(*) n FROM knowledge_learning_reviews WHERE bot_id=?').get(b.id) as any).n, 0);
+});
+
 for (const channel of ['imessage', 'sms', 'whatsapp'] as const) test(`${channel}: only the validated final reply reaches the text adapter`, async () => {
   const { upsertLink } = await import('../server/src/messaging/store.js');
   const { registerAdapter, startBridge, drain } = await import('../server/src/messaging/bridge.js');

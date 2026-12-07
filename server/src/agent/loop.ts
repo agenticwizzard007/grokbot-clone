@@ -537,10 +537,9 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
 
   try {
     await abortable(ctrl.signal, () => withRun(run, async () => {
-    await beforeForegroundTurn(userId, botId);
-    // Capture the epoch owned by this execution after its admission fence. A newer
-    // foreground request still invalidates this completion while it is running.
-    foregroundEpoch=learningForegroundEpoch(userId,botId);
+    // Use this fence's epoch, even if another admission runs before await resumes.
+    // Later foreground work must still invalidate this completion.
+    foregroundEpoch = await beforeForegroundTurn(userId, botId);
     ctrl.signal.throwIfAborted();
     // Settle a superseded approval before adopting the new job into a goal.
     // The old run may block its goal; that must not capture the replacement chat.
