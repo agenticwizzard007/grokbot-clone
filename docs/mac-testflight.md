@@ -20,8 +20,9 @@ verifies it and uploads `Swarm-macOS-AppStore-unsigned-xcarchive` as a GitHub ar
 for 14 days. Set `dry_run=false` to sign and upload. `build_number_offset` is an optional
 nonnegative minimum offset, with the same semantics as the iOS lane.
 
-All jobs run on `macos-15`, have a 60-minute limit, and share the
-`mac-testflight-upload` concurrency group. The whole job is serialized without
+The archive job uses `APPLE_RUNNER` when set, otherwise `macos-15`. It has a
+60-minute limit and uses the `mac-testflight-upload` concurrency group. The whole
+job is serialized without
 canceling an upload already in progress.
 
 ## Signing
@@ -37,10 +38,13 @@ Developer ID profile or Sparkle seed is required for this lane.
 | `APPLE_TEAM_ID` | Ten-character Apple Developer Team ID |
 
 Xcode receives `-allowProvisioningUpdates`, the three API authentication arguments,
-`DEVELOPMENT_TEAM`, automatic signing and the Apple Distribution identity. The Admin
-team key lets Xcode manage distribution certificates and the Mac App Store profile.
-The app identifier/profile must authorize Sign in with Apple. The export uses
-`method=app-store-connect`, automatic signing and `destination=upload`. If direct
+`DEVELOPMENT_TEAM` and automatic signing. The archive does not override
+`CODE_SIGN_IDENTITY`: Xcode signs it with an Apple Development identity and automatic
+profile. The app identifier/profile must authorize Sign in with Apple. Export then
+re-signs for distribution using `method=app-store-connect`, automatic signing and
+`destination=upload`. Xcode selects the Apple Distribution and Mac Installer
+Distribution identities itself, including cloud signing through the Admin API key;
+ExportOptions does not pin a locally installed certificate. If direct
 export/upload fails, it exports a `.pkg` and uploads with `altool --type macos` and
 the same API key. Export does not change the reserved build number.
 
@@ -67,11 +71,16 @@ never stages the unsandboxed Node, Playwright or control-host payload.
 `scripts/apple-mac-verify-archive.sh` checks bundle ID, version/build, macOS 14 minimum,
 category, encryption declaration, icon, privacy manifest, microphone usage text,
 callback scheme, both CPU architectures, default ATS policy, and absence of Sparkle,
-MacControl payload and Debug hooks. Signed runs additionally require Apple Distribution
-for the configured team, a matching unexpired App Store profile, and the effective
-sandbox entitlements in **both** architecture slices. Developer ID/development
-identities, debugger access and extra sandbox exceptions are rejected. Unsigned runs
-check the entitlement template; they cannot prove effective signing entitlements.
+MacControl payload and Debug hooks. Signed archives require an Apple Development
+or Apple Distribution identity for the configured team, a matching unexpired profile,
+and the effective sandbox entitlements in **both** architecture slices. Application
+and team identifiers must match in both the signature and profile. A development
+archive may contain registered devices and profile-authorized debugger access;
+`app-store-connect` export replaces development signing with distribution signing.
+Developer ID identities/profiles, unauthorized debugger access and extra sandbox
+exceptions are rejected. Archive verification does not claim to verify the final
+exported distribution signature. Unsigned runs check the entitlement template;
+they cannot prove effective signing entitlements.
 
 ## Sandbox decisions and limitations
 

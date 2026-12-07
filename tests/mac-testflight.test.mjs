@@ -57,12 +57,17 @@ test('workflow serializes uploads, reserves first and gates real credentials and
   assert.doesNotMatch(read('.github/workflows/mac-testflight.yml'), /APPLE_DEVELOPER_ID|SPARKLE_ED_PRIVATE_KEY|notarytool|mac-latest/);
 });
 
-test('Mac archives use automatic Apple Distribution signing and upload a Mac installer as fallback', () => {
+test('Mac archives use automatic development signing and export selects distribution certificates', () => {
   const archive = step('Archive and sign').run, upload = step('Export and upload to TestFlight').run;
-  for (const arg of ['-allowProvisioningUpdates', '-authenticationKeyPath "$ASC_KEY_PATH"', '-authenticationKeyID "$APP_STORE_CONNECT_KEY_ID"', '-authenticationKeyIssuerID "$APP_STORE_CONNECT_ISSUER_ID"', 'DEVELOPMENT_TEAM="$APPLE_TEAM_ID"', 'CODE_SIGN_STYLE=Automatic', 'CODE_SIGN_IDENTITY="Apple Distribution"']) assert.ok(archive.includes(arg), arg);
+  for (const script of [archive, upload]) {
+    for (const arg of ['-allowProvisioningUpdates', '-authenticationKeyPath "$ASC_KEY_PATH"', '-authenticationKeyID "$APP_STORE_CONNECT_KEY_ID"', '-authenticationKeyIssuerID "$APP_STORE_CONNECT_ISSUER_ID"']) assert.ok(script.includes(arg), arg);
+    assert.doesNotMatch(script, /CODE_SIGN_IDENTITY|PROVISIONING_PROFILE(?:_SPECIFIER)?=/);
+  }
+  assert.match(archive, /DEVELOPMENT_TEAM="\$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic/);
   assert.match(archive, /-scheme Swarm-macOS-AppStore/);
   assert.match(upload, /method string app-store-connect/);
-  assert.match(upload, /installerSigningCertificate string Mac Installer Distribution/);
+  assert.match(upload, /signingStyle string automatic/);
+  assert.doesNotMatch(upload, /Add :(?:signingCertificate|installerSigningCertificate|provisioningProfiles) /);
   assert.match(upload, /write_options upload/);
   assert.match(upload, /write_options export/);
   assert.match(upload, /export\/\*\.pkg/);
@@ -79,6 +84,10 @@ test('App Store target is separate, sandboxed, universal, and never depends on S
   const base = YAML.parse(read('apple/project.yml'));
   const store = YAML.parse(read('apple/project-app-store.yml'));
   const target = store.targets['Swarm-macOS-AppStore'];
+  assert.equal(base.settings.base.CODE_SIGN_STYLE, 'Automatic');
+  for (const spec of [base.settings, store.settings, target.settings]) {
+    assert.doesNotMatch(JSON.stringify(spec) || '', /CODE_SIGN_IDENTITY|PROVISIONING_PROFILE/);
+  }
   assert.equal(target.dependencies, undefined);
   assert.equal(target.settings.base.PRODUCT_BUNDLE_IDENTIFIER, 'so.swarms.app.macos');
   assert.equal(target.settings.base.ENABLE_APP_SANDBOX, 'YES');

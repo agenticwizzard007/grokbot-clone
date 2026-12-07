@@ -187,12 +187,13 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           set -o pipefail
+          # Archive with automatic development signing. Export re-signs for the App Store.
           # DEVELOPMENT_TEAM on the command line overrides the team in project.yml.
           xcodebuild archive -project SwarmAppStore.xcodeproj -scheme Swarm-macOS-AppStore -configuration Release \
             -destination 'generic/platform=macOS' -archivePath "$ARCHIVE" -derivedDataPath "$APPLE_RUN_TEMP/derived-data" \
             -allowProvisioningUpdates -authenticationKeyPath "$ASC_KEY_PATH" \
             -authenticationKeyID "$APP_STORE_CONNECT_KEY_ID" -authenticationKeyIssuerID "$APP_STORE_CONNECT_ISSUER_ID" \
-            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic OTHER_CODE_SIGN_FLAGS="--keychain $APPLE_SIGNING_KEYCHAIN" CODE_SIGN_IDENTITY="Apple Distribution" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic OTHER_CODE_SIGN_FLAGS="--keychain $APPLE_SIGNING_KEYCHAIN" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
             2>&1 | python3 ../scripts/apple-release-redact.py | tee "$APPLE_RUN_TEMP/archive.log" | grep -E "error:|warning: .*Swarm/|ARCHIVE|\*\*|Signing|Provisioning"
           grep -q "ARCHIVE SUCCEEDED" "$APPLE_RUN_TEMP/archive.log"
 
@@ -219,12 +220,11 @@ jobs:
               -c "Add :destination string $1" \
               -c "Add :teamID string $APPLE_TEAM_ID" \
               -c "Add :signingStyle string automatic" \
-              -c "Add :signingCertificate string Apple Distribution" \
-              -c "Add :installerSigningCertificate string Mac Installer Distribution" \
               -c "Add :manageAppVersionAndBuildNumber bool false" \
               -c "Add :uploadSymbols bool true" \
               "$options" >/dev/null 2>&1
           }
+          # Automatic export selects distribution/installer certificates, including cloud signing.
           export_archive() {
             : > "$APPLE_RUN_TEMP/export.log"
             xcodebuild -exportArchive -archivePath "$ARCHIVE" -exportOptionsPlist "$options" -exportPath "$APPLE_RUN_TEMP/export" \
