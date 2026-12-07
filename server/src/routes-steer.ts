@@ -6,12 +6,20 @@ import { currentTrigger } from './agent/loop.js';
 import { acceptMessage, SubmissionConflict } from './agent/message-receipts.js';
 import { dropPendingSteers, insertSteer, liveSteers, publishSteers, steerStatus, steerTarget, stopWithRestore } from './agent/steer.js';
 
+declare module 'hono' {
+  interface ContextVariableMap {
+    /** A valid steer fell through to normal admission because no eligible turn was running. */
+    messageSteerStatus?: 'converted';
+  }
+}
+
 /**
  * Steering a running turn (MPR-13.3, 13.4; flag turn_steer). Mounted before the main conversation
  * routes, these handlers only act when the flag is on and otherwise hand the request on unchanged:
  *   POST /bots/:id/messages  { mode: 'steer' | 'queue' } (default 'queue'). 'steer' while a chat turn
  *     runs stores a pending steer and answers { steerId, status: 'pending', row }; with no running
  *     turn, or anything other than a plain text message, the normal queue path handles it.
+ *     A valid text steer with no target keeps status 'converted' in that admission receipt and row.
  *   POST /bots/:id/interrupt  Stop also drops pending steers; the response adds `restore` with the
  *     text of the dropped steers and queued messages so the composer can put it back.
  *   POST /bots/:id/fresh     A cleared conversation drops pending steers.
@@ -30,7 +38,7 @@ class NoReceipt extends Error {}
 /** The stored receipt for this submission, or undefined. A conflict is left to the main handler. */
 function priorReceipt(userId: string, botId: string, submissionId: string, text: string) {
   try {
-    return acceptMessage(userId, botId, submissionId, text, () => { throw new NoReceipt(); }) as Awaited<ReturnType<typeof acceptMessage>> & { steerId?: string };
+    return acceptMessage(userId, botId, submissionId, text, () => { throw new NoReceipt(); });
   } catch {
     return undefined;
   }
@@ -64,7 +72,12 @@ steerApi.post('/bots/:id/messages', async (c, next) => {
     if (prior) return next();
   }
   const jobId = steerTarget(b.id, currentTrigger(b.id));
-  if (!jobId) return next();
+  if (!jobId) {
+    // Keep the intent inside normal admission's row/job/receipt transaction. Replays
+    // still return their first receipt, even if another turn has since started.
+    if (mode === 'on') c.set('messageSteerStatus', 'converted');
+    return next();
+  }
   if (mode === 'log') {
     observe({ flag: FLAG, kind: 'steer', decision: 'would_steer', userId, botId: b.id, jobId, detail: { chars: text.length } });
     return next();
@@ -76,8 +89,8 @@ steerApi.post('/bots/:id/messages', async (c, next) => {
       }
       const steerId = insertSteer(userId, b.id, jobId, text.trim());
       const row = appendRow(b.id, 'message', { type: 'message', role: 'user', text: text.trim(), steerId });
-      return { row, jobIds: [], steerId } as { row: typeof row; jobIds: string[] };
-    }) as Awaited<ReturnType<typeof acceptMessage>> & { steerId?: string };
+      return { row, jobIds: [], steerId };
+    });
     observe({ flag: FLAG, kind: 'steer', decision: 'stored', userId, botId: b.id, jobId, detail: { chars: text.length } });
     publishSteers(b.id);
     emitBot(b.id);
