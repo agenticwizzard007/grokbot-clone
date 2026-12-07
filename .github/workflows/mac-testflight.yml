@@ -194,12 +194,13 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           set -o pipefail
+          python3 ../scripts/apple-signing-keychain.py unlock
           # The bootstrap sets each app/extension profile in the generated project.
           xcodebuild archive -project SwarmAppStore.xcodeproj -scheme Swarm-macOS-AppStore -configuration Release \
             -destination 'generic/platform=macOS' -archivePath "$ARCHIVE" -derivedDataPath "$APPLE_RUN_TEMP/derived-data" \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$APPLE_DISTRIBUTION_IDENTITY" \
             OTHER_CODE_SIGN_FLAGS="--keychain \"$APPLE_SIGNING_KEYCHAIN\"" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
-            2>&1 | python3 ../scripts/apple-release-redact.py | tee "$APPLE_RUN_TEMP/archive.log" | grep -E "error:|warning: .*Swarm/|ARCHIVE|\*\*|Signing|Provisioning"
+            < /dev/null 2>&1 | python3 ../scripts/apple-release-redact.py | tee "$APPLE_RUN_TEMP/archive.log" | grep -E "error:|warning: .*Swarm/|ARCHIVE|\*\*|Signing|Provisioning"
           grep -q "ARCHIVE SUCCEEDED" "$APPLE_RUN_TEMP/archive.log"
 
       - name: Verify the archive
@@ -220,10 +221,11 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           set -o pipefail
+          python3 scripts/apple-signing-keychain.py unlock
           # Manual local export cannot create/revoke certificates or profiles.
           xcodebuild -exportArchive -archivePath "$ARCHIVE" -exportOptionsPlist "$APPLE_EXPORT_OPTIONS" \
             -exportPath "$APPLE_RUN_TEMP/export" \
-            2>&1 | python3 scripts/apple-release-redact.py | tee "$APPLE_RUN_TEMP/export.log"
+            < /dev/null 2>&1 | python3 scripts/apple-release-redact.py | tee "$APPLE_RUN_TEMP/export.log"
           python3 scripts/apple-testflight-upload.py macos 2>&1 | python3 scripts/apple-release-redact.py
           echo "::notice title=TestFlight::Build $BUILD_NUMBER uploaded. Apple processing follows."
 

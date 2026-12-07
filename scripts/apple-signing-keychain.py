@@ -6,11 +6,14 @@ import json
 import os
 from pathlib import Path
 import secrets
+import signal
 import shlex
 import stat
 import subprocess
 import sys
 import tempfile
+
+import apple_signing
 
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = Path.home() / '.swarm-ci-signing'
@@ -18,10 +21,9 @@ PROFILE_DIRS = ('Library/MobileDevice/Provisioning Profiles', 'Library/Developer
 
 
 def command(*args):
-    result = subprocess.run([str(a) for a in args], capture_output=True)
-    if result.returncode:
-        raise RuntimeError(f'{args[0]} failed (exit {result.returncode}); raw output omitted')
-    return result.stdout
+    if args[0] != 'security':
+        raise RuntimeError('Only CI security commands are permitted')
+    return apple_signing.security(*args[1:])
 
 
 def private_directory(path):
@@ -53,30 +55,68 @@ def state_path(cache):
     return cache / 'active-job.json'
 
 
+def replace_cache(cache, saved, run=command):
+    # Only this one persistent CI keychain can be reset. Never revoke Apple certs.
+    if cache != Path.home() / '.swarm-ci-signing':
+        raise RuntimeError('Refusing keychain recovery outside the dedicated CI cache')
+    private_directory(cache)
+    keychain = cache / 'swarm-ci.keychain-db'
+    if keychain.is_symlink():
+        raise RuntimeError('CI keychain must not be a symlink')
+    run('security', 'list-keychains', '-d', 'user', '-s', *saved['search_list'])
+    if keychain.exists():
+        run('security', 'delete-keychain', keychain)
+    password = secrets.token_urlsafe(32)
+    descriptor, temporary = tempfile.mkstemp(prefix='.password-', dir=cache)
+    try:
+        with os.fdopen(descriptor, 'w') as output:
+            output.write(password); output.flush(); os.fsync(output.fileno())
+        os.replace(temporary, cache / 'keychain-password.txt')
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+    run('security', 'create-keychain', '-p', password, keychain)
+    write_json(cache / 'state.json', {'certificates': {}})
+    print('::warning::Recreated only the CI signing keychain after a missing or rejected stored password. Apple certificates/profiles were not revoked or deleted.', file=sys.stderr)
+    return password
+
+
+def unlock_cache(cache, run=command, bootstrap=False):
+    private_directory(cache)
+    saved = json.loads(private_read(state_path(cache)))
+    keychain = cache / 'swarm-ci.keychain-db'
+    if saved.get('keychain') != str(keychain) or keychain.is_symlink():
+        raise RuntimeError('Unexpected CI signing keychain')
+    password_file = cache / 'keychain-password.txt'
+    reset = not keychain.exists() or not password_file.exists() or password_file.stat().st_size == 0
+    if not reset:
+        password = apple_signing.private_password(password_file)
+        try:
+            apple_signing.unlock(keychain, password, run=lambda *args: run('security', *args))
+        except apple_signing.KeychainUnlockError:
+            reset = True
+    if reset:
+        password = replace_cache(cache, saved, run)
+        apple_signing.unlock(keychain, password, run=lambda *args: run('security', *args))
+        if not bootstrap:
+            # An existing signing plan points to the old identity. Stop before any
+            # archive/export and let the next bootstrap select/create fresh certs.
+            raise RuntimeError('CI keychain recovered. Rerun the job to bootstrap distribution identities before signing.')
+    run('security', 'list-keychains', '-d', 'user', '-s', keychain, *saved['search_list'])
+    return keychain
+
+
 def begin(cache, job, run=command):
     private_directory(cache)
     if state_path(cache).exists():
         raise RuntimeError('A previous CI signing job needs restore-stale before setup')
     keychain = cache / 'swarm-ci.keychain-db'
-    password_file = cache / 'keychain-password.txt'
-    if keychain.is_symlink():
-        raise RuntimeError('CI keychain must not be a symlink')
-    if not password_file.exists():
-        if keychain.exists():
-            raise RuntimeError('CI keychain password is missing; recover the signing cache backup')
-        with open(password_file, 'x', opener=lambda name, flags: os.open(name, flags, 0o600)) as output:
-            output.write(secrets.token_urlsafe(32))
-    password = private_read(password_file)
     previous = shlex.split(run('security', 'list-keychains', '-d', 'user').decode())
+    # A stale CI entry must not be restored after the job, even if its journal was lost.
+    previous = [p for p in previous if p != str(keychain)]
     saved = {'search_list': previous, 'keychain': str(keychain), 'job': str(job), 'profiles': []}
-    write_json(state_path(cache), saved)  # Survives GitHub clearing RUNNER_TEMP on restart.
+    write_json(state_path(cache), saved)
     write_json(job / 'ci-signing-state.json', saved)
-    if not keychain.exists():
-        run('security', 'create-keychain', '-p', password, keychain)
-    run('security', 'set-keychain-settings', keychain)
-    run('security', 'unlock-keychain', '-p', password, keychain)
-    run('security', 'list-keychains', '-d', 'user', '-s', keychain, *[p for p in previous if p != str(keychain)])
-    return keychain
+    return unlock_cache(cache, run, bootstrap=True)
 
 
 def install_profile(cache, source, platform, uuid, profile_dirs=None):
@@ -120,6 +160,15 @@ def restore(cache, run=command):
     private_directory(cache)
     path = state_path(cache)
     if not path.exists():
+        # Recover a pre-journal run without touching any personal keychain.
+        keychain = cache / 'swarm-ci.keychain-db'
+        if keychain.is_symlink():
+            raise RuntimeError('CI keychain must not be a symlink')
+        previous = shlex.split(run('security', 'list-keychains', '-d', 'user').decode())
+        if str(keychain) in previous:
+            run('security', 'list-keychains', '-d', 'user', '-s', *[p for p in previous if p != str(keychain)])
+        if keychain.exists():
+            run('security', 'lock-keychain', keychain)
         return
     state = json.loads(private_read(path))
     keychain = cache / 'swarm-ci.keychain-db'
@@ -151,6 +200,8 @@ def main():
     action = sys.argv[1]
     if action in ('restore', 'restore-stale'):
         restore(CACHE)
+    elif action == 'unlock':
+        unlock_cache(CACHE)
     elif action == 'begin':
         job = Path(os.environ['APPLE_RUN_TEMP']).resolve()
         if not (job / '.swarm-apple-job').is_file():
@@ -163,6 +214,8 @@ def main():
 
 
 if __name__ == '__main__':
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, lambda *_: sys.exit(130))
     try:
         main()
     except Exception as error:

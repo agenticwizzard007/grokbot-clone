@@ -89,7 +89,9 @@ class KeychainTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'restore-stale'): self.begin()
         keys.restore(self.cache, self.command)
         (self.cache / 'keychain-password.txt').unlink()
-        with self.assertRaisesRegex(RuntimeError, 'password is missing'): self.begin()
+        self.begin()
+        self.assertTrue((self.cache / 'keychain-password.txt').exists())
+        keys.restore(self.cache, self.command)
         self.cache.chmod(0o755)
         with self.assertRaisesRegex(RuntimeError, '0700'): self.begin()
 
@@ -125,6 +127,67 @@ class KeychainTests(unittest.TestCase):
         keys.restore(self.cache, self.command)
         self.assertEqual(existing.read_bytes(), b'owner-profile')
 
+    def test_cached_keychain_is_unlocked_before_changing_settings(self):
+        keychain = self.begin(); keys.restore(self.cache, self.command)
+        self.calls.clear(); self.begin()
+        sensitive = [c for c in self.calls if c[1] in ('unlock-keychain', 'set-keychain-settings')]
+        self.assertEqual([c[1] for c in sensitive], ['unlock-keychain', 'set-keychain-settings', 'unlock-keychain'])
+        self.assertEqual(sensitive[1], ('security', 'set-keychain-settings', '-lut', '21600', str(keychain)))
+
+    def test_wrong_password_recreates_only_ci_keychain_and_preserves_remote_and_owner_state(self):
+        keychain = self.begin(); keys.restore(self.cache, self.command)
+        old_password = (self.cache / 'keychain-password.txt').read_text()
+        self.calls.clear()
+        def rejected(*args):
+            if args[1] == 'unlock-keychain' and args[3] == old_password:
+                raise keys.apple_signing.KeychainUnlockError('Synthetic rejected password')
+            return self.command(*args)
+        keys.begin(self.cache, self.job, rejected)
+        deleted = [c for c in self.calls if c[1] == 'delete-keychain']
+        self.assertEqual(deleted, [('security', 'delete-keychain', str(keychain))])
+        self.assertNotEqual((self.cache / 'keychain-password.txt').read_text(), old_password)
+        self.assertEqual((self.cache / 'keychain-password.txt').stat().st_mode & 0o777, 0o600)
+        self.assertEqual(json.loads((self.cache / 'state.json').read_text()), {'certificates': {}})
+        self.assertFalse(any(c[1] == 'default-keychain' for c in self.calls))
+
+    def test_midjob_password_loss_recovers_cache_but_requires_new_bootstrap_before_signing(self):
+        self.begin(); (self.cache / 'keychain-password.txt').unlink()
+        with self.assertRaisesRegex(RuntimeError, 'Rerun the job'):
+            keys.unlock_cache(self.cache, self.command)
+        self.assertTrue((self.cache / 'keychain-password.txt').exists())
+        self.assertTrue((self.cache / 'active-job.json').exists())
+        keys.restore(self.cache, self.command)
+
+    def test_recovery_cannot_delete_any_other_keychain_path(self):
+        foreign = self.home / 'owner-signing'; foreign.mkdir(mode=0o700)
+        with self.assertRaisesRegex(RuntimeError, 'outside the dedicated CI cache'):
+            keys.replace_cache(foreign, {'search_list': []}, self.command)
+        self.assertEqual(self.calls, [])
+
+    def test_all_security_commands_have_devnull_stdin_and_timeout_and_safe_errors(self):
+        result = subprocess.CompletedProcess([], 0, b'public', b'')
+        with patch.object(keys.apple_signing.subprocess, 'run', return_value=result) as mocked:
+            self.assertEqual(keys.command('security', 'unlock-keychain', '-p', 'synthetic-password', '/ci'), b'public')
+            self.assertEqual(mocked.call_args.kwargs['stdin'], subprocess.DEVNULL)
+            self.assertEqual(mocked.call_args.kwargs['timeout'], 120)
+        for message in (b'User interaction is not allowed', b'errSecInteractionNotAllowed', b'errSecInternalComponent'):
+            result = subprocess.CompletedProcess([], 1, b'', message + b' synthetic-password')
+            with patch.object(keys.apple_signing.subprocess, 'run', return_value=result), self.assertRaisesRegex(RuntimeError, 'noninteractive access') as caught:
+                keys.command('security', 'find-identity', '/ci')
+            self.assertNotIn('synthetic-password', str(caught.exception))
+        with patch.object(keys.apple_signing.subprocess, 'run', side_effect=subprocess.TimeoutExpired('security', 120)), self.assertRaisesRegex(RuntimeError, 'timed out'):
+            keys.command('security', 'find-identity', '/ci')
+
+    def test_stale_restore_without_journal_locks_cache_and_removes_only_its_search_entry(self):
+        keychain = self.begin(); keys.restore(self.cache, self.command)
+        self.calls.clear()
+        def stale(*args):
+            if args == ('security', 'list-keychains', '-d', 'user'):
+                return f'"/synthetic/owner.keychain-db" "{keychain}"'.encode()
+            return self.command(*args)
+        keys.restore(self.cache, stale)
+        self.assertEqual(self.calls, [('security', 'list-keychains', '-d', 'user', '-s', '/synthetic/owner.keychain-db'), ('security', 'lock-keychain', str(keychain))])
+
 class UploadTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(); self.addCleanup(self.temp.cleanup)
@@ -137,6 +200,9 @@ class UploadTests(unittest.TestCase):
     def execute(self, altool=True, success=True):
         def run(args, **options):
             self.calls.append(args)
+            if args[0] == 'python3':
+                self.assertEqual(args[-1], 'unlock'); self.assertEqual(options['stdin'], subprocess.DEVNULL)
+                return subprocess.CompletedProcess(args, 0, b'', b'')
             if args[-1] in ('--help', '-help'):
                 return subprocess.CompletedProcess(args, 0 if altool or args[1] != 'altool' else 1)
             private = self.job / 'private_keys/AuthKey_SYNTHETIC.p8'
@@ -156,7 +222,7 @@ class UploadTests(unittest.TestCase):
 
     def test_uncertain_upload_is_not_retried_through_another_tool(self):
         with self.assertRaisesRegex(RuntimeError, 'uncertain outcome'): self.execute(success=False)
-        self.assertEqual(len(self.calls), 2)
+        self.assertEqual(len(self.calls), 4)
         self.assertFalse((self.job / 'private_keys/AuthKey_SYNTHETIC.p8').exists())
 
     def test_no_uploader_fails_before_key_copy(self):

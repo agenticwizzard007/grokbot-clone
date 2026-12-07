@@ -6,7 +6,7 @@ import path from 'node:path';
 import { X509Certificate, createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import YAML from 'yaml';
-import { AppleAPI, certificateInfo, ensureCertificate, ensureProfile, findBundle, profileCheck, targetGraph, configureTargets, Native, verifyArchive, manualExportOptions, signingEntitlements } from '../scripts/apple-signing-bootstrap.mjs';
+import { AppleAPI, certificateInfo, ensureCertificate, ensureProfile, findBundle, profileCheck, targetGraph, configureTargets, Native, verifyArchive, manualExportOptions, signingEntitlements, command } from '../scripts/apple-signing-bootstrap.mjs';
 import { safeBuildNumberDiagnostic } from '../scripts/apple-ios-build-number.mjs';
 
 const team = 'SYNTHETIC1', future = '2099-01-01T00:00:00Z';
@@ -161,7 +161,7 @@ test('PKCS12 imports grant only signing tools; temporary key files are removed o
     }
     if (exe === 'security' && args[0] === 'import') {
       assert.equal(statSync(args[1]).mode & 0o777, 0o600);
-      assert.deepEqual(args.slice(args.indexOf('-T')), ['-T', '/usr/bin/codesign', '-T', '/usr/bin/productbuild', '-T', '/usr/bin/security']);
+      assert.deepEqual(args.slice(args.indexOf('-T')), ['-T', '/usr/bin/codesign', '-T', '/usr/bin/productbuild', '-T', '/usr/bin/security', '-T', '/usr/bin/xcodebuild']);
       throw new Error('mock import failure');
     }
     return '';
@@ -213,6 +213,7 @@ test('pinned intermediate import is idempotent and a checksum mismatch never rea
   let pem = '', imports = 0;
   const native = new Native(dir, '/isolated/ci.keychain-db', dir, team, (_exe, args) => {
     if (args[0] === 'find-certificate') return pem;
+    if (args[0] === 'set-key-partition-list') return '';
     assert.equal(args[0], 'import'); imports++; pem = cert.toString(); return '';
   });
   const hashes = { [file]: createHash('sha256').update(bytes).digest('hex') };
@@ -272,4 +273,31 @@ test('Mac missing Apple capability may proceed to profile selection but all othe
   assert.equal((await findBundle(api, mac, 'mac')).id, 'mac');
   await assert.rejects(findBundle(api, mac, 'ios'), /APPLE_ID_AUTH/);
   await assert.rejects(findBundle(api, { ...mac, entitlements: { ...mac.entitlements, 'aps-environment': 'production' } }, 'mac'), /PUSH_NOTIFICATIONS/);
+});
+
+
+test('every keychain tool is preceded by the shared unlock helper and security cannot read a terminal or hang', () => {
+  for (const tool of ['security', 'codesign', 'productbuild', 'xcodebuild', 'altool']) {
+    const calls = [], env = { APPLE_SIGNING_KEYCHAIN: '/synthetic/ci.keychain-db' };
+    const execute = (exe, args, options) => { calls.push({ exe, args, options }); return { status: 0, stdout: '', stderr: '' }; };
+    command(tool, tool === 'security' ? ['find-identity'] : ['--test'], { env }, execute);
+    assert.equal(calls[0].exe, 'python3'); assert.equal(calls[0].args.at(-1), 'unlock');
+    assert.deepEqual(calls[0].options.stdio, ['ignore', 'pipe', 'pipe']);
+    assert.equal(calls[0].options.timeout, 120000);
+    assert.equal(calls[1].exe, tool); assert.deepEqual(calls[1].options.stdio, ['ignore', 'pipe', 'pipe']);
+    if (['security', 'codesign', 'productbuild'].includes(tool)) assert.equal(calls[1].options.timeout, 120000);
+  }
+  let calls = 0;
+  assert.throws(() => command('codesign', ['--sign'], { env: { APPLE_SIGNING_KEYCHAIN: '/synthetic/ci.keychain-db' } }, () => {
+    calls++; return { status: 1, stderr: '::error::CI keychain recovered. Rerun bootstrap.' };
+  }), /Rerun bootstrap/);
+  assert.equal(calls, 1, 'The native tool must not start after unlock fails');
+});
+
+test('native keychain interaction failures name remediation without emitting secret tool output', () => {
+  for (const text of ['User interaction is not allowed', 'errSecInteractionNotAllowed', 'errSecInternalComponent']) {
+    assert.throws(() => command('security', ['import', 'secret-file', '-P', 'synthetic-password'], {}, () => ({ status: 1, stderr: text + ' synthetic-password' })), error => {
+      assert.match(error.message, /refused noninteractive signing/); assert.doesNotMatch(error.message, /synthetic-password/); return true;
+    });
+  }
 });

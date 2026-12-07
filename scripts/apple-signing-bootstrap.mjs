@@ -19,12 +19,32 @@ const check = (condition, stage, message) => { if (!condition) fail(stage, messa
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const future = value => Number.isFinite(Date.parse(value)) && Date.parse(value) > Date.now() + 3600_000;
 
-export function command(executable, args = [], options = {}) {
-  const { allowedStatuses = [0], ...spawnOptions } = options;
-  const result = spawnSync(executable, args, { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, ...spawnOptions });
-  if (!allowedStatuses.includes(result.status)) fail('native tool', `${path.basename(executable)} failed (exit ${result.status ?? 'unavailable'}); raw output omitted.`);
-  return options.stderr ? result.stderr : result.stdout;
+export function command(executable, args = [], options = {}, execute = spawnSync) {
+  const { allowedStatuses = [0], stderr: useStderr, ...spawnOptions } = options;
+  const environment = spawnOptions.env || process.env;
+  const signingTool = ['security', 'codesign', 'productbuild', 'xcodebuild', 'altool'].includes(path.basename(executable));
+  if (environment.APPLE_SIGNING_KEYCHAIN && signingTool) {
+    const unlocked = execute('python3', [path.join(ROOT, 'scripts/apple-signing-keychain.py'), 'unlock'], {
+      encoding: 'utf8', env: environment, stdio: ['ignore', 'pipe', 'pipe'], timeout: 120_000,
+    });
+    if (unlocked.status !== 0) {
+      const detail = String(unlocked.stderr || '').split('\n').filter(line => line.startsWith('::error::')).join(' ').slice(0, 2000);
+      fail('keychain unlock', detail || 'CI keychain unlock failed or timed out; rerun bootstrap. No native signing operation was started.');
+    }
+  }
+  const bounded = ['security', 'codesign', 'productbuild'].includes(path.basename(executable));
+  const result = execute(executable, args, { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024,
+    ...(bounded ? { timeout: 120_000 } : {}), ...spawnOptions,
+    ...(options.input === undefined ? { stdio: ['ignore', 'pipe', 'pipe'] } : {}),
+  });
+  if (!allowedStatuses.includes(result.status)) {
+    const interaction = /User interaction is not allowed|errSecInteractionNotAllowed|errSecInternalComponent/i.test(String(result.stderr || ''));
+    fail('native tool', interaction ? `${path.basename(executable)} refused noninteractive signing. Restore CI signing state and rerun bootstrap; never enter a login-keychain password.` :
+      `${path.basename(executable)} failed (exit ${result.status ?? 'unavailable or timed out'}); raw output omitted.`);
+  }
+  return useStderr ? result.stderr : result.stdout;
 }
+
 export function writeJSON(file, data) {
   const temporary = `${file}.${randomBytes(6).toString('hex')}`;
   fs.writeFileSync(temporary, JSON.stringify(data), { mode: 0o600, flag: 'wx' });
@@ -215,8 +235,7 @@ export class Native {
       fs.writeFileSync(file, info.cert.raw, { mode: 0o600 });
       this.run('security', ['verify-cert', '-c', file, '-p', info.type === 'DISTRIBUTION' ? 'codeSign' : 'basic', '-k', this.keychain]);
       return true;
-    } catch { return false; }
-    finally { fs.rmSync(file, { force: true }); }
+    } finally { fs.rmSync(file, { force: true }); }
   }
   pending(type) {
     const keyPath = path.join(this.cache, `pending-${type}.key`), csrPath = path.join(this.cache, `pending-${type}.csr`);
@@ -233,7 +252,7 @@ export class Native {
     saved.certificates[info.type] = { id: info.id, fingerprint: info.fingerprint, name: info.name, team: this.team };
     writeJSON(file, saved);
   }
-  partition() { this.run('security', ['set-key-partition-list', '-S', 'apple-tool:,apple:,codesign:', '-s', '-k', this.password, this.keychain]); }
+  partition(allowEmpty = false) { this.run('security', ['set-key-partition-list', '-S', 'apple-tool:,apple:,codesign:', '-s', '-k', this.password, this.keychain], { allowedStatuses: allowEmpty ? [0, 44] : [0] }); }
   importIdentity(info, pending) {
     const directory = fs.mkdtempSync(path.join(this.job, 'pkcs12-'));
     try {
@@ -241,7 +260,7 @@ export class Native {
       fs.writeFileSync(certificate, info.cert.toString(), { mode: 0o600 });
       const password = randomBytes(32).toString('base64');
       this.run('openssl', ['pkcs12', '-export', '-inkey', pending.keyPath, '-in', certificate, '-out', p12, '-passout', 'env:SWARM_CI_P12_PASSWORD', '-keypbe', 'PBE-SHA1-3DES', '-certpbe', 'PBE-SHA1-3DES', '-macalg', 'sha1'], { env: { ...process.env, SWARM_CI_P12_PASSWORD: password } });
-      this.run('security', ['import', p12, '-k', this.keychain, '-P', password, '-T', '/usr/bin/codesign', '-T', '/usr/bin/productbuild', '-T', '/usr/bin/security']);
+      this.run('security', ['import', p12, '-k', this.keychain, '-P', password, '-T', '/usr/bin/codesign', '-T', '/usr/bin/productbuild', '-T', '/usr/bin/security', '-T', '/usr/bin/xcodebuild']);
       this.partition();
     } finally { fs.rmSync(directory, { recursive: true, force: true }); }
   }
@@ -257,7 +276,10 @@ export class Native {
       const fingerprint = new X509Certificate(bytes).fingerprint256;
       const present = [...existing.matchAll(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g)]
         .some(match => new X509Certificate(match[0]).fingerprint256 === fingerprint);
-      if (!present) this.run('security', ['import', file, '-k', this.keychain]);
+      if (!present) {
+        this.run('security', ['import', file, '-k', this.keychain]);
+        this.partition(true); // A public-only fresh keychain has no keys yet (exit 44).
+      }
     }
   }
 }
@@ -282,6 +304,7 @@ export async function bootstrap(platform, env = process.env) {
   const bundles = [];
   for (const target of targets) bundles.push(await findBundle(api, target, platform));
   const { cache, keychain } = JSON.parse(command('python3', [path.join(ROOT, 'scripts/apple-signing-keychain.py'), 'begin']));
+  env.APPLE_SIGNING_KEYCHAIN = keychain;
   const native = new Native(cache, keychain, job, team);
   await native.intermediates();
   const inventory = await api.all('/v1/certificates?limit=200');

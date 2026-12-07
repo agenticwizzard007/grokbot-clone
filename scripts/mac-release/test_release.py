@@ -219,7 +219,7 @@ class ReleasePolicyTests(unittest.TestCase):
             sibling.write_text("keep")
             with patch.object(release, "run") as run:
                 release.cleanup(private)
-                self.assertEqual(run.call_args_list, [unittest.mock.call("security", "delete-keychain", private / "signing-synthetic.keychain-db"), unittest.mock.call("security", "list-keychains", "-d", "user", "-s", "/synthetic/owner.keychain-db")])
+                self.assertEqual(run.call_args_list, [unittest.mock.call("security", "lock-keychain", private / "signing-synthetic.keychain-db"), unittest.mock.call("security", "delete-keychain", private / "signing-synthetic.keychain-db"), unittest.mock.call("security", "list-keychains", "-d", "user", "-s", "/synthetic/owner.keychain-db")])
             self.assertFalse(private.exists())
             self.assertEqual(sibling.read_text(), "keep")
 
@@ -287,6 +287,26 @@ class PublicationTests(unittest.TestCase):
         self.write()
         with self.assertRaises(ValueError):
             publish.verify(self.folder, self.tag, self.sha)
+
+class NoninteractiveSigningTests(unittest.TestCase):
+    def test_every_signing_operation_unlocks_and_import_reapplies_partition_list(self):
+        with tempfile.TemporaryDirectory() as folder:
+            private = Path(folder); keychain = private / 'signing-synthetic.keychain-db'
+            password = private / 'keychain-password.txt'; password.write_text('synthetic-password'); password.chmod(0o600)
+            for args in [('codesign', '--display', '/app'), ('security', 'find-identity', str(keychain)),
+                         ('security', 'find-certificate', str(keychain)), ('security', 'set-key-partition-list'),
+                         ('productbuild', '--sign'), ('xcodebuild', '-exportArchive'), ('xcrun', 'altool', '--upload-app'),
+                         ('security', 'import', '/identity.p12')]:
+                calls = []
+                def native(argv, **kwargs):
+                    calls.append('native')
+                    self.assertEqual(kwargs['stdin'], subprocess.DEVNULL)
+                    if argv[0] in ('security', 'codesign', 'productbuild'): self.assertEqual(kwargs['timeout'], 120)
+                    return subprocess.CompletedProcess(argv, 0, b'', b'')
+                with self.subTest(args=args), patch.object(release, '_SIGNING_CONTEXT', (keychain, password)), patch.object(release.apple_signing, 'unlock_file', side_effect=lambda *a: calls.append('unlock')), patch.object(release.apple_signing, 'security', side_effect=lambda *a: calls.append('partition')), patch.object(release.subprocess, 'run', side_effect=native):
+                    release.native_process(list(args))
+                self.assertEqual(calls, ['unlock', 'native', 'unlock', 'partition'] if args[1] == 'import' else ['unlock', 'native'])
+
 
 class SigningSequenceTests(unittest.TestCase):
     def test_legacy_adhoc_reseals_sparkle_helpers_before_framework_and_app(self):
@@ -396,7 +416,7 @@ class SigningSequenceTests(unittest.TestCase):
                 return subprocess.CompletedProcess(args, 0, b"", b"")
             config = {**release.inputs(env), "mode": "developer-id"}
             messages = io.StringIO()
-            with patch.object(release, "APP", app), patch.object(release, "OUTPUT", output), patch.object(release, "import_p12"), patch.object(release.subprocess, "run", side_effect=certificate_verification), patch.object(release, "inventory", return_value=native), patch.object(release, "signature_check") as check, patch.object(release, "run", side_effect=command), contextlib.redirect_stdout(messages):
+            with patch.object(release, "APP", app), patch.object(release, "OUTPUT", output), patch.object(release.apple_signing, "unlock_file"), patch.object(release, "import_p12"), patch.object(release.subprocess, "run", side_effect=certificate_verification), patch.object(release, "inventory", return_value=native), patch.object(release, "signature_check") as check, patch.object(release, "run", side_effect=command), contextlib.redirect_stdout(messages):
                 release.sign(config, env, private)
             manifest = json.loads((output / "release-manifest.json").read_text())
             self.assertEqual(manifest["nativeSignInWithApple"], apple_signin)
@@ -440,7 +460,7 @@ class SigningSequenceTests(unittest.TestCase):
                 if tuple(args[:3]) == ("xcrun", "notarytool", "submit"):
                     return b'{"status":"In Progress","id":"12345678-1234-1234-1234-123456789abc"}'
                 return result
-            with patch.object(release, "APP", app), patch.object(release, "OUTPUT", output), patch.object(release, "import_p12"), patch.object(release.subprocess, "run", side_effect=certificate_verification), patch.object(release, "inventory", return_value=native), patch.object(release, "signature_check"), patch.object(release, "run", side_effect=rejected), self.assertRaisesRegex(ValueError, "not Accepted"):
+            with patch.object(release, "APP", app), patch.object(release, "OUTPUT", output), patch.object(release.apple_signing, "unlock_file"), patch.object(release, "import_p12"), patch.object(release.subprocess, "run", side_effect=certificate_verification), patch.object(release, "inventory", return_value=native), patch.object(release, "signature_check"), patch.object(release, "run", side_effect=rejected), self.assertRaisesRegex(ValueError, "not Accepted"):
                 release.sign(config, env, private)
             self.assertFalse(any(args[:3] == ("xcrun", "stapler", "staple") for args in calls))
 

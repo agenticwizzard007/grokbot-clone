@@ -51,8 +51,43 @@ def child_environment():
     return {key: value for key, value in os.environ.items() if key not in SECRET_NAMES}
 
 
+_SIGNING_CONTEXT = None
+
+
+def native_process(args, **kwargs):
+    tool = Path(str(args[0])).name
+    protected = tool in ('codesign', 'productbuild', 'xcodebuild', 'altool') or (tool == 'xcrun' and len(args) > 1 and args[1] == 'altool')
+    if tool == 'security':
+        protected = args[1] not in ('create-keychain', 'unlock-keychain', 'set-keychain-settings', 'list-keychains', 'lock-keychain', 'delete-keychain')
+    if protected and _SIGNING_CONTEXT:
+        try:
+            apple_signing.unlock_file(*_SIGNING_CONTEXT)
+        except RuntimeError as error:
+            raise ValueError(str(error)) from None
+    if 'input' not in kwargs:
+        kwargs['stdin'] = subprocess.DEVNULL
+    if tool in ('security', 'codesign', 'productbuild'):
+        kwargs['timeout'] = 120
+    try:
+        result = subprocess.run(args, **kwargs)
+    except subprocess.TimeoutExpired:
+        raise ValueError(f'CI {tool} timed out; interactive signing is forbidden. Restore CI signing state and rerun.') from None
+    if result.returncode and any(marker in (result.stderr or b'').lower() for marker in
+            (b'user interaction is not allowed', b'errsecinteractionnotallowed', b'errsecinternalcomponent')):
+        raise ValueError(f'CI {tool} refused noninteractive signing. Restore CI signing state and rerun; never enter a login-keychain password.')
+    if tool == 'security' and args[1] == 'import' and result.returncode == 0 and _SIGNING_CONTEXT:
+        keychain, password_file = _SIGNING_CONTEXT
+        try:
+            apple_signing.unlock_file(keychain, password_file)
+            apple_signing.security('set-key-partition-list', '-S', 'apple-tool:,apple:,codesign:', '-s',
+                                   '-k', apple_signing.private_password(password_file), keychain)
+        except RuntimeError as error:
+            raise ValueError(str(error)) from None
+    return result
+
+
 def run(*args, **kwargs):
-    result = subprocess.run([str(a) for a in args], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    result = native_process([str(a) for a in args], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                             env=child_environment(), **kwargs)
     # Never include argv/stderr here: import/partition-list/notary commands carry secrets.
     require(result.returncode == 0, f"{Path(args[0]).name} failed (exit {result.returncode}); no release produced")
@@ -217,7 +252,7 @@ def signing_plan(native):
 def signature_check(path, entitlements, release, cpu):
     # Inspect all slices, not just whichever slice codesign chooses by default.
     for arch in cpu:
-        result = subprocess.run(["codesign", "--display", "--verbose=4", "--arch", arch, str(path)], capture_output=True, env=child_environment())
+        result = native_process(["codesign", "--display", "--verbose=4", "--arch", arch, str(path)], capture_output=True, env=child_environment())
         details = result.stderr.decode()
         require(result.returncode == 0 and "runtime" in details, "Missing hardened runtime signature")
         if release:
@@ -284,11 +319,11 @@ def sign_bundle(app, native, private, app_entitlements, identity="-", keychain_a
 
 def import_p12(p12, keychain, password):
     # Count only public certificates. Never forward OpenSSL/security import output.
-    probe = subprocess.run(["openssl", "pkcs12", "-in", str(p12), "-nokeys", "-passin", "env:SWARM_P12_PROBE_PASSWORD"],
+    probe = native_process(["openssl", "pkcs12", "-in", str(p12), "-nokeys", "-passin", "env:SWARM_P12_PROBE_PASSWORD"],
                            capture_output=True, env={**child_environment(), "SWARM_P12_PROBE_PASSWORD": password})
     count = str(probe.stdout.count(b"BEGIN CERTIFICATE")) if probe.returncode == 0 else "unavailable"
-    result = subprocess.run(["security", "import", str(p12), "-k", str(keychain), "-P", password,
-                             "-T", "/usr/bin/codesign", "-T", "/usr/bin/security"], capture_output=True, env=child_environment())
+    result = native_process(["security", "import", str(p12), "-k", str(keychain), "-P", password,
+                             "-T", "/usr/bin/codesign", "-T", "/usr/bin/security", "-T", "/usr/bin/productbuild", "-T", "/usr/bin/xcodebuild"], capture_output=True, env=child_environment())
     print(f"P12 import: exit={result.returncode}; public certificates={count}; certificate probe exit={probe.returncode}")
     require(result.returncode == 0, "P12 import failed; check the password and PKCS12 encryption compatibility (raw output omitted)")
 
@@ -304,7 +339,7 @@ def developer_id_identity(keychain, team, private):
 
     def diagnostics():
         print("Temporary keychain identities (all):\n" + output)
-        result = subprocess.run(["security", "find-identity", "-v", "-p", "codesigning", str(keychain)],
+        result = native_process(["security", "find-identity", "-v", "-p", "codesigning", str(keychain)],
                                 capture_output=True, env=child_environment())
         print("Temporary keychain identities (valid, diagnostic only):\n" + result.stdout.decode(errors="replace"))
 
@@ -319,7 +354,7 @@ def developer_id_identity(keychain, team, private):
     leaf.chmod(0o600)
 
     def verify():
-        result = subprocess.run(["security", "verify-cert", "-c", str(leaf), "-p", "codeSign", "-k", str(keychain)],
+        result = native_process(["security", "verify-cert", "-c", str(leaf), "-p", "codeSign", "-k", str(keychain)],
                                 capture_output=True, env=child_environment())
         print(f"Developer ID certificate verification: exit={result.returncode}")
         return result.returncode == 0
@@ -339,6 +374,15 @@ def developer_id_identity(keychain, team, private):
 
 
 def sign(config, env, private):
+    global _SIGNING_CONTEXT
+    try:
+        return _sign(config, env, private)
+    finally:
+        _SIGNING_CONTEXT = None
+
+
+def _sign(config, env, private):
+    global _SIGNING_CONTEXT
     release = config["mode"] == "developer-id"
     identity = "-"
     team = team_id(env) if release else TEAM
@@ -352,6 +396,7 @@ def sign(config, env, private):
         decode_secret(env["APPLE_DEVELOPER_ID_P12"], p12)
         decode_secret(env["APPLE_DEVELOPER_ID_PROFILE"], profile)
         keychain, password = apple_signing.create(private, run=lambda *args: run("security", *args))
+        _SIGNING_CONTEXT = (keychain, private / "keychain-password.txt")
         import_p12(p12, keychain, env["APPLE_DEVELOPER_ID_P12_PASSWORD"])
         run("security", "set-key-partition-list", "-S", "apple-tool:,apple:,codesign:", "-s", "-k", password, keychain)
         identity, common_name = developer_id_identity(keychain, team, private)
