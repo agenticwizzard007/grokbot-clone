@@ -17,12 +17,14 @@ import { sessionFromCookie, sessionHash, type AuthVars } from '../lib/auth.js';
 import { flagMode } from '../lib/flags.js';
 import { PushRegistrationError, pushDevices, registerPushDevice, unregisterPushDevice } from './devices.js';
 
+import { db, now } from '../db.js';
+import { needsYou } from '../routes-attention.js';
 import { activePushSender } from './sender.js';
 import { needsYouNotificationsEnabled } from '../notification-preferences.js';
 
 export const pushApi = new Hono<AuthVars>();
 
-const MAX_BODY_BYTES = 4096;
+const MAX_BODY_BYTES = 160_000;
 
 async function body(c: Context<AuthVars>): Promise<Record<string, unknown> | null> {
   const raw = await c.req.text();
@@ -41,7 +43,7 @@ const failure = (c: Context<AuthVars>, e: unknown) => {
 pushApi.get('/push/config', (c, next) => {
   const mode = flagMode('remote_push', c.get('user').id);
   if (mode === 'off') return next();
-  return c.json({ remotePush: mode, senderReady: activePushSender() !== null, blocker: activePushSender() ? null : 'no_sender', notificationsEnabled: needsYouNotificationsEnabled(c.get('user').id), environments: ['sandbox', 'production'] });
+  return c.json({ remotePush: mode, senderReady: activePushSender()?.name === 'apns', blocker: activePushSender()?.name === 'apns' ? null : activePushSender() ? 'non_production_sender' : 'no_sender', notificationsEnabled: needsYouNotificationsEnabled(c.get('user').id), environments: ['sandbox', 'production'] });
 });
 
 pushApi.post('/push/devices', async (c, next) => {
@@ -50,7 +52,16 @@ pushApi.post('/push/devices', async (c, next) => {
   const input = await body(c);
   if (!input) return c.json({ error: 'Send JSON: { "token": "<hex>", "platform": "ios", "environment": "production" }.' }, 400);
   try {
-    const { created } = registerPushDevice(userId, { token: input.token, platform: input.platform, environment: input.environment, sessionHash: sessionHash(sessionFromCookie(c.req.header('cookie'))!) });
+    if (input.notified !== undefined && (!Array.isArray(input.notified) || input.notified.length > 500 || input.notified.some(id => typeof id !== 'string' || id.length > 300))) {
+      return c.json({ error: 'Invalid notification receipt list.' }, 400);
+    }
+    const { created } = db.transaction(() => {
+      const registration = registerPushDevice(userId, { token: input.token, platform: input.platform, environment: input.environment, sessionHash: sessionHash(sessionFromCookie(c.req.header('cookie'))!) });
+      // Carry local receipts through token refresh and off/on transitions before dispatch can run.
+      const seen = new Set((input.notified ?? []) as string[]);
+      for (const item of needsYou(userId)) if (seen.has(item.id)) claimLocal(userId, registration.id, item.id);
+      return registration;
+    })();
     return c.json({ ok: true, created }, created ? 201 : 200);
   } catch (e) { return failure(c, e); }
 });
@@ -65,4 +76,24 @@ pushApi.delete('/push/devices', async (c, next) => {
     unregisterPushDevice(userId, input.token);
     return c.json({ ok: true });
   } catch (e) { return failure(c, e); }
+});
+
+/** A local poller reserves the same ledger entry as remote dispatch before displaying an alert. */
+function claimLocal(userId: string, deviceId: string, itemId: string): boolean {
+  const result = db.prepare(`INSERT INTO push_sent(user_id,device_id,item_id,status,created_at) VALUES (?,?,?,'local',?)
+    ON CONFLICT(device_id,item_id) DO UPDATE SET status='local' WHERE push_sent.status IN ('retry','logged','rejected')`)
+    .run(userId, deviceId, itemId, now());
+  return result.changes > 0;
+}
+pushApi.post('/push/claim', async (c, next) => {
+  const userId = c.get('user').id;
+  const devices = pushDevices(userId);
+  // Existing devices may still acknowledge local alerts while remote delivery is disabled.
+  if (!devices.length && flagMode('remote_push', userId) === 'off') return next();
+  const input = await body(c);
+  if (!input || typeof input.itemId !== 'string') return c.json({ error: 'Invalid notification receipt.' }, 400);
+  const device = devices.find(device => device.token === input.token);
+  if (!device) return c.json({ error: 'Device not registered.' }, 404);
+  if (!needsYouNotificationsEnabled(userId) || !needsYou(userId).some(item => item.id === input.itemId)) return c.json({ claimed: false });
+  return c.json({ claimed: claimLocal(userId, device.id, input.itemId) });
 });

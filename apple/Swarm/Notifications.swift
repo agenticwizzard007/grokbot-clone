@@ -213,6 +213,9 @@ final class NeedsYouNotifier: NSObject, ObservableObject, WKHTTPCookieStoreObser
         if permission == .allowed && useLocalAlerts {
             for item in plan.post {
                 guard let target = NeedsYouTarget(item: item) else { notified.insert(item.id); continue }
+                #if os(iOS)
+                guard await RemotePushRegistration.shared.claimLocal(item.id) else { continue }
+                #endif
                 do {
                     try await poster.post(identifier: NeedsYouNotice.identifier(for: item.id), title: NeedsYouNotice.title(botName: item.botName),
                                           body: NeedsYouNotice.body(item.title), thread: NeedsYouNotice.prefix + target.botID, userInfo: target.userInfo)
@@ -623,12 +626,19 @@ final class RemotePushRegistration {
         if let registeredToken, registeredToken != token {
             guard await request(address, cookie: current, method: "DELETE", path: "api/push/devices", body: ["token": registeredToken]) != nil else { return }
         }
-        if await request(address, cookie: current, method: "POST", path: "api/push/devices", body: ["token": token, "platform": "ios", "environment": environment]) != nil, version == generation {
+        if await request(address, cookie: current, method: "POST", path: "api/push/devices", body: ["token": token, "platform": "ios", "environment": environment, "notified": NotifiedIDs.load(from: .standard).ids]) != nil, version == generation {
             registeredToken = token; ownsAlerts = true; registeredOrigin = address.url.absoluteString
         }
     }
 
-    private func request(_ address: ServerAddress, cookie: String, method: String, path: String, body: [String: String]? = nil) async -> Data? {
+    func claimLocal(_ itemID: String) async -> Bool {
+        guard let token, let cookie, let address else { return !ownsAlerts }
+        guard let data = await request(address, cookie: cookie, method: "POST", path: "api/push/claim", body: ["token": token, "itemId": itemID]),
+              let result = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+        return result["claimed"] as? Bool == true
+    }
+
+    private func request(_ address: ServerAddress, cookie: String, method: String, path: String, body: [String: Any]? = nil) async -> Data? {
         var request = URLRequest(url: address.url.appendingPathComponent(path), cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
         request.httpMethod = method
         request.setValue("swarm_session=\(cookie)", forHTTPHeaderField: "Cookie")
@@ -642,6 +652,7 @@ final class RemotePushRegistration {
               let http = response as? HTTPURLResponse,
               let url = http.url, address.contains(url) else { return nil }
         if http.statusCode == 404 && method == "GET" && path == "api/push/config" { return Data("{\"remotePush\":\"off\"}".utf8) }
+        if http.statusCode == 404 && path == "api/push/claim" { return Data("{\"claimed\":true}".utf8) }
         if http.statusCode == 404 && method == "DELETE" { return Data() }
         guard (200..<300).contains(http.statusCode) else { return nil }
         return data
