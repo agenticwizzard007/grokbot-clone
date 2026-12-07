@@ -121,24 +121,51 @@ final class ConnectReturnAppDelegate: NSObject, NSApplicationDelegate, Observabl
     }
 
     private func handoffToRunningInstance(_ url: URL) -> Bool {
+        guard !finishedLaunching, let bundle = NSRunningApplication.current.bundleIdentifier else { return false }
         func instance(_ app: NSRunningApplication) -> ConnectReturnInstance {
-            ConnectReturnInstance(processID: app.processIdentifier, bundleIdentifier: app.bundleIdentifier, launchDate: app.launchDate)
+            ConnectReturnInstance(processID: app.processIdentifier, bundleIdentifier: app.bundleIdentifier,
+                                  launchDate: app.launchDate, buildVersion: buildVersion(of: app))
         }
-        let running = NSWorkspace.shared.runningApplications.filter { !$0.isTerminated }
+        let running = NSWorkspace.shared.runningApplications.filter { !$0.isTerminated && $0.bundleIdentifier == bundle }
         guard let pid = ConnectReturnDuplicate.target(for: url, isColdStart: !finishedLaunching,
                   current: instance(.current), running: running.map(instance)),
-              let other = running.first(where: { $0.processIdentifier == pid }) else { return false }
+              let other = running.first(where: { $0.processIdentifier == pid }), let appURL = other.bundleURL else { return false }
         if #available(macOS 14.0, *) { other.activate() }
         else { other.activate(options: [.activateAllWindows, .activateIgnoringOtherApps]) }
-        if let appURL = other.bundleURL {
-            // Address the running copy explicitly rather than resolving the shared scheme again.
-            let configuration = NSWorkspace.OpenConfiguration()
-            configuration.createsNewApplicationInstance = false
-            NSWorkspace.shared.open([url], withApplicationAt: appURL, configuration: configuration) { _, _ in
-                DispatchQueue.main.async { NSApplication.shared.terminate(nil) }
+        // Address the running copy explicitly rather than resolving the shared scheme again.
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.createsNewApplicationInstance = false
+        NSWorkspace.shared.open([url], withApplicationAt: appURL, configuration: configuration) { [weak self] opened, error in
+            DispatchQueue.main.async {
+                guard ConnectReturnDuplicate.canTerminate(currentPID: NSRunningApplication.current.processIdentifier,
+                          targetPID: pid, openedPID: opened?.processIdentifier,
+                          targetIsRunning: !other.isTerminated && opened?.isTerminated == false,
+                          errorOccurred: error != nil) else {
+                    self?.pendingURL = url
+                    NSApplication.shared.activate()
+                    return
+                }
+                NSApplication.shared.terminate(nil)
             }
-        } else { NSApplication.shared.terminate(nil) }
+        }
         return true
+    }
+
+    private func buildVersion(of app: NSRunningApplication) -> String? {
+        if app.processIdentifier == NSRunningApplication.current.processIdentifier {
+            return Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+        }
+        guard let bundleURL = app.bundleURL, let executableURL = app.executableURL, let launched = app.launchDate else { return nil }
+        let infoURL = bundleURL.appendingPathComponent("Contents/Info.plist")
+        // Do not identify a process by metadata or an executable replaced after it launched.
+        for url in [infoURL, executableURL] {
+            guard let values = try? url.resourceValues(forKeys: [.contentModificationDateKey]),
+                  let modified = values.contentModificationDate, modified <= launched else { return nil }
+        }
+        guard let data = try? Data(contentsOf: infoURL),
+              let info = (try? PropertyListSerialization.propertyList(from: data, options: [], format: nil)) as? [String: Any],
+              info["CFBundleIdentifier"] as? String == app.bundleIdentifier else { return nil }
+        return info["CFBundleVersion"] as? String
     }
 }
 #endif

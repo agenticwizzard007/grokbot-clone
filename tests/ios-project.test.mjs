@@ -34,3 +34,17 @@ test('every shared Swift source is included in both generated app targets', () =
     for (const file of swift) assert.ok(sources.body.includes(`${file} in Sources`), `Regenerate project.yml: ${file} missing from ${name}`);
   }
 });
+
+test('connection return sources and tests occur exactly once in their native targets', () => {
+  for (const file of ['ConnectReturn.swift', 'ConnectReturnTests.swift']) {
+    const references = [...objects.values()].filter(o => o.name === file && o.body.includes('isa = PBXFileReference;'));
+    assert.equal(references.length, 1, `${file} must have one shared file reference`);
+  }
+  for (const name of ['Swarm-iOS', 'Swarm-macOS', 'Swarm-iOSTests', 'Swarm-macOSTests']) {
+    const sources = phases(target(name)).find(p => p?.body.includes('isa = PBXSourcesBuildPhase;'));
+    assert.ok(sources);
+    const files = ids(sources.body).map(id => objects.get(id)?.name);
+    assert.equal(files.filter(file => file === 'ConnectReturn.swift in Sources').length, 1, name);
+    assert.equal(files.filter(file => file === 'ConnectReturnTests.swift in Sources').length, name.endsWith('Tests') ? 1 : 0, name);
+  }
+});

@@ -488,7 +488,8 @@ function assertReturnLinks(html: string, to?: string, origin = 'https://app.exam
   assert.equal(link.searchParams.get('server'), origin);
   assert.equal(link.searchParams.get('to'), to ?? null);
   assert.ok(html.includes(`<a href="${origin}${to ?? '/'}">Open in browser</a>`));
-  assert.match(html, /window\.addEventListener\('load',.*\{once:true\}/);
+  assert.doesNotMatch(html, /<script\b|http-equiv\s*=\s*["']?refresh|onload\s*=/i, 'no automatic scheme navigation or reload loop');
+  assert.match(html, /id="swarm-return"[^>]*target="_blank"[^>]*rel="noopener noreferrer"/, 'the fallback page survives an unsupported scheme on a user click');
   return link;
 }
 

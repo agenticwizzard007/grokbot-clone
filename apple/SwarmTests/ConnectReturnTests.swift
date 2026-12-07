@@ -93,8 +93,8 @@ final class ConnectReturnTests: XCTestCase {
         XCTAssertFalse(state.isChecking(current))
     }
 
-    private func instance(_ pid: Int32, bundle: String? = "so.swarms.app.macos", time: TimeInterval = 1) -> ConnectReturnInstance {
-        ConnectReturnInstance(processID: pid, bundleIdentifier: bundle, launchDate: Date(timeIntervalSince1970: time))
+    private func instance(_ pid: Int32, bundle: String? = "so.swarms.app.macos", time: TimeInterval = 1, build: String? = "106") -> ConnectReturnInstance {
+        ConnectReturnInstance(processID: pid, bundleIdentifier: bundle, launchDate: Date(timeIntervalSince1970: time), buildVersion: build)
     }
 
     func testColdConnectionLaunchYieldsToExistingCopy() {
@@ -112,10 +112,58 @@ final class ConnectReturnTests: XCTestCase {
         XCTAssertNil(ConnectReturnDuplicate.target(for: URL(string: "so.swarms.app://auth")!, isColdStart: true, current: current, running: running))
     }
 
-    func testGuardIgnoresSelfOtherBundlesAndNewerCopies() {
+    func testGuardIgnoresSelfOtherBundlesAndLaterLaunchesOfTheSameBuild() {
         let current = instance(200, time: 2)
         XCTAssertNil(ConnectReturnDuplicate.target(for: callback(), isColdStart: true, current: current,
             running: [current, instance(100, bundle: "another.app"), instance(300, time: 3)]))
         XCTAssertNil(ConnectReturnDuplicate.target(for: callback(), isColdStart: true, current: instance(200, bundle: nil), running: [instance(100)]))
+    }
+
+    func testCurrentBuildNeverYieldsToStaleBuildOne() {
+        let current = instance(200, time: 2, build: "106")
+        let stale = instance(100, build: "1")
+        XCTAssertNil(ConnectReturnDuplicate.target(for: callback(), isColdStart: true, current: current, running: [stale]))
+        XCTAssertEqual(ConnectReturnDuplicate.target(for: callback(), isColdStart: true, current: current,
+            running: [stale, instance(150, build: "106")]), 150)
+    }
+
+    func testHighestBuildWinsEvenWhenItsProcessStartedLater() {
+        let current = instance(200, time: 2)
+        XCTAssertEqual(ConnectReturnDuplicate.target(for: callback(), isColdStart: true, current: current,
+            running: [instance(100, build: "106"), instance(300, time: 3, build: "107"), instance(400, time: 4, build: "108")]), 400)
+        XCTAssertEqual(ConnectReturnDuplicate.target(for: callback(), isColdStart: true, current: instance(100, build: "1"),
+            running: [current]), 200)
+    }
+
+    func testUnknownOrMalformedBuildsKeepTheCurrentInstance() {
+        for build in [nil, "", "unknown", "106beta", "-1", "1.2.3.4", String(repeating: "9", count: 100)] as [String?] {
+            XCTAssertNil(ConnectReturnDuplicate.target(for: callback(), isColdStart: true, current: instance(200, time: 2),
+                running: [instance(100, build: build)]))
+            XCTAssertNil(ConnectReturnDuplicate.target(for: callback(), isColdStart: true, current: instance(200, time: 2, build: build),
+                running: [instance(100)]))
+        }
+    }
+
+    func testBuildComparisonIsNumericAndNormalizesMissingComponents() {
+        let current = instance(200, time: 2, build: "106.0")
+        XCTAssertEqual(ConnectReturnDuplicate.target(for: callback(), isColdStart: true, current: current,
+            running: [instance(100, build: "99"), instance(150, build: "106.0.0")]), 150)
+        XCTAssertEqual(ConnectReturnDuplicate.target(for: callback(), isColdStart: true, current: instance(200, time: 2, build: "1.9"),
+            running: [instance(100, build: "1.10")]), 100)
+    }
+
+    func testOnlyInstanceNeverHandsOff() {
+        let current = instance(200)
+        XCTAssertNil(ConnectReturnDuplicate.target(for: callback(), isColdStart: true, current: current, running: []))
+        XCTAssertNil(ConnectReturnDuplicate.target(for: callback(), isColdStart: true, current: current, running: [current]))
+    }
+
+    func testExitRequiresSuccessfulDeliveryToTheStillRunningTarget() {
+        XCTAssertTrue(ConnectReturnDuplicate.canTerminate(currentPID: 200, targetPID: 100, openedPID: 100, targetIsRunning: true, errorOccurred: false))
+        XCTAssertFalse(ConnectReturnDuplicate.canTerminate(currentPID: 200, targetPID: 100, openedPID: 100, targetIsRunning: false, errorOccurred: false))
+        XCTAssertFalse(ConnectReturnDuplicate.canTerminate(currentPID: 200, targetPID: 100, openedPID: 100, targetIsRunning: true, errorOccurred: true))
+        XCTAssertFalse(ConnectReturnDuplicate.canTerminate(currentPID: 200, targetPID: 100, openedPID: nil, targetIsRunning: true, errorOccurred: false))
+        XCTAssertFalse(ConnectReturnDuplicate.canTerminate(currentPID: 200, targetPID: 100, openedPID: 300, targetIsRunning: true, errorOccurred: false))
+        XCTAssertFalse(ConnectReturnDuplicate.canTerminate(currentPID: 200, targetPID: 200, openedPID: 200, targetIsRunning: true, errorOccurred: false))
     }
 }

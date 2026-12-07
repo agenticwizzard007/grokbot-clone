@@ -11,5 +11,7 @@ export function connectReturnLinks(appURL: string, botId?: unknown): string {
   link.searchParams.set('server', origin);
   if (path) link.searchParams.set('to', path);
   const escape = (value: string) => value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  return `<a id="swarm-return" href="${escape(link.href)}">Return to Swarm</a><p><a href="${escape(origin + (path ?? '/'))}">Open in browser</a></p><script>window.addEventListener('load',function(){window.location.assign(document.getElementById('swarm-return').href)},{once:true});</script>`;
+  // Custom-scheme handling varies by browser. A click opens separately so even an
+  // unsupported-scheme error cannot replace this page and its browser fallback.
+  return `<a id="swarm-return" href="${escape(link.href)}" target="_blank" rel="noopener noreferrer">Return to Swarm</a><p><a href="${escape(origin + (path ?? '/'))}">Open in browser</a></p>`;
 }

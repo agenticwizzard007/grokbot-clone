@@ -82,16 +82,39 @@ struct ConnectReturnInstance {
     let processID: Int32
     let bundleIdentifier: String?
     let launchDate: Date?
+    let buildVersion: String?
 }
 
 enum ConnectReturnDuplicate {
     static func target(for url: URL, isColdStart: Bool, current: ConnectReturnInstance, running: [ConnectReturnInstance]) -> Int32? {
-        guard isColdStart, ConnectReturn.isCallback(url), let bundle = current.bundleIdentifier else { return nil }
-        return running.filter { other in
-            guard other.processID != current.processID, other.bundleIdentifier == bundle else { return false }
-            // Only yield to an older instance, including when two copies launch together.
-            if let earlier = other.launchDate, let started = current.launchDate, earlier != started { return earlier < started }
-            return other.processID < current.processID
-        }.sorted { $0.processID < $1.processID }.first?.processID
+        guard isColdStart, ConnectReturn.isCallback(url), let bundle = current.bundleIdentifier,
+              let currentBuild = version(current.buildVersion) else { return nil }
+        return running.compactMap { other -> (app: ConnectReturnInstance, build: [Int])? in
+            guard other.processID != current.processID, other.bundleIdentifier == bundle,
+                  let build = version(other.buildVersion), !build.lexicographicallyPrecedes(currentBuild) else { return nil }
+            // Build takes priority over process age. Equal builds yield only in one direction.
+            guard build != currentBuild || launchedBefore(other, current) else { return nil }
+            return (other, build)
+        }.sorted { left, right in
+            if left.build != right.build { return right.build.lexicographicallyPrecedes(left.build) }
+            return launchedBefore(left.app, right.app)
+        }.first?.app.processID
+    }
+
+    static func canTerminate(currentPID: Int32, targetPID: Int32, openedPID: Int32?, targetIsRunning: Bool, errorOccurred: Bool) -> Bool {
+        !errorOccurred && targetIsRunning && targetPID != currentPID && openedPID == targetPID
+    }
+
+    private static func version(_ value: String?) -> [Int]? {
+        guard let value, value.range(of: "^[0-9]+(?:\\.[0-9]+){0,2}$", options: .regularExpression) != nil else { return nil }
+        let parts = value.split(separator: ".")
+        let numbers = parts.compactMap { Int($0) }
+        guard numbers.count == parts.count else { return nil }
+        return numbers + Array(repeating: 0, count: 3 - numbers.count)
+    }
+
+    private static func launchedBefore(_ left: ConnectReturnInstance, _ right: ConnectReturnInstance) -> Bool {
+        if let earlier = left.launchDate, let started = right.launchDate, earlier != started { return earlier < started }
+        return left.processID < right.processID
     }
 }
