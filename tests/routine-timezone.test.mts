@@ -355,3 +355,80 @@ test('durable current and resumed user triggers count even without a recent tran
     assert.equal(routine(f).timezone, ['user', 'resume', 'restart'].includes(kind) ? 'Europe/London' : 'Asia/Dubai', kind);
   }
 });
+
+// Bulk fixtures use the actual rows schema without 20,000 unrelated activity publications.
+function seedHumanRows(f: Fixture, count: number, entry: (index: number) => { text: string; at: number }) {
+  db.transaction(() => {
+    const b = db.prepare('SELECT generation,next_seq FROM bots WHERE id=?').get(f.bot.id) as any;
+    const insert = db.prepare("INSERT INTO rows(bot_id,generation,seq,updated_seq,kind,body,created_at) VALUES(?,?,?,?,'message',?,?)");
+    for (let i = 0; i < count; i++) {
+      const { text, at } = entry(i), seq = b.next_seq + i;
+      insert.run(f.bot.id, b.generation, seq, seq, JSON.stringify({ type: 'message', role: 'user', text }), at);
+    }
+    db.prepare('UPDATE bots SET next_seq=next_seq+? WHERE id=?').run(count, f.bot.id);
+  })();
+}
+
+test('a linked four-day-old job cannot pull an unrelated three-day-old London statement into the zone choice', async () => {
+  const { acceptJob } = await import('../server/src/agent/jobs.js');
+  const f = await fixture(), now = Date.now();
+  const original = acceptJob(f.bot.id, { type: 'user', text: 'Check my notes daily at 9.' });
+  db.prepare('UPDATE agent_jobs SET created_at=? WHERE id=?').run(now - 4 * 86400_000, original.id);
+  seedHumanRows(f, 1, () => ({ text: 'Remind me at 3pm London time to call mum.', at: now - 3 * 86400_000 }));
+  const resumed = acceptJob(f.bot.id, { type: 'resume', parentJobId: original.id });
+  await toolMap.get('create_routine')!.impl({ ...args, timezone: 'Europe/London' }, { userId: f.userId, botId: f.bot.id, jobId: resumed.id } as any);
+  assert.equal(routine(f).timezone, 'Asia/Dubai');
+  const fresh = acceptJob(f.bot.id, { type: 'user', text: 'Check my notes daily at 9.' });
+  await toolMap.get('create_routine')!.impl({ ...args, name: 'Fresh check', timezone: 'Europe/London' }, { userId: f.userId, botId: f.bot.id, jobId: fresh.id } as any);
+  assert.equal(routine(f).timezone, 'Asia/Dubai', 'linked and unlinked turns use the same safe fallback');
+});
+
+test('20,000-row history reads at most 201 transcript rows and completes each zone check within 500 ms', async t => {
+  const { acceptJob } = await import('../server/src/agent/jobs.js');
+  const { routineTimezone } = await import('../server/src/routines/timezone.js');
+  const f = await fixture(), now = Date.now();
+  const original = acceptJob(f.bot.id, { type: 'user', text: 'Check my notes daily at 9.' });
+  db.prepare('UPDATE agent_jobs SET created_at=? WHERE id=?').run(now - 10 * 86400_000, original.id);
+  const resumed = acceptJob(f.bot.id, { type: 'resume', parentJobId: original.id });
+  // All rows are within 24h, so the age cutoff alone cannot make this benchmark pass.
+  seedHumanRows(f, 20_000, i => ({ text: `Neutral note ${i}. More detail follows. This is unrelated to scheduling. Keep the existing record. No location preference.`, at: now - (20_000 - i) * 1000 }));
+  let read = 0;
+  const prepare = db.prepare.bind(db);
+  t.mock.method(db, 'prepare', (sql: string) => {
+    const statement = prepare(sql);
+    if (/SELECT r\.body,r\.created_at FROM rows r/.test(sql)) {
+      const iterate = statement.iterate.bind(statement);
+      statement.iterate = function* (...params: any[]) { for (const row of iterate(...params)) { read++; yield row; } } as any;
+    }
+    return statement;
+  });
+  const milliseconds: number[] = [];
+  for (let attempt = 0; attempt < 3; attempt++) {
+    read = 0;
+    const start = performance.now();
+    assert.equal(routineTimezone({ userId: f.userId, botId: f.bot.id, jobId: resumed.id, operation: 'create_routine', supplied: 'Europe/London' }), 'Asia/Dubai');
+    const elapsed = performance.now() - start;
+    milliseconds.push(Math.round(elapsed * 100) / 100);
+    t.diagnostic(JSON.stringify({ attempt, transcriptRowsRead: read, milliseconds: milliseconds.at(-1) }));
+    assert.ok(read <= 201, `read ${read} rows; only 200 evidence rows plus one overflow marker are allowed`);
+    assert.equal(read, 201, 'the test exercises a full page and its overflow marker');
+    assert.ok(elapsed < 500, `zone evaluation blocked for ${elapsed.toFixed(1)} ms`);
+  }
+  t.diagnostic(JSON.stringify({ conversationRows: 20_000, transcriptRowsRead: read, evaluatedRowLimit: 200, milliseconds, limitMs: 500 }));
+});
+
+test('the row cap cannot revive an older job choice across an uninspected correction, but keeps newer job evidence', async () => {
+  const { acceptJob } = await import('../server/src/agent/jobs.js');
+  const { routineTimezone } = await import('../server/src/routines/timezone.js');
+  for (const count of [200, 201]) {
+    const f = await fixture(), now = Date.now();
+    const original = acceptJob(f.bot.id, { type: 'user', text: 'Use London time.' });
+    db.prepare('UPDATE agent_jobs SET created_at=? WHERE id=?').run(now - 3 * 3600_000, original.id);
+    const resumed = acceptJob(f.bot.id, { type: 'resume', parentJobId: original.id });
+    seedHumanRows(f, count, i => ({ text: count === 201 && i === 0 ? "Actually don't use London time." : `Unrelated note ${i}.`, at: now - 30 * 60_000 + i }));
+    const input = { userId: f.userId, botId: f.bot.id, jobId: resumed.id, operation: 'create_routine' as const, supplied: 'Europe/London' };
+    assert.equal(routineTimezone(input), count === 200 ? 'Europe/London' : 'Asia/Dubai');
+    const renewed = acceptJob(f.bot.id, { type: 'user', text: 'OK go back to London time.' });
+    assert.equal(routineTimezone({ ...input, jobId: renewed.id }), 'Europe/London', 'the current job input is retained separately from the transcript cap');
+  }
+});
