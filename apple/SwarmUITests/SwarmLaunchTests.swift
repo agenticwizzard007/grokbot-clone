@@ -38,6 +38,8 @@ final class SwarmLaunchTests: XCTestCase {
         XCTAssertTrue(controls.waitForExistence(timeout: 10), "App controls menu is missing")
         // SwiftUI toolbar items can fail XCUITest's scroll to visible step on iOS 18, so tap by position.
         tapCenter(of: controls)
+        XCTAssertTrue(app.buttons["Computers"].waitForExistence(timeout: 10), "Computers menu entry is missing")
+        XCTAssertTrue(app.buttons["Your Mac"].exists, "Your Mac entry must remain available")
         let settings = app.buttons["Server settings"].firstMatch
         XCTAssertTrue(settings.waitForExistence(timeout: 10))
         tapCenter(of: settings)

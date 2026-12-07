@@ -21,6 +21,24 @@ final class NotificationsTests: XCTestCase {
         NeedsYouItem(id: id, type: type, botId: bot, botName: "Research", title: title, seq: seq)
     }
 
+    func testComputerApprovalsAndTakeoversUseTheSharedNotificationPath() throws {
+        let json = #"{"nativeNotifications":"on","items":[{"id":"approval:apr_1","type":"approval","botId":"bot_mac","botName":"Mac helper","title":"Allow computer control?","seq":9},{"id":"takeover:bot_cloud:12","type":"takeover","botId":"bot_cloud","botName":"Cloud helper","title":"Finish this step","seq":12}]}"#
+        let response = try JSONDecoder().decode(NeedsYouResponse.self, from: Data(json.utf8))
+        XCTAssertEqual(response.mode, .on)
+        let first = NeedsYouPlan.make(items: response.items, notified: NotifiedIDs(), delivered: [])
+        XCTAssertEqual(first.post.count, 2)
+        for item in first.post {
+            let target = try XCTUnwrap(NeedsYouTarget(item: item))
+            XCTAssertEqual(target.fragment, "bot/\(item.botId)")
+            XCTAssertEqual(target.scrollSeq, item.seq)
+            XCTAssertEqual(NeedsYouTarget(userInfo: target.userInfo), target)
+        }
+        let seen = NotifiedIDs(first.post.map(\.id))
+        let delivered = first.post.map { NeedsYouNotice.identifier(for: $0.id) }
+        XCTAssertTrue(NeedsYouPlan.make(items: response.items, notified: seen, delivered: delivered).post.isEmpty)
+        XCTAssertEqual(Set(NeedsYouPlan.make(items: [], notified: seen, delivered: delivered).remove), Set(delivered))
+    }
+
     // MARK: Dedupe
 
     func testEachNewItemIsPostedOnce() {

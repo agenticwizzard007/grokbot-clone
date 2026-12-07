@@ -18,9 +18,17 @@ struct IOSShell: ViewModifier {
     /// URL to one handler, so there is only one). so.swarms.app://link?t=... opens Link another computer.
     @MainActor
     static func openURL(_ url: URL, model: AppModel) {
+        if IOSComputerPage.accepts(url) { openComputers(model); return }
         guard url.scheme?.lowercased() == MacLink.appScheme, url.host?.lowercased() == "link" else { return }
         let opened = MacLinkCenter.shared.open(url, model: model)
         AppLog.write(opened ? "Opened a Mac link" : "Ignored a Mac link that is not valid")
+    }
+
+    @MainActor
+    static func openComputers(_ model: AppModel) {
+        model.showingSettings = false
+        model.failure = nil
+        model.webView.load(URLRequest(url: IOSComputerPage.destination(server: model.server)))
     }
 
     func body(content: Content) -> some View {
@@ -123,6 +131,104 @@ struct IOSAppMenuItems: View {
         Button("Link a Mac", systemImage: "laptopcomputer.and.iphone") { MacLinkCenter.shared.openPage(model: model) }
         // The linked Mac: live screen, take over, apps, agents and Stop.
         Button("Your Mac", systemImage: "laptopcomputer") { MacLinkCenter.shared.openYourMac(model: model) }
+        Button("Computers", systemImage: "desktopcomputer") { IOSShell.openComputers(model) }
+            .accessibilityIdentifier("open-computers")
+    }
+}
+
+/// Keep native chrome and navigation gestures out of a full-screen remote desktop.
+struct IOSComputerScreenMount: ViewModifier {
+    @ObservedObject var model: AppModel
+    @StateObject private var screen = IOSComputerScreen()
+
+    func body(content: Content) -> some View {
+        content
+            .toolbar(screen.fullscreen ? .hidden : .automatic, for: .navigationBar)
+            .statusBarHidden(screen.fullscreen)
+            .onAppear { screen.install(on: model) }
+            .onChange(of: model.server) { _, _ in screen.install(on: model) }
+            .onChange(of: model.loading) { _, _ in screen.refresh() }
+            .onChange(of: model.failure) { _, _ in screen.refresh() }
+            .onDisappear { screen.remove() }
+    }
+}
+
+@MainActor
+private final class IOSComputerScreenProxy: NSObject, WKScriptMessageHandler {
+    weak var screen: IOSComputerScreen?
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        screen?.userContentController(controller, didReceive: message)
+    }
+}
+
+@MainActor
+private final class IOSComputerScreen: NSObject, ObservableObject, WKScriptMessageHandler {
+    @Published private(set) var fullscreen = false
+    private weak var model: AppModel?
+    private var address: ServerAddress?
+    private var script: WKUserScript?
+    private var previousGestures: (back: Bool, refresh: Bool)?
+
+    func install(on model: AppModel) {
+        if self.model === model, address == model.server { refresh(); return }
+        remove()
+        self.model = model
+        address = model.server
+        let controller = model.webView.configuration.userContentController
+        let proxy = IOSComputerScreenProxy()
+        proxy.screen = self
+        controller.add(proxy, contentWorld: .defaultClient, name: "swarmComputerScreen")
+        let script = WKUserScript(source: IOSComputerPage.viewerSource(server: model.server), injectionTime: .atDocumentEnd,
+                                  forMainFrameOnly: true, in: .defaultClient)
+        controller.addUserScript(script)
+        self.script = script
+        refresh()
+    }
+
+    func refresh() {
+        guard let model, IOSComputerPage.canPresent(page: model.webView.url, server: model.server,
+                                                   loading: model.loading, failed: model.failure != nil) else {
+            present(false)
+            return
+        }
+        model.webView.evaluateJavaScript(IOSComputerPage.viewerSource(server: model.server), in: nil, in: .defaultClient, completionHandler: nil)
+    }
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let model, IOSComputerPage.canPresent(page: model.webView.url, server: model.server,
+                                                   loading: model.loading, failed: model.failure != nil),
+              message.name == "swarmComputerScreen", message.webView === model.webView,
+              message.frameInfo.isMainFrame, let frame = message.frameInfo.request.url, model.server.contains(frame),
+              let body = message.body as? [String: Any], let fullscreen = body["fullscreen"] as? Bool else { return }
+        present(fullscreen)
+    }
+
+    private func present(_ value: Bool) {
+        guard let webView = model?.webView else { return }
+        if value, previousGestures == nil {
+            previousGestures = (webView.allowsBackForwardNavigationGestures, webView.scrollView.refreshControl?.isEnabled ?? true)
+            webView.allowsBackForwardNavigationGestures = false
+            webView.scrollView.refreshControl?.isEnabled = false
+        } else if !value, let previous = previousGestures {
+            webView.allowsBackForwardNavigationGestures = previous.back
+            webView.scrollView.refreshControl?.isEnabled = previous.refresh
+            previousGestures = nil
+        }
+        if fullscreen != value { fullscreen = value }
+    }
+
+    func remove() {
+        present(false)
+        guard let webView = model?.webView else { return }
+        webView.evaluateJavaScript("window.__swarmIOSComputerScreen?.dispose();", in: nil, in: .defaultClient, completionHandler: nil)
+        let controller = webView.configuration.userContentController
+        controller.removeScriptMessageHandler(forName: "swarmComputerScreen", contentWorld: .defaultClient)
+        let others = controller.userScripts.filter { $0 !== script }
+        controller.removeAllUserScripts()
+        others.forEach { controller.addUserScript($0) }
+        script = nil
+        model = nil
+        address = nil
     }
 }
 

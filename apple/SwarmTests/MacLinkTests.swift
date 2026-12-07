@@ -5,6 +5,39 @@ final class MacLinkTests: XCTestCase {
     private let server = try! ServerAddress("https://swarm.example.com")
     private let token = "sml_AbCdEfGhIjKlMnOpQrStUvWx-_12"
 
+    func testComputersEntryUsesTheConfiguredServerAndSharedRoute() throws {
+        XCTAssertEqual(IOSComputerPage.destination(server: server).absoluteString, "https://swarm.example.com/#computers")
+        let custom = try ServerAddress("https://other.example.com:8443")
+        XCTAssertEqual(IOSComputerPage.destination(server: custom).absoluteString, "https://other.example.com:8443/#computers")
+        XCTAssertTrue(IOSComputerPage.accepts(URL(string: "so.swarms.app://computers")!))
+        XCTAssertTrue(IOSComputerPage.accepts(URL(string: "SO.SWARMS.APP://computers/")!))
+    }
+
+    func testComputerLinksCannotChangeServerOrAcceptOtherNativeRoutes() {
+        for value in ["https://swarm.example.com/computers", "so.swarms.app://connected", "so.swarms.app://link",
+                      "so.swarms.app://computers/other", "so.swarms.app://computers?server=evil.example",
+                      "so.swarms.app://computers#other", "so.swarms.app://user@computers", "so.swarms.app://computers:123"] {
+            XCTAssertFalse(IOSComputerPage.accepts(URL(string: value)!), value)
+        }
+    }
+
+    func testViewerBootstrapIsLimitedToTheMainFrameAndConfiguredOrigin() {
+        let source = IOSComputerPage.viewerSource(server: server)
+        XCTAssertTrue(source.contains("window !== window.top || location.origin !== origin"))
+        XCTAssertTrue(source.contains("swarm.example.com"))
+        XCTAssertFalse(source.contains("new WebSocket"))
+        XCTAssertFalse(source.contains("fetch("))
+    }
+
+    func testNavigationFailureAndOtherOriginsRestoreNativeChrome() {
+        let page = IOSComputerPage.destination(server: server)
+        XCTAssertTrue(IOSComputerPage.canPresent(page: page, server: server, loading: false, failed: false))
+        XCTAssertFalse(IOSComputerPage.canPresent(page: page, server: server, loading: true, failed: false))
+        XCTAssertFalse(IOSComputerPage.canPresent(page: page, server: server, loading: false, failed: true))
+        XCTAssertFalse(IOSComputerPage.canPresent(page: nil, server: server, loading: false, failed: false))
+        XCTAssertFalse(IOSComputerPage.canPresent(page: URL(string: "https://elsewhere.example"), server: server, loading: false, failed: false))
+    }
+
     func testAppLinksAndServerLinksGiveTheToken() {
         XCTAssertEqual(MacLink.token(in: URL(string: "so.swarms.app://link?t=\(token)")!, server: server), token)
         XCTAssertEqual(MacLink.token(in: URL(string: "https://swarm.example.com/link#t=\(token)")!, server: server), token)

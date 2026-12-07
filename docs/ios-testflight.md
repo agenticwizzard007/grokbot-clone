@@ -30,17 +30,26 @@ by default. One upload runs at a time, across all refs, without cancelling an ac
 | Dependencies | The iOS target uses Apple frameworks only (SwiftUI, WebKit, AuthenticationServices, AppIntents, Network, CryptoKit). The macOS target alone links Sparkle 2.10.1 |
 | Entitlements | `com.apple.developer.applesignin` (Default) only |
 | Encryption | only standard HTTPS through Apple's networking and WebKit, so `ITSAppUsesNonExemptEncryption = false` |
-| Private APIs | none. No JavaScript to native bridge is exposed to the page |
+| Private APIs | None. Computer presentation messages are restricted to the configured server's main frame and an isolated WebKit content world |
 
 ### Parity with the live web app
 
-The app loads the same web app as the browser, so every web feature is present. The table
-lists what needed native support and its state after this change.
+The app loads the same web app and uses the same server, account, computer identifiers
+and APIs as desktop web and the Mac app. It creates no iOS-only computers or endpoints.
+The shared Computers web/server rollout is required for the new page. The table
+separates native integration from features supplied by that shared page.
 
 | Area | How it works in the app | State |
 | --- | --- | --- |
 | Chat, bots, tools, jobs, tasks, usage, settings | Web app in WKWebView, same server session | Works (same code as the web) |
-| Computer view and takeover | noVNC over WebSocket inside the page | Works, no iframe to another origin is needed |
+| Computers page | App controls > Computers and `so.swarms.app://computers` open `/#computers` on the configured server | Same top-level page and inventory as desktop; Your Mac remains available beside it |
+| Computer online/offline status | Shared inventory and screen connection state, with a separate native banner when the phone itself loses its network | No native status override or alternate computer list |
+| Cloud live screens and bot execution | The shared page selects the same cloud computer and bots; noVNC connects to `/api/bots/:id/screen` over `wss` on HTTPS | No native relay or separate cloud pool. Existing web viewer and authorization apply |
+| Mac live screen | The shared Mac screen uses the same server relay and selected Mac. Inline view keeps native chrome; `.viewer.mac-fullscreen` hides it | Full control requires the direct-download Developer ID Mac app. The sandboxed Mac App Store target remains limited |
+| Take over and I'm done | Existing shared takeover and completion actions, including `takeover/done`, run in the page | Native code changes only presentation and gestures, never takes or returns control itself |
+| Approvals and waiting takeover | Existing `/api/needs-you` poller wakes in the foreground, presents allowed local notifications and opens the matching bot/card | Native decoding, dedupe and routing cover both types. Waiting takeover delivery requires the shared feed addition in the Computers rollout; no iOS feed is added |
+| Wake | The same explicit Wake action and server policy as desktop | Opening or rotating a viewer never wakes a machine. Native code calls no Wake endpoint |
+| Full-screen viewer | Native navigation/status chrome hides for the shared full viewer and returns on close or minimize. Both landscape orientations are supported | DOM tests cover cloud and Mac full-screen transitions. Simulator/device validation remains required |
 | Connected apps (Composio connect) | Page calls `window.open` with the Composio URL; the app opens it in Safari. The server's done page links to `so.swarms.app://connected`, which brings the app back and refreshes | Works. Unchanged |
 | Sign-in with Google and OpenRouter | Intercepted and run in `ASWebAuthenticationSession` (PKCE, `so.swarms.app://auth` callback) | Works. Unchanged |
 | Sign-in with Apple | Native `ASAuthorizationAppleIDProvider` sheet, verified by the server | Works once `APPLE_IOS_CLIENT_ID` and the Apple key are set on Fly (owner step). Unchanged |
@@ -54,9 +63,9 @@ lists what needed native support and its state after this change.
 | Pull to refresh | New: pull down refreshes the page's data without losing drafts, or reloads when the page did not load | Fixed |
 | Offline | Reconnect screen existed. New: an "You're offline" banner and automatic retry when the connection returns | Fixed |
 | Safe areas | Page uses `viewport-fit=cover` and `env(safe-area-inset-*)`. The web view now extends under the home indicator so the page pads itself | Fixed |
-| Keyboard | SwiftUI keyboard avoidance resizes the web view so the composer stays above the keyboard | Works |
-| Notifications | Not used by the web app (no Notification or Push API), so nothing is declared | Not applicable |
-| Deep links | Custom scheme `so.swarms.app` for sign-in (`://auth`) and connected apps (`://connected`) | Works. Universal links not set up (see gaps) |
+| Keyboard and viewer gestures | SwiftUI keeps keyboard avoidance; the full viewer uses `visualViewport` height and offset. Remote control surfaces suppress browser touch zoom, while page zoom elsewhere stays available. Back-swipe and pull-to-refresh pause only while the full viewer is open | DOM tests cover viewport resizing and gesture scope; physical keyboard, rotation and WebKit device checks remain required |
+| Notifications | Existing needs-you local notification path, subject to the account flag, user preference and OS permission | Foreground polling works without APNs. Background remote push remains an owner setup item |
+| Deep links | Existing custom-scheme routes plus `so.swarms.app://computers`, always using the configured server | Universal links require owner signing/server setup; no entitlement change here |
 | Launch screen and icon | New launch screen (background color asset and logo). Full bleed 1024 icon with no alpha | Fixed |
 
 ### Gaps that remain
@@ -64,13 +73,17 @@ lists what needed native support and its state after this change.
 * **Universal links**: links to `https://swarm-team-app.fly.dev/...` open Safari, not the app.
   Needs an `apple-app-site-association` file on the server and the Associated Domains
   entitlement. Not needed for TestFlight.
-* **Push notifications**: the web app has none, so the app has none.
+* **Remote push notifications**: foreground local needs-you notifications are implemented.
+  APNs credentials on the server and the required signed push capabilities are owner setup
+  items. This change adds no keys or entitlements and does not promise background delivery.
 * **iPad screenshots**: the app supports iPad. TestFlight does not need screenshots, but an
   App Store submission needs 13 inch iPad screenshots too (or set `TARGETED_DEVICE_FAMILY`
   to `1` to ship iPhone only).
-* **Mac linking on iPhone** (QR scan, code entry, Mac control) is a separate effort. The
-  extension points are `IOSAppMenuItems` and `IOSSettingsSections` in
-  `apple/Swarm/iOS/IOSShell.swift`, and `NSCameraUsageDescription` is already declared.
+* **Computer device validation**: this Linux workspace has no Xcode or simulator. Run
+  unsigned simulator tests on a Mac, then check live RFB input, hardware keyboard,
+  on-screen keyboard, rotation, reconnect, foreground notification taps and hand-back
+  against the shared Computers rollout. No workflow or TestFlight run is dispatched for
+  this iOS presentation change.
 
 ### Extension point: Link a Mac
 

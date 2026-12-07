@@ -55,4 +55,77 @@ enum MacLink {
         return parts.url ?? target
     }
 }
+
+/// Computer navigation always stays on the same server as the desktop clients.
+enum IOSComputerPage {
+    static func canPresent(page: URL?, server: ServerAddress, loading: Bool, failed: Bool) -> Bool {
+        !loading && !failed && page.map(server.contains) == true
+    }
+
+    static func accepts(_ url: URL) -> Bool {
+        url.scheme?.lowercased() == MacLink.appScheme && url.host?.lowercased() == "computers"
+            && url.user == nil && url.password == nil && url.port == nil
+            && ["", "/"].contains(url.path) && url.query == nil && url.fragment == nil
+    }
+
+    static func destination(server: ServerAddress) -> URL {
+        var parts = URLComponents(url: server.url, resolvingAgainstBaseURL: false)!
+        parts.path = "/"
+        parts.query = nil
+        parts.fragment = "computers"
+        return parts.url!
+    }
+
+    // Runs only in the native iOS WebView's isolated world. It adjusts presentation,
+    // never the RFB connection, selected computer, takeover or Wake APIs.
+    static let viewerScript = #"""
+    function(origin) {
+      if (window !== window.top || location.origin !== origin) return;
+      if (window.__swarmIOSComputerScreen) { window.__swarmIOSComputerScreen.update(); return; }
+      const root = document.documentElement;
+      const style = document.createElement('style');
+      style.textContent = `
+        .viewer:not(.is-mini) {
+          top: var(--swarm-ios-viewer-top, 0px);
+          height: var(--swarm-ios-viewer-height, 100%); bottom: auto;
+          padding-left: max(12px, env(safe-area-inset-left));
+          padding-right: max(12px, env(safe-area-inset-right));
+          padding-bottom: env(safe-area-inset-bottom); box-sizing: border-box;
+        }
+        .viewer.is-control .viewer__screen, .mac-screen.is-control .mac-screen__canvas { touch-action: none; }
+        @media (orientation: landscape) {
+          .viewer:not(.is-mini) .viewer__top { min-height: 44px; padding-block: 4px; }
+          .viewer:not(.is-mini) .viewer__bar { margin-block: 4px; }
+        }
+      `;
+      document.head.appendChild(style);
+      function update() {
+        const viewport = window.visualViewport;
+        root.style.setProperty('--swarm-ios-viewer-height', `${viewport?.height ?? innerHeight}px`);
+        root.style.setProperty('--swarm-ios-viewer-top', `${viewport?.offsetTop ?? 0}px`);
+        window.webkit.messageHandlers.swarmComputerScreen.postMessage({ fullscreen: !!document.querySelector('.viewer:not(.is-mini)') });
+      }
+      const observer = new MutationObserver(update);
+      observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+      window.addEventListener('resize', update);
+      window.visualViewport?.addEventListener('resize', update);
+      window.visualViewport?.addEventListener('scroll', update);
+      window.__swarmIOSComputerScreen = { update, dispose() {
+        observer.disconnect(); style.remove();
+        window.removeEventListener('resize', update);
+        window.visualViewport?.removeEventListener('resize', update);
+        window.visualViewport?.removeEventListener('scroll', update);
+        root.style.removeProperty('--swarm-ios-viewer-height'); root.style.removeProperty('--swarm-ios-viewer-top');
+        delete window.__swarmIOSComputerScreen;
+      } };
+      update();
+    }
+    """#
+
+    static func viewerSource(server: ServerAddress) -> String {
+        let origin = server.url.absoluteString
+        let arguments = String(data: try! JSONSerialization.data(withJSONObject: [origin]), encoding: .utf8)!
+        return "(\(viewerScript))(...\(arguments).map(value => new URL(value).origin));"
+    }
+}
 #endif
