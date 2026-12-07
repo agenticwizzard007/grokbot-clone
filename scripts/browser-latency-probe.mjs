@@ -244,6 +244,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     report.environment = {node:process.version,platform:process.platform,arch:process.arch,screen:'1280x800',trackerMs:12000};
     if (!remote) {
       report.companionSha256 = createHash('sha256').update(fs.readFileSync(arg('--companion') ?? new URL('../companion/swarm-companion.mjs',import.meta.url))).digest('hex');
+      // The adapter hash changes only with the adapter code or its MCP flags, unlike the whole-file hash.
+      const companionUrl = arg('--companion') ? pathToFileURL(path.resolve(arg('--companion'))) : new URL('../companion/swarm-companion.mjs',import.meta.url);
+      report.adapterSha256 = (await import(companionUrl.href)).cloudAdapterSha256?.() ?? null;
       report.environment.chrome = spawnSync(process.env.CHROME_PATH ?? 'google-chrome',['--version'],{encoding:'utf8'}).stdout.trim();
     }
     console.table(report.groups.map(({phases,...row})=>row));
