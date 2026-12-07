@@ -59,7 +59,7 @@ import { currentComputerRevision, executionAudience } from '../usage-context.js'
 import { approvalBinding } from '../security/approval.js';
 import { acceptJob, beginJob, finishJob, recoverJobs, beginTool, finishTool, restartSource } from './jobs.js';
 import { newStopGateTurn, stopGatesAtAccept, stopGateModes } from './stop-gates.js';
-import { applySteers, convertSteersAtTurnEnd, toolBatchHistory, type SteerInput } from './steer.js';
+import { applySteers, convertSteersAtTurnEnd, toolBatchHistory, settleStoppedCalls, settleStoppedSteerCheckpoint, type SteerInput } from './steer.js';
 import { chatRetryState, chatRetryFailureText } from './chat-retry.js';
 import { afterCommit } from '../lib/commit-effects.js';
 import { BrowserRecovery } from './browser-recovery.js';
@@ -766,6 +766,7 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
     aborts.delete(botId);
     running.delete(botId);
     activeJobs.delete(botId);
+    if (ctrl.signal.aborted) settleStoppedSteerCheckpoint(botId, jobId, trigger.type === 'resume' ? trigger.parentJobId : undefined);
     const stillPending = db.prepare('SELECT 1 FROM pending_turns WHERE bot_id=?').get(botId);
     const decisionPending = db.prepare(`SELECT 1 FROM rows WHERE bot_id=? AND generation=? AND kind='card'
       AND json_extract(body,'$.jobId')=? AND json_extract(body,'$.status')='pending'
@@ -802,8 +803,8 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
 async function processCalls(ctx: ToolCtx, st: PendingState, options: { nested?: boolean; signal?: AbortSignal; onPause?: (state: PendingState) => void } = {}): Promise<boolean> {
   const { botId, userId } = ctx;
   let failure: string | undefined;
-  // Steer safe point (MPR-13.3): after each recorded tool result, pending steers join that newest
-  // output. Never in a nested batch, a stopped turn or a batch that ends the turn.
+  // Steer safe point (MPR-13.3): after a recorded result, commit pending steers beside the batch.
+  // Never in a nested batch, a stopped turn or a batch that ends the turn.
   let steerNote: string | undefined, steerSeen = st.outputs.length;
   const steerRows = new Map(st.calls.map(call => [call.call_id, call.rowSeq]));
   const steerSafePoint = () => {
@@ -1131,16 +1132,12 @@ async function finishPending(ctx: ToolCtx, st: PendingState, reason: string) {
       if (card && card.body.type === 'card' && card.body.card === 'approval') updateRow(botId, ap.row_seq, { ...card.body, status: 'expired' });
     }
   }
-  for (const c of st.calls) {
-    cancelProgram(c.call_id, botId);
-    st.outputs.push({ type: 'function_call_output', call_id: c.call_id, output: reason === 'computer-changed'
+  for (const c of st.calls) cancelProgram(c.call_id, botId);
+  db.transaction(()=>{
+    st.outputs.push(...settleStoppedCalls(botId, st.calls, reason === 'computer-changed'
       ? 'Skipped: the selected computer changed after these actions were planned. Do not retry unless the user sends a new request.'
       : reason === 'stopped' ? 'Skipped: the user stopped this work. Do not retry unless they ask.'
-      : 'Skipped: the user sent a new message before approving this. Do not retry unless they ask.' });
-    const row = getRow(botId, c.rowSeq);
-    if (row) updateRow(botId, c.rowSeq, { ...(row.body as ToolCallBody), status: 'denied', summary: 'Skipped' });
-  }
-  db.transaction(()=>{
+      : 'Skipped: the user sent a new message before approving this. Do not retry unless they ask.'));
     appendHistory(botId, toolBatchHistory(st));
     db.prepare("DELETE FROM pending_turns WHERE bot_id=? AND (? IS NULL OR json_extract(state,'$.jobId')=?)").run(botId,st.jobId??null,st.jobId??null);
     if(st.jobId)recordCoordinationJobOutcome({userId:ctx.userId,botId,jobId:st.jobId,status:'interrupted',finalText:''});

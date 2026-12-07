@@ -250,27 +250,51 @@ test('chat-3: a native callback checkpoints after a steer and reloads structured
   } finally { save.impl = originalImpl; }
 });
 
-test('chat-3: voice Stop preserves an applied steer when consuming the active batch checkpoint', async () => {
+for (const stop of ['voice', 'text'] as const) test(`chat-3: ${stop} Stop preserves the steer and distinguishes dispatched writes from skipped calls`, async () => {
   const id = bot(), text = 'Keep this correction when stopped.';
+  const effects = path.join(root, `${id}-stop-effects.txt`);
   const save = toolMap.get('save_file')!, originalImpl = save.impl;
   let started!: () => void, release!: () => void, calls = 0;
   const secondTool = new Promise<void>(resolve => { started = resolve; });
   const held = new Promise<void>(resolve => { release = resolve; });
-  save.impl = async (_args, ctx) => {
+  save.impl = async (args, ctx) => {
+    fs.appendFileSync(effects, `${args.filename}\n`);
     if (++calls === 1) insertSteer(user.id, id, ctx.jobId!, text);
     else { started(); await held; }
     return { output: 'Fixture result.', summary: 'Fixture result' };
   };
   model.use(() => ({ output: [call('save_file', { filename: 'one.txt', content: 'fixture' }, 'voice_first'),
-    call('save_file', { filename: 'two.txt', content: 'fixture' }, 'voice_second')] }));
+    call('save_file', { filename: 'two.txt', content: 'fixture' }, 'voice_second'),
+    call('save_file', { filename: 'three.txt', content: 'fixture' }, 'voice_third')] }));
   try {
     enqueue(id, { type: 'user', text: 'Prepare two fixture files.' });
     await secondTool;
-    const result = await runVoiceControl('control_agent', { bot_id: id, action: 'stop' }, { userId: user.id, botId: id, callId: 'local-voice-stop' });
-    assert.equal(JSON.parse(result!.output).ok, true);
+    if (stop === 'voice') {
+      const result = await runVoiceControl('control_agent', { bot_id: id, action: 'stop' }, { userId: user.id, botId: id, callId: 'local-voice-stop' });
+      assert.equal(JSON.parse(result!.output).ok, true);
+    } else assert.equal((await post(`/bots/${id}/interrupt`)).status, 200);
     release(); await settleAgentJobs();
-    assert.equal(loadHistory(id).filter(it => it.role === 'user' && String(it.content).includes(text)).length, 1);
+    const history = loadHistory(id);
+    assert.equal(history.filter(it => it.role === 'user' && String(it.content).includes(text)).length, 1);
     assert.equal(db.prepare('SELECT state FROM pending_turns WHERE bot_id=?').get(id), undefined);
+    assert.equal(fs.readFileSync(effects, 'utf8'), 'one.txt\ntwo.txt\n', 'the dispatched second write ran exactly once; the third never ran');
+    for (const callId of ['voice_first', 'voice_second', 'voice_third']) assert.equal(history.filter(it => it.type === 'function_call_output' && it.call_id === callId).length, 1);
+    const stopped = history.find(it => it.type === 'function_call_output' && it.call_id === 'voice_second').output;
+    assert.doesNotMatch(stopped, /Skipped/);
+    assert.match(stopped, /dispatched.*uncertain.*Do not repeat/i);
+    assert.match(history.find(it => it.type === 'function_call_output' && it.call_id === 'voice_third').output, /^Skipped:/);
+    const dispatches = db.prepare('SELECT call_id,state,finished_at FROM tool_dispatches WHERE bot_id=? ORDER BY call_id').all(id) as any[];
+    assert.deepEqual(dispatches.map(({ call_id, state }) => ({ call_id, state })), [
+      { call_id: 'voice_first', state: 'completed' }, { call_id: 'voice_second', state: 'uncertain' },
+    ]);
+    assert.ok(dispatches.every(d => d.finished_at !== null));
+    const rows = listRows(id, { limit: 500 }).map(r => r.body as any).filter(r => r.type === 'tool-call');
+    assert.equal(rows.find(r => r.callId === 'voice_second').status, 'uncertain');
+    assert.equal(rows.find(r => r.callId === 'voice_third').status, 'denied');
+    model.use(() => ({ output: [msg('The correction is still available.')] }));
+    enqueue(id, { type: 'user', text: 'Which correction did I give?' }); await settleAgentJobs();
+    assert.ok(JSON.stringify(model.requests[0].input).includes(text));
+    assert.equal(fs.readFileSync(effects, 'utf8'), 'one.txt\ntwo.txt\n');
   } finally { release(); save.impl = originalImpl; }
 });
 
@@ -306,5 +330,34 @@ for (const method of ['summary', 'auto'] as const) test(`chat-4: ${method} compa
     assert.deepEqual(loadHistory(id), compacted);
     assert.equal(latestAsk(compacted), steer.content);
     if (method === 'summary') assert.ok(compacted.some(it => typeof it.content === 'string' && it.content.includes(`## Active task\n${steer.content}`)));
+  } finally { Object.assign(memoryConfig, config); }
+});
+
+for (const method of ['summary', 'auto'] as const) test(`chat-4: ${method} compaction preserves cumulative applied steers within its carry budget`, async () => {
+  const id = bot(), corrections = ['Use a table.', 'Report prices in USD.', 'Write for the finance team.'];
+  const save = toolMap.get('save_file')!, originalImpl = save.impl;
+  save.impl = async (_args, ctx) => {
+    for (const text of corrections) insertSteer(user.id, id, ctx.jobId!, text);
+    return { output: 'x'.repeat(5000), summary: 'Read the options' };
+  };
+  try {
+    model.use((_body, i) => i === 0 ? { output: [call('save_file', { filename: 'options.txt', content: 'fixture' }, 'cumulative_result')] }
+      : { output: [msg('The comparison is ready.')] });
+    enqueue(id, { type: 'user', text: 'Compare the options.' }); await settleAgentJobs();
+  } finally { save.impl = originalImpl; }
+  const steers = loadHistory(id).filter(it => it.role === 'user' && corrections.some(text => it.content.includes(text)));
+  assert.equal(steers.length, 3);
+  const config = { ...memoryConfig };
+  Object.assign(memoryConfig, { compactChars: 2000, compactMethod: method });
+  model.use(() => ({ output: [msg('A deliberately lossy summary.')] }));
+  try {
+    for (let round = 0; round < 2; round++) {
+      appendHistory(id, [call('read_file', { path: 'more' }, `cumulative_tail_${round}`),
+        { type: 'function_call_output', call_id: `cumulative_tail_${round}`, output: 'y'.repeat(5000) }, msg('Continuing.')]);
+      const compacted = await maybeCompact(id, loadHistory(id), { force: true });
+      for (const steer of steers) assert.equal(compacted.filter(it => it.role === 'user' && it.content === steer.content).length, 1);
+      const retained = compacted.filter(it => steers.some(steer => steer.content === it.content));
+      assert.deepEqual(retained, steers, 'cumulative instructions retain their original order');
+    }
   } finally { Object.assign(memoryConfig, config); }
 });

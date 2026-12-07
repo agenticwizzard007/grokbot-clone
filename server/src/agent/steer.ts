@@ -18,7 +18,7 @@ import { assertTenant } from '../deployment.js';
 import { isOn, observe } from '../lib/flags.js';
 import { describeTool } from '../activity/describe.js';
 import { legacyWritableRows } from '../platform/legacy-database-fence.js';
-import { appendHistory, emitBot, getBotRow, getLive, setLive } from '../store.js';
+import { appendHistory, emitBot, getBotRow, getLive, getRow, setLive, updateRow } from '../store.js';
 
 db.exec(`CREATE TABLE IF NOT EXISTS turn_steers (
   id TEXT PRIMARY KEY,
@@ -98,6 +98,37 @@ export function toolBatchHistory(state: SteerBatch, interrupted = false): any[] 
 /** recoverJobs owns the transaction that restores this checkpoint and removes pending_turns. */
 export function restoreSteerCheckpoint(botId: string, state: SteerBatch & { steerCheckpoint?: boolean }): void {
   if (state.steerCheckpoint) appendHistory(botId, toolBatchHistory(state, true));
+}
+
+/** A checkpoint can predate dispatch. Only the durable ledger can say a remaining call was skipped. */
+export function settleStoppedCalls(botId: string, calls: { call_id: string; rowSeq: number }[], skipped: string, skippedSummary = 'Skipped') {
+  return calls.map(call => {
+    const dispatch = db.prepare('SELECT state FROM tool_dispatches WHERE bot_id=? AND call_id=?').get(botId, call.call_id) as { state: string } | undefined;
+    const completed = dispatch?.state === 'completed';
+    const output = !dispatch ? skipped : completed
+      ? 'This action completed before the stop. Review its recorded result before taking another action. Do not repeat it automatically.'
+      : 'This action was dispatched before the stop. Its external outcome is uncertain. Review the activity and check the affected app before taking another action. Do not repeat it automatically.';
+    if (dispatch?.state === 'dispatching') db.prepare("UPDATE tool_dispatches SET state='uncertain',finished_at=? WHERE bot_id=? AND call_id=? AND state='dispatching'").run(now(), botId, call.call_id);
+    const row = getRow(botId, call.rowSeq);
+    if (row?.body.type === 'tool-call') updateRow(botId, row.seq, { ...row.body,
+      status: !dispatch ? 'denied' : completed ? 'done' : 'uncertain',
+      summary: !dispatch ? skippedSummary : completed ? 'Completed before Stop; review the result' : 'Dispatched before Stop; outcome unknown',
+      ...(dispatch ? { completedAt: now() } : {}),
+    });
+    return { type: 'function_call_output', call_id: call.call_id, output };
+  });
+}
+
+/** An aborted active turn must deliver its consumed steers and release its checkpoint together. */
+export function settleStoppedSteerCheckpoint(botId: string, jobId: string, parentJobId?: string): void {
+  db.transaction(() => {
+    const pending = db.prepare('SELECT state FROM pending_turns WHERE bot_id=?').get(botId) as { state: string } | undefined;
+    const state = pending && JSON.parse(pending.state);
+    if (!state?.steerCheckpoint || ![jobId, parentJobId].includes(state.jobId)) return;
+    state.outputs.push(...settleStoppedCalls(botId, state.calls, 'Skipped: the user stopped this work. Do not retry unless they ask.'));
+    appendHistory(botId, toolBatchHistory(state));
+    db.prepare('DELETE FROM pending_turns WHERE bot_id=?').run(botId);
+  })();
 }
 
 /**

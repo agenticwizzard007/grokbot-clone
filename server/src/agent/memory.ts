@@ -443,11 +443,20 @@ export async function maybeCompact(botId: string, items: any[], opts: { force?: 
   }
 
   opts.signal?.throwIfAborted();
-  // A summary (including opaque provider compaction) cannot replace the latest human correction.
-  // Carry it as structured input before newer messages, which can still supersede it.
+  // Carry applied corrections verbatim, newest first within a bounded share of context.
+  // The latest human steer retains the existing guarantee even when it alone exceeds that budget.
   const latestHuman = mode === 'on' ? latestHumanInput(work) : undefined;
   const latestSteer = isSteerInput(latestHuman) ? latestHuman : undefined;
-  const next = [...replaced, ...(latestSteer && old.includes(latestSteer) ? [latestSteer] : []), ...keep];
+  const steerBudget = Math.max(ACTIVE_TASK_MAX_CHARS, Math.min(32_000, Math.floor(limit * 0.2)));
+  const carriedSteers: any[] = [];
+  let steerChars = 0;
+  if (mode === 'on') for (const item of [...work].reverse().filter(isSteerInput)) {
+    const chars = estimateChars([item]);
+    if (keep.includes(item)) { steerChars += chars; continue; }
+    if (item !== latestSteer && steerChars + chars > steerBudget) continue;
+    carriedSteers.unshift(item); steerChars += chars;
+  }
+  const next = [...replaced, ...carriedSteers, ...keep];
   const ok = db.transaction(() => {
     // Guard: history must be exactly what we compacted (nothing appended meanwhile).
     const cur = db.prepare('SELECT COUNT(*) n FROM llm_items WHERE bot_id=? AND generation=?').get(botId, bot.generation) as any;
