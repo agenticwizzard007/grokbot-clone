@@ -288,3 +288,10 @@ it('the legacy signer shares release signing and dry runs verify its resulting s
   assert.match(steps[verification].run, /ditto apple\/build-distribution\/Build\/Products\/Release\/Swarm\.app "\$SWARM_APP"/);
   assert.ok(steps[verification].run.indexOf('ditto ') < steps[verification].run.indexOf('unsigned-build.sh sign'));
 });
+
+it('library validation exception is confined to the unsigned Mac fixture', () => {
+  assert.match(read('apple/Configuration/Swarm-adhoc.entitlements'), /<key>com\.apple\.security\.cs\.disable-library-validation<\/key>\s*<true\/>/);
+  for (const file of ['Swarm.entitlements', 'Swarm-AppStore.entitlements']) {
+    assert.doesNotMatch(read('apple/Configuration/' + file), /disable-library-validation/);
+  }
+});
