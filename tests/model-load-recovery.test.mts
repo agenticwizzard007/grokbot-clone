@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test, afterEach } from 'node:test';
-import { useModels, MODELS_ERROR, MODEL_LOAD_TIMEOUT_MS } from '../web/src/lib/models.js';
+import { useModels, MODELS_ERROR, MODEL_LOAD_TIMEOUT_MS, ANSWERED_RETRY_MAX_MS } from '../web/src/lib/models.js';
 import { useStore } from '../web/src/store.js';
 // The connection flag goes first, while signed out, so it does not start a reconnect load itself.
 const account = (id: string | null, sseConnected = false) => { useStore.setState({ user: null, sseConnected }); useStore.setState({ user: id ? { id } as any : null }); };
@@ -128,24 +128,66 @@ for (const failure of ['network', '503', 'reconnecting'] as const) test(`a ${fai
   up = true; useStore.setState({ sseConnected: false }); useStore.setState({ sseConnected: true }); await settle();
   assert.equal(useModels.getState().status, 'ready', 'the reconnect loads it at once');
 });
-test('a loaded list and selection survive a restart and a provider that briefly answers with an error', async t => {
+test('a loaded list and selection survive a restart, a 5xx and a provider error right after the reconnect', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  account('kept', true); let mode: 'ok' | 'down' | 'provider' = 'ok';
+  account('kept', true); let mode: 'ok' | 'down' | '500' | 'provider' = 'ok';
   t.mock.method(globalThis, 'fetch', async () => {
     if (mode === 'down') throw new TypeError('Failed to fetch');
+    if (mode === '500') return Response.json({ error: 'Fixture failure' }, { status: 500 });
     if (mode === 'provider') return Response.json({ provider: 'codex-cli', billing: 'plan', models: [], favourites: [], plans: [], error: 'Codex is reconnecting.' });
     return Response.json(catalog);
   });
   await useModels.getState().load(); await settle();
   assert.equal(useModels.getState().status, 'ready');
-  for (const next of ['down', 'provider'] as const) {
+  const kept = (label: string) => {
+    const state = useModels.getState();
+    assert.equal(state.status, 'ready', `${label}: still ready`); assert.equal(state.error, null);
+    assert.equal(state.defaultModel, 'codex/default'); assert.deepEqual(state.models.map(m => m.id), ['codex/default']);
+  };
+  for (const next of ['down', '500'] as const) {
     mode = next;
     await useModels.getState().load(true); await settle();
     for (let ms = 0; ms < 30_000; ms += 1000) { t.mock.timers.tick(1000); await settle(); }
-    const state = useModels.getState();
-    assert.equal(state.status, 'ready', `${next}: still ready`); assert.equal(state.error, null);
-    assert.equal(state.defaultModel, 'codex/default'); assert.deepEqual(state.models.map(m => m.id), ['codex/default']);
+    kept(next);
   }
+  // The live stream reconnects while the provider is still starting: its error keeps the list.
+  mode = 'provider'; useStore.setState({ sseConnected: false }); useStore.setState({ sseConnected: true }); await settle();
+  kept('provider during the reconnect grace');
+  for (let ms = 0; ms < 20_000; ms += 1000) { t.mock.timers.tick(1000); await settle(); }
+  kept('provider 20 s after the reconnect');
   mode = 'ok'; t.mock.timers.tick(10_000); await settle();
   assert.equal(useModels.getState().stale, false, 'a later answer refreshes it');
+});
+
+test('once loaded, a provider error or a 4xx outside the reconnect grace is shown, and its retries back off to a cap', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  account('answered', true); let mode: 'ok' | 'provider' | '403' = 'ok'; let calls = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls++;
+    if (mode === '403') return Response.json({ error: 'This plan is not available on this account.' }, { status: 403 });
+    if (mode === 'provider') return Response.json({ provider: 'codex-cli', billing: 'plan', models: [], favourites: [], plans: [], error: 'Sign in to Codex with your ChatGPT plan, then refresh the connection.' });
+    return Response.json(catalog);
+  });
+  for (const [next, detail] of [['provider', /Sign in to Codex/], ['403', /not available/]] as const) {
+    mode = 'ok'; await useModels.getState().retry(); await settle();
+    assert.equal(useModels.getState().status, 'ready');
+    mode = next;
+    await useModels.getState().load(true); await settle();
+    const state = useModels.getState();
+    assert.equal(state.status, 'error', `${next}: the answered error is shown at once`); assert.equal(state.error, MODELS_ERROR);
+    assert.match(state.errorDetail ?? '', detail);
+    // Retries double instead of polling every ten seconds forever, and stop growing at the cap.
+    let delay = 1000;
+    for (let n = 0; n < 12; n++) {
+      const before = calls;
+      t.mock.timers.tick(delay - 1); await settle(); assert.equal(calls, before, `${next}: no retry before ${delay} ms`);
+      t.mock.timers.tick(1); await settle(); assert.equal(calls, before + 1, `${next}: retry after ${delay} ms`);
+      assert.equal(useModels.getState().status, 'error');
+      delay = Math.min(delay * 2, ANSWERED_RETRY_MAX_MS);
+    }
+    assert.equal(delay, ANSWERED_RETRY_MAX_MS);
+  }
+  // The provider recovers: the next retry loads it and clears the error.
+  mode = 'ok'; t.mock.timers.tick(ANSWERED_RETRY_MAX_MS); await settle();
+  assert.equal(useModels.getState().status, 'ready'); assert.equal(useModels.getState().error, null);
 });
