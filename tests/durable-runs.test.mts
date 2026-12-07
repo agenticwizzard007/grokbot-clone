@@ -276,23 +276,41 @@ test('a resumed run asks before repeating a write that completed before the paus
 });
 
 test('a routine that fires during a drain is stored as a queued job and runs after the restart', async () => {
-  const f = await fixture('30000');
-  try {
-    const at = new Date(Date.now() + 12_000);
-    f.db.prepare('INSERT INTO routines(id,bot_id,name,prompt,schedule,timezone,enabled,created_at) VALUES (?,?,?,?,?,?,1,?)')
-      .run('routine-drain-fire', f.bot.id, 'Drain routine', 'queued-message', `${at.getUTCSeconds()} ${at.getUTCMinutes()} ${at.getUTCHours()} * * *`, 'UTC', Date.now());
-    await f.stop(); await f.start(); // arm the timer
-    const id = await f.send('drain-fixture');
-    await f.until(() => f.calls().includes('inflight'), 'drain held by an action');
-    f.signal('SIGTERM'); await f.until(() => f.logs().includes('[shutdown] drain start'), 'drain');
-    assert.equal(f.db.prepare("SELECT 1 FROM routine_executions WHERE routine_id='routine-drain-fire'").get(), undefined, 'fires after the drain began');
-    await f.until(() => f.db.prepare("SELECT 1 FROM routine_executions WHERE routine_id='routine-drain-fire'").get(), 'fire admitted during the drain');
-    const run = f.db.prepare("SELECT * FROM routine_executions WHERE routine_id='routine-drain-fire'").get() as any;
-    assert.equal(f.job(run.job_id).state, 'queued');
-    fs.writeFileSync(`${f.root}/release`, 'finish'); await f.until(f.exited, 'exit');
-    await f.start();
-    await f.until(() => f.job(run.job_id).state === 'completed' && f.job(id).state === 'completed', 'routine ran after the restart');
-  } finally { await f.cleanup(); }
+  // routine_occurrences on (the default): the proactive scan admits the slot during the drain, or the final scan
+  // at exit does when no tick lands in time. Off (rollback): the croner timer fires during the drain.
+  const modes = [
+    { label: 'occurrences on, tick during the drain', flags: { FIXTURE_PROACTIVE_MS: '1000' }, duringDrain: true },
+    { label: 'occurrences on, final scan at exit', flags: {}, duringDrain: false },
+    { label: 'occurrences off, croner', flags: { SWARM_FLAG_ROUTINE_OCCURRENCES: 'off' }, duringDrain: true },
+  ];
+  for (const mode of modes) {
+    const f = await fixture('30000', mode.flags);
+    try {
+      const at = new Date(Date.now() + 12_000);
+      f.db.prepare('INSERT INTO routines(id,bot_id,name,prompt,schedule,timezone,enabled,created_at) VALUES (?,?,?,?,?,?,1,?)')
+        .run('routine-drain-fire', f.bot.id, 'Drain routine', 'queued-message', `${at.getUTCSeconds()} ${at.getUTCMinutes()} ${at.getUTCHours()} * * *`, 'UTC', Date.now());
+      await f.stop(); await f.start(); // arm the timer or the scan
+      const id = await f.send('drain-fixture');
+      await f.until(() => f.calls().includes('inflight'), `${mode.label}: drain held by an action`);
+      f.signal('SIGTERM'); await f.until(() => f.logs().includes('[shutdown] drain start'), `${mode.label}: drain`);
+      const fired = () => f.db.prepare("SELECT * FROM routine_executions WHERE routine_id='routine-drain-fire'").get() as any;
+      assert.equal(fired(), undefined, `${mode.label}: fires after the drain began`);
+      if (mode.duringDrain) {
+        await f.until(fired, `${mode.label}: fire admitted during the drain`);
+        assert.equal(f.job(fired().job_id).state, 'queued', mode.label);
+      } else {
+        while (Date.now() < at.getTime() + 1500) await new Promise(r => setTimeout(r, 200));
+        assert.equal(f.exited(), false, `${mode.label}: still draining when the slot came due`);
+      }
+      fs.writeFileSync(`${f.root}/release`, 'finish'); await f.until(f.exited, `${mode.label}: exit`);
+      const run = fired();
+      assert.ok(run, `${mode.label}: the slot was stored before the process exited`);
+      assert.equal(f.job(run.job_id).state, 'queued', mode.label);
+      await f.start();
+      await f.until(() => f.job(run.job_id).state === 'completed' && f.job(id).state === 'completed', `${mode.label}: routine ran after the restart`);
+      assert.equal((f.db.prepare("SELECT count(*) n FROM routine_executions WHERE routine_id='routine-drain-fire'").get() as any).n, 1, `${mode.label}: exactly one run`);
+    } finally { await f.cleanup(); }
+  }
 });
 
 test('a second Ctrl+C in development exits at once', async () => {

@@ -1,4 +1,4 @@
-import { isDraining } from './lifecycle/shutdown.js';
+import { registerShutdown } from './lifecycle/shutdown.js';
 import { Cron } from 'croner';
 import { addColumn, db, now } from './db.js';
 import { appendRow } from './store.js';
@@ -60,8 +60,15 @@ let enqueueFn: ((botId: string, t: any) => string | void) | null = null;
 const ownerOfBot = (botId: string) => (db.prepare('SELECT user_id FROM bots WHERE id=?').get(botId) as { user_id: string } | undefined)?.user_id;
 const modeForBot = (botId: string): FlagMode => flagMode(FLAG, ownerOfBot(botId));
 
+let finalScanRegistered = false;
 export function initRoutines(enqueue: (botId: string, t: any) => string | void) {
   enqueueFn = enqueue;
+  // A deploy never loses a scheduled fire: after the drain, one last scan admits every slot that came due during it
+  // (a stored run and a queued job, which boot recovery starts), so none waits for the next boot's catch-up window.
+  if (!finalScanRegistered) {
+    finalScanRegistered = true;
+    registerShutdown({ force: () => { try { scanRoutineOccurrences(); } catch (e) { console.warn('[routines] final occurrence scan', (e as Error).message); } } });
+  }
   configureRoutineRecovery({ enqueue, runRoutine, unschedule: unscheduleRoutine });
   const all = db.prepare("SELECT * FROM routines WHERE enabled=1 AND schedule NOT LIKE 'event:%'").all() as any[];
   for (const r of all) scheduleRoutine({ id: r.id, botId: r.bot_id, name: r.name, prompt: r.prompt, schedule: r.schedule, timezone: r.timezone } as Routine);
@@ -363,7 +370,9 @@ function reconcileTimers(rows: { id: string; bot_id: string; enabled: number; sc
  * while croner still fires; on admits through runRoutine with fire_key schedule:<occurrence_key>.
  */
 export function scanRoutineOccurrences(time = now()) {
-  if (isDraining()) return;
+  // Runs during a drain too: admission only stores the run and a queued job (as a croner fire does), and
+  // boot recovery starts it. Skipping it would push a deploy-time slot into the catch-up window, where a
+  // routine with catch-up off or a one-time routine would record it as missed.
   if (!db.open) return;
   const rows = db.prepare(`SELECT r.id,r.bot_id,r.enabled,r.schedule,r.timezone,b.user_id FROM routines r JOIN bots b ON b.id=r.bot_id
     WHERE r.schedule NOT LIKE 'event:%'

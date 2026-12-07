@@ -126,7 +126,8 @@ function runSynopsis(userId:string,id:string,time:number) {
 }
 /** Durable missed-slot discovery is independent of agent queue admission. */
 export function tickProactive(time=now()) {
- if(isDraining())return;
+ // During a drain only routine occurrences keep being admitted (stored and queued for the next process).
+ if(isDraining()){try{if(db.open)scanRoutineOccurrences(time);}catch(e){console.warn('[routines] occurrences',(e as Error).message);}return;}
  if(!db.open)return;schema();
  try{maybePruneObservations(time);}catch(e){console.warn('[flags] prune',(e as Error).message);}
  try{bootHeartbeat(time);}catch(e){console.warn('[boot] heartbeat',(e as Error).message);}

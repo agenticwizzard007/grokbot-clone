@@ -129,3 +129,9 @@ await import('../../server/src/index.js');
 initDurableJobs();
 
 (await import('../../server/src/routines.js')).initRoutines(enqueue);
+// Opt-in: the production proactive tick (routine occurrences), compressed from 60 s so a test can watch a slot come due.
+if (process.env.FIXTURE_PROACTIVE_MS) {
+  const { initProactive, tickProactive } = await import('../../server/src/proactive.js');
+  initProactive(enqueue);
+  setInterval(() => tickProactive(), Number(process.env.FIXTURE_PROACTIVE_MS)).unref();
+}
