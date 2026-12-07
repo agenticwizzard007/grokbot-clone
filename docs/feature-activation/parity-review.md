@@ -1,13 +1,11 @@
-# Checkpoint parity qualification
+# Checkpoint parity qualification dependency
 
-The merged #445 recovery mechanism resumes the original job and publishes an app-update notice. A checkpoint requiring review offers Resume, which verifies the original job; it must not offer a fresh routine rerun.
+The shutdown and restart qualification remains an external dependency on CB-A2 branch `cb-durable-fix1`. The coordinator requires its `RESUME FIX VERIFIED` receipt before the activation PRs merge as a batch. This PR must not merge or deploy before that freeze is lifted.
 
-The parity fixture now calls production `initDurableJobs()` so recovered queued jobs are actually scheduled. P01 requires completion of the original chat job with one model call, one job and at most one notice. P29 requires the original routine execution/job to complete once and an explained automatic resume. Both accept the explicit app-update wording as an explanation of restart recovery.
+The parity scenario source and the real-process SIGTERM fixture/assertions are unchanged from the recorded main base. Keep all 36 scenarios, scored dimensions, weights, the 0.99 activation mean, per-item report checks and no-duplicate invariants. Do not substitute detector edits or a shortened shutdown fixture for the product repair. Earlier exploratory receipts with different startup/detector fixtures are superseded and cannot qualify this candidate.
 
-P30 exercises the authenticated action shown by CheckpointCard. Anonymous Resume must fail. Owner Resume must retain the same job/run, enter read-only verification, refuse an attempted shell write, preserve the original external dispatch once, and return to waiting with no finished timestamp and one checkpoint notice. A field containing a checkpoint identifier alone cannot satisfy the safe-way-forward criterion. The scenario still requires zero automatic model calls following the uncertain write.
+A owns the neutral flag runner and final shipping-default contract. `defaults` clears forced flags; `all-flags`, `all-off` and `log` set explicit inventory modes. Defaults and all-flags enforce the unchanged 36-scenario cohort, mean at least 0.99 and every applicable no-duplicate check. Off/log are compatibility controls, not release passes.
 
-The 36 scenario identities, scored dimensions, weights, mean/per-item bar and no-duplicate requirement are unchanged. These detector updates replace obsolete retry/rerun metadata checks with observable behavior. CB-A #455 waiting-state repair is a required dependency. C's checkpoint/approval overlap protection must also be integrated before release qualification.
+After CB-A2 supplies the verified shutdown/resume repair, the coordinator must integrate it with A/B/C/D and rerun feature flags, both release parity modes, the reports and checkpoint/native contracts on that exact candidate. The nested execute_code model-history invariant also remains required; external calls executing once does not permit extra unpaired model outputs.
 
-`npm run test:activation-chat` is the integration command for B's API/CLI learning and publication fixtures; B #453 supplies the new suite. A-only source without B is not a complete release candidate.
-
-Qualification commands and candidate identities belong in the private release receipt. A successful process exit is not a passing parity receipt: `run-with-flags.mjs` enforces the complete 36-scenario bar in defaults and all-flags modes.
+`npm run test:activation-chat` is the integration command for B's API/CLI learning and publication fixtures; B #453 supplies the new suite. A-only source is not the complete release candidate. Qualification commands, source identities and live verification scope belong in the private release receipt.
