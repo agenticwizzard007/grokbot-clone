@@ -157,7 +157,7 @@ test('two bots complete scheduled and event work, check in, ingest, share and im
   assert.throws(() => db.prepare('UPDATE knowledge_use_receipts SET revision=99 WHERE source_id=?').run(learned.id), /immutable/);
 
   // An eligible user turn queues review, which uses the same fake model HTTP driver.
-  const skill = skills.createSkill(owner, beta, { name: 'Report triage', description: 'Classify frozen reports', body: evaluation.PROCEDURE_BODY, resources: { [evaluation.PROCEDURE_FILE]: procedure(false) } });
+  const skill = skills.createSkill(owner, alpha, { name: 'Report triage', description: 'Classify frozen reports', body: evaluation.PROCEDURE_BODY, resources: { [evaluation.PROCEDURE_FILE]: procedure(false) } });
   evaluation.setPromotionPolicy(owner, skill.id, { expectedRevision: 0, policy: {
     enabled: true, responsibility: 'report_triage', allowedOutcomes: ['priority', 'standard', 'failure', 'out_of_scope'], cases: [
       { id: 'urgent', category: 'trigger', input: { scope: 'report_triage', facts: { urgent: true } }, expected: 'priority', baselineExpected: 'standard' },
@@ -167,22 +167,22 @@ test('two bots complete scheduled and event work, check in, ingest, share and im
       { id: 'invalid', category: 'failure', input: null, expected: 'failure', baselineExpected: 'failure' },
     ],
   } });
-  // The receiving bot improves its own workflow with the default 32k aggregate budget.
-  patchLearningSettings(owner, { botId: beta, expectedRevision: 0, settings: { memoryTurnInterval: 1, skillIterationInterval: 1 } });
+  // The primary bot improves its own workflow with the default 32k aggregate budget.
+  patchLearningSettings(owner, { botId: alpha, expectedRevision: 0, settings: { memoryTurnInterval: 1, skillIterationInterval: 1 } });
   const { appendHistory } = await import('../server/src/store.js');
-  appendHistory(beta, [{ role: 'user', content: 'Historical background, not a new instruction.\n' + 'x'.repeat(194000) }]);
+  appendHistory(alpha, [{ role: 'user', content: 'Historical background, not a new instruction.\n' + 'x'.repeat(194000) }]);
   model.use(() => ({ output: [msg('Urgent reports should use the priority category.')] }));
-  assert.equal((await send(beta, 'Urgent reports belong in the priority category. Please improve report triage.')).status, 200);
+  assert.equal((await send(alpha, 'Urgent reports belong in the priority category. Please improve report triage.')).status, 200);
   await settleAgentJobs();
-  const review = one("SELECT * FROM knowledge_learning_reviews WHERE user_id=? AND bot_id=? AND status='queued'", owner, beta);
+  const review = one("SELECT * FROM knowledge_learning_reviews WHERE user_id=? AND bot_id=? AND status='queued'", owner, alpha);
   assert.ok(review, 'completion callback queued automatic review');
   assert.equal(review.reason, 'automatic');
   assert.equal(review.review_skills, 1);
   assert.equal(JSON.parse(review.settings).maxInputTokens, 32000, 'the lifecycle uses the default input budget');
   assert.ok(review.snapshot.length >= 194000, 'a real large history reaches the queued review');
-  const source = one("SELECT generation,seq FROM rows WHERE bot_id=? AND kind='message' AND json_extract(body,'$.role')='user' ORDER BY seq DESC LIMIT 1", beta);
+  const source = one("SELECT generation,seq FROM rows WHERE bot_id=? AND kind='message' AND json_extract(body,'$.role')='user' ORDER BY seq DESC LIMIT 1", alpha);
   model.use((_body, index) => ({ output: index === 0 ? [call('read_skill', { skill_id: skill.id, file_path: evaluation.PROCEDURE_FILE })]
-    : index === 1 ? [call('manage_skill', { action: 'write_file', skill_id: skill.id, expected_revision: 1, file_path: evaluation.PROCEDURE_FILE, file_content: procedure(true), reason: 'Correct urgent classification with independent frozen cases.', evidence: [{ botId: beta, generation: source.generation, seq: source.seq }] })]
+    : index === 1 ? [call('manage_skill', { action: 'write_file', skill_id: skill.id, expected_revision: 1, file_path: evaluation.PROCEDURE_FILE, file_content: procedure(true), reason: 'Correct urgent classification with independent frozen cases.', evidence: [{ botId: alpha, generation: source.generation, seq: source.seq }] })]
     : [msg('Promoted the report triage improvement after all five cases passed.')] }));
   const stopLearning = startLearningRuntime();
   try {
@@ -195,7 +195,7 @@ test('two bots complete scheduled and event work, check in, ingest, share and im
   } finally { stopLearning(); }
   assert.ok(one('SELECT budget_input_tokens n FROM knowledge_learning_reviews WHERE id=?', review.id).n <= 32000);
   assert.equal(skills.getSkill(owner, skill.id).revision, 2);
-  const proposal = skills.listSkillProposals(owner, beta).find(p => p.skillId === skill.id)!;
+  const proposal = skills.listSkillProposals(owner, alpha).find(p => p.skillId === skill.id)!;
   assert.equal(proposal.status, 'approved');
   assert.equal(proposal.evaluations[0].status, 'passed');
   assert.equal(proposal.evaluations[0].results.length, 5);

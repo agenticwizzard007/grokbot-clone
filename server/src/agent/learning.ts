@@ -7,7 +7,7 @@ import { acceptJob, beginJob } from './jobs.js';
 import { withUsage } from '../usage-context.js';
 import { recordModelUsage } from '../usage.js';
 import { llmClient, llmProvider, modelFor, modelInfo, prepareInput } from '../lib/llm.js';
-import { fitReviewInput, ReviewInputTooLarge } from './learning-input.js';
+import { fitReviewInput, boundedReviewResult, ReviewInputTooLarge } from './learning-input.js';
 import { prepareCliRequest } from '../cli/responses.js';
 import { withNativeTools } from '../cli/native-tools.js';
 import { legacyWritableRows } from '../platform/legacy-database-fence.js';
@@ -86,7 +86,7 @@ const active = new Map<string, {
     ctrl: AbortController;
 }>();
 function view(r: any): Review { return { id: r.id, userId: r.user_id, botId: r.bot_id, jobId: r.job_id, parentJobId: r.parent_job_id, status: r.status, reason: r.reason, reviewMemory: !!r.review_memory, reviewSkills: !!r.review_skills, model: r.selected_model ?? r.model, provider: r.selected_provider ?? r.provider, originModel: r.model, originProvider: r.provider, budgetInputTokens: r.budget_input_tokens ?? 0, usageStatus: r.usage_status ?? 'unavailable', settingsRevision: r.settings_revision, foregroundEpoch: r.foreground_epoch, generation: r.generation, createdAt: r.created_at, startedAt: r.started_at, finishedAt: r.finished_at, iterations: r.iterations, inputTokens: r.input_tokens, outputTokens: r.output_tokens, summary: r.summary, error: r.error }; }
-function state(userId: string, botId: string) { db.prepare('INSERT INTO knowledge_learning_state(bot_id,user_id) VALUES(?,?) ON CONFLICT(bot_id) DO UPDATE SET user_id=excluded.user_id,foreground_epoch=knowledge_learning_state.foreground_epoch+1,memory_turns=0,skill_iterations=0,skill_reset_job_id=NULL,skill_reset_iteration=NULL,curator_last_at=NULL,deferred_turn=NULL WHERE knowledge_learning_state.user_id!=excluded.user_id').run(botId, userId); return db.prepare('SELECT * FROM knowledge_learning_state WHERE bot_id=? AND user_id=?').get(botId, userId) as any; }
+function state(userId: string, botId: string) { db.prepare('INSERT INTO knowledge_learning_state(bot_id,user_id) VALUES(?,?) ON CONFLICT(bot_id) DO UPDATE SET user_id=excluded.user_id,foreground_epoch=knowledge_learning_state.foreground_epoch+1,memory_turns=0,skill_iterations=0,skill_reset_job_id=NULL,skill_reset_iteration=NULL,curator_last_at=NULL,deferred_turn=NULL,deferred_until=0 WHERE knowledge_learning_state.user_id!=excluded.user_id').run(botId, userId); return db.prepare('SELECT * FROM knowledge_learning_state WHERE bot_id=? AND user_id=?').get(botId, userId) as any; }
 function reviewRow(id: string) { return db.prepare('SELECT * FROM knowledge_learning_reviews WHERE id=?').get(id) as any; }
 function reviewWritable(id: string) { return !!db.prepare(`SELECT 1 FROM knowledge_learning_reviews WHERE id=? AND (${legacyWritableRows(db, 'knowledge_learning_reviews')})`).get(id); }
 function writable(userId: string, botId: string) { return !!db.prepare(`SELECT 1 FROM bots WHERE id=? AND user_id=? AND (${legacyWritableRows(db, 'bots')})`).get(botId, userId); }
@@ -104,6 +104,10 @@ export function listLearningReviews(userId: string, opts: {
 function terminal(row: any, status: string, error?: string) {
     expireReviewApprovals(row.job_id);
     db.prepare("UPDATE knowledge_learning_reviews SET status=?,finished_at=?,error=? WHERE id=? AND status IN ('queued','running')").run(status, now(), error ?? null, row.id);
+    // A zero-call terminal attempt releases reserved account capacity immediately.
+    // Do not leave another bot sleeping until a cooldown that no longer applies.
+    if (['cancelled', 'failed'].includes(status) && db.prepare('SELECT 1 FROM knowledge_learning_reviews WHERE id=? AND iterations=0 AND budget_input_tokens=0').get(row.id))
+        db.prepare(`UPDATE knowledge_learning_state SET deferred_until=0 WHERE user_id=? AND deferred_turn IS NOT NULL AND (${legacyWritableRows(db, 'knowledge_learning_state')})`).run(row.user_id);
     db.prepare("UPDATE agent_jobs SET state=?,finished_at=? WHERE id=? AND state IN ('queued','running')").run(status === 'completed' ? 'completed' : status === 'failed' ? 'uncertain' : 'cancelled', now(), row.job_id);
     publishNativeEvent({ userId: row.user_id, botId: writable(row.user_id, row.bot_id) ? row.bot_id : undefined, kind: `learning.review.${status}`, sourceType: 'learning-review', sourceId: row.id, jobId: row.job_id, data: { status, error: error ?? null } });
 }
@@ -157,7 +161,7 @@ function reviewToolset(memory: boolean, skills: boolean, reason: string) {
 }
 /** Persist only a hash, not another copy of evidence. A smaller/new fixed input can try again. */
 function inputBlockKeys(r: any) {
-    const base = hash(JSON.stringify({ version: 1, settings: JSON.parse(r.settings), model: r.model, provider: r.provider,
+    const base = hash(JSON.stringify({ version: 2, settings: JSON.parse(r.settings), model: r.model, provider: r.provider,
         context: r.context_window ?? 0, generation: r.generation, reason: r.reason, memory: !!r.review_memory, skills: !!r.review_skills,
         knowledge: JSON.parse(r.knowledge_snapshot), prompt: reviewPrompt(!!r.review_memory, !!r.review_skills, r.reason), tools: reviewToolset(!!r.review_memory, !!r.review_skills, r.reason).schemas }));
     const snapshot = JSON.parse(r.snapshot);
@@ -236,11 +240,19 @@ export function configureAutomaticReviewLimits(limits: { cooldownMs?: number; da
 // even when they were claimed before a fence, provider guard or input check cancelled them.
 const SPENT_REVIEW = "reason='automatic' AND NOT (status IN ('cancelled','failed') AND iterations=0 AND budget_input_tokens=0)";
 /** Why an automatic review must wait, or null when it may be queued now. */
-function automaticReviewDeferral(userId: string, botId: string, time: number): 'cooldown' | 'daily_cap' | null {
-    if (automaticLimits.cooldownMs > 0 && db.prepare(`SELECT 1 FROM knowledge_learning_reviews WHERE user_id=? AND bot_id=? AND ${SPENT_REVIEW} AND created_at>? LIMIT 1`).get(userId, botId, time - automaticLimits.cooldownMs))
-        return 'cooldown';
-    const used = (db.prepare(`SELECT COUNT(*) n FROM knowledge_learning_reviews WHERE user_id=? AND ${SPENT_REVIEW} AND created_at>?`).get(userId, time - 24 * 3600_000) as { n: number }).n;
-    return used >= automaticLimits.dailyCap ? 'daily_cap' : null;
+function automaticReviewDeferral(userId: string, botId: string, time: number): { reason: 'cooldown' | 'daily_cap'; nextAt: number } | null {
+    let wait: { reason: 'cooldown' | 'daily_cap'; nextAt: number } | null = null;
+    if (automaticLimits.cooldownMs > 0) {
+        const latest = db.prepare(`SELECT max(created_at) at FROM knowledge_learning_reviews WHERE user_id=? AND bot_id=? AND ${SPENT_REVIEW} AND created_at>?`).get(userId, botId, time - automaticLimits.cooldownMs) as { at: number | null };
+        if (latest.at !== null) wait = { reason: 'cooldown', nextAt: latest.at + automaticLimits.cooldownMs };
+    }
+    if (Number.isFinite(automaticLimits.dailyCap)) {
+        const cap = Math.floor(automaticLimits.dailyCap);
+        const boundary = cap > 0 ? db.prepare(`SELECT created_at FROM knowledge_learning_reviews WHERE user_id=? AND ${SPENT_REVIEW} AND created_at>? ORDER BY created_at DESC LIMIT 1 OFFSET ?`).get(userId, time - 24 * 3600_000, cap - 1) as { created_at: number } | undefined : { created_at: time };
+        if (boundary && (!wait || boundary.created_at + 24 * 3600_000 > wait.nextAt))
+            wait = { reason: 'daily_cap', nextAt: boundary.created_at + 24 * 3600_000 };
+    }
+    return wait;
 }
 export function onLearningTurn(input: LearningTurn) {
     // Durable callback idempotency: business settlement is never undone by review.
@@ -272,18 +284,24 @@ export function onLearningTurn(input: LearningTurn) {
         // A due review that is over its cooldown or daily cap keeps its counters, so the
         // first completed turn after the limit clears queues it. Nothing is replayed.
         const queuedForBot = db.prepare("SELECT 1 FROM knowledge_learning_reviews WHERE bot_id=? AND user_id=? AND status='queued'").get(input.botId, input.userId);
-        const deferred = staleEpoch ? 'foreground' : (memory || skills) && !queuedForBot ? automaticReviewDeferral(input.userId, input.botId, now()) : null;
+        // Every eligible completion refreshes a queued review, even below the next
+        // threshold. It must see later contradictions before its epoch is refreshed.
+        if (queuedForBot) {
+            db.prepare('UPDATE knowledge_learning_state SET memory_turns=?,skill_iterations=?,deferred_turn=NULL,deferred_until=0 WHERE bot_id=?').run(memory ? 0 : turns, skills ? 0 : iterations, input.botId);
+            return enqueueReview({ userId: input.userId, botId: input.botId, reason: 'automatic', memory, skills, parentJobId: input.jobId, model: input.model, provider: input.provider ?? llmProvider(), snapshot: input.messagesSnapshot, systemPrompt: input.systemPrompt, contextWindow: input.contextWindow });
+        }
+        const deferred = staleEpoch ? { reason: 'foreground', nextAt: now() } : (memory || skills) ? automaticReviewDeferral(input.userId, input.botId, now()) : null;
         if (deferred) {
             db.prepare('UPDATE knowledge_learning_state SET memory_turns=?,skill_iterations=? WHERE bot_id=?').run(turns, iterations, input.botId);
             if ((memory || skills) && (staleEpoch || s.deferred_turn))
-                db.prepare('UPDATE knowledge_learning_state SET deferred_turn=? WHERE bot_id=? AND user_id=?').run(JSON.stringify({
+                db.prepare('UPDATE knowledge_learning_state SET deferred_turn=?,deferred_until=? WHERE bot_id=? AND user_id=?').run(JSON.stringify({
                     input: { ...input, messagesSnapshot: input.messagesSnapshot ?? captureHistory(input.botId, input.generation), sourceSnapshot: input.sourceSnapshot ?? sourceSnapshot(input.botId, input.generation) },
                     settingsRevision: settingsVersion(input.userId, input.botId),
-                }), input.botId, input.userId);
-            publishNativeEvent({ userId: input.userId, botId: input.botId, kind: 'learning.review.deferred', sourceType: 'learning-turn', sourceId: input.jobId, jobId: input.jobId, data: { reason: deferred } });
+                }), deferred.nextAt, input.botId, input.userId);
+            publishNativeEvent({ userId: input.userId, botId: input.botId, kind: 'learning.review.deferred', sourceType: 'learning-turn', sourceId: input.jobId, jobId: input.jobId, data: { reason: deferred.reason } });
             return;
         }
-        db.prepare('UPDATE knowledge_learning_state SET memory_turns=?,skill_iterations=?,deferred_turn=NULL WHERE bot_id=?').run(memory ? 0 : turns, skills ? 0 : iterations, input.botId);
+        db.prepare('UPDATE knowledge_learning_state SET memory_turns=?,skill_iterations=?,deferred_turn=NULL,deferred_until=0 WHERE bot_id=?').run(memory ? 0 : turns, skills ? 0 : iterations, input.botId);
         if (memory || skills)
             return enqueueReview({ userId: input.userId, botId: input.botId, reason: 'automatic', memory, skills, parentJobId: input.jobId, model: input.model, provider: input.provider ?? llmProvider(), snapshot: input.messagesSnapshot, systemPrompt: input.systemPrompt, contextWindow: input.contextWindow });
     })());
@@ -291,29 +309,35 @@ export function onLearningTurn(input: LearningTurn) {
 /** Admit counted completions once the bot is idle. The payload and counters commit together,
  * so a restart or an excluded coordination turn cannot discard the eligible turn. */
 export function resumeDeferredLearningReviews() {
-    const rows = db.prepare(`SELECT * FROM knowledge_learning_state WHERE deferred_turn IS NOT NULL AND (${legacyWritableRows(db, 'knowledge_learning_state')}) ORDER BY last_foreground_at,bot_id LIMIT 20`).all() as any[];
+    const time = now();
+    const rows = db.prepare(`SELECT bot_id,user_id FROM knowledge_learning_state WHERE deferred_turn IS NOT NULL AND deferred_until<=? AND (${legacyWritableRows(db, 'knowledge_learning_state')}) ORDER BY deferred_until,bot_id LIMIT 20`).all(time) as any[];
     for (const row of rows) withUsage({ userId: row.user_id, botId: row.bot_id, kind: 'background_review' }, () => db.transaction(() => {
         if (!writable(row.user_id, row.bot_id)) return;
-        const current = state(row.user_id, row.bot_id);
-        if (!current.deferred_turn) return;
-        const clear = () => db.prepare('UPDATE knowledge_learning_state SET deferred_turn=NULL WHERE user_id=? AND bot_id=?').run(row.user_id, row.bot_id);
-        const { input, settingsRevision } = JSON.parse(current.deferred_turn) as { input: LearningTurn; settingsRevision: string };
+        const clear = () => db.prepare('UPDATE knowledge_learning_state SET deferred_turn=NULL,deferred_until=0 WHERE user_id=? AND bot_id=?').run(row.user_id, row.bot_id);
+        const postpone = (until: number) => db.prepare('UPDATE knowledge_learning_state SET deferred_until=? WHERE user_id=? AND bot_id=?').run(until, row.user_id, row.bot_id);
         const bot = db.prepare('SELECT * FROM bots WHERE id=? AND user_id=?').get(row.bot_id, row.user_id) as { generation: number; hidden?: number } | undefined;
         const settings = learningSettings(row.user_id, row.bot_id).settings;
-        if (!bot || input.userId !== row.user_id || input.botId !== row.bot_id || input.generation !== bot.generation || bot.hidden
-            || settingsRevision !== settingsVersion(row.user_id, row.bot_id) || !settings.enabled || !settings.automaticReview) { clear(); return; }
+        if (!bot || bot.hidden || !settings.enabled || !settings.automaticReview) { clear(); return; }
+        // Cheap admission gates precede loading/parsing frozen transcripts and rehashing
+        // source rows. Future eligibility is indexed so waiting bots cannot hold slots.
         if (getLive(row.bot_id).isRunning || db.prepare('SELECT 1 FROM pending_turns WHERE bot_id=?').get(row.bot_id)
-            || db.prepare("SELECT 1 FROM agent_jobs WHERE bot_id=? AND state IN ('queued','running') AND json_extract(trigger,'$.type')!='learning-review'").get(row.bot_id)) return;
+            || db.prepare("SELECT 1 FROM agent_jobs WHERE bot_id=? AND state IN ('queued','running') AND json_extract(trigger,'$.type')!='learning-review'").get(row.bot_id)) { postpone(time + 2000); return; }
+        const queued = db.prepare("SELECT 1 FROM knowledge_learning_reviews WHERE user_id=? AND bot_id=? AND status='queued'").get(row.user_id, row.bot_id);
+        const deferral = !queued && automaticReviewDeferral(row.user_id, row.bot_id, time);
+        if (deferral) { postpone(deferral.nextAt); return; }
+        const current = state(row.user_id, row.bot_id);
+        if (!current.deferred_turn) return;
+        const { input, settingsRevision } = JSON.parse(current.deferred_turn) as { input: LearningTurn; settingsRevision: string };
+        if (input.userId !== row.user_id || input.botId !== row.bot_id || input.generation !== bot.generation
+            || settingsRevision !== settingsVersion(row.user_id, row.bot_id)) { clear(); return; }
         if (!db.prepare("SELECT 1 FROM agent_jobs WHERE id=? AND user_id=? AND bot_id=? AND state='completed'").get(input.jobId, row.user_id, row.bot_id)
             || input.sourceSnapshot?.some(src => { const found = db.prepare('SELECT body,kind FROM rows WHERE bot_id=? AND generation=? AND seq=?').get(row.bot_id, src.generation, src.seq) as any; return !found || found.kind !== src.kind || hash(found.body) !== src.hash; })) { clear(); return; }
         const memory = settings.memoryReview && input.memoryAvailable !== false && settings.memoryTurnInterval > 0 && current.memory_turns >= settings.memoryTurnInterval;
         const skills = settings.skillReview && input.skillsAvailable !== false && settings.skillIterationInterval > 0 && current.skill_iterations >= settings.skillIterationInterval;
         if (!memory && !skills) { clear(); return; }
-        const queued = db.prepare("SELECT 1 FROM knowledge_learning_reviews WHERE user_id=? AND bot_id=? AND status='queued'").get(row.user_id, row.bot_id);
-        if (!queued && automaticReviewDeferral(row.user_id, row.bot_id, now())) return;
         enqueueReview({ userId: row.user_id, botId: row.bot_id, reason: 'automatic', memory, skills, parentJobId: input.jobId,
             model: input.model, provider: input.provider ?? llmProvider(), snapshot: input.messagesSnapshot, systemPrompt: input.systemPrompt, contextWindow: input.contextWindow });
-        db.prepare('UPDATE knowledge_learning_state SET memory_turns=?,skill_iterations=?,deferred_turn=NULL WHERE bot_id=? AND user_id=?')
+        db.prepare('UPDATE knowledge_learning_state SET memory_turns=?,skill_iterations=?,deferred_turn=NULL,deferred_until=0 WHERE bot_id=? AND user_id=?')
             .run(memory ? 0 : current.memory_turns, skills ? 0 : current.skill_iterations, row.bot_id, row.user_id);
     })());
 }
@@ -327,7 +351,7 @@ export function refineLearning(userId: string, botId: string) {
         // Explicit owner refinement replaces automatic intent; ordinary admissions preserve it.
         for (const queued of db.prepare("SELECT * FROM knowledge_learning_reviews WHERE user_id=? AND bot_id=? AND status='queued'").all(userId, botId) as any[])
             terminal(queued, 'cancelled', 'Explicit refinement replaced queued review');
-        db.prepare('UPDATE knowledge_learning_state SET deferred_turn=NULL WHERE user_id=? AND bot_id=?').run(userId, botId);
+        db.prepare('UPDATE knowledge_learning_state SET deferred_turn=NULL,deferred_until=0 WHERE user_id=? AND bot_id=?').run(userId, botId);
         const parent = db.prepare("SELECT id FROM agent_jobs WHERE bot_id=? AND user_id=? AND state='completed' AND json_extract(trigger,'$.type')!='learning-review' ORDER BY finished_at DESC,id DESC LIMIT 1").get(botId, userId) as any;
         // Explicit /refine bypasses automaticReview/counters; both enabled targets are
         // reviewed even if their automatic interval is zero.
@@ -452,16 +476,20 @@ export async function runLearningReview(id: string): Promise<Review | undefined>
             const cli = provider.endsWith('-cli') ? prepareCliRequest(request([]), false, r.user_id, r.bot_id) : undefined;
             const cliOverhead = cli ? cli.prompt.length - 2 + JSON.stringify(cli.schema).length : 0;
             const estimate = (input: any[]) => Math.ceil((cli ? JSON.stringify(prepareInput(input, model)).length + cliOverhead : JSON.stringify({ input: prepareInput(input, model), tools: schemas }).length) / 4);
+            const steps = Math.min(settings.maxIterations, 4);
+            const reserve = budget > 0 ? Math.min(Math.floor(budget * .25), steps * (steps - 1) / 2 * 1024) : 0;
+            const baseBudget = budget > 0 ? Math.floor((budget - reserve) / steps) : 0;
             const systems = history.filter((m: any) => ['system', 'developer'].includes(m?.role));
             // Anchor previews are a convenience, not the full evidence store. Keep the
             // newest anchor and shed older previews before they crowd out recent dialogue.
-            while (budget > 0 && sources.length > 1 && estimate([...systems, instructions]) > budget * .35) {
+            while (budget > 0 && sources.length > 1 && estimate([instructions]) > baseBudget * .6) {
                 sources.shift(); instructions = withSources();
             }
             const blockKeys = inputBlockKeys(r);
             sizeBlockKey = estimate([fixedInstructions]) > budget ? blockKeys[0]
                 : estimate([...systems, fixedInstructions]) > budget ? blockKeys[1] : blockKeys[2];
             const reads = new Map<string, string>();
+            const changes = new Set<string>();
             let currentInputEstimate = 0;
             const dispatch = async (name: string, args: any): Promise<ToolResult> => {
                 guard();
@@ -506,6 +534,13 @@ export async function runLearningReview(id: string): Promise<Review | undefined>
                             value.results.forEach((child: any, index: number) => advance(child, operation.operations?.[index] ?? {}));
                             return;
                         }
+                        if (value?.change?.id && db.prepare('SELECT 1 FROM knowledge_memory_changes WHERE id=? AND user_id=? AND bot_id=? AND run_id=?').get(value.change.id, r.user_id, r.bot_id, r.job_id)) changes.add(`memory-change:${value.change.id}`);
+                        if (value?.proposal?.id && db.prepare('SELECT 1 FROM knowledge_skill_proposals WHERE id=? AND bot_id=? AND run_id=?').get(value.proposal.id, r.bot_id, r.job_id)) changes.add(`skill-proposal:${value.proposal.id}`);
+                        if (value?.memory?.runId === r.job_id && !value.skipped) changes.add(`memory:${value.memory.id}:${value.memory.revision}`);
+                        if (value?.activated && !value?.skipped && !value?.proposal) {
+                            if (value.skill) changes.add(`skill:${value.skill.id}:${value.skill.revision}`);
+                            if (value.deleted) changes.add(`deleted:${operation.memory_id ?? operation.skill_id}`);
+                        }
                         if (value?.activated && value?.deleted)
                             expectedKnowledge.delete(`memory:${operation.memory_id}`);
                         const changed = value?.skill ?? value?.memory;
@@ -524,6 +559,25 @@ export async function runLearningReview(id: string): Promise<Review | undefined>
                 }
                 return result;
             };
+            // Fit the frozen conversation once. Later requests reuse it verbatim and add
+            // only bounded review work, reserving four ordinary lookup/write/final steps.
+            let fitted;
+            try { fitted = fitReviewInput({ transcript: history, instructions, work: [], remaining: baseBudget, estimate }); }
+            catch (error) {
+                if (error instanceof ReviewInputTooLarge) throw new ReviewInputTooLarge(error.minimum, budget);
+                throw error;
+            }
+            if (fitted.droppedTurns || fitted.excerpted)
+                publishNativeEvent({ userId: r.user_id, botId: r.bot_id, kind: 'learning.review.input_fitted', sourceType: 'learning-review', sourceId: id, jobId: r.job_id,
+                    data: { beforeTokens: fitted.before, afterTokens: fitted.estimate, droppedTurns: fitted.droppedTurns, excerpted: fitted.excerpted, remainingTokens: budget > 0 ? budget : null } });
+            const finishBudget = () => {
+                if (!changes.size) throw new KnowledgeError('Review aggregate input budget exhausted', 409);
+                db.transaction(() => {
+                    guard();
+                    db.prepare('UPDATE knowledge_learning_reviews SET summary=? WHERE id=? AND claim=?').run(`Budget reached after staging ${changes.size} changes`, id, claim);
+                    terminal(r, 'completed');
+                })();
+            };
             await withNativeTools(r.user_id, async (call) => {
                 guard();
                 nativeSteps++;
@@ -534,24 +588,16 @@ export async function runLearningReview(id: string): Promise<Review | undefined>
                 // No business callback is ever forwarded.
                 estimatedNativeInput += currentInputEstimate;
                 const result = await dispatch(call.name, call.arguments);
-                return { output: result.output, isError: result.isError };
+                return { output: boundedReviewResult(result.output), isError: result.isError };
             }, async () => {
                 for (let i = 0; i < settings.maxIterations; i++) {
                     guard();
-                    if (budget > 0 && budgetUsed >= budget)
-                        throw new KnowledgeError('Review aggregate input budget exhausted', 409);
-                    let fitted;
-                    try {
-                        fitted = fitReviewInput({ transcript: history, instructions, work, remaining: budget > 0 ? budget - budgetUsed : 0, estimate, reserveNextStep: i === 0 });
-                    } catch (error) {
-                        if (i > 0 && error instanceof ReviewInputTooLarge) throw new KnowledgeError('Review aggregate input budget exhausted', 409);
-                        throw error;
-                    }
-                    currentInputEstimate = fitted.estimate;
-                    if (fitted.droppedTurns || fitted.excerpted)
-                        publishNativeEvent({ userId: r.user_id, botId: r.bot_id, kind: 'learning.review.input_fitted', sourceType: 'learning-review', sourceId: id, jobId: r.job_id,
-                            data: { beforeTokens: fitted.before, afterTokens: fitted.estimate, droppedTurns: fitted.droppedTurns, excerpted: fitted.excerpted, remainingTokens: budget > 0 ? budget - budgetUsed : null } });
-                    const body = request(fitted.history);
+                    const input = [...fitted.history, ...work];
+                    currentInputEstimate = estimate(input);
+                    const stepAllowance = baseBudget + (steps > 1 ? Math.floor(i * reserve / (steps * (steps - 1) / 2)) : 0);
+                    if (budget > 0 && (budgetUsed + currentInputEstimate > budget || i < steps && currentInputEstimate > stepAllowance))
+                        return finishBudget();
+                    const body = request(input);
                     // Persist the attempt before yielding: a provider error or foreground abort
                     // after dispatch must not look like a free, zero-call cancellation.
                     iterations++;
@@ -596,7 +642,7 @@ export async function runLearningReview(id: string): Promise<Review | undefined>
                             args = null;
                         }
                         const result = args && typeof args === 'object' && !Array.isArray(args) ? await dispatch(call.name, args) : { output: 'Invalid tool arguments', isError: true };
-                        work.push({ type: 'function_call_output', call_id: call.call_id, output: result.output });
+                        work.push({ type: 'function_call_output', call_id: call.call_id, output: boundedReviewResult(result.output) });
                     }
                 }
                 throw new KnowledgeError('Review iteration limit reached', 409);

@@ -219,6 +219,45 @@ for (const provider of ['claude', 'codex'] as const) {
     assert.deepEqual(paidRequests, []);
   });
 
+  for (const target of ['memory', 'skill'] as const) test(`${provider}: three-step ${target} review completes through CLI with 194k history and 40k system context`, { timeout: 15000 }, async () => {
+    const f = await fixture(provider);
+    const { acceptJob, beginJob, finishJob } = await import('../server/src/agent/jobs.js');
+    const { onLearningTurn, runLearningReview } = await import('../server/src/agent/learning.js');
+    const { patchLearningSettings } = await import('../server/src/knowledge/settings.js');
+    const { saveMemory, listMemoryChanges } = await import('../server/src/knowledge/memory.js');
+    const { createSkill, listSkillProposals } = await import('../server/src/knowledge/skills.js');
+    patchLearningSettings(f.userId, { expectedRevision: 0, settings: { memoryTurnInterval: 1, skillIterationInterval: 1 } });
+    const prior = saveMemory(f.userId, f.botId, { text: 'Prefers reports without source links.', evidence: f.args.evidence }).memory!;
+    const skill = createSkill(f.userId, f.botId, { name: 'Reporting', description: 'Prepare source reports', body: 'Summarize the observations.' });
+    const parent = acceptJob(f.botId, { type: 'user', text: 'Review the reporting preference.' });
+    assert.equal(beginJob(parent.id), true); finishJob(parent.id, true);
+    const review = onLearningTurn({ userId: f.userId, botId: f.botId, jobId: parent.id, triggerType: 'user', depth: 0,
+      generation: f.args.evidence[0].generation, model: f.body.model, provider: `${provider}-cli`, finalText: 'Observed the preference.',
+      iterations: 1, status: 'completed', contextWindow: 0, messagesSnapshot: [
+        { role: 'system', content: 'Account context. ' + 's'.repeat(40000) },
+        { role: 'user', content: 'Historical background. ' + 'h'.repeat(194000) },
+        { role: 'user', content: 'RECENT: I prefer daily reports with named owners and original source links.' },
+      ] });
+    assert.ok(review);
+    let total = 0;
+    f.bridge.generate = rpc => {
+      assert.match(rpc.params.prompt, /RECENT:/);
+      total += Math.ceil((rpc.params.prompt.length + JSON.stringify(rpc.params.schema).length) / 4);
+      assert.ok(total <= 32000);
+      const step = f.bridge.generations.length;
+      if (step === 1) return envelope('', [{ name: target === 'memory' ? 'recall' : 'read_skill', arguments: JSON.stringify(target === 'memory' ? { query: 'reports' } : { skill_id: skill.id }) }]);
+      if (step === 2) return envelope('', [{ name: target === 'memory' ? 'manage_memory' : 'manage_skill', arguments: JSON.stringify(target === 'memory'
+        ? { action: 'replace', memory_id: prior.id, expected_revision: 1, text: f.args.text, evidence: f.args.evidence }
+        : { action: 'update', skill_id: skill.id, expected_revision: 1, body: 'Include named owners and original source links in reports.', reason: 'Apply the sourced reporting preference.', evidence: f.args.evidence }) }]);
+      return envelope('Staged the sourced improvement.');
+    };
+    const result = await runLearningReview(review.id);
+    assert.equal(result?.status, 'completed', result?.error); assert.equal(f.bridge.generations.length, 3, result?.summary);
+    assert.equal(listMemoryChanges(f.userId, f.botId).length, target === 'memory' ? 1 : 0);
+    assert.equal(listSkillProposals(f.userId, f.botId).length, target === 'skill' ? 1 : 0);
+    assert.ok(result!.budgetInputTokens <= 32000); assert.deepEqual(paidRequests, []);
+  });
+
   test(`${provider}: production reviewer keeps its five-minute deadline after an unbounded foreground request`, { timeout: 10000 }, async () => {
     const f = await fixture(provider);
     const { acceptJob, beginJob, finishJob } = await import('../server/src/agent/jobs.js');

@@ -29,22 +29,42 @@ function excerpt(turn: any[], chars: number) {
 }
 export function fitReviewInput(input: {
     transcript: any[]; instructions: any; work: any[]; remaining: number;
-    estimate: (history: any[]) => number; reserveNextStep: boolean;
+    estimate: (history: any[]) => number;
 }) {
     const { transcript, instructions, work, remaining, estimate } = input;
-    const systems = transcript.filter(system), groups = turns(transcript.filter(item => !system(item)));
+    const originalSystems = transcript.filter(system), groups = turns(transcript.filter(item => !system(item)));
+    let systems = originalSystems, systemExcerpted = false;
     const build = (dialogue: any[]) => [...systems, ...dialogue, instructions, ...work];
     const full = build(groups.flat()), before = estimate(full);
-    const result = (history: any[], droppedTurns = 0, excerpted = false) => ({ history, before, estimate: estimate(history), droppedTurns, excerpted });
+    const result = (history: any[], droppedTurns = 0, excerpted = false) => ({ history, before, estimate: estimate(history), droppedTurns, excerpted: excerpted || systemExcerpted });
     if (remaining <= 0) return result(full);
     const last = groups.at(-1) ?? [];
-    const lastFull = build(last), tiny = build(last.length ? [excerpt(last, 128)] : []);
-    const minimal = estimate(lastFull) <= estimate(tiny) ? lastFull : tiny;
-    const minimum = estimate(minimal);
+    const minimumInput = () => {
+        const lastFull = build(last), tiny = build(last.length ? [excerpt(last, 128)] : []);
+        return estimate(lastFull) <= estimate(tiny) ? lastFull : tiny;
+    };
+    // Foreground orchestration context can exceed an entire review's per-request share.
+    // Keep small policies intact; mark bounded excerpts of oversized context explicitly.
+    // Review instructions, scoped knowledge and server-enforced write guards stay intact.
+    if (estimate(minimumInput()) > remaining && systems.length) {
+        const compactSystems = (chars: number) => originalSystems.map(item => {
+            const raw = typeof item.content === 'string' ? item.content : JSON.stringify(item.content);
+            if (raw.length <= chars) return item;
+            return { role: item.role, content: '[Originating system context excerpted for a bounded knowledge review. Omitted context is unavailable here. Do not infer permissions or standing preferences from missing content.]\n'
+                + raw.slice(0, Math.floor(chars / 2)) + '\n[Context omitted]\n' + raw.slice(-Math.ceil(chars / 2)) };
+        });
+        let low = 128, high = Math.max(128, ...originalSystems.map(item => JSON.stringify(item).length));
+        systems = compactSystems(low);
+        if (estimate(minimumInput()) > remaining) throw new ReviewInputTooLarge(estimate(minimumInput()), remaining);
+        while (low < high) {
+            const mid = Math.ceil((low + high) / 2);
+            systems = compactSystems(mid);
+            if (estimate(minimumInput()) <= remaining) low = mid; else high = mid - 1;
+        }
+        systems = compactSystems(low); systemExcerpted = true;
+    }
+    const minimal = minimumInput(), minimum = estimate(minimal), target = remaining;
     if (minimum > remaining) throw new ReviewInputTooLarge(minimum, remaining);
-    // At most 80% of remaining input, with room for another minimum request and a
-    // management result on the first step. This budget is aggregate across model calls.
-    const target = Math.max(minimum, Math.min(Math.floor(remaining * .8), input.reserveNextStep ? remaining - minimum - 2048 : remaining));
     if (before <= target) return result(full);
     const suffix = (start: number) => build([...(start ? [omitted] : []), ...groups.slice(start).flat()]);
     if (groups.length && estimate(suffix(groups.length - 1)) <= target) {
@@ -55,13 +75,22 @@ export function fitReviewInput(input: {
         }
         return result(suffix(low), low);
     }
-    // Preserve an oversized latest turn as explicit excerpts. Systems, review instructions,
-    // scoped knowledge and this review's own tool results are never truncated.
+    // Preserve an oversized latest turn as explicit excerpts. Review instructions and
+    // scoped knowledge are never truncated.
     let low = 128, high = 4096;
     while (low < high) {
         const mid = Math.ceil((low + high) / 2);
         if (estimate(build([excerpt(last, mid)])) <= target) low = mid; else high = mid - 1;
     }
     const compact = build(last.length ? [excerpt(last, low)] : []);
-    return estimate(compact) <= target ? result(compact, Math.max(0, groups.length - 1), true) : result(minimal, Math.max(0, groups.length - 1), minimal === tiny);
+    return estimate(compact) <= target ? result(compact, Math.max(0, groups.length - 1), true) : result(minimal, Math.max(0, groups.length - 1), true);
+}
+
+/** Limit review result growth without changing the durable tool result or call pairing. */
+export function boundedReviewResult(output: unknown, maxChars = 2048): string {
+    const text = typeof output === 'string' ? output : JSON.stringify(output) ?? '';
+    if (text.length <= maxChars) return text;
+    const marker = '\n[Review tool result truncated. Do not overwrite unseen content. Narrow the lookup, use a targeted patch, or defer the change.]\n';
+    const keep = Math.max(0, maxChars - marker.length);
+    return text.slice(0, Math.floor(keep * .75)) + marker + text.slice(-Math.ceil(keep * .25));
 }

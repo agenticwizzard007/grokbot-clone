@@ -155,7 +155,9 @@ db.transaction(() => {
   assertLegacyDatabaseFences(db);
 }).immediate();
 column('knowledge_learning_state','deferred_turn','TEXT');
-db.exec('CREATE INDEX IF NOT EXISTS knowledge_learning_deferred ON knowledge_learning_state(last_foreground_at,bot_id) WHERE deferred_turn IS NOT NULL');
+column('knowledge_learning_state','deferred_until','INTEGER NOT NULL DEFAULT 0');
+db.exec('DROP INDEX IF EXISTS knowledge_learning_deferred');
+db.exec('CREATE INDEX IF NOT EXISTS knowledge_learning_deferred_due ON knowledge_learning_state(deferred_until,bot_id) WHERE deferred_turn IS NOT NULL');
 column('knowledge_learning_state','skill_reset_job_id','TEXT');
 column('knowledge_learning_state','skill_reset_iteration','INTEGER');
 column('knowledge_skill_proposals','actor',"TEXT NOT NULL DEFAULT 'legacy'");

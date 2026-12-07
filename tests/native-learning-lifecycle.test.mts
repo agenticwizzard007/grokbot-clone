@@ -979,3 +979,166 @@ test('a dispatched request that fails or is preempted still consumes automatic r
     }
     assert.equal(turn(), undefined, 'interrupted dispatched requests consume the daily cap');
 });
+
+for (const provider of ['direct', 'codex', 'claude'] as const) for (const systemChars of [20000, 40000, 60000]) for (const target of ['memory', 'skill'] as const) for (const steps of [3, 4])
+test(`${provider}: ${steps}-step ${target} review fits 194k history and ${systemChars} system characters at the default budget`, async () => {
+    const { selectCli } = await import('../server/src/cli/store.js');
+    const { prepareCliRequest } = await import('../server/src/cli/responses.js');
+    if (provider !== 'direct') selectCli('owner', provider);
+    try {
+        const evidence = [message('Always verify citations and include original source links in reports.')];
+        const prior = memory.saveMemory('owner', 'alpha', { text: 'Reports omit original source links.', evidence }).memory!;
+        const skill = skills.createSkill('owner', 'alpha', seed);
+        patch({ memoryTurnInterval: 1, skillIterationInterval: 1 });
+        const snapshot = [{ role: 'system', content: 'Owner context. ' + 'x'.repeat(systemChars) },
+            { role: 'user', content: 'Old background. ' + 'y'.repeat(194000) },
+            { role: 'user', content: 'RECENT: Always verify citations and include original source links in reports.' }];
+        const review = turn({ messagesSnapshot: snapshot, contextWindow: 0, model: provider === 'direct' ? 'grok-test' : `${provider}/default`, provider: provider === 'direct' ? 'direct' : `${provider}-cli` })!;
+        assert.equal(settings.learningSettings('owner', 'alpha').settings.maxInputTokens, 32000);
+        let requests = 0, total = 0, fitted: any[];
+        learning.configureLearningModelExecutor(async body => {
+            assert.match(JSON.stringify(body.input), /RECENT:/);
+            if (!requests) fitted = structuredClone(body.input);
+            else assert.deepEqual(body.input.slice(0, fitted.length), fitted, 'reuse the fitted conversation across calls');
+            const wire = provider === 'direct' ? JSON.stringify({ input: body.input, tools: body.tools }) : (() => { const p = prepareCliRequest(body, false, 'owner', 'alpha'); return p.prompt + JSON.stringify(p.schema); })();
+            total += Math.ceil(wire.length / 4); assert.ok(total <= 32000, `aggregate estimate ${total}`);
+            const step = requests++;
+            if (steps === 4 && step === 0) return call('session_search', { query: 'citations' });
+            if (step === steps - 3) return target === 'memory' ? call('recall', { query: 'Reports' }) : call('read_skill', { skill_id: skill.id });
+            if (step === steps - 2) return target === 'memory'
+                ? call('manage_memory', { action: 'replace', memory_id: prior.id, expected_revision: 1, text: 'Reports include original source links.', evidence })
+                : call('manage_skill', { action: 'update', skill_id: skill.id, expected_revision: 1, body: 'Verify citations and include original source links in reports.', reason: 'Apply the sourced reporting rule.', evidence });
+            return final();
+        });
+        const result = await learning.runLearningReview(review.id);
+        assert.equal(result?.status, 'completed', result?.error); assert.equal(requests, steps, result?.summary);
+        assert.ok(result!.budgetInputTokens <= 32000);
+        assert.equal(memory.listMemoryChanges('owner', 'alpha').length, target === 'memory' ? 1 : 0);
+        assert.equal(skills.listSkillProposals('owner', 'alpha').length, target === 'skill' ? 1 : 0);
+        assert.equal((db.prepare('SELECT snapshot FROM knowledge_learning_reviews WHERE id=?').get(review.id) as any).snapshot, JSON.stringify(snapshot));
+    } finally { selectCli('owner', null); }
+});
+
+test('budget exhaustion after a staged change completes with an accurate note, while no-write exhaustion stays cancelled', async () => {
+    const evidence = [message('Include original source links in reports.')];
+    const prior = memory.saveMemory('owner', 'alpha', { text: 'Reports omit original source links.', evidence }).memory!;
+    patch({ memoryTurnInterval: 1 });
+    let requests = 0;
+    learning.configureLearningModelExecutor(async () => { requests++; return { ...call('manage_memory', { action: 'replace', memory_id: prior.id, expected_revision: 1, text: 'Reports include original source links.', evidence }), usage: { input_tokens: 32000, output_tokens: 1 } }; });
+    const result = await learning.runLearningReview(turn()!.id);
+    assert.equal(result?.status, 'completed'); assert.equal(result?.summary, 'Budget reached after staging 1 changes');
+    assert.equal(requests, 1); assert.equal(memory.listMemoryChanges('owner', 'alpha').length, 1);
+    learning.configureLearningModelExecutor(async () => ({ ...call('recall', { query: 'Reports' }), usage: { input_tokens: 32000, output_tokens: 1 } }));
+    const empty = await learning.runLearningReview(turn()!.id);
+    assert.equal(empty?.status, 'cancelled'); assert.match(empty?.error ?? '', /budget exhausted/);
+});
+
+test('a below-threshold eligible turn refreshes the queued snapshot with a later contradiction', async () => {
+    message('Always include my phone number in reports.');
+    patch({ memoryTurnInterval: 10, skillIterationInterval: 0 });
+    for (let n = 0; n < 9; n++) turn();
+    const queued = turn({ messagesSnapshot: [{ role: 'user', content: 'Always include my phone number.' }] })!;
+    await learning.beforeForegroundTurn('owner', 'alpha');
+    message('Correction: never include my phone number in reports.');
+    const newer = [{ role: 'user', content: 'Always include my phone number.' }, { role: 'user', content: 'Correction: never include my phone number in reports.' }];
+    const merged = turn({ messagesSnapshot: newer })!;
+    assert.equal(merged.id, queued.id);
+    assert.equal((db.prepare("SELECT memory_turns FROM knowledge_learning_state WHERE bot_id='alpha'").get() as any).memory_turns, 1);
+    learning.configureLearningModelExecutor(async body => { assert.match(JSON.stringify(body.input), /Correction: never include/); return final(); });
+    assert.equal((await learning.runLearningReview(queued.id))?.status, 'completed');
+});
+
+test('deferred cooldowns and busy bots skip frozen payload parsing and let the twenty-first bot advance', async () => {
+    patch({ memoryTurnInterval: 1, skillIterationInterval: 0 });
+    learning.configureAutomaticReviewLimits({ cooldownMs: 3600000, dailyCap: Infinity });
+    for (let n = 0; n < 20; n++) {
+        const id = `waiting-${n.toString().padStart(2, '0')}`;
+        db.prepare('INSERT INTO bots(id,user_id,name,model,created_at,updated_at) VALUES(?,?,?,?,?,?)').run(id, 'owner', id, 'grok-test', 1, 1);
+        const review = botTurn(id)!; assert.equal((await learning.runLearningReview(review.id))?.status, 'completed');
+        // Malformed sentinel proves the admission gates never parse waiting payloads.
+        db.prepare('UPDATE knowledge_learning_state SET deferred_turn=?,deferred_until=0 WHERE bot_id=?').run('not-json-' + 'x'.repeat(200000), id);
+    }
+    learning.resumeDeferredLearningReviews();
+    assert.equal((db.prepare('SELECT count(*) n FROM knowledge_learning_state WHERE deferred_until>?').get(Date.now()) as any).n, 20);
+    const epoch = await learning.beforeForegroundTurn('owner', 'alpha');
+    await learning.beforeForegroundTurn('owner', 'alpha');
+    turn({ foregroundEpoch: epoch });
+    learning.resumeDeferredLearningReviews();
+    const queued = learning.listLearningReviews('owner', { botId: 'alpha' }).reviews[0];
+    assert.ok(queued); assert.equal((await learning.runLearningReview(queued.id))?.status, 'completed');
+    const pending = jobs.acceptJob('beta', { type: 'user', text: 'Still busy' });
+    await learning.beforeForegroundTurn('owner', 'beta');
+    db.prepare("UPDATE knowledge_learning_state SET deferred_turn='not-json',deferred_until=0 WHERE bot_id='beta'").run();
+    learning.resumeDeferredLearningReviews();
+    assert.ok((db.prepare("SELECT deferred_until FROM knowledge_learning_state WHERE bot_id='beta'").get() as any).deferred_until > Date.now());
+    jobs.beginJob(pending.id); jobs.finishJob(pending.id, true);
+    const plan = db.prepare('EXPLAIN QUERY PLAN SELECT bot_id FROM knowledge_learning_state WHERE deferred_turn IS NOT NULL AND deferred_until<=? ORDER BY deferred_until,bot_id LIMIT 20').all(Date.now());
+    assert.match(JSON.stringify(plan), /knowledge_learning_deferred_due/);
+});
+
+test('large session-search results are marked and bounded while four review steps finish', async () => {
+    message('Lookup ballast: ' + 'x'.repeat(194000));
+    const evidence = [message('Include original source links in reports.')];
+    const prior = memory.saveMemory('owner', 'alpha', { text: 'Reports omit original source links.', evidence }).memory!;
+    patch({ memoryTurnInterval: 1 });
+    let requests = 0;
+    learning.configureLearningModelExecutor(async body => {
+        const n = requests++;
+        if (n === 0) return call('session_search', { query: 'ballast' });
+        const lookup = body.input.find((item: any) => item.type === 'function_call_output');
+        assert.ok(lookup.output.length <= 2048); assert.match(lookup.output, /Review tool result truncated/);
+        if (n === 1) return call('recall', { query: 'Reports' });
+        if (n === 2) return call('manage_memory', { action: 'replace', memory_id: prior.id, expected_revision: 1, text: 'Reports include original source links.', evidence });
+        return final();
+    });
+    const result = await learning.runLearningReview(turn()!.id);
+    assert.equal(result?.status, 'completed', result?.error); assert.equal(requests, 4);
+    assert.ok(result!.budgetInputTokens <= 32000); assert.equal(memory.listMemoryChanges('owner', 'alpha').length, 1);
+});
+
+test('a staged change does not bypass a later source fence when the budget is reached', async () => {
+    const evidence = [message('Include original source links in reports.')];
+    const prior = memory.saveMemory('owner', 'alpha', { text: 'Reports omit original source links.', evidence }).memory!;
+    patch({ memoryTurnInterval: 1 });
+    let requests = 0;
+    learning.configureLearningModelExecutor(async () => {
+        if (++requests === 1) return call('manage_memory', { action: 'replace', memory_id: prior.id, expected_revision: 1, text: 'Reports include original source links.', evidence });
+        db.prepare("UPDATE rows SET body=? WHERE bot_id='alpha' AND seq=?").run(JSON.stringify({ type: 'message', role: 'user', text: 'Correction: omit source links.' }), evidence[0].seq);
+        return { ...call('recall', {}), usage: { input_tokens: 32000, output_tokens: 1 } };
+    });
+    const result = await learning.runLearningReview(turn()!.id);
+    assert.equal(result?.status, 'cancelled'); assert.match(result?.error ?? '', /Review source changed/);
+    assert.equal(result?.summary, null); assert.equal(memory.listMemoryChanges('owner', 'alpha').length, 1);
+});
+
+for (const target of ['remember', 'skill'] as const) test(`budget completion counts a successful ${target} write using persisted mutation evidence`, async () => {
+    const evidence = [message('Always include original source links in reports.')];
+    const skill = skills.createSkill('owner', 'alpha', seed);
+    patch({ memoryTurnInterval: 1, skillIterationInterval: 1 });
+    let requests = 0;
+    learning.configureLearningModelExecutor(async () => {
+        if (++requests === 1 && target === 'skill') return call('read_skill', { skill_id: skill.id });
+        const result = target === 'remember' ? call('remember', { text: 'Always include original source links in reports.', evidence })
+            : call('manage_skill', { action: 'update', skill_id: skill.id, expected_revision: 1, body: 'Include original source links in reports.', reason: 'Apply the sourced reporting preference.', evidence });
+        return { ...result, usage: { input_tokens: 32000, output_tokens: 1 } };
+    });
+    const result = await learning.runLearningReview(turn()!.id);
+    assert.equal(result?.status, 'completed', result?.error); assert.equal(result?.summary, 'Budget reached after staging 1 changes');
+    assert.equal(memory.listMemories('owner', 'alpha').length, target === 'remember' ? 1 : 0);
+    assert.equal(skills.listSkillProposals('owner', 'alpha').length, target === 'skill' ? 1 : 0);
+});
+
+test('a zero-call cancellation wakes deferred bots when it releases the account reservation', async () => {
+    learning.configureAutomaticReviewLimits({ cooldownMs: 3600000, dailyCap: 1 });
+    patch({ memoryTurnInterval: 1, skillIterationInterval: 0 });
+    const reservation = botTurn('beta')!;
+    const epoch = await learning.beforeForegroundTurn('owner', 'alpha');
+    await learning.beforeForegroundTurn('owner', 'alpha');
+    turn({ foregroundEpoch: epoch });
+    learning.resumeDeferredLearningReviews();
+    assert.ok((db.prepare("SELECT deferred_until FROM knowledge_learning_state WHERE bot_id='alpha'").get() as any).deferred_until > Date.now());
+    learning.cancelLearningReview('owner', reservation.id);
+    learning.resumeDeferredLearningReviews();
+    const admitted = learning.listLearningReviews('owner', { botId: 'alpha' }).reviews[0];
+    assert.ok(admitted); assert.equal((await learning.runLearningReview(admitted.id))?.status, 'completed');
+});
