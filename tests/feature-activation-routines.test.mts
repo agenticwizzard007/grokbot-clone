@@ -155,6 +155,30 @@ test('rout-1: Gmail page token traversal handles every page once and retains ove
   assert.equal(new Set(items(f.id).map(i => i.id)).size, 27); assert.equal(items(f.id).length, 27); assert.ok(tokens.includes('page2'));
 });
 
+for (const state of ['dispatching', 'completed', 'uncertain', 'not_dispatched', 'no-write']) test(`cancelled checked run preserves write lineage: ${state}`, async () => {
+  const f = fixture(); let body = 'baseline';
+  checks.checkTestHooks.fetch = async () => ({ status: 200, body, contentType: 'text/plain' });
+  checks.setRoutineChecks(user, f.id, [{ source: 'page', url: 'https://fixture.example.test/page' }]);
+  await fire(f.id); body = 'item with an external effect'; await fire(f.id);
+  const run = rows(f.id)[0]; start(run);
+  const pending = db.prepare('SELECT pending_cursor FROM routine_check_state WHERE routine_id=?').get(f.id) as any;
+  if (state === 'not_dispatched') (await import('../server/src/store.js')).appendRow(f.bot, 'tool-call', {
+    type: 'tool-call', jobId: run.job_id, callId: `cancelled_${++n}`, name: 'external_write', args: {}, status: 'cancelled',
+  } as any);
+  else if (state !== 'no-write') db.prepare('INSERT INTO tool_dispatches(bot_id,call_id,tool,arguments_hash,state,created_at) VALUES(?,?,?,?,?,?)')
+    .run(f.bot, `cancelled_${++n}`, 'external_write', 'fixture', state, time);
+  db.prepare("UPDATE agent_jobs SET state='cancelled',finished_at=? WHERE id=?").run(time, run.job_id);
+  runs.onJobFinished({ jobId: run.job_id, botId: run.bot_id, status: 'cancelled' });
+  const cursor = db.prepare('SELECT pending_run_id,pending_cursor,last_error FROM routine_check_state WHERE routine_id=?').get(f.id) as any;
+  const wrote = !['no-write', 'not_dispatched'].includes(state);
+  assert.equal(cursor.pending_run_id, wrote ? run.id : null);
+  assert.equal(cursor.pending_cursor, wrote ? pending.pending_cursor : null);
+  if (wrote) assert.match(cursor.last_error, /Review its result/);
+  await fire(f.id); await fire(f.id);
+  assert.equal(rows(f.id).length, wrote ? 1 : 2, 'only safe cancellation can reoffer the checked item');
+  if (wrote) assert.equal(rows(f.id)[0].job_id, run.job_id);
+});
+
 test('rollback drains accepted waits and follow-ups while rejecting new waits', async () => {
   const f = fixture();
   const wait = waits.createWait({ userId: user, botId: f.bot, kind: 'time', spec: { at: time + 60000 }, reason: 'fixture' });

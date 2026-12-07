@@ -1,6 +1,6 @@
 import { db } from '../db.js';
 import { flagMode } from '../lib/flags.js';
-import { normalizeSource, parseChecks, setRoutineChecks, MAX_SOURCES, type CheckSource } from './checks.js';
+import { attestAppCheckSource, normalizeSource, parseChecks, setRoutineChecks, MAX_SOURCES, type CheckSource } from './checks.js';
 
 export const checkConfigTestHooks: { attest?: (userId: string, source: Extract<CheckSource, { source: 'app_new' }>) => Promise<boolean> } = {};
 function owned(userId: string, routineId: string) {
@@ -26,12 +26,8 @@ export async function configureCheckSources(userId: string, routineId: string, r
     let attested: boolean;
     if (checkConfigTestHooks.attest) attested = await checkConfigTestHooks.attest(userId, source);
     else {
-      const { connectionsDetail, executeComposio } = await import('../composio.js');
-      const connection = (await connectionsDetail(userId)).find(c => c.id === source.connectionId && c.status === 'ACTIVE' && !c.isDisabled);
-      if (!connection) throw new Error('Connect the selected app account before saving this check.');
-      const result = await executeComposio(userId, 'SWARM_APPS_SEARCH', { connectionId: source.connectionId, toolkit: connection.toolkit, query: source.toolSlug }, { readOnly: true });
-      const data = result.data as { tools?: { slug: string; readOnly?: boolean }[] } | undefined;
-      attested = !!data?.tools?.some(t => t.slug === source.toolSlug && t.readOnly === true);
+      await attestAppCheckSource(userId, source);
+      attested = true;
     }
     if (!attested) throw new Error('Choose a provider-verified read-only tool from your connected account.');
   }

@@ -14,9 +14,9 @@
  *   failed:    trouble, never quiet; "Couldn't check the page: it answered 503. Trying again at 12:30 PM."
  *              Backoff 15 min doubling to 4 h with jitter (B7.5);
  *   capped:    at most 24 check-driven runs per routine per local day (B7.6).
- * The new cursor is held pending on the run: committed when the run completes, released when it fails,
- * is unknown or is cancelled (the same items are offered on the next check), and kept while the run
- * waits on a person (PAR-09). onJobFinished and recoverRoutineRuns call settleCheckCursor.
+ * The new cursor is held pending on the run: committed when the run completes, released on an
+ * unsuccessful terminal outcome only when no write was dispatched, and kept while the run waits
+ * on a person or needs write reconciliation. onJobFinished and recoverRoutineRuns settle it.
  *
  * Modes: off is main (the gate always proceeds, nothing is read or written). log runs exactly as main and
  * also reads the sources, recording what it would have decided (gate observations) and keeping a shadow
@@ -104,6 +104,25 @@ function publicUrl(raw: unknown): string {
 }
 
 const READ_ONLY_SLUG = /_(GET|LIST|SEARCH|FETCH|FIND|READ|RETRIEVE|QUERY|LOOKUP|CHECK|DESCRIBE|VIEW|COUNT)(_|$)/;
+
+class AppCheckAccessError extends Error {}
+
+/** Re-attest the same selected connection, including its current tenant revision.
+ * Repeating this before each check also upgrades existing sources without resetting their cursors.
+ * Execution still enforces ownership, revision and read-only metadata on every page. */
+export async function attestAppCheckSource(userId: string, source: Extract<CheckSource, { source: 'app_new' }>): Promise<number> {
+  const { connectionsDetail, executeComposio } = await import('../composio.js');
+  const connection = (await connectionsDetail(userId)).find(c => c.id === source.connectionId && c.status === 'ACTIVE' && !c.isDisabled);
+  if (!connection) throw new AppCheckAccessError('Connect the selected app account before saving this check.');
+  const result = await executeComposio(userId, 'SWARM_APPS_SEARCH', { connectionId: source.connectionId, toolkit: connection.toolkit, query: source.toolSlug }, { readOnly: true });
+  const data = result.data as { connectionId?: string; revision?: number; tools?: { slug: string; readOnly?: boolean }[] } | undefined;
+  const revision = data?.revision;
+  if (result.successful === false || result.error || data?.connectionId !== source.connectionId || typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 1)
+    throw new AppCheckAccessError('The selected app connection changed. Verify it before saving this check.');
+  if (!data?.tools?.some(t => t.slug === source.toolSlug && t.readOnly === true))
+    throw new AppCheckAccessError('Choose a provider-verified read-only tool from your connected account.');
+  return revision;
+}
 
 /** Validates one source description; throws a plain message on bad input. */
 export function normalizeSource(raw: unknown, userId: string, routineId: string): CheckSource {
@@ -264,6 +283,9 @@ async function readSource(userId: string, s: CheckSource, cursor: Cursor | undef
       return { ok: true, items: delivered, next: { seen: seenNext(delivered.map(e => e.id), prior, entries.map(e => e.id)), pending: fresh.slice(ITEMS_MAX) } };
     }
     if (s.source === 'app_new') {
+      // Pin the attested revision for this entire read, including pagination. A reconnect
+      // during the read must fail at the gateway rather than mix two account revisions.
+      const revision = checkTestHooks.app ? undefined : await attestAppCheckSource(userId, s);
       const args = { ...(s.arguments ?? {}) };
       if (s.sinceArg && typeof cursor?.since === 'string') args[s.sinceArg] = cursor.since;
       const pages: Record<string, unknown>[] = [];
@@ -271,7 +293,7 @@ async function readSource(userId: string, s: CheckSource, cursor: Cursor | undef
       for (let page = 0; ; page++) {
         const input = { connectionId: s.connectionId, toolSlug: s.toolSlug, arguments: { ...args } };
         const result = checkTestHooks.app ? await checkTestHooks.app(userId, input)
-          : await (await import('../composio.js')).executeComposio(userId, 'SWARM_APPS_EXECUTE', { connectionId: s.connectionId, revision: 1, tool_slug: s.toolSlug, arguments: input.arguments }, { readOnly: true });
+          : await (await import('../composio.js')).executeComposio(userId, 'SWARM_APPS_EXECUTE', { connectionId: s.connectionId, revision, tool_slug: s.toolSlug, arguments: input.arguments }, { readOnly: true });
         if (result.successful === false || result.error) return { ok: false, reason: 'the app returned an error' };
         if (s.itemsPath && !Array.isArray(pathValue(result.data, s.itemsPath))) return { ok: false, reason: 'the configured items field is not a list; edit this check' };
         pages.push(...appItems(result.data, s.itemsPath));
@@ -311,6 +333,8 @@ async function readSource(userId: string, s: CheckSource, cursor: Cursor | undef
     return { ok: true, items: rows.map(r => ({ runId: r.id, routine: r.routine_name, finishedAt: new Date(r.finished_at).toISOString(), ...(r.history_note ? { note: r.history_note } : {}) })),
       next: { after: rows[rows.length - 1].finished_at, afterId: rows[rows.length - 1].id } };
   } catch (e) {
+    if (s.source === 'app_new' && (e instanceof AppCheckAccessError || /Connection not found|Connected app operation refused \((400|403|404|409)\)|provider-verified read-only|Invalid tool selection/.test(e instanceof Error ? e.message : '')))
+      return { ok: false, reason: 'the connection or read permission changed; edit this check to verify access' };
     return readFailure(e);
   }
 }
@@ -365,9 +389,9 @@ function saveState(userId: string, routineId: string, patch: Partial<Omit<StateR
 const TERMINAL = new Set(['completed', 'failed', 'unknown', 'cancelled']);
 
 /**
- * PAR-09: settle the cursor held pending on a routine run. completed commits it; failed, unknown and
- * cancelled release it (the same items are offered again on the next check); any other status (queued,
- * running, waiting on a person) keeps it pending. Safe to call for any run; a no-op without a pending cursor.
+ * PAR-09: completed commits the pending cursor. Other terminal outcomes release it only without
+ * dispatched writes; uncertain effects require review. Queued, running and waiting keep it pending.
+ * Safe to call for any run; a no-op without a pending cursor.
  */
 export function settleCheckCursor(userId: string, runId: string): 'committed' | 'released' | 'pending' | null {
   const s = db.prepare('SELECT routine_id,pending_cursor FROM routine_check_state WHERE user_id=? AND pending_run_id=?').get(userId, runId) as { routine_id: string; pending_cursor: string | null } | undefined;
@@ -375,7 +399,7 @@ export function settleCheckCursor(userId: string, runId: string): 'committed' | 
   const run = db.prepare('SELECT status,bot_id FROM routine_executions WHERE id=? AND user_id=?').get(runId, userId) as { status: string; bot_id: string } | undefined;
   const status = run?.status ?? 'unknown';
   if (!TERMINAL.has(status)) return 'pending';
-  if (run && (status === 'unknown' || status === 'failed') && writeDispatched(runDispatches({ id: runId, user_id: userId, bot_id: run.bot_id }))) {
+  if (run && status !== 'completed' && writeDispatched(runDispatches({ id: runId, user_id: userId, bot_id: run.bot_id }))) {
     saveState(userId, s.routine_id, { last_error: 'The previous run may have changed something. Review its result before checking these items again.' }, now());
     return 'pending';
   }

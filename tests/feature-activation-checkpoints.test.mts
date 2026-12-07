@@ -103,8 +103,13 @@ for (const mode of ['write', 'approval'] as const) test(`CB-A: ${mode} keeps che
   checks.setRoutineChecks(user, f.id, [{ source: 'page', url: 'https://fixture.example.test/page' }]);
   await fire(f.id); body = 'new items'; await fire(f.id);
   const run = rows(f.id)[0]; start(run); checkpoint.checkpoint(run.job_id);
-  if (mode === 'write') checkpoint.checkpointToolStart(run.job_id, 'uncertain-call', 'external_write', 'fixture-hash', {});
-  else db.prepare('INSERT INTO pending_turns(bot_id,state) VALUES(?,?)').run(f.bot, JSON.stringify({ jobId: run.job_id }));
+  if (mode === 'write') checkpoint.checkpointToolStart(run.job_id, 'uncertain-call', 'external_write', {});
+  else {
+    const approvalId = `checkpoint-approval-${++n}`;
+    db.prepare('INSERT INTO approvals(id,bot_id,row_seq,call_id,tool,status,created_at) VALUES(?,?,0,?,?,?,?)')
+      .run(approvalId, f.bot, 'approval-call', 'external_write', 'pending', time);
+    db.prepare('INSERT INTO pending_turns(bot_id,state) VALUES(?,?)').run(f.bot, JSON.stringify({ jobId: run.job_id, approvalId }));
+  }
   jobs.recoverJobs(); runs.recoverRoutineRuns(); recovery.tickRoutineRecovery(time);
   assert.equal(rows(f.id).length, 1);
   assert.equal(rows(f.id)[0].status, 'waiting');
