@@ -1669,7 +1669,7 @@ export function resolveApproval(userId: string, approvalId: string, decision: 'a
   const ap = db.prepare('SELECT a.*, b.user_id FROM approvals a JOIN bots b ON b.id=a.bot_id WHERE a.id=?').get(approvalId) as any;
   if (!ap || ap.user_id !== userId) throw new Error('not found');
   if (ap.status !== 'pending') return ap.status as ApprovalStatus;
-  if (ap.tool === 'update_profile:timezone' && decision === 'always') decision = 'allow';
+  if ((ap.tool === 'update_profile:timezone' || String(ap.tool).startsWith('mac-risk:')) && decision === 'always') decision = 'allow';
   // Confirming a repeated write after an app update is a one-time decision, never a standing grant.
   const decided = getRow(ap.bot_id, ap.row_seq);
   if (decision === 'always' && decided?.body.type === 'card' && decided.body.card === 'approval' && decided.body.repeatOf !== undefined) decision = 'allow';
@@ -1684,9 +1684,8 @@ export function resolveApproval(userId: string, approvalId: string, decision: 'a
       if (item) vaultAudit(userId, itemId, item.label, 'denied', origin === 'unknown' ? null : origin, ap.bot_id);
     }
   }
-  const status = expired ? 'expired'
+  let status: ApprovalStatus = expired ? 'expired'
     : decision === 'deny' ? 'denied' : decision === 'always' ? 'always' : 'allowed';
-  db.prepare('UPDATE approvals SET status=?, resolved_at=? WHERE id=?').run(status, now(), approvalId);
   const card = getRow(ap.bot_id, ap.row_seq);
   if (status === 'always') {
     // Scope a grant to the mode the user is choosing now, including cards opened before a mode switch.
@@ -1695,8 +1694,10 @@ export function resolveApproval(userId: string, approvalId: string, decision: 'a
       ? { name: card.body.tool, args: card.body.args } : undefined;
     const action = step ? JSON.parse(step.body) as ToolCallBody : reviewAction;
     const key = action ? policyFor(userId, action.name, action.args ?? {}, ap.bot_id).key : ap.tool;
-    db.prepare("INSERT OR REPLACE INTO policies(user_id,tool,mode) VALUES (?,?,'always_allow')").run(userId, key);
+    if (key.startsWith('mac-risk:')) status = 'allowed';
+    else db.prepare("INSERT OR REPLACE INTO policies(user_id,tool,mode) VALUES (?,?,'always_allow')").run(userId, key);
   }
+  db.prepare('UPDATE approvals SET status=?, resolved_at=? WHERE id=?').run(status, now(), approvalId);
   if (card && card.body.type === 'card' && card.body.card === 'approval') updateRow(ap.bot_id, ap.row_seq, { ...card.body, status });
   const separateContinuation = isReviewApproval(approvalId) || resumeVoiceApproval(approvalId);
   // The decision is made: drop "Waiting for you" now instead of when the resumed turn starts.

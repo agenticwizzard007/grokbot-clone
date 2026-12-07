@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import { Maximize2, Minimize2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { computersApi } from '../lib/computersApi';
+import { macApi } from '../lib/macApi';
 import { BotAvatarFor } from '../avatar/BotAvatar';
 import { useLiveScreen } from '../lib/useLiveScreen';
 import { viewerTerminalMessage } from '../lib/viewerReconnect';
@@ -52,12 +53,14 @@ function WakeProgress({ detail, local = false, title }: { detail: string; local?
 }
 
 /** Fullscreen computer stage: noVNC over our relay. Watch mode is view-only; Take control reconnects with mode=control. */
-export function ComputerViewer({ target }: { target?: { botId: string; computer: ComputerState; control: boolean; cloud: boolean; onClose(): void } } = {}) {
+export function ComputerViewer({ target }: { target?: { botId: string; computer: ComputerState; control: boolean; cloud: boolean; mac?: boolean; onClose(): void } } = {}) {
   const selected = useSelectedBot();
   const targetBot = useStore(s => target ? s.bots.find(b => b.id === target.botId) : undefined);
   const bot = target ? targetBot : selected;
   const storedComputer = useStore((s) => s.computer);
-  const computer = target?.computer ?? storedComputer;
+  const targetKey = target ? `${target.botId}:${target.mac ? 'mac' : 'cloud'}` : '';
+  const [targetStatus, setTargetStatus] = useState<{ key: string; computer: ComputerState } | null>(null);
+  const computer = target ? targetStatus?.key === targetKey ? targetStatus.computer : target.computer : storedComputer;
   const set = useStore((s) => s.set);
   const screenRef = useRef<HTMLDivElement>(null);
   const [mode, setMode] = useState<Mode>(() => ((target?.control ?? useStore.getState().viewerControl) ? 'control' : 'watch'));
@@ -81,7 +84,7 @@ export function ComputerViewer({ target }: { target?: { botId: string; computer:
     setHandBackError('');
     if (bot && (waitingTakeover || target)) {
       setHandingBack(true);
-      try { await api.takeoverDone(bot.id, undefined, target?.cloud ? 'cloud' : undefined); }
+      try { await api.takeoverDone(bot.id, undefined, target?.cloud ? 'cloud' : target?.mac ? 'mac' : undefined); }
       catch (e) { setHandBackError((e as Error).message || 'Could not hand control back. Try again.'); setHandingBack(false); return; }
       setHandingBack(false);
     }
@@ -115,12 +118,20 @@ export function ComputerViewer({ target }: { target?: { botId: string; computer:
 
   const statusKey = JSON.stringify([computer?.provider, computer?.status, browserOpen]);
   const { conn, terminal, manual, kept, retry } = useLiveScreen(screenRef, {
-    identity: bot?.id ?? '', cloud: target?.cloud, mode, expected: !!bot && running, statusKey,
+    identity: target?.mac ? '__desktop' : bot?.id ?? '', cloud: target?.cloud, mode, expected: !!bot && running, statusKey,
     readStatus: async signal => {
       if (target?.cloud) {
         const { cloud } = await computersApi.inventory();
         signal.throwIfAborted();
+        if (cloud) setTargetStatus({ key: targetKey, computer: { ...cloud, screens: cloud.screens.filter(s => s.status === 'running').map(s => ({ botId: s.botId, screenId: 'browser' })) } });
         return { ready: cloud?.status === 'running' && cloud.screens.some(s => s.botId === bot?.id && s.status === 'running') };
+      }
+      if (target?.mac) {
+        const { mac, linked } = await macApi.status();
+        signal.throwIfAborted();
+        const allowed = linked && !mac.stopped && mac.remoteControl !== false;
+        setTargetStatus({ key: targetKey, computer: { provider: 'local', desktop: true, status: mac.online ? 'running' : 'stopped', orgoId: null, error: null, screens: [] } });
+        return { ready: mac.online && allowed, ...(!allowed ? { terminal: 4403 as const } : {}) };
       }
       const before = useStore.getState().computer;
       const { computer: fetched } = await api.computer();
@@ -135,6 +146,7 @@ export function ComputerViewer({ target }: { target?: { botId: string; computer:
       };
     },
   });
+
 
 
   if (!bot) return null;

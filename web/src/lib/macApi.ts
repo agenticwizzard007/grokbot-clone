@@ -3,6 +3,9 @@ import { ApiError } from './api';
 /** Phone (or browser) control of the user's Mac, relayed through Swarm. See docs/phone-mac-control.md. */
 export interface ControlDevice { id: string; kind: 'phone' | 'web'; name: string; createdAt: number; lastSeenAt: number; current: boolean }
 export interface MacStatus {
+  granted?: boolean;
+  enabled?: boolean;
+  selected?: 'mac' | 'cloud';
   linked: boolean;
   device: ControlDevice | null;
   mac: {

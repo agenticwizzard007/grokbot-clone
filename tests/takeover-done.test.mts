@@ -67,6 +67,19 @@ test('the endpoint is authenticated and scoped to the user\'s own Bot', async ()
   assert.equal(takeovers(b.id)[0].status, 'waiting', 'nothing changed');
 });
 
+test('takeover cards retain the computer recorded at creation after selection changes', async () => {
+  const { selectLocalComputer } = await import('../server/src/computers/local-access.js');
+  const b = bot('Pinned takeover');
+  selectLocalComputer('owner', true);
+  await tool('request_takeover').impl({ reason: 'Review my Mac screen.' }, ctx(b.id));
+  selectLocalComputer('owner', false);
+  await tool('request_takeover').impl({ reason: 'Review my cloud screen.' }, ctx(b.id));
+  assert.deepEqual(takeovers(b.id).map(c => c.computer), ['mac', 'cloud']);
+  selectLocalComputer('owner', true);
+  assert.deepEqual(takeovers(b.id).map(c => c.computer), ['mac', 'cloud']);
+  selectLocalComputer('owner', false);
+});
+
 test('a live wait_for_browser_access resumes at once on I\'m done, and a second click changes nothing', async t => {
   const b = bot('Fixture Waiting');
   const screen = mock.method(computers, 'screen', async () => ({ browser: async () => login }) as any);

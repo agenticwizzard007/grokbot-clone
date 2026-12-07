@@ -22,11 +22,12 @@ computersApi.get('/', c => {
   const access = localAccess(userId), grant = localGrant(userId), cloud = cloudComputerFor(userId);
   const bots = db.prepare("SELECT id, name FROM bots WHERE user_id=? AND COALESCE(kind,'agent')<>'room' AND COALESCE(hidden,0)=0 ORDER BY name").all(userId) as { id: string; name: string }[];
   const screens = cloud?.screens(userId) ?? [];
+  const cloudState = cloud?.state(userId);
   const pending = needsYou(userId).filter(item => item.type === 'approval' && item.seq !== null);
   return c.json({ revision: access.revision, selected: access.enabled ? 'mac' : 'cloud',
     mac: { available: grant.granted && grant.connected && nativeLocal.pairingInfo(userId).paired, stopped: !!nativeLocal.haltState(userId) },
-    cloud: cloud ? { ...cloud.state(userId), screens: bots.map(bot => ({ botId: bot.id, name: bot.name,
-      status: cloud.state(userId).status !== 'running' ? 'asleep' : screens.some(s => s.botId === bot.id && !s.closed) ? 'running' : 'closed' })) } : null,
+    cloud: cloudState ? { ...cloudState, screens: bots.map(bot => ({ botId: bot.id, name: bot.name,
+      status: cloudState.status !== 'running' ? (cloudState.status === 'suspended' ? 'asleep' : cloudState.status) : screens.some(s => s.botId === bot.id && !s.closed) ? 'running' : 'closed' })) } : null,
     approvals: pending.map(row => {
       const value = getRow(row.botId, row.seq!)!;
       return { row: value, computer: value.body.type === 'card' && value.body.card === 'approval' ? value.body.computer ?? executionComputerFor(userId) : executionComputerFor(userId),

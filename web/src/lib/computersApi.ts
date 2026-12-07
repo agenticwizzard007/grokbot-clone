@@ -2,7 +2,7 @@ import type { ComputerState, Row } from '@shared/types';
 export interface ComputerInventory {
   revision: number; selected: 'mac' | 'cloud';
   mac: { available: boolean; stopped: boolean };
-  cloud: (Omit<ComputerState, 'screens'> & { screens: { botId: string; name: string; status: 'running' | 'closed' | 'asleep' }[] }) | null;
+  cloud: (Omit<ComputerState, 'screens'> & { screens: { botId: string; name: string; status: ComputerState['status'] | 'closed' | 'asleep' }[] }) | null;
   approvals: { row: Row; computer: 'mac' | 'cloud'; botName: string }[];
 }
 async function request<T>(path = '', method = 'GET', body?: unknown): Promise<T> {

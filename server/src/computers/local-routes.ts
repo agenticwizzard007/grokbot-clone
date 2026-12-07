@@ -4,15 +4,18 @@ import { env } from '../env.js';
 import { getLive } from '../store.js';
 import { db } from '../db.js';
 import { hub } from '../lib/hub.js';
-import { localAccess, setLocalAccess } from './local-access.js';
+import { localAccess, localGrant, setLocalAccess } from './local-access.js';
 import { nativeLocal } from './local.js';
 import { closeComputerViewers, computers, defaultComputerKindFor } from './index.js';
 import { registerCompanion } from '../runtime/companion-registration.js';
 
 export function localComputerStatus(userId: string) {
   const state = nativeLocal.localProvider.state(userId);
+  const granted = localGrant(userId).granted && nativeLocal.pairingInfo(userId).paired;
   return {
-    enabled: localAccess(userId).enabled,
+    enabled: granted,
+    granted,
+    selected: localAccess(userId).enabled ? 'mac' as const : 'cloud' as const,
     paired: nativeLocal.pairingInfo(userId).paired,
     connected: nativeLocal.companionConnected(userId),
     device: state.device ?? null,

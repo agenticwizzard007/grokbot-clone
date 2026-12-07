@@ -105,11 +105,15 @@ Open **Computers** from the app menu, Settings, or Settings > Computer. The cano
 
 The shared inventory route is `GET /api/computers`. All three Computers routes require the existing session and derive ownership from it. Device-only Mac relay routes keep their device checks. Cross-account body fields never select another account's VM or Mac.
 
+`GET /api/computer/local` and `GET /api/mac/status` report `granted` for the retained consent and pairing, `selected` as `mac` or `cloud`, and the legacy `enabled` field as an alias for `granted`. Picking cloud must not make an older Mac app stop or pair again. Explicit cloud viewers keep their input bound to that cloud screen across selection changes. New takeover cards record their computer and always open that screen.
+
 ## Risky actions on your Mac
 
-Sensitive Mac actions ask for approval even with **Ask before computer use** off. This uses the existing approval cards and policies table, including Always allow and Don't allow. Cloud computer policy is unchanged.
+Sensitive Mac actions ask for approval even with **Ask before computer use** off. Always allow on these cards allows only that request and never saves a standing grant. Saved blocks still apply. Cloud computer policy is unchanged.
 
-The pure `isRiskyMacAction` classifier covers sudo, recursive deletion, deletion outside a Bot's folder, disk erase commands, recursive permission changes, process and service controls, defaults writes, forced git pushes, downloaded shell scripts, AppleScript, copying outside Downloads/Swarm, and opening System Settings. It is conservative for uncertain paths and is an approval classifier, not a shell sandbox.
+The pure `isRiskyMacAction` classifier covers destructive commands, indirect shell execution, downloaded scripts, sensitive system and account commands, forced git pushes, writes outside `~/Downloads/Swarm`, dotfile writes, and sensitive apps such as Terminal and System Settings. The Mac shell starts at home, so relative file paths ask too. It is conservative for uncertain paths and is an approval classifier, not a shell sandbox.
+
+Desktop typing, including typing into Terminal with `computer_type` or `computer_key`, is covered by **Ask before computer use** in Settings > Permissions.
 
 ## Remote control switch contract
 
@@ -117,7 +121,7 @@ The companion can include `remoteControl: false` in hello, and sends `{ "type": 
 
 When off, phone input, app and URL opening, and starting a Mac run return 409 with `error: "remote_off"`. Watch and control desktop sockets close immediately with 4403, "Remote control is off on your Mac". New sockets get the same close. Status reports `remoteControl: false`; the page says "Remote control is off on your Mac. Turn it on in the Swarm Mac app."
 
-Agent computer actions continue while remote control is off. Stop is the kill switch and stays available without rate limits. Remote control does not change consent, pairing or the selected execution target.
+Turning off phone control blocks the live screen and remote actions. Chatting with Bots from your phone still uses the selected computer. Use Stop to halt everything. Stop stays available without rate limits. Remote control does not change consent, pairing or the selected execution target.
 
 ## Native viewer DOM contract
 

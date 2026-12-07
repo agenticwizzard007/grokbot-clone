@@ -81,7 +81,7 @@ export function AppSettingsContent() {
             {section === 'usage' && <UsageSection />}
             {section === 'learning' && <LearningSettingsPanel />}
             {section === 'computers' && <ComputersSection />}
-            {section === 'computer' && <><Section title="Computers"><Card><p>View your Mac and every Bot screen on your cloud computer.</p><button type="button" className="cfg-btn cfg-btn--primary" onClick={() => useConfigUI.getState().openAppSettings('computers')}>Open Computers</button><p className="cfg-field__hint">Sensitive Mac actions ask first, even when Ask before computer use is off. Saved Always allow and Deny choices still apply.</p></Card></Section><ComputerSection /></>}
+            {section === 'computer' && <><Section title="Computers"><Card><p>View your Mac and every Bot screen on your cloud computer.</p><button type="button" className="cfg-btn cfg-btn--primary" onClick={() => useConfigUI.getState().openAppSettings('computers')}>Open Computers</button><p className="cfg-field__hint">Sensitive Mac actions ask each time. Desktop typing is covered by Ask before computer use in Permissions.</p><button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => useConfigUI.getState().openAppSettings('permissions')}>Open Permissions</button><p className="cfg-field__hint">Turning off phone control blocks the live screen and remote actions. Chatting with Bots from your phone still uses the selected computer. Use Stop to halt everything.</p></Card></Section><ComputerSection /></>}
             {section === 'messaging' && <MessagingSettings />}
             {section === 'permissions' && <PermissionsSection />}
             {section === 'apps' && <AppsSection />}
@@ -477,7 +477,7 @@ function LocalComputerSection({ details, detailsError, reload }: { details: Comp
   const [note, setNote] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<'stop' | 'disconnect' | 'cloud' | null>(null);
   const connected = computer?.status === 'running';
-  const nativeMac = !!details?.localComputer?.enabled;
+  const nativeMac = details?.localComputer?.selected ? details.localComputer.selected === 'mac' : !!details?.localComputer?.enabled;
   const fallbackName = details?.localComputer?.fallback === 'local' ? 'Your PC' : 'Cloud computer';
   const paired = !!details?.pairing?.paired;
   const here = details?.thisComputer;

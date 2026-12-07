@@ -41,7 +41,7 @@ function Computers({ account }: { account: string }) {
   const chat = (botId: string) => act(async () => { await select('cloud'); if (useStore.getState().user?.id === account) openConversation(botId); });
   if (!inventory || !mac) return <Section title="Computers"><Card><p role="status">{error || 'Loading computers...'}</p><button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => void load()}>Retry</button></Card></Section>;
   const cloud = inventory.cloud;
-  const cloudStatus = cloud?.status === 'running' ? 'Running' : ['starting', 'creating', 'resuming'].includes(cloud?.status ?? '') ? 'Starting' : 'Asleep';
+  const cloudStatus = cloud?.status === 'running' ? 'Running' : ['starting', 'creating', 'resuming'].includes(cloud?.status ?? '') ? 'Starting' : cloud?.status === 'error' ? 'Error' : cloud?.status === 'stopped' ? 'Stopped' : cloud?.status === 'suspending' ? 'Going to sleep' : cloud?.status === 'absent' ? 'Not started' : 'Asleep';
   const macStatus = mac.mac.stopped ? 'Stopped' : mac.mac.remoteControl === false ? 'Remote control off' : mac.mac.online ? 'Online' : 'Offline';
   const choose = (computer: 'mac' | 'cloud', disabled = false) => <label className="computers-choice"><input type="radio" name="agent-computer" aria-label={`Agents run here: ${computer === 'mac' ? 'Your Mac' : 'Cloud computer'}`} checked={inventory.selected === computer} disabled={busy || disabled} onChange={() => void act(() => select(computer))} /> Agents run here</label>;
   const approvals = (computer: 'mac' | 'cloud') => inventory.approvals.filter(item => item.computer === computer).map(({ row, botName }) => row.body.type === 'card' && row.body.card === 'approval' ? <div key={`${row.botId}:${row.seq}`} className="computers-approval"><p>{botName} needs approval</p><ApprovalCard body={row.body} /></div> : null);
@@ -57,7 +57,7 @@ function Computers({ account }: { account: string }) {
     </Card>{approvals('mac')}</Section>
     <Section title="Cloud computer"><Card>
       <Row leading={<Monitor size={22} aria-hidden />} title="Cloud computer" subtitle={cloud ? cloudStatus : 'Not available for this account'} trailing={cloud && choose('cloud')} />
-      {cloud && cloudStatus === 'Asleep' && <button type="button" className="cfg-btn cfg-btn--primary" disabled={busy} onClick={() => void act(() => computersApi.wake())}>Wake</button>}
+      {cloud && ['Asleep', 'Stopped', 'Error', 'Not started'].includes(cloudStatus) && <button type="button" className="cfg-btn cfg-btn--primary" disabled={busy} onClick={() => void act(() => computersApi.wake())}>Wake</button>}
       {cloud && <p>One screen per Bot. Watching never wakes the computer. It sleeps after the normal idle timeout.</p>}
       {cloud?.screens.map(screen => <div className="computers-bot-screen" key={screen.botId}>
         <strong>{screen.name}</strong><span>{cloudStatus !== 'Running' ? cloudStatus : screen.status === 'running' ? 'Running' : 'Screen closed'}</span>

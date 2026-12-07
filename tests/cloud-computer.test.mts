@@ -66,6 +66,7 @@ const home = path.join(root, 'agent-home');
 const runner = createJobRunner({ home, heartbeatSec: 1 });
 const sockets = new Set<WebSocket>();
 const requests: string[] = [];
+const viewerInputs: any[] = [];
 async function companion(token: string, mode: 'multi' | 'browser' = 'multi') {
   const ws = new WebSocket(`${origin}/api/companion`);
   sockets.add(ws);
@@ -76,6 +77,7 @@ async function companion(token: string, mode: 'multi' | 'browser' = 'multi') {
   ws.once('close', (code) => first({ code }));
   ws.on('message', async (raw) => {
     const msg = JSON.parse(String(raw));
+    if (msg.method === 'input') viewerInputs.push(msg.params);
     if (msg.type === 'welcome') { first(msg); ws.send(JSON.stringify({ event: 'browsers', bots: [] })); return; }
     if (msg.id === undefined) return;
     requests.push(msg.method);
@@ -844,4 +846,56 @@ test('shared Computers inventory never wakes; explicit Wake resumes the same acc
   assert.ok(lastAgentComputerUse('vm-sleep')! >= before);
   const limited = await api.request('/api/computers/cloud/wake', { method: 'POST', headers: { cookie } });
   assert.equal(limited.status, 429); assert.ok(limited.headers.get('Retry-After'));
+});
+
+test('inventory preserves non-running VM states on each Bot screen without waking', async () => {
+  const { computersApi } = await import('../server/src/computers/inventory-routes.js');
+  const { dropCompanion } = await import('../server/src/computers/local.js');
+  dropCompanion('lazy-user', 'fixture asleep');
+  const api = new Hono().route('/api/computers', computersApi);
+  for (const status of ['starting', 'stopped', 'error', 'creating', 'resuming', 'suspending', 'suspended']) {
+    db.prepare('UPDATE vms SET status=? WHERE user_id=?').run(status, 'lazy-user');
+    const res = await api.request('/api/computers', { headers: { cookie: `swarm_session=${lazySession}` } });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.cloud.status, status);
+    assert.ok(body.cloud.screens.length > 0);
+    assert.ok(body.cloud.screens.every((s: any) => s.status === (status === 'suspended' ? 'asleep' : status)), status);
+  }
+  db.prepare("UPDATE vms SET status='running' WHERE user_id='lazy-user'").run();
+});
+
+test('explicit cloud viewer input stays on its Bot screen after account selection changes', async () => {
+  const { selectLocalComputer } = await import('../server/src/computers/local-access.js');
+  const { createSession } = await import('../server/src/lib/auth.js');
+  const session = await new Hono().get('/', c => { createSession(c, 'vm-user'); return c.json({}); }).request('/');
+  const cookie = session.headers.getSetCookie().find(c => c.startsWith('swarm_session='))!.split(';')[0];
+  vmCompanion.ws.send(JSON.stringify({ event: 'browsers', bots: ['bot-vm-user'] }));
+  await until(() => computers.screens('vm-user').some(s => s.botId === 'bot-vm-user' && !s.closed));
+  const client = new WebSocket(`${origin}/api/bots/bot-vm-user/screen?mode=control&computer=cloud`, { headers: { cookie } });
+  sockets.add(client);
+  let initialized = false;
+  client.on('message', raw => { if (Buffer.from(raw as Buffer).length > 24) initialized = true; });
+  await once(client, 'open');
+  client.send(Buffer.concat([Buffer.from('RFB 003.008\n'), Buffer.from([1, 1])]));
+  await until(() => initialized);
+  const key = Buffer.alloc(8); key[0] = 4; key[1] = 1; key.writeUInt32BE(65, 4);
+  const before = viewerInputs.length;
+  client.send(key);
+  await until(() => viewerInputs.length > before);
+  try {
+    selectLocalComputer('vm-user', true);
+    const switched = viewerInputs.length;
+    key.writeUInt32BE(66, 4); client.send(key);
+    await until(() => viewerInputs.length > switched);
+    assert.equal(client.readyState, WebSocket.OPEN);
+    assert.equal(viewerInputs.at(-1).botId, 'bot-vm-user');
+    assert.equal(viewerInputs.at(-1).keysym, 66);
+    const screenshot = await routes.request('/api/bots/bot-vm-user/screenshot?computer=cloud', { headers: { cookie } });
+    assert.equal(screenshot.status, 200, 'the pinned cloud thumbnail also ignores the selected Mac');
+    assert.equal((await routes.request('/api/bots/bot-vm-user/screenshot?computer=cloud', { headers: { cookie: `swarm_session=${lazySession}` } })).status, 404, 'another account cannot read this screen');
+  } finally {
+    selectLocalComputer('vm-user', false);
+    client.close(); await once(client, 'close');
+  }
 });

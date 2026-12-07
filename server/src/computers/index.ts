@@ -160,7 +160,7 @@ export function attachComputerSockets(server: Server) {
       const unsubscribe = onSessionRevoked(sessionHash(sessionFromCookie(req.headers.cookie) ?? ''), close);
       const timer = setInterval(() => { if (!userFromCookieHeader(req.headers.cookie)) close(); }, 15_000).unref();
       client.once('close', () => { clearInterval(timer); unsubscribe(); });
-      void (explicitCloud ? cloudComputerFor(user.id)! : computers).viewer(client, user.id, bot.id, mode);
+      void (explicitCloud ? cloudComputerFor(user.id)! : computers).viewer(client, user.id, bot.id, mode, { selectionIndependent: explicitCloud });
     });
   });
   if (serverProvider.kind === 'local' || serverProvider.kind === 'cloudvm') attachCompanionSocket(server);

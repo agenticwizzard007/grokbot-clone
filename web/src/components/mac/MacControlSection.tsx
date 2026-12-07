@@ -134,6 +134,7 @@ function Linked({ status, reload, note, setNote }: { status: MacStatus; reload: 
         <Row leading={<SettingIcon icon={Laptop} />} title={<span className="settings-provider">{mac.name ?? 'Your Mac'} <span className={`cfg-chip mac-chip${mac.online ? ' is-online' : ''}`} data-testid="mac-online">{stopped ? 'Stopped' : mac.remoteControl === false ? 'Remote control off' : mac.online ? 'Online' : 'Offline'}</span></span>}
           subtitle={<span className="cfg-row__sub">{mac.controller ? `Controlled from ${mac.controller}` : mac.activity.length ? `${mac.activity.map(a => a.name).join(', ')} working` : `This device: ${status.device?.name ?? 'linked'}`}</span>} />
       </Card>
+      <p className="cfg-field__hint">Turning off phone control blocks the live screen and remote actions. Chatting with Bots from your phone still uses the selected computer. Use Stop to halt everything.</p>
       {mac.remoteControl === false && <p role="status">Remote control is off on your Mac. Turn it on in the Swarm Mac app.</p>}
       {!mac.selected && <button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => void act(async () => { const inventory = await computersApi.inventory(); await computersApi.select('mac', inventory.revision); reload(); })}>Run agents on this Mac</button>}
       {!mac.online && <OfflineBanner status={status} reload={reload} />}

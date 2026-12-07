@@ -976,6 +976,11 @@ function sessionSearchTitle(args: any): string {
 }
 
 export function policyFor(userId: string, toolName: string, args: any, botId?: string): { decision: Decision; key: string; toolkit?: string; title: string } {
+  if (toolMap.has(toolName) && usesMacFor(userId) && isRiskyMacAction(toolName, args)) {
+    const key = `mac-risk:${toolName}`;
+    const policy = db.prepare('SELECT mode FROM policies WHERE user_id=? AND tool=?').get(userId, key) as { mode: string } | undefined;
+    return { decision: policy?.mode === 'blocked' ? 'block' : 'ask', key, title: MAC_RISK_TITLE };
+  }
   if (!selectedCli(userId) && toolName === 'update_profile' && typeof args?.timezone === 'string' && args.timezone.trim()) {
     // Never let an old Always allow policy authorize future account-wide changes.
     return { decision: 'ask', key: 'update_profile:timezone', title: `change your account time zone to ${args.timezone.trim()}` };
@@ -1009,11 +1014,6 @@ export function policyFor(userId: string, toolName: string, args: any, botId?: s
   if (toolMap.has(toolName)) {
     // Bots' own computers run without approval by default. The account can opt in to asking first.
     const family = computerFamily(toolName);
-    if (usesMacFor(userId) && isRiskyMacAction(toolName, args)) {
-      const key = `mac-risk:${toolName}`;
-      const policy = db.prepare('SELECT mode FROM policies WHERE user_id=? AND tool=?').get(userId, key) as { mode: string } | undefined;
-      return { decision: policy?.mode === 'blocked' ? 'block' : policy?.mode === 'always_allow' ? 'allow' : 'ask', key, title: MAC_RISK_TITLE };
-    }
     if (family && accountPreferences(userId).askBeforeComputer) {
       const policy = db.prepare('SELECT mode FROM policies WHERE user_id=? AND tool=?').get(userId, family) as { mode: string } | undefined;
       return { decision: policy?.mode === 'blocked' ? 'block' : policy?.mode === 'always_allow' ? 'allow' : 'ask', key: family, title: computerPolicyTitle(userId, family) };

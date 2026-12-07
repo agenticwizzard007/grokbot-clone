@@ -123,7 +123,7 @@ test('Mac and VM connections coexist; terminal, browser and screenshot RPC go to
   assert.equal(vm.requests.length, 0);
   assert.equal((await (await localProvider.screen('a', 'bot-a')).shell!('pwd', 5)).output, 'vm');
   const status = await (await request('')).json();
-  assert.deepEqual(status, { enabled: true, paired: true, connected: true, device: { name: 'My Mac', platform: 'darwin-arm64' }, desktop: true, browser: true, fallback: 'cloudvm' });
+  assert.deepEqual(status, { enabled: true, granted: true, selected: 'mac', paired: true, connected: true, device: { name: 'My Mac', platform: 'darwin-arm64' }, desktop: true, browser: true, fallback: 'cloudvm' });
 });
 
 test('token scopes, desktop mode and initial expiration are enforced', async () => {

@@ -60,6 +60,7 @@ export interface DeviceHooks {
   closed?: (userId: string) => void;
 }
 export interface ViewerOptions {
+  selectionIndependent?: boolean;
   /** Checked on every input event; false drops the event (and the caller may close the socket). */
   allowInput?: () => boolean;
 }
@@ -465,7 +466,7 @@ async function viewer(client: WebSocket, userId: string, botId: string, mode: 'w
 
   const send = (b: Buffer) => { if (client.readyState === WebSocket.OPEN) client.send(b); };
   const input = (params: Record<string, unknown>) => {
-    if (closed || client.readyState !== WebSocket.OPEN || companions.get(userId) !== comp || (botId !== MAC_DESKTOP && localAccess(userId).revision !== revision)) return;
+    if (closed || client.readyState !== WebSocket.OPEN || companions.get(userId) !== comp || (!options.selectionIndependent && botId !== MAC_DESKTOP && localAccess(userId).revision !== revision)) return;
     if (DEVICE && halts.has(userId)) return;
     if (options.allowInput && !options.allowInput()) return;
     touch(userId, botId);

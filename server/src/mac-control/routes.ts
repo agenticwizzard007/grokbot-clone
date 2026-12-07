@@ -371,14 +371,17 @@ macControlApi.get('/status', (c) => {
   const device = current && current.userId === userId && !current.revokedAt ? current : null;
   const info = nativeLocal.deviceInfo(userId);
   const enabled = localAccess(userId).enabled;
+  const granted = localGrant(userId).granted && nativeLocal.pairingInfo(userId).paired;
   const halt = nativeLocal.haltState(userId);
   const prefs = macPreferences(userId);
   const bridge = cliStatus(userId) as { runtime: string; connected?: boolean; device?: string | null };
   return c.json({
+    granted, enabled: granted, selected: enabled ? 'mac' : 'cloud',
     remoteControl: nativeLocal.remoteControlAllowed(userId),
     linked: !!device,
     device: device ? publicDevice(device, device.id) : null,
     mac: {
+      granted, enabled: granted,
       selected: enabled,
       paired: nativeLocal.pairingInfo(userId).paired,
       online: !!info,
