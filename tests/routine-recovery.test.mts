@@ -1,3 +1,4 @@
+import { FLAG_METADATA, INTENDED_FLAG_DEFAULTS } from '../server/src/lib/flag-metadata.js';
 // Exercise the legacy recovery contract with the durable-runs rollback switch.
 process.env.SWARM_DURABLE_RUNS = '0';
 // S8 routine recovery (server/src/routine-recovery.ts, flag routine_recovery; limit schedules flag limit_schedules).
@@ -14,6 +15,8 @@ Object.assign(process.env, {
   ROUTINE_MIN_INTERVAL_MIN: '0', ROUTINE_MAX_RUNS_PER_DAY: '0', ROUTINE_PAUSE_IF_USER_IDLE_DAYS: '0',
 });
 for (const k of Object.keys(process.env)) if (k.startsWith('SWARM_FLAG_')) delete process.env[k];
+// Preserve this fixture's isolated baseline; each case opts its named gates in explicitly.
+for (const { feature } of FLAG_METADATA.productFlags) process.env[`SWARM_FLAG_${feature.toUpperCase()}`] = 'off';
 
 const { db, now } = await import('../server/src/db.js');
 await import('../server/src/db-config.js');
@@ -89,9 +92,9 @@ const enqueuedFor = (rt: string) => enqueued.filter(e => e.t.routineId === rt);
 const observations = (user: string, kind?: string) => db.prepare('SELECT * FROM gate_observations WHERE user_id=? AND flag=? AND (? IS NULL OR kind=?) ORDER BY created_at,rowid').all(user, 'routine_recovery', kind ?? null, kind ?? null) as any[];
 
 // ================= flags =================
-test('flags: routine_recovery and limit_schedules ship off', () => {
-  assert.equal(FLAGS.routine_recovery, 'off');
-  assert.equal(FLAGS.limit_schedules, 'off');
+test('flags: routine recovery defaults match the shipping inventory and explicit off wins', () => {
+  assert.equal(FLAGS.routine_recovery, INTENDED_FLAG_DEFAULTS.routine_recovery);
+  assert.equal(FLAGS.limit_schedules, INTENDED_FLAG_DEFAULTS.limit_schedules);
   assert.equal(flagMode('routine_recovery'), 'off');
 });
 

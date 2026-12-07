@@ -142,7 +142,7 @@ function account(mode: 'off' | 'log' | 'on') {
   db.prepare('INSERT INTO users(id,email,name,created_at) VALUES (?,?,?,?)').run(user, `${user}@example.com`, user, Date.now());
   db.prepare('INSERT INTO auth_sessions(token,user_id,created_at,expires_at) VALUES (session_hash(?),?,?,?)').run(`${user}-s`, user, Date.now(), Date.now() + 600_000);
   const bot = createBot(user, { name: `Strip ${n}`, isPrimary: true });
-  if (mode !== 'off') setOverride(user, 'routine_strip', mode);
+  setOverride(user, 'routine_strip', mode);
   const id = `rt_strip_${n}`;
   db.prepare("INSERT INTO routines(id,bot_id,name,prompt,schedule,timezone,enabled,created_at) VALUES (?,?,?,'Make report','0 18 * * *',?,1,?)").run(id, bot.id, `Report ${n}`, TZ, Date.now());
   created.push(id);

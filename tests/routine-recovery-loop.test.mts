@@ -1,3 +1,4 @@
+import { FLAG_METADATA } from '../server/src/lib/flag-metadata.js';
 // Exercise the legacy recovery contract with the durable-runs rollback switch.
 process.env.SWARM_DURABLE_RUNS = '0';
 // S8 through the real agent loop: a fake Responses endpoint injects the faults (tests/parity/fixtures/fake-model.mts).
@@ -12,6 +13,8 @@ import { startFakeModel, msg, call } from './parity/fixtures/fake-model.mts';
 const model = await startFakeModel();
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'routine-recovery-loop-'));
 for (const k of Object.keys(process.env)) if (k.startsWith('SWARM_FLAG_')) delete process.env[k];
+// Preserve this fixture's isolated baseline; each case opts its named gates in explicitly.
+for (const { feature } of FLAG_METADATA.productFlags) process.env[`SWARM_FLAG_${feature.toUpperCase()}`] = 'off';
 Object.assign(process.env, { NODE_ENV: 'test', SWARM_ROLE: 'standalone', SWARM_NO_SCHEDULER: '1',
   DB_PATH: path.join(temp, 'app.db'), FILES_DIR: path.join(temp, 'files'), SESSION_SECRET: 'routine-recovery-fixture',
   COMPUTER_PROVIDER: 'local', COMPOSIO_API_KEY: 'fixture', DIRECT_API_KEY: 'fixture', OPENROUTER_API_KEY: '',

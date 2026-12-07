@@ -44,8 +44,8 @@ function account(followups: 'off' | 'log' | 'on' = 'on', occurrences: 'off' | 'l
   const user = `u_fu_${++n}`;
   db.prepare('INSERT INTO users(id,email,name,created_at) VALUES (?,?,?,?)').run(user, `${user}@example.com`, user, Date.now());
   const bot = createBot(user, { name: `Bot ${n}`, isPrimary: true });
-  if (occurrences !== 'off') setOverride(user, 'routine_occurrences', occurrences);
-  if (followups !== 'off') setOverride(user, 'routine_followups', followups);
+  setOverride(user, 'routine_occurrences', occurrences);
+  setOverride(user, 'routine_followups', followups);
   return { user, bot: bot.id };
 }
 function routine(botId: string, name = 'Morning brief', schedule = '0 8 * * *') {

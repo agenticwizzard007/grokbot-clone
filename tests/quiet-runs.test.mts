@@ -56,7 +56,7 @@ function account(mode: 'off' | 'log' | 'on', tz = 'America/New_York') {
   db.prepare('INSERT INTO users(id,email,name,created_at,timezone) VALUES (?,?,?,?,?)').run(user, `${user}@example.test`, user, Date.now(), tz);
   const bot = createBot(user, { name: `Quiet bot ${n}`, isPrimary: true });
   db.prepare("UPDATE bot_setups SET onboarding_status='active',confirmed_at=? WHERE bot_id=?").run(Date.now(), bot.id);
-  if (mode !== 'off') setOverride(user, 'routine_quiet', mode);
+  setOverride(user, 'routine_quiet', mode);
   upsertLink(user, 'imessage', 'inkbox', { status: 'connected', phone: `1555000${String(n).padStart(4, '0')}` } as any);
   hub.subscribe(user, (ev: any) => { if (ev.type === 'draft' && ev.text) drafts.push({ botId: ev.botId, text: ev.text }); });
   return { user, bot: bot.id };

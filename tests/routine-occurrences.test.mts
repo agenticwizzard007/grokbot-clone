@@ -48,7 +48,7 @@ function account(mode: 'off' | 'log' | 'on') {
   const user = `u_occ_${++n}`;
   db.prepare('INSERT INTO users(id,email,name,created_at) VALUES (?,?,?,?)').run(user, `${user}@example.com`, user, Date.now());
   const bot = createBot(user, { name: `Bot ${n}`, isPrimary: true });
-  if (mode !== 'off') setOverride(user, 'routine_occurrences', mode);
+  setOverride(user, 'routine_occurrences', mode);
   return { user, bot: bot.id };
 }
 function routine(botId: string, schedule = '0 9 * * *', extra: { catchUp?: number; tz?: string } = {}) {
