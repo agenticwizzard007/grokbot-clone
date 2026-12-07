@@ -72,6 +72,7 @@ import { messageRefSchema } from './handoffs/handoff-service.js';
 import { vaultApi } from './vault/routes.js';
 import { limitApi } from './routes-limit.js';
 import { waitsApi } from './routes-waits.js';
+import { routineChecksApi } from './routes-routine-checks.js';
 import { jobsNotifyApi } from './routes-jobs.js';
 
 configureFlowRefresh(enqueueSystemRequest);
@@ -172,6 +173,7 @@ api.route('/', steerApi);
 api.route('/', limitApi);
 // Follow-ups (wait_until): the Bot settings list and Cancel (session required above).
 api.route('/', waitsApi);
+api.route('/', routineChecksApi);
 
 // The standalone service routers return records. Add the UI envelopes here while
 // retaining the record fields for existing API clients and the service tests.

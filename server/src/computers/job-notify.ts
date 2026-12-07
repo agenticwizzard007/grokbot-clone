@@ -265,7 +265,7 @@ export function drainJobNotes(time = clock()): Promise<string[]> {
         const job = getComputerJob(job_id);
         if (!job) continue;
         try {
-          if (flagMode('job_notify', job.user_id) !== 'on') { db.prepare("UPDATE computer_job_notify SET wake_state='dropped' WHERE job_id=? AND wake_state='due'").run(job_id); continue; }
+
           const notes = pendingNotes(job_id);
           const shown = jobNotifyRow(job_id)?.wake_text ?? jobEndedText(job.name, job.status, job.exit_code);
           const id = admitTurn(enqueue, job, { exit: true, shown, deliveryIds: notes.map(n => n.delivery_id), time });
@@ -277,7 +277,7 @@ export function drainJobNotes(time = clock()): Promise<string[]> {
         const job = getComputerJob(b.job_id);
         if (!job) continue;
         try {
-          if (flagMode('job_notify', job.user_id) !== 'on') { db.prepare("UPDATE job_note_events SET turn_state='dropped' WHERE job_id=? AND turn_state='pending'").run(job.id); continue; }
+
           const notes = pendingNotes(job.id);
           if (!notes.length) continue;
           const shown = notes.length === 1 ? jobNoteText(job.name, notes[0].text) : `${notes.length} notes from background job ${quoted(job.name)}.`;
@@ -308,7 +308,7 @@ export function noteJobEnded(job: ComputerJobRow, outcome: string, time = clock(
   if (!row) return null;
   revokeJobToken(job.id, outcome === 'cancelled' ? 'cancelled' : outcome === 'lost' ? 'lost' : 'ended', time);
   // A job the VM never started (its start failed) wakes nobody: the turn that started it already has the error.
-  if (!row.wake_on_exit || flagMode('job_notify', job.user_id) !== 'on' || (job.started_at === null && job.pid === null)) return null;
+  if (!row.wake_on_exit || (job.started_at === null && job.pid === null)) return null;
   const text = jobEndedText(job.name, outcome, job.exit_code);
   if (outcome !== 'cancelled') db.prepare("UPDATE computer_job_notify SET wake_state='due', wake_text=? WHERE job_id=? AND wake_state IS NULL").run(text, job.id);
   return text;

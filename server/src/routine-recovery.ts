@@ -23,7 +23,7 @@ import { assertTenant, isTenant, tenantId } from './deployment.js';
 import { legacyWorkHeld } from './security/legacy-work.js';
 import { botOccupied } from './coordination/requests.js';
 import { planHoldFor, planProvider, PLAN_HOLD_RECHECK_MS } from './providers/plan-holds.js';
-import { routineHoldRef } from './providers/plan-accounts.js';
+import { routineHoldRef, runHoldRef } from './providers/plan-accounts.js';
 import {
   busyDecision, BUSY_RECHECK_MS, clearOwnerNotices, failureStreak, isOwnerNoticeCause, pausedText, PAUSE_AFTER_FAILURES, planName,
   recentRunResults, selfCapLimit, sendOwnerNotice, parseLimitSchedule, isLimitScheduleFor,
@@ -37,10 +37,24 @@ addColumn('routine_executions', 'hold_until', 'INTEGER');
 addColumn('routine_executions', 'hold_since', 'INTEGER');
 addColumn('routine_executions', 'hold_count', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('routine_executions', 'retry_of', 'TEXT');
+addColumn('routine_executions', 'admitted_input', 'TEXT');
 addColumn('routine_executions', 'failure_signature', 'TEXT');
 addColumn('routine_executions', 'recovery_notice', 'INTEGER');
 db.exec("CREATE INDEX IF NOT EXISTS routine_execution_held ON routine_executions(hold_until) WHERE status='queued' AND hold_until IS NOT NULL");
 addColumn('routines', 'limit_cleared_through', 'INTEGER');
+// Capture reset events in the same transaction that clears a hold. Replacing the hold later cannot erase the promise.
+db.exec(`CREATE TABLE IF NOT EXISTS routine_limit_resets (
+ user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, provider TEXT NOT NULL, account_ref TEXT NOT NULL,
+ cleared_at INTEGER NOT NULL, resets_at INTEGER, PRIMARY KEY(user_id,provider,account_ref,cleared_at)
+);
+CREATE TRIGGER IF NOT EXISTS routine_limit_reset_receipt AFTER UPDATE OF cleared_at ON plan_limit_holds
+ WHEN NEW.cleared_at IS NOT NULL AND OLD.cleared_at IS NULL
+ BEGIN INSERT OR IGNORE INTO routine_limit_resets VALUES(NEW.user_id,NEW.provider,NEW.account_ref,NEW.cleared_at,NEW.resets_at); END;
+CREATE TRIGGER IF NOT EXISTS routine_limit_reset_import AFTER INSERT ON plan_limit_holds
+ WHEN NEW.cleared_at IS NOT NULL
+ BEGIN INSERT OR IGNORE INTO routine_limit_resets VALUES(NEW.user_id,NEW.provider,NEW.account_ref,NEW.cleared_at,NEW.resets_at); END;
+INSERT OR IGNORE INTO routine_limit_resets SELECT user_id,provider,account_ref,cleared_at,resets_at FROM plan_limit_holds WHERE cleared_at IS NOT NULL;`);
+
 
 const FLAG = 'routine_recovery' as const;
 const LIMIT_FLAG = 'limit_schedules' as const;
@@ -228,6 +242,13 @@ function insertRetry(run: ExecRow, at: number, note: string, reason: string, tim
     VALUES(?,?,?,?,?,?,?,'queued',?,?,?,?,?,?,?,?,?)`)
     .run(id, run.user_id, run.bot_id, run.routine_id, run.routine_name, retryFireKey(run.fire_key), run.kind, time, run.occurrence_key, run.definition_rev,
       run.report_state, note, reason, at, time, run.id).changes;
+  if (changes) {
+    const snapshot = db.prepare('SELECT admitted_input FROM routine_executions WHERE id=?').get(run.id) as { admitted_input: string | null };
+    // Old deployments already persisted the trigger in agent_jobs. Preserve it on upgrade too.
+    const prior = (run.job_id ? db.prepare('SELECT trigger FROM agent_jobs WHERE id=?').get(run.job_id) : undefined) as { trigger: string } | undefined;
+    db.prepare('UPDATE routine_executions SET admitted_input=? WHERE id=?').run(snapshot.admitted_input ?? prior?.trigger ?? null, id);
+    db.prepare('UPDATE routine_check_state SET pending_run_id=? WHERE user_id=? AND pending_run_id=?').run(id, run.user_id, run.id);
+  }
   return changes ? id : null;
 }
 
@@ -391,7 +412,9 @@ function admitHeld(id: string, time: number): boolean {
       } else db.prepare('UPDATE routine_executions SET hold_until=? WHERE id=?').run(time + PLAN_HOLD_RECHECK_MS, id);
       return false;
     }
-    const jobId = runtime.enqueue!(run.bot_id, { type: 'routine', routineId: run.routine_id, routineRunId: run.id, name: routine.name, prompt: routine.prompt });
+    const saved = (db.prepare('SELECT admitted_input FROM routine_executions WHERE id=?').get(id) as { admitted_input: string | null }).admitted_input;
+    const input = saved ? JSON.parse(saved) : { name: routine.name, prompt: routine.prompt };
+    const jobId = runtime.enqueue!(run.bot_id, { ...input, type: 'routine', routineId: run.routine_id, routineRunId: run.id });
     // A wait note (busy, usage limit) is stale once the run starts; retry and restart notes say why the row exists.
     db.prepare("UPDATE routine_executions SET hold_until=NULL,history_note=CASE WHEN hold_reason='busy' OR hold_reason LIKE 'usage_limit%' THEN NULL ELSE history_note END WHERE id=?").run(id);
     if (jobId) {
@@ -411,20 +434,24 @@ export const LIMIT_SCHEDULE_REPEAT = { once: 'Once', every: 'Every reset' } as c
 /** Admits one occurrence of each limit schedule per hold clear newer than the last one it saw. First sight never back-fills. */
 export function scanLimitSchedules(time = now()): number {
   let admitted = 0;
-  const rows = db.prepare("SELECT r.id,r.bot_id,r.schedule,r.timezone,r.limit_cleared_through,b.user_id FROM routines r JOIN bots b ON b.id=r.bot_id WHERE r.enabled=1 AND r.schedule LIKE 'limit:%'").all() as any[];
+  const rows = db.prepare("SELECT r.id,r.bot_id,r.schedule,r.timezone,r.created_at,r.limit_cleared_through,b.user_id FROM routines r JOIN bots b ON b.id=r.bot_id WHERE r.enabled=1 AND r.schedule LIKE 'limit:%'").all() as any[];
   for (const r of rows) {
     const s = parseLimitSchedule(r.schedule);
     if (!s || !tenantScoped(r.user_id) || legacyWorkHeld(r.user_id) || flagMode(LIMIT_FLAG, r.user_id) !== 'on') continue;
     assertTenant(r.user_id);
-    if (r.limit_cleared_through === null) { db.prepare('UPDATE routines SET limit_cleared_through=? WHERE id=?').run(time, r.id); continue; }
-    const clear = db.prepare('SELECT cleared_at,resets_at FROM plan_limit_holds WHERE user_id=? AND provider=? AND cleared_at IS NOT NULL AND cleared_at>? AND cleared_at<=? ORDER BY cleared_at DESC LIMIT 1')
-      .get(r.user_id, s.provider, r.limit_cleared_through, time) as { cleared_at: number; resets_at: number | null } | undefined;
+    if (r.limit_cleared_through === null) r.limit_cleared_through = r.created_at;
+    const clear = db.prepare('SELECT cleared_at,resets_at FROM routine_limit_resets WHERE user_id=? AND provider=? AND account_ref=? AND cleared_at>? AND cleared_at<=? ORDER BY cleared_at LIMIT 1')
+      .get(r.user_id, s.provider, runHoldRef(r.user_id, s.provider, r.bot_id), r.limit_cleared_through, time) as { cleared_at: number; resets_at: number | null } | undefined;
     if (!clear || !runtime.runRoutine) continue;
-    db.prepare('UPDATE routines SET limit_cleared_through=? WHERE id=?').run(clear.cleared_at, r.id);
-    const result = runtime.runRoutine(r.id, 'schedule', { fireKey: `limit:${clear.cleared_at}`, historyNote: limitRanNote(s.provider, clear.resets_at ?? clear.cleared_at, r.timezone || 'UTC') });
-    observe({ flag: LIMIT_FLAG, kind: s.repeat, decision: result.ok ? 'admitted' : 'skipped', userId: r.user_id, botId: r.bot_id, detail: { routineId: r.id, clearedAt: clear.cleared_at, reason: result.ok ? null : result.reason } });
-    if (result.ok) admitted++;
-    if (s.repeat === 'once') { db.prepare('UPDATE routines SET enabled=0 WHERE id=?').run(r.id); try { runtime.unschedule?.(r.id); } catch { /* disabled */ } }
+    db.transaction(() => {
+      const result = runtime.runRoutine!(r.id, 'schedule', { fireKey: `limit:${clear.cleared_at}`, historyNote: limitRanNote(s.provider, clear.resets_at ?? clear.cleared_at, r.timezone || 'UTC') });
+      observe({ flag: LIMIT_FLAG, kind: s.repeat, decision: result.ok ? 'admitted' : 'deferred', userId: r.user_id, botId: r.bot_id, detail: { routineId: r.id, clearedAt: clear.cleared_at, reason: result.reason ?? null } });
+      if (!result.ok) return; // busy or full queue: retain this reset until it is admitted
+      db.prepare('UPDATE routines SET limit_cleared_through=? WHERE id=?').run(clear.cleared_at, r.id);
+      admitted++;
+      if (s.repeat === 'once') db.prepare('UPDATE routines SET enabled=0 WHERE id=?').run(r.id);
+    }).immediate();
+
   }
   return admitted;
 }

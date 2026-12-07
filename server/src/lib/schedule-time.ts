@@ -61,10 +61,36 @@ const localKey = (wall: number) => new Date(wall).toISOString().slice(0, 16).rep
 /** UTC frame wall value of a local "YYYY-MM-DD HH:MM". */
 const wallFromKey = (key: string) => Date.parse(`${key.slice(0, 10)}T${key.slice(11, 16)}:00Z`);
 
+const MACROS: Record<string, string> = {
+  '@yearly': '0 0 1 1 *', '@annually': '0 0 1 1 *', '@monthly': '0 0 1 * *',
+  '@weekly': '0 0 * * 0', '@daily': '0 0 * * *', '@midnight': '0 0 * * *', '@hourly': '0 * * * *',
+};
+export function normalizeSchedule(schedule: string): string {
+  const value = schedule.trim();
+  if (value.startsWith('@')) {
+    const cron = MACROS[value.toLowerCase()];
+    if (!cron) throw new Error('Unsupported schedule macro. Use hourly, daily, weekly, monthly or yearly.');
+    return cron;
+  }
+  if (/^\d{4}-/.test(value)) {
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})?$/.test(value) || !Number.isFinite(Date.parse(/[Zz]|[+-]\d{2}:\d{2}$/.test(value) ? value : value + 'Z')))
+      throw new Error('Use an ISO date and time, with an optional UTC offset.');
+    return value;
+  }
+  const fields = value.split(/\s+/);
+  if (fields.length !== 5 && fields.length !== 6) throw new Error('Use a five or six field cron schedule.');
+  return value;
+}
+export function validateRoutineSchedule(schedule: string, timezone: string) {
+  new Intl.DateTimeFormat('en-US', { timeZone: timezone });
+  const value = normalizeSchedule(schedule);
+  new Cron(value, { paused: true, timezone });
+}
+
 export const isOneTimeSchedule = (schedule: string) => /^\d{4}-\d{2}-\d{2}T/.test(schedule.trim());
 /** Hour field "*": the schedule fires at least every hour and follows elapsed time. */
 export function isElapsedSchedule(schedule: string) {
-  const fields = schedule.trim().split(/\s+/);
+  const fields = normalizeSchedule(schedule).split(/\s+/);
   if (fields.length < 5 || fields[0].startsWith('@')) return false;
   const hour = fields.length >= 6 ? fields[2] : fields[1];
   return hour === '*';
@@ -96,7 +122,13 @@ function* wallSlots(schedule: string, tz: string, wallFrom: number, wallTo: numb
  * either. One-time and elapsed time schedules are computed by croner in the zone (already D5 compatible).
  */
 export function scheduleSlotsBetween(schedule: string, tz: string, from: number, to: number): SlotSummary | null {
-  if (isOneTimeSchedule(schedule) || isElapsedSchedule(schedule)) {
+  schedule = normalizeSchedule(schedule);
+  if (isOneTimeSchedule(schedule)) {
+    const explicit = /(?:Z|[+-]\d{2}:\d{2})$/.test(schedule);
+    const instant = explicit ? Date.parse(schedule) : wallToInstant(Date.parse(schedule + 'Z'), tz).instant;
+    return summarize([instant], from, to);
+  }
+  if (isElapsedSchedule(schedule)) {
     const cron = new Cron(schedule, { timezone: tz, paused: true });
     const zoned = function* () {
       let n = 0;
@@ -112,7 +144,13 @@ export function scheduleSlotsBetween(schedule: string, tz: string, from: number,
  * the missing wall time (UTC frame). Otherwise null.
  */
 export function gapWallFor(schedule: string, tz: string, instant: number): number | null {
-  if (isOneTimeSchedule(schedule) || isElapsedSchedule(schedule)) return null;
+  schedule = normalizeSchedule(schedule);
+  if (isOneTimeSchedule(schedule)) {
+    if (/(?:Z|[+-]\d{2}:\d{2})$/.test(schedule)) return null;
+    const wall = Date.parse(schedule + 'Z'), mapped = wallToInstant(wall, tz);
+    return mapped.gap && mapped.instant === instant ? wall : null;
+  }
+  if (isElapsedSchedule(schedule)) return null;
   const wallAt = wallOf(instant, tz), wallBefore = wallOf(instant - MINUTE, tz);
   if (wallAt - wallBefore <= MINUTE) return null; // no clock jump right before this instant
   try {

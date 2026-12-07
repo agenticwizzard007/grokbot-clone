@@ -10,8 +10,11 @@ Object.assign(process.env, { NODE_ENV: 'test', SWARM_ROLE: 'standalone', SWARM_N
   DB_PATH: path.join(root, 'app.db'), FILES_DIR: path.join(root, 'files'), SESSION_SECRET: 'launch-test-only',
   COMPUTER_PROVIDER: 'local', COMPOSIO_API_KEY: '', ROUTINE_MIN_INTERVAL_MIN: '0',
   ROUTINE_MAX_RUNS_PER_DAY: '0', ROUTINE_PAUSE_IF_USER_IDLE_DAYS: '0' });
-for (const m of fs.readFileSync(new URL('../server/src/lib/flags.ts', import.meta.url), 'utf8')
-  .split('export const FLAGS = {')[1].split('} as const')[0].matchAll(/^\s+(\w+): 'off',/gm)) process.env[`SWARM_FLAG_${m[1].toUpperCase()}`] = 'on';
+const metadataPath = new URL('../server/src/lib/flag-metadata.json', import.meta.url);
+const productFlags: string[] = fs.existsSync(metadataPath)
+  ? JSON.parse(fs.readFileSync(metadataPath, 'utf8')).productFlags.map((f: { feature: string }) => f.feature)
+  : Object.keys((await import('../server/src/lib/flags.js')).FLAGS).filter(name => name !== 'boot');
+for (const name of productFlags) process.env[`SWARM_FLAG_${name.toUpperCase()}`] = 'on';
 const { db } = await import('../server/src/db.js');
 await import('../server/src/db-config.js');
 const { createBot } = await import('../server/src/bots.js');

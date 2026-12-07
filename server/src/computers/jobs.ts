@@ -240,7 +240,7 @@ export async function startComputerJob(ctx: { userId: string; botId: string; job
     .run(id, ctx.userId, ctx.botId, ctx.jobId ?? null, redactJobText(name), redactJobText(command).slice(0, 2000), limit ? limit * 60 : null, now(), now());
   let row = getComputerJob(id)!;
   // S15 (MPR-07.1): with job_notify on, the job gets a notify URL and its own token (stored only as a hash).
-  const notifyEnv = flagMode('job_notify', ctx.userId) === 'on' ? mintJobToken(row, { wakeOnExit: input.wakeOnExit === true }) : null;
+  const notifyEnv = flagMode('job_notify', ctx.userId) === 'on' ? mintJobToken(row, { wakeOnExit: input.wakeOnExit === true && flagMode('bot_waits', ctx.userId) === 'on' }) : null;
   emit(row);
   try {
     const st = await rpc(screen, 'start', { jobId: id, command: script, ...(notifyEnv ? { env: notifyEnv } : {}) }, 45_000) as VmJobStatus;

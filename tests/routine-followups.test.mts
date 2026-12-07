@@ -277,7 +277,7 @@ test('the tools are offered only on routine turns, with effect classes, and only
   assert.deepEqual(followupTools(c.bot, { userId: c.user, jobId: evJob }), []);
 });
 
-test('flag off: no follow-up rows are promoted and the scan is unchanged', () => {
+test('flag off: accepted follow-ups drain once and new promises are refused', () => {
   const a = account('on'), id = routine(a.bot, 'Was on');
   routines.scanRoutineOccurrences(at('Mon', '07:59:30'));
   routines.scanRoutineOccurrences(at('Mon', '08:00:20'));
@@ -286,7 +286,11 @@ test('flag off: no follow-up rows are promoted and the scan is unchanged', () =>
   finish(id);
   setOverride(a.user, 'routine_followups', 'off');
   routines.scanRoutineOccurrences(at('Mon', '08:31:20'));
+  assert.ok(activeRun(id));
+  assert.equal(ask(a, activeRun(id).job_id, 30, at('Mon', '08:32:00')).ok, false);
+  assert.equal((db.prepare('SELECT status FROM routine_followups WHERE routine_id=?').get(id) as any).status, 'queued');
+  assert.equal((db.prepare("SELECT COUNT(*) n FROM routine_occurrences WHERE routine_id=? AND occurrence_key LIKE 'again:%' AND status='admitted'").get(id) as any).n, 1);
+  finish(id);
+  routines.scanRoutineOccurrences(at('Mon', '08:33:00'));
   assert.equal(activeRun(id), undefined);
-  assert.equal((db.prepare('SELECT status FROM routine_followups WHERE routine_id=?').get(id) as any).status, 'waiting');
-  assert.equal(db.prepare("SELECT 1 FROM routine_occurrences WHERE routine_id=? AND occurrence_key LIKE 'again:%'").get(id), undefined);
 });

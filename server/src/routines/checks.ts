@@ -31,6 +31,7 @@ import { assertTenant, isTenant, tenantId } from '../deployment.js';
 import { flagMode, isOn, observe, type FlagMode } from '../lib/flags.js';
 import { newId } from '../lib/ids.js';
 import { redactValue } from '../activity/redact.js';
+import { runDispatches, writeDispatched } from '../routine-recovery.js';
 import { withRun } from '../agent/run-scope.js';
 
 const FLAG = 'routine_checks';
@@ -64,6 +65,7 @@ CREATE TABLE IF NOT EXISTS routine_check_ticks (
   items INTEGER NOT NULL DEFAULT 0, run_id TEXT, occurrence_key TEXT, note TEXT, error TEXT
 );
 CREATE INDEX IF NOT EXISTS routine_check_ticks_owner ON routine_check_ticks(user_id, routine_id, checked_at);`);
+addColumn('routine_check_state', 'shadow_cursor', 'TEXT');
 
 // ---------- sources ----------
 
@@ -150,6 +152,7 @@ export function setRoutineChecks(userId: string, routineId: string, sources: unk
   if (!r) throw new Error('No such routine.');
   if (!Array.isArray(sources) || sources.length > MAX_SOURCES) throw new Error(`A routine can have at most ${MAX_SOURCES} checks.`);
   const list = sources.map(s => normalizeSource(s, userId, routineId));
+  if (loadState(routineId, userId)?.pending_run_id) throw new Error('Finish or cancel the current checked run before changing its sources.');
   const baseline: Cursor = {};
   for (const s of list) if (s.source === 'routine_runs') baseline[sourceKey(s)] = { after: time };
   db.transaction(() => {
@@ -262,13 +265,28 @@ async function readSource(userId: string, s: CheckSource, cursor: Cursor | undef
     if (s.source === 'app_new') {
       const args = { ...(s.arguments ?? {}) };
       if (s.sinceArg && typeof cursor?.since === 'string') args[s.sinceArg] = cursor.since;
-      const input = { connectionId: s.connectionId, toolSlug: s.toolSlug, arguments: args };
-      const result = checkTestHooks.app ? await checkTestHooks.app(userId, input)
-        : await (await import('../composio.js')).executeComposio(userId, 'SWARM_APPS_EXECUTE', { connectionId: s.connectionId, revision: 1, tool_slug: s.toolSlug, arguments: args }, { readOnly: true });
-      if (result.successful === false || result.error) return { ok: false, reason: 'the app returned an error' };
-      if (hasMorePages(result.data)) return { ok: false, reason: 'the app returned a partial page; this check needs a complete result' };
+      const pages: Record<string, unknown>[] = [];
+      const tokens = new Set<string>();
+      for (let page = 0; ; page++) {
+        const input = { connectionId: s.connectionId, toolSlug: s.toolSlug, arguments: { ...args } };
+        const result = checkTestHooks.app ? await checkTestHooks.app(userId, input)
+          : await (await import('../composio.js')).executeComposio(userId, 'SWARM_APPS_EXECUTE', { connectionId: s.connectionId, revision: 1, tool_slug: s.toolSlug, arguments: input.arguments }, { readOnly: true });
+        if (result.successful === false || result.error) return { ok: false, reason: 'the app returned an error' };
+        if (s.itemsPath && !Array.isArray(pathValue(result.data, s.itemsPath))) return { ok: false, reason: 'the configured items field is not a list; edit this check' };
+        pages.push(...appItems(result.data, s.itemsPath));
+        if (!hasMorePages(result.data)) break;
+        // Provider contracts are explicit. Unknown partial responses never move progress.
+        const pagination = s.toolSlug === 'GMAIL_FETCH_EMAILS' ? { field: 'page_token', token: pathValue(result.data, 'nextPageToken') ?? pathValue(result.data, 'next_page_token') }
+          : s.toolSlug === 'SLACK_LIST_MESSAGES' ? { field: 'cursor', token: pathValue(result.data, 'response_metadata.next_cursor') } : null;
+        if (!pagination || typeof pagination.token !== 'string' || !pagination.token)
+          return { ok: false, reason: 'the app returned a partial page; choose a supported paginated tool or narrow the check' };
+        if (tokens.has(pagination.token) || page >= 9 || pages.length > 1000)
+          return { ok: false, reason: 'the app returned a partial page repeatedly or exceeded the check limit; narrow the check' };
+        tokens.add(pagination.token);
+        args[pagination.field] = pagination.token;
+      }
       const idField = s.idField ?? 'id';
-      const items = appItems(result.data, s.itemsPath).map(item => ({ item, id: String(pathValue(item, idField) ?? createHash('sha256').update(JSON.stringify(item)).digest('hex').slice(0, 24)) }));
+      const items = pages.map(item => ({ item, id: String(pathValue(item, idField) ?? createHash('sha256').update(JSON.stringify(item)).digest('hex').slice(0, 24)) }));
       const since = new Date(time).toISOString();
       const prior = Array.isArray(cursor?.seen) ? cursor!.seen as string[] : null;
       if (!prior) return { ok: true, items: [], next: { since, seen: seenNext(items.map(i => i.id), []) } };
@@ -332,7 +350,7 @@ const localDay = (time: number, tz: string) =>
 
 // ---------- state ----------
 
-interface StateRow { user_id: string; routine_id: string; cursor: string | null; pending_cursor: string | null; pending_run_id: string | null; failures: number; next_check_at: number | null }
+interface StateRow { user_id: string; routine_id: string; cursor: string | null; shadow_cursor?: string | null; pending_cursor: string | null; pending_run_id: string | null; failures: number; next_check_at: number | null }
 const loadState = (routineId: string, userId: string) => db.prepare('SELECT * FROM routine_check_state WHERE routine_id=? AND user_id=?').get(routineId, userId) as StateRow | undefined;
 const json = (s: string | null | undefined): Cursor => { try { const v = s ? JSON.parse(s) : {}; return isObj(v) ? v : {}; } catch { return {}; } };
 function saveState(userId: string, routineId: string, patch: Partial<Omit<StateRow, 'user_id' | 'routine_id'>> & { last_error?: string | null; last_checked_at?: number }, time: number) {
@@ -353,9 +371,13 @@ const TERMINAL = new Set(['completed', 'failed', 'unknown', 'cancelled']);
 export function settleCheckCursor(userId: string, runId: string): 'committed' | 'released' | 'pending' | null {
   const s = db.prepare('SELECT routine_id,pending_cursor FROM routine_check_state WHERE user_id=? AND pending_run_id=?').get(userId, runId) as { routine_id: string; pending_cursor: string | null } | undefined;
   if (!s) return null;
-  const run = db.prepare('SELECT status FROM routine_executions WHERE id=? AND user_id=?').get(runId, userId) as { status: string } | undefined;
+  const run = db.prepare('SELECT status,bot_id FROM routine_executions WHERE id=? AND user_id=?').get(runId, userId) as { status: string; bot_id: string } | undefined;
   const status = run?.status ?? 'unknown';
   if (!TERMINAL.has(status)) return 'pending';
+  if (run && (status === 'unknown' || status === 'failed') && writeDispatched(runDispatches({ id: runId, user_id: userId, bot_id: run.bot_id }))) {
+    saveState(userId, s.routine_id, { last_error: 'The previous run may have changed something. Review its result before checking these items again.' }, now());
+    return 'pending';
+  }
   const time = now();
   if (status === 'completed') {
     db.prepare('UPDATE routine_check_state SET cursor=pending_cursor,pending_cursor=NULL,pending_run_id=NULL,updated_at=? WHERE routine_id=? AND user_id=? AND pending_run_id=?').run(time, s.routine_id, userId, runId);
@@ -396,7 +418,7 @@ export const checksOn = (userId: string) => isOn(FLAG, userId);
 
 // ---------- the gate and the check ----------
 
-type RunOptions = { fireKey?: string; occurrenceKey?: string; definitionRev?: number; historyNote?: string; reportState?: string; checkData?: string };
+type RunOptions = { admissionWindow?: number; fireKey?: string; occurrenceKey?: string; definitionRev?: number; historyNote?: string; reportState?: string; checkData?: string };
 export type CheckGate = { action: 'proceed' } | { action: 'defer'; reason: string };
 
 const inflight = new Map<string, Promise<void>>();
@@ -431,7 +453,17 @@ export function routineCheckGate(input: { userId: string; routine: { id: string;
     return { action: 'proceed' };
   }
   const state = loadState(routineId, input.userId);
-  if (state?.pending_run_id && settleCheckCursor(input.userId, state.pending_run_id) === 'pending') return { action: 'defer', reason: 'its previous run is still going' };
+  if (state?.pending_run_id && settleCheckCursor(input.userId, state.pending_run_id) === 'pending') {
+    // Let overlap decide skip, queue or supersession, retaining the exact checked batch.
+    const run = db.prepare('SELECT admitted_input,status FROM routine_executions WHERE id=? AND user_id=?').get(state.pending_run_id, input.userId) as { admitted_input: string | null; status: string } | undefined;
+    const prompt = run?.admitted_input ? JSON.parse(run.admitted_input).prompt : undefined;
+    const fence = typeof prompt === 'string' ? prompt.indexOf(FENCE_OPEN) : -1;
+    if (run?.status === 'waiting' && input.options.occurrenceKey && flagMode('routine_overlap', input.userId) === 'on' && fence >= 0) {
+      input.options.checkData = '\n\n' + prompt.slice(fence);
+      return { action: 'proceed' };
+    }
+    return { action: 'defer', reason: 'its previous run is still going' };
+  }
   if (state?.next_check_at && state.next_check_at > now()) return { action: 'defer', reason: 'waiting to check the source again' };
   start(routineId, () => check(input.userId, routineId, 'on', input.options));
   return { action: 'defer', reason: 'checking the source first' };
@@ -442,7 +474,8 @@ async function check(userId: string, routineId: string, mode: 'log' | 'on', opti
   if (!begin || !begin.enabled) return;
   const sources = parseChecks(begin.checks);
   if (!sources.length) return;
-  const cursor = json(loadState(routineId, userId)?.cursor);
+  const priorState = loadState(routineId, userId);
+  const cursor = json(mode === 'log' ? priorState?.shadow_cursor : priorState?.cursor);
   const readAt = now();
   const results: { source: CheckSource; key: string; result: ReadResult }[] = [];
   for (const source of sources) {
@@ -459,14 +492,14 @@ async function check(userId: string, routineId: string, mode: 'log' | 'on', opti
     observe({ flag: FLAG, kind: 'routine_check', decision, userId, botId: begin.bot_id, detail: { routineId, items: items.length, sources: sources.map(s => s.source),
       ...(failed && !failed.result.ok ? { reason: failed.result.reason } : {}) } });
     // Shadow cursor only: on mode reads it, log never gates on it.
-    if (!failed) db.transaction(() => saveState(userId, routineId, { cursor: JSON.stringify(next), last_checked_at: readAt }, now()))();
+    if (!failed) db.transaction(() => saveState(userId, routineId, { shadow_cursor: JSON.stringify(next), last_checked_at: readAt }, now()))();
     return;
   }
   if (!runRoutineFn) return;
   db.transaction(() => {
     const r = db.prepare('SELECT r.*,b.user_id FROM routines r JOIN bots b ON b.id=r.bot_id WHERE r.id=? AND b.user_id=?').get(routineId, userId) as any;
     // Edited, paused or deleted while reading: this read answers nothing.
-    if (!r || !r.enabled || r.checks !== begin.checks || (r.revision ?? 1) !== (begin.revision ?? 1)) return;
+    if (!r || !r.enabled || flagMode(FLAG, userId) !== 'on' || r.checks !== begin.checks || (r.revision ?? 1) !== (begin.revision ?? 1)) return;
     const tz = r.timezone || 'UTC', time = now();
     const occurrence = options.occurrenceKey && db.prepare("SELECT 1 FROM routine_occurrences WHERE routine_id=? AND occurrence_key=? AND status='pending'").get(routineId, options.occurrenceKey)
       ? options.occurrenceKey : null;

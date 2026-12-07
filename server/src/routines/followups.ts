@@ -125,7 +125,7 @@ export function followupsOn(userId: string | undefined) {
 
 /** Only an accepted, persisted promise can bypass ordinary periodic checks. */
 export function promisedFollowup(userId: string, routineId: string, key?: string) {
-  return !!key && followupsOn(userId) && !!db.prepare("SELECT 1 FROM routine_followups WHERE user_id=? AND routine_id=? AND occurrence_key=? AND status='queued'").get(userId, routineId, key);
+  return !!key && !!db.prepare("SELECT 1 FROM routine_followups WHERE user_id=? AND routine_id=? AND occurrence_key=? AND status='queued'").get(userId, routineId, key);
 }
 
 /** The routine run a job belongs to, when it is a real run (not an S6 test run) of a scheduled (not event) routine. */
@@ -215,7 +215,7 @@ export function saveRoutineNote(input: { userId: string; botId: string; jobId?: 
  * an edited routine, or found later than the catch-up window, is dropped instead. Only acts in on mode.
  */
 export function promoteDueFollowups(routineId: string, userId: string, occurrenceMode: string, time: number) {
-  if (occurrenceMode !== 'on' || flagMode(FLAG, userId) !== 'on') return;
+  if (occurrenceMode !== 'on') return;
   const r = routineFor(routineId);
   if (!r || r.user_id !== userId) return;
   const rev = r.revision ?? 1;
