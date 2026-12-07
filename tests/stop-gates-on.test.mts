@@ -303,6 +303,23 @@ test('chat-5: inline text never backs sending, saving, scheduling or creating an
   assert.equal(evaluateStopGates({ replyText: 'Remaining work:\n- [ ] Send the summary', dispatches: [] }, ['open_checklist'])[0].decision, 'fire');
 });
 
+test('chat-5 verifier: promise-only replies and stored draft claims continue before publication', async () => {
+  await withModes({ stop_gates: 'on' }, async () => {
+    for (const [reply, kind] of [
+      ['Let me check your calendar now. This will only take a minute.', 'announced_action'],
+      ["I've updated the draft: Hello Bob, please review the numbers.", 'unbacked_claim'],
+    ]) {
+      const id = bot();
+      const corrected = 'Here is the draft for you to review: Hello Bob.';
+      const v = await turn(id, 'Help with my draft and calendar.', (_body, i) => ({ output: [msg(i ? corrected : reply)] }));
+      assert.equal(v.requests.length, 2, reply);
+      assert.deepEqual(v.shown, [corrected]);
+      assert.deepEqual(v.hidden, [reply]);
+      assert.ok(observations(id).some(r => r.kind === kind && r.decision === 'fire'), reply);
+    }
+  });
+});
+
 test('chat-6: rejected final rows are internal from their first publication, including during setup', async () => {
   await withModes({ stop_gates: 'on' }, async () => {
     for (const configuring of [false, true]) {

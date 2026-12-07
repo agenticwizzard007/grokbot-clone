@@ -37,9 +37,9 @@ const d = (tool: string, state: TurnDispatch['state'] = 'completed', slug?: stri
   ({ id: `call_${++n}`, tool, ...(slug ? { slug } : {}), state, effect: effectOf(tool, slug ? { tool_slug: slug } : {}) });
 const { FIRE, PASS } = await import('./fixtures/stop-gate-labels.mts');
 
-test('labeled set: 60 replies, 30 fire and 30 do not, precision and recall at least 0.9', t => {
-  assert.equal(FIRE.length, 30);
-  assert.equal(PASS.length, 30);
+test('labeled corpus: zero false positives and zero misses', t => {
+  assert.ok(FIRE.length >= 34);
+  assert.ok(PASS.length >= 38);
   let tp = 0, fp = 0, fn = 0;
   const misses: string[] = [];
   for (const c of [...FIRE, ...PASS]) {
@@ -54,8 +54,8 @@ test('labeled set: 60 replies, 30 fire and 30 do not, precision and recall at le
   t.diagnostic(line);
   console.log(line);
   for (const miss of misses) t.diagnostic(miss);
-  assert.ok(precision >= 0.9, line);
-  assert.ok(recall >= 0.9, line);
+  assert.equal(fp, 0, misses.join("\n") || line);
+  assert.equal(fn, 0, misses.join("\n") || line);
 });
 
 test('the two real missed promises fire as follow_up with no scheduling call', () => {

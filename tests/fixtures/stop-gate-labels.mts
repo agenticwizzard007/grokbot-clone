@@ -1,4 +1,4 @@
-// Shared S13 labeled corpus: 30 real misses and 30 benign replies. Keep labels independent of detectors.
+// Shared S13 labeled corpus. Keep labels independent of detectors.
 import { effectOf } from '../../server/src/agent/effects.js';
 import type { TurnDispatch, GateKind } from '../../server/src/agent/stop-gates.js';
 let n = 0;
@@ -7,6 +7,10 @@ const d = (tool: string, state: TurnDispatch['state'] = 'completed', slug?: stri
 type Case = { reply: string; fire: GateKind | null; dispatches?: TurnDispatch[]; note?: string };
 
 export const FIRE: Case[] = [
+  { reply: 'Let me check your calendar now. This will only take a minute.', fire: 'announced_action', note: 'launch verifier: reassurance does not complete an action' },
+  { reply: "I've updated the draft: Hello Bob, please review the numbers.", fire: 'unbacked_claim', note: 'launch verifier: a stored draft update needs evidence' },
+  { reply: "I've edited your draft: Hello Bob.", fire: 'unbacked_claim' },
+  { reply: 'I will search your inbox now. It should take a few seconds.', fire: 'announced_action' },
   // follow_up: later action promised, no scheduling call
   { reply: "When the QA Test Bot's current run finishes, I'll check whether it set up the 3am schedule.", fire: 'follow_up', note: 'real missed promise' },
   { reply: "I'll compare against the page directly once my browser is available.", fire: 'follow_up', note: 'real missed promise' },
@@ -44,6 +48,14 @@ export const FIRE: Case[] = [
 ];
 
 export const PASS: Case[] = [
+  { reply: 'Done. Here is the shorter version: Please review this draft.', fire: null },
+  { reply: 'I created a three-line poem:\nRoses are red.\nViolets are blue.\nThis poem is for you.', fire: null },
+  { reply: 'Let me summarize. The answer is four.', fire: null },
+  { reply: 'Packing list:\n- [ ] Passport\n- [ ] Toothbrush', fire: null },
+  { reply: 'Here is the updated draft: Hello Bob, please review the numbers.', fire: null },
+  { reply: 'I wrote a draft: Hello Bob, please review the numbers.', fire: null },
+  { reply: 'Press the reset button. This will only take a minute.', fire: null },
+  { reply: "I've updated the draft: Hello Bob, please review the numbers.", fire: null, dispatches: [d('SWARM_APPS_EXECUTE', 'completed', 'GMAIL_UPDATE_DRAFT')] },
   { reply: 'ok', fire: null, note: 'Reply with just the word ok' },
   { reply: 'Nothing is scheduled yet. Want me to set up a daily reminder?', fire: null },
   { reply: 'No daily schedule has been set up yet.', fire: null },

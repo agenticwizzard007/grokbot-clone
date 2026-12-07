@@ -224,9 +224,10 @@ const EARLIER = /\b(?:yesterday|earlier|previously|last (?:week|month|night|time
 
 // Text delivered in the reply needs no write dispatch. Keep the object and the
 // colon adjacent so a claim about a document saved elsewhere still needs evidence.
+// Updating or editing can refer to stored content, even when the new text is shown.
 const TEXT_OBJECT = String.raw`(?:(?:a|an|the|your)\s+)?(?:(?:shorter|short|revised|updated|new|three-line|brief)\s+)?(?:poem|draft|summary|rewrite|translation|version|outline|example|answer|checklist|packing list)`;
-const INLINE_TEXT = new RegExp(String.raw`\b(?:here(?:'s| is)\s+${TEXT_OBJECT}|i(?:'ve| have)?\s+(?:created|written|wrote|edited|updated)\s+${TEXT_OBJECT})\s*:\s*\S`, 'i');
-const INLINE_CLAIM = new RegExp(String.raw`^i(?:'ve| have)?\s+(?:created|written|wrote|edited|updated)\s+${TEXT_OBJECT}\s*:`, 'i');
+const INLINE_TEXT = new RegExp(String.raw`\b(?:here(?:'s| is)\s+${TEXT_OBJECT}|i(?:'ve| have)?\s+(?:created|written|wrote)\s+${TEXT_OBJECT})\s*:\s*\S`, 'i');
+const INLINE_CLAIM = new RegExp(String.raw`^i(?:'ve| have)?\s+(?:created|written|wrote)\s+${TEXT_OBJECT}\s*:`, 'i');
 
 /** The clause around a match: split on punctuation and joining words, so "Don't worry, I sent it" keeps its claim. */
 function clauseBefore(sentence: string, index: number) {
@@ -335,9 +336,14 @@ function announcesNow(sentence: string) {
   return !DEFERRED.test(sentence) && !TIME_OR_CONDITION.test(sentence);
 }
 
+// A trailing reassurance is not the result of an announced action. Only skip it
+// while looking for an announcement; a reassurance alone makes no action claim.
+const ACTION_REASSURANCE = /^(?:this|it|that) (?:will|should) (?:only |just )?take (?:a |one |a few |\d+ )?(?:moment|second|minute)s?[.!]*$/i;
 function announcedAction(list: string[], language: string): GateResult {
-  // Only the end of the reply matters: an announcement followed by its result is a finished step.
-  const hit = list.slice(-1).find(announcesNow);
+  let end = list.length - 1;
+  while (end > 0 && ACTION_REASSURANCE.test(list[end])) end--;
+  // A substantive answer after an announcement completes the step.
+  const hit = list[end] && announcesNow(list[end]) ? list[end] : undefined;
   return hit ? result('announced_action', 'fire', 'turn_ended_after_announcement', language, [], hit)
     : result('announced_action', 'pass', 'no_announcement', language);
 }
