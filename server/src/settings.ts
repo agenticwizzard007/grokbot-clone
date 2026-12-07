@@ -171,6 +171,7 @@ export async function verifyOpenRouterKey(key: string): Promise<{ ok: true; labe
 db.exec(`CREATE TABLE IF NOT EXISTS account_preferences (
   user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   ask_before_computer INTEGER NOT NULL DEFAULT 0,
+  show_full_tool_details INTEGER NOT NULL DEFAULT 0,
   updated_at INTEGER NOT NULL
 )`);
 
@@ -180,12 +181,12 @@ if (!(db.pragma('table_info(account_preferences)') as { name: string }[]).some(c
 
 initUiPreferences(db);
 
-export interface AccountPreferences { askBeforeComputer: boolean; apiApprovalLevel: 'standard' | 'every_action'; uiAgentApply?: 'ask' | 'auto'; needsYouNotifications?: boolean }
+export interface AccountPreferences { askBeforeComputer: boolean; showFullToolDetails: boolean; apiApprovalLevel: 'standard' | 'every_action'; uiAgentApply?: 'ask' | 'auto'; needsYouNotifications?: boolean }
 
 /** Defaults apply until the account saves a preference. */
 export function accountPreferences(userId: string): AccountPreferences {
-  const row = db.prepare('SELECT ask_before_computer,api_approval_level,ui_agent_apply FROM account_preferences WHERE user_id=?').get(userId) as { ask_before_computer: number; api_approval_level: string; ui_agent_apply: string } | undefined;
-  return { askBeforeComputer: row?.ask_before_computer === 1, apiApprovalLevel: row?.api_approval_level === 'every_action' ? 'every_action' : 'standard', ...(uiEnabled(db, userId) ? { uiAgentApply: row?.ui_agent_apply === 'auto' ? 'auto' as const : 'ask' as const } : {}),
+  const row = db.prepare('SELECT ask_before_computer,show_full_tool_details,api_approval_level,ui_agent_apply FROM account_preferences WHERE user_id=?').get(userId) as { ask_before_computer: number; show_full_tool_details: number; api_approval_level: string; ui_agent_apply: string } | undefined;
+  return { showFullToolDetails: row?.show_full_tool_details === 1, askBeforeComputer: row?.ask_before_computer === 1, apiApprovalLevel: row?.api_approval_level === 'every_action' ? 'every_action' : 'standard', ...(uiEnabled(db, userId) ? { uiAgentApply: row?.ui_agent_apply === 'auto' ? 'auto' as const : 'ask' as const } : {}),
     ...(notificationSettingsAvailable(userId) ? { needsYouNotifications: needsYouNotificationsEnabled(userId) } : {}) };
 }
 
@@ -193,9 +194,9 @@ export function saveAccountPreferences(userId: string, patch: Partial<AccountPre
   return db.transaction(() => {
     const currentMode = (db.prepare('SELECT ui_agent_apply FROM account_preferences WHERE user_id=?').get(userId) as { ui_agent_apply: string } | undefined)?.ui_agent_apply;
     const next = { ...accountPreferences(userId), ...patch };
-    db.prepare(`INSERT INTO account_preferences(user_id,ask_before_computer,api_approval_level,ui_agent_apply,updated_at) VALUES (?,?,?,?,?)
-      ON CONFLICT(user_id) DO UPDATE SET ask_before_computer=excluded.ask_before_computer, api_approval_level=excluded.api_approval_level, ui_agent_apply=excluded.ui_agent_apply, updated_at=excluded.updated_at`)
-      .run(userId, next.askBeforeComputer ? 1 : 0, next.apiApprovalLevel, next.uiAgentApply ?? (currentMode === 'auto' ? 'auto' : 'ask'), now());
+    db.prepare(`INSERT INTO account_preferences(user_id,ask_before_computer,show_full_tool_details,api_approval_level,ui_agent_apply,updated_at) VALUES (?,?,?,?,?,?)
+      ON CONFLICT(user_id) DO UPDATE SET ask_before_computer=excluded.ask_before_computer, show_full_tool_details=excluded.show_full_tool_details, api_approval_level=excluded.api_approval_level, ui_agent_apply=excluded.ui_agent_apply, updated_at=excluded.updated_at`)
+      .run(userId, next.askBeforeComputer ? 1 : 0, next.showFullToolDetails ? 1 : 0, next.apiApprovalLevel, next.uiAgentApply ?? (currentMode === 'auto' ? 'auto' : 'ask'), now());
     if (patch.uiAgentApply !== undefined) uiMetric('ui_agent_apply_mode', 1, next.uiAgentApply);
     if (patch.needsYouNotifications !== undefined && notificationSettingsAvailable(userId)) saveNeedsYouNotifications(userId, patch.needsYouNotifications);
     return next;

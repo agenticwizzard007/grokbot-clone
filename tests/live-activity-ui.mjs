@@ -198,17 +198,11 @@ try {
       await list.locator('.tool-detail > summary').click();
       const detail = list.locator('.tool-detail__body');
       await detail.getByText('"title": "Add live activity stream"', { exact: false }).waitFor();
-      const listMore = detail.getByRole('button', { name: 'Show more' });
-      if (await listMore.count()) await listMore.first().click();
       assert.match(await detail.innerText(), /access_token": "\[redacted\]"/);
       assert.match(await detail.innerText(), /authorization": "\[redacted\]"/);
       const pull = page.locator('.step').filter({ has: page.locator('.step__label', { hasText: 'GitHub: Get a pull request' }) });
       await pull.locator('.tool-detail > summary').click();
-      const more = pull.getByRole('button', { name: 'Show more' });
-      await more.waitFor();
-      const short = (await pull.locator('.tool-detail__pre').last().innerText()).length;
-      await more.click();
-      assert.ok((await pull.locator('.tool-detail__pre').last().innerText()).length > short, 'Show more reveals the stored result');
+      assert.ok((await pull.locator('.tool-detail__pre').last().innerText()).length > 600, 'expanded details show the full stored result');
       assert.doesNotMatch(await page.locator('.transcript').innerText(), SECRET, 'no secret reaches the page');
       await list.scrollIntoViewIfNeeded();
       await fits(page);

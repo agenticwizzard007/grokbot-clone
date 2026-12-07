@@ -128,3 +128,15 @@
 }
 @keyframes live-activity-pill { 0%, 100% { opacity: 0.45; } 50% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .pb-bot-card .pb-pill--success::before { animation: none !important; opacity: 1; } }
+
+/* Full records stay inside the chat column, including on narrow phones. */
+.tool-detail > summary { min-height: 44px; padding: 0 6px; color: var(--color-text-secondary); }
+.tool-detail__body { min-width: 0; overflow-wrap: anywhere; }
+.tool-detail__heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tool-detail__copy { min-width: 44px; min-height: 44px; padding: 4px 8px; color: var(--color-text-secondary); }
+.tool-detail__pre { min-width: 0; max-height: min(320px, 45vh); }
+.tool-detail__timing { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 4px 0; }
+.tool-detail__timing dd { margin: 0; }
+.tool-detail__actions { margin: 0; padding-left: 18px; }
+.run-summary { margin: 4px 0 8px; padding: 8px 12px; border-radius: 6px; background: var(--color-bg-tertiary); color: var(--color-text-secondary); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
+.run-summary p { margin: 2px 0; }

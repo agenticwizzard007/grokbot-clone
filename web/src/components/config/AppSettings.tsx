@@ -1,3 +1,4 @@
+import { useFullToolDetails, useToolDetailsPreference, saveToolDetailsPreference, loadToolDetailsPreference } from '../../lib/toolDetailsPreference';
 import { SettingsMenu } from './SettingsControls';
 import { useSettledReveal } from '../../lib/useSettledReveal';
 import { AgentsInfoTip } from '../../handoffs/AgentsInfoTip';
@@ -219,6 +220,7 @@ function GeneralSection() {
           <button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => useConfigUI.getState().openAppSettings('account')}>Change</button>
         </SettingRow><NotificationsSettings key={accountId} /></Card>
     </Section>
+    <Section title="Chat"><Card variant="list"><FullToolDetailsRow /></Card></Section>
     {/* Phones and touch screens have no keyboard shortcuts; Diagnostics stays available. */}
     {keyboard && <Section title="Keyboard">
       <Card variant="list"><SettingRow icon={TextCursorInput} title="Keyboard shortcuts">
@@ -229,6 +231,18 @@ function GeneralSection() {
     <Section title="Support">{diagnostics}</Section>
     {diagnosticsOpen && <div id="general-diagnostics"><InputLatencyDiagnostics /></div>}
   </div>;
+}
+
+function FullToolDetailsRow() {
+  const on = useFullToolDetails();
+  const { loaded, busy, error } = useToolDetailsPreference();
+  const accountId = useStore(s => s.user?.id);
+  return <>
+    <SettingRow icon={Settings2} title="Show full tool details" sub="When this is on, run logs open with every tool step expanded so you can inspect the full input, output, and timing.">
+      <Switch label="Show full tool details" on={on} disabled={!loaded || busy} onChange={value => void saveToolDetailsPreference(value)} />
+    </SettingRow>
+    {error && <div className="cfg-error cfg-error--inset" role="alert">{error} {!loaded && <button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => void loadToolDetailsPreference(accountId, true)}>Retry</button>}</div>}
+  </>;
 }
 
 // ---------------------------------------------------------------------------

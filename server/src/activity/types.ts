@@ -39,6 +39,12 @@ export interface ActivityEvent {
   args: string;
   /** Redacted, truncated arguments as pretty JSON, for the expanded view. */
   argsDetail: string | null;
+  /** Missing on legacy snapshots, whose arguments may already be shortened. */
+  argsTruncated?: boolean;
+  reason?: string;
+  attempts?: number;
+  errors?: string[];
+  actions?: { action: string; url?: string }[];
   /** The live step line, for example "Calling GitHub: list pull requests". */
   stepText: string;
   status: ActivityStatus;

@@ -1,3 +1,4 @@
+import { observedTurnUsage } from './agent/goals.js';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AuthVars } from './lib/auth.js';
@@ -30,4 +31,15 @@ activityApi.get('/bots/:id/activity', c => {
   if (!parsed.success) return c.json({ error: 'Invalid activity query.' }, 400);
   c.header('Cache-Control', 'no-store');
   return c.json({ events: botActivity(userId, bot.id, parsed.data.limit, parsed.data.before), latest: latestActivityId(userId) });
+});
+
+/** Usage is scoped to the run, never allocated to individual tools. */
+activityApi.get('/bots/:id/activity/usage', c => {
+  const userId = c.get('user').id;
+  const bot = getBotRow(c.req.param('id'));
+  if (!bot || bot.user_id !== userId) return c.json({ error: 'Not found' }, 404);
+  const runId = c.req.query('run');
+  if (!runId || runId.length > 200) return c.json({ error: 'Invalid run.' }, 400);
+  c.header('Cache-Control', 'no-store');
+  return c.json(observedTurnUsage(userId, bot.id, 0, runId));
 });

@@ -9,7 +9,7 @@ import { notificationSettingsAvailable } from './notification-preferences.js';
 export const preferencesApi = new Hono<AuthVars>();
 preferencesApi.use('*', requireUser);
 
-const patchSchema = z.object({ askBeforeComputer: z.boolean().optional(), apiApprovalLevel: z.enum(['standard', 'every_action']).optional(), uiAgentApply: z.enum(['ask', 'auto']).optional(), needsYouNotifications: z.boolean().optional() }).strict().refine(p => Object.keys(p).length > 0);
+const patchSchema = z.object({ showFullToolDetails: z.boolean().optional(), askBeforeComputer: z.boolean().optional(), apiApprovalLevel: z.enum(['standard', 'every_action']).optional(), uiAgentApply: z.enum(['ask', 'auto']).optional(), needsYouNotifications: z.boolean().optional() }).strict().refine(p => Object.keys(p).length > 0);
 
 preferencesApi.get('/preferences', (c) => c.json(accountPreferences(c.get('user').id)));
 

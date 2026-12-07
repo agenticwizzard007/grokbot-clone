@@ -3,8 +3,9 @@ import { hub } from '../lib/hub.js';
 import type { Row, SavedFile, ToolCallBody } from '../types.js';
 import { getLive, setLive } from '../store.js';
 import { describeTool, resultText } from './describe.js';
-import { redactText } from './redact.js';
+import { redactText, redactValue } from './redact.js';
 import type { ActivityEvent } from './types.js';
+import { computerActions, detailText, toolReason } from './details.js';
 import { nudgeHeartbeat } from './watchdog.js';
 
 db.exec(`
@@ -37,7 +38,7 @@ function save(userId: string, event: Omit<ActivityEvent, 'id'>): ActivityEvent {
   const write = db.transaction(() => {
     remove.run(event.botId, event.generation, event.seq);
     const id = Number(insert.run(userId, event.botId, event.generation, event.seq, '{}', event.createdAt).lastInsertRowid);
-    const saved = { ...event, id } as ActivityEvent;
+    const saved = { ...redactValue(event) as ActivityEvent, id };
     setData.run(JSON.stringify(saved), id);
     if (id % 50 === 0) prune.run(event.botId, event.botId, KEEP_PER_BOT);
     return saved;
@@ -47,7 +48,7 @@ function save(userId: string, event: Omit<ActivityEvent, 'id'>): ActivityEvent {
 
 function prior(botId: string, generation: number, seq: number): ActivityEvent | null {
   const row = readPrior.get(botId, generation, seq) as { data: string } | undefined;
-  return row ? JSON.parse(row.data) as ActivityEvent : null;
+  return row ? redactValue(JSON.parse(row.data)) as ActivityEvent : null;
 }
 
 /**
@@ -60,15 +61,29 @@ export function recordToolRow(userId: string, row: Row) {
     if (row.body.type !== 'tool-call') return;
     const body = row.body as ToolCallBody & { jobId?: string; audience?: 'user' | 'internal' };
     const before = prior(row.botId, row.generation, row.seq);
+    const input = detailText(body.args);
     const described = describeTool(body.name, body.args, body.label, userId);
     const startedAt = body.startedAt ?? before?.startedAt ?? null;
     const completedAt = ACTIVE.has(body.status) ? null : body.completedAt ?? before?.completedAt ?? (startedAt !== null ? now() : null);
+    const errors = [...(before?.errors ?? [])];
+    if (body.status === 'error' && body.summary && body.summary !== 'failed') {
+      const error = redactText(body.summary);
+      if (before?.status === 'error' && errors.length) errors[errors.length - 1] = error;
+      else errors.push(error);
+    }
     const event = save(userId, {
       key: `${row.botId}:${row.generation}:${row.seq}`,
       botId: row.botId, generation: row.generation, seq: row.seq, callId: body.callId,
       runId: body.jobId ?? before?.runId ?? null,
       audience: (body.audience ?? row.audience) === 'internal' ? 'internal' : 'user',
       tool: body.name, ...described,
+      argsDetail: input?.slice(0, 64000) ?? described.argsDetail,
+      argsTruncated: (input?.length ?? 0) > 64000,
+      reason: toolReason(body) ?? before?.reason,
+      actions: before?.actions ?? computerActions(body.name, body.args, before?.result),
+      attempts: (before?.attempts ?? 1) + (before && ['error', 'interrupted'].includes(before.status) && body.status === 'running' ? 1 : 0),
+      errors,
+      ...(before?.image ? { image: before.image } : {}),
       status: body.status,
       startedAt, completedAt,
       durationMs: startedAt !== null && completedAt !== null ? Math.max(0, completedAt - startedAt) : null,
@@ -98,7 +113,7 @@ export function recordToolResult(userId: string, botId: string, generation: numb
       ? { artifactId: saved.artifactId, filename: saved.filename, mimeType: saved.mimeType, ...(saved.width && saved.height ? { width: saved.width, height: saved.height } : {}) } : null;
     const { text, truncated } = resultText(output, undefined, image ? '[Screenshot: shown above]' : undefined);
     if (text === before.result && (before.image?.artifactId ?? null) === (image?.artifactId ?? null)) return;
-    const event = save(userId, { ...before, result: text, resultTruncated: truncated, ...(image ? { image } : {}), updatedAt: now() });
+    const event = save(userId, { ...before, actions: computerActions(before.tool, before.argsDetail, output), result: text, resultTruncated: truncated, ...(image ? { image } : {}), updatedAt: now() });
     hub.emit(userId, { type: 'activity', event });
   } catch (error) {
     console.warn('[activity] could not record a tool result', (error as Error).message);
@@ -108,7 +123,7 @@ export function recordToolResult(userId: string, botId: string, generation: numb
 /** Replay: every snapshot after a cursor, oldest first. */
 export function activityAfter(userId: string, after: number, limit = 500): ActivityEvent[] {
   return (db.prepare('SELECT data FROM activity_events WHERE user_id=? AND id>? ORDER BY id ASC LIMIT ?').all(userId, after, limit) as { data: string }[])
-    .map(row => JSON.parse(row.data) as ActivityEvent);
+    .map(row => redactValue(JSON.parse(row.data)) as ActivityEvent);
 }
 
 /** History for one Bot, newest call first. */
@@ -116,7 +131,7 @@ export function botActivity(userId: string, botId: string, limit = 50, before?: 
   const rows = before
     ? db.prepare('SELECT data FROM activity_events WHERE user_id=? AND bot_id=? AND created_at<? ORDER BY created_at DESC, seq DESC LIMIT ?').all(userId, botId, before, limit)
     : db.prepare('SELECT data FROM activity_events WHERE user_id=? AND bot_id=? ORDER BY created_at DESC, seq DESC LIMIT ?').all(userId, botId, limit);
-  return (rows as { data: string }[]).map(row => JSON.parse(row.data) as ActivityEvent);
+  return (rows as { data: string }[]).map(row => redactValue(JSON.parse(row.data)) as ActivityEvent);
 }
 
 export function latestActivityId(userId: string): number {

@@ -58,12 +58,20 @@ const PAIR = new RegExp(String.raw`(["']?)\b(${SECRET_KEY.source})\1(\s*[:=]\s*)
 /** Redacts secrets in free text. */
 export function redactText(text: string): string {
   if (!text) return text;
+  // Structured JSON needs key-aware redaction, including values with spaces.
+  try {
+    const parsed = JSON.parse(text);
+    if (parsed && typeof parsed === 'object') return JSON.stringify(redactValue(parsed), null, 2);
+  } catch { /* Continue with free-text patterns. */ }
   let out = text;
   for (const pattern of VALUE_PATTERNS) out = out.replace(pattern, REDACTED);
   out = out.replace(HEADER_LINE, (_m, name: string, sep: string, quote: string) => `${name}${sep}${quote}${REDACTED}${quote}`);
   out = out.replace(SCHEME_CREDENTIAL, (_m, scheme: string) => `${scheme} ${REDACTED}`);
   out = out.replace(URL_CREDENTIAL, (_m, scheme: string, user: string) => `${scheme}${user}:${REDACTED}@`);
   out = out.replace(QUERY_SECRET, (_m, prefix: string) => `${prefix}${REDACTED}`);
+  // Quoted free-text secrets may contain whitespace or escaped quotes.
+  const quotedPair = new RegExp(String.raw`(["']?)\b(${SECRET_KEY.source})\1(\s*[:=]\s*)(["'])((?:\\.|(?!\4)[^\\])*)\4`, 'gi');
+  out = out.replace(quotedPair, (_m, q1: string, key: string, sep: string, q2: string) => `${q1}${key}${q1}${sep}${q2}${REDACTED}${q2}`);
   out = out.replace(PAIR, (match, q1: string, key: string, sep: string, q2: string, value: string) =>
     value === REDACTED || value.startsWith('[redacted') ? match : `${q1}${key}${q1}${sep}${q2}${REDACTED}${q2}`);
   return out;

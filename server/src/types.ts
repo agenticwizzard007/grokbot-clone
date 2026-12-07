@@ -160,6 +160,9 @@ export interface ToolCallBody {
   completedAt?: number;
   args?: unknown;
   summary?: string;
+  /** Explicit model commentary attached to this call, when provided. */
+  reason?: string;
+  commentary?: string;
   /** Successful file save, persisted for provider-independent transcript navigation. */
   savedFile?: SavedFile;
   /** Data URL thumbnail for computer actions. */

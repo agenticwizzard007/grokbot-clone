@@ -37,7 +37,7 @@ export function summarizeArgs(args: unknown, max = 160): string {
 }
 
 /** Pretty, redacted, size limited arguments for the expanded view. */
-export function detailArgs(args: unknown, max = 4000): string | null {
+export function detailArgs(args: unknown, max = 64000): string | null {
   if (args === undefined || args === null) return null;
   const safe = redactValue(args);
   const text = typeof safe === 'string' ? safe : JSON.stringify(safe, null, 2);
