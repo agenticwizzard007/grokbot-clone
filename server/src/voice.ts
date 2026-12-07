@@ -9,7 +9,7 @@ import { VoiceRegistry, type ActiveCall, type VoiceToolOutput, type TranscriptLi
 import { Hono } from 'hono';
 import { usesPersonalOpenRouter } from './providers/openrouter.js';
 import { selectedCli } from './cli/store.js';
-import { SUBSCRIPTION_VOICE_UNAVAILABLE, SpeechUnavailable, synthesize, transcribe, TTS_VOICES } from './lib/speech.js';
+import { speechStatus, SpeechUnavailable, synthesize, transcribe, TTS_VOICES } from './lib/speech.js';
 import { defaultModel, llmClient, llmProvider } from './lib/llm.js';
 import { recordModelUsage, recordUnits, withUsage } from './usage.js';
 import { db, now } from './db.js';
@@ -31,10 +31,15 @@ import { computerState } from './computers/index.js';
 import type { ActivityKind, EventBody, MessageBody, RowBody, VoiceCallRecord, VoiceOption } from './types.js';
 
 export const voiceApi = new Hono<AuthVars>();
-voiceApi.use('*', async (c, next) => {
-  const configuredVoiceKey = isTenant ? voiceProvider().key : env.voiceKey;
-  if (!configuredVoiceKey && c.req.method === 'POST' && /\/(session|preview|stt)$/.test(c.req.path) && selectedCli(c.get('user').id)) return c.json({ error: SUBSCRIPTION_VOICE_UNAVAILABLE }, 409);
-  await next();
+// Capabilities are account scoped and do not contact a paid provider.
+function voiceCapabilities(userId: string) {
+  const configured = isTenant ? !!voiceProvider().key : !!env.voiceKey;
+  const legacy = !selectedCli(userId) && !usesPersonalOpenRouter(userId) && !!voiceProvider().key;
+  return { realtime: configured || legacy, serverSpeech: !!speechStatus().transcription };
+}
+voiceApi.get('/capabilities', c => {
+  c.header('Cache-Control', 'no-store');
+  return c.json(voiceCapabilities(c.get('user').id));
 });
 
 const SAMPLE_RATE = 24000;
@@ -332,6 +337,7 @@ onRowChange((userId, row) => {
   if (row.audience === 'internal' || body.audience === 'internal') return;
   let kind: TeamUpdate['kind'], text: string;
   if (body.type === 'message' && !body.streaming && body.role === 'assistant') { kind = 'message'; text = body.text; }
+  else if (body.type === 'notice' && body.terminal) { kind = 'message'; text = body.text; }
   else if (body.type === 'message' && body.role === 'user' && body.from?.kind === 'bot') { kind = 'input'; text = `From ${body.from.name}: ${body.text}`; }
   else if (body.type === 'card' && body.status === 'pending') {
     kind = 'waiting';
@@ -423,7 +429,11 @@ const fmtDuration = (ms: number) => {
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`;
 };
 
-voiceApi.get('/options', async (c) => c.json({ voices: await listVoices(), languages: LANGUAGES, speeds: SPEEDS }));
+voiceApi.get('/options', async (c) => {
+  const capabilities = voiceCapabilities(c.get('user').id);
+  c.header('Cache-Control', 'no-store');
+  return c.json({ ...capabilities, voices: capabilities.realtime ? await listVoices() : FALLBACK_VOICES, languages: LANGUAGES, speeds: SPEEDS });
+});
 
 voiceApi.post('/session', async (c) => {
   c.header('Cache-Control', 'no-store');
@@ -431,10 +441,8 @@ voiceApi.post('/session', async (c) => {
   const { botId } = await c.req.json<{ botId: string }>().catch(() => ({ botId: '' }));
   const bot = ownBot(user.id, botId);
   if (!bot) return c.json({ error: 'not found' }, 404);
-  // Platform voice is independent of personal OpenRouter and CLI text-model choices.
-  if (!(isTenant ? voiceProvider().key : env.voiceKey) && usesPersonalOpenRouter(user.id)) return c.json({ error: 'Voice is not configured. Add a voice credential in Settings.' }, 503);
+  if (!voiceCapabilities(user.id).realtime) return c.json({ available: false, realtime: false, serverSpeech: !!speechStatus().transcription });
   const provider = voiceProvider();
-  if (!provider.key) return c.json({ error: 'Platform voice is not configured yet. Ask your platform admin to enable it.' }, 503);
   const s = settingsOf(bot);
 
   let secret: { value: string; expires_at: number };
@@ -751,6 +759,7 @@ setInterval(() => {
 
 voiceApi.post('/preview', async (c) => {
   const user = c.get('user');
+  if (!speechStatus().speech) return c.json({ available: false });
   const p = await c.req.json<{ botId?: string; voice?: string; speed?: number; language?: string; text?: string; codec?: 'mp3' | 'pcm' }>().catch(() => ({} as any));
   const bot = ownBot(user.id, p.botId);
   const s = bot ? settingsOf(bot) : { voice: 'luna', speed: 1, language: 'auto' };
@@ -769,7 +778,7 @@ voiceApi.post('/preview', async (c) => {
       return c.json({ error: 'Preview unavailable' }, 502);
     }
   }
-  if (!provider.key) return c.json({ error: 'Platform voice is not configured yet. Ask your platform admin to enable it.' }, 503);
+  if (!provider.key) return c.json({ available: false });
   const r = await fetch(`${provider.baseUrl}/tts`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${provider.key}`, 'Content-Type': 'application/json' },
@@ -789,6 +798,7 @@ voiceApi.post('/preview', async (c) => {
 });
 
 voiceApi.post('/stt', async (c) => {
+  if (!speechStatus().transcription) return c.json({ available: false, text: '' });
   const form = await c.req.formData().catch(() => null);
   const file = form?.get('file');
   if (!file || typeof file === 'string') return c.json({ error: 'file required' }, 400);

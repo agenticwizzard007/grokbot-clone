@@ -3,7 +3,8 @@ import { ChevronDown } from 'lucide-react';
 import type { Bot } from '@shared/types';
 import { useStore } from '../store';
 import { voiceApi, type VoiceOptions } from '../voice/api';
-import { endCall, previewVoice, startCall, useVoice } from '../voice/call';
+import { freeEngines, hasNativeVoice, preferFreeVoice, prefersFreeVoice } from '../voice/engine';
+import { endCall, isCallActive, previewVoice, startCall, useVoice } from '../voice/call';
 
 const speedLabel = (speed: number) => `${Number(speed.toFixed(2))}×`;
 
@@ -38,12 +39,17 @@ function BotVoiceSettings({ bot, accountId, compact, onStartCall }: { bot: Bot; 
   const [options, setOptions] = useState<VoiceOptions | null>(null);
   const [optionsError, setOptionsError] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [free, setFree] = useState(prefersFreeVoice);
+  const [localEngine, setLocalEngine] = useState('Browser');
+  const realtime = !!options?.realtime && !free && !hasNativeVoice();
   const [previewing, setPreviewing] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<{ title: string; detail: string } | null>(null);
   const mounted = useRef(false);
   const pending = useRef(false);
   const connecting = useVoice(state => state.status === 'connecting');
+  const anyCall = useVoice(isCallActive);
   const inCall = useVoice(state => state.status === 'live' && state.botId === bot.id);
   const current = () => mounted.current && useStore.getState().user?.id === accountId;
 
@@ -55,6 +61,15 @@ function BotVoiceSettings({ bot, accountId, compact, onStartCall }: { bot: Bot; 
       .catch(() => { if (alive && current()) setOptionsError(true); });
     return () => { alive = false; mounted.current = false; };
   }, [accountId, attempt]);
+
+  useEffect(() => {
+    let alive = true;
+    void freeEngines(() => {}).then(engines => {
+      if (alive) setLocalEngine(engines.stt?.label ?? engines.tts?.label ?? 'Unavailable');
+      engines.dispose();
+    });
+    return () => { alive = false; };
+  }, []);
 
   async function save<Field extends keyof VoicePatch>(field: Field, value: VoicePatch[Field]) {
     if (!current() || pending.current) return;
@@ -75,22 +90,29 @@ function BotVoiceSettings({ bot, accountId, compact, onStartCall }: { bot: Bot; 
   }
 
   async function preview() {
-    if (previewing || saving || !current()) return;
-    setPreviewing(true); setError(null);
-    try { await previewVoice({ botId: bot.id, voice: bot.voice, speed: bot.voiceSpeed, language: bot.voiceLanguage }); }
+    if (previewing || saving || anyCall || !current()) return;
+    setPreviewing(true); setError(null); setNotice(null);
+    try {
+      const played = await previewVoice({ botId: bot.id, voice: bot.voice, speed: bot.voiceSpeed, language: bot.voiceLanguage });
+      if (!played && current()) setNotice('Try voice previews in Chrome, Safari, or the Swarm app.');
+    }
     catch (err) { if (current()) setError({ title: 'Couldn’t play a voice sample', detail: err instanceof Error ? err.message : 'Choose Preview to try again.' }); }
     finally { if (current()) setPreviewing(false); }
   }
 
   return <section className={`voice-settings${compact ? ' voice-settings--compact' : ''}`} aria-label="Voice settings">
     <div className="voice-settings__title"><h2>{compact ? 'Voice chat' : `Set ${bot.name}’s voice`}</h2>{!compact && <p>Voice, speed and language save for this Bot. Listen before starting a call.</p>}</div>
+    <p role="status">Voice engine: {realtime ? 'xAI realtime' : localEngine}</p>
+    {options?.realtime && !hasNativeVoice() && <label><input type="checkbox" checked={free} onChange={event => { setFree(event.target.checked); preferFreeVoice(event.target.checked); }} /> Use free browser voice</label>}
+    {!realtime && <p>Your connected plan handles replies. {localEngine === 'Browser' ? 'Your browser handles speech and may use its speech service.' : 'Your device handles speech.'}</p>}
     {!options && (optionsError ? <div className="voice-settings__notice" role="alert">Voice choices couldn’t be loaded. <button type="button" className="voice-preview" onClick={() => setAttempt(value => value + 1)}>Try again</button></div> : <p role="status">Loading voice choices…</p>)}
     {options && <>
-      <VoiceField label="Voice" value={bot.voice} options={options.voices.map(voice => ({ value: voice.id, label: voice.name }))} disabled={saving} onChange={value => void save('voice', value)} hint="Choose from the voices currently available." />
+      {realtime && <VoiceField label="Voice" value={bot.voice} options={options.voices.map(voice => ({ value: voice.id, label: voice.name }))} disabled={saving} onChange={value => void save('voice', value)} hint="Choose from the voices currently available." />}
       <VoiceField label="Speed" value={bot.voiceSpeed} options={options.speeds.map(speed => ({ value: speed, label: speedLabel(speed) }))} disabled={saving} onChange={value => void save('voiceSpeed', value)} />
       <VoiceField label="Language" value={bot.voiceLanguage} options={options.languages.map(language => ({ value: language.code, label: language.name }))} disabled={saving} onChange={value => void save('voiceLanguage', value)} />
     </>}
-    <div className="voice-settings__sample"><div><strong>Voice sample</strong><p>Preview the selected voice without starting a call.</p></div><button type="button" className="voice-preview" onClick={() => void preview()} disabled={previewing || saving}>{previewing ? 'Playing…' : 'Preview'}</button></div>
+    <div className="voice-settings__sample"><div><strong>Voice sample</strong><p>Hear a short sample without starting a call.</p></div><button type="button" className="voice-preview" onClick={() => void preview()} disabled={previewing || saving || anyCall}>{previewing ? 'Playing…' : 'Preview'}</button></div>
+    {notice && <p role="status">{notice}</p>}
     {error && <div className="voice-settings__notice" role="alert"><strong>{error.title}</strong><p>{error.detail}</p></div>}
     <button type="button" className={`voice-settings__call${inCall ? ' is-active' : ''}`} disabled={connecting} aria-busy={connecting} onClick={() => {
       const call = useVoice.getState();

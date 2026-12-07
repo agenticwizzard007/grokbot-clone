@@ -283,9 +283,10 @@ export const configApi = {
   messaging: () => req<MessagingStatus>('GET', '/messaging'),
   messagingPrefs: (p: { forward?: 'all' | 'engaged'; activeBotId?: string | null; voiceReplies?: VoiceReplies; ttsVoice?: string | null }) => req<MessagingStatus>('PATCH', '/messaging/prefs', p),
   /** An mp3 sample of a voice-reply voice. */
-  voiceSample: async (voice: string): Promise<Blob> => {
+  voiceSample: async (voice: string): Promise<Blob | null> => {
     const res = await fetch('/api/voice/preview', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ voice, codec: 'mp3', text: "Hi, it's your Bot. This is how my voice replies will sound." }) });
     if (!res.ok) throw new Error('Preview unavailable');
+    if (res.headers.get('content-type')?.includes('application/json') && (await res.json()).available === false) return null;
     return res.blob();
   },
   messagingCode: () => req<MessagingCode>('POST', '/messaging/code'),

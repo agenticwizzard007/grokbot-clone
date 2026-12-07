@@ -13,9 +13,18 @@ const fmt = (ms: number) => {
   return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 };
 
+let mountedCallBars = 0;
+
 /** In-call bar shown above the composer while a voice call is connecting, live, or just failed. */
 export function VoiceCallBar() {
-  useEffect(() => () => endCall(), []);
+  useEffect(() => {
+    mountedCallBars++;
+    return () => {
+      mountedCallBars--;
+      // Switching chats replaces the bar in the same render. End only when no call UI remains.
+      queueMicrotask(() => { if (!mountedCallBars) endCall(); });
+    };
+  }, []);
   const v = useVoice();
   const bot = useStore((s) => s.bots.find((b) => b.id === v.botId));
   const mobile = useStore((s) => s.mobile);
@@ -59,7 +68,7 @@ export function VoiceCallBar() {
   const working = v.working.length > 0;
   const status =
     v.status === 'connecting' ? v.waitingForMic ? 'Waiting for microphone permission' : 'Connecting'
-    : v.status === 'error' ? v.error ?? 'Call ended'
+    : (v.status === 'error' || v.status === 'unavailable') ? v.error ?? 'Call ended'
     : v.speaking ? 'Speaking'
     : v.listening ? 'Listening'
     : working ? 'Working'

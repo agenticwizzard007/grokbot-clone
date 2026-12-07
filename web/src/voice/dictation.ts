@@ -1,10 +1,11 @@
-// Composer dictation records a bounded capture, then transcribes it through the server's STT proxy.
+// Prefer built-in speech. Server recording is only a configured fallback.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { freeEngines, hasNativeVoice, type FreeEngines } from './engine';
 import { voiceApi } from './api';
 import { micErrorMessage, openMic } from './audio';
 
 export type DictationState = 'idle' | 'starting' | 'recording' | 'transcribing';
-export interface DictationOptions { contextKey: string; enabled: boolean }
+export interface DictationOptions { contextKey: string; enabled: boolean; onPartial?: (text: string) => void; onCancel?: () => void; onNotice?: (text: string) => void }
 
 const HOLD_MS = 350;
 const MAX_MS = 120_000;
@@ -15,6 +16,11 @@ interface Capture {
   onError: (msg: string) => void;
   language?: string;
   abort: AbortController;
+  engines?: FreeEngines;
+  onPartial?: (text: string) => void;
+  onCancel?: () => void;
+  onNotice?: (text: string) => void;
+  transcript: string;
   stream?: MediaStream;
   mr?: MediaRecorder;
   chunks: Blob[];
@@ -44,6 +50,7 @@ function releaseTracks(r: Capture) {
 function dispose(r: Capture) {
   clearTimeout(r.timer);
   r.abort.abort();
+  r.engines?.dispose();
   if (r.mr) {
     r.mr.ondataavailable = r.mr.onstop = r.mr.onerror = null;
     try { if (r.mr.state !== 'inactive') r.mr.stop(); } catch { /* Tracks still need releasing. */ }
@@ -63,8 +70,8 @@ export function useDictation(
   const mounted = useRef(false);
   const contextKey = options?.contextKey ?? '';
   const enabled = options?.enabled ?? true;
-  const latest = useRef({ onText, onError, language, contextKey, enabled });
-  latest.current = { onText, onError, language, contextKey, enabled };
+  const latest = useRef({ onText, onError, language, contextKey, enabled, onPartial: options?.onPartial, onCancel: options?.onCancel, onNotice: options?.onNotice });
+  latest.current = { onText, onError, language, contextKey, enabled, onPartial: options?.onPartial, onCancel: options?.onCancel, onNotice: options?.onNotice };
 
   const isCurrent = useCallback((r: Capture) => mounted.current && active.current === r
     && !r.abort.signal.aborted && latest.current.enabled && latest.current.contextKey === r.contextKey, []);
@@ -78,18 +85,27 @@ export function useDictation(
   }, []);
 
   const cancel = useCallback(() => {
-    if (active.current) complete(active.current);
+    if (active.current) { const r = active.current; complete(r); r.onCancel?.(); }
   }, [complete]);
 
   const fail = useCallback((r: Capture, message: string) => {
     const report = isCurrent(r);
     complete(r);
-    if (report) r.onError(message);
+    if (report) { r.onCancel?.(); r.onError(message); }
   }, [complete, isCurrent]);
 
   const stop = useCallback(() => {
     const r = active.current;
     if (!r || r.stopping) return;
+    if (r.engines?.stt && isCurrent(r)) {
+      r.stopping = true; clearTimeout(r.timer); setState('transcribing');
+      r.timer = setTimeout(() => {
+        if (!isCurrent(r)) return;
+        complete(r); r.onCancel?.(); r.onNotice?.('Didn’t catch anything. Try again.');
+      }, 4000);
+      try { r.engines.stt.listenStop(); } catch (e) { fail(r, micErrorMessage(e)); }
+      return;
+    }
     // A permission prompt cannot be stopped into a transcript.
     if (!r.mr || !isCurrent(r)) { complete(r); return; }
     r.stopping = true;
@@ -105,14 +121,47 @@ export function useDictation(
 
   const start = useCallback(async () => {
     if (!mounted.current || !latest.current.enabled || active.current) return;
-    if (typeof MediaRecorder === 'undefined') { latest.current.onError('Dictation isn’t supported in this browser.'); return; }
     const r: Capture = {
       ...latest.current, abort: new AbortController(), chunks: [], downAt: Date.now(), startedAt: 0,
-      stopping: false, toggleMode: false,
+      stopping: false, toggleMode: false, transcript: '',
     };
     active.current = r;
     setState('starting');
     try {
+      const engines = await freeEngines(event => {
+        if (!isCurrent(r)) return;
+        if (event.type === 'listening') setState('recording');
+        if (event.type === 'partial') r.onPartial?.([r.transcript, event.text].filter(Boolean).join(' '));
+        if (event.type === 'final') {
+          r.transcript = [r.transcript, event.text.trim()].filter(Boolean).join(' ');
+          r.onPartial?.(r.transcript);
+          if (r.stopping) { complete(r); r.onText(r.transcript); }
+        }
+        if (event.type === 'endOfTurn') {
+          const text = r.transcript;
+          complete(r);
+          if (text) r.onText(text);
+          else { r.onCancel?.(); r.onNotice?.('Didn’t catch anything. Try again.'); }
+        }
+        if (event.type === 'error') {
+          if (event.code === 'unavailable') { complete(r); r.onCancel?.(); (r.onNotice ?? r.onError)(event.message); }
+          else fail(r, event.message);
+        }
+      });
+      if (!isCurrent(r)) { engines.dispose(); return; }
+      r.engines = engines;
+      if (engines.stt) {
+        r.timer = setTimeout(stop, MAX_MS);
+        engines.stt.listenStart({ mode: 'dictation', locale: r.language });
+        return;
+      }
+      const capabilities = await voiceApi.capabilities(r.abort.signal).catch(() => ({ serverSpeech: false }));
+      if (!isCurrent(r)) return;
+      if (!capabilities.serverSpeech || hasNativeVoice() || typeof MediaRecorder === 'undefined') {
+        complete(r); r.onCancel?.();
+        (r.onNotice ?? r.onError)('Try dictation in Chrome, Safari, or the Swarm app.');
+        return;
+      }
       const stream = await openMic();
       // getUserMedia has no AbortSignal; release a late permission grant immediately.
       if (!isCurrent(r)) { stopTracks(stream); return; }
@@ -162,7 +211,7 @@ export function useDictation(
   const onPointerUp = useCallback(() => {
     const r = active.current;
     if (!r || r.toggleMode) return;
-    if (!r.mr || Date.now() - r.downAt < HOLD_MS) r.toggleMode = true;
+    if ((!r.mr && !r.engines?.stt) || Date.now() - r.downAt < HOLD_MS) r.toggleMode = true;
     else stop();
   }, [stop]);
 

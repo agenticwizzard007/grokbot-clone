@@ -432,7 +432,7 @@ for (const decision of ['allow', 'deny'] as const) {
 }
 
 test('text setup receives discovery tools, verifies GitHub reads and refuses writes even with always-allow', async () => {
-  expectedTextRequests += 6;
+  expectedTextRequests += 5;
   const requestsBefore = textRequests;
   const before = executed.length;
   for (const [slug, tags] of [['GITHUB_GET_REPOSITORY', ['readOnlyHint']], ['GITHUB_GET_AND_DELETE', ['destructiveHint']]] as const) {
@@ -452,11 +452,14 @@ test('text setup receives discovery tools, verifies GitHub reads and refuses wri
     if (slug === 'GITHUB_GET_AND_DELETE') {
       const rows = db.prepare("SELECT body FROM rows WHERE bot_id=? AND kind='tool-call'").all(bot.id) as any[];
       assert.ok(rows.some(r => JSON.parse(r.body).status === 'error'));
+      const terminal = db.prepare("SELECT body FROM rows WHERE bot_id=? AND kind='notice'").all(bot.id) as any[];
+      assert.ok(terminal.some(r => { const body = JSON.parse(r.body); return body.terminal && body.tone === 'error'; }), 'the read-only gate ends the unsafe turn');
+      assert.ok(!loadHistory(bot.id).some(item => item.type === 'message' && JSON.stringify(item).includes('Setup access check finished.')), 'a rejected write cannot claim the setup check finished');
     }
     db.prepare("DELETE FROM policies WHERE user_id='alice' AND tool=?").run(slug);
   }
   assert.equal(executed.length, before + 1, 'only the verified read executes');
-  assert.equal(textRequests - requestsBefore, 6);
+  assert.equal(textRequests - requestsBefore, 5, 'the rejected write stops at the gate without another model request');
   setDiscovered([rawTool('GITHUB_GET_REPOSITORY')]);
 });
 

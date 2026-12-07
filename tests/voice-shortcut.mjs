@@ -46,6 +46,7 @@ try {
       else if (path === '/api/settings') body = { settings: {}, computer: { provider: 'cloudvm' } };
       else if (path === '/api/computer') body = { computer: { status: 'absent', screens: [] } };
       else if (path === '/api/events') return route.fulfill({ contentType: 'text/event-stream', body: 'data: {"type":"hello"}\n\n' });
+      else if (path === '/api/voice/capabilities') return route.fulfill({ json: { realtime: true, serverSpeech: true } });
       else if (path === '/api/voice/session') {
         sessions.push(route.request().postDataJSON());
         body = { callId: `call-${sessions.length}`, clientSecret: 'test-only', clientSecretProtocol: 'xai-client-secret', websocketUrl: 'wss://voice.example.test/realtime', sampleRate: 24000, session: {}, tools: [] };
@@ -81,7 +82,7 @@ try {
   assert.equal(await f.request(id), 'loading', 'cold launch waits for the bot roster');
   assert.equal(f.sessions.length, 0);
   f.releaseBots();
-  await f.page.getByRole('heading', { name: 'Account', level: 1 }).waitFor();
+  await f.page.getByRole('heading', { name: 'Account', exact: true }).waitFor();
   await f.page.waitForFunction(() => document.querySelector('.chat__pill-name')?.textContent?.includes('Other agent'));
   assert.equal(await f.request(id), 'started');
   await f.page.locator('.vcall.is-live').waitFor();
@@ -97,13 +98,13 @@ try {
   assert.equal(await f.request(), 'started');
   await f.page.getByRole('button', { name: 'Mute', exact: true }).waitFor();
   assert.equal(f.sessions.length, 1, 'repeated presses reuse and unmute the main call');
-  await f.page.getByRole('button', { name: 'End call', exact: true }).click();
+  await f.page.locator('.vcall').getByRole('button', { name: 'End call', exact: true }).click();
   assert.equal(await f.request(id), 'started');
   assert.equal(await f.page.locator('.vcall').count(), 0, 'a delivered request never restarts an ended call');
   assert.equal(await f.request(), 'started');
   await f.page.locator('.vcall.is-live').waitFor();
   assert.equal(f.sessions.length, 2, 'a fresh press starts a new voice session');
-  await f.page.getByRole('button', { name: 'End call', exact: true }).click();
+  await f.page.locator('.vcall').getByRole('button', { name: 'End call', exact: true }).click();
   assert.deepEqual(f.errors, []);
   await f.page.close();
   console.log('PASS cold/warm launch, main-agent routing, audio capture, settings dismissal, repeated presses');
@@ -118,7 +119,7 @@ try {
   await signedOut.page.waitForFunction(() => document.querySelector('.chat__pill-name')?.textContent?.includes('Other agent'));
   assert.equal(await signedOut.request(pending), 'started', 'pending request continues only after sign-in');
   await signedOut.page.locator('.vcall.is-live').waitFor();
-  await signedOut.page.getByRole('button', { name: 'End call', exact: true }).click();
+  await signedOut.page.locator('.vcall').getByRole('button', { name: 'End call', exact: true }).click();
   await signedOut.page.close();
   console.log('PASS signed-out shortcut waits for authentication');
 

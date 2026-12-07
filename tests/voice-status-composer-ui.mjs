@@ -51,7 +51,8 @@ try {
         if (holdModels) return heldModels.push(route);
         return route.fulfill({ json: { provider: 'platform', billing: 'api', models: [model], defaultModel: model.id, favourites: [model.id] } });
       }
-      if (p === '/api/voice/options') return route.fulfill({ json: { voices: [{ id: 'default', name: 'Default' }], speeds: [1], languages: [{ code: 'en', name: 'English' }] } });
+      if (p === '/api/voice/capabilities') return route.fulfill({ json: { realtime: true, serverSpeech: true } });
+      if (p === '/api/voice/options') return route.fulfill({ json: { realtime: true, serverSpeech: true, voices: [{ id: 'default', name: 'Default' }], speeds: [1], languages: [{ code: 'en', name: 'English' }] } });
       if (p === '/api/voice/session') { sessionRequests++; if (holdSession) { heldSession = route; return; } return route.fulfill({ json: session }); }
       if (p === '/api/voice/end') { endRequests++; return route.fulfill({ json: { ok: true } }); }
       if (p === '/api/voice/updates') { updatePolls++; return route.fulfill({ json: { cursor: 0, tasks: [], updates: [] } }); }
@@ -105,7 +106,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(
         await page.locator('.composer__input').fill(draft);
         await page.getByRole('button', { name: 'More actions', exact: true }).click();
         const talk = page.getByRole('menuitem', { name: 'Talk live', exact: true }); await talk.waitFor();
-        await page.keyboard.press('Home'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown');
+        await page.keyboard.press('Home'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown');
         assert.equal(await talk.evaluate(el => el === document.activeElement), true);
         await page.screenshot({ path: path.join(evidence, `menu-${width}-${theme}-${group ? 'group' : 'normal'}-${draft ? 'draft' : 'empty'}.png`) });
         await page.keyboard.press('Escape');

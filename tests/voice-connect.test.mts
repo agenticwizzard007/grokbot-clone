@@ -56,6 +56,7 @@ function fixture(t: TestContext, stage = '') {
     t.after(() => { if (old) Object.defineProperty(globalThis, key, old); else Reflect.deleteProperty(globalThis, key); });
   }
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    if (url.endsWith('/capabilities')) return Response.json({ realtime: true, serverSpeech: true });
     requests.push({ url, signal: init.signal as AbortSignal });
     if (url.endsWith('/session')) {
       if (stage === 'session') return pending.promise;
@@ -67,10 +68,11 @@ function fixture(t: TestContext, stage = '') {
   return { pending, sockets, requests, stream, constructionStatuses, stopped: () => stopped, sources: () => sources, micRequests: () => micRequests, track };
 }
 
-test('R15-2: connecting is published before browser audio construction and microphone access', t => {
+test('R15-2: connecting is published before browser audio construction and microphone access', async t => {
   const f = fixture(t, 'microphone');
   voice.startCall('fixture');
   assert.deepEqual(f.constructionStatuses, ['connecting']);
+  await settle();
   assert.equal(voice.useVoice.getState().status, 'connecting');
   assert.equal(voice.useVoice.getState().waitingForMic, true);
   assert.equal(f.micRequests(), 1);
