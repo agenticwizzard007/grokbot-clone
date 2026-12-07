@@ -1,6 +1,36 @@
 import XCTest
 
 final class NativeVoiceTests: XCTestCase {
+    func testOnlyParakeetInstallationIsAccepted() {
+        XCTAssertEqual(NativeVoiceCommand(body: ["op": "installModels", "engine": "parakeet"]), .installParakeet)
+        let invalid: [[String: Any]] = [["op": "installModels"], ["op": "installModels", "engine": "kokoro"], ["op": "installModels", "engine": true]]
+        for body in invalid {
+            XCTAssertNil(NativeVoiceCommand(body: body))
+        }
+    }
+
+    func testModelProgressCannotRegressOrClaimReadinessBeforeLoading() {
+        var progress = NativeVoiceModelProgress()
+        let first = progress.update(fraction: 0.5)
+        XCTAssertGreaterThan(first, 0)
+        XCTAssertEqual(progress.update(fraction: 0.1), first)
+        XCTAssertEqual(progress.update(fraction: .nan), first)
+        let compiled = progress.update(fraction: 1, compiling: "Preprocessor")
+        XCTAssertGreaterThan(compiled, first)
+        XCTAssertEqual(progress.update(fraction: 1, compiling: "Preprocessor"), compiled)
+        for name in ["Encoder", "Decoder", "Joint"] { _ = progress.update(fraction: 1, compiling: name) }
+        XCTAssertEqual(progress.value, 0.95)
+        XCTAssertLessThan(progress.update(fraction: 99), 1)
+    }
+
+    func testParakeetOnlySelectsPublishedModelLanguages() {
+        XCTAssertEqual(NativeParakeetPolicy.languages.count, 25)
+        XCTAssertEqual(NativeParakeetPolicy.language(for: Locale(identifier: "en_US")), "en")
+        XCTAssertEqual(NativeParakeetPolicy.language(for: Locale(identifier: "fr-CA")), "fr")
+        XCTAssertNil(NativeParakeetPolicy.language(for: Locale(identifier: "ja-JP")))
+        XCTAssertNil(NativeParakeetPolicy.language(for: Locale(identifier: "ar-SA")))
+    }
+
     func testParsesEveryVersionOneCommand() {
         XCTAssertEqual(NativeVoiceCommand(body: ["op": "capabilities"]), .capabilities)
         XCTAssertEqual(NativeVoiceCommand(body: ["op": "speakStop"]), .speakStop)

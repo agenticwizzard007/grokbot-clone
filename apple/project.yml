@@ -5,6 +5,10 @@ options:
     iOS: '17.0'
     macOS: '14.0'
 packages:
+  FluidAudio:
+    url: https://github.com/FluidInference/FluidAudio
+    exactVersion: 0.18.5
+    traits: []
   Sparkle:
     url: https://github.com/sparkle-project/Sparkle
     exactVersion: 2.10.1
@@ -26,6 +30,8 @@ targets:
     type: application
     platform: iOS
     sources: [Swarm]
+    dependencies:
+      - package: FluidAudio
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: so.swarms.app
@@ -41,6 +47,11 @@ targets:
         basedOnDependencyAnalysis: false
         inputFiles: [$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)]
         script: bash "$SRCROOT/../scripts/apple-ios-release-plist.sh"
+      - name: Record native voice package provenance
+        basedOnDependencyAnalysis: false
+        inputFiles: [$(PROJECT_FILE_PATH)/project.pbxproj, $(PROJECT_FILE_PATH)/project.xcworkspace/xcshareddata/swiftpm/Package.resolved, $(SRCROOT)/../scripts/apple-native-voice-provenance.py]
+        outputFiles: [$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/SwarmVoicePackages.json]
+        script: python3 "$SRCROOT/../scripts/apple-native-voice-provenance.py"
     scheme:
       testTargets: [Swarm-iOSTests, Swarm-iOSUITests]
   Swarm-macOS:
@@ -49,6 +60,13 @@ targets:
     sources: [Swarm]
     dependencies:
       - package: Sparkle
+      - package: FluidAudio
+    postBuildScripts:
+      - name: Record native voice package provenance
+        basedOnDependencyAnalysis: false
+        inputFiles: [$(PROJECT_FILE_PATH)/project.pbxproj, $(PROJECT_FILE_PATH)/project.xcworkspace/xcshareddata/swiftpm/Package.resolved, $(SRCROOT)/../scripts/apple-native-voice-provenance.py]
+        outputFiles: [$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/SwarmVoicePackages.json]
+        script: python3 "$SRCROOT/../scripts/apple-native-voice-provenance.py"
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: so.swarms.app.macos

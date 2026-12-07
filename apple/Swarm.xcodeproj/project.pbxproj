@@ -44,6 +44,7 @@
 		5683179C63B8818AD1879B62 /* IOSShell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 761C5E18AB1F37EA8A5BBBCC /* IOSShell.swift */; };
 		57217D648FAFA794C5EBEDDC /* Notifications.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A2B6C52DCC16CE8DDF353D9 /* Notifications.swift */; };
 		5AE7584B50EC5C43C7B96FC0 /* MacControlProcessLifecycle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85BAB373A576335675FBE89C /* MacControlProcessLifecycle.swift */; };
+		5B2550A575A28ED2AADB86E2 /* NativeParakeetSpeech.swift in Sources */ = {isa = PBXBuildFile; fileRef = 16FFABA5F8CFAAF3BCF4F338 /* NativeParakeetSpeech.swift */; };
 		5DB4D1F552DC08D5DE086A15 /* MacControlTokenStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BE34550350BB15A453659FA /* MacControlTokenStore.swift */; };
 		600DE5B1480E04A0D27EA8C5 /* ConnectPromptParityUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DCE463F08D2AC07BDF53107 /* ConnectPromptParityUITests.swift */; };
 		626D3BCBC469AD3232A6453D /* NotificationsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 915776DD0615ABDCC407F817 /* NotificationsTests.swift */; };
@@ -52,6 +53,7 @@
 		66EEB62ECF570A5E9100D54B /* MacControlProcessLifecycle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85BAB373A576335675FBE89C /* MacControlProcessLifecycle.swift */; };
 		69319B2C45398BC7EECA9DE9 /* MacUpdates.swift in Sources */ = {isa = PBXBuildFile; fileRef = C84AF206A1914C95CE2DDCB2 /* MacUpdates.swift */; };
 		6CBC7BE74E4B0720F444EA49 /* VoiceShortcutIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 580B2700704EA7F01E073C9F /* VoiceShortcutIntent.swift */; };
+		6E2200A9080C748FE3E3F9D2 /* FluidAudio in Frameworks */ = {isa = PBXBuildFile; productRef = CC0A46D231DE87F8F8D1F9BB /* FluidAudio */; };
 		6F97D0FF2CEF06423A3316BB /* ServerAddress.swift in Sources */ = {isa = PBXBuildFile; fileRef = B99DAAFC4229215C47379899 /* ServerAddress.swift */; };
 		74C6FC8817D2269F3D28B101 /* ConnectPromptVisibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FB4D8BDF8830A7B4799A8DE /* ConnectPromptVisibility.swift */; };
 		777D62F8E06606768202D83D /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 9D16FCC75A1B4D9F39DC9088 /* PrivacyInfo.xcprivacy */; };
@@ -60,6 +62,7 @@
 		80D98851B50167ECB7BA6545 /* NotificationsLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07D9F865B44DEEA11E1EDB36 /* NotificationsLogic.swift */; };
 		813095A299ACB0314A79FCCB /* ParityCapabilityHelpers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F2EB9A3CA10ED381CA294C3 /* ParityCapabilityHelpers.swift */; };
 		83C1804406C72C5142942741 /* AppLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9A636163D7F1C84A8F9AB3D /* AppLog.swift */; };
+		83FC4029DCC5D1AEE2785E55 /* NativeVoice-NOTICES.txt in Resources */ = {isa = PBXBuildFile; fileRef = 5AADEA73442585B937B69502 /* NativeVoice-NOTICES.txt */; };
 		8588C39E304087DE5C156710 /* NativePolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C5E22C3FAB43C810CFD467F /* NativePolicyTests.swift */; };
 		882A63CF7BBD0399D7DA45F1 /* DownloadPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC79274BCCC912839B097A67 /* DownloadPolicy.swift */; };
 		8A554402660EB3B3370303F1 /* VoiceShortcutIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 580B2700704EA7F01E073C9F /* VoiceShortcutIntent.swift */; };
@@ -74,11 +77,13 @@
 		9470B7F0A8F9DAAEE359CA40 /* MacControlPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77C5847D62F0F77C0E61F06B /* MacControlPolicyTests.swift */; };
 		9844C7F90B33062FD0931AA3 /* NotificationsDebug.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9182337361AE0BA73A90D78F /* NotificationsDebug.swift */; };
 		98C667B20A6457FB9C3B685E /* ServerAddress.swift in Sources */ = {isa = PBXBuildFile; fileRef = B99DAAFC4229215C47379899 /* ServerAddress.swift */; };
+		99701D4EB2CF5060E28F3250 /* FluidAudio in Frameworks */ = {isa = PBXBuildFile; productRef = BEC7A9D407830261DFA3FBB6 /* FluidAudio */; };
 		9999138499644786DB3C9FA2 /* MacLinkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0FEC7D708D8BA23FC60047D /* MacLinkTests.swift */; };
 		9B537ECB7DB735A961C107BD /* SignInAttempt.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9F3AAEA9C99649B483F6CB2 /* SignInAttempt.swift */; };
 		9D1BC770DE871F43F992D6F7 /* NativeVoiceBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD61FD5178799CEDF4E13427 /* NativeVoiceBridge.swift */; };
 		9D744FFA1E45BF2D5B4A922F /* MacControlLifecycleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 304519805F3069D51967AF7A /* MacControlLifecycleTests.swift */; };
 		9DF8850FFD284234090E4570 /* DownloadPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC79274BCCC912839B097A67 /* DownloadPolicy.swift */; };
+		9EFA7E914490DC045D1DE889 /* NativeParakeetSpeech.swift in Sources */ = {isa = PBXBuildFile; fileRef = 16FFABA5F8CFAAF3BCF4F338 /* NativeParakeetSpeech.swift */; };
 		9F53DCE3C907BB98C3C6FE8D /* NotificationsLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07D9F865B44DEEA11E1EDB36 /* NotificationsLogic.swift */; };
 		A0CA29A5FF92F33CB2A519A3 /* NativeVoiceLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86AAD872DA06FEF01175344A /* NativeVoiceLogic.swift */; };
 		A27384879825EA05EF2028B8 /* UITestLaunch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 016AD18BB1359B39AE00EF6F /* UITestLaunch.swift */; };
@@ -105,6 +110,7 @@
 		D0979B290BA715E612EA6BC8 /* ParitySmokeUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E725FD3B03ACCF0C11B9A9D /* ParitySmokeUITests.swift */; };
 		D4511DCED054A049D040871A /* ServerAddress.swift in Sources */ = {isa = PBXBuildFile; fileRef = B99DAAFC4229215C47379899 /* ServerAddress.swift */; };
 		D590DB9BA85EBBFFA0D872FA /* AppleAuthorization.swift in Sources */ = {isa = PBXBuildFile; fileRef = E228259B68A8DFAAE8596305 /* AppleAuthorization.swift */; };
+		D715B4F8C294B0786CC0E283 /* NativeVoice-NOTICES.txt in Resources */ = {isa = PBXBuildFile; fileRef = 5AADEA73442585B937B69502 /* NativeVoice-NOTICES.txt */; };
 		D8D0861A377FA47EFE23416F /* ConnectPromptVisibilityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9386295746245F1098F707A3 /* ConnectPromptVisibilityTests.swift */; };
 		DAB1633812F4423325D60BE1 /* NotificationsLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07D9F865B44DEEA11E1EDB36 /* NotificationsLogic.swift */; };
 		E18EB05DAE525F0C5DFEDA57 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DC347F48E500BC45A83C157 /* AppModel.swift */; };
@@ -145,6 +151,7 @@
 		0DC347F48E500BC45A83C157 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
 		0F2EB9A3CA10ED381CA294C3 /* ParityCapabilityHelpers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParityCapabilityHelpers.swift; sourceTree = "<group>"; };
 		11D7829AA4949C1F9F2584C5 /* MacControlView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacControlView.swift; sourceTree = "<group>"; };
+		16FFABA5F8CFAAF3BCF4F338 /* NativeParakeetSpeech.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeParakeetSpeech.swift; sourceTree = "<group>"; };
 		1A2B6C52DCC16CE8DDF353D9 /* Notifications.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Notifications.swift; sourceTree = "<group>"; };
 		2C760D355949D375971FD44D /* MacLinking.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacLinking.swift; sourceTree = "<group>"; };
 		304519805F3069D51967AF7A /* MacControlLifecycleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacControlLifecycleTests.swift; sourceTree = "<group>"; };
@@ -156,6 +163,7 @@
 		55A641C4A3044B638C8980A7 /* NativeSpeechSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeSpeechSession.swift; sourceTree = "<group>"; };
 		57061D147E6D881E26E119A6 /* ParityUITestCase.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParityUITestCase.swift; sourceTree = "<group>"; };
 		580B2700704EA7F01E073C9F /* VoiceShortcutIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceShortcutIntent.swift; sourceTree = "<group>"; };
+		5AADEA73442585B937B69502 /* NativeVoice-NOTICES.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "NativeVoice-NOTICES.txt"; sourceTree = "<group>"; };
 		69CC32614EC30D470A2EF27A /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		739D1A045B521FCDECC410EE /* Swarm-iOSTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = "Swarm-iOSTests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 		761C5E18AB1F37EA8A5BBBCC /* IOSShell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSShell.swift; sourceTree = "<group>"; };
@@ -200,11 +208,20 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		6041F93631317108AD36EA80 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6E2200A9080C748FE3E3F9D2 /* FluidAudio in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		82A8DDCC77045502F5897972 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 				0308CA8557DCBACFF2870B77 /* Sparkle in Frameworks */,
+				99701D4EB2CF5060E28F3250 /* FluidAudio in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -226,6 +243,7 @@
 			children = (
 				FC7B421DA45D7E14C75500B6 /* InstrumentSans-550.ttf */,
 				30AA6CBED1068F1D91A7FCE7 /* InstrumentSans-LICENSE.txt */,
+				5AADEA73442585B937B69502 /* NativeVoice-NOTICES.txt */,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -272,6 +290,7 @@
 				11D7829AA4949C1F9F2584C5 /* MacControlView.swift */,
 				B75B4218B46C8C30FB712C38 /* MacParityLaunch.swift */,
 				C84AF206A1914C95CE2DDCB2 /* MacUpdates.swift */,
+				16FFABA5F8CFAAF3BCF4F338 /* NativeParakeetSpeech.swift */,
 				55A641C4A3044B638C8980A7 /* NativeSpeechSession.swift */,
 				BD61FD5178799CEDF4E13427 /* NativeVoiceBridge.swift */,
 				86AAD872DA06FEF01175344A /* NativeVoiceLogic.swift */,
@@ -334,6 +353,7 @@
 				FE627E89B7B4A3C2E5BB2A08 /* Sources */,
 				46DF858FAB83B85A2D43B08C /* Resources */,
 				82A8DDCC77045502F5897972 /* Frameworks */,
+				468CD857CFBA8AB42BAE460B /* Record native voice package provenance */,
 			);
 			buildRules = (
 			);
@@ -342,6 +362,7 @@
 			name = "Swarm-macOS";
 			packageProductDependencies = (
 				AE7895133CBD782918EC14FA /* Sparkle */,
+				BEC7A9D407830261DFA3FBB6 /* FluidAudio */,
 			);
 			productName = "Swarm-macOS";
 			productReference = 94298A8FB6DD64E488727291 /* Swarm-macOS.app */;
@@ -353,7 +374,9 @@
 			buildPhases = (
 				13671E3CF81FF4C6C5104FB2 /* Sources */,
 				9A2196FAD332D6B331018108 /* Resources */,
+				6041F93631317108AD36EA80 /* Frameworks */,
 				632E8157EDA6C83797CFAE9F /* Remove the localhost ATS exception from Release */,
+				9A58D44D8194E31D10711C0F /* Record native voice package provenance */,
 			);
 			buildRules = (
 			);
@@ -361,6 +384,7 @@
 			);
 			name = "Swarm-iOS";
 			packageProductDependencies = (
+				CC0A46D231DE87F8F8D1F9BB /* FluidAudio */,
 			);
 			productName = "Swarm-iOS";
 			productReference = C3F5AA7A49B7B9EA42E8797E /* Swarm-iOS.app */;
@@ -460,6 +484,7 @@
 			mainGroup = 07334496602D567C0739BAE2;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
+				F70E06B9080835E9D645EBE1 /* XCRemoteSwiftPackageReference "FluidAudio" */,
 				793C373476ABA7F8AAFD4ABD /* XCRemoteSwiftPackageReference "Sparkle" */,
 			);
 			preferredProjectObjectVersion = 77;
@@ -484,6 +509,7 @@
 				4466E89EA3BCEF39F792DCD4 /* Assets.xcassets in Resources */,
 				A4ECC1CB04BB7FF8C0707A60 /* InstrumentSans-550.ttf in Resources */,
 				27D6AAB8647D0EFFFA6A3FDE /* InstrumentSans-LICENSE.txt in Resources */,
+				D715B4F8C294B0786CC0E283 /* NativeVoice-NOTICES.txt in Resources */,
 				8B39E95E8B305CADE9076082 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -495,6 +521,7 @@
 				5329DFF982255DBA428428B8 /* Assets.xcassets in Resources */,
 				ECD6A3FDEC2EBB7054A0DF85 /* InstrumentSans-550.ttf in Resources */,
 				21C8A545CD42B22145B4849D /* InstrumentSans-LICENSE.txt in Resources */,
+				83FC4029DCC5D1AEE2785E55 /* NativeVoice-NOTICES.txt in Resources */,
 				777D62F8E06606768202D83D /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -502,6 +529,29 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
+		468CD857CFBA8AB42BAE460B /* Record native voice package provenance */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(PROJECT_FILE_PATH)/project.pbxproj",
+				"$(PROJECT_FILE_PATH)/project.xcworkspace/xcshareddata/swiftpm/Package.resolved",
+				"$(SRCROOT)/../scripts/apple-native-voice-provenance.py",
+			);
+			name = "Record native voice package provenance";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/SwarmVoicePackages.json",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "python3 \"$SRCROOT/../scripts/apple-native-voice-provenance.py\"";
+		};
 		632E8157EDA6C83797CFAE9F /* Remove the localhost ATS exception from Release */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
@@ -521,6 +571,29 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "bash \"$SRCROOT/../scripts/apple-ios-release-plist.sh\"";
+		};
+		9A58D44D8194E31D10711C0F /* Record native voice package provenance */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(PROJECT_FILE_PATH)/project.pbxproj",
+				"$(PROJECT_FILE_PATH)/project.xcworkspace/xcshareddata/swiftpm/Package.resolved",
+				"$(SRCROOT)/../scripts/apple-native-voice-provenance.py",
+			);
+			name = "Record native voice package provenance";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/SwarmVoicePackages.json",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "python3 \"$SRCROOT/../scripts/apple-native-voice-provenance.py\"";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -547,6 +620,7 @@
 				0AF103DB0DF9525C6ED21746 /* MacLinking.swift in Sources */,
 				AF11D9189D5223F9CEC71BC2 /* MacParityLaunch.swift in Sources */,
 				7ED2C35830FFD677DD5F3CA8 /* MacUpdates.swift in Sources */,
+				5B2550A575A28ED2AADB86E2 /* NativeParakeetSpeech.swift in Sources */,
 				B1AB34C6ED7DB5D460A60490 /* NativeSpeechSession.swift in Sources */,
 				9D1BC770DE871F43F992D6F7 /* NativeVoiceBridge.swift in Sources */,
 				18C9F89E6FAAC15865D75F0E /* NativeVoiceLogic.swift in Sources */,
@@ -654,6 +728,7 @@
 				396A5EA6C2BDE564BF91F298 /* MacLinking.swift in Sources */,
 				EC755F8E682AC649E8CFC373 /* MacParityLaunch.swift in Sources */,
 				69319B2C45398BC7EECA9DE9 /* MacUpdates.swift in Sources */,
+				9EFA7E914490DC045D1DE889 /* NativeParakeetSpeech.swift in Sources */,
 				BB76FF9A7B7365D6E279E728 /* NativeSpeechSession.swift in Sources */,
 				05B0A75E0EF3DBC6CD77A0BF /* NativeVoiceBridge.swift in Sources */,
 				A0CA29A5FF92F33CB2A519A3 /* NativeVoiceLogic.swift in Sources */,
@@ -1067,6 +1142,16 @@
 				version = 2.10.1;
 			};
 		};
+		F70E06B9080835E9D645EBE1 /* XCRemoteSwiftPackageReference "FluidAudio" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/FluidInference/FluidAudio";
+			requirement = {
+				kind = exactVersion;
+				version = 0.18.5;
+			};
+			traits = (
+			);
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -1074,6 +1159,16 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 793C373476ABA7F8AAFD4ABD /* XCRemoteSwiftPackageReference "Sparkle" */;
 			productName = Sparkle;
+		};
+		BEC7A9D407830261DFA3FBB6 /* FluidAudio */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F70E06B9080835E9D645EBE1 /* XCRemoteSwiftPackageReference "FluidAudio" */;
+			productName = FluidAudio;
+		};
+		CC0A46D231DE87F8F8D1F9BB /* FluidAudio */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F70E06B9080835E9D645EBE1 /* XCRemoteSwiftPackageReference "FluidAudio" */;
+			productName = FluidAudio;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

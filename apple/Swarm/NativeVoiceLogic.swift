@@ -4,6 +4,7 @@ import CoreFoundation
 enum NativeVoiceCommand: Equatable {
     enum Mode: String { case dictation, talk }
     case capabilities
+    case installParakeet
     case listenStart(id: String, mode: Mode, locale: String?)
     case listenStop(id: String)
     case listenCancel(id: String)
@@ -18,6 +19,9 @@ enum NativeVoiceCommand: Equatable {
         }
         switch op {
         case "capabilities": self = .capabilities
+        case "installModels":
+            guard data["engine"] as? String == "parakeet" else { return nil }
+            self = .installParakeet
         case "speakStop": self = .speakStop
         case "listenStart":
             guard let id = string("id", limit: 128), let value = data["mode"] as? String,
@@ -40,6 +44,31 @@ enum NativeVoiceCommand: Equatable {
             self = .speak(id: id, text: text, voice: data["voice"] as? String, rate: rate)
         default: return nil
         }
+    }
+}
+
+struct NativeVoiceModelProgress {
+    private var compiled: Set<String> = []
+    private(set) var value = 0.0
+
+    // The library reports progress for each component separately. Reserve the last
+    // five percent for vocabulary validation and loading all four Core ML models.
+    mutating func update(fraction: Double, compiling: String? = nil) -> Double {
+        guard fraction.isFinite else { return value }
+        if let compiling { compiled.insert(compiling) }
+        let current = compiling == nil ? min(1, max(0, fraction)) : 0
+        value = max(value, min(0.95, (Double(compiled.count) + current) / 4 * 0.95))
+        return value
+    }
+}
+
+enum NativeParakeetPolicy {
+    // Published Parakeet TDT v3 language coverage. Other locales keep Apple speech.
+    static let languages: Set<String> = ["en", "es", "fr", "de", "bg", "hr", "cs", "da", "nl", "et", "fi", "el", "hu", "it", "lv", "lt", "mt", "pl", "pt", "ro", "sk", "sl", "sv", "ru", "uk"]
+
+    static func language(for locale: Locale) -> String? {
+        let code = locale.language.languageCode?.identifier ?? ""
+        return languages.contains(code) ? code : nil
     }
 }
 

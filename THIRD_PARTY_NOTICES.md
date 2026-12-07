@@ -2,6 +2,23 @@
 
 Swarm is MIT-licensed (see `LICENSE`). It bundles or depends on the third-party work listed below. npm dependencies not listed here are covered by their own licenses, included in their packages.
 
+## Native Parakeet dictation
+
+The native apps use [FluidAudio 0.18.5](https://github.com/FluidInference/FluidAudio/tree/v0.18.5)
+under the Apache License 2.0 with all optional package traits disabled. The linked
+product contains ASR and VAD support. TTS, LuxTts G2P resources and the NeMo text
+processing binary are excluded. FluidAudio's Fastcluster dependency is BSD 2-Clause.
+The complete Apache and Fastcluster notices ship in
+[NativeVoice-NOTICES.txt](apple/Swarm/Resources/NativeVoice-NOTICES.txt).
+
+The optional [Parakeet TDT 0.6B v3 Core ML models](https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml)
+are based on [NVIDIA's Parakeet TDT v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3),
+converted by FluidInference, and licensed under
+[Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/)
+(CC-BY-4.0). They download only after explicit opt in, live in Application Support,
+and are not bundled with the app. Swarm uses the published conversion without
+changing the weights. No endorsement by NVIDIA or FluidInference is implied.
+
 ## Instrument Sans
 
 Instrument Sans by the Instrument Sans Project Authors is included through `@fontsource-variable/instrument-sans` under the SIL Open Font License 1.1. Its complete copyright and license notice is included with the web app at [instrument-sans-LICENSE.txt](web/public/assets/fonts/instrument-sans-LICENSE.txt). Subscription settings use the shared platform font stack.

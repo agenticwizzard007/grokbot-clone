@@ -10,7 +10,8 @@ in `event.detail`. Frames and other origins cannot use the bridge.
 
 | Operation | Fields | Behavior |
 | --- | --- | --- |
-| `capabilities` | none | Reports `apple` or `null` for each engine and readiness booleans. No permission prompt. |
+| `capabilities` | none | Reports `parakeet` for enabled, ready dictation; otherwise `apple` or `null`, plus readiness booleans. No permission prompt. |
+| `installModels` | `engine: 'parakeet'` | Explicitly installs and loads Parakeet for dictation in this app session. Reports `models` events with `state` and `progress`. |
 | `listenStart` | `id`, `mode`, optional `locale` | Modes are `dictation` and `talk`. Replaces the previous listen request. Prompts for mic and speech access only here. |
 | `listenStop` | `id` | Stops the mic immediately, drains recognition, sends one `final`. Unmatched IDs do nothing. |
 | `listenCancel` | `id` | Cancels that listen request and queued speech, with no transcript final. |
@@ -60,18 +61,50 @@ Bluetooth route changes, stop during permission prompts, backgrounding,
 navigation, dictation finalization and immediate TTS interruption. Test both an
 OS 26 device and the iOS 17 / macOS 14 fallback, including the sandboxed Mac app.
 
-## Optional model engines
+## Optional Parakeet dictation
 
-FluidAudio is not added by this change. The reviewed release, v0.18.5, supports
-iOS 17 and macOS 14, but its default package includes `LuxTtsG2pResources`.
-The upstream [resource license notice](https://github.com/FluidInference/FluidAudio/blob/v0.18.5/ThirdPartyLicenses/LuxTtsEnglishG2P-LICENSE.md)
-identifies auxiliary tables parsed from eSpeak's GPL-3.0-or-later dictionary.
-This is a bundled resource concern even when the selected TTS backend is Kokoro;
-it is not evidence that Kokoro itself links an eSpeak library.
+Apple Speech remains the default. Sending `{ op: 'installModels', engine: 'parakeet' }`
+opts in for the current native app session. No model loads or downloads at app
+launch or during a capabilities query. Later opt ins reuse the local files.
+Talk mode and unsupported languages continue to use Apple Speech; TTS always
+uses Apple's installed voices.
 
-The [Swift 6.2 manifest](https://github.com/FluidInference/FluidAudio/blob/v0.18.5/Package@swift-6.2.swift)
-can exclude TTS resources using package traits, but the older-tools manifest
-includes them unconditionally. A separate Parakeet-only integration needs a
-verified package configuration across supported Xcode versions, download and
-cancel tests, and device memory and sandbox validation before it is safe to add.
-There is no `installModels` operation or third-party model download in v1.
+Installation emits `{ type: 'models', state, progress }`, where state is
+`downloading`, `ready` or `failed` and progress is a monotonic estimate from 0
+to 1. The final five percent covers loading and validating the models. Duplicate
+install requests share the running installation. Navigation, teardown and iOS
+backgrounding cancel an unfinished installation. An interrupted download can
+be retried. Only a fully loaded model changes the advertised STT engine to
+`parakeet` for a supported locale. Failed installation leaves Apple available.
+
+Parakeet TDT v3 supports the 25 languages listed in its model card. Dictation
+uses the existing microphone, VAD and JSON event path, with cumulative partials
+and one final. Stop closes the microphone immediately and allows up to 30
+seconds to drain decoding. A decoding failure or deadline produces an error,
+not an incomplete final. Each dictation request is bounded to five minutes.
+Parakeet needs microphone permission but does not request Apple speech access.
+
+The roughly 600 MB model download and its supporting files live under the
+app's Application Support directory at `Swarm/Voice/parakeet-tdt-0.6b-v3`.
+The directory is excluded from backups. Models are never bundled. FluidAudio's
+local loader is used after the complete download, so subsequent opt ins can work
+offline. Model size, memory use and decoding speed depend on the device.
+
+FluidAudio is pinned to 0.18.5 with `traits: []` in the shared XcodeGen package
+declaration. The App Store spec inherits it. Xcode 26.4 or later is required to
+honor project package traits, and the build fails on older Xcode versions.
+The [current tools manifest](https://github.com/FluidInference/FluidAudio/blob/v0.18.5/Package@swift-6.2.swift)
+then selects FluidAudio, FastClusterWrapper and MachTaskSelfWrapper. TTS and
+diarization source are conditionally excluded; LuxTtsG2pResources and the NeMo
+binary have no active dependency edge. All 170 TTS Swift files in this release
+are wrapped in `#if TTS`. The old default graph is not safe to use.
+
+Each built app contains `SwarmVoicePackages.json`, recording its actual resolved
+pins, Xcode version, empty traits and generated project hash. After extracting
+an unsigned archive, run `python3 scripts/apple-native-voice-inspect.py PATH_TO_APP`.
+The inspector checks the pins, resource names, bundled models and native binary
+markers. Review the resolved target graph and pinned source licenses alongside
+that result; a filename or string scan alone cannot establish licensing.
+
+Attribution and complete SDK notices are in `THIRD_PARTY_NOTICES.md` and the
+bundled `NativeVoice-NOTICES.txt`. No TTS model engine is added.

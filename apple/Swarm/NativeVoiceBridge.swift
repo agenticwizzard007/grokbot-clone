@@ -30,6 +30,7 @@ final class NativeVoiceBridge: NSObject, WKScriptMessageHandler, AVSpeechSynthes
     private var finishTimeout: Task<Void, Never>?
     private var session: NativeSpeechSession?
     private var request: ListenRequest?
+    private let parakeet = NativeParakeetModels()
     #if os(iOS)
     private var previousAudioSession: (AVAudioSession.Category, AVAudioSession.Mode, AVAudioSession.CategoryOptions)?
     #endif
@@ -84,6 +85,7 @@ final class NativeVoiceBridge: NSObject, WKScriptMessageHandler, AVSpeechSynthes
     func stopForNavigation() {
         acceptsMessages = false
         pageGeneration = UUID()
+        parakeet.cancelInstallation()
         stopAll()
     }
 
@@ -97,6 +99,9 @@ final class NativeVoiceBridge: NSObject, WKScriptMessageHandler, AVSpeechSynthes
 
     #if os(iOS)
     @objc private func interrupted(_ notification: Notification) {
+        if notification.name == UIApplication.didEnterBackgroundNotification, parakeet.cancelInstallation() {
+            emit(["type": "models", "state": "failed", "progress": 0])
+        }
         // Stop on unplug, not the category and route changes made during our own setup.
         if notification.name == AVAudioSession.routeChangeNotification {
             let reason = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
@@ -121,20 +126,33 @@ final class NativeVoiceBridge: NSObject, WKScriptMessageHandler, AVSpeechSynthes
             return
         }
         switch command {
-        case .capabilities:
-            let generation = pageGeneration
-            Task { [weak self] in
-                let available = await Self.onDeviceAvailable(locale: .current)
-                guard let self, self.pageGeneration == generation else { return }
-                let tts = !AVSpeechSynthesisVoice.speechVoices().isEmpty
-                self.emit(["type": "capabilities", "stt": available ? "apple" : NSNull(),
-                           "tts": tts ? "apple" : NSNull(), "sttReady": available, "ttsReady": tts])
+        case .capabilities: reportCapabilities()
+        case .installParakeet:
+            parakeet.install { [weak self] state, progress in
+                self?.emit(["type": "models", "state": state, "progress": progress])
+                if state == "ready" || state == "failed" { self?.reportCapabilities() }
             }
         case let .listenStart(id, mode, locale): startListening(id: id, mode: mode, locale: locale)
         case let .listenStop(id): if request?.id == id { finishListening() }
         case let .listenCancel(id): if request?.id == id { stopAll() }
         case let .speak(id, text, voice, rate): speak(id: id, text: text, voice: voice, rate: rate)
         case .speakStop: stopSpeaking()
+        }
+    }
+
+    private func reportCapabilities() {
+        let generation = pageGeneration
+        Task { [weak self] in
+            let available = await Self.onDeviceAvailable(locale: .current)
+            guard let self, self.pageGeneration == generation else { return }
+            let local = self.parakeet.models != nil && NativeParakeetPolicy.language(for: .current) != nil
+            let tts = !AVSpeechSynthesisVoice.speechVoices().isEmpty
+            let stt: Any
+            if local { stt = "parakeet" }
+            else if available { stt = "apple" }
+            else { stt = NSNull() }
+            self.emit(["type": "capabilities", "stt": stt, "tts": tts ? "apple" : NSNull(),
+                       "sttReady": local || available, "ttsReady": tts])
         }
     }
 
@@ -145,11 +163,12 @@ final class NativeVoiceBridge: NSObject, WKScriptMessageHandler, AVSpeechSynthes
         return SFSpeechRecognizer(locale: locale)?.supportsOnDeviceRecognition == true
     }
 
-    private static func permissions() async -> Bool {
+    private static func permissions(speechRequired: Bool) async -> Bool {
         let microphone = await withCheckedContinuation { continuation in
             AVCaptureDevice.requestAccess(for: .audio) { continuation.resume(returning: $0) }
         }
         guard microphone, !Task.isCancelled else { return false }
+        if !speechRequired { return true }
         let speech = await withCheckedContinuation { continuation in
             SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) }
         }
@@ -160,24 +179,27 @@ final class NativeVoiceBridge: NSObject, WKScriptMessageHandler, AVSpeechSynthes
         cancelListening()
         let pending = ListenRequest(id: id, mode: mode)
         request = pending
+        let requestedLocale = Locale(identifier: locale ?? Locale.current.identifier)
+        let useParakeet = mode == .dictation && parakeet.models != nil && NativeParakeetPolicy.language(for: requestedLocale) != nil
         startup = Task { [weak self] in
-            let allowed = await Self.permissions()
+            let allowed = await Self.permissions(speechRequired: !useParakeet)
             guard let self, self.request?.token == pending.token, !Task.isCancelled else { return }
             guard allowed else {
-                self.failListen(token: pending.token, code: "permission", message: "Allow microphone and speech recognition access in Settings to use voice input.")
+                let message = useParakeet ? "Allow microphone access in Settings to use dictation." : "Allow microphone and speech recognition access in Settings to use voice input."
+                self.failListen(token: pending.token, code: "permission", message: message)
                 return
             }
-            do { try await self.beginCapture(token: pending.token, locale: Locale(identifier: locale ?? Locale.current.identifier)) }
+            do { try await self.beginCapture(token: pending.token, locale: requestedLocale, useParakeet: useParakeet) }
             catch {
                 self.failListen(token: pending.token, code: "unavailable", message: "On-device speech is unavailable for this language or audio device.")
             }
         }
     }
 
-    private func beginCapture(token: UUID, locale: Locale) async throws {
+    private func beginCapture(token: UUID, locale: Locale, useParakeet: Bool) async throws {
         #if compiler(>=6.2)
         var analyzerLocale: Locale?
-        if #available(iOS 26.0, macOS 26.0, *) { analyzerLocale = await NativeAnalyzerSpeech.installedLocale(for: locale) }
+        if #available(iOS 26.0, macOS 26.0, *), !useParakeet { analyzerLocale = await NativeAnalyzerSpeech.installedLocale(for: locale) }
         #endif
         guard request?.token == token, !Task.isCancelled else { return }
         try activateAudioSession()
@@ -194,8 +216,13 @@ final class NativeVoiceBridge: NSObject, WKScriptMessageHandler, AVSpeechSynthes
             else { self.failListen(token: token, code: "failed", message: "On-device speech recognition stopped. Try listening again.") }
         }
         var next: NativeSpeechSession?
+        if useParakeet, let models = parakeet.models {
+            next = try await NativeParakeetSpeech(models: models, locale: locale, result: result) { [weak self] in
+                self?.failListen(token: token, code: "failed", message: "Parakeet could not finish dictation. Please try again.")
+            }
+        }
         #if compiler(>=6.2)
-        if #available(iOS 26.0, macOS 26.0, *), let analyzerLocale {
+        if #available(iOS 26.0, macOS 26.0, *), next == nil, let analyzerLocale {
             next = try? await NativeAnalyzerSpeech(locale: analyzerLocale, inputFormat: format, result: result,
                                                   completed: { [weak self] in self?.completeListening(token: token) }, failure: failed)
         }
@@ -269,11 +296,14 @@ final class NativeVoiceBridge: NSObject, WKScriptMessageHandler, AVSpeechSynthes
         startup?.cancel()
         guard let session else { completeListening(token: active.token); return }
         session.finish()
+        let timeout = session.finalizationTimeout
+        let allowsPartial = session.allowsPartialFinal
         // Always close promptly even when an engine fails to deliver its last callback.
         finishTimeout = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            try? await Task.sleep(nanoseconds: timeout)
             guard !Task.isCancelled else { return }
-            self?.completeListening(token: active.token)
+            if allowsPartial { self?.completeListening(token: active.token) }
+            else { self?.failListen(token: active.token, code: "failed", message: "Parakeet dictation took too long to finish. Please try again.") }
         }
     }
 

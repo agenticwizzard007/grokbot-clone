@@ -7,6 +7,14 @@ targets:
     type: application
     platform: macOS
     sources: [Swarm]
+    dependencies:
+      - package: FluidAudio
+    postBuildScripts:
+      - name: Record native voice package provenance
+        basedOnDependencyAnalysis: false
+        inputFiles: [$(PROJECT_FILE_PATH)/project.pbxproj, $(PROJECT_FILE_PATH)/project.xcworkspace/xcshareddata/swiftpm/Package.resolved, $(SRCROOT)/../scripts/apple-native-voice-provenance.py]
+        outputFiles: [$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/SwarmVoicePackages.json]
+        script: python3 "$SRCROOT/../scripts/apple-native-voice-provenance.py"
     # No Sparkle dependency and no staged Node/Playwright/MacControl payload.
     settings:
       base:
