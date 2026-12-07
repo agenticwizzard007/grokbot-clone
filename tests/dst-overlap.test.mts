@@ -332,7 +332,7 @@ test('queue_one: the 10:00 occurrence waits and runs once the 9:00 run finishes'
 });
 
 test('flag off: main behavior (the occurrence is skipped by the reservation, no new rows, nothing cancelled)', () => {
-  const { a, id, nine } = nineOClockWaiting({});
+  const { a, id, nine } = nineOClockWaiting({ routine_overlap: 'off' });
   scan(ny('10:00:20'));
   assert.equal(allRuns(id).find(r => r.id === nine.id).status, 'waiting');
   assert.equal(runsOf(id, 'schedule').length, 1);
@@ -388,7 +388,7 @@ test('B3.4: Run now just before 10:00, both run in turn and the manual run never
 });
 
 test('B3.4 with routine_overlap off: main behavior, the occurrence is lost to the manual run', () => {
-  const a = account({ routine_occurrences: 'on' }), id = routine(a.bot, '0 10 * * *', NY);
+  const a = account({ routine_occurrences: 'on', routine_overlap: 'off' }), id = routine(a.bot, '0 10 * * *', NY);
   scan(ny('09:55:00'));
   routines.runRoutine(id, 'manual');
   scan(ny('10:00:20'));
