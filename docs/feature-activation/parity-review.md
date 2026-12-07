@@ -2,7 +2,7 @@
 
 The shutdown and restart qualification remains an external dependency on CB-A2 branch `cb-durable-fix1`. The coordinator requires its `RESUME FIX VERIFIED` receipt before the activation PRs merge as a batch. This PR must not merge or deploy before that freeze is lifted.
 
-The parity scenario source and the real-process SIGTERM fixture/assertions are unchanged from the recorded main base. Keep all 36 scenarios, scored dimensions, weights, the 0.99 activation mean, per-item report checks and no-duplicate invariants. Do not substitute detector edits or a shortened shutdown fixture for the product repair. Earlier exploratory receipts with different startup/detector fixtures are superseded and cannot qualify this candidate.
+The parity scenario source and the real-process SIGTERM assertions are unchanged from the recorded main base. The SIGTERM fixture explicitly calls production `installShutdown()` before signaling, as the server entrypoint does; importing the companion module only registers a participant. Its exit-0 and clean-stop assertions and timeout are unchanged. Keep all 36 scenarios, scored dimensions, weights, the 0.99 activation mean, per-item report checks and no-duplicate invariants. Do not substitute detector edits or a shortened shutdown fixture for the product repair. Earlier exploratory parity receipts with different startup/detector fixtures are superseded and cannot qualify this candidate.
 
 A owns the neutral flag runner and final shipping-default contract. `defaults` clears forced flags; `all-flags`, `all-off` and `log` set explicit inventory modes. Defaults and all-flags enforce the unchanged 36-scenario cohort, mean at least 0.99 and every applicable no-duplicate check. Off/log are compatibility controls, not release passes.
 

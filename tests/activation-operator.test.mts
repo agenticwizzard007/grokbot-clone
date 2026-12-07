@@ -30,6 +30,87 @@ const ids=['operator-one','operator-two'];
 const plan=(changes:Record<string,string>=allOn)=>service.planActivation({accounts:ids,changes,reason:'isolated activation fixture'});
 after(()=>{db.close();fs.rmSync(root,{recursive:true,force:true});});
 
+let occurrenceFixtureId=0;
+async function admittedOccurrence() {
+ const {createBot}=await import('../server/src/bots.js');
+ const routines=await import('../server/src/routines.js');
+ const jobs=await import('../server/src/agent/jobs.js');
+ const user=`operator-occurrence-${++occurrenceFixtureId}`, routine=`${user}-routine`, time=Date.now();
+ db.prepare('INSERT INTO users(id,email,name,created_at) VALUES (?,?,?,?)').run(user,`${user}@example.test`,user,time);
+ const bot=createBot(user,{name:'Occurrence rollback fixture'}).id;
+ setOverride(user,'routine_occurrences','on');setOverride(user,'turn_retry','off');
+ const operation=service.planActivation({accounts:[user],changes:{turn_retry:'on'},reason:'occurrence rollback fixture'});
+ service.applyActivation(operation);
+ routines.initRoutines((botId,trigger)=>jobs.acceptJob(botId,trigger).id);
+ db.prepare("INSERT INTO routines(id,bot_id,name,prompt,schedule,timezone,enabled,created_at,discovered_through) VALUES(?,?,'Review','fixture','* * * * *','UTC',1,?,?)").run(routine,bot,time-60000,time-60000);
+ routines.scanRoutineOccurrences(time);
+ const run=db.prepare('SELECT id,job_id FROM routine_executions WHERE routine_id=?').get(routine) as {id:string;job_id:string};
+ assert.ok(run?.job_id,'the production scheduler must admit a durable job');
+ return {user,routine,bot,run,operation,finish:()=>{
+  assert.equal(jobs.beginJob(run.job_id),true);
+  routines.onJobStarted({jobId:run.job_id,botId:bot});
+  jobs.finishJob(run.job_id,true);
+  routines.onJobFinished({jobId:run.job_id,botId:bot,status:'completed'});
+ },cleanup:()=>{routines.unscheduleRoutine(routine);db.prepare('DELETE FROM users WHERE id=?').run(user);}};
+}
+
+test('completed occurrence permits rollback without deleting its admission history',async()=>{
+ const f=await admittedOccurrence();
+ try {
+  assert.equal(service.inspectActivation([f.user]).accounts[0].pending.occurrences,1);
+  assert.throws(()=>service.revertActivation({id:f.operation.id,reason:'still queued'}),/pending work/);
+  f.finish();
+  const history=db.prepare('SELECT * FROM routine_occurrences WHERE routine_id=?').all(f.routine);
+  assert.equal((history[0] as any).status,'admitted');
+  assert.ok(Object.values(service.inspectActivation([f.user]).accounts[0].pending).every(value=>value===0));
+  assert.equal(service.revertActivation({id:f.operation.id,reason:'completed work'}).status,'reverted');
+  assert.equal(flagMode('turn_retry',f.user),'off');
+  assert.deepEqual(db.prepare('SELECT * FROM routine_occurrences WHERE routine_id=?').all(f.routine),history);
+  assert.equal((db.prepare('SELECT state FROM agent_jobs WHERE id=?').get(f.run.job_id) as any).state,'completed');
+ }finally {f.cleanup();}
+});
+
+test('pending occurrences and missing, mismatched or unsettled lineage still prevent rollback',async()=>{
+ const f=await admittedOccurrence();
+ try {
+  f.finish();
+  const cases:[string,()=>void][]=[
+   ['pending ledger',()=>db.prepare("UPDATE routine_occurrences SET status='pending' WHERE routine_id=?").run(f.routine)],
+   ['missing run reference',()=>db.prepare('UPDATE routine_occurrences SET run_id=NULL WHERE routine_id=?').run(f.routine)],
+   ['missing run',()=>db.prepare('DELETE FROM routine_executions WHERE id=?').run(f.run.id)],
+   ['foreign run owner',()=>db.prepare('UPDATE routine_executions SET user_id=? WHERE id=?').run(ids[1],f.run.id)],
+   ['different routine',()=>db.prepare("UPDATE routine_executions SET routine_id='another-routine' WHERE id=?").run(f.run.id)],
+   ['different occurrence',()=>db.prepare("UPDATE routine_executions SET occurrence_key='another-slot' WHERE id=?").run(f.run.id)],
+   ['different revision',()=>db.prepare('UPDATE routine_executions SET definition_rev=definition_rev+1 WHERE id=?').run(f.run.id)],
+   ['missing finish receipt',()=>db.prepare('UPDATE routine_executions SET finished_at=NULL WHERE id=?').run(f.run.id)],
+   ...['queued','running','waiting','unknown'].map(status=>[`${status} run`,()=>db.prepare('UPDATE routine_executions SET status=? WHERE id=?').run(status,f.run.id)] as [string,()=>void]),
+   ['missing bound job',()=>db.prepare('DELETE FROM agent_jobs WHERE id=?').run(f.run.job_id)],
+   ['missing binding',()=>db.prepare('DELETE FROM routine_execution_jobs WHERE job_id=?').run(f.run.job_id)],
+   ['foreign job owner',()=>db.prepare('UPDATE agent_jobs SET user_id=? WHERE id=?').run(ids[1],f.run.job_id)],
+   ['uncertain job',()=>db.prepare("UPDATE agent_jobs SET state='uncertain' WHERE id=?").run(f.run.job_id)],
+   ['unfinished job receipt',()=>db.prepare('UPDATE agent_jobs SET finished_at=NULL WHERE id=?').run(f.run.job_id)],
+  ];
+  for(const [label,mutate] of cases) {
+   db.exec('SAVEPOINT occurrence_review');
+   try {
+    mutate();
+    assert.equal(service.inspectActivation([f.user]).accounts[0].pending.occurrences,1,label);
+    assert.throws(()=>service.revertActivation({id:f.operation.id,reason:label}),/pending work/,label);
+    assert.equal(flagMode('turn_retry',f.user),'on',label);
+    assert.equal((db.prepare('SELECT status FROM feature_activation_operations WHERE id=?').get(f.operation.id) as any).status,'applied',label);
+   }finally {db.exec('ROLLBACK TO occurrence_review; RELEASE occurrence_review');}
+  }
+  db.exec('SAVEPOINT occurrence_schema');
+  try {
+   db.exec('ALTER TABLE routine_execution_jobs RENAME TO unavailable_execution_jobs');
+   assert.equal(service.inspectActivation([f.user]).accounts[0].pending.occurrences,null);
+   assert.throws(()=>service.revertActivation({id:f.operation.id,reason:'missing lineage schema'}),/pending work/);
+  }finally {db.exec('ROLLBACK TO occurrence_schema; RELEASE occurrence_schema');}
+  assert.equal(service.inspectActivation([f.user]).accounts[0].pending.occurrences,0);
+  assert.equal(service.revertActivation({id:f.operation.id,reason:'restored settled lineage'}).status,'reverted');
+ }finally {f.cleanup();}
+});
+
 test('inspect shows process environment, account precedence, four explicit kinds and missing push readiness',()=>{
  process.env.SWARM_FLAG_TURN_RETRY='log'; setOverride(ids[0],'turn_retry','on');
  const state=service.inspectActivation(ids);
