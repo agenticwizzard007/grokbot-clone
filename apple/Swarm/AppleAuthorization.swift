@@ -1,9 +1,29 @@
 import AuthenticationServices
 import Foundation
+#if os(macOS)
+import Security
+#endif
 
 /// Owns one Apple system authorization sheet; no Apple credentials are exposed to JavaScript.
 @MainActor
 final class AppleAuthorization: NSObject, ASAuthorizationControllerDelegate, ASAuthorizationControllerPresentationContextProviding {
+    #if os(macOS)
+    /// Use the running signature, not the source plist or server configuration.
+    static var isAvailable: Bool {
+        guard let task = SecTaskCreateFromSelf(nil),
+              let value = SecTaskCopyValueForEntitlement(task, "com.apple.developer.applesignin" as CFString, nil)
+        else { return false }
+        return (value as? [String]) == ["Default"]
+    }
+
+    // Applies to sign-in, reauthentication and Connect Apple links, including
+    // ones rendered later by React. No JavaScript-to-native bridge is installed.
+    static let unavailableButtonScript = """
+    const style = document.createElement('style');
+    style.textContent = '.signin__apple { display: none !important; }';
+    document.head.appendChild(style);
+    """
+    #endif
     struct Result { let code: String; let name: String? }
     private let anchor: ASPresentationAnchor
     private let state: String

@@ -46,6 +46,11 @@ final class AppModel: NSObject, ObservableObject {
         configuration.websiteDataStore = .default()
         #if os(macOS)
         configuration.applicationNameForUserAgent = "SwarmNative/1.0 (macOS)"
+        if !AppleAuthorization.isAvailable {
+            configuration.userContentController.addUserScript(WKUserScript(
+                source: AppleAuthorization.unavailableButtonScript,
+                injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
+        }
         #else
         configuration.applicationNameForUserAgent = "SwarmNative/1.0 (iOS)"
         #endif
@@ -295,6 +300,12 @@ final class AppModel: NSObject, ObservableObject {
     }
 
     func signInWithApple(linking: Bool, invite: String? = nil) {
+        #if os(macOS)
+        guard AppleAuthorization.isAvailable else {
+            notice = "Apple sign-in is unavailable in this Mac build. Use Google, OpenRouter or phone sign-in."
+            return
+        }
+        #endif
         guard !signingIn else { return }
         signingIn = true
         let address = server

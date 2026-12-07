@@ -6,7 +6,7 @@ import path from 'node:path';
 import { X509Certificate, createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import YAML from 'yaml';
-import { AppleAPI, certificateInfo, ensureCertificate, ensureProfile, findBundle, profileCheck, targetGraph, configureTargets, Native, verifyArchive, manualExportOptions } from '../scripts/apple-signing-bootstrap.mjs';
+import { AppleAPI, certificateInfo, ensureCertificate, ensureProfile, findBundle, profileCheck, targetGraph, configureTargets, Native, verifyArchive, manualExportOptions, signingEntitlements } from '../scripts/apple-signing-bootstrap.mjs';
 import { safeBuildNumberDiagnostic } from '../scripts/apple-ios-build-number.mjs';
 
 const team = 'SYNTHETIC1', future = '2099-01-01T00:00:00Z';
@@ -129,10 +129,12 @@ test('embedded extension graph gets distinct manual profiles and matching export
     app: { isa: 'PBXNativeTarget', name: 'Swarm-iOS', productType: 'com.apple.product-type.application', buildConfigurationList: 'appConfigs', dependencies: ['dep'] },
     extension: { isa: 'PBXNativeTarget', name: 'Widget', productType: 'com.apple.product-type.app-extension', buildConfigurationList: 'extensionConfigs' },
     dep: { target: 'extension' }, appConfigs: { buildConfigurations: ['c1'] }, extensionConfigs: { buildConfigurations: ['c2'] }, c1: { buildSettings: {} }, c2: {} } };
-  const targets = targetGraph(project, 'Swarm-iOS').map(t => ({ ...t, bundle: t.id === 'app' ? 'so.swarms.app' : 'so.swarms.app.widget' }));
+  const targets = targetGraph(project, 'Swarm-iOS').map(t => ({ ...t, bundle: t.id === 'app' ? 'so.swarms.app' : 'so.swarms.app.widget', ...(t.id === 'app' ? { entitlementsFile: '/private/job/target-0.entitlements' } : {}) }));
   const profiles = Object.fromEntries(targets.map(t => [t.bundle, { name: 'profile ' + t.bundle }]));
   configureTargets(project, targets, profiles, info.fingerprint, team, '/private path/ci.keychain-db');
   assert.equal(targets.length, 2);
+  assert.equal(project.objects.c1.buildSettings.CODE_SIGN_ENTITLEMENTS, '/private/job/target-0.entitlements');
+  assert.equal(project.objects.c2.buildSettings.CODE_SIGN_ENTITLEMENTS, undefined);
   const options = manualExportOptions(info, certificateInfo(installer, team), profiles, team);
   assert.equal(options.destination, 'export'); assert.equal(options.signingStyle, 'manual');
   assert.equal(options.manageAppVersionAndBuildNumber, false);
@@ -244,4 +246,30 @@ test('archive verifier rejects wrong distribution certificate, team, debug acces
   signing = info; signedTeam = 'OTHERTEAM1'; assert.throws(() => verifyArchive(folder, folder, run), /identity\/team/);
   signedTeam = team; debugging = true; assert.throws(() => verifyArchive(folder, folder, run), /permits debugging/);
   debugging = false; uuid = 'another-profile'; assert.throws(() => verifyArchive(folder, folder, run), /different provisioning profile/);
+});
+
+
+test('Mac profile can disable only Apple sign-in; iOS still requires its grant', () => {
+  const key = 'com.apple.developer.applesignin';
+  const mac = { ...target, bundle: 'so.swarms.app.macos', entitlements: { ...target.entitlements, 'com.apple.security.app-sandbox': true } };
+  const original = structuredClone(mac.entitlements), warnings = [];
+  const grants = { 'com.apple.application-identifier': `${team}.${mac.bundle}`, 'com.apple.developer.team-identifier': team };
+  const profile = { TeamIdentifier: [team], ApplicationIdentifierPrefix: [team], ExpirationDate: future, DeveloperCertificates: [record.attributes.certificateContent], Entitlements: grants };
+  const effective = signingEntitlements('mac', mac.entitlements, grants, message => warnings.push(message));
+  assert.deepEqual(mac.entitlements, original);
+  assert.deepEqual(effective, { 'com.apple.security.app-sandbox': true });
+  assert.match(warnings[0], /::warning::Native Sign in with Apple is disabled/);
+  assert.equal(profileCheck(profile, { ...mac, entitlements: effective }, info, team), `${team}.${mac.bundle}`);
+  assert.deepEqual(signingEntitlements('mac', original, { [key]: ['Default'] }, () => assert.fail('No warning for authorized grant')), original);
+  assert.deepEqual(signingEntitlements('ios', target.entitlements, {}, () => assert.fail('iOS never strips the entitlement')), target.entitlements);
+  const iosProfile = { ...profile, Entitlements: { ...grants, 'com.apple.application-identifier': `${team}.${target.bundle}` } };
+  assert.throws(() => profileCheck(iosProfile, target, info, team), /does not authorize com.apple.developer.applesignin/);
+});
+
+test('Mac missing Apple capability may proceed to profile selection but all other capabilities and iOS stay required', async () => {
+  const mac = { bundle: 'so.swarms.app.macos', entitlements: { 'com.apple.developer.applesignin': ['Default'] } };
+  const api = { all: async url => url.includes('Capabilities') ? [] : [{ id: 'mac', attributes: { identifier: mac.bundle } }] };
+  assert.equal((await findBundle(api, mac, 'mac')).id, 'mac');
+  await assert.rejects(findBundle(api, mac, 'ios'), /APPLE_ID_AUTH/);
+  await assert.rejects(findBundle(api, { ...mac, entitlements: { ...mac.entitlements, 'aps-environment': 'production' } }, 'mac'), /PUSH_NOTIFICATIONS/);
 });

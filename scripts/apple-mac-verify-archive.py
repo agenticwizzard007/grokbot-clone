@@ -83,7 +83,9 @@ def verify(archive, build, dry_run, team):
     grants = profile.get("Entitlements", {})
     require(grants.get("com.apple.application-identifier") == f"{team}.{BUNDLE}", "Provisioning profile app mismatch")
     require(grants.get("com.apple.developer.team-identifier") == team, "Provisioning profile entitlement team mismatch")
-    require(grants.get("com.apple.developer.applesignin") == ["Default"], "Profile must authorize Sign in with Apple")
+    expected_entitlements = dict(REQUIRED)
+    if grants.get("com.apple.developer.applesignin") != ["Default"]:
+        expected_entitlements.pop("com.apple.developer.applesignin")
     for architecture in ("arm64", "x86_64"):
         details = command("codesign", "--display", "--verbose=4", "--arch", architecture, app, stderr=True).decode()
         authorities = [line.removeprefix("Authority=") for line in details.splitlines() if line.startswith("Authority=")]
@@ -93,10 +95,10 @@ def verify(archive, build, dry_run, team):
         require(not profile.get("ProvisionedDevices") and not grants.get("com.apple.security.get-task-allow"),
                 "Distribution-signed archive requires a distribution profile")
         entitlements = plistlib.loads(command("codesign", "--display", "--arch", architecture, "--entitlements", ":-", app))
-        for key, expected in REQUIRED.items():
+        for key, expected in expected_entitlements.items():
             require(entitlements.get(key) == expected, f"Missing signed entitlement: {key}")
         identity_keys = {"com.apple.application-identifier", "com.apple.developer.team-identifier", "keychain-access-groups", "com.apple.security.get-task-allow"}
-        require(set(entitlements) <= set(REQUIRED) | identity_keys, "Unexpected sandbox entitlement")
+        require(set(entitlements) <= set(expected_entitlements) | identity_keys, "Unexpected sandbox entitlement")
         require(not entitlements.get("com.apple.security.get-task-allow"), "Distribution archive must not allow debugger access")
         require(entitlements.get("com.apple.application-identifier") == f"{team}.{BUNDLE}", "Signed application identifier mismatch")
         require(entitlements.get("com.apple.developer.team-identifier") == team, "Signed team mismatch")
