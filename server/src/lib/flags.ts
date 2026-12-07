@@ -15,47 +15,14 @@ import { isTenant, production, tenantId, assertTenant } from '../deployment.js';
 import { newId } from './ids.js';
 import { redactText, redactValue } from '../activity/redact.js';
 
-export type FlagMode = 'off' | 'log' | 'on';
-export const FLAG_MODES: readonly FlagMode[] = ['off', 'log', 'on'];
+import { REGISTERED_FLAG_NAMES, type FlagMode } from './flag-metadata.js';
+export { FLAG_MODES, type FlagMode } from './flag-metadata.js';
 
-/** Every known flag and its coded default. Later slices add their flag here, nowhere else. */
-export const FLAGS = {
-  turn_retry: 'off',
-  plan_limit_hold: 'off',
-  bot_waits: 'off',
-  routine_occurrences: 'off',
-  routine_overlap: 'off',
-  routine_strip: 'off',
-  routine_recovery: 'off',
-  // G2 (P01): a chat turn a restart cut before any tool ran gets a Retry and one automatic continuation.
-  chat_restart_recovery: 'off',
-  limit_schedules: 'off',
-  routine_quiet: 'off',
-  routine_checks: 'off',
-  routine_followups: 'off',
-  stop_gates: 'off',
-  job_notify: 'off',
-  per_bot_binding: 'off',
-  turn_steer: 'off',
-  // S18 (D6): with turn_steer on, Enter steers and Cmd or Ctrl+Enter queues. Off keeps Enter queueing.
-  enter_steers: 'off',
-  overflow_recovery: 'off',
-  window_compaction: 'off',
-  routine_test_run: 'off',
-  dst_unified: 'off',
-  backup_plan: 'off',
-  multi_plan_accounts: 'off',
-  // PAR-30, PAR-33: reply previews from tenant hosts and plain Codex progress words.
-  tenant_stream: 'off',
-  // PAR-57: GET /api/needs-you tells the iOS and Mac apps to post local notifications ('log': they only record it).
-  native_notifications: 'off',
-  // PAR-56: GET /api/native/connect-prompt tells the iOS and Mac apps to show "Connect a plan to start" (log: record only).
-  native_connect_prompt: 'off',
-  // PAR-58 (S28): remote pushes for needs-you items to registered iOS devices (log: record only). Real sends need an Apple push key.
-  remote_push: 'off',
-  // PAR-35: records why the process started (lib/boot-reason.ts). Recording only, no behavior gate; 'off' skips it.
-  boot: 'on',
-} as const satisfies Record<string, FlagMode>;
+// Support release retains prior defaults. The final activation commit promotes this to on.
+const PRODUCT_DEFAULT: FlagMode = 'off';
+export const FLAGS: Readonly<Record<string, FlagMode>> = Object.freeze(Object.fromEntries(
+  REGISTERED_FLAG_NAMES.map(name => [name, (name === 'boot' ? 'on' : PRODUCT_DEFAULT) as FlagMode]),
+));
 
 /** Owner of process level observations (boot reasons). Not an account; never has overrides. */
 export const SYSTEM_USER_ID = '__system__';
@@ -119,6 +86,21 @@ export function flagMode(name: FlagName, userId?: string): FlagMode {
   if (isKnown(name)) return overrideFor(name, userId) ?? envFor(name) ?? FLAGS[name];
   if (isStopGateKind(name)) return overrideFor(name, userId) ?? envFor(name) ?? flagMode('stop_gates', userId);
   return unknownFlag(name);
+}
+
+/** Trusted diagnostics: only normalized modes, never raw environment values. */
+export type FlagState = { name: string; default: FlagMode; environment: FlagMode | null; environmentInvalid: boolean;
+  account: FlagMode | null; effective: FlagMode; resolvedFrom: string; inherited: FlagState | null };
+export function flagState(name: FlagName, userId?: string): FlagState {
+  if (!isFlagName(name)) throw new Error('Unknown feature flag');
+  const account = overrideFor(name, userId) ?? null;
+  const environment = envFor(name) ?? null;
+  const inherited = isStopGateKind(name) ? flagState('stop_gates', userId) : null;
+  return { name, default: isKnown(name) ? FLAGS[name] : FLAGS.stop_gates,
+    environment, environmentInvalid: !!process.env[`SWARM_FLAG_${name.toUpperCase()}`] && environment === null,
+    account, effective: flagMode(name, userId),
+    resolvedFrom: account !== null ? 'account_override' : environment !== null ? 'process_environment' : inherited ? 'inherited_stop_gates' : 'coded_default',
+    inherited };
 }
 
 export const isOn = (name: FlagName, userId?: string) => flagMode(name, userId) === 'on';
