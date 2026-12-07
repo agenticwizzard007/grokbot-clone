@@ -66,7 +66,7 @@ test('create: ungrounded model London is ignored in favor of captured Dubai, wit
 test('update: model London with no human zone uses captured Dubai; omission preserves a stored routine zone', async () => {
   const f = await fixture();
   await run(f, 'Check my notes at 9 daily.', 'create_routine', args);
-  db.prepare('UPDATE routines SET timezone=? WHERE id=?').run('Europe/London', routine(f).id);
+  db.prepare('UPDATE routines SET timezone=? WHERE id=?').run('Asia/Tokyo', routine(f).id);
   await run(f, 'Change the schedule to 10.', 'update_routine', { routine_id: routine(f).id, schedule: '0 10 * * *', timezone: 'Europe/London' });
   assert.equal(routine(f).timezone, 'Asia/Dubai');
   db.prepare('UPDATE routines SET timezone=? WHERE id=?').run('Asia/Tokyo', routine(f).id);
@@ -89,7 +89,7 @@ test('a later human rejection revokes an earlier named zone', async () => {
   const f = await fixture();
   await run(f, 'Check my notes daily at 9; use London time.', 'create_routine', { ...args, timezone: 'Europe/London' });
   assert.equal(routine(f).timezone, 'Europe/London');
-  await run(f, "Don't use London time for this routine anymore.", 'update_routine', { routine_id: routine(f).id, timezone: 'Europe/London' });
+  await run(f, "Don't use London time for the new routine.", 'create_routine', { ...args, name: 'New routine', timezone: 'Europe/London' });
   assert.equal(routine(f).timezone, 'Asia/Dubai');
 });
 
@@ -152,4 +152,89 @@ test('routine catch-up, missed and overlap clocks use Dubai time and label UTC f
   assert.equal(clockAt(at, undefined), '9:00 AM UTC');
   assert.equal(clockOfWall(at), '9:00 AM', 'the internal UTC frame is not a UTC schedule');
   assert.equal(gapRunNote('30 2 * * *', 'Europe/Prague', Date.parse('2026-03-29T01:00:00Z')), 'Ran at 3:00 AM: 2:30 AM did not exist on this night because of the clock change.');
+});
+
+for (const [text, zone, expected] of [
+  ['Remind me daily at 9 to call my mum in London', 'Europe/London', false],
+  ["I'm flying to London next week", 'Europe/London', false],
+  ['Send me the Paris office report', 'Europe/Paris', false],
+  ['Remind me before Christmas', 'Indian/Christmas', false],
+  ['Use London time, not Dubai time', 'Europe/London', true],
+  ['Use London time, not Dubai time', 'Asia/Dubai', false],
+  ["Use London time and don't forget the attachments", 'Europe/London', true],
+  ['Use London time, no matter what', 'Europe/London', true],
+  ['Use London time but never use Dubai time', 'Europe/London', true],
+  ['Use London time but never use Dubai time', 'Asia/Dubai', false],
+  ['My time zone is London', 'Europe/London', true],
+  ["I'm based in London", 'Europe/London', true],
+  ['I am based in London', 'Europe/London', true],
+  ['I live in the United Kingdom', 'Europe/London', true],
+  ['Use the London timezone', 'Europe/London', true],
+  ['Use London tz', 'Europe/London', true],
+  ["Don't use the London timezone", 'Europe/London', false],
+  ['Use Dubai time instead of London time', 'Europe/London', false],
+] as const) test(`zone cue: ${text} / ${zone}`, async () => {
+  const f = await fixture();
+  const { namesTimezone } = await import('../server/src/routines/timezone.js');
+  assert.equal(namesTimezone(text, zone), expected);
+  appendRow(f.bot.id, 'message', { type: 'message', role: 'user', text });
+  await toolMap.get('create_routine')!.impl({ ...args, timezone: zone }, { userId: f.userId, botId: f.bot.id } as any);
+  assert.equal(routine(f).timezone, expected ? zone : 'Asia/Dubai');
+});
+
+for (const [city, zone] of [
+  ['Kyiv', 'Europe/Kyiv'], ['Ho Chi Minh', 'Asia/Ho_Chi_Minh'], ['São Paulo', 'America/Sao_Paulo'],
+  ['Mumbai', 'Asia/Kolkata'], ['Delhi', 'Asia/Kolkata'], ['San Francisco', 'America/Los_Angeles'],
+] as const) test(`modern city alias: ${city}`, async () => {
+  const f = await fixture();
+  appendRow(f.bot.id, 'message', { type: 'message', role: 'user', text: `Use ${city} time.` });
+  await toolMap.get('create_routine')!.impl({ ...args, timezone: zone }, { userId: f.userId, botId: f.bot.id } as any);
+  assert.equal(routine(f).timezone, zone);
+});
+
+test('evidence is capped at five human messages and one hour, not an entire conversation', async () => {
+  for (const stale of ['age', 'count', 'recent']) {
+    const f = await fixture();
+    const row = appendRow(f.bot.id, 'message', { type: 'message', role: 'user', text: 'Use London time.' });
+    if (stale === 'age') db.prepare('UPDATE rows SET created_at=? WHERE bot_id=? AND seq=?').run(Date.now() - 61 * 60_000, f.bot.id, row.seq);
+    for (let i = 0; i < (stale === 'count' ? 5 : 4); i++) appendRow(f.bot.id, 'message', { type: 'message', role: 'user', text: `Notes request ${i}` });
+    for (let i = 0; i < 6; i++) appendRow(f.bot.id, 'message', { type: 'message', role: 'assistant', text: 'Use Tokyo time.' });
+    await toolMap.get('create_routine')!.impl({ ...args, timezone: 'Europe/London' }, { userId: f.userId, botId: f.bot.id } as any);
+    assert.equal(routine(f).timezone, stale === 'recent' ? 'Europe/London' : 'Asia/Dubai', stale);
+  }
+});
+
+test('same-zone updates preserve paused and imported routines, including IANA aliases', async () => {
+  for (const [stored, supplied] of [['Europe/London', 'Europe/London'], ['Europe/London', 'Europe/London'], ['US/Eastern', 'America/New_York']]) {
+    const f = await fixture();
+    await toolMap.get('create_routine')!.impl(args, { userId: f.userId, botId: f.bot.id } as any);
+    const id = routine(f).id;
+    db.prepare('UPDATE routines SET timezone=?,enabled=0 WHERE id=?').run(stored, id);
+    await run(f, 'Rename the paused routine, preserving its schedule.', 'update_routine', { routine_id: id, name: 'Renamed', timezone: supplied });
+    assert.equal(routine(f).timezone, stored);
+    assert.equal(routine(f).enabled, 0);
+    assert.equal(routine(f).schedule, args.schedule);
+    assert.equal((db.prepare("SELECT count(*) n FROM gate_observations WHERE user_id=? AND kind='routine_timezone'").get(f.userId) as any).n, 0);
+  }
+});
+
+test('supplying the effective account zone does not log an ignored choice', async () => {
+  const f = await fixture();
+  await toolMap.get('create_routine')!.impl({ ...args, timezone: 'Asia/Dubai' }, { userId: f.userId, botId: f.bot.id } as any);
+  assert.equal(routine(f).timezone, 'Asia/Dubai');
+  assert.equal((db.prepare("SELECT count(*) n FROM gate_observations WHERE user_id=? AND kind='routine_timezone'").get(f.userId) as any).n, 0);
+});
+
+test('room-origin turns use owned member-room human rows, without expanding group tool permissions', async () => {
+  const { createRoom } = await import('../server/src/agent/rooms.js');
+  const { allowedInGroupTurn } = await import('../server/src/agent/tools.js');
+  assert.equal(allowedInGroupTurn('create_routine'), false);
+  for (const source of ['human', 'assistant', 'foreign', 'nonmember', 'no-room-turn']) {
+    const f = await fixture();
+    const owner = source === 'foreign' ? (await fixture()).userId : f.userId;
+    const room = createRoom(owner, 'Fixture room', source === 'nonmember' ? [] : [f.bot.id]);
+    appendRow(room, 'message', { type: 'message', role: source === 'assistant' ? 'assistant' : 'user', text: 'Use London time.' });
+    await toolMap.get('create_routine')!.impl({ ...args, timezone: 'Europe/London' }, { userId: f.userId, botId: f.bot.id, ...(source === 'no-room-turn' ? {} : { roomId: room }) } as any);
+    assert.equal(routine(f).timezone, source === 'human' ? 'Europe/London' : 'Asia/Dubai', source);
+  }
 });
