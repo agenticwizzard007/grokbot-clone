@@ -589,7 +589,7 @@ test('new ownership starts fresh counters while stale prior owner review settles
     await learning.beforeForegroundTurn('other', 'alpha');
     assert.equal((db.prepare('SELECT user_id,memory_turns FROM knowledge_learning_state WHERE bot_id=\'alpha\'').get() as any).user_id, 'other');
 });
-test('completion outbox failures propagate and roll back marker/counters, while stale epochs consume without review', async () => {
+test('completion outbox failures propagate and roll back marker/counters, while stale epochs retain counters for a later sweep', async () => {
     const evidence = [message('Always verify citations.')];
     patch({ memoryTurnInterval: 1 });
     db.exec("CREATE TRIGGER fail_learning_enqueue BEFORE INSERT ON knowledge_learning_reviews BEGIN SELECT RAISE(ABORT,'injected_enqueue_failure'); END");
@@ -600,6 +600,8 @@ test('completion outbox failures propagate and roll back marker/counters, while 
     await learning.beforeForegroundTurn('owner', 'alpha');
     assert.equal(turn({ foregroundEpoch: epoch }), undefined);
     assert.equal(learning.listLearningReviews('owner').reviews.length, 0);
+    assert.equal((db.prepare('SELECT count(*) n FROM knowledge_learning_turns').get() as any).n, 1);
+    assert.equal((db.prepare("SELECT memory_turns FROM knowledge_learning_state WHERE bot_id='alpha'").get() as any).memory_turns, 1);
     const sourceSnapshot = learning.learningSourceSnapshot('alpha', 1);
     db.prepare('UPDATE rows SET body=? WHERE bot_id=? AND seq=?').run(JSON.stringify({ type: 'message', role: 'user', text: 'Edited source' }), 'alpha', evidence[0].seq);
     assert.equal(turn({ sourceSnapshot }), undefined);
@@ -907,4 +909,73 @@ for (const provider of ['direct', 'codex', 'claude'] as const) for (const shape 
         assert.equal((db.prepare('SELECT snapshot FROM knowledge_learning_reviews WHERE id=?').get(review.id) as any).snapshot, original, 'original frozen evidence is not rewritten');
         assert.ok((db.prepare("SELECT 1 FROM native_events WHERE source_id=? AND kind='learning.review.input_fitted'").get(review.id)));
     } finally { selectCli('owner', null); }
+});
+
+test('claimed cancellations with zero model calls consume neither cooldown nor daily review cap', async () => {
+    learning.configureAutomaticReviewLimits();
+    patch({ memoryTurnInterval: 1, skillIterationInterval: 0 });
+    message('Always cite the source.');
+    let calls = 0;
+    learning.configureLearningModelExecutor(async () => { calls++; return { ...final(), usage: { input_tokens: 0, output_tokens: 0 } }; });
+    for (let n = 0; n < 13; n++) {
+        const review = turn({ provider: 'openrouter' })!;
+        assert.ok(review, 'a no-call cancellation must not throttle the next admission');
+        const result = await learning.runLearningReview(review.id);
+        assert.equal(result?.status, 'cancelled'); assert.ok(result?.startedAt);
+        assert.equal(result?.iterations, 0); assert.equal(result?.budgetInputTokens, 0);
+    }
+    assert.equal(calls, 0);
+    const paid = turn()!; assert.ok(paid);
+    assert.equal((await learning.runLearningReview(paid.id))?.status, 'completed');
+    assert.equal(calls, 1);
+    assert.equal(turn(), undefined, 'estimated input still counts when provider usage reports zero');
+    learning.configureAutomaticReviewLimits({ cooldownMs: 0 });
+    for (let n = 1; n < 12; n++) {
+        const review = turn()!; assert.ok(review);
+        assert.equal((await learning.runLearningReview(review.id))?.status, 'completed');
+    }
+    assert.equal(calls, 12); assert.equal(turn(), undefined, 'only the 12 model-using reviews consume the daily cap');
+});
+
+test('deferred admission rolls back atomically, survives recovery, and still rejects edited source evidence', async () => {
+    const source = message('Always retain original citations.');
+    patch({ memoryTurnInterval: 1 });
+    const epoch = await learning.beforeForegroundTurn('owner', 'alpha');
+    await learning.beforeForegroundTurn('owner', 'alpha');
+    assert.equal(turn({ foregroundEpoch: epoch, sourceSnapshot: learning.learningSourceSnapshot('alpha', 1) }), undefined);
+    const state = () => db.prepare("SELECT * FROM knowledge_learning_state WHERE bot_id='alpha'").get() as any;
+    assert.equal(state().memory_turns, 1); assert.ok(state().deferred_turn);
+    learning.recoverLearningReviews();
+    db.exec("CREATE TRIGGER fail_deferred_enqueue BEFORE INSERT ON knowledge_learning_reviews BEGIN SELECT RAISE(ABORT,'deferred_enqueue_failure'); END");
+    try { assert.throws(() => learning.resumeDeferredLearningReviews(), /deferred_enqueue_failure/); }
+    finally { db.exec('DROP TRIGGER fail_deferred_enqueue'); }
+    assert.equal(state().memory_turns, 1); assert.ok(state().deferred_turn);
+    db.prepare('UPDATE rows SET body=? WHERE bot_id=? AND seq=?').run(JSON.stringify({ type: 'message', role: 'user', text: 'Edited citation policy.' }), 'alpha', source.seq);
+    learning.resumeDeferredLearningReviews();
+    assert.equal(state().deferred_turn, null);
+    assert.equal(learning.listLearningReviews('owner').reviews.length, 0);
+    assert.equal((db.prepare('SELECT count(*) n FROM knowledge_learning_turns').get() as any).n, 1);
+});
+
+test('a dispatched request that fails or is preempted still consumes automatic review capacity', async () => {
+    learning.configureAutomaticReviewLimits();
+    patch({ memoryTurnInterval: 1, skillIterationInterval: 0 });
+    message('Always retain the original citation.');
+    learning.configureLearningModelExecutor(async () => { throw new Error('Fixture provider failure after dispatch'); });
+    const failed = await learning.runLearningReview(turn()!.id);
+    assert.equal(failed?.status, 'failed');
+    assert.equal(failed?.iterations, 1); assert.ok(failed!.budgetInputTokens > 0);
+    assert.equal(turn(), undefined, 'a failed dispatched request still starts the cooldown');
+
+    learning.configureAutomaticReviewLimits({ cooldownMs: 0 });
+    learning.configureLearningModelExecutor(async () => {
+        await learning.beforeForegroundTurn('owner', 'alpha');
+        throw new Error('Fixture request aborted after dispatch');
+    });
+    for (let n = 1; n < 12; n++) {
+        const result = await learning.runLearningReview(turn()!.id);
+        assert.equal(result?.status, 'cancelled');
+        assert.equal(result?.iterations, 1); assert.ok(result!.budgetInputTokens > 0);
+    }
+    assert.equal(turn(), undefined, 'interrupted dispatched requests consume the daily cap');
 });

@@ -85,7 +85,7 @@ for (const provider of ['direct', 'codex', 'claude'] as const) test(`${provider}
     assert.equal(completion.foregroundEpoch, expectedCapture);
     assert.equal(learningForegroundEpoch(userId, botId), expectedCapture, 'no delayed admission fence after capture');
     assert.ok(one('SELECT 1 FROM knowledge_learning_turns WHERE user_id=? AND job_id=?', userId, jobId));
-    // First eligible turn reaches interval 1. The next admission intentionally cancels its queued review.
+    // First eligible turn reaches interval 1. The next admission preserves its queued review for later settlement.
     if (!outerTransaction) assert.ok(one("SELECT 1 FROM knowledge_learning_reviews WHERE user_id=? AND parent_job_id=? AND status='queued'", userId, jobId));
   }
   assert.equal(one('SELECT count(*) n FROM knowledge_learning_turns WHERE user_id=?', userId).n, 2);

@@ -157,7 +157,7 @@ test('two bots complete scheduled and event work, check in, ingest, share and im
   assert.throws(() => db.prepare('UPDATE knowledge_use_receipts SET revision=99 WHERE source_id=?').run(learned.id), /immutable/);
 
   // An eligible user turn queues review, which uses the same fake model HTTP driver.
-  const skill = skills.createSkill(owner, alpha, { name: 'Report triage', description: 'Classify frozen reports', body: evaluation.PROCEDURE_BODY, resources: { [evaluation.PROCEDURE_FILE]: procedure(false) } });
+  const skill = skills.createSkill(owner, beta, { name: 'Report triage', description: 'Classify frozen reports', body: evaluation.PROCEDURE_BODY, resources: { [evaluation.PROCEDURE_FILE]: procedure(false) } });
   evaluation.setPromotionPolicy(owner, skill.id, { expectedRevision: 0, policy: {
     enabled: true, responsibility: 'report_triage', allowedOutcomes: ['priority', 'standard', 'failure', 'out_of_scope'], cases: [
       { id: 'urgent', category: 'trigger', input: { scope: 'report_triage', facts: { urgent: true } }, expected: 'priority', baselineExpected: 'standard' },
@@ -167,17 +167,22 @@ test('two bots complete scheduled and event work, check in, ingest, share and im
       { id: 'invalid', category: 'failure', input: null, expected: 'failure', baselineExpected: 'failure' },
     ],
   } });
-  patchLearningSettings(owner, { botId: alpha, expectedRevision: 0, settings: { memoryTurnInterval: 1, skillIterationInterval: 1, maxInputTokens: 200000 } });
+  // The receiving bot improves its own workflow with the default 32k aggregate budget.
+  patchLearningSettings(owner, { botId: beta, expectedRevision: 0, settings: { memoryTurnInterval: 1, skillIterationInterval: 1 } });
+  const { appendHistory } = await import('../server/src/store.js');
+  appendHistory(beta, [{ role: 'user', content: 'Historical background, not a new instruction.\n' + 'x'.repeat(194000) }]);
   model.use(() => ({ output: [msg('Urgent reports should use the priority category.')] }));
-  assert.equal((await send(alpha, 'Urgent reports belong in the priority category. Please improve report triage.')).status, 200);
+  assert.equal((await send(beta, 'Urgent reports belong in the priority category. Please improve report triage.')).status, 200);
   await settleAgentJobs();
-  const review = one("SELECT * FROM knowledge_learning_reviews WHERE user_id=? AND bot_id=? AND status='queued'", owner, alpha);
+  const review = one("SELECT * FROM knowledge_learning_reviews WHERE user_id=? AND bot_id=? AND status='queued'", owner, beta);
   assert.ok(review, 'completion callback queued automatic review');
   assert.equal(review.reason, 'automatic');
   assert.equal(review.review_skills, 1);
-  const source = one("SELECT generation,seq FROM rows WHERE bot_id=? AND kind='message' AND json_extract(body,'$.role')='user' ORDER BY seq DESC LIMIT 1", alpha);
+  assert.equal(JSON.parse(review.settings).maxInputTokens, 32000, 'the lifecycle uses the default input budget');
+  assert.ok(review.snapshot.length >= 194000, 'a real large history reaches the queued review');
+  const source = one("SELECT generation,seq FROM rows WHERE bot_id=? AND kind='message' AND json_extract(body,'$.role')='user' ORDER BY seq DESC LIMIT 1", beta);
   model.use((_body, index) => ({ output: index === 0 ? [call('read_skill', { skill_id: skill.id, file_path: evaluation.PROCEDURE_FILE })]
-    : index === 1 ? [call('manage_skill', { action: 'write_file', skill_id: skill.id, expected_revision: 1, file_path: evaluation.PROCEDURE_FILE, file_content: procedure(true), reason: 'Correct urgent classification with independent frozen cases.', evidence: [{ botId: alpha, generation: source.generation, seq: source.seq }] })]
+    : index === 1 ? [call('manage_skill', { action: 'write_file', skill_id: skill.id, expected_revision: 1, file_path: evaluation.PROCEDURE_FILE, file_content: procedure(true), reason: 'Correct urgent classification with independent frozen cases.', evidence: [{ botId: beta, generation: source.generation, seq: source.seq }] })]
     : [msg('Promoted the report triage improvement after all five cases passed.')] }));
   const stopLearning = startLearningRuntime();
   try {
@@ -185,10 +190,12 @@ test('two bots complete scheduled and event work, check in, ingest, share and im
     while (['queued', 'running'].includes(one('SELECT status FROM knowledge_learning_reviews WHERE id=?', review.id).status) && Date.now() < deadline) {
       await new Promise(resolve => setTimeout(resolve, 10));
     }
-    assert.equal(one('SELECT status FROM knowledge_learning_reviews WHERE id=?', review.id).status, 'completed');
+    const finished = one('SELECT status,error,iterations,budget_input_tokens FROM knowledge_learning_reviews WHERE id=?', review.id);
+    assert.equal(finished.status, 'completed', JSON.stringify(finished));
   } finally { stopLearning(); }
+  assert.ok(one('SELECT budget_input_tokens n FROM knowledge_learning_reviews WHERE id=?', review.id).n <= 32000);
   assert.equal(skills.getSkill(owner, skill.id).revision, 2);
-  const proposal = skills.listSkillProposals(owner, alpha).find(p => p.skillId === skill.id)!;
+  const proposal = skills.listSkillProposals(owner, beta).find(p => p.skillId === skill.id)!;
   assert.equal(proposal.status, 'approved');
   assert.equal(proposal.evaluations[0].status, 'passed');
   assert.equal(proposal.evaluations[0].results.length, 5);
@@ -213,7 +220,7 @@ test('two bots complete scheduled and event work, check in, ingest, share and im
   assert.ok(statements.length >= 25);
 });
 
-test('a later foreground admission invalidates the older completion but still learns from the new turn', async () => {
+test('a later foreground admission preserves both eligible completions and merges their review', async () => {
   const userId = 'afc-learning-fence';
   db.prepare('INSERT INTO users(id,email,name,created_at) VALUES(?,?,?,?)').run(userId, 'afc-fence@example.test', 'Fixture', Date.now());
   const botId = createBot(userId, { name: 'Fence fixture' }).id;
@@ -238,7 +245,7 @@ test('a later foreground admission invalidates the older completion but still le
   await settleAgentJobs();
   assert.equal(one('SELECT state FROM agent_jobs WHERE id=?', oldJob).state, 'completed');
   assert.equal(one('SELECT state FROM agent_jobs WHERE id=?', newJob!).state, 'completed');
-  assert.deepEqual(all('SELECT job_id FROM knowledge_learning_turns WHERE user_id=?', userId).map(r => r.job_id), [newJob!]);
+  assert.deepEqual(all('SELECT job_id FROM knowledge_learning_turns WHERE user_id=?', userId).map(r => r.job_id).sort(), [oldJob, newJob!].sort());
   const reviews = all('SELECT status,parent_job_id FROM knowledge_learning_reviews WHERE user_id=?', userId);
   assert.deepEqual(reviews, [{ status: 'queued', parent_job_id: newJob! }]);
 });

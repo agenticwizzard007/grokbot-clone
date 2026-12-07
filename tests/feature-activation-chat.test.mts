@@ -82,7 +82,7 @@ test('eligible API completion creates review intent, persists memory, and uses i
   assert.equal(listMemories('activation-other', other.id).length, 0);
 });
 
-test('a later admission invalidates completion even before the first fence caller resumes', async () => {
+test('a later admission defers review but counts completion even before the first fence caller resumes', async () => {
   const b = bot();
   patchLearningSettings('activation-owner', { botId: b.id, expectedRevision: 0, settings: { memoryTurnInterval: 1 } });
   const { beforeForegroundTurn, onLearningTurn } = await import('../server/src/agent/learning.js');
@@ -96,9 +96,14 @@ test('a later admission invalidates completion even before the first fence calle
   };
   const firstFence = beforeForegroundTurn('activation-owner', b.id);
   const laterFence = beforeForegroundTurn('activation-owner', b.id);
-  assert.equal(completion(await firstFence), undefined, 'an older completion must not borrow a newer admission epoch');
-  assert.equal((db.prepare('SELECT count(*) n FROM knowledge_learning_turns WHERE bot_id=?').get(b.id) as any).n, 0);
-  assert.ok(completion(await laterFence), 'the current admission still creates automatic review intent');
+  const firstEpoch = await firstFence, laterEpoch = await laterFence;
+  assert.equal(laterEpoch, firstEpoch + 1, 'each fence still returns its own transaction epoch');
+  assert.equal(completion(firstEpoch), undefined, 'an older completion defers review admission');
+  assert.equal((db.prepare('SELECT count(*) n FROM knowledge_learning_turns WHERE bot_id=?').get(b.id) as any).n, 1);
+  assert.ok((db.prepare('SELECT deferred_turn FROM knowledge_learning_state WHERE bot_id=?').get(b.id) as any).deferred_turn);
+  assert.ok(completion(laterEpoch), 'the current admission still creates automatic review intent');
+  assert.equal((db.prepare('SELECT count(*) n FROM knowledge_learning_turns WHERE bot_id=?').get(b.id) as any).n, 2);
+  assert.equal((db.prepare('SELECT deferred_turn FROM knowledge_learning_state WHERE bot_id=?').get(b.id) as any).deferred_turn, null);
 });
 
 test('routine and workflow completions remain excluded from automatic learning', async () => {
