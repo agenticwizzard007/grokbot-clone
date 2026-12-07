@@ -25,6 +25,7 @@ mock.method(llmClient(360_000).responses, 'create', async (body: any) => {
   const lastUser = JSON.stringify(body.input.findLast((i: any) => i.role === 'user')?.content);
   const resumed = lastUser.includes('You were paused by an app update');
   record('model');
+  if (resumed && Array.isArray(body.input.at(-1)?.content) && body.input.at(-1).content.some((item: any) => item.type === 'input_image')) record('image-context');
   let output: any[];
   if (lastUser.includes('queued-message')) output = [message('Queued message completed.')];
   else if (lastUser.includes('cap-fixture')) return (async function* () { record('generation'); await new Promise(() => {}); })();
@@ -63,6 +64,7 @@ mock.method(toolMap.get('browser_click')!, 'impl', async () => {
 });
 mock.method(toolMap.get('browser_snapshot')!, 'impl', async () => {
   record('capture');
+  if (fs.existsSync(`${root}/capture-screen`)) throw new Error('Browser snapshot unavailable');
   return { output: `Page URL: https://fixture.test/receipt\nPage title: Receipt\nSnapshot: ${fs.readFileSync(`${root}/vm-state`, 'utf8')}`, summary: 'Current state captured' };
 });
 mock.method(toolMap.get('send_to_bot')!, 'impl', async () => {
@@ -70,6 +72,11 @@ mock.method(toolMap.get('send_to_bot')!, 'impl', async () => {
   await new Promise(() => {});
   return { output: 'Message sent' };
 });
+mock.method(toolMap.get('computer_screenshot')!, 'impl', async () => {
+  record('screenshot-capture');
+  return { output: [{ type: 'input_text', text: 'Current screen: receipt visible' }, { type: 'input_image', image_url: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zl1sAAAAASUVORK5CYII=' }], summary: 'Screen captured' };
+});
+
 await import('../../server/src/index.js');
 initDurableJobs();
 

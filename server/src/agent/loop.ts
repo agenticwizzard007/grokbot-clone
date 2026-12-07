@@ -1,5 +1,5 @@
 import { isDraining, registerShutdown, ShutdownPause } from '../lifecycle/shutdown.js';
-import { checkpoint, checkpointToolStart, checkpointToolResult, durableRunsEnabled, parkJob, resumingCheckpoint, checkpointNeedsCapture, checkpointPrompt, checkpointVerificationPending, recordCheckpointObservation, safeCheckpointTool, postCheckpointReport, resumeCheckpoint } from './checkpoints.js';
+import { checkpoint, checkpointToolStart, checkpointToolResult, durableRunsEnabled, parkJob, resumingCheckpoint, checkpointCaptureTools, checkpointPrompt, checkpointVerificationPending, recordCheckpointObservation, safeCheckpointTool, postCheckpointReport, resumeCheckpoint } from './checkpoints.js';
 import { textApprovalExpired } from '../messaging/store.js';
 import { isReviewApproval } from './review-approvals.js';
 import { apiRunDiagnostic, withApiRunDiagnostics } from './run-diagnostics.js';
@@ -560,22 +560,29 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
         if (original && !loadHistory(botId).some(item => JSON.stringify(item) === JSON.stringify(original))) appendHistory(botId, [original]);
       }
       let observation: unknown;
-      if (checkpointNeedsCapture(jobId)) {
-        const capture = toolMap.get('browser_snapshot') ?? toolMap.get('computer_screenshot');
+      const captures = checkpointCaptureTools(jobId);
+      for (const name of captures) {
         try {
-          if (!capture) throw new Error('State capture unavailable.');
+          const capture = toolMap.get(name);
+          if (!capture) continue;
           const result = await abortable(AbortSignal.any([ctrl.signal, AbortSignal.timeout(15_000)]), () => capture.impl({}, ctx));
-          if (result.isError) throw new Error('State capture failed.');
+          if (result.isError) continue;
           observation = result.output;
           recordCheckpointObservation(jobId, observation);
+          break;
         } catch {
           if (isDraining()) throw new ShutdownPause();
-          db.prepare("UPDATE agent_jobs SET state='uncertain',finished_at=? WHERE id=?").run(now(), jobId);
-          postCheckpointReport(jobId, 'The computer state could not be verified. Reconnect it, then resume.');
-          return;
+          ctrl.signal.throwIfAborted();
         }
       }
-      appendHistory(botId, [{ role: 'user', content: checkpointPrompt(jobId, observation) }]);
+      if (captures.length && observation === undefined) {
+        db.prepare("UPDATE agent_jobs SET state='uncertain',finished_at=? WHERE id=?").run(now(), jobId);
+        postCheckpointReport(jobId, 'The computer state could not be verified. Reconnect it, then resume.');
+        return;
+      }
+      const prompt = checkpointPrompt(jobId, observation);
+      const images = Array.isArray(observation) ? observation.filter(item => item?.type === 'input_image') : [];
+      appendHistory(botId, [{ role: 'user', content: images.length ? [{ type: 'input_text', text: prompt }, ...images] : prompt }]);
     } else if (trigger.type === 'resume') {
       if (!pendingRow) return;
       const st = JSON.parse(pendingRow.state) as PendingState;

@@ -124,3 +124,15 @@ test('routine retains its execution identity across a clean drain and completes 
     assert.equal(f.calls().filter(x => x === 'click').length, 1);
   } finally { await f.cleanup(); }
 });
+
+test('verification falls back to a screenshot and includes the image in the model context', async () => {
+  const f = await fixture();
+  try {
+    const id = await f.send('screenshot-fixture'); await f.until(() => f.calls().includes('inflight'), 'inflight');
+    await f.stop(); fs.writeFileSync(`${f.root}/capture-screen`, 'use screenshot'); await f.start();
+    await f.until(() => f.job(id).state === 'completed', 'screenshot verification');
+    assert.equal(f.calls().filter(x => x === 'screenshot-capture').length, 1);
+    assert.ok(f.calls().includes('image-context'));
+    assert.equal(f.calls().filter(x => x === 'click').length, 1);
+  } finally { await f.cleanup(); }
+});

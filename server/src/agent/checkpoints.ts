@@ -183,7 +183,11 @@ export function resumeCheckpoint(userId: string, botId: string, jobId: string) {
 }
 
 export function resumingCheckpoint(jobId: string) { return !!jobFor(jobId)?.resume_mode; }
-export function checkpointNeedsCapture(jobId: string) { return unknownSteps(jobId).some(s => computerTool(s.tool)); }
+export function checkpointCaptureTools(jobId: string) {
+  const unknown = unknownSteps(jobId);
+  return unknown.some(s => s.tool.startsWith('browser_')) ? ['browser_snapshot', 'computer_screenshot']
+    : unknown.some(s => computerTool(s.tool)) ? ['computer_screenshot'] : [];
+}
 export function checkpointReadOnly(jobId: string) { return resumingCheckpoint(jobId) && unknownSteps(jobId).some(unverifiable); }
 export function checkpointPrompt(jobId: string, observation?: unknown) {
   const job = jobFor(jobId)!;
