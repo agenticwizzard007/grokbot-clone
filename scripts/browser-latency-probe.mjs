@@ -22,6 +22,13 @@ ${Array.from({length: 200}, (_, i) => `<p>Menu item ${i}: Fixture content for sn
 export const resultText = r => (r.content ?? []).filter(c => c.type === 'text').map(c => c.text).join('\n');
 export const percentile = (values, p) => [...values].sort((a,b) => a-b)[Math.max(0, Math.ceil(values.length*p)-1)] ?? null;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+/** A process and all its descendants, including those in other process groups (Playwright MCP, Xvfb, Chrome). */
+export function processTree(root) {
+  const rows = spawnSync('ps',['-axo','pid=,ppid='],{encoding:'utf8'}).stdout.trim().split('\n').map(l=>l.trim().split(/\s+/).map(Number));
+  const pids = new Set([root]);
+  for(let changed=true;changed;) { changed=false; for(const [pid,parent] of rows) if(pids.has(parent)&&!pids.has(pid)){pids.add(pid);changed=true;} }
+  return pids;
+}
 export const probeDiagnostics = (text, secrets = []) => {
   let safe = String(text ?? '');
   for (const secret of secrets) if (secret) safe = safe.replaceAll(secret, '[redacted]');
@@ -182,9 +189,18 @@ export async function startProbe({ companion = fileURLToPath(new URL('../compani
   let child, stopRemote, logs = '';
   let closing;
   const close = () => closing ??= (async () => {
-    child?.kill('SIGTERM');
-    await sleep(500);
-    if (child) spawnSync('pkill', ['-KILL', '-f', root]);
+    if (child) {
+      // The companion closes its screens on SIGTERM. Whatever is left after that (it was stuck, or it exited first)
+      // is killed by process tree, collected before it exits: an orphaned Xvfb or Chrome would keep its display
+      // and DevTools port, and the next run would pick them up.
+      const tree = processTree(child.pid);
+      const exited = child.exitCode !== null || child.signalCode !== null ? Promise.resolve() : new Promise(r => child.once('exit', r));
+      child.kill('SIGTERM');
+      await Promise.race([exited, sleep(5000)]);
+      const alive = child.exitCode === null && child.signalCode === null; // its pid is not reused yet
+      for (const pid of new Set([...tree, ...(alive ? processTree(child.pid) : [])])) try { process.kill(pid, 'SIGKILL'); } catch {}
+      spawnSync('pkill', ['-KILL', '-f', root]);
+    }
     for (const t of timers) clearTimeout(t);
     let remoteError;
     try {await stopRemote?.();} catch(error) {remoteError=error;}
@@ -218,9 +234,7 @@ export async function startProbe({ companion = fileURLToPath(new URL('../compani
   const suspendedNavigation = child ? async () => {
     // A CI surrogate, explicitly labelled separately from Fly VM resume. Freeze every descendant,
     // including MCP's separate process group, and force the real WebSocket reconnect path.
-    const rows = spawnSync('ps',['-axo','pid=,ppid='],{encoding:'utf8'}).stdout.trim().split('\n').map(l=>l.trim().split(/\s+/).map(Number));
-    const pids = new Set([child.pid]);
-    for(let changed=true;changed;) { changed=false; for(const [pid,parent] of rows) if(pids.has(parent)&&!pids.has(pid)){pids.add(pid);changed=true;} }
+    const pids = processTree(child.pid);
     const signal = sig => { for(const pid of pids) try {process.kill(pid,sig);} catch{} };
     signal('SIGSTOP');
     try {

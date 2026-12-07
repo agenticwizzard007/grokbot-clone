@@ -17,19 +17,39 @@ test('slow form submits: click, type submit and press Enter each POST once and s
     res.setHeader('content-type', 'text/html');
     if (url.pathname === '/no-content') { posts.push(req.url); res.statusCode = 204; return res.end(); }
     if (url.pathname === '/file') { posts.push(req.url); res.setHeader('content-type', 'application/octet-stream'); res.setHeader('content-disposition', 'attachment; filename="fixture.bin"'); return res.end('fixture'); }
+    if (url.pathname === '/landed') return setTimeout(() => res.end(page('Landed fixture', '<h1>Order received</h1>')), 300);
+    if (url.pathname === '/opener') return res.end(page('Opener fixture', `<button id="open" onclick="window.open('/form?ms=${Number(url.searchParams.get('ms'))}&${url.searchParams.get('kill') ? 'kill' : 'close'}=1')">Open checkout</button>`));
     if (url.pathname === '/links') return res.end(page('Links fixture', '<a id="empty" href="/no-content">No content</a> <a id="file" href="/file">Download</a><p>Links fixture</p>'));
     if (req.method === 'POST' && url.pathname === '/submit') {
       posts.push(req.url);
-      const timer = setTimeout(() => { timers.delete(timer); res.end(page('Submitted fixture', '<h1>Order received</h1>')); }, Number(url.searchParams.get('ms')));
+      // kill=1: the tab is closed while its submit is in flight (the browser or another tool closed it).
+      if (url.searchParams.get('kill')) {
+        const timer = setTimeout(async () => {
+          timers.delete(timer);
+          const port = 9200 + Number(probe.logs().match(/Screen :(\d+) ready/)?.[1]);
+          const target = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find(t => t.type === 'page' && /\/form\?.*kill=1/.test(t.url));
+          if (target) await fetch(`http://127.0.0.1:${port}/json/close/${target.id}`);
+          // The response never comes; destroying the connection would make Chrome retry the POST on a new one.
+        }, 300);
+        timers.add(timer);
+        return;
+      }
+      // close=1: the response closes its window (a checkout popup), so the page being read is gone.
+      // hop=1: the response replaces itself by script, so the document being read is destroyed.
+      const body = url.searchParams.get('close') ? '<h1>Order received</h1><script>window.close()</script>'
+        : url.searchParams.get('hop') ? '<p>Redirecting</p><script>location.replace("/landed")</script>' : '<h1>Order received</h1>';
+      const timer = setTimeout(() => { timers.delete(timer); res.end(page('Submitted fixture', body)); }, Number(url.searchParams.get('ms')));
       timers.add(timer);
       return;
     }
-    res.end(page('Form fixture', `<form method="post" action="/submit?ms=${Number(url.searchParams.get('ms'))}"><label>Item <input id="item" name="item"></label><button id="send">Send order</button></form>`));
+    const extra = ['close', 'hop', 'kill'].filter(k => url.searchParams.get(k)).map(k => `&${k}=1`).join('');
+    res.end(page('Form fixture', `<form method="post" action="/submit?ms=${Number(url.searchParams.get('ms'))}${extra}"><label>Item <input id="item" name="item"></label><button id="send">Send order</button></form>`));
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const base = `http://127.0.0.1:${server.address().port}`;
-  const probe = await startProbe();
+  let probe;
+  probe = await startProbe();
   t.after(async () => {
     for (const timer of timers) clearTimeout(timer);
     server.closeAllConnections?.();
@@ -56,6 +76,38 @@ test('slow form submits: click, type submit and press Enter each POST once and s
       assert.equal(posts.length, 1);
       assert.doesNotMatch(text, /still loading|Loading URL/);
       assert.ok(performance.now() - started < 3000, `${target} returned without waiting for a commit`);
+    }
+  });
+  for (const [mode, query] of [['response closes its popup', ''], ['tab is closed while it is in flight', '&kill=1']]) await t.test(`a submit whose ${mode} reports the submit, never an error`, async () => {
+    for (const [how, submit] of Object.entries(submits)) {
+      await browser('browser_navigate', { url: `${base}/opener?ms=1000${query}` });
+      await browser('browser_click', { target: '#open' });
+      await browser('browser_tabs', { action: 'select', index: 1 });
+      posts.length = 0;
+      const r = await submit();
+      const text = resultText(r);
+      if (process.env.SWARM_TEST_VERBOSE) console.log(mode, how, JSON.stringify(text.slice(0, 400)));
+      assert.equal(r.isError, false, text);
+      assert.doesNotMatch(text, /Target page, context or browser has been closed|Target closed|### Error/);
+      assert.equal(posts.length, 1, `${how}: the form was submitted exactly once`);
+      assert.match(text, /The action was performed/);
+      // The popup is gone; the Bot carries on in the opener.
+      const tabs = resultText(await browser('browser_tabs', { action: 'list' }));
+      assert.doesNotMatch(tabs, /Form fixture|Submitted fixture/, tabs);
+      assert.match(tabs, /Opener fixture/);
+    }
+  });
+  await t.test('a submit whose response replaces itself by script succeeds', async () => {
+    for (const [how, submit] of Object.entries(submits)) {
+      await browser('browser_navigate', { url: `${base}/form?ms=1000&hop=1` });
+      posts.length = 0;
+      const r = await submit();
+      const text = resultText(r);
+      if (process.env.SWARM_TEST_VERBOSE) console.log('hop', how, JSON.stringify(text.slice(0, 400)));
+      assert.equal(r.isError, false, text);
+      assert.doesNotMatch(text, /Execution context was destroyed|Target closed|### Error/);
+      assert.equal(posts.length, 1, `${how}: the form was submitted exactly once`);
+      await browser('browser_wait_for', { text: 'Order received', time: 10 });
     }
   });
   for (const ms of [4000, 7000]) {

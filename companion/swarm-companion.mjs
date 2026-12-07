@@ -1740,6 +1740,8 @@ export function cloudMcpBootstrap(cli, captchaDetector) {
   const { AsyncLocalStorage } = require('node:async_hooks');
   const calls = new AsyncLocalStorage();
   const elapsed = start => Math.round((performance.now() - start) * 10) / 10;
+  // The page an action submitted replaced or closed the document being read: never an action failure.
+  const replaced = e => /Execution context was destroyed|Target page, context or browser has been closed|Target closed|Frame was detached|Navigating frame was detached/i.test(String(e?.message ?? e));
   const record = (name, ms) => { const c = calls.getStore(); if (c) c.timing[name] = (c.timing[name] ?? 0) + ms; };
   const tabProto = tools.Tab.prototype;
   const load = tabProto.waitForLoadState;
@@ -1786,21 +1788,31 @@ export function cloudMcpBootstrap(cli, captchaDetector) {
           // The input was delivered but its navigation did not commit in time, for example a slow form POST: Playwright
           // logged "<action> action done" (click), or the action already sent the main-frame navigation request
           // (Enter on a field). Reporting a timeout would invite a retry and a second submit.
-          if (e?.name !== 'TimeoutError' || !(/ action done/.test(String(e.message)) || (navigation && !committed))) throw e;
+          // A submit whose response replaces or closes the page (a popup that closes itself) was delivered too.
+          const sent = e?.name === 'TimeoutError' ? / action done/.test(String(e.message)) || (navigation && !committed) : navigation && replaced(e);
+          if (!sent) throw e;
           if (c) { c.loading = true; c.submitted = true; }
         }
         record('actionMs', elapsed(start));
         const settle = performance.now();
-        await this.waitForTimeout(this.context.config.timeouts?.settle ?? 150);
-        // Keyboard submits (Enter) return before their navigation commits. Give it the rest of the action budget,
-        // as a click gets; reading the old page meanwhile blocks and then fails when the new document replaces it.
-        if (navigation && !committed && !ended) {
-          const left = budget - (performance.now() - start);
-          if (left > 0) await new Promise(resolve => { onCommit = resolve; setTimeout(resolve, left); });
+        try {
+          await this.waitForTimeout(this.context.config.timeouts?.settle ?? 150);
+          // Keyboard submits (Enter) return before their navigation commits. Give it the rest of the action budget,
+          // as a click gets; reading the old page meanwhile blocks and then fails when the new document replaces it.
+          if (navigation && !committed && !ended) {
+            const left = budget - (performance.now() - start);
+            if (left > 0) await new Promise(resolve => { onCommit = resolve; setTimeout(resolve, left); });
+          }
+          if (navigation && !committed && !ended) {
+            if (c) { c.loading = true; c.submitted = true; c.navigationUrl = navigation.url(); }
+          } else if (committed) await this.page.waitForLoadState('domcontentloaded', { timeout: 750 }).catch(() => {});
+        } catch (e) {
+          if (!navigation || !replaced(e)) throw e;
+          if (c) { c.loading = true; c.submitted = true; }
         }
-        if (navigation && !committed && !ended) {
-          if (c) { c.loading = true; c.submitted = true; c.navigationUrl = navigation.url(); }
-        } else if (committed) await this.page.waitForLoadState('domcontentloaded', { timeout: 750 }).catch(() => {});
+        // Read after the settle: a keyboard submit's navigation request arrives after the key press returns.
+        if (c && navigation) c.navigationStarted = navigation.url();
+        if (c && navigation && this.page.isClosed()) { c.submitted = c.loading = true; c.closed = true; c.navigationUrl = null; }
         record('settleMs', elapsed(settle));
         if (c) c.pendingRequests = pending.size;
       } finally { this.page.off('request', requested).off('requestfinished', finished).off('requestfailed', finished).off('framenavigated', navigated); }
@@ -1856,11 +1868,22 @@ export function cloudMcpBootstrap(cli, captchaDetector) {
       const automatic = changing.has(name) && !(name === 'browser_tabs' && params.action === 'list');
       if (automatic) response.setIncludeSnapshot = () => {}; // explicit browser_snapshot stays complete
       await handle(context, params, response, signal);
-      const tab = context.currentTab();
+      let tab = context.currentTab();
       if (!tab || tab.modalStates().length || response._errors.length) return;
       if (!automatic && name !== 'browser_snapshot') return;
       const c = calls.getStore();
-      if (c?.submitted) response.addTextResult('The action was performed and the page is still loading its response. Do not repeat it: use browser_wait_for or browser_snapshot to see the result.');
+      let reported = false;
+      const slow = () => {
+        if (reported) return;
+        reported = true;
+        if (c) { c.submitted = c.loading = true; }
+        response.addTextResult('The action was performed and the page is still loading its response. Do not repeat it: use browser_wait_for or browser_snapshot to see the result.');
+      };
+      // The active page now, if the one the action ran on was replaced or closed.
+      const liveTab = () => { const now = context.currentTab(); return now && !now.page.isClosed() ? now : null; };
+      if (c?.submitted) slow();
+      const closed = () => { if (c) c.closed = true; response.addTextResult(`The page the action ran on closed after it sent the form${c?.navigationStarted ? ` to ${c.navigationStarted}` : ''}. The current tab is shown.`); };
+      if (c?.closed) closed();
       // A dialog can open after the action settled (for example an alert 200 ms after a click). Page reads block
       // while it is open, so race them against modal states; the response then reports the dialog to handle.
       const results = [];
@@ -1872,19 +1895,26 @@ export function cloudMcpBootstrap(cli, captchaDetector) {
           return;
         }
         const stateStart = performance.now();
+        // Combine readiness and the existing CAPTCHA check in one cheap page evaluation.
+        const read = t => t.page.evaluate(`(() => ({url:location.href,title:document.title,readyState:document.readyState,captcha:(${captchaDetector})()}))()`);
         let state;
-        try {
-          // Combine readiness and the existing CAPTCHA check in one cheap page evaluation.
-          state = await tab.page.evaluate(`(() => ({url:location.href,title:document.title,readyState:document.readyState,captcha:(${captchaDetector})()}))()`);
-        } catch (e) {
-          if (!c?.submitted) throw e;
-          state = {url:tab.page.url(), title:'', readyState:'loading', captcha:null}; // the document is being replaced
+        try { state = await read(tab); }
+        catch (e) {
+          if (!c?.submitted && !(c?.navigationStarted && replaced(e))) throw e;
+          // The document is being replaced, or the action's navigation closed the page: report the submit, never an error.
+          slow();
+          if (tab.page.isClosed()) {
+            if (!c.closed) closed();
+            const now = liveTab();
+            if (now) { tab = now; state = await read(now).catch(() => null); }
+          }
+          state ??= {url:tab.page.isClosed() ? c.navigationStarted : tab.page.url(), title:'', readyState:'loading', captcha:null};
         }
         record('stateMs', elapsed(stateStart));
         if (abandoned) return;
         if (c) c.captcha = state.captcha?.kind ? state.captcha : null;
-        results.push(`### Page\n- Page URL: ${state.url}\n- Page Title: ${state.title}\nReady state: ${state.readyState}${state.readyState !== 'complete' || c?.loading ? '\nPage is still loading. Use browser_find or browser_wait_for for the content you need.' : ''}`);
-        if (c?.pendingRequests) results.push('Page has pending requests; content may still change. Wait for the specific text you need before relying on it.');
+        results.push(`### Page\n- Page URL: ${state.url}\n- Page Title: ${state.title}\nReady state: ${state.readyState}${state.readyState !== 'complete' || (c?.loading && !c?.closed) ? '\nPage is still loading. Use browser_find or browser_wait_for for the content you need.' : ''}`);
+        if (c?.pendingRequests && !c?.closed) results.push('Page has pending requests; content may still change. Wait for the specific text you need before relying on it.');
         if (!automatic) return;
         const fields = name === 'browser_fill_form' ? params.fields : name === 'browser_type' || name === 'browser_select_option' ? [params] : [];
         // A field edit shows only its form or parent. The capture still covers the whole page: a region-only
@@ -1901,7 +1931,7 @@ export function cloudMcpBootstrap(cli, captchaDetector) {
         }
         let snap;
         try { snap = await tab.captureSnapshot(undefined, undefined, false, undefined, 'text', false); }
-        catch (e) { if (!c?.submitted) throw e; return; }
+        catch (e) { if (!c?.submitted && !(c?.navigationStarted && replaced(e))) throw e; slow(); return; }
         if (abandoned || snap.modalStates?.length) return;
         const full = compact(snap.ariaSnapshot);
         const region = ref ? fieldRegion(snap.ariaSnapshot, ref) : null;
@@ -2333,25 +2363,68 @@ function smallDevShm() {
   try { const s = fs.statfsSync('/dev/shm'); return s.blocks * s.bsize < 512 * 1024 * 1024; } catch { return true; }
 }
 
-function freeDisplay() {
+function freeDisplay(skip = new Set()) {
   for (let n = 10; n < 300; n++) {
-    if (!usedDisplays.has(n) && !fs.existsSync(`/tmp/.X11-unix/X${n}`) && !fs.existsSync(`/tmp/.X${n}-lock`)) return n;
+    if (!usedDisplays.has(n) && !skip.has(n) && !fs.existsSync(`/tmp/.X11-unix/X${n}`) && !fs.existsSync(`/tmp/.X${n}-lock`)) return n;
+  }
+  throw new Error('No free display number.');
+}
+
+/** Is something already listening on this loopback port (another companion's Chrome)? */
+function portInUse(port) {
+  return new Promise((resolve) => {
+    const sock = net.connect({ host: '127.0.0.1', port });
+    const done = (busy) => { sock.destroy(); resolve(busy); };
+    sock.once('connect', () => done(true));
+    sock.once('error', () => done(false));
+    sock.setTimeout(1000, () => done(true));
+  });
+}
+
+/** The pid in an X server's lock file, or null. */
+function displayLockPid(n) {
+  try { return Number(fs.readFileSync(`/tmp/.X${n}-lock`, 'utf8').trim()) || null; } catch { return null; }
+}
+
+/**
+ * Start Xvfb on a display no one else holds. Another companion on the same machine (a second Bot computer, or tests
+ * running side by side) can pick the same free number at the same moment. The X lock file decides: only the Xvfb whose
+ * pid it names owns the display, and the loser exits. Its Chrome DevTools port (9200 + n) must be free too, or this
+ * screen's Playwright would drive, and later lose, another companion's Chrome.
+ */
+async function claimDisplay(startXvfb) {
+  const taken = new Set();
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const n = freeDisplay(taken);
+    taken.add(n);
+    usedDisplays.add(n);
+    if (await portInUse(9200 + n)) { usedDisplays.delete(n); continue; }
+    const xvfb = startXvfb(`:${n}`);
+    let exited = false;
+    xvfb.once('exit', () => { exited = true; });
+    for (let i = 0; i < 50 && !exited && !(fs.existsSync(`/tmp/.X11-unix/X${n}`) && displayLockPid(n) === xvfb.pid); i++) await sleep(100);
+    if (!exited && displayLockPid(n) === xvfb.pid && fs.existsSync(`/tmp/.X11-unix/X${n}`)) return { n, xvfb };
+    usedDisplays.delete(n);
+    try { xvfb.kill('SIGKILL'); } catch { /* gone */ }
+    // Another X server holds the lock: try another number, at most 20. No lock at all: Xvfb itself failed.
+    if (displayLockPid(n) === null) throw new Error('The virtual screen (Xvfb) did not start.');
   }
   throw new Error('No free display number.');
 }
 
 async function createScreen(botId) {
-  const n = freeDisplay();
-  usedDisplays.add(n);
+  const procs = [];
+  // -ac: the Bots' user (a different Unix user) may draw on this display; -nolisten tcp keeps it local.
+  const { n, xvfb } = await claimDisplay((display) => {
+    const p = spawn('Xvfb', [display, '-screen', '0', `${SCREEN_W}x${SCREEN_H}x24`, '-nolisten', 'tcp', '-ac'], { stdio: 'ignore' });
+    p.on('error', () => {});
+    return p;
+  });
+  procs.push(xvfb);
   const display = `:${n}`;
   const env = { ...process.env, DISPLAY: display };
-  const procs = [];
   const start = (cmd, args, e = env) => { const p = spawn(cmd, args, { env: e, stdio: 'ignore' }); p.on('error', () => {}); procs.push(p); return p; };
   try {
-    // -ac: the Bots' user (a different Unix user) may draw on this display; -nolisten tcp keeps it local.
-    start('Xvfb', [display, '-screen', '0', `${SCREEN_W}x${SCREEN_H}x24`, '-nolisten', 'tcp', '-ac']);
-    for (let i = 0; i < 50 && !fs.existsSync(`/tmp/.X11-unix/X${n}`); i++) await sleep(100);
-    if (!fs.existsSync(`/tmp/.X11-unix/X${n}`)) throw new Error('The virtual screen (Xvfb) did not start.');
     if (have('xfwm4')) start('xfwm4', ['--compositor=off']);
     if (have('xfdesktop')) start('dbus-run-session', ['--', 'xfdesktop', '--disable-wm-check']);
     const botDir = path.join(AGENT_HOME, 'bots', botId);
