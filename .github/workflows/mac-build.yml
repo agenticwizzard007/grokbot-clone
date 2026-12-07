@@ -14,6 +14,10 @@ on:
         description: 'Run the parity launch smoke (Debug app, local demo server)'
         type: boolean
         default: false
+      disk_report:
+        description: 'Only report runner free space and aggregate directory sizes (read only)'
+        type: boolean
+        default: false
       reclaim_ci_builds:
         description: 'Only remove generated builds in this runner checkout, without downloading actions'
         type: boolean
@@ -28,9 +32,31 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  disk-report:
+    name: Read-only Mac runner disk report
+    if: github.event_name == 'workflow_dispatch' && inputs.disk_report
+    runs-on: ${{ fromJSON(vars.APPLE_RUNNER || '"macos-15"') }}
+    timeout-minutes: 10
+    steps:
+      - name: Report free space and aggregate sizes without downloading actions
+        shell: bash
+        run: |
+          set -eu
+          df -k "$GITHUB_WORKSPACE"
+          for root in "$GITHUB_WORKSPACE" "$RUNNER_TEMP" "$(dirname "$GITHUB_WORKSPACE")/.." \
+            "$HOME/Library/Developer/Xcode" "$HOME/Library/Developer/CoreSimulator" \
+            "$HOME/Library/Caches" "$HOME/.npm" /Applications /Library/Developer; do
+            if [ -d "$root" ]; then du -k -d 1 "$root" 2>/dev/null | sort -n || true; fi
+          done
+          for root in apple/build apple/build-ci apple/build-release apple/build-parity \
+            apple/build-tests apple/build-distribution dist; do
+            if [ -d "$GITHUB_WORKSPACE/$root" ]; then du -k -d 1 "$GITHUB_WORKSPACE/$root" 2>/dev/null | sort -n || true; fi
+          done
+          df -k "$GITHUB_WORKSPACE"
+
   reclaim:
     name: Reclaim generated Mac CI builds
-    if: github.event_name == 'workflow_dispatch' && inputs.reclaim_ci_builds
+    if: github.event_name == 'workflow_dispatch' && inputs.reclaim_ci_builds && !inputs.disk_report
     runs-on: ${{ fromJSON(vars.APPLE_RUNNER || '"macos-15"') }}
     timeout-minutes: 5
     steps:
@@ -50,7 +76,7 @@ jobs:
   build:
     name: Build, test and package (unsigned)
     # A label event only starts parity-smoke; the nightly run is parity-smoke only.
-    if: inputs.reclaim_ci_builds != true && github.event.action != 'labeled' && github.event_name != 'schedule'
+    if: inputs.disk_report != true && inputs.reclaim_ci_builds != true && github.event.action != 'labeled' && github.event_name != 'schedule'
     runs-on: ${{ fromJSON(vars.APPLE_RUNNER || '"macos-15"') }}
     timeout-minutes: 60
     env:
