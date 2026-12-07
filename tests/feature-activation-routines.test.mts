@@ -1,12 +1,13 @@
 // Launch regressions against a disposable database. All experimental flags are on;
 // jobs are durable receipts with no model, provider, email or computer execution.
+// Legacy recovery rollback is explicit; feature-activation-checkpoints qualifies CB-A on mode.
 import assert from 'node:assert/strict';
 import { after, beforeEach, test } from 'node:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'routine-activation-c-'));
-Object.assign(process.env, { NODE_ENV: 'test', SWARM_ROLE: 'standalone', SWARM_NO_SCHEDULER: '1',
+Object.assign(process.env, { NODE_ENV: 'test', SWARM_ROLE: 'standalone', SWARM_NO_SCHEDULER: '1', SWARM_DURABLE_RUNS: '0',
   DB_PATH: path.join(root, 'app.db'), FILES_DIR: path.join(root, 'files'), SESSION_SECRET: 'launch-test-only',
   COMPUTER_PROVIDER: 'local', COMPOSIO_API_KEY: '', ROUTINE_MIN_INTERVAL_MIN: '0',
   ROUTINE_MAX_RUNS_PER_DAY: '0', ROUTINE_PAUSE_IF_USER_IDLE_DAYS: '0' });
@@ -229,4 +230,35 @@ test('uncertain checked write holds its cursor visibly and never offers the item
   await checks.settleRoutineChecks(); assert.equal(rows(f.id).length, 1);
   const { routineCheckConfiguration } = await import('../server/src/routines/check-config.js');
   assert.equal(routineCheckConfiguration(user, f.id).state.status, 'trouble');
+  db.prepare("UPDATE routine_executions SET status='completed' WHERE id=?").run(run.id);
+  assert.equal(checks.settleCheckCursor(user, run.id), 'committed');
+  assert.equal(routineCheckConfiguration(user, f.id).state.status, 'checked');
+});
+
+
+test('an edited legacy definition starts at the edit instead of backfilling the new prompt', () => {
+  const f = fixture('* * * * *');
+  db.prepare('UPDATE routines SET created_at=?,discovered_through=NULL WHERE id=?').run(time - 3600000, f.id);
+  db.prepare('UPDATE routines SET prompt=? WHERE id=?').run('New instruction after edit', f.id);
+  routines.scanRoutineOccurrences(time);
+  assert.equal(rows(f.id).length, 0);
+  assert.equal(stored(f.id).discovered_through, time);
+});
+
+test('accepted follow-up on every-reset schedule is admitted without parsing the limit as cron', () => {
+  const f = fixture('limit:claude:every');
+  routines.runRoutine(f.id, 'schedule', { fireKey: 'fixture-limit' });
+  const run = rows(f.id)[0]; start(run);
+  assert.equal(followups.requestRunAgain({ userId: user, botId: f.bot, jobId: run.job_id, inMinutes: 5, time }).ok, true);
+  finish(f.id); time += 5 * 60000;
+  routines.scanRoutineOccurrences(time); routines.scanRoutineOccurrences(time);
+  assert.equal(rows(f.id).length, 2);
+});
+
+test('a paused or retired routine refuses a new extra-run promise', () => {
+  const f = fixture();
+  routines.runRoutine(f.id, 'manual'); const run = rows(f.id)[0]; start(run);
+  db.prepare('UPDATE routines SET enabled=0 WHERE id=?').run(f.id);
+  assert.equal(followups.requestRunAgain({ userId: user, botId: f.bot, jobId: run.job_id, inMinutes: 5, time }).ok, false);
+  assert.equal((db.prepare('SELECT COUNT(*) n FROM routine_followups WHERE routine_id=?').get(f.id) as any).n, 0);
 });

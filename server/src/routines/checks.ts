@@ -381,7 +381,7 @@ export function settleCheckCursor(userId: string, runId: string): 'committed' | 
   }
   const time = now();
   if (status === 'completed') {
-    db.prepare('UPDATE routine_check_state SET cursor=pending_cursor,pending_cursor=NULL,pending_run_id=NULL,updated_at=? WHERE routine_id=? AND user_id=? AND pending_run_id=?').run(time, s.routine_id, userId, runId);
+    db.prepare('UPDATE routine_check_state SET cursor=pending_cursor,pending_cursor=NULL,pending_run_id=NULL,last_error=NULL,failures=0,updated_at=? WHERE routine_id=? AND user_id=? AND pending_run_id=?').run(time, s.routine_id, userId, runId);
   } else {
     db.prepare('UPDATE routine_check_state SET pending_cursor=NULL,pending_run_id=NULL,updated_at=? WHERE routine_id=? AND user_id=? AND pending_run_id=?').run(time, s.routine_id, userId, runId);
   }

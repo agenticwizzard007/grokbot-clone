@@ -1,12 +1,13 @@
 // Launch regressions against a disposable database. All experimental flags are on;
 // jobs are durable receipts with no model, provider, email or computer execution.
+// Legacy recovery rollback is explicit; feature-activation-checkpoints qualifies CB-A on mode.
 import assert from 'node:assert/strict';
 import { after, beforeEach, test } from 'node:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'routines-launch-'));
-Object.assign(process.env, { NODE_ENV: 'test', SWARM_ROLE: 'standalone', SWARM_NO_SCHEDULER: '1',
+Object.assign(process.env, { NODE_ENV: 'test', SWARM_ROLE: 'standalone', SWARM_NO_SCHEDULER: '1', SWARM_DURABLE_RUNS: '0',
   DB_PATH: path.join(root, 'app.db'), FILES_DIR: path.join(root, 'files'), SESSION_SECRET: 'launch-test-only',
   COMPUTER_PROVIDER: 'local', COMPOSIO_API_KEY: '', ROUTINE_MIN_INTERVAL_MIN: '0',
   ROUTINE_MAX_RUNS_PER_DAY: '0', ROUTINE_PAUSE_IF_USER_IDLE_DAYS: '0' });

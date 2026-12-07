@@ -14,7 +14,7 @@ import { lastScheduledRunAt, overlapGate, personFireKey } from './routines/overl
 import { testRunNote } from './routines/test-run.js';
 import { assertTenant, isTenant, tenantId } from './deployment.js';
 import { promisedFollowup, promoteDueFollowups } from './routines/followups.js';
-import { configureRoutineRecovery } from './routine-recovery.js';
+import { configureRoutineRecovery, parseLimitSchedule } from './routine-recovery.js';
 import { configureRoutineChecks, routineCheckGate } from './routines/checks.js';
 export { onJobStarted, onJobFinished } from './deliverables/runs.js';
 export { recordArtifact } from './deliverables/artifacts.js';
@@ -46,7 +46,7 @@ db.exec(`CREATE TABLE IF NOT EXISTS routine_admission_windows (
  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, window INTEGER NOT NULL, count INTEGER NOT NULL,
  PRIMARY KEY(user_id,window));`);
 function initializeDiscovery(id: string, time: number) {
-  db.prepare(`UPDATE routines SET discovered_through=CASE WHEN occurrence_initialized=0
+  db.prepare(`UPDATE routines SET discovered_through=CASE WHEN occurrence_initialized=0 AND COALESCE(revision,1)=1
     THEN MIN(?,MAX(created_at,COALESCE(last_run_at,created_at))) ELSE ? END,occurrence_initialized=1
     WHERE id=? AND discovered_through IS NULL`).run(time, time, id);
 }
@@ -92,7 +92,7 @@ export function scheduleRoutine(r: Pick<Routine, 'id' | 'botId' | 'name' | 'prom
   if (isEventSchedule(r.schedule)) return setEventRoutineEnabled(r.id, true);
   disarm(r.id);
   const mode = modeForBot(r.botId);
-  // First sight, a resume or an edit starts discovery now: never back-fill.
+  // First activation reconciles durable scheduling state; resumes and edits start fresh.
   if (mode !== 'off') initializeDiscovery(r.id, now());
   if (mode === 'on') { unarmed.add(r.id); return; }
   arm(r);
@@ -282,7 +282,7 @@ function scanRoutine(id: string, userId: string, mode: 'log' | 'on', time: numbe
       db.prepare('UPDATE routines SET discovered_through=? WHERE id=?').run(time, id);
     } else if (time > r.discovered_through) {
       let slots: ReturnType<typeof slotsBetween>;
-      try { slots = occurrenceSlots(userId, r.schedule, tz, r.discovered_through, time); }
+      try { slots = parseLimitSchedule(r.schedule) ? null : occurrenceSlots(userId, r.schedule, tz, r.discovered_through, time); }
       catch { return false; } // a bad schedule is never armed by croner either
       if (slots) {
         const windowMinutes = Math.max(0, Number(r.catch_up_minutes ?? 720) || 0);

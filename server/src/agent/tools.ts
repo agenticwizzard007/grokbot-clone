@@ -496,7 +496,7 @@ export const TOOLS: ToolDef[] = [
       const cur = db.prepare('SELECT * FROM routines WHERE id=? AND bot_id=?').get(a.routine_id, ctx.botId) as any;
       if (!cur) return { output: 'No such routine.', isError: true };
       const next = { ...cur, name: a.name ?? cur.name, prompt: a.prompt ?? cur.prompt, schedule: a.schedule ?? cur.schedule, timezone: a.timezone ?? cur.timezone, enabled: a.enabled === undefined ? cur.enabled : a.enabled ? 1 : 0 };
-      try { validateRoutineSchedule(next.schedule, next.timezone); } catch (e: any) { return { output: `Invalid schedule: ${e.message}`, isError: true }; }
+      try { if (!isLimitScheduleFor(ctx.botId, next.schedule)) validateRoutineSchedule(next.schedule, next.timezone); } catch (e: any) { return { output: `Invalid schedule: ${e.message}`, isError: true }; }
       db.prepare('UPDATE routines SET name=?,prompt=?,schedule=?,timezone=?,enabled=? WHERE id=?').run(next.name, next.prompt, next.schedule, next.timezone, next.enabled, cur.id);
       const r = toRoutine(db.prepare('SELECT * FROM routines WHERE id=?').get(cur.id));
       if (r.enabled) await scheduleRoutine(r);

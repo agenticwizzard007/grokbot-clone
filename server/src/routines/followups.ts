@@ -72,10 +72,10 @@ CREATE INDEX IF NOT EXISTS routine_note_owner ON routine_notes(user_id);`);
 addColumn('routines', 'run_again_daily_limit', 'INTEGER');
 
 type RoutineRow = { id: string; bot_id: string; name: string; schedule: string; timezone: string | null; revision: number | null;
-  catch_up_minutes: number | null; run_again_daily_limit: number | null; user_id: string };
+  enabled: number; catch_up_minutes: number | null; run_again_daily_limit: number | null; user_id: string };
 type RunRow = { id: string; user_id: string; bot_id: string; routine_id: string; status: string; occurrence_key: string | null; kind: string };
 
-const routineFor = (routineId: string) => db.prepare(`SELECT r.id,r.bot_id,r.name,r.schedule,r.timezone,r.revision,r.catch_up_minutes,r.run_again_daily_limit,b.user_id
+const routineFor = (routineId: string) => db.prepare(`SELECT r.id,r.bot_id,r.name,r.schedule,r.timezone,r.revision,r.enabled,r.catch_up_minutes,r.run_again_daily_limit,b.user_id
   FROM routines r JOIN bots b ON b.id=r.bot_id WHERE r.id=?`).get(routineId) as RoutineRow | undefined;
 
 /** The routine's daily cap for extra runs: the stored value clamped to 1..24, or 6. */
@@ -182,6 +182,7 @@ export function requestRunAgain(input: { userId: string; botId: string; jobId?: 
         .get(routine.id, existing.local_day, existing.created_at, existing.created_at, run.id) as { n: number }).n;
       return { ok: true, text: runAgainCopy(routine.name, existing.in_minutes, ordinal, limit) };
     }
+    if (!routine.enabled) return { ok: false, text: 'This routine is paused or retired. Resume it before requesting another run.' };
     const parent = run.occurrence_key?.startsWith('again:')
       ? db.prepare('SELECT chain FROM routine_followups WHERE routine_id=? AND occurrence_key=?').get(routine.id, run.occurrence_key) as { chain: number } | undefined
       : undefined;
