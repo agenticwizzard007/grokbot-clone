@@ -41,6 +41,7 @@
 		5329DFF982255DBA428428B8 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 69CC32614EC30D470A2EF27A /* Assets.xcassets */; };
 		53C6364F601A7BA9786D8BA2 /* NativeVoiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 997881DBFEFFB285DB294E43 /* NativeVoiceTests.swift */; };
 		53E1D04B8E1FEAEF7971350F /* VoiceShortcut.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5389F0EC76B309CAE73B9EC8 /* VoiceShortcut.swift */; };
+		560419433FF91BD52D401B76 /* MacControlAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8A05113937E1AE54D711ABA /* MacControlAPI.swift */; };
 		5683179C63B8818AD1879B62 /* IOSShell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 761C5E18AB1F37EA8A5BBBCC /* IOSShell.swift */; };
 		57217D648FAFA794C5EBEDDC /* Notifications.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A2B6C52DCC16CE8DDF353D9 /* Notifications.swift */; };
 		5AE7584B50EC5C43C7B96FC0 /* MacControlProcessLifecycle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85BAB373A576335675FBE89C /* MacControlProcessLifecycle.swift */; };
@@ -645,6 +646,7 @@
 				1987EE4DCA73C04691C121EF /* ConnectPromptVisibilityTests.swift in Sources */,
 				882A63CF7BBD0399D7DA45F1 /* DownloadPolicy.swift in Sources */,
 				345F85A777318B3FA969FFB0 /* IOSReadinessTests.swift in Sources */,
+				560419433FF91BD52D401B76 /* MacControlAPI.swift in Sources */,
 				9D744FFA1E45BF2D5B4A922F /* MacControlLifecycleTests.swift in Sources */,
 				1DEC83C2BCBDCDE580561C8D /* MacControlPolicy.swift in Sources */,
 				A7F13E5DE3BBC8A338687B83 /* MacControlPolicyTests.swift in Sources */,
