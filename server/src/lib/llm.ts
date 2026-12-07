@@ -111,7 +111,8 @@ export function withFast(model: string, fast: boolean): string {
   return `${model}:nitro`;
 }
 
-/** Server-side tools the provider runs itself. */
+/** Provider-native search stays enabled for API models. CLI plans use the core
+ * research tools through MCP; both receive the same research routing prompt. */
 export function serverTools(): any[] {
   if (planBilled() || asksBeforeEveryAction(currentUserId())) return [];
   return llmProvider() === 'openrouter' ? [{ type: 'openrouter:web_search' }] : [{ type: 'web_search' }, { type: 'x_search' }];

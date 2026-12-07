@@ -4,7 +4,7 @@ export const BROWSER_TOOLS_VERSION = "0.0.85";
 export const BROWSER_TOOLS: { name: string; description: string; parameters: Record<string, unknown> }[] = [
   {
     "name": "browser_navigate",
-    "description": "Navigate to a URL",
+    "description": "Navigate to a URL for interactive work; for reading or researching use web search, research_web or fetch_url. Only use URLs from search results, tool results or the user; never guess a domain.",
     "parameters": {
       "type": "object",
       "properties": {

@@ -20,24 +20,25 @@ const failed = (error: unknown) => {
 export const WEB_FETCH_TOOLS: ToolDef[] = [
   {
     name: 'fetch_url',
-    description: 'Read a public web page from the server, without a computer. Returns the page title, readable text and image links (logos and icons first). Use it to read public pages or find an image such as a logo. Use the computer only when the task needs clicking, signing in or a rendered screenshot.',
+    description: 'Read a public web page from the server, without a computer. Returns the page title, readable text and image links (logos and icons first). Use it to read public pages or find an image such as a logo. Only use URLs from search results, tool results or the user; never guess a domain. Use the computer only when the task needs clicking, signing in or a rendered screenshot.',
     parameters: obj({ url: { type: 'string', description: 'Public http or https address.' } }, ['url']),
     activity: 'reading_web',
     label: 'Reading a page',
     impl: async (a, ctx) => {
+      const summary = `Read: ${String(a.url).slice(0, 400)}`;
       try {
         const page = await safeFetch(String(a.url), { maxBytes: FETCH_LIMITS.pageBytes, signal: currentRun()?.signal });
-        if (page.status >= 400) return { output: `The page answered with HTTP ${page.status}.`, isError: true, summary: `HTTP ${page.status}` };
-        if (page.contentType.startsWith('image/')) return { output: `${page.url} is an image (${page.contentType}, ${page.body.length} bytes). Use download_file to save it.`, summary: 'Found an image' };
+        if (page.status >= 400) return { output: `The page answered with HTTP ${page.status}.`, isError: true, summary };
+        if (page.contentType.startsWith('image/')) return { output: `${page.url} is an image (${page.contentType}, ${page.body.length} bytes). Use download_file to save it.`, summary };
         const body = page.body.toString('utf8');
-        if (!/html|xml/.test(page.contentType)) return { output: `${page.url} (${page.contentType})\n\n${body.slice(0, 20_000)}`, summary: 'Read the page' };
+        if (!/html|xml/.test(page.contentType)) return { output: `${page.url} (${page.contentType})\n\n${body.slice(0, 20_000)}`, summary };
         const read = readHtml(body, page.url);
         return {
           output: [`URL: ${page.url}`, read.title && `Title: ${read.title}`, read.images.length ? `Images (logos and icons first):\n${read.images.map(src => `- ${src}`).join('\n')}` : 'No image links found.',
             `Text:\n${read.text.slice(0, 20_000)}${read.text.length > 20_000 || page.truncated ? '\n(truncated)' : ''}`].filter(Boolean).join('\n\n'),
-          summary: read.title ? `Read “${read.title.slice(0, 80)}”` : 'Read the page',
+          summary,
         };
-      } catch (error) { return failed(error); }
+      } catch (error) { return { ...failed(error), summary }; }
     },
   },
   {

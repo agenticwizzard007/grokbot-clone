@@ -47,6 +47,7 @@ import { WORKFLOW_TOOLS } from './workflow-tools.js';
 import { WORKFLOW_PLAN_TOOLS } from './workflow-plan-tools.js';
 import { DELIVERABLE_TOOLS } from './deliverable-tools.js';
 import { WEB_FETCH_TOOLS } from './web-fetch-tools.js';
+import { RESEARCH_TOOLS } from './research-tools.js';
 import { readArtifact, recordArtifact } from '../deliverables/index.js';
 import { savedFileFor } from '../deliverables/saved-files.js';
 import { accountPreferences } from '../settings.js';
@@ -173,6 +174,7 @@ export const TOOLS: ToolDef[] = [
   ...withEffects(DELIVERABLE_TOOLS, { list_deliverables: 'read', routine_history: 'read', deliver_artifact: 'write', retry_delivery: 'write' }),
   // Public pages and files without a computer (see web-fetch.ts for SSRF limits).
   ...withEffects(WEB_FETCH_TOOLS, { fetch_url: 'read', download_file: 'write_queryable' }),
+  ...RESEARCH_TOOLS,
   ...withEffects(UI_TOOLS, { list_dashboards: 'read', duplicate_dashboard: 'local', reorder_dashboards: 'local', add_agent_widget: 'local', get_ui_config: 'read', list_ui_options: 'read', preview_ui_patch: 'local', apply_ui_patch: 'write_queryable', discard_ui_preview: 'local', undo_ui_change: 'write_queryable', reset_ui: 'local', apply_preset: 'local', save_preset: 'write_queryable', set_accent: 'local', create_dashboard: 'local', add_widget: 'local', update_widget: 'local', remove_widget: 'local', move_widget: 'local', delete_dashboard: 'local', rename_dashboard: 'local' }),
   ...withEffects(HANDOFF_TOOLS, { submit_output: 'write_queryable', handoff_to_agent: 'write', read_handoff: 'read', list_handoffs: 'read', submit_verdict: 'write_queryable', start_loop: 'write_queryable' }).map(tool => tool.name === 'start_loop' ? { ...tool, parameters: { ...tool.parameters, examples: [{
     goal: 'Review a placeholder draft.', exit: { mode: 'verdict' },

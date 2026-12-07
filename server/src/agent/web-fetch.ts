@@ -80,15 +80,22 @@ export function checkUrl(raw: string): URL {
 }
 
 export interface FetchedResource { url: string; status: number; contentType: string; body: Buffer; truncated: boolean }
+export interface SafeFetchOptions {
+  maxBytes: number; timeoutMs?: number; signal?: AbortSignal;
+  method?: 'GET' | 'POST'; headers?: Record<string, string>; body?: string;
+  /** Provider requests with credentials must refuse redirects. */
+  redirect?: 'follow' | 'error';
+}
 
-function once(url: URL, maxBytes: number, deadline: number, signal?: AbortSignal): Promise<{ status: number; headers: http.IncomingHttpHeaders; body: Buffer; truncated: boolean }> {
+function once(url: URL, options: SafeFetchOptions, deadline: number): Promise<{ status: number; headers: http.IncomingHttpHeaders; body: Buffer; truncated: boolean }> {
+  const { maxBytes, signal } = options;
   return new Promise((resolve, reject) => {
     const remaining = deadline - Date.now();
     if (remaining <= 0) return reject(new FetchRefused('The page took too long to respond.'));
     const client = url.protocol === 'https:' ? https : http;
     const request = client.request(url, {
-      method: 'GET', lookup: safeLookup as never, timeout: remaining, signal,
-      headers: { 'user-agent': 'SwarmFetch/1.0 (+server-side public fetch)', accept: '*/*', 'accept-encoding': 'identity' },
+      method: options.method ?? 'GET', lookup: safeLookup as never, timeout: remaining, signal,
+      headers: { 'user-agent': 'SwarmFetch/1.0 (+server-side public fetch)', accept: '*/*', ...options.headers, 'accept-encoding': 'identity' },
     }, response => {
       const chunks: Buffer[] = []; let size = 0, truncated = false;
       const declared = Number(response.headers['content-length'] ?? 0);
@@ -102,23 +109,29 @@ function once(url: URL, maxBytes: number, deadline: number, signal?: AbortSignal
       let done = false;
       const finish = () => { if (done) return; done = true; clearTimeout(timer); resolve({ status: response.statusCode ?? 0, headers: response.headers, body: Buffer.concat(chunks), truncated }); };
       response.on('end', finish);
-      response.on('error', error => { if (!truncated) reject(error); });
+      response.on('error', error => { clearTimeout(timer); if (!truncated) reject(error); });
     });
     const timer = setTimeout(() => request.destroy(new FetchRefused('The page took too long to respond.')), remaining);
     request.on('timeout', () => request.destroy(new FetchRefused('The page took too long to respond.')));
     request.on('error', error => { clearTimeout(timer); reject((error as NodeJS.ErrnoException).code === 'EBLOCKED' ? new FetchRefused(error.message) : error); });
-    request.end();
+    request.end(options.body);
   });
 }
 
 /** Fetches a public URL with SSRF protections, a total deadline and a size cap. */
-export async function safeFetch(raw: string, options: { maxBytes: number; timeoutMs?: number; signal?: AbortSignal }): Promise<FetchedResource> {
+export async function safeFetch(raw: string, options: SafeFetchOptions): Promise<FetchedResource> {
   const deadline = Date.now() + (options.timeoutMs ?? FETCH_LIMITS.timeoutMs);
   let url = checkUrl(raw);
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-    const response = await once(url, options.maxBytes, deadline, options.signal);
+    options.signal?.throwIfAborted();
+    const response = await once(url, options, deadline);
     if ([301, 302, 303, 307, 308].includes(response.status) && response.headers.location) {
-      url = checkUrl(new URL(String(response.headers.location), url).toString());
+      if (options.redirect === 'error') throw new FetchRefused('The provider returned an unexpected redirect.');
+      const next = checkUrl(new URL(String(response.headers.location), url).toString());
+      // Never send API credentials or a request body to a different origin.
+      if (next.origin !== url.origin) options = { ...options, headers: undefined, body: undefined, method: 'GET' };
+      else if ([301, 302, 303].includes(response.status)) options = { ...options, body: undefined, method: 'GET' };
+      url = next;
       continue;
     }
     return { url: url.toString(), status: response.status, contentType: String(response.headers['content-type'] ?? 'application/octet-stream').split(';')[0].trim().toLowerCase(), body: response.body, truncated: response.truncated };

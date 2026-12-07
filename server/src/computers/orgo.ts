@@ -49,7 +49,7 @@ export const orgoProvider: ComputerProvider = {
   kind: 'orgo',
   capabilities: { shell: true },
   promptLine:
-    "You have your own computer: a Linux desktop screen that only you use, with Chrome and a root shell. Use computer_* tools and open_browser for websites, shell for commands and files. Save finished deliverables (reports, notes, data) with save_file so they appear in the user's Library. Always take a screenshot before clicking, and check the screenshot after each action.",
+    "You have your own computer: a Linux desktop screen that only you use, with Chrome and a root shell. For public information, use built-in web search or search_web/research_web and fetch_url without opening the computer. Use computer_* tools and open_browser only for sign-in, forms, bookings, purchases, posts, interactive or unreadable JS-only pages, or when the user asks to watch. Use shell for commands and files. Save finished deliverables (reports, notes, data) with save_file so they appear in the user's Library. Always take a screenshot before clicking, and check the screenshot after each action.",
 
   state: computerState,
   refresh: refreshComputer,

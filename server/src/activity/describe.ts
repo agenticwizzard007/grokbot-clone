@@ -7,7 +7,7 @@ import { mcpToolDisplay } from '../mcp/labels.js';
 const SWARM_APPS: [RegExp, string, ActivitySource][] = [
   [/^shell$/, 'Shell', 'shell'],
   [/^(computer_|open_browser$|wait_for_browser_access$|browser_)/, 'Computer', 'computer'],
-  [/^(web_search|web_fetch|search_web|fetch_url|read_url)/, 'Web', 'web'],
+  [/^(web_search|web_fetch|search_web|research_web|find_places|fetch_url|read_url)/, 'Web', 'web'],
   [/^(create_task|update_task|list_tasks)$/, 'Tasks', 'swarm'],
   [/^(remember|forget|update_memory|memory_|recall)/, 'Memory', 'swarm'],
   [/^(save_file|read_file|list_files|delete_file)$/, 'Files', 'swarm'],

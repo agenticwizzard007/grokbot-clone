@@ -1,0 +1,43 @@
+{
+  "elements": [
+    {
+      "type": "node",
+      "id": 101,
+      "lat": 50.09,
+      "lon": 14.42,
+      "tags": {
+        "name": "Fixture Sushi",
+        "amenity": "restaurant",
+        "cuisine": "japanese;sushi",
+        "addr:street": "Fixture Street",
+        "addr:housenumber": "12",
+        "addr:city": "Fixture City",
+        "addr:postcode": "10000",
+        "website": "https://sushi.example.test",
+        "opening_hours": "Mo-Sa 11:00-22:00"
+      }
+    },
+    {
+      "type": "way",
+      "id": 202,
+      "center": {
+        "lat": 50.1,
+        "lon": 14.43
+      },
+      "tags": {
+        "name": "Fixture Kitchen",
+        "cuisine": "sushi",
+        "contact:website": "https://kitchen.example.test"
+      }
+    },
+    {
+      "type": "node",
+      "id": 303,
+      "lat": 50.11,
+      "lon": 14.44,
+      "tags": {
+        "amenity": "restaurant"
+      }
+    }
+  ]
+}
