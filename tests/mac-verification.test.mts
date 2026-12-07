@@ -214,7 +214,7 @@ it('the legacy signer shares release signing and dry runs verify its resulting s
   assert.ok(verification > 0 && verification < signing);
   assert.equal(steps[verification].if, "env.RELEASE_DRY_RUN == 'true' && env.RELEASE_ARCH == 'universal'");
   assert.match(steps[verification].run, /unsigned-build\.sh sign\n.*unsigned-build\.sh verify/);
-  assert.equal(steps[verification].env.SWARM_APP, '${{ runner.temp }}/Swarm-legacy.app');
+  assert.equal(steps[verification].env.SWARM_APP, '${{ env.APPLE_RUN_TEMP }}/Swarm-legacy.app');
   assert.match(steps[verification].run, /ditto apple\/build-distribution\/Build\/Products\/Release\/Swarm\.app "\$SWARM_APP"/);
   assert.ok(steps[verification].run.indexOf('ditto ') < steps[verification].run.indexOf('unsigned-build.sh sign'));
 });

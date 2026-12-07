@@ -40,7 +40,7 @@ def main():
     config = json.loads((OUTPUT / "release-manifest.json").read_text())
     require(config["mode"] == "developer-id" and config["notarization"]["status"] == "Accepted"
             and config["dmg_notarization"]["status"] == "Accepted", "Appcast requires notarized app and DMG")
-    key = Path(os.environ["RUNNER_TEMP"]) / "sparkle-private-key.txt"
+    key = Path(os.environ.get("APPLE_RUN_TEMP") or os.environ["RUNNER_TEMP"]) / "sparkle-private-key.txt"
     try:
         secret = os.environ["SPARKLE_ED_PRIVATE_KEY"].strip()
         require(len(base64.b64decode(secret, validate=True)) == 32, "SPARKLE_ED_PRIVATE_KEY must contain a base64 32-byte seed")

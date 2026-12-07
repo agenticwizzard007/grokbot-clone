@@ -9,6 +9,8 @@ on:
       - 'scripts/mac-release/**'
       - 'scripts/package-apple-mac.sh'
       - 'scripts/apple*.sh'
+      - 'scripts/apple-runner.py'
+      - 'scripts/apple_signing.py'
       - '.github/workflows/release-mac.yml'
   workflow_dispatch:
     inputs:
@@ -57,7 +59,8 @@ concurrency:
 jobs:
   package:
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-    runs-on: macos-15
+    # APPLE_RUNNER: ["self-hosted","swarm-mac"]; unset restores GitHub hosting.
+    runs-on: ${{ fromJSON(vars.APPLE_RUNNER || '"macos-15"') }}
     timeout-minutes: 120
     outputs:
       publish: ${{ steps.sign.outputs.publish }}
@@ -74,10 +77,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          clean: true
           # Credentialed builds always use the workflow source, which policy checks against main.
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && inputs.ref || github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Prepare isolated Apple build files
+        run: python3 scripts/apple-runner.py prepare
+
       - name: Resolve version and build number
         env:
           GH_TOKEN: ${{ github.token }}
@@ -105,7 +112,7 @@ jobs:
       - name: Verify legacy ad-hoc signing after Xcode strips Sparkle headers
         if: env.RELEASE_DRY_RUN == 'true' && env.RELEASE_ARCH == 'universal'
         env:
-          SWARM_APP: ${{ runner.temp }}/Swarm-legacy.app
+          SWARM_APP: ${{ env.APPLE_RUN_TEMP }}/Swarm-legacy.app
         run: |
           # Signing changes staged binary hashes. Test a copy so release preflight
           # can still verify the original dependency hashes before its own signing.
@@ -132,20 +139,22 @@ jobs:
       - name: Fetch pinned Sparkle tools
         if: steps.sign.outputs.signed == 'true'
         run: |
-          curl --fail --location --retry 3 https://github.com/sparkle-project/Sparkle/releases/download/2.10.1/Sparkle-2.10.1.tar.xz -o "$RUNNER_TEMP/Sparkle.tar.xz"
-          echo '1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27  '"$RUNNER_TEMP/Sparkle.tar.xz" | shasum -a 256 --check
-          mkdir -p "$RUNNER_TEMP/Sparkle"
-          tar -xf "$RUNNER_TEMP/Sparkle.tar.xz" -C "$RUNNER_TEMP/Sparkle"
+          curl --fail --location --retry 3 https://github.com/sparkle-project/Sparkle/releases/download/2.10.1/Sparkle-2.10.1.tar.xz -o "$APPLE_RUN_TEMP/Sparkle.tar.xz"
+          echo '1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27  '"$APPLE_RUN_TEMP/Sparkle.tar.xz" | shasum -a 256 --check
+          mkdir -p "$APPLE_RUN_TEMP/Sparkle"
+          tar -xf "$APPLE_RUN_TEMP/Sparkle.tar.xz" -C "$APPLE_RUN_TEMP/Sparkle"
       - name: Sign the immutable ZIP and generate appcast
         if: steps.sign.outputs.signed == 'true'
         env:
           SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
-        run: python3 scripts/mac-release/appcast.py "$RUNNER_TEMP/Sparkle"
+        run: python3 scripts/mac-release/appcast.py "$APPLE_RUN_TEMP/Sparkle"
       - name: Remove temporary signing material
         if: always()
         run: |
-          rm -f "$RUNNER_TEMP/sparkle-private-key.txt"
-          python3 scripts/mac-release/release.py cleanup
+          if [[ -n "${APPLE_RUN_TEMP:-}" ]]; then
+            rm -f "$APPLE_RUN_TEMP/sparkle-private-key.txt"
+            python3 scripts/mac-release/release.py cleanup
+          fi
       - name: Smoke signed runtime after credential cleanup
         run: python3 scripts/mac-release/release.py smoke
       - uses: actions/upload-artifact@v4
@@ -165,6 +174,10 @@ jobs:
           else
             echo 'Missing credentials: unsigned fallback DMG and ZIP will be published without an appcast.' >> "$GITHUB_STEP_SUMMARY"
           fi
+
+      - name: Remove private build files
+        if: always()
+        run: python3 scripts/apple-runner.py cleanup
 
   publish:
     needs: package

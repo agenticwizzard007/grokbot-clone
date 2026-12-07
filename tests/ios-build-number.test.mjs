@@ -80,7 +80,7 @@ test('workflow saves reservation before any archive and keeps masking, skip and 
   assert.doesNotMatch(workflow, /overwrite: true/);
   assert.match(workflow, /::add-mask::\$line/);
   assert.match(workflow, /SKIP_RELEASE=true/);
-  assert.match(workflow, /if: env.SKIP_RELEASE != 'true' && always\(\)/);
+  assert.match(workflow, /name: Remove the API key\n\s+if: always\(\)/);
 });
 
 test('reservation lookup pages past unrelated artifacts and ignores their values', async () => {

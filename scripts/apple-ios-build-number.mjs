@@ -152,12 +152,12 @@ export async function runBuildNumber({ bundleId = 'so.swarms.app', prefix = 'ios
       uploaded = await uploadedHighWater(token, fetch, bundleId);
     }
     stage = 'reservation read';
-    const reserved = env.HAS_RESERVATION === 'true' ? readFileSync(`${env.RUNNER_TEMP}/${prefix}/build-number.txt`, 'utf8').trim() : '0';
+    const reserved = env.HAS_RESERVATION === 'true' ? readFileSync(`${env.APPLE_RUN_TEMP || env.RUNNER_TEMP}/${prefix}/build-number.txt`, 'utf8').trim() : '0';
     if (!/^\d+$/.test(reserved) || !Number.isSafeInteger(Number(reserved))) throw new BuildNumberError(stage, 'Reservation must contain a safe nonnegative integer.');
     stage = 'allocation';
     const number = nextBuildNumber({ run: env.GITHUB_RUN_NUMBER, attempt: env.GITHUB_RUN_ATTEMPT, offset: env.BUILD_NUMBER_OFFSET, reserved, uploaded });
     stage = 'reservation write';
-    writeFileSync(`${env.RUNNER_TEMP}/build-number.txt`, `${number}\n`);
+    writeFileSync(`${env.APPLE_RUN_TEMP || env.RUNNER_TEMP}/build-number.txt`, `${number}\n`);
     appendFileSync(env.GITHUB_ENV, `BUILD_NUMBER=${number}\n`);
     console.log(`Reserved ${label} build ${number}.`);
     return true;
