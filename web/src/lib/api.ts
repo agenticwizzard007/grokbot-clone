@@ -100,7 +100,7 @@ export const api = {
   conversationSearch: (q: string) => req<{ results: ConversationSearchHit[] }>('GET', `/conversation-search?q=${encodeURIComponent(q)}`),
 };
 
-export interface NeedsYouItem { id: string; type: 'setup_review' | 'approval' | 'question' | 'connect'; botId: string; botName: string; title: string; createdAt: number; seq: number | null }
+export interface NeedsYouItem { id: string; type: 'setup_review' | 'approval' | 'question' | 'connect' | 'takeover'; botId: string; botName: string; title: string; createdAt: number; seq: number | null }
 export interface AccountPreferences { askBeforeComputer: boolean; apiApprovalLevel: 'standard' | 'every_action'; needsYouNotifications?: boolean }
 export interface ConversationSearchHit { botId: string; botName: string; seq: number; generation: number; role: string; text: string; createdAt: number }
 

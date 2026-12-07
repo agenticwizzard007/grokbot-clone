@@ -9,7 +9,7 @@ import { needsYouNotificationsEnabled } from './notification-preferences.js';
 /** One thing waiting for the user (MF-012). `seq` points at the card row in the bot's current conversation. */
 export interface NeedsYouItem {
   id: string;
-  type: 'setup_review' | 'approval' | 'question' | 'connect';
+  type: 'setup_review' | 'approval' | 'question' | 'connect' | 'takeover';
   botId: string;
   botName: string;
   title: string;
@@ -22,13 +22,17 @@ const short = (text: unknown, max = 140) => {
   return t.length > max ? `${t.slice(0, max - 3).trimEnd()}...` : t;
 };
 
-/** Setups to review, pending approvals, unanswered questions and app connections the user was asked for. */
+/**
+ * Setups to review, pending approvals, unanswered questions, app connections the user was asked for, and takeover
+ * cards still waiting for the user on a Bot's screen. One shared feed for every client (web, iOS, Mac, push).
+ */
 export function needsYou(userId: string): NeedsYouItem[] {
   const cards = db.prepare(`
     SELECT r.bot_id, r.seq, r.body, r.created_at, b.name AS bot_name
     FROM bots b JOIN rows r ON r.bot_id=b.id AND r.generation=b.generation
     WHERE b.user_id=? AND COALESCE(b.kind,'agent')<>'room' AND r.kind='card'
-      AND json_extract(r.body,'$.status')='pending' AND json_extract(r.body,'$.card') IN ('approval','question','connect')
+      AND ((json_extract(r.body,'$.status')='pending' AND json_extract(r.body,'$.card') IN ('approval','question','connect'))
+        OR (json_extract(r.body,'$.status')='waiting' AND json_extract(r.body,'$.card')='takeover'))
     ORDER BY r.created_at ASC`).all(userId) as { bot_id: string; seq: number; body: string; created_at: number; bot_name: string }[];
   const setups = db.prepare(`
     SELECT s.bot_id, s.onboarding_status, s.updated_at, b.name AS bot_name
@@ -38,6 +42,12 @@ export function needsYou(userId: string): NeedsYouItem[] {
   const pendingApproval = db.prepare("SELECT 1 FROM approvals WHERE id=? AND bot_id=? AND status='pending'");
   const interviewing = new Map(setups.filter((s) => s.onboarding_status === 'interviewing').map((s) => [s.bot_id, s]));
   const interviewQuestion = new Map<string, { seq: number; question: string; createdAt: number }>();
+  // One takeover per Bot: a newer waiting card supersedes older ones (finishing a takeover settles them all).
+  const newestTakeover = new Map<string, number>();
+  for (const row of cards) {
+    if (!row.body.includes('"takeover"')) continue;
+    try { if (JSON.parse(row.body).card === 'takeover') newestTakeover.set(row.bot_id, Math.max(newestTakeover.get(row.bot_id) ?? -1, row.seq)); } catch { /* skipped below */ }
+  }
   const items: NeedsYouItem[] = [];
   for (const row of cards) {
     let body: any;
@@ -55,6 +65,10 @@ export function needsYou(userId: string): NeedsYouItem[] {
       items.push({ ...base, id: `question:${row.bot_id}:${row.seq}`, type: 'question', title: short(body.question || 'Answer a question') });
     } else if (body.card === 'connect') {
       items.push({ ...base, id: `connect:${row.bot_id}:${row.seq}`, type: 'connect', title: short(`Connect ${body.toolkitName || body.toolkit || 'an app'}`) });
+    } else if (body.card === 'takeover') {
+      // A Bot is waiting for the user on its screen (sign in, MFA, a human check). seq opens the card in its chat.
+      if (newestTakeover.get(row.bot_id) !== row.seq) continue;
+      items.push({ ...base, id: `takeover:${row.bot_id}:${row.seq}`, type: 'takeover', title: short(body.reason || 'Take over the screen') });
     }
   }
   for (const s of setups) {
