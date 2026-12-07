@@ -115,7 +115,7 @@ input.on('line', async line => {
       cols: message.cols, rows: message.rows, onData: data => { if (loginReady) send({ type: 'data', data }); else initialOutput.push(data); } };
     if (message.operation !== 'login') send({ type: 'ready' });
     let result;
-    if (message.operation === 'status') result = { ...(await runner.checkProviders(options))[message.provider], ...(message.provider === 'codex' ? { codexExecOnly: runner.CODEX_EXEC_ONLY === true, codexUltra: runner.CODEX_ULTRA === true } : {}) };
+    if (message.operation === 'status') result = { ...(await runner.checkProviders(options))[message.provider], nativeWebSearch: runner.NATIVE_WEB_SEARCH === true, ...(message.provider === 'codex' ? { codexExecOnly: runner.CODEX_EXEC_ONLY === true, codexUltra: runner.CODEX_ULTRA === true } : {}) };
     else if (message.operation === 'catalog') result = await runner.readCatalog({ provider: message.provider }, options);
     else if (message.operation === 'usage') result = await runner.readUsage({ provider: message.provider }, options);
     else if (message.operation === 'generate') {

@@ -3,7 +3,7 @@ import type { Server } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
 import { authenticateCli, cliRuntime, selectedCli, type CliProvider } from './store.js';
-import { hostedCatalog, hostedGenerate, hostedStatus, hostedUsage, refreshHosted, refreshHostedAccount, serverLoginAvailable } from './hosted.js';
+import { hostedCatalog, hostedGenerate, hostedStatus, hostedUsage, hostedNativeWebSearchSupported, refreshHosted, refreshHostedAccount, serverLoginAvailable } from './hosted.js';
 import { legacyWorkHeld, withLegacyWork } from '../security/legacy-work.js';
 import { clearCliCatalog, invalidateSignedOutCliCatalogs, noteCliRunFinished } from './catalog.js';
 import { hub } from '../lib/hub.js';
@@ -63,7 +63,7 @@ export function streamOptions(onEvent?: CliStreamHandler, userId?: string): { on
   const stream = validatedStream(onEvent, plain);
   return { onTextDelta: text => stream({ type: 'delta', text }), onProgress: status => stream({ type: 'progress', status }), onSearch: search => stream({ type: 'search', search }), ...(plain ? { plainProgress: true as const, tenantStream: true as const } : {}) };
 }
-interface Connection { ws: WebSocket; device: string; nativeMcp: boolean; noGenerationDeadline: boolean; codexExecOnly: boolean; codexUltra: boolean; codexUsage: boolean; claudeLivePreview: boolean; planAccounts?: boolean; providers: CliProviders; pending: Map<string, Pending> }
+interface Connection { ws: WebSocket; device: string; nativeMcp: boolean; nativeWebSearch: boolean; noGenerationDeadline: boolean; codexExecOnly: boolean; codexUltra: boolean; codexUsage: boolean; claudeLivePreview: boolean; planAccounts?: boolean; providers: CliProviders; pending: Map<string, Pending> }
 const connections = new Map<string, Connection>();
 const LEGACY_GENERATION_TIMEOUT_MS = 360_000;
 const missing = (): CliProviders => ({
@@ -71,6 +71,14 @@ const missing = (): CliProviders => ({
   claude: { installed: false, authenticated: false, subscription: false },
 });
 export const CLI_OFFLINE = 'Your subscription CLI bridge is offline. Connect it in Settings → Models & access. No API fallback was used.';
+
+/** Capability only. Billing and approval policy are resolved by nativeWebSearchEnabled. */
+export function cliSupportsNativeWebSearch(userId: string, provider: CliProvider): boolean {
+  if (cliRuntime(userId) === 'server') return hostedNativeWebSearchSupported(userId, provider);
+  const connection = connections.get(userId);
+  return connection?.ws.readyState === WebSocket.OPEN && connection.nativeWebSearch
+    && (provider !== 'codex' || connection.codexExecOnly);
+}
 
 export function cliStatus(userId: string) {
   const runtime = cliRuntime(userId);
@@ -253,7 +261,7 @@ export function attachCliSocket(server: Server) {
           if (!userId || legacyWorkHeld(userId)) return ws.close(4401, 'invalid or expired pairing token');
           clearTimeout(handshake);
           disconnectCli(userId);
-          connection = { ws, device: String(msg.device ?? 'My computer').slice(0, 100), nativeMcp: msg.nativeMcp === true, noGenerationDeadline: msg.noGenerationDeadline === true, codexExecOnly: msg.codexExecOnly === true, codexUltra: msg.codexUltra === true, claudeLivePreview: msg.claudeLivePreview === true, codexUsage: msg.codexUsage === true, planAccounts: msg.planAccounts === true, providers: missing(), pending: new Map() };
+          connection = { ws, device: String(msg.device ?? 'My computer').slice(0, 100), nativeMcp: msg.nativeMcp === true, nativeWebSearch: msg.nativeWebSearch === true, noGenerationDeadline: msg.noGenerationDeadline === true, codexExecOnly: msg.codexExecOnly === true, codexUltra: msg.codexUltra === true, claudeLivePreview: msg.claudeLivePreview === true, codexUsage: msg.codexUsage === true, planAccounts: msg.planAccounts === true, providers: missing(), pending: new Map() };
           connections.set(userId, connection);
           ws.send(JSON.stringify({ type: 'welcome' }));
           void refreshCli(userId).catch(() => {});

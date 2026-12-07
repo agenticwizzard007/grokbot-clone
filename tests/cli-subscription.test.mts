@@ -169,15 +169,15 @@ class FakeBridge {
     this.respond(rpc.id, reply);
   }
   get generations() { return this.requests.filter(request => request.method === 'generate'); }
-  async hello(secret: string, noGenerationDeadline: boolean | 'omit' = true, codexExecOnly = true, codexUltra = true) {
+  async hello(secret: string, noGenerationDeadline: boolean | 'omit' = true, codexExecOnly = true, codexUltra = true, nativeWebSearch: boolean | 'omit' | 'true' = true) {
     await once(this.ws, 'open');
-    this.ws.send(JSON.stringify({ type: 'hello', version: 1, nativeMcp: true, codexExecOnly, codexUltra, ...(noGenerationDeadline === 'omit' ? {} : { noGenerationDeadline }), token: secret, device: `Computer of ${this.userId}` }));
+    this.ws.send(JSON.stringify({ type: 'hello', version: 1, nativeMcp: true, codexExecOnly, codexUltra, ...(nativeWebSearch === 'omit' ? {} : { nativeWebSearch }), ...(noGenerationDeadline === 'omit' ? {} : { noGenerationDeadline }), token: secret, device: `Computer of ${this.userId}` }));
   }
 }
 
-async function connect(userId: string, secret = createCliPairing(userId), noGenerationDeadline: boolean | 'omit' = true, codexExecOnly = true, codexUltra = true) {
+async function connect(userId: string, secret = createCliPairing(userId), noGenerationDeadline: boolean | 'omit' = true, codexExecOnly = true, codexUltra = true, nativeWebSearch: boolean | 'omit' | 'true' = true) {
   const bridge = new FakeBridge(userId);
-  await bridge.hello(secret, noGenerationDeadline, codexExecOnly, codexUltra);
+  await bridge.hello(secret, noGenerationDeadline, codexExecOnly, codexUltra, nativeWebSearch);
   await until(() => bridge.welcome, 'bridge handshake should finish');
   await refreshCli(userId);
   return bridge;
@@ -1463,4 +1463,19 @@ for (const provider of ['codex', 'claude'] as const) test(`${provider}: normal t
   assert.equal(bridge.toolReplies.size, 0, 'native search observations never execute an MCP callback');
   assert.equal(bridge.generations.length, 1);
   assert.ok(listRows(bot.id).some(row => row.body.type === 'message' && row.body.role === 'assistant' && row.body.text.includes('https://example.test/sushi')));
+});
+
+
+for (const capability of [true, false, 'omit', 'true'] as const) test(`nativeWebSearchEnabled requires bridge support (${capability}) and preserves older replies`, async () => {
+  const { nativeWebSearchEnabled } = await import('../server/src/cli/native-web-search.js');
+  const bridge = await connect(alice, createCliPairing(alice), true, true, true, capability);
+  await choose(alice, 'claude');
+  const bot = newBot(alice);
+  assert.equal(nativeWebSearchEnabled(alice, bot.id), capability === true);
+  assert.equal(nativeWebSearchEnabled(bob, null), false);
+  const response = await cliResponsesClient(alice, 'claude', 2000).responses.create({ ...requestBody(), webSearch: true });
+  assert.equal(response.output_text, alice);
+  assert.equal(bridge.generations.at(-1)!.params.webSearch, capability === true);
+  disconnectCli(alice);
+  assert.equal(nativeWebSearchEnabled(alice, bot.id), false);
 });

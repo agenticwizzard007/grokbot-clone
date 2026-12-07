@@ -10,4 +10,3 @@ export function validateNativeSearch(value: unknown): NativeSearch | undefined {
     || (search.query !== undefined && (typeof search.query !== 'string' || search.query.length > 2000))) return;
   return { id: search.id, status: search.status!, ...(search.query === undefined ? {} : { query: redactText(search.query) }) };
 }
-

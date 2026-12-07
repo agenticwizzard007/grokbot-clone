@@ -77,3 +77,39 @@ test('native searches appear once in tool and activity logs and unfinished searc
   const calls = listRows(bot.id).filter(row => row.body.type === 'tool-call').map(row => (row.body as any).callId);
   assert.equal(new Set(calls).size, 3);
 });
+
+
+test('nativeWebSearchEnabled follows hosted billing, approval policy and the pinned run', async () => {
+  const { nativeWebSearchEnabled } = await import('../server/src/cli/native-web-search.js');
+  const { selectCli, setCliRuntime } = await import('../server/src/cli/store.js');
+  const { saveAccountPreferences } = await import('../server/src/settings.js');
+  const { setOverride } = await import('../server/src/lib/flags.js');
+  const { setBotBilling } = await import('../server/src/agent/binding.js');
+  const { acceptJob } = await import('../server/src/agent/jobs.js');
+  const { withUsage } = await import('../server/src/usage.js');
+  const userId = 'search_fixture', bot = createBot(userId, { name: 'Search billing fixture' });
+  setCliRuntime(userId, 'server');
+  assert.equal(nativeWebSearchEnabled(userId, bot.id), false);
+  selectCli(userId, 'claude');
+  assert.equal(nativeWebSearchEnabled(userId, bot.id), true);
+  setOverride(userId, 'per_bot_binding', 'on');
+  setBotBilling(userId, bot.id, 'api');
+  assert.equal(nativeWebSearchEnabled(userId, bot.id), false, 'API billing wins over an account plan');
+  setBotBilling(userId, bot.id, 'plan_codex');
+  const job = acceptJob(bot.id, { type: 'user', text: 'fixture search' });
+  setBotBilling(userId, bot.id, 'api');
+  withUsage({ userId, botId: bot.id, jobId: job.id }, () => {
+    assert.equal(nativeWebSearchEnabled(userId, bot.id), true, 'the pinned plan wins over changed settings');
+    assert.equal(nativeWebSearchEnabled(userId), true, 'the adapter resolves the same current Bot');
+  });
+  assert.equal(nativeWebSearchEnabled(userId, bot.id), false);
+  setBotBilling(userId, bot.id, 'plan_codex');
+  selectCli(userId, null);
+  saveAccountPreferences(userId, { apiApprovalLevel: 'every_action' });
+  assert.equal(nativeWebSearchEnabled(userId, bot.id), false, 'ask before every action disables native search');
+  saveAccountPreferences(userId, { apiApprovalLevel: 'standard' });
+  assert.equal(nativeWebSearchEnabled(userId, bot.id), true);
+  assert.equal(nativeWebSearchEnabled(null, bot.id), false);
+  db.prepare("UPDATE agent_jobs SET state='cancelled' WHERE id=?").run(job.id);
+  setOverride(userId, 'per_bot_binding', null);
+});

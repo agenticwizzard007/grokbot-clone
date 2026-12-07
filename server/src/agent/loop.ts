@@ -1,6 +1,7 @@
 import { isDraining, registerShutdown, ShutdownPause } from '../lifecycle/shutdown.js';
 import { checkpoint, checkpointToolStart, checkpointToolResult, durableRunsEnabled, parkJob, resumingCheckpoint, checkpointCaptureTools, checkpointPrompt, checkpointVerificationPending, recordCheckpointObservation, safeCheckpointTool, postCheckpointReport, resumeCheckpoint } from './checkpoints.js';
 import { toolReason } from '../activity/details.js';
+import { nativeWebSearchEnabled } from '../cli/native-web-search.js';
 import { nativeSearchLog } from './native-search.js';
 import { textApprovalExpired } from '../messaging/store.js';
 import { isReviewApproval } from './review-approvals.js';
@@ -1353,7 +1354,7 @@ async function callModel(ctx: ToolCtx, toolsPromise: Promise<any[]>, signal: Abo
     tools,
     store: false,
     stream: true,
-    ...(planCli ? { webSearch: !asksBeforeEveryAction(userId) && !ctx.roomId && executionAudience(botId) !== 'internal' } : {}),
+    ...(planCli ? { webSearch: nativeWebSearchEnabled(userId, botId) && !ctx.roomId && executionAudience(botId) !== 'internal' } : {}),
     ...(ctx.remainingTokens !== undefined ? { max_output_tokens: Math.max(1, ctx.remainingTokens) } : {}),
     ...providerFields({
       effort: bot.effort ?? 'medium',

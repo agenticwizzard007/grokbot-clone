@@ -707,6 +707,7 @@ export function claudeCatalogModels(raw) {
 
 /** Current account's picker and usage. No hardcoded model versions or quota estimates. */
 export const CODEX_EXEC_ONLY = true;
+export const NATIVE_WEB_SEARCH = true;
 const CLAUDE_USAGE_TIMEOUT_MS = 18_000;
 export async function readCatalog(params, options = {}) {
   const provider = params?.provider;
@@ -1897,7 +1898,7 @@ async function connection(url, options) {
     socket.addEventListener('open', () => {
       if (closed) { try { socket.close(); } catch {} return; }
       clearTimeout(handshake); openedAt = Date.now();
-      send({ type: 'hello', token: options.token, version: 1, device: hostname(), nativeMcp: true, noGenerationDeadline: true, codexExecOnly: CODEX_EXEC_ONLY, codexUltra: CODEX_ULTRA, codexUsage: CODEX_USAGE, claudeLivePreview: CLAUDE_LIVE_PREVIEW, planAccounts: PLAN_ACCOUNTS });
+      send({ type: 'hello', token: options.token, version: 1, device: hostname(), nativeMcp: true, nativeWebSearch: NATIVE_WEB_SEARCH, noGenerationDeadline: true, codexExecOnly: CODEX_EXEC_ONLY, codexUltra: CODEX_ULTRA, codexUsage: CODEX_USAGE, claudeLivePreview: CLAUDE_LIVE_PREVIEW, planAccounts: PLAN_ACCOUNTS });
     });
     socket.addEventListener('message', receive);
     socket.addEventListener('close', (event) => {

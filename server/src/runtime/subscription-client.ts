@@ -10,10 +10,18 @@ import { codexModelList, withoutUltra } from '../cli/codex-models.js';
 // A progress status is a short key ("reasoning", "tool:read_app"), never event text or JSON.
 const PROGRESS_KEY = /^[a-z]{1,32}(?::[A-Za-z0-9][A-Za-z0-9_.-]{0,63})?$/;
 
+// Capabilities belong to the tenant/provider worker, not to a plan account's credentials.
+const nativeSearchCapabilities = new Map<string, boolean>();
+export function isolatedNativeWebSearchSupported(userId: string, provider: CliProvider): boolean {
+  return nativeSearchCapabilities.get(`${userId}:${provider}`) === true;
+}
+
 function connect(options: RunnerOptions, message: Record<string, unknown>) {
   if (!isTenant || !options.tenantUserId || !process.env.SWARM_RUNNER_SOCKET?.startsWith('/run/swarm/')) throw new Error('Isolated subscription runner unavailable.');
   assertTenant(options.tenantUserId);
   if (options.signal?.aborted) throw new Error('Subscription request cancelled.');
+  const statusKey = message.operation === 'status' ? `${options.tenantUserId}:${message.provider}` : undefined;
+  if (statusKey) nativeSearchCapabilities.delete(statusKey);
   const callbacks = new ToolCallbacks(message.operation === 'generate' ? message.params : undefined, message.operation === 'generate' ? options.onToolCall : undefined);
   // tenant_stream on (resolved by the hosted stream handler): the worker sends the reply text so far ({type:'delta'})
   // and progress ({type:'progress'}) for a generation. Off, nothing is requested and any such message is ignored, exactly as before.
@@ -38,6 +46,7 @@ function connect(options: RunnerOptions, message: Record<string, unknown>) {
       if (settled) return; settled = true; clearTimeout(timer); clearTimeout(startTimer);
       callbacks.close();
       options.signal?.removeEventListener('abort', abort);
+      if (statusKey) nativeSearchCapabilities.set(statusKey, !error && (value as { nativeWebSearch?: unknown } | undefined)?.nativeWebSearch === true);
       if (error) { readyReject(error); reject(error); } else resolve(value);
       ws.close();
     };

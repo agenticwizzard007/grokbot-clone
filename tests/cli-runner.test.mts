@@ -425,6 +425,7 @@ test('WebSocket hello, welcome, heartbeat, status and dispatch use only the fixe
   await startBridge({ server: 'https://swarm.test/old?secret=discard', token: 'local-pair-token', WebSocketImpl: MockWebSocket, ...codex.options, claudePath: claude.executable, signal: controller.signal, log: (message: string) => logs.push(message) });
   const socket = instances[0];
   assert.equal(socket.url, 'wss://swarm.test/api/cli-bridge');
+  assert.equal(socket.sent[0].nativeWebSearch, true);
   assert.equal(socket.sent[0].type, 'hello'); assert.equal(socket.sent[0].version, 1); assert.ok(socket.sent[0].device);
   assert.equal(socket.sent[0].token, 'local-pair-token');
   assert.ok(socket.sent.some((m: any) => m.type === 'pong'));

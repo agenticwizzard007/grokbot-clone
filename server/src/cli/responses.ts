@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { cliRequest, type CliStreamHandler } from './bridge.js';
 import type { CliProvider } from './store.js';
-import { asksBeforeEveryAction } from '../agent/approval-level.js';
+import { nativeWebSearchEnabled } from './native-web-search.js';
+import { currentBotId, currentUserId } from '../usage-context.js';
 import { nativeToolHandler, nativeToolSession } from './native-tools.js';
 
 const envelopeSchema = {
@@ -19,7 +20,7 @@ const envelopeSchema = {
 const envelope = z.object({ text: z.string().max(2_000_000), tool_calls: z.array(z.object({ name: z.string().max(256), arguments: z.string().max(1_000_000) }).strict()).max(32) }).strict();
 
 /** Native MCP tools delegate to Swarm; structured-only callers keep their schema. */
-export function prepareCliRequest(body: any, nativeMcp = false) {
+export function prepareCliRequest(body: any, nativeMcp = false, userId?: string, botId?: string | null) {
   const images: { mediaType: string; data: string }[] = [];
   const input = JSON.stringify(body.input, (key, value) => {
     if (key === '_m') return undefined;
@@ -33,7 +34,7 @@ export function prepareCliRequest(body: any, nativeMcp = false) {
   });
   const tools = (body.tools ?? []).filter((t: any) => t.type === 'function');
   const outputSchema = body.text?.format?.schema;
-  const webSearch = body.webSearch === true && !outputSchema && body.swarm_management_review !== true;
+  const webSearch = body.webSearch === true && nativeWebSearchEnabled(userId, botId) && !outputSchema && body.swarm_management_review !== true;
   const useMcp = nativeMcp && body.swarm_management_review !== true && !outputSchema && tools.length > 0;
   const names = [...new Set<string>(tools.map((tool: any) => tool.name))];
   const actionSchema = {
@@ -82,7 +83,7 @@ export function cliResponsesClient(userId: string, provider: CliProvider, timeou
     responses: {
       create: async (body: any, options?: { signal?: AbortSignal }): Promise<any> => {
         const handler = body.text?.format?.schema ? undefined : nativeToolHandler(userId);
-        const request = prepareCliRequest({ ...body, webSearch: body.webSearch === true && !asksBeforeEveryAction(userId) }, !!handler);
+        const request = prepareCliRequest(body, !!handler, userId, currentUserId() === userId ? currentBotId() : null);
         const model = typeof body.model === 'string' ? body.model : `${provider}/default`;
         if (!model.startsWith(`${provider}/`)) throw new Error('This model is not part of the selected subscription. Refresh the model picker. No API fallback was used.');
         // Legacy default calls still work; explicit selections must be present in this account's catalog.

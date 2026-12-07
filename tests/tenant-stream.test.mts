@@ -35,6 +35,7 @@ fs.symlinkSync(path.resolve('node_modules'), path.join(temp, 'node_modules'), 'd
 const REPLY = ['The', 'deploy', 'finished', 'without', 'errors.'];
 fs.writeFileSync(path.join(temp, 'companion/cli-bridge.mjs'), `
 export const CODEX_EXEC_ONLY = true, CODEX_ULTRA = true;
+export const NATIVE_WEB_SEARCH = JSON.parse(process.env.FIXTURE_NATIVE_SEARCH ?? 'null');
 const ready = { installed: true, authenticated: true, subscription: true };
 export async function checkProviders() { return { codex: { ...ready }, claude: { ...ready } }; }
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -56,13 +57,14 @@ export async function runGeneration(params, options) {
 `);
 
 const policy = { tenantId: tenantUserId, root: '/private/tenant', runnerImage: `runner@sha256:${'a'.repeat(64)}`, mcpImage: `mcp@sha256:${'b'.repeat(64)}`, network: 'tenant-egress' };
+let nativeSearchCapability: unknown = true;
 const workers: ReturnType<typeof spawn>[] = [];
 const workerInput: string[] = [];
 const server = http.createServer();
 const supervisor = attachSupervisor(server, policy, {
   // Spawned like the real container command (node worker.mjs cli), without Docker.
   start: () => {
-    const child = spawn(process.execPath, [path.join(temp, 'infra/tenant-host/worker.mjs'), 'cli'], { stdio: ['pipe', 'pipe', 'ignore'], env: { ...process.env, NODE_NO_WARNINGS: '1' } });
+    const child = spawn(process.execPath, [path.join(temp, 'infra/tenant-host/worker.mjs'), 'cli'], { stdio: ['pipe', 'pipe', 'ignore'], env: { ...process.env, NODE_NO_WARNINGS: '1', FIXTURE_NATIVE_SEARCH: JSON.stringify(nativeSearchCapability) } });
     const write = child.stdin!.write.bind(child.stdin);
     (child.stdin as any).write = (chunk: any, ...rest: any[]) => { workerInput.push(chunk.toString()); return write(chunk, ...rest); };
     workers.push(child); return child;
@@ -152,4 +154,19 @@ test('native search crosses the real isolated worker with reply previews off', a
     assert.equal(sent.searchEvents, webSearch ? true : undefined);
     assert.equal(sent.stream, undefined);
   }
+});
+
+
+test('native search capability follows the isolated worker status for each provider', async () => {
+  const { isolatedNativeWebSearchSupported } = await import('../server/src/runtime/subscription-client.js');
+  assert.equal(isolatedNativeWebSearchSupported('usr_unknown_fixture', 'codex'), false);
+  try {
+    for (const capability of [true, false, null, 'true', true]) {
+      nativeSearchCapability = capability;
+      await isolatedRunner.checkProviders(base);
+      for (const provider of ['codex', 'claude'] as const) {
+        assert.equal(isolatedNativeWebSearchSupported(tenantUserId, provider), capability === true);
+      }
+    }
+  } finally { nativeSearchCapability = true; }
 });
