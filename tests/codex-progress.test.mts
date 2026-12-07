@@ -79,7 +79,7 @@ test('PAR-33: unknown events give no update and no label ever carries event JSON
 });
 
 test('PAR-33: native search is visible with tenant_stream off while other action progress remains gated', () => {
-  flag(undefined);
+  flag('off');
   assert.equal(progressText('reasoning'), 'Thinking through the reply');
   assert.equal(progressText('writing'), 'Writing the reply');
   for (const status of ['command', 'editing', 'reading', 'planning', 'tool', 'tool:read_app']) assert.equal(progressText(status), undefined, status);
@@ -92,7 +92,7 @@ test('PAR-33: native search is visible with tenant_stream off while other action
   flag('log');
   assert.deepEqual(Object.keys(streamOptions(() => {})).sort(), ['onProgress', 'onSearch', 'onTextDelta'], 'log mode behaves as off');
   // A per-account override turns it on for that account only.
-  flag(undefined);
+  flag('off');
   setOverride('usr_codex_progress_on', 'tenant_stream', 'on');
   assert.equal(streamOptions(() => {}, 'usr_codex_progress_on').tenantStream, true);
   assert.equal(streamOptions(() => {}, 'usr_codex_progress_other').tenantStream, undefined);

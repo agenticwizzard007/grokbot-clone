@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { once } from 'node:events';
 
 export type Step =
-  | { output: any[]; delayMs?: number }
+  | { output: any[]; delayMs?: number; streamDelayMs?: number }
   | { status: number; headers?: Record<string, string>; error: { message: string; code?: string; type?: string } }
   | { breakAfterText: string };
 export type Handler = (body: any, index: number) => Step | Promise<Step>;
@@ -39,6 +39,7 @@ export async function startFakeModel() {
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       let seq = 0;
       for (const item of step.output) if (item.type === 'message') for (const part of item.content) res.write(`data: ${JSON.stringify({ type: 'response.output_text.delta', item_id: 'm1', output_index: 0, content_index: 0, delta: part.text, sequence_number: ++seq })}\n\n`);
+      if (step.streamDelayMs) await new Promise(r => setTimeout(r, step.streamDelayMs));
       res.write(`data: ${JSON.stringify({ type: 'response.completed', response: response(step.output), sequence_number: ++seq })}\n\n`);
       res.end();
     } else { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(response(step.output))); }

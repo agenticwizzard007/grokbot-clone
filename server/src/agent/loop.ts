@@ -516,7 +516,7 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
   let outcome: 'completed' | 'waiting' | 'interrupted' | 'failed' = 'completed';
   let finalText = '';
   let iterations = 0;
-  const foregroundEpoch=learningForegroundEpoch(userId,botId);
+  let foregroundEpoch=learningForegroundEpoch(userId,botId);
   let admitted = false;
   let routineStarted = false;
   let parked = false;
@@ -537,7 +537,9 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
 
   try {
     await abortable(ctrl.signal, () => withRun(run, async () => {
-    await beforeForegroundTurn(userId, botId);
+    // Use this fence's epoch, even if another admission runs before await resumes.
+    // Later foreground work must still invalidate this completion.
+    foregroundEpoch = await beforeForegroundTurn(userId, botId);
     ctrl.signal.throwIfAborted();
     // Settle a superseded approval before adopting the new job into a goal.
     // The old run may block its goal; that must not capture the replacement chat.
@@ -1443,7 +1445,9 @@ async function callModel(ctx: ToolCtx, toolsPromise: Promise<any[]>, signal: Abo
   // obsolete setup refusal is discarded and retried), so its partial text streams to the client as
   // an ephemeral draft over SSE instead. The validated message row replaces the draft. Internal
   // (group) turns never preview. CLI runners send their own preview events (swarm.preview).
-  let draftOff = !operational || (ctx.roomId ? 'internal' : executionAudience(botId)) === 'internal' || holdsRoutineDraft(userId, ctx.jobId);
+  // Stop gates validate the complete reply. A partial preview is publication too,
+  // so only transport progress may reach clients until the reply is accepted.
+  let draftOff = gateBeforePublish || !operational || (ctx.roomId ? 'internal' : executionAudience(botId)) === 'internal' || holdsRoutineDraft(userId, ctx.jobId);
   let draftText = '', draftSent = '', drafted = false, draftDone = '', draftCurrent = '';
   let draftTimer: ReturnType<typeof setTimeout> | undefined;
   const sendDraft = () => {

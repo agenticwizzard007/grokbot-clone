@@ -30,9 +30,9 @@ const cookie = login.headers.get('set-cookie')!.split(';')[0];
 const { user } = await (await app.request('/api/auth/me', { headers: { cookie } })).json() as any;
 const savedConfig = { ...memoryConfig };
 after(async () => { await model.close(); db.close(); fs.rmSync(temp, { recursive: true, force: true }); });
-beforeEach(() => { Object.assign(memoryConfig, savedConfig); setOverride(user.id, 'window_compaction', null); });
+beforeEach(() => { Object.assign(memoryConfig, savedConfig); setOverride(user.id, 'window_compaction', 'off'); });
 
-const mode = (m: 'off' | 'log' | 'on') => setOverride(user.id, 'window_compaction', m === 'off' ? null : m);
+const mode = (m: 'off' | 'log' | 'on') => setOverride(user.id, 'window_compaction', m);
 const bot = () => createBot(user.id, { name: 'Window bot' }).id;
 const KB = 1024;
 const big = (label: string, kb: number) => `${label} `.padEnd(kb * KB, 'x');

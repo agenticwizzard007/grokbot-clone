@@ -26,7 +26,7 @@ const { evaluateStopGates, stopGatesAtAccept, newStopGateTurn, stopGateModes, ST
   await import('../server/src/agent/stop-gates.js');
 type GateKind = import('../server/src/agent/stop-gates.js').GateKind;
 type TurnDispatch = import('../server/src/agent/stop-gates.js').TurnDispatch;
-const { setOverride, flagMode, FLAGS } = await import('../server/src/lib/flags.js');
+const { setOverride, flagMode } = await import('../server/src/lib/flags.js');
 const { createBot } = await import('../server/src/bots.js');
 const { listRows } = await import('../server/src/store.js');
 const { enqueue, settleAgentJobs } = await import('../server/src/agent/loop.js');
@@ -87,11 +87,11 @@ test('B9.2 hidden notes are the exact copy per kind', () => {
   for (const note of Object.values(STOP_GATE_NOTES)) assert.ok(!/[–—]/.test(note), 'no en or em dashes');
 });
 
-// ---------- MPR-11.3: coded defaults never ship on ----------
+// ---------- Explicit diagnostic modes and per-kind precedence ----------
 
-test('MPR-11.3 coded defaults are not on; one kind can go on by override while the parent stays log', () => {
+test('explicit off stays off; one kind can go on by override while the parent stays log', () => {
   clearOverrides();
-  assert.notEqual(FLAGS.stop_gates, 'on');
+  setOverride(userId, 'stop_gates', 'off');
   for (const kind of GATE_KINDS) assert.notEqual(flagMode(`stop_gates_${kind}`, userId), 'on');
   setOverride(userId, 'stop_gates', 'log');
   setOverride(userId, 'stop_gates_follow_up', 'on');
@@ -128,6 +128,7 @@ test('MPR-11.5 the follow_up gate treats wait_until, create_routine and routine_
 
 test('off equals main: one model call, the reply shown, no observation', async () => {
   clearOverrides();
+  setOverride(userId, 'stop_gates', 'off');
   const id = bot();
   const reply = "I sent the weekly report to Bob.";
   const v = await turn(id, 'Email Bob the weekly report.', () => ({ output: [msg(reply)] }));

@@ -73,7 +73,7 @@ function account(o: { flag?: 'on' | 'log' | 'off'; limits?: boolean } = {}) {
   db.prepare('INSERT INTO users(id,email,name,created_at,timezone) VALUES(?,?,?,?,?)').run(userId, `${userId}@example.test`, 'Fixture account', Date.now(), 'UTC');
   db.prepare('INSERT INTO auth_sessions(token,user_id,created_at,expires_at,authenticated_at) VALUES(session_hash(?),?,?,?,?)').run(userId, userId, Date.now(), Date.now() + 3600_000, Date.now());
   selectCli(userId, 'claude');
-  if (o.flag !== 'off') setOverride(userId, 'multi_plan_accounts', o.flag ?? 'on');
+  setOverride(userId, 'multi_plan_accounts', o.flag ?? 'on');
   if (o.limits) { setOverride(userId, 'plan_limit_hold', 'on'); setOverride(userId, 'bot_waits', 'on'); }
   const bot = (name: string, primary = false) => {
     const b = createBot(userId, { name, isPrimary: primary });
