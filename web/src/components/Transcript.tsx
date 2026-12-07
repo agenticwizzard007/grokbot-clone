@@ -425,7 +425,7 @@ const SystemRow = memo(function SystemRow({ row }: { row: Row }) {
   if (isModelAccessNotice(b)) return <ModelAccessPrompt variant="notice" botId={row.botId} seq={row.seq} botName={botName} />;
   if (isLimitNotice(b)) return <LimitNotice row={row} />;
   if (b.type === 'event') return <div className="system-event" data-row-seq={row.seq}><Markdown text={clean(b.text)} />{b.ref?.startsWith('#loop/') && <a href={b.ref.split('?')[0]}>View loop</a>}</div>;
-  if (b.type === 'notice' && b.checkpoint) return <CheckpointCard row={row} report={b.checkpoint} />;
+  if (b.type === 'notice' && b.checkpoint) return <CheckpointCard row={row} report={b.checkpoint} rerun={b.rerun} />;
   if (b.type === 'notice') return <Card className={`notice is-${b.tone ?? 'info'}`} data-row-seq={row.seq} data-recovery-job={b.recovery?.jobId}>
     <NoticeText text={b.text === 'Stopped.' ? 'Request interrupted. Send again to retry.' : clean(redactText(b.text))} />
     {b.credits && <div className="credit-notice">
@@ -453,7 +453,7 @@ const SystemRow = memo(function SystemRow({ row }: { row: Row }) {
   return null;
 });
 
-function CheckpointCard({ row, report }: { row: Row; report: NonNullable<import('@shared/types').NoticeBody['checkpoint']> }) {
+function CheckpointCard({ row, report, rerun }: { row: Row; report: NonNullable<import('@shared/types').NoticeBody['checkpoint']>; rerun?: import('@shared/types').NoticeBody['rerun'] }) {
   const [state, setState] = useState<'idle' | 'starting' | 'resumed'>('idle');
   const [error, setError] = useState('');
   const resume = async () => {
@@ -464,16 +464,19 @@ function CheckpointCard({ row, report }: { row: Row; report: NonNullable<import(
   return <Card className="notice is-warn checkpoint-card" data-row-seq={row.seq} data-recovery-job={report.jobId}>
     <p>{report.reason}</p>
     <strong style={{ display: 'block', marginTop: 12 }}>Completed</strong>
-    {report.completed.length ? <ol>{report.completed.map(step => <li key={step.callId}>
+    {report.completed.length ? <ol>{report.completed.map(step => <li key={step.callId} value={step.step}>
       <span>{step.tool}: {step.resultSummary || 'Completed'}</span>
       {step.url && /^https?:\/\//i.test(step.url) && <div><a href={step.url} target="_blank" rel="noopener noreferrer">{step.title || step.url}</a></div>}
       {isInlineImage(step.screenshot) && <a href={artifactPreviewUrl(step.screenshot.artifactId)} target="_blank" rel="noopener noreferrer"><img src={artifactPreviewUrl(step.screenshot.artifactId)} alt={`Screenshot after ${step.tool}`} loading="lazy" style={{ maxWidth: '100%', width: 160, maxHeight: 100, objectFit: 'contain' }} /></a>}
     </li>)}</ol> : <p>No completed steps recorded.</p>}
+    {report.failed?.length ? <><strong style={{ display: 'block', marginTop: 12 }}>Failed</strong>
+      <ol>{report.failed.map(step => <li key={step.callId} value={step.step}>{step.tool}: {step.resultSummary || 'Returned an error.'}</li>)}</ol></> : null}
     <strong style={{ display: 'block', marginTop: 12 }}>Unknown</strong>
-    {report.unknown.length ? <ul>{report.unknown.map(step => <li key={step.callId}>{step.tool}: the process stopped before its outcome was confirmed.</li>)}</ul> : <p>No action has an unknown outcome.</p>}
+    {report.unknown.length ? <ol>{report.unknown.map(step => <li key={step.callId} value={step.step}>{step.tool}: the process stopped before its outcome was confirmed.</li>)}</ol> : <p>No action has an unknown outcome.</p>}
     <strong style={{ display: 'block', marginTop: 12 }}>Remaining</strong><p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{report.remaining}</p>
     {report.resumable && <button type="button" className="btn btn--secondary" disabled={state !== 'idle'} onClick={() => void resume()}>{state === 'starting' ? 'Resuming...' : state === 'resumed' ? 'Resumed' : 'Resume'}</button>}
-    <p>Resume verifies the checkpoint before continuing.</p>
+    {rerun && <RunAgainButton routineId={rerun.routineId} />}
+    <p>{report.resumable ? 'Resume verifies the checkpoint before continuing.' : 'This checkpoint cannot be resumed from here. Send a new message to continue.'}</p>
     {error && <div role="alert">{error}</div>}
   </Card>;
 }

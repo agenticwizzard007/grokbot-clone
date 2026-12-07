@@ -15,7 +15,7 @@ const { initDurableJobs, enqueue } = await import('../../server/src/agent/loop.j
 const { nativeToolHandler } = await import('../../server/src/cli/native-tools.js');
 const { db } = await import('../../server/src/db.js');
 const { computers } = await import('../../server/src/computers/index.js');
-mock.getter(computers, 'capabilities', () => ({ browser: true, screenshot: true, keyboard: true, mouse: true }));
+mock.getter(computers, 'capabilities', () => ({ browser: true, screenshot: true, keyboard: true, mouse: true, shell: true, jobs: true }));
 const root = process.env.FIXTURE_DIR!;
 const record = (text: string) => fs.appendFileSync(`${root}/dispatches`, `${text}\n`);
 const call = (id: string, name: string, args: unknown) => ({ type: 'function_call', call_id: id, name, arguments: JSON.stringify(args) });
@@ -28,7 +28,22 @@ mock.method(llmClient(360_000).responses, 'create', async (body: any) => {
   record('model');
   if (resumed && Array.isArray(body.input.at(-1)?.content) && body.input.at(-1).content.some((item: any) => item.type === 'input_image')) record('image-context');
   let output: any[];
-  if (lastUser.includes('queued-message')) output = [message('Queued message completed.')];
+  const longRun = input.includes('long-fixture');
+  if (longRun && resumed) output = input.includes('long-final completed') ? [message('Long run finished once.')] : [call('l-final', 'browser_navigate', { url: 'https://fixture.test/long-final' })];
+  else if (longRun) output = input.includes('long-22') ? [message('Long run finished early.')] : [
+    call('l-1', 'tool_describe', { tool_name: 'shell' }), call('l-2', 'tool_search', { query: 'build tools' }),
+    call('l-3', 'shell', { command: 'make build' }), call('l-4', 'tool_describe', { tool_name: 'computer_job_start' }),
+    call('l-5', 'computer_job_start', { name: 'Build', command: 'npm run build' }),
+    ...Array.from({ length: 16 }, (_, n) => call(`l-${n + 6}`, 'browser_navigate', { url: `https://fixture.test/long-${n + 6}` })),
+    call('l-22', 'browser_click', { element: 'Record receipt', target: 'e1' }),
+    call('l-23', 'browser_navigate', { url: 'https://fixture.test/long-23' })];
+  else if (input.includes('wait-fixture')) output = resumed ? [message('Started the access wait again.')] : [call('w-1', 'wait_for_browser_access', { reason: 'Sign in to the fixture site.', checkpoint: 'Open the dashboard next.' })];
+  else if (input.includes('repeat-fixture')) {
+    const typed = (input.match(/Typed fixture text/g) ?? []).length;
+    output = !resumed ? [call('r-1', 'browser_type', { element: 'Message', target: 'e2', text: 'Hello' }), call('r-2', 'browser_click', { element: 'Record receipt', target: 'e1' })]
+      : typed >= 2 ? [message('Repeat confirmed.')] : [call(`r-again-${typed}`, 'browser_type', { element: 'Message', target: 'e2', text: 'Hello' })];
+  }
+  else if (lastUser.includes('queued-message')) output = [message('Queued message completed.')];
   else if (lastUser.includes('cap-fixture')) return (async function* () { record('generation'); await new Promise(() => {}); })();
   else if (resumed && input.includes('steer-final-fixture')) output = [message('The final summary includes the garden report.')];
   else if (resumed && input.includes('write-fixture')) output = [message('Please confirm whether the message was sent. I have not sent it again.')];
@@ -77,6 +92,33 @@ mock.method(toolMap.get('send_to_bot')!, 'impl', async () => {
   record('external-write'); record('inflight');
   await new Promise(() => {});
   return { output: 'Message sent' };
+});
+mock.method(toolMap.get('browser_type')!, 'impl', async () => {
+  record('type');
+  return { output: 'Typed fixture text', summary: 'Typed text' };
+});
+mock.method(toolMap.get('shell')!, 'impl', async (args: any) => {
+  record(`shell:${args.command}`);
+  return { output: 'make: not found\nexit code 127', isError: true, summary: 'make: not found (exit 127)' };
+});
+mock.method(toolMap.get('computer_job_start')!, 'impl', async (args: any, ctx: any) => {
+  record('job-start');
+  const time = Date.now();
+  db.prepare("INSERT INTO computer_jobs(id,user_id,bot_id,agent_job_id,name,command,status,created_at,updated_at) VALUES ('job_longBuild',?,?,?,?,?,'running',?,?)")
+    .run(ctx.userId, ctx.botId, ctx.jobId, args.name, args.command, time, time);
+  // The follow-up the Bot set for this job (wait_until computer_job_done).
+  db.prepare(`INSERT INTO bot_waits(id,user_id,bot_id,kind,spec,reason,origin_job_id,status,next_check_at,expires_at,created_at)
+    VALUES ('wait_longBuild',?,?,'computer_job_done',?,'Report the build',?,'waiting',?,?,?)`).run(ctx.userId, ctx.botId, JSON.stringify({ jobId: 'job_longBuild' }), ctx.jobId, time + 3_600_000, time + 86_400_000, time);
+  return { output: 'Started Build (job_id job_longBuild).', summary: 'Started Build' };
+});
+mock.method(toolMap.get('computer_job_poll')!, 'impl', async (args: any) => {
+  record(`job-poll:${args.job_id}`);
+  return { output: JSON.stringify({ job_id: args.job_id, status: 'succeeded', exit_code: 0, output_excerpt: 'build ok' }), summary: 'Build: succeeded' };
+});
+mock.method(toolMap.get('wait_for_browser_access')!, 'impl', async () => {
+  record('access-wait');
+  await new Promise(() => {});
+  return { output: 'unreachable' };
 });
 mock.method(toolMap.get('computer_screenshot')!, 'impl', async () => {
   record('screenshot-capture');

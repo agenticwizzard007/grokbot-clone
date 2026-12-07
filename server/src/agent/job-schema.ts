@@ -33,3 +33,7 @@ CREATE TABLE IF NOT EXISTS job_checkpoint_steps (
   args_summary TEXT NOT NULL, args_hash TEXT NOT NULL, status TEXT NOT NULL,
   started_at INTEGER NOT NULL, finished_at INTEGER, result_summary TEXT, output TEXT, evidence TEXT,
   PRIMARY KEY(job_id,call_id));`);
+// Steps at or before this ordinal ran before the latest pause (repeat-write fence on resume).
+if (!(db.prepare('PRAGMA table_info(job_checkpoints)').all() as { name: string }[]).some(c => c.name === 'resume_ordinal')) {
+  db.exec('ALTER TABLE job_checkpoints ADD COLUMN resume_ordinal INTEGER');
+}

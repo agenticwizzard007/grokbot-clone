@@ -144,7 +144,8 @@ export interface CheckpointStep {
   status: string; startedAt: number; finishedAt?: number; resultSummary?: string;
   url?: string; title?: string; screenshot?: ToolCallBody['savedFile'];
 }
-export interface CheckpointReport { jobId: string; completed: CheckpointStep[]; unknown: CheckpointStep[]; remaining: string; reason: string; resumable: boolean }
+/** failed: the tool returned an error (a known outcome). unknown: dispatched with no recorded result. */
+export interface CheckpointReport { jobId: string; completed: CheckpointStep[]; unknown: CheckpointStep[]; failed?: CheckpointStep[]; remaining: string; reason: string; resumable: boolean }
 export interface SavedFile { filename: string; href: string; artifactId?: string; mimeType?: string; width?: number; height?: number }
 
 export interface ToolCallBody {
@@ -191,6 +192,8 @@ export type CardBody =
       logo?: string;
       args: unknown;
       status: ApprovalStatus;
+      /** A resumed run asks before repeating a write that already completed at this checkpoint step. Never a standing grant. */
+      repeatOf?: number;
     }
   | {
       type: 'card';
@@ -315,6 +318,8 @@ export interface VoiceOption { id: string; name: string; gender?: string }
 
 export interface NoticeBody {
   type: 'notice'; text: string; tone?: 'info' | 'warn' | 'error';
+  /** The run this notice belongs to resumed automatically after an app update. */
+  resumed?: boolean;
   /** Terminal runs must not retain an empty pending reply. Retry starts a fresh user request. */
   terminal?: boolean;
   retry?: { text: string };

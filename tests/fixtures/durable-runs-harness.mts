@@ -47,6 +47,6 @@ export async function fixture(timeout = '4000', flags: Record<string, string> = 
   const job = (id: string) => db.prepare('SELECT * FROM agent_jobs WHERE id=?').get(id) as any;
   const rows = () => (db.prepare('SELECT body FROM rows WHERE bot_id=? ORDER BY seq').all(bot.id) as any[]).map(r => JSON.parse(r.body));
   return { root, base, db, bot, start, stop, send, until, request, calls, job, rows, logs: () => logs,
-    signal: (signal: NodeJS.Signals) => server.kill(signal), exited: () => server.exitCode !== null || server.signalCode !== null,
+    signal: (signal: NodeJS.Signals) => server.kill(signal), exited: () => server.exitCode !== null || server.signalCode !== null, exitCode: () => server.exitCode,
     cleanup: async () => { await stop(); db.close(); fs.rmSync(root, { recursive: true, force: true }); } };
 }

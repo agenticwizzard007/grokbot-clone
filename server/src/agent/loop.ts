@@ -1,5 +1,5 @@
 import { isDraining, registerShutdown, ShutdownPause } from '../lifecycle/shutdown.js';
-import { checkpoint, checkpointToolStart, checkpointToolResult, durableRunsEnabled, parkJob, resumingCheckpoint, checkpointCaptureTools, checkpointPrompt, checkpointVerificationPending, recordCheckpointObservation, safeCheckpointTool, postCheckpointReport, resumeCheckpoint } from './checkpoints.js';
+import { checkpoint, checkpointToolStart, checkpointToolResult, durableRunsEnabled, parkJob, resumingCheckpoint, checkpointCaptureTools, checkpointPrompt, checkpointVerificationPending, recordCheckpointObservation, safeCheckpointTool, postCheckpointReport, resumeCheckpoint, repeatedCheckpointWrite, historyHasOutput, DRAIN_WAIT_TOOLS, checkpointInspectionAllowed, checkpointComputerJobs } from './checkpoints.js';
 import { toolReason } from '../activity/details.js';
 import { textApprovalExpired } from '../messaging/store.js';
 import { isReviewApproval } from './review-approvals.js';
@@ -136,9 +136,12 @@ const modelSnapshots = new WeakMap<ToolCtx,{systemPrompt:string;contextWindow?:n
 const scheduledJobs = new Set<string>();
 const jobControllers = new Map<string, AbortController>();
 const toolDepth = new Map<string, number>();
+/** In-flight tools per job that only wait. A drain stops these at once; they are safe to start again. */
+const waitDepth = new Map<string, number>();
+const onlyWaiting = (jobId: string) => !!toolDepth.get(jobId) && toolDepth.get(jobId) === waitDepth.get(jobId);
 registerShutdown({
   drain: async () => {
-    for (const [id, controller] of jobControllers) if (!toolDepth.get(id)) controller.abort(new ShutdownPause());
+    for (const [id, controller] of jobControllers) if (!toolDepth.get(id) || onlyWaiting(id)) controller.abort(new ShutdownPause());
     await settleAgentJobs();
   },
   force: () => {
@@ -581,7 +584,20 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
         postCheckpointReport(jobId, 'The computer state could not be verified. Reconnect it, then resume.');
         return;
       }
-      const prompt = checkpointPrompt(jobId, observation);
+      // Background jobs kept running on the computer through the restart: read their status now.
+      const backgroundJobs: string[] = [];
+      for (const job of checkpointComputerJobs(jobId)) {
+        try {
+          const poll = toolMap.get('computer_job_poll');
+          const result = poll ? await abortable(AbortSignal.any([ctrl.signal, AbortSignal.timeout(15_000)]), () => poll.impl({ job_id: job.id, wait_seconds: 0 }, ctx)) : undefined;
+          backgroundJobs.push(`${job.name} (job_id ${job.id}): ${typeof result?.output === 'string' ? result.output.slice(0, 2000) : job.status}`);
+        } catch {
+          if (isDraining()) throw new ShutdownPause();
+          ctrl.signal.throwIfAborted();
+          backgroundJobs.push(`${job.name} (job_id ${job.id}): last known status ${job.status}. Check it with computer_job_poll.`);
+        }
+      }
+      const prompt = checkpointPrompt(jobId, observation, backgroundJobs);
       const images = Array.isArray(observation) ? observation.filter(item => item?.type === 'input_image') : [];
       appendHistory(botId, [{ role: 'user', content: images.length ? [{ type: 'input_text', text: prompt }, ...images] : prompt }]);
       // A paused turn may finish directly, so its retained steers cannot wait for another tool.
@@ -827,7 +843,11 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
       ...(retryState?.safe === false ? { recovery: retryState.recovery } : {}),
       ...(needsAccess ? { code: NEEDS_MODEL_ACCESS } : overflowEnd ? { code: CONTEXT_OVERFLOW } : {}),
       ...(!userStopped && !needsAccess && !overflowEnd && retryState?.safe !== false && trigger.type === 'user' ? { retry: { text: trigger.text } } : {}), ...audience });
-    if (resuming && !userStopped) postCheckpointReport(jobId, 'This continuation could not finish. Review the checkpoint before resuming.');
+    if (resuming && !userStopped) {
+      // The report offers Resume, so the run must stay resumable instead of settling as completed.
+      db.prepare("UPDATE agent_jobs SET state='uncertain',finished_at=? WHERE id=? AND state='running'").run(now(), jobId);
+      postCheckpointReport(jobId, 'This continuation could not finish. Review the checkpoint before resuming.');
+    }
     // S21 (backup_plan on, off by default): an opted-in Bot's own request runs on the account's other plan. Never an API.
     if (hold && getBotRow(botId)?.generation === bot.generation) backupAfterLimit({ userId, botId, jobId, hold, trigger, toolDispatched: toolRows.length > 0, replyShown: replyShown.has(ctx), enqueue: t => enqueue(botId, t) });
     if (ctrl.signal.aborted) console.warn('[agent] turn interrupted', { botId, jobId, source: ctrl.signal.reason instanceof TurnInterruption ? ctrl.signal.reason.source : 'unknown', ...failure });
@@ -841,6 +861,7 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
     running.delete(botId);
     activeJobs.delete(botId);
     toolDepth.delete(jobId);
+    waitDepth.delete(jobId);
     if (ctrl.signal.aborted && !parked) settleStoppedSteerCheckpoint(botId, jobId, trigger.type === 'resume' ? trigger.parentJobId : undefined);
     if (resuming && db.prepare("SELECT 1 FROM agent_jobs WHERE id=? AND state='uncertain'").get(jobId)) outcome = 'waiting';
     const stillPending = db.prepare('SELECT 1 FROM pending_turns WHERE bot_id=?').get(botId);
@@ -1034,6 +1055,9 @@ async function processCalls(ctx: ToolCtx, st: PendingState, options: { nested?: 
     let decision = connectionRequired ? 'block' : pol.decision;
     if (st.nativeRequireApproval && decision === 'allow') decision = 'ask';
     if (legacyWrapper || st.approvedWrappers?.includes(c.call_id) && c.name === 'execute_code') decision = 'allow';
+    // Resumed runs: a write identical to one that completed before the pause runs again only after the owner confirms.
+    const repeat = ctx.jobId && decision !== 'block' && !(ap && ap.call_id === c.call_id) ? repeatedCheckpointWrite(ctx.jobId, c.name, args) : undefined;
+    if (repeat) decision = 'ask';
     if (ap && ap.call_id === c.call_id) {
       if (ap.status === 'pending') return true;
       decision = ap.bot_id === botId && ['allowed', 'always'].includes(ap.status)
@@ -1053,7 +1077,7 @@ async function processCalls(ctx: ToolCtx, st: PendingState, options: { nested?: 
       const approvalId = newId('apr');
       const mcp = c.name.startsWith('mcp_') ? findMcpTool(userId, c.name, botId) : undefined;
       const card = appendRow(botId, 'card', {
-        type: 'card', card: 'approval', approvalId, audience: 'user', jobId: ctx.jobId, title: `Allow ${getBotRow(botId).name} to ${pol.title.replace(/^MCP: /, '')}?`,
+        type: 'card', card: 'approval', approvalId, audience: 'user', jobId: ctx.jobId, title: repeat ? `Allow ${getBotRow(botId).name} to ${pol.title.replace(/^MCP: /, '')} again? This already completed as step ${repeat.step} before the app update.` : `Allow ${getBotRow(botId).name} to ${pol.title.replace(/^MCP: /, '')}?`, ...(repeat ? { repeatOf: repeat.step } : {}),
         detail: describeArgs(args, accountLabel), accountLabel, tool: pol.key.startsWith(MAX_APPROVAL_PREFIX) ? pol.key.slice(MAX_APPROVAL_PREFIX.length).replace(/^SWARM_APPS_EXECUTE:/, '') : pol.key, toolkit: pol.toolkit, toolkitName: mcp?.server.config.name ?? appName(pol.toolkit), ...(toolkitHasLogo(pol.toolkit) ? { logo: 'catalog' } : {}), args, status: 'pending',
       });
       db.prepare('INSERT INTO approvals(id,bot_id,row_seq,call_id,tool,status,created_at,binding_hash) VALUES (?,?,?,?,?,?,?,?)').run(approvalId, botId, card.seq, c.call_id, pol.key, 'pending', now(), approvalBinding(userId, botId, c.call_id, c.name, args));
@@ -1069,7 +1093,7 @@ async function processCalls(ctx: ToolCtx, st: PendingState, options: { nested?: 
     }
 
     let res: ToolResult;
-    let dispatched = false;
+    let dispatched = false, thrown = false;
     if (connectionRequired) {
       res = connectionRequired;
       apiRunDiagnostic({ event: 'tool_result', tool: c.name, admission: 'connection_required' });
@@ -1090,13 +1114,19 @@ async function processCalls(ctx: ToolCtx, st: PendingState, options: { nested?: 
       setLive(botId, { isRunning: true, activity: { kind: c.name === 'send_to_bot' ? 'messaging_named' : act.kind, detail, since: now() }, awaiting: null });
       const toolStart = performance.now();
       // Native CLI model streams can be waiting on this tool. Keep their signal alive until the result is committed.
-      if (ctx.jobId) toolDepth.set(ctx.jobId, (toolDepth.get(ctx.jobId) ?? 0) + 1);
+      const waiting = DRAIN_WAIT_TOOLS.has(c.name);
+      if (ctx.jobId) {
+        toolDepth.set(ctx.jobId, (toolDepth.get(ctx.jobId) ?? 0) + 1);
+        if (waiting) waitDepth.set(ctx.jobId, (waitDepth.get(ctx.jobId) ?? 0) + 1);
+      }
       try {
-        if (ctx.jobId && checkpointVerificationPending(ctx.jobId) && c.name !== 'resolve_checkpoint' && !safeCheckpointTool(c.name, args)) throw new Error('Verify the unknown external action with read-only tools and ask the owner to confirm its outcome before making changes.');
+        if (ctx.jobId && checkpointVerificationPending(ctx.jobId) && c.name !== 'resolve_checkpoint' && !safeCheckpointTool(c.name, args) && !checkpointInspectionAllowed(ctx.jobId, c.name)) throw new Error('Verify the unknown external action with read-only tools and ask the owner to confirm its outcome before making changes.');
         if (!beginTool(botId, c.call_id, c.name, approvalBinding(userId, botId, c.call_id, c.name, args), ctx.jobId)
           && !(c.name === 'execute_code' && isProgramResumable(c.call_id, botId)) && !st.approvedWrappers?.includes(c.call_id)) throw new Error('This action has already been dispatched. Reconcile its outcome before requesting another action.');
         dispatched = true;
-        if (ctx.jobId) checkpointToolStart(ctx.jobId, c.call_id, c.name, approvalBinding(userId, botId, c.call_id, c.name, args), args);
+        if (ctx.jobId) checkpointToolStart(ctx.jobId, c.call_id, c.name, args);
+        // A wait admitted as the drain began holds nothing worth finishing: stop it now.
+        if (ctx.jobId && waiting && isDraining() && onlyWaiting(ctx.jobId)) jobControllers.get(ctx.jobId)?.abort(new ShutdownPause());
         const impl = toolMap.get(c.name);
         if (legacyWrapper) {
           const resolved = await resolveToolCall(await ctx.availableTools!(), args);
@@ -1154,6 +1184,7 @@ async function processCalls(ctx: ToolCtx, st: PendingState, options: { nested?: 
         updateRow(botId, c.rowSeq, { ...body, status: successful ? 'done' : 'error', summary: res.summary, savedFile: successful ? res.savedFile : undefined, completedAt: now() });
       } catch (e: any) {
         turnSignal(botId)?.throwIfAborted();
+        thrown = true;
         apiRunDiagnostic({ event: 'tool_result', tool: c.name, admission: 'refused', errorClass: 'tool_or_runner_error' });
 
         res = { output: `Tool error: ${e?.message ?? e}`, isError: true, summary: String(e?.message ?? e).slice(0, 200), replan: /^(?:browser_|computer_|open_browser$|wait_for_browser_access$)/.test(c.name) };
@@ -1162,15 +1193,20 @@ async function processCalls(ctx: ToolCtx, st: PendingState, options: { nested?: 
         if (hint) res.output += `\n${hint}`;
         updateRow(botId, c.rowSeq, { ...body, status: 'error', summary: String(e?.message ?? e).slice(0, 200), completedAt: now() });
       } finally {
-        if (ctx.jobId) toolDepth.set(ctx.jobId, Math.max(0, (toolDepth.get(ctx.jobId) ?? 1) - 1));
+        if (ctx.jobId) {
+          toolDepth.set(ctx.jobId, Math.max(0, (toolDepth.get(ctx.jobId) ?? 1) - 1));
+          if (waiting) waitDepth.set(ctx.jobId, Math.max(0, (waitDepth.get(ctx.jobId) ?? 1) - 1));
+        }
         latency('tool', toolStart, { botId, tool: c.name });
       }
     }
     // Central redaction: no decrypted vault value leaves a tool result for history, transcripts, SSE or the model.
     res = scrubToolResult(res, botId);
     db.transaction(() => {
-      if (dispatched) finishTool(botId, c.call_id, !res.isError && res.summary !== 'failed');
-      checkpointToolResult(ctx, c.call_id, c.name, res);
+      // A returned error is a known outcome. Only a call with no result (thrown, timed out) stays uncertain.
+      const outcome = thrown ? 'uncertain' : res.isError || res.summary === 'failed' ? 'failed' : 'completed';
+      if (dispatched) finishTool(botId, c.call_id, outcome);
+      checkpointToolResult(ctx, c.call_id, c.name, res, { nested: options.nested, outcome });
     })();
     // Live activity keeps the redacted output for the expandable result.
     recordToolResult(userId, botId, getBotRow(botId)?.generation ?? -1, c.rowSeq, res.output, res.isError === true ? undefined : res.savedFile);
@@ -1200,8 +1236,8 @@ async function processCalls(ctx: ToolCtx, st: PendingState, options: { nested?: 
   // Batch complete: persist outputs (strip internal markers).
   if (!options.nested) {
     const persist = () => {
-      const persisted = new Set(loadHistory(botId).filter(item => item.type === 'function_call_output').map(item => item.call_id));
-      appendHistory(botId, toolBatchHistory(st).filter(item => item.type !== 'function_call_output' || !persisted.has(item.call_id)));
+      // Outputs committed per result are already in history. Check only this batch's call IDs.
+      appendHistory(botId, toolBatchHistory(st).filter(item => item.type !== 'function_call_output' || !historyHasOutput(botId, item.call_id)));
       db.prepare('DELETE FROM pending_turns WHERE bot_id=?').run(botId);
     };
     if (st.steerCheckpoint) db.transaction(persist)();
@@ -1611,6 +1647,9 @@ export function resolveApproval(userId: string, approvalId: string, decision: 'a
   if (!ap || ap.user_id !== userId) throw new Error('not found');
   if (ap.status !== 'pending') return ap.status as ApprovalStatus;
   if (ap.tool === 'update_profile:timezone' && decision === 'always') decision = 'allow';
+  // Confirming a repeated write after an app update is a one-time decision, never a standing grant.
+  const decided = getRow(ap.bot_id, ap.row_seq);
+  if (decision === 'always' && decided?.body.type === 'card' && decided.body.card === 'approval' && decided.body.repeatOf !== undefined) decision = 'allow';
   const expired = textApprovalExpired(userId, approvalId, ap.created_at);
   // Vault fills are approved per use: "Always allow" never becomes a standing grant.
   if (isVaultApprovalKey(ap.tool)) {

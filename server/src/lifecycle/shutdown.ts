@@ -16,7 +16,9 @@ export function drainAndExit(signal: NodeJS.Signals) {
     draining = true;
     const started = Date.now();
     console.log('[shutdown] drain start');
-    const configured = Number(process.env.SWARM_DRAIN_TIMEOUT_MS ?? 90_000);
+    // Ctrl+C in development drains briefly; deploys (SIGTERM) and production keep the full window.
+    const interactive = signal === 'SIGINT' && process.env.NODE_ENV !== 'production' && process.env.SWARM_DRAIN_TIMEOUT_MS === undefined;
+    const configured = interactive ? 3_000 : Number(process.env.SWARM_DRAIN_TIMEOUT_MS ?? 90_000);
     const timeout = Number.isFinite(configured) ? Math.max(1, Math.min(110_000, configured)) : 90_000;
     let timer: ReturnType<typeof setTimeout>;
     const deadline = new Promise<void>(resolve => { timer = setTimeout(resolve, timeout); });
@@ -36,6 +38,10 @@ export function drainAndExit(signal: NodeJS.Signals) {
 export function installShutdown() {
   if (installed) return;
   installed = true;
-  // Repeated signals must not bypass the deadline or interrupt a checkpoint.
-  for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.on(signal, () => { void drainAndExit(signal); });
+  // Repeated signals must not bypass the deadline or interrupt a checkpoint, except a second
+  // Ctrl+C in development, which exits now. Boot recovery verifies anything left unfinished.
+  for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.on(signal, () => {
+    if (signal === 'SIGINT' && shutdown && process.env.NODE_ENV !== 'production') process.exit(130);
+    void drainAndExit(signal);
+  });
 }

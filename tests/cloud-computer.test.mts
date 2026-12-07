@@ -454,7 +454,11 @@ test('a turn waiting on a background job resumes after a restart; a turn with an
   db.prepare("INSERT INTO computer_jobs(id,user_id,bot_id,agent_job_id,waiter_job_id,name,command,status,created_at,updated_at) VALUES ('job_aliceWait01','alice','bot-alice','job_uncertain01','job_uncertain01','Deploy','x','running',?,?)").run(t0, t0);
   db.prepare("INSERT INTO tool_dispatches(bot_id,call_id,tool,arguments_hash,state,created_at) VALUES ('bot-alice','call-send','SWARM_APPS_EXECUTE','h','dispatching',?)").run(t0 + 1);
 
-  const queued = recoverJobs();
+  // Legacy recovery (durable runs off) continues in a new system turn. Durable runs continue the same job instead
+  // (tests/durable-runs.test.mts and tests/durable-runs-units.test.mts).
+  process.env.SWARM_DURABLE_RUNS = '0';
+  let queued: ReturnType<typeof recoverJobs>;
+  try { queued = recoverJobs(); } finally { delete process.env.SWARM_DURABLE_RUNS; }
   const state = (id: string) => (db.prepare('SELECT state FROM agent_jobs WHERE id=?').get(id) as { state: string }).state;
   assert.equal(state('job_waitingTurn1'), 'completed');
   const next = queued.find((j) => JSON.parse(j.trigger).parentJobId === 'job_waitingTurn1');
@@ -467,6 +471,23 @@ test('a turn waiting on a background job resumes after a restart; a turn with an
   assert.ok(!queued.some((j) => JSON.parse(j.trigger).parentJobId === 'job_uncertain01'));
   const notices = (db.prepare("SELECT body FROM rows WHERE bot_id='bot-vm-user' AND kind='notice'").all() as { body: string }[]).map((r) => JSON.parse(r.body).text);
   assert.ok(notices.some((n) => /continuing automatically/.test(n)));
+  db.prepare("UPDATE agent_jobs SET state='cancelled' WHERE state='queued'").run();
+});
+
+test('durable runs: a turn with a background job in flight continues as the same job; an uncertain send does not', () => {
+  const trigger = JSON.stringify({ type: 'user', text: 'build it' });
+  db.prepare("INSERT INTO agent_jobs(id,user_id,bot_id,trigger,state,created_at,started_at) VALUES ('job_waitingTurn2','vm-user','bot-vm-user',?,'running',?,?)").run(trigger, t0, t0);
+  db.prepare("INSERT INTO computer_jobs(id,user_id,bot_id,agent_job_id,waiter_job_id,name,command,status,created_at,updated_at) VALUES ('job_buildWaited2','vm-user','bot-vm-user','job_waitingTurn2','job_waitingTurn2','Build','make','running',?,?)").run(t0, t0);
+  db.prepare("INSERT INTO tool_dispatches(bot_id,call_id,tool,arguments_hash,state,created_at,job_id) VALUES ('bot-vm-user','call-poll-2','computer_job_poll','h','dispatching',?,'job_waitingTurn2')").run(t0 + 1);
+  db.prepare("INSERT INTO agent_jobs(id,user_id,bot_id,trigger,state,created_at,started_at) VALUES ('job_uncertain02','alice','bot-alice',?,'running',?,?)").run(trigger, t0, t0);
+  db.prepare("INSERT INTO tool_dispatches(bot_id,call_id,tool,arguments_hash,state,created_at,job_id) VALUES ('bot-alice','call-send-2','SWARM_APPS_EXECUTE','h','dispatching',?,'job_uncertain02')").run(t0 + 1);
+  const queued = recoverJobs();
+  const job = (id: string) => db.prepare('SELECT state,resume_mode FROM agent_jobs WHERE id=?').get(id) as { state: string; resume_mode: string | null };
+  assert.deepEqual(job('job_waitingTurn2'), { state: 'queued', resume_mode: 'automatic' });
+  assert.ok(queued.some(j => j.id === 'job_waitingTurn2'));
+  assert.ok(!queued.some(j => JSON.parse(j.trigger).parentJobId === 'job_waitingTurn2'), 'one continuation only');
+  assert.equal((db.prepare("SELECT status FROM job_checkpoint_steps WHERE job_id='job_waitingTurn2' AND call_id='call-poll-2'").get() as { status: string }).status, 'interrupted');
+  assert.equal(job('job_uncertain02').state, 'uncertain', 'an uncertain external write is never resumed or replayed');
   db.prepare("UPDATE agent_jobs SET state='cancelled' WHERE state='queued'").run();
 });
 

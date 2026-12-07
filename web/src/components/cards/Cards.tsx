@@ -73,7 +73,7 @@ export function ApprovalCard({ body }: { body: Card<'approval'> }) {
         <>
           <ButtonGroup stack className="card__actions">
             <button type="button" className="btn btn--secondary" disabled={!!busy} onClick={() => decide('deny')}>Don't allow</button>
-            {body.tool !== 'update_profile:timezone' && !isVaultApproval(body.tool) && <button type="button" className="btn btn--secondary" disabled={!!busy} onClick={() => decide('always')}>Always allow</button>}
+            {body.tool !== 'update_profile:timezone' && !isVaultApproval(body.tool) && body.repeatOf === undefined && <button type="button" className="btn btn--secondary" disabled={!!busy} onClick={() => decide('always')}>Always allow</button>}
             <button type="button" className="btn btn--primary" disabled={!!busy} onClick={() => decide('allow')}>Allow</button>
           </ButtonGroup>
           {error && <div className="card__error" role="alert">{clean(error)}</div>}

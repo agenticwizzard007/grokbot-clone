@@ -303,12 +303,15 @@ test('P01 restart mid-chat-turn: the turn is recovered, nothing replayed', async
   const id = bot();
   const job = 'job_parity_' + Math.random().toString(36).slice(2, 8);
   db.prepare("INSERT INTO agent_jobs(id,user_id,bot_id,state,trigger,created_at,started_at) VALUES(?,?,?,'running',?,?,?)").run(job, user.id, id, JSON.stringify({ type: 'user', text: 'Draft the weekly summary.' }), Date.now() - 5000, Date.now() - 4000);
+  model.use(() => ({ output: [msg('Here is the weekly summary draft.')] }));
   const queued = jobsMod.recoverJobs();
-  const v = view(id);
-  const notice = v.notices.at(-1);
-  const state = (db.prepare('SELECT state FROM agent_jobs WHERE id=?').get(job) as any)?.state;
+  // What the person sees at recovery time.
+  const notice = view(id).notices.at(-1);
   const continued = queued.some((q: any) => q.bot_id === id);
-  record({ id: 'P01', item: 6, title: 'restart during a chat turn', finished: continued ? 1 : 0, promise_kept: null, clarity: notice ? (notice.retry ? 2 : 1) : 0, quiet: null, no_duplicate: 1,
+  // A booting server schedules the recovered continuation (initDurableJobs). It must finish, not stay queued.
+  (await import('../../server/src/agent/loop.js')).initDurableJobs(); await settleAgentJobs();
+  const state = (db.prepare('SELECT state FROM agent_jobs WHERE id=?').get(job) as any)?.state;
+  record({ id: 'P01', item: 6, title: 'restart during a chat turn', finished: continued && state === 'completed' ? 1 : 0, promise_kept: null, clarity: notice ? (notice.retry ? 2 : 1) : 0, quiet: null, no_duplicate: 1,
     notes: `job state ${state}; notice "${notice?.text ?? 'none'}"; retry ${!!notice?.retry}; auto-continued ${continued}` });
 });
 test('P02 routine due while the server was down: it runs once on start', async () => {
@@ -369,8 +372,8 @@ async function cutRoutineRun(withWrite: boolean) {
     db.prepare("INSERT INTO tool_dispatches(bot_id,call_id,tool,arguments_hash,state,created_at) VALUES (?,?,?,?,'dispatching',?)").run(id, `call_${job}`, 'GMAIL_SEND_EMAIL', 'h', Date.now() - 12_000);
   }
   model.use(() => ({ output: [msg('Followed up about the invoice.')] }));
-  jobsMod.recoverJobs();
-  (await import('../../server/src/deliverables/index.js')).recoverDeliverables();
+  // A booting server recovers jobs and deliverables, then schedules the returned continuations (initDurableJobs).
+  (await import('../../server/src/agent/loop.js')).initDurableJobs();
   (await import('../../server/src/routine-recovery.js')).tickRoutineRecovery(Date.now());
   await settleAgentJobs();
   const rows = db.prepare('SELECT status FROM routine_executions WHERE routine_id=? ORDER BY created_at,rowid').all(rt) as { status: string }[];
