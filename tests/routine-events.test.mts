@@ -191,6 +191,32 @@ test('restart retains new events behind checkpoint review without replaying unce
   assert.equal(quota(f), before + 1);
 });
 
+test('restart retains new events without replaying uncertain effects, durable checkpoints off', () => {
+  const previous = process.env.SWARM_DURABLE_RUNS;
+  process.env.SWARM_DURABLE_RUNS = '0';
+  try {
+    const f = fixture();
+    onTrigger(event(f, 'started'), 'started'); drainTriggerEvents(enqueue);
+    const first = jobs(f)[0];
+    beginJob(first.id); onJobStarted({ jobId: first.id, botId: f.bot });
+    // This scenario has an uncertain external effect, not a safe pre-dispatch cut.
+    db.prepare("INSERT INTO tool_dispatches(bot_id,call_id,tool,arguments_hash,state,created_at) VALUES(?,?,?,'fixture','dispatching',?)")
+      .run(f.bot, `${first.id}_write`, 'external_write', Date.now());
+    onTrigger(event(f, 'after-start'), 'after-start'); expireGap(f);
+    restart(`jobs.recoverJobs(); runs.recoverRoutineRuns();
+      await triggers.initTriggers((bot, trigger) => jobs.acceptJob(bot, trigger).id);`);
+    const recovered = jobs(f);
+    assert.equal(recovered[0].state, 'uncertain');
+    assert.equal(recovered.length, 2);
+    assert.equal(JSON.parse(recovered[1].trigger).prompt.includes('"messageId":"after-start"'), true);
+    assert.equal(JSON.parse(recovered[1].trigger).prompt.includes('"messageId":"started"'), false);
+    complete(f);
+  } finally {
+    if (previous === undefined) delete process.env.SWARM_DURABLE_RUNS;
+    else process.env.SWARM_DURABLE_RUNS = previous;
+  }
+});
+
 test('process loss before the inbox commit rolls back retention and allows safe redelivery', async () => {
   const f = fixture(), data = event(f, 'uncommitted');
   restart(`db.transaction(() => {
