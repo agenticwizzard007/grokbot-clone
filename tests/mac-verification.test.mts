@@ -154,14 +154,20 @@ exit "$OPEN_STATUS"
     const dir = tempDir(), bundle = path.join(dir, 'build [parity].1', 'Swarm.app');
     fs.mkdirSync(path.join(bundle, 'Contents/MacOS'), { recursive: true });
     const binary = fs.realpathSync(path.join(bundle, 'Contents/MacOS')) + '/Swarm';
-    const others = ['  42 /Applications/Swarm.app/Contents/MacOS/Swarm',
-      `  43 ${binary}-other`, `  44 ${binary.replace('[parity].1', 'pX1')}`];
-    for (const ignoresTerm of [false, true]) {
-      const signals = path.join(dir, `signals-${ignoresTerm}`), stopped = path.join(dir, `stopped-${ignoresTerm}`);
+    // These apps would also have comm=Swarm. Only the built app's full path may match.
+    const others = ['  42 /Applications/Swarm.app/Contents/MacOS/Swarm --parity-scenario smoke',
+      `  43 ${binary}-other --parity-scenario smoke`, `  44 ${binary.replace('[parity].1', 'pX1')}`,
+      `  45 /usr/bin/printf ${binary}`, `  46 ${binary.replace('build [parity].1', 'build-release')} --help`];
+    const argumentsList = ['', ' --parity-server http://127.0.0.1:8797 --parity-scenario smoke', '\t--parity-out /tmp/parity out'];
+    const cases = argumentsList.flatMap((args, index) => [false, true].map(ignoresTerm => ({ args, index, ignoresTerm })));
+    for (const { args, index, ignoresTerm } of cases) {
+      const signals = path.join(dir, `signals-${ignoresTerm}-${index}`), stopped = path.join(dir, `stopped-${ignoresTerm}-${index}`);
+      const psCalls = path.join(dir, `ps-calls-${ignoresTerm}-${index}`);
       const run = spawnSync('bash', ['-c', `set -euo pipefail
 ${hiddenHelpers}
 ps() {
-  if [[ ! -f "$STOPPED" ]]; then printf '  41 %s\\n' "$BINARY"; fi
+  printf '%s\\n' "$*" >> "$PS_CALLS"
+  if [[ ! -f "$STOPPED" ]]; then printf '  41 %s%s\\n' "$BINARY" "$APP_ARGS"; fi
   printf '%s\\n' "$OTHER_PROCESSES"
 }
 kill() {
@@ -169,10 +175,13 @@ kill() {
   if [[ "$*" == '-TERM 41' && "$IGNORES_TERM" == false ]]; then touch "$STOPPED"; fi
 }
 sleep() { :; }
+hidden_app_pids "$1"
 stop_hidden_app "$1" 99
 `, 'test', bundle], { env: { ...process.env, BINARY: binary, OTHER_PROCESSES: others.join('\n'), SIGNALS: signals,
-        STOPPED: stopped, IGNORES_TERM: String(ignoresTerm) }, encoding: 'utf8', timeout: 10_000 });
+        STOPPED: stopped, IGNORES_TERM: String(ignoresTerm), APP_ARGS: args, PS_CALLS: psCalls }, encoding: 'utf8', timeout: 10_000 });
       assert.equal(run.status, 0, run.stderr);
+      assert.equal(run.stdout, '41\n', 'the alive check must find only the built app');
+      for (const call of fs.readFileSync(psCalls, 'utf8').trim().split('\n')) assert.equal(call, '-axww -o pid=,command=');
       assert.deepEqual(fs.readFileSync(signals, 'utf8').trim().split('\n'),
         ['-TERM 41', ...(ignoresTerm ? ['-KILL 41'] : []), '99']);
     }

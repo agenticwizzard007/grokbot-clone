@@ -91,13 +91,14 @@ launch_hidden() {
 }
 
 hidden_app_pids() {
-  local binary pid executable
+  local binary pid command_line
   binary="$(cd "$1/Contents/MacOS" && pwd -P)/Swarm"
-  # comm excludes arguments. Compare the full path literally, including spaces and regex
-  # characters, so cleanup never matches /Applications/Swarm.app or another build.
-  while read -r pid executable; do
-    if [[ "$executable" == "$binary" ]]; then echo "$pid"; fi
-  done < <(ps -axww -o pid=,comm=)
+  # command includes the executable path and optional arguments. Match the entire literal
+  # path before the argument separator, preserving spaces and regex characters in the path.
+  # Never match /Applications/Swarm.app, another build, or this path inside an argument.
+  while read -r pid command_line; do
+    if [[ "$command_line" == "$binary" || "$command_line" == "$binary"[[:space:]]* ]]; then echo "$pid"; fi
+  done < <(ps -axww -o pid=,command=)
 }
 
 stop_hidden_app() {
