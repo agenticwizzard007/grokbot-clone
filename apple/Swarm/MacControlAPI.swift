@@ -10,10 +10,17 @@ struct MacControlIdentity {
 
 struct MacControlStatus: Decodable {
     let enabled: Bool
+    let granted: Bool?
+    let selected: String?
     let paired: Bool
     let connected: Bool
     let desktop: Bool
     let browser: Bool
+
+    var accessGranted: Bool { granted ?? enabled }
+    var connectionGranted: Bool {
+        MacControlPolicy.connectionGranted(granted: granted, enabled: enabled, paired: paired)
+    }
 }
 
 private final class MacControlNoRedirects: NSObject, URLSessionTaskDelegate {
