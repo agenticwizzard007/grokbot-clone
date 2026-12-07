@@ -105,6 +105,7 @@ try {
     await context.request.patch(`${origin}/api/bots/${bot.id}`, { data: { name: 'Quinn' } });
     const page = await context.newPage(); page.setDefaultTimeout(30_000);
     const errors = []; page.on('pageerror', e => errors.push(e.message));
+    page.on('console', message => { if (message.text().startsWith('forbidden copy')) console.log(message.text()); });
     await page.addInitScript(botId => { localStorage.setItem('swarm.selectedBot', botId); localStorage.setItem('swarm.detailsOpen', '0'); }, bot.id);
     await page.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
     let documents = 0;
@@ -123,12 +124,32 @@ try {
     await page.getByText(prompt, { exact: true }).waitFor();
     const working = page.locator('.live-step:visible, .activity-line:visible');
     await working.first().waitFor();
+    // CB-C2 F2/F3: during a transient restart the page says Reconnecting... and nothing else.
+    // Record any of these, however briefly, from here to the end of the scenario.
+    const modelLabel = page.locator('.composer .model-pill').first();
+    const label = (await modelLabel.innerText()).trim();
+    assert.ok(label && !/unavailable/i.test(label), `model label before the restart: ${label}`);
+    await page.evaluate(() => {
+      window.__forbidden = [];
+      window.__forbiddenTimer = setInterval(() => {
+        const text = document.body.innerText;
+        for (const phrase of ['Loading Bots', 'Showing the last update', 'Models unavailable', "Couldn't load", 'Connection lost']) {
+          if (text.includes(phrase) && !window.__forbidden.includes(phrase)) {
+            window.__forbidden.push(phrase);
+            const node = [...document.querySelectorAll('body *')].reverse().find(element => element.textContent?.includes(phrase));
+            console.log(`forbidden copy: ${phrase} in ${node?.closest('[class]')?.outerHTML.slice(0, 600)}`);
+          }
+        }
+      }, 50);
+    });
 
     // Hard restart in the middle of the run, as a crash or a machine replacement does. Behind the
     // dev proxy the event stream stays open and silent, the hard case: nothing tells the page.
     server.kill('SIGKILL'); await once(server, 'exit');
     const killedAt = Date.now();
-    await page.getByText('Connection lost').waitFor({ timeout: 30_000 });
+    const reconnecting = page.locator('.connection-feedback', { hasText: 'Reconnecting...' });
+    await reconnecting.waitFor({ timeout: 30_000 });
+    assert.equal(await page.getByText(prompt, { exact: true }).count(), 1, 'the last messages stay on screen');
     const detectedMs = Date.now() - killedAt;
     assert.ok(detectedMs < 25_000, `the lost server is noticed within one missed ping and a check (${detectedMs} ms)`);
     if (scenario.name === 'web') await page.screenshot({ path: path.join(shots, 'during-restart.png') });
@@ -139,13 +160,15 @@ try {
     // No reload, no click: the chat reconnects, resyncs and shows the reply of the resumed run.
     await page.getByText(FINAL, { exact: true }).waitFor({ timeout: 30_000 });
     const recoveredMs = Date.now() - upAt;
-    await until(async () => await page.getByText('Connection lost').count() === 0, 'connection notice to clear');
+    await until(async () => await reconnecting.count() === 0, 'the Reconnecting notice to clear');
     await until(async () => await working.count() === 0, 'the working line to finish');
     assert.equal(await page.getByText('Preparing model context').count(), 0, 'no stale model context spinner');
     assert.equal(await page.getByText('Waiting for model response').count(), 0, 'no stale model wait');
     assert.equal(await page.getByText('Paused for an app update, resumed automatically', { exact: true }).count(), 1, 'the resume notice shows once');
     assert.equal(await page.getByText(FINAL, { exact: true }).count(), 1, 'the reply shows once');
     assert.equal(documents, loadsBefore, 'the page was never reloaded');
+    assert.deepEqual(await page.evaluate(() => { clearInterval(window.__forbiddenTimer); return window.__forbidden; }), [], 'no roster, model or connection error copy at any point');
+    assert.equal((await modelLabel.innerText()).trim(), label, 'the model label and selection are kept');
     for (const path of ['/api/bots', '/api/computer', `/api/bots/${bot.id}/rows`]) {
       assert.ok(reads.some(read => read.path === path && read.at >= upAt), `resync read ${path} after the restart`);
     }

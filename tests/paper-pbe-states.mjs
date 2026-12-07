@@ -12,6 +12,6 @@ export async function preparePbeState(page, state, botId) {
     if(state==='voice')useVoice.setState({status:'live',botId,callId:'local-layout',startedAt:now,listening:true});
     if(state==='error') {useStore.setState({sseConnected:false});const {cliApi}=await import('/src/lib/cliApi.ts');await cliApi.status();}
   },{state,botId});
-  if(state==='error')await page.getByText('Connection lost',{exact:true}).waitFor();
+  if(state==='error')await page.locator('.connection-feedback',{hasText:'Reconnecting...'}).waitFor();
   if(state==='approval')await page.getByRole('button',{name:/Run log/}).click();
 }
