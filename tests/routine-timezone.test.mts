@@ -1,0 +1,155 @@
+// Real API -> loop -> tool -> isolated SQLite. Scripted local provider, no live account writes.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, mock, test } from 'node:test';
+import { Hono } from 'hono';
+import { startFakeModel, msg, call } from './parity/fixtures/fake-model.mts';
+const model = await startFakeModel();
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'routine-zone-'));
+Object.assign(process.env, { NODE_ENV: 'test', SWARM_ROLE: 'standalone', SWARM_NO_SCHEDULER: '1', DB_PATH: path.join(dir, 'app.db'), FILES_DIR: path.join(dir, 'files'), SESSION_SECRET: 'routine-zone-fixture', COMPUTER_PROVIDER: 'local', COMPOSIO_API_KEY: '', DIRECT_API_KEY: 'fixture', OPENROUTER_API_KEY: '', LLM_PROVIDER: 'direct', DIRECT_BASE_URL: model.url, DIRECT_MODEL: 'fixture', INKBOX_TUNNEL: '0' });
+const realFetch = globalThis.fetch;
+mock.method(globalThis, 'fetch', async (input: any, init?: any) => {
+  if (String(input?.url ?? input).startsWith(model.url)) return realFetch(input, init);
+  throw new Error('External requests forbidden');
+});
+const { db } = await import('../server/src/db.js');
+(await import('../server/src/agent/subagents.js')).initSubagents();
+(await import('../server/src/agent/rooms.js')).initRooms();
+await import('../server/src/db-config.js');
+const { createBot } = await import('../server/src/bots.js');
+const { appendRow } = await import('../server/src/store.js');
+const { settleAgentJobs } = await import('../server/src/agent/loop.js');
+const { api } = await import('../server/src/routes.js');
+const { toolMap } = await import('../server/src/agent/tools.js');
+const { catchUpNote, missedNote } = await import('../server/src/routines.js');
+const { clockAt, clockOfWall, gapRunNote } = await import('../server/src/lib/schedule-time.js');
+const { skippedNote, supersededNote } = await import('../server/src/routines/overlap.js');
+const app = new Hono().route('/api', api);
+let serial = 0;
+async function fixture() {
+  const userId = `zone-fixture-${++serial}`, token = `zone-session-${serial}`, now = Date.now();
+  db.prepare('INSERT INTO users(id,email,name,created_at) VALUES(?,?,?,?)').run(userId, `${userId}@example.test`, 'Fixture', now);
+  db.prepare('INSERT INTO auth_sessions(token,user_id,created_at,expires_at) VALUES(session_hash(?),?,?,?)').run(token, userId, now, now + 600_000);
+  const bot = createBot(userId, { name: 'Test Bot' });
+  db.prepare("UPDATE bot_setups SET onboarding_status='active',confirmed_at=? WHERE bot_id=?").run(now, bot.id);
+  const headers = { cookie: `swarm_session=${token}`, 'content-type': 'application/json' };
+  assert.equal((await app.request('/api/account/timezone', { method: 'POST', headers, body: JSON.stringify({ timezone: 'Asia/Dubai', expectedUserId: userId }) })).status, 200);
+  return { userId, bot, headers };
+}
+type Fixture = Awaited<ReturnType<typeof fixture>>;
+const args = { name: 'Daily check', prompt: 'Check saved notes', schedule: '0 9 * * *' };
+const routine = (f: Fixture) => db.prepare('SELECT * FROM routines WHERE bot_id=? ORDER BY created_at DESC').get(f.bot.id) as any;
+async function run(f: Fixture, text: string, name: string, arguments_: object) {
+  model.use((_body, index) => ({ output: index ? [msg('The schedule is saved.')] : [call(name, arguments_)] }));
+  const response = await app.request(`/api/bots/${f.bot.id}/messages`, { method: 'POST', headers: f.headers, body: JSON.stringify({ text }) });
+  assert.equal(response.status, 200, await response.text());
+  await settleAgentJobs();
+  const job = db.prepare('SELECT state FROM agent_jobs WHERE bot_id=? ORDER BY created_at DESC LIMIT 1').get(f.bot.id) as any;
+  assert.equal(job.state, 'completed');
+}
+after(async () => { await settleAgentJobs(); await model.close(); mock.restoreAll(); db.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+
+test('create: ungrounded model London is ignored in favor of captured Dubai, with no account overwrite or text logging', async () => {
+  const f = await fixture();
+  await run(f, 'Check my private saved notes daily at 9.', 'create_routine', { ...args, timezone: 'Europe/London' });
+  assert.equal(routine(f).timezone, 'Asia/Dubai');
+  assert.deepEqual(db.prepare('SELECT timezone FROM users WHERE id=?').get(f.userId), { timezone: 'Asia/Dubai' });
+  const observations = db.prepare("SELECT decision,detail FROM gate_observations WHERE user_id=? AND kind='routine_timezone'").all(f.userId) as any[];
+  assert.equal(observations.length, 1);
+  assert.equal(observations[0].decision, 'ignored_unstated_zone');
+  assert.deepEqual(JSON.parse(observations[0].detail), { operation: 'create_routine', suppliedZone: 'Europe/London', effectiveZone: 'Asia/Dubai' });
+  assert.ok(!JSON.stringify(observations).includes('private saved notes'));
+});
+
+test('update: model London with no human zone uses captured Dubai; omission preserves a stored routine zone', async () => {
+  const f = await fixture();
+  await run(f, 'Check my notes at 9 daily.', 'create_routine', args);
+  db.prepare('UPDATE routines SET timezone=? WHERE id=?').run('Europe/London', routine(f).id);
+  await run(f, 'Change the schedule to 10.', 'update_routine', { routine_id: routine(f).id, schedule: '0 10 * * *', timezone: 'Europe/London' });
+  assert.equal(routine(f).timezone, 'Asia/Dubai');
+  db.prepare('UPDATE routines SET timezone=? WHERE id=?').run('Asia/Tokyo', routine(f).id);
+  await run(f, 'Rename the routine to Morning.', 'update_routine', { routine_id: routine(f).id, name: 'Morning' });
+  assert.equal(routine(f).timezone, 'Asia/Tokyo');
+});
+
+test('human London choice is retained for create/update, across later messages and unrelated model guesses', async () => {
+  const f = await fixture();
+  await run(f, 'Check my notes daily at 9; use London time.', 'create_routine', { ...args, timezone: 'Europe/London' });
+  assert.equal(routine(f).timezone, 'Europe/London');
+  await run(f, 'Change the daily check to 10.', 'update_routine', { routine_id: routine(f).id, schedule: '0 10 * * *', timezone: 'Asia/Tokyo' });
+  assert.equal(routine(f).timezone, 'Europe/London', 'an unrelated unsupported guess cannot erase a human choice');
+  await run(f, 'Use Tokyo time for this routine.', 'update_routine', { routine_id: routine(f).id, timezone: 'Asia/Tokyo' });
+  assert.equal(routine(f).timezone, 'Asia/Tokyo');
+  assert.deepEqual(db.prepare('SELECT timezone FROM users WHERE id=?').get(f.userId), { timezone: 'Asia/Dubai' });
+});
+
+test('a later human rejection revokes an earlier named zone', async () => {
+  const f = await fixture();
+  await run(f, 'Check my notes daily at 9; use London time.', 'create_routine', { ...args, timezone: 'Europe/London' });
+  assert.equal(routine(f).timezone, 'Europe/London');
+  await run(f, "Don't use London time for this routine anymore.", 'update_routine', { routine_id: routine(f).id, timezone: 'Europe/London' });
+  assert.equal(routine(f).timezone, 'Asia/Dubai');
+});
+
+for (const origin of ['assistant', 'internal', 'bot', 'streaming', 'tool', 'other-chat', 'other-account', 'archived']) test(`a ${origin} London mention cannot authorize the model zone`, async () => {
+  const f = await fixture();
+  let botId = f.bot.id;
+  if (origin === 'other-chat') botId = createBot(f.userId, { name: 'Other' }).id;
+  if (origin === 'other-account') botId = (await fixture()).bot.id;
+  if (origin === 'tool') appendRow(botId, 'tool-call', { type: 'tool-call', callId: 'fixture', name: 'fetch_url', status: 'done', summary: 'Use London time', args: {} });
+  else appendRow(botId, 'message', { type: 'message', role: origin === 'assistant' ? 'assistant' : 'user', text: 'Use London time.',
+    ...(origin === 'internal' ? { audience: 'internal' as const } : {}), ...(origin === 'streaming' ? { streaming: true } : {}),
+    ...(origin === 'bot' ? { from: { kind: 'bot' as const, id: 'other', name: 'Other Bot' } } : {}) });
+  if (origin === 'archived') db.prepare('UPDATE bots SET generation=generation+1 WHERE id=?').run(botId);
+  await toolMap.get('create_routine')!.impl({ ...args, timezone: 'Europe/London' }, { userId: f.userId, botId: f.bot.id } as any);
+  assert.equal(routine(f).timezone, 'Asia/Dubai');
+});
+
+test('timezone vocabulary matches the proposed zone, not arbitrary place mentions or offsets', async () => {
+  const { namesTimezone } = await import('../server/src/routines/timezone.js');
+  for (const [text, zone] of [
+    ['Use London time', 'Europe/London'], ['I live in the United Arab Emirates', 'Asia/Dubai'],
+    ['My time zone is America/New_York; at 9 please.', 'US/Eastern'], ['Use Asia/Kolkata at 9.', 'Asia/Calcutta'],
+    ['Use New York time', 'America/New_York'], ['Use Japan time', 'Asia/Tokyo'], ['Use UTC', 'Etc/UTC'],
+  ]) assert.equal(namesTimezone(text, zone), true, text);
+  for (const [text, zone] of [
+    ['No zone specified', 'Europe/London'], ['Use Dubai time', 'Europe/London'], ['Use UTC', 'Europe/London'],
+    ['Londoner report', 'Europe/London'], ["Don't use London time", 'Europe/London'], ['Don’t use London time', 'Europe/London'],
+    ['For example Europe/London', 'Europe/London'], ['> Use London time', 'Europe/London'],
+    ['```Use London time```', 'Europe/London'], ['Use Australia time', 'Australia/Sydney'], ['Use CST', 'Asia/Shanghai'],
+  ]) assert.equal(namesTimezone(text, zone), false, text);
+});
+
+test('zone enforcement is account scoped, independent of flag mode, and never logs an invalid raw argument', async () => {
+  const f = await fixture();
+  const { routineTimezone } = await import('../server/src/routines/timezone.js');
+  const { setOverride } = await import('../server/src/lib/flags.js');
+  setOverride(f.userId, 'routine_occurrences', 'off');
+  assert.equal(routineTimezone({ userId: f.userId, botId: f.bot.id, operation: 'create_routine', supplied: 'Europe/London private argument' }), 'Asia/Dubai');
+  const observation = db.prepare("SELECT detail FROM gate_observations WHERE user_id=? AND kind='routine_timezone'").get(f.userId) as any;
+  assert.deepEqual(JSON.parse(observation.detail), { operation: 'create_routine', suppliedZone: null, effectiveZone: 'Asia/Dubai' });
+  assert.throws(() => routineTimezone({ userId: 'foreign-account', botId: f.bot.id, operation: 'create_routine', supplied: 'Europe/London' }), /Bot not found/);
+});
+
+test('routine catch-up, missed and overlap clocks use Dubai time and label UTC fallbacks', () => {
+  const at = Date.parse('2030-06-03T09:00:00Z'), later = at + 3600_000;
+  assert.equal(catchUpNote(later, at, 'Asia/Dubai'), 'Ran at 2:00 PM to catch up on the 1:00 PM run.');
+  assert.equal(skippedNote(later, at, 'Asia/Dubai'), 'Skipped the 2:00 PM run: the 1:00 PM run is waiting for your approval.');
+  assert.equal(supersededNote(later, 'Asia/Dubai'), 'Replaced by the 2:00 PM run because it waited for approval past its next time.');
+  for (const tz of ['UTC', 'Etc/UTC', 'invalid']) {
+    assert.equal(catchUpNote(later, at, tz), 'Ran at 10:00 AM UTC to catch up on the 9:00 AM UTC run.');
+    assert.match(skippedNote(later, at, tz), /10:00 AM UTC run: the 9:00 AM UTC run/);
+    assert.match(supersededNote(later, tz), /10:00 AM UTC run/);
+    for (const count of [1, 2]) for (const ranNewer of [false, true]) for (const oneTime of [false, true]) {
+      const note = missedNote({ count, first: at, last: later, tz, ranNewer, oneTime, windowMinutes: 60 });
+      assert.match(note, /10:00 AM UTC/);
+      assert.ok(!/\d:\d\d [AP]M(?! UTC)/.test(note));
+    }
+  }
+  assert.match(missedNote({ count: 2, first: at, last: later, tz: 'Asia/Dubai', ranNewer: false, oneTime: false, windowMinutes: 60 }), /Mon 1:00 PM to Mon 2:00 PM/);
+  assert.equal(clockAt(at, undefined), '9:00 AM UTC');
+  assert.equal(clockOfWall(at), '9:00 AM', 'the internal UTC frame is not a UTC schedule');
+  assert.equal(gapRunNote('30 2 * * *', 'Europe/Prague', Date.parse('2026-03-29T01:00:00Z')), 'Ran at 3:00 AM: 2:30 AM did not exist on this night because of the clock change.');
+});

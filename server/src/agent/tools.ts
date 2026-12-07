@@ -74,6 +74,7 @@ import { WAIT_TOOLS, WAIT_TOOL_NAMES, waitToolsOffered } from './wait-tools.js';
 import { registerEffects, type EffectClass } from './effects.js';
 import { testRunDraft, withTestRunDrafts } from '../routines/test-run.js';
 import { ROUTINE_FOLLOWUP_TOOLS, ROUTINE_FOLLOWUP_TOOL_NAMES, routineFollowupsOffered } from './tools-routine-followups.js';
+import { routineTimezone } from '../routines/timezone.js';
 
 configureHandoffTools(handoffService);
 configureFlowTools(flowStore, handoffService);
@@ -409,7 +410,7 @@ export const TOOLS: ToolDef[] = [
     label: 'Setting up a routine',
     impl: async (a, ctx) => {
       // R2F-017: without an explicit zone a new routine follows the account time zone, not UTC.
-      const timezone = a.timezone || accountTimezone(ctx.userId);
+      const timezone = routineTimezone({ ...ctx, operation: 'create_routine', supplied: a.timezone });
       // PAR-06 (limit_schedules on): limit:<provider>:once|every runs when that plan limit resets, not on a cron.
       try { if (!isLimitScheduleFor(ctx.botId, a.schedule)) validateRoutineSchedule(a.schedule, timezone); } catch (e: any) { return { output: `Invalid schedule: ${e.message}`, isError: true }; }
       const limit = checkRoutineCreate(ctx.botId, a.schedule, { timezone });
@@ -498,7 +499,8 @@ export const TOOLS: ToolDef[] = [
     impl: async (a, ctx) => {
       const cur = db.prepare('SELECT * FROM routines WHERE id=? AND bot_id=?').get(a.routine_id, ctx.botId) as any;
       if (!cur) return { output: 'No such routine.', isError: true };
-      const next = { ...cur, name: a.name ?? cur.name, prompt: a.prompt ?? cur.prompt, schedule: a.schedule ?? cur.schedule, timezone: a.timezone ?? cur.timezone, enabled: a.enabled === undefined ? cur.enabled : a.enabled ? 1 : 0 };
+      const timezone = routineTimezone({ ...ctx, operation: 'update_routine', supplied: a.timezone, current: cur.timezone });
+      const next = { ...cur, name: a.name ?? cur.name, prompt: a.prompt ?? cur.prompt, schedule: a.schedule ?? cur.schedule, timezone, enabled: a.enabled === undefined ? cur.enabled : a.enabled ? 1 : 0 };
       try { if (!isLimitScheduleFor(ctx.botId, next.schedule)) validateRoutineSchedule(next.schedule, next.timezone); } catch (e: any) { return { output: `Invalid schedule: ${e.message}`, isError: true }; }
       db.prepare('UPDATE routines SET name=?,prompt=?,schedule=?,timezone=?,enabled=? WHERE id=?').run(next.name, next.prompt, next.schedule, next.timezone, next.enabled, cur.id);
       const r = toRoutine(db.prepare('SELECT * FROM routines WHERE id=?').get(cur.id));
