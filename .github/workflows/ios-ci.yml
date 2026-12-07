@@ -5,6 +5,10 @@ name: iOS CI
 on:
   workflow_dispatch:
     inputs:
+      parity_scenarios:
+        description: Space-separated iPhone scenarios to retry; blank runs all
+        type: string
+        default: ''
       parity_only:
         description: Run only parity qualification (reuse existing unit/build receipts)
         type: boolean
@@ -247,6 +251,8 @@ jobs:
             -derivedDataPath build-parity CODE_SIGNING_ALLOWED=NO | tee "$RUNNER_TEMP/build.log" | grep -E "error:|BUILD|\*\*" || true
           grep -q "TEST BUILD SUCCEEDED" "$RUNNER_TEMP/build.log"
       - name: Scenario UI tests (every ParityUITestCase subclass, one demo server per scenario)
+        env:
+          PARITY_SCENARIOS: ${{ inputs.parity_scenarios || '' }}
         working-directory: apple
         run: |
           set -uo pipefail
@@ -255,7 +261,16 @@ jobs:
           mkdir -p "$out"
           xcrun simctl boot "${{ steps.sim.outputs.udid }}" 2>/dev/null || true
           xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}" -b >/dev/null
-          for run_case in $(cd .. && node --import tsx tests/fixtures/parity-scenarios/seed.mts --list ios) connect-dark connect-plan-dark; do
+          available="$(cd .. && node --import tsx tests/fixtures/parity-scenarios/seed.mts --list ios | tr '\n' ' ')"
+          selected="${PARITY_SCENARIOS:-$available}"
+          for name in $selected; do
+            [[ "$name" =~ ^[a-z0-9][a-z0-9-]*$ && " $available " == *" $name "* ]] || { echo 'Unknown parity scenario'; exit 1; }
+          done
+          run_cases="$selected"
+          for name in connect connect-plan; do
+            if [[ " $selected " == *" $name "* ]]; then run_cases="$run_cases $name-dark"; fi
+          done
+          for run_case in $run_cases; do
             name="${run_case%-dark}"
             theme=light
             if [[ "$run_case" == *-dark ]]; then theme=dark; fi

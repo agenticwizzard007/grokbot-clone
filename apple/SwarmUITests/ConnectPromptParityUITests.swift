@@ -63,7 +63,7 @@ final class ConnectPromptWithPlanParityUITests: ParityUITestCase {
         let app = launchScenario()
         assertVisible(["Your week is planned on your Claude plan."])
         // Wait for actual catalog readiness, not merely the absence of a card during loading.
-        let ready = app.webViews.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Uses your Claude")).firstMatch
+        let ready = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Uses your Claude")).firstMatch
         XCTAssertTrue(ready.waitForExistence(timeout: 60), "The demo plan never became usable")
         let webTitle = app.webViews.staticTexts["Connect a plan to start chatting"]
         XCTAssertFalse(webTitle.exists)

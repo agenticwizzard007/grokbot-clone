@@ -11,8 +11,11 @@ final class JobNoteParityUITests: ParityUITestCase {
     override var scenario: String { "jobs" }
 
     func testJobNoteAppears() throws {
-        launchScenario()
+        let app = launchScenario()
         assertVisible()
+        // The reply belongs to an older row. Bring it into the viewport before asking WebKit's
+        // accessibility tree for it; content-visibility may retire offscreen message text.
+        app.webViews.firstMatch.swipeDown()
         assertVisible(["Background job started: price-watch", "Good news: the fare dropped to 412 dollars."], timeout: 20)
         attachScreenshot(named: "job-note")
     }
