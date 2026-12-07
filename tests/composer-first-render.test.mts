@@ -64,7 +64,7 @@ test('model chip renders the Bot saved model before its list loads', () => {
   assert.match(html, /aria-hidden="true"/);
 });
 
-test('model chip labels the plan default only for a complete catalog and retains the saved model while incomplete', () => {
+test('model chip distinguishes errors, incomplete catalogs and a complete catalog missing the saved model', () => {
   const bot = { id: 'catalog-bot', model: 'codex/gpt-6-astra', effort: 'high' };
   const fallback = { id: 'codex/gpt-5.5', name: 'GPT-5.5', short: 'GPT-5.5', author: 'openai', billing: 'plan',
     efforts: ['high', 'medium', 'low'], defaultEffort: 'medium', reasoning: true, vision: true, context: 0 };
@@ -78,6 +78,14 @@ test('model chip labels the plan default only for a complete catalog and retains
   assert.match(incomplete, /model-pill__name[^>]*>GPT-6-Astra</);
   assert.match(incomplete, /Model: GPT-6-Astra,/);
   assert.doesNotMatch(incomplete, /not on this plan|Models unavailable|Model: GPT-5\.5,/);
+  for (const model of [bot.model, null]) {
+    for (const error of ['Sign in to Codex with your ChatGPT plan, then refresh the connection.', 'Update your computer bridge in Models & access before using Codex.']) {
+      const failed = components.render({ ...bot, model }, { ...catalog, status: 'error', error, catalogComplete: false });
+      assert.match(failed, /model-pill__name[^>]*>Models unavailable</);
+      assert.match(failed, /Model: Models unavailable/);
+      assert.doesNotMatch(failed, /Loading models|Model: GPT-6-Astra|Model: GPT-5\.5/);
+    }
+  }
 });
 
 test('model chip restores the last resolved default per account and Bot', t => {

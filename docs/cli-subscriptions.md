@@ -152,6 +152,12 @@ fresh read can return `not-offered`. Failed, aborted or incomplete reads return
 slug and requested effort when availability is unknown, leaving validation to the
 CLI. Fast mode requires a known model row.
 
+Settings validation and model-name lookups wait at most three seconds, then keep
+unknown selections and saved names. A forced refresh arriving during an ordinary
+read waits for it to finish and then refreshes discovery. Limit-related invalidation
+lets shared readers finish with stale data while preventing that data from refilling
+the cache. Explicit connection errors still show "Models unavailable" in the composer.
+
 Bundled discovery warms in the background at boot, retries up to three times with a
 30 second first-attempt budget, retains its last good list and memoizes failures for
 three seconds. Usage resets, cleared plan holds, renewed connections and generation

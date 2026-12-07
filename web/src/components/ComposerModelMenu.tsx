@@ -109,7 +109,7 @@ export const ComposerModelMenu = memo(function ComposerModelMenu({ bot }: { bot:
   const effort = known ? selection.effort : null;
   const loading = models.status === 'loading' || models.status === 'idle';
   const pendingLabel = current ? fallbackShort(current.id, current.short) : /^(codex|claude)\//.test(bot.model ?? '') ? fallbackShort(bot.model!) : 'Loading models';
-  const label = loading ? lastModelLabel(accountId, bot) : !selection.catalogComplete ? pendingLabel : models.status === 'error' || models.error ? 'Models unavailable' : !known ? CHOOSE_MODEL : current ? fallbackShort(current.id, current.short) : (planMode ? 'CLI default' : bot.model ? fallbackShort(bot.model) : CHOOSE_MODEL);
+  const label = models.status === 'error' || models.error ? 'Models unavailable' : loading ? lastModelLabel(accountId, bot) : models.status === 'ready' && !selection.catalogComplete ? pendingLabel : !known ? CHOOSE_MODEL : current ? fallbackShort(current.id, current.short) : (planMode ? 'CLI default' : bot.model ? fallbackShort(bot.model) : CHOOSE_MODEL);
   const rememberedLabel = composerModelLabel(label, models.provider, planMode);
   useEffect(() => { if (known) rememberModelLabel(accountId, bot, rememberedLabel); }, [accountId, bot.id, bot.model, known, rememberedLabel]);
   // Name the plan this model really runs on: a Codex model saved on a Claude account uses the Codex plan.

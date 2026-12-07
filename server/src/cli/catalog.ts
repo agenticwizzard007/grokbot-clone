@@ -109,6 +109,8 @@ interface PendingCatalog {
   promise: Promise<ReturnType<typeof normalize>>;
   waiters: number;
   settled: boolean;
+  forced: boolean;
+  invalidated?: boolean;
 }
 const pending = new Map<string, PendingCatalog>();
 
@@ -116,7 +118,7 @@ const pending = new Map<string, PendingCatalog>();
 export async function planModelAllowed(userId: string, model: string): Promise<boolean> {
   const provider = (['codex', 'claude'] as const).find(p => model.startsWith(`${p}/`));
   if (!provider || model === `${provider}/default`) return true;
-  return (await lookupPlanModel(userId, provider, model)).status !== 'not-offered';
+  return (await lookupPlanModel(userId, provider, model, AbortSignal.timeout(3_000))).status !== 'not-offered';
 }
 
 export interface PlanModelLookup {
@@ -147,7 +149,7 @@ export async function lookupPlanModel(userId: string, provider: CliProvider, mod
   if (signal?.aborted) return unknown();
   let forced = forcedReads.get(key);
   if (!forced || (forced.request.settled && Date.now() - forced.at >= LOOKUP_REFRESH_MS)) {
-    const request: PendingCatalog = { controller: new AbortController(), promise: null!, waiters: 0, settled: false };
+    const request: PendingCatalog = { controller: new AbortController(), promise: null!, waiters: 0, settled: false, forced: true };
     request.promise = cliCatalog(userId, provider, true, request.controller.signal).finally(() => { request.settled = true; });
     forced = { at: Date.now(), request };
     if (forcedReads.size >= 200) {
@@ -384,16 +386,22 @@ export function noteCliRunFinished(userId: string, provider: CliProvider, report
   });
 }
 
-async function loadCatalog(userId: string, provider: CliProvider, force: boolean, signal: AbortSignal | undefined, maxAgeMs: number) {
+async function loadCatalog(userId: string, provider: CliProvider, force: boolean, signal: AbortSignal | undefined, maxAgeMs: number): Promise<ReturnType<typeof normalize>> {
   if (signal?.aborted) throw new Error('CLI request cancelled.');
   const runtime = cliRuntime(userId);
   const key = `${userId}:${runtime}:${provider}`;
   const hit = cache.get(key);
   if (!force && hit && Date.now() - hit.at < (hit.value.complete ? maxAgeMs : Math.min(maxAgeMs, DEGRADED_TTL_MS))) return hit.value;
   let entry = pending.get(key);
+  if (force && entry && !entry.forced && !entry.controller.signal.aborted) {
+    // A shared ordinary read does not satisfy a request to refresh bundled discovery.
+    try { await waitForCatalog(entry, signal); }
+    catch (error) { if (signal?.aborted) throw error; }
+    return loadCatalog(userId, provider, true, signal, maxAgeMs);
+  }
   if (!entry || entry.controller.signal.aborted) {
     const revision = revisions.get(key);
-    const next: PendingCatalog = { controller: new AbortController(), promise: null!, waiters: 0, settled: false };
+    const next: PendingCatalog = { controller: new AbortController(), promise: null!, waiters: 0, settled: false, forced: force };
     next.promise = (async () => {
       const timeoutMs = provider === 'codex' ? 45_000 : 30_000;
       const deadline = setTimeout(() => next.controller.abort(), timeoutMs);
@@ -404,6 +412,7 @@ async function loadCatalog(userId: string, provider: CliProvider, force: boolean
       next.controller.signal.throwIfAborted();
       if (cliRuntime(userId) !== runtime || revisions.get(key) !== revision
         || (selectedCli(userId) !== provider && !usageCliProviders(userId).includes(provider) && !boundToPlan(userId, provider))) throw new Error('The model connection changed. Refresh the model picker.');
+      if (next.invalidated) return { ...value, stale: true };
       if (cache.size >= 200) cache.delete(cache.keys().next().value!);
       if (value.stale) cache.delete(key);
       else cache.set(key, { at: Date.now(), value });
@@ -497,11 +506,11 @@ function clearCatalogEntry(key: string, keepUsage = false) {
 /** Retry after a plan limit or reset without discarding the last real usage observation. */
 export function invalidatePlanModelCatalog(userId: string, provider: CliProvider) {
   const key = `${userId}:${cliRuntime(userId)}:${provider}`;
-  revisions.set(key, (revisions.get(key) ?? 0) + 1);
   cache.delete(key);
-  pending.get(key)?.controller.abort();
+  // Existing waiters may finish, but their pre-invalidation result cannot refill the cache.
+  const request = pending.get(key);
+  if (request) request.invalidated = true;
   pending.delete(key);
-  forcedReads.get(key)?.request.controller.abort();
   forcedReads.delete(key);
 }
 

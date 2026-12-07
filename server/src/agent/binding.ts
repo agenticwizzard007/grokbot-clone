@@ -329,7 +329,7 @@ export function planModelName(userId: string, plan: CliProvider, model: string |
 /** Settings can refresh metadata; admission notices use the safe cached display above. */
 export async function refreshedPlanModelName(userId: string, plan: CliProvider, model: string | null): Promise<string> {
   const id = model?.startsWith(`${plan}/`) ? model : `${plan}/default`;
-  const { info } = await lookupPlanModel(userId, plan, id);
+  const { info } = await lookupPlanModel(userId, plan, id, AbortSignal.timeout(3_000));
   return info?.name ?? planModelName(userId, plan, model);
 }
 

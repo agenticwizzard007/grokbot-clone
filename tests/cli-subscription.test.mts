@@ -42,7 +42,7 @@ const { attachCliSocket, cliStatus, cliRequest, disconnectCli, refreshCli, CLI_O
 const { cliResponsesClient, prepareCliRequest } = await import('../server/src/cli/responses.js');
 const { withNativeTools } = await import('../server/src/cli/native-tools.js');
 const { modelsApi } = await import('../server/src/routes-models.js');
-const { clearCliCatalog, cliCatalog, cliModelCatalog, cliDisplayCatalog, cachedCliCatalog, lookupPlanModel, refreshCliUsage, invalidateSignedOutCliCatalogs } = await import('../server/src/cli/catalog.js');
+const { clearCliCatalog, cliCatalog, cliModelCatalog, cliDisplayCatalog, cachedCliCatalog, lookupPlanModel, planModelAllowed, refreshCliUsage, invalidateSignedOutCliCatalogs } = await import('../server/src/cli/catalog.js');
 const { cliApi } = await import('../server/src/cli/routes.js');
 const { setCodexModelReader, parseCodexModels } = await import('../server/src/cli/codex-models.js');
 // Hermetic by default: the Codex model list comes from the installed CLI, so tests choose it explicitly.
@@ -1622,7 +1622,7 @@ test('availability: aborting all lookup waiters cannot cache a delayed read', as
   assert.equal(cachedCliCatalog(alice, 'claude'), null);
 });
 
-for (const message of ["You've hit your usage limit. Try again later.", 'Too many requests. Rate limit reached.']) test('availability: generation limit failure clears catalog and lookup throttle', async () => {
+for (const message of ["You've hit your usage limit. Try again later.", 'Too many requests. Rate limit reached.', 'Service unavailable']) test('availability: generation limit failure clears catalog and lookup throttle', async () => {
   const bridge = await connect(alice); await choose(alice, 'claude');
   assert.equal((await lookupPlanModel(alice, 'claude', 'claude/missing')).status, 'not-offered');
   bridge.generate = () => { throw new Error(message); };
@@ -1631,6 +1631,64 @@ for (const message of ["You've hit your usage limit. Try again later.", 'Too man
   const catalog = bridge.catalog;
   bridge.catalog = request => { const data = catalog(request); data.models.push({ ...data.models[0], id: 'claude/missing' }); return data; };
   assert.equal((await lookupPlanModel(alice, 'claude', 'claude/missing')).status, 'available');
+});
+
+for (const message of ["You've hit your usage limit. Try again later.", 'Too many requests. Rate limit reached.', 'Service unavailable']) test('availability: generation failure invalidates results without cancelling shared catalog waiters', async () => {
+  const bridge = await connect(alice); await choose(alice, 'claude');
+  const catalog = bridge.catalog; bridge.catalog = () => HOLD;
+  const waiting = Promise.allSettled([cliCatalog(alice, 'claude', true), cliModelCatalog(alice, 'claude'), cliCatalog(alice, 'claude')]);
+  await until(() => bridge.requests.some(request => request.method === 'catalog'), 'shared catalog request');
+  const request = bridge.requests.find(request => request.method === 'catalog')!;
+  bridge.generate = () => { throw new Error(message); };
+  await assert.rejects(cliResponsesClient(alice, 'claude', 3000).responses.create({ ...requestBody(), model: 'claude/default' }));
+  assert.equal(cachedCliCatalog(alice, 'claude'), null);
+  assert.ok(!bridge.requests.some(item => item.method === 'cancel' && item.id === request.id));
+  bridge.catalog = rpc => { const data = catalog(rpc); data.models[0].name = 'Fresh model'; return data; };
+  const fresh = await cliModelCatalog(alice, 'claude');
+  bridge.respond(request.id, catalog(request));
+  for (const outcome of await waiting) {
+    assert.equal(outcome.status, 'fulfilled');
+    if (outcome.status === 'fulfilled') assert.equal(outcome.value.stale, true);
+  }
+  assert.equal(cachedCliCatalog(alice, 'claude'), fresh, 'late invalidated data cannot replace the newer catalog');
+  assert.equal(bridge.requests.filter(item => item.method === 'catalog').length, 2);
+});
+
+test('availability: settings lookups stop after three seconds without cancelling another catalog waiter', { timeout: 5_000 }, async () => {
+  const { refreshedPlanModelName } = await import('../server/src/agent/binding.js');
+  const bridge = await connect(alice); await choose(alice, 'claude');
+  await cliCatalog(alice, 'claude');
+  const catalog = bridge.catalog; bridge.catalog = () => HOLD;
+  const observer = cliCatalog(alice, 'claude', true);
+  const started = performance.now();
+  const [allowed, name] = await Promise.all([
+    planModelAllowed(alice, 'claude/saved-model'),
+    refreshedPlanModelName(alice, 'claude', 'claude/saved-model'),
+  ]);
+  assert.equal(allowed, true);
+  assert.equal(name, 'saved-model');
+  assert.ok(performance.now() - started < 4_500, 'settings must not wait for the full CLI discovery budget');
+  const request = bridge.requests.filter(item => item.method === 'catalog')[1];
+  assert.ok(!bridge.requests.some(item => item.method === 'cancel' && item.id === request.id));
+  bridge.respond(request.id, catalog(request));
+  assert.equal((await observer).complete, true);
+});
+
+test('availability: forced callers wait for an ordinary read and then refresh bundled discovery once', async () => {
+  let reads = 0, release!: (value: unknown) => void;
+  setCodexModelReader(() => ++reads === 1 ? new Promise(resolve => { release = resolve; }) : Promise.resolve(bundledCodex));
+  try {
+    await connect(alice); await choose(alice, 'codex');
+    const ordinary = cliCatalog(alice, 'codex');
+    await until(() => reads === 1, 'ordinary bundled discovery');
+    const forced = Promise.all([cliCatalog(alice, 'codex', true), cliCatalog(alice, 'codex', true)]);
+    release({ models: [{ slug: 'gpt-5.5', display_name: 'GPT-5.5' }] });
+    assert.ok(!(await ordinary).models.some(model => model.id === 'codex/gpt-6-astra'));
+    const refreshed = await forced;
+    assert.equal(reads, 2, 'the forced request must bypass the successful process memory');
+    assert.ok(refreshed.every(value => value.models.some(model => model.id === 'codex/gpt-6-astra')));
+    assert.equal(refreshed[0], refreshed[1]);
+  } finally { setCodexModelReader(async () => { throw new Error('fixture'); }); }
 });
 
 test('availability: crossing a usage reset invalidates model decisions and the forced-read throttle', async () => {
