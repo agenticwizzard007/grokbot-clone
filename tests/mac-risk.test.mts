@@ -58,14 +58,26 @@ const verifierCommands = [
   'kill -9 -1', 'killall Finder', 'shutdown -h now', 'reboot', 'halt', 'pmset sleepnow', 'tccutil reset All',
   'crontab -r', 'crontab -e', 'crontab schedule.txt', 'dscl . -delete /Users/test', 'sysadminctl -deleteUser test', 'passwd',
   'diskutil apfs deleteVolume disk1s1', 'diskutil apfs deleteContainer disk1', 'git push origin +main', 'git push --force-with-lease',
+  ...['python', 'python3.12', 'node', 'ruby', 'perl', 'swift', 'osascript'].flatMap(interpreter => [
+    `${interpreter} -c "print(1)"`, `${interpreter} -e "print(1)"`,
+  ]),
+  'node -e"console.log(1)"', 'node --eval "console.log(1)"', '/usr/bin/ruby -e "puts 1"',
+  ...['sh', 'bash', 'zsh', 'python', 'python3'].flatMap(interpreter => [
+    `${interpreter} script`, `${interpreter} ~/Downloads/Swarm/script`, `${interpreter} -- "~/Downloads/script with spaces"`,
+  ]),
+  'bash -x ./script.sh', '/bin/zsh -f script.zsh', 'python3 -B script.py',
+  'git reset --hard', 'git -C ~/Downloads/Swarm/repo reset --hard HEAD~1', 'git clean', 'git clean -fdx',
+  'sed -i "s/a/b/" ~/Downloads/Swarm/file', 'sed -i.bak "s/a/b/" file', 'sed --in-place "s/a/b/" file',
+  'perl -pi -e "s/a/b/" file', 'perl -pi.bak script.pl file',
+  'fdesetup disable', 'spctl --master-disable', 'nvram boot-args=test',
 ];
 for (const command of verifierCommands) test(`verifier: asks for ${command}`, () => {
   for (const tool of ['shell', 'computer_job_start']) assert.equal(isRiskyMacAction(tool, { command }), true);
 });
-for (const app of ['Terminal', 'iTerm', 'Script Editor', 'Automator', 'Keychain Access', 'System Settings', '/System/Applications/Utilities/Terminal.app', 'com.apple.Terminal']) {
+for (const app of ['Terminal', 'iTerm', 'Script Editor', 'Automator', 'Keychain Access', 'System Settings', '/System/Applications/Utilities/Terminal.app', 'com.apple.Terminal', 'Ghostty', 'Warp', 'Visual Studio Code', '/Applications/Visual Studio Code.app', 'com.microsoft.VSCode']) {
   test(`asks before opening ${app}`, () => assert.equal(isRiskyMacAction('open_app', { app }), true));
 }
-for (const command of ['cat file', 'npm test', 'echo hello > ~/Downloads/Swarm/result.txt', 'echo hello >> "$HOME/Downloads/Swarm/result.txt"', 'echo hello | tee ~/Downloads/Swarm/result.txt', 'rm ~/Downloads/Swarm/output.txt']) {
+for (const command of ['cat file', 'npm test', 'echo hello > ~/Downloads/Swarm/result.txt', 'echo hello >> "$HOME/Downloads/Swarm/result.txt"', 'echo hello | tee ~/Downloads/Swarm/result.txt', 'rm ~/Downloads/Swarm/output.txt', 'python3 --version', 'node --version', 'bash --version', 'git reset --soft HEAD~1', 'sed -n "1p" file']) {
   test(`safe explicit operation: ${command}`, () => assert.equal(isRiskyMacAction('shell', { command }), false));
 }
 test('desktop typing is left to the general computer approval setting', () => {

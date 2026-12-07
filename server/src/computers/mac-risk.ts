@@ -2,7 +2,7 @@
 export function isRiskyMacAction(toolName: string, args: Record<string, unknown> | null | undefined): boolean {
   const a = args ?? {};
   const text = (...keys: string[]) => keys.map(key => typeof a[key] === 'string' ? a[key] as string : '').join(' ');
-  const sensitiveApp = /(?:system\s*(?:settings|preferences)|terminal|iterm|script\s*editor|automator|keychain\s*access)|com\.apple\.(?:systempreferences|terminal|scripteditor2|automator|keychainaccess)/i;
+  const sensitiveApp = /(?:system\s*(?:settings|preferences)|terminal|iterm|ghostty|warp|visual\s*studio\s*code|script\s*editor|automator|keychain\s*access)|com\.apple\.(?:systempreferences|terminal|scripteditor2|automator|keychainaccess)|com\.microsoft\.vscode/i;
   if (toolName === 'open_app') return sensitiveApp.test(text('app'));
   if (['open_browser', 'browser_navigate'].includes(toolName)) return /system\s*(settings|preferences)|x-apple\.systempreferences/i.test(text('url'));
   if (['copy_file_to_mac', 'copy_file', 'delete_file', 'remove_file'].includes(toolName)) {
@@ -16,13 +16,14 @@ export function isRiskyMacAction(toolName: string, args: Record<string, unknown>
   const normalized = command.replace(/["']/g, '');
   // Escaped or expanded command names, substitutions and indirect execution are uncertain.
   if (/[\\`]|\$\(|[<>]\(/.test(command) || /\$/.test(command.replace(/\$HOME(?=\/Downloads\/Swarm(?:\/|\b))/g, '~'))) return true;
-  if (/\b(?:sudo|mkfs(?:\.\w+)?|killall|launchctl|csrutil|osascript|shred|srm|truncate|shutdown|reboot|halt|pmset|tccutil|dscl|sysadminctl|passwd|eval|exec|source)\b/i.test(normalized)) return true;
+  if (/\b(?:sudo|mkfs(?:\.\w+)?|killall|launchctl|csrutil|osascript|shred|srm|truncate|shutdown|reboot|halt|pmset|tccutil|dscl|sysadminctl|passwd|fdesetup|spctl|nvram|eval|exec|source)\b/i.test(normalized)) return true;
   if (/(?:^|[;|&\n])\s*\.\s+|\b(?:ba|z|k)?sh\b[^;\n]*\s-[\w]*c\b/i.test(normalized)) return true;
   if (/\bdiskutil\s+(?:erase\w*|apfs\s+delete\w*)\b|\bdd\b[^;\n]*\bof\s*=|\bdefaults\s+write\b/i.test(normalized)) return true;
   if (/\b(?:chmod|chown)\b[^;\n]*\s-[A-Za-z]*R/.test(normalized)) return true;
   if (/\bkill\s+[^;\n]*(?:-9|SIGKILL)\s+-1\b|\bcrontab\b/i.test(normalized)) return true;
   if (/\bsecurity\s+(?:dump-keychain|find-\S*-password|delete-\S*)\b/i.test(normalized)) return true;
   if (/\bgit\b[^;\n]*\bpush\b[^;\n]*(?:--force(?:[=\s-]|$)|\s-[A-Za-z]*f(?:\s|$)|\s\+\S+)/.test(normalized)) return true;
+  if (/\bgit\b[^;|&\n]*\b(?:reset\s+[^;|&\n]*--hard\b|clean\b)/.test(normalized)) return true;
   if (/\|\s*(?:(?:env|sudo)\s+)?(?:\/\S*\/)?(?:(?:ba|z|k)?sh|python[\d.]*|perl|ruby|node)\b/i.test(normalized)) return true;
   if (/\bfind\b[^;\n]*\s-(?:delete|exec\w*)\b|\brsync\b[^;\n]*--delete\b/i.test(normalized)) return true;
   if (/\b(?:python[\d.]*|perl|ruby|node)\b[\s\S]*\b(?:rmtree|unlink|rmSync|remove)\b/.test(normalized)) return true;
@@ -33,9 +34,16 @@ export function isRiskyMacAction(toolName: string, args: Record<string, unknown>
   for (let i = 0; i < tokens.length; i++) {
     if (/^>>?$/.test(tokens[i]) && !withinSwarm(unquote(tokens[i + 1] ?? ''))) return true;
     const op = unquote(tokens[i]).split('/').pop();
-    if (!['rm', 'cp', 'mv', 'ditto', 'tee'].includes(op ?? '')) continue;
+    const interpreter = /^(?:python[\d.]*|node|ruby|perl|swift|osascript)$/.test(op ?? '');
+    const scriptRunner = /^(?:(?:ba|z)?sh|python[\d.]*)$/.test(op ?? '');
+    if (!interpreter && !scriptRunner && !['rm', 'cp', 'mv', 'ditto', 'tee', 'sed'].includes(op ?? '')) continue;
     const rest: string[] = [];
     for (let j = i + 1; j < tokens.length && !/^[;|&\n>]+$/.test(tokens[j]); j++) rest.push(unquote(tokens[j]));
+    // Inline code and script files can hide arbitrary actions, even inside the Bot folder.
+    if (interpreter && rest.some(token => /^-[^-]*[ce]|^--(?:eval|execute)(?:=|$)/.test(token))) return true;
+    if (scriptRunner && rest.some(token => !token.startsWith('-'))) return true;
+    if ((op === 'sed' || op === 'perl') && rest.some(token => /^-[^-]*i|^--in-place(?:=|$)/.test(token))) return true;
+    if (interpreter || scriptRunner || op === 'sed') continue;
     if (op === 'rm' && rest.some(token => /^-[A-Za-z]*[rR]|^--recursive/.test(token))) return true;
     const paths = rest.filter(token => !token.startsWith('-'));
     if (!paths.length || paths.some(file => !withinSwarm(file))) return true;

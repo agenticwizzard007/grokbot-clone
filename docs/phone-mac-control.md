@@ -113,6 +113,8 @@ Sensitive Mac actions ask for approval even with **Ask before computer use** off
 
 The pure `isRiskyMacAction` classifier covers destructive commands, indirect shell execution, downloaded scripts, sensitive system and account commands, forced git pushes, writes outside `~/Downloads/Swarm`, dotfile writes, and sensitive apps such as Terminal and System Settings. The Mac shell starts at home, so relative file paths ask too. It is conservative for uncertain paths and is an approval classifier, not a shell sandbox.
 
+Inline interpreter code, shell or Python script files, hard git resets, git clean, in-place edits, FileVault and system security commands also ask. Opening Ghostty, Warp or Visual Studio Code asks because those apps can run commands.
+
 Desktop typing, including typing into Terminal with `computer_type` or `computer_key`, is covered by **Ask before computer use** in Settings > Permissions.
 
 ## Remote control switch contract
