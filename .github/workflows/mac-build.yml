@@ -14,6 +14,10 @@ on:
         description: 'Run the parity launch smoke (Debug app, local demo server)'
         type: boolean
         default: false
+      reclaim_ci_builds:
+        description: 'Only remove generated builds in this runner checkout, without downloading actions'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -24,10 +28,29 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  reclaim:
+    name: Reclaim generated Mac CI builds
+    if: github.event_name == 'workflow_dispatch' && inputs.reclaim_ci_builds
+    runs-on: ${{ fromJSON(vars.APPLE_RUNNER || '"macos-15"') }}
+    timeout-minutes: 5
+    steps:
+      - name: Remove only this checkout's generated builds
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$GITHUB_WORKSPACE" in
+            */_work/grokbot-clone/grokbot-clone) ;;
+            *) echo 'Unexpected CI checkout path'; exit 1 ;;
+          esac
+          cd "$GITHUB_WORKSPACE"
+          test -f apple/project.yml
+          rm -rf apple/build-tests apple/build-distribution
+          df -h .
+
   build:
     name: Build, test and package (unsigned)
     # A label event only starts parity-smoke; the nightly run is parity-smoke only.
-    if: github.event.action != 'labeled' && github.event_name != 'schedule'
+    if: inputs.reclaim_ci_builds != true && github.event.action != 'labeled' && github.event_name != 'schedule'
     runs-on: ${{ fromJSON(vars.APPLE_RUNNER || '"macos-15"') }}
     timeout-minutes: 60
     env:
