@@ -98,7 +98,7 @@ function AuthenticatedApp() {
   useEffect(() => {
     const refresh = (message: Event) => {
       const event = (message as CustomEvent).detail;
-      if (event?.type === 'flow') notifyFlow(event.botId);
+      if (event?.type === 'flow') notifyFlow(event.botId, event.version);
       if (event?.type === 'reconnect') for (const bot of useStore.getState().bots) notifyFlow(bot.id);
     };
     window.addEventListener('swarm:event', refresh);

@@ -8,8 +8,11 @@ for (const [name, input] of Object.entries(fixtures)) test(`golden model: ${name
   const actual = JSON.stringify(buildFlowModel(input), null, 2) + '\n';
   assert.equal(actual, fs.readFileSync(new URL(`golden/${name}.json`, import.meta.url), 'utf8'));
   assert.ok(Buffer.byteLength(actual) < 12 * 1024);
-  assert.deepEqual(buildFlowModel(input).lanes.map(l => l.id), ['triggers','inputs','steps','outputs','handoffs']);
-  assert.ok(buildFlowModel(input).lanes.every(l => l.nodes.length <= 5));
+  const model = buildFlowModel(input);
+  assert.equal(model.v, 2);
+  assert.deepEqual(model.lanes.map(l => l.id), ['triggers','inputs','sources','steps','memory','handoffs','outputs']);
+  for (const lane of model.lanes) { assert.ok(lane.nodes.length <= (lane.id === 'steps' ? 12 : 8), lane.id); assert.ok(lane.emptyText, lane.id); }
+  assert.equal(model.lanes[0].nodes[0].kind, 'message');
 });
 test('100 shuffled row orders produce byte identical models', () => {
   const expected = JSON.stringify(buildFlowModel(fixtures.rich));
@@ -33,13 +36,16 @@ test('agent summary expires only when instructions or skills change', () => {
   assert.equal(model(fixtures.rich).source, 'agent+auto');
   const unrelated = structuredClone(fixtures.rich); unrelated.apps = []; assert.equal(model(unrelated).source, 'agent+auto');
   const stale = structuredClone(fixtures.rich); stale.skills[0].body += ' Updated';
-  assert.equal(model(stale).source, 'auto'); assert.equal(model(stale).lanes[2].nodes[0].badge, 'Auto');
+  const steps = model(stale).lanes.find(l => l.id === 'steps')!.nodes;
+  assert.equal(model(stale).source, 'auto'); assert.equal(steps[0].badge, 'From instructions');
+  assert.ok(!steps.some(n => n.badge === 'Agent summary'));
 });
 test('all emitted node kinds have the specified destinations and stable ids', () => {
   const nodes = buildFlowModel(fixtures.rich).lanes.flatMap(l => l.nodes);
-  const targets: Record<string, RegExp> = { routine: /settings\/routines$/, event: /settings\/routines$/, message: /^#bot\/flow-rich$/, inbound_handoff: /details\/flow\?link=/, app: /^#settings\/apps$/, mcp: /^#settings\/mcp$/, knowledge: /settings\/memories$/, suggested_app: /^#apps\/connect$/, suggested_mcp: /^#settings\/mcp$/, step: /details\/setup\/responsibilities$/, skill: /settings\/skills$/, report: /details\/files\/reports$/, files: /details\/files$/, message_out: /^#settings\/messaging$/, task: /details\/tasks$/, handoff_to: /details\/flow\?link=/, handoff_from: /details\/flow\?link=/, loop: /^#loop\// };
+  // Definition nodes only. Runtime nodes (memory, sources, outputs) come from the reader, see server.test.mts.
+  const targets: Record<string, RegExp> = { routine: /settings\/routines$/, event: /settings\/routines$/, message: /^#bot\/flow-rich$/, inbound_handoff: /details\/flow\?link=/, app: /^#settings\/apps$/, mcp: /^#settings\/mcp$/, step: /details\/setup\/responsibilities$/, skill: /settings\/skills$/, handoff_to: /details\/flow\?link=/, handoff_from: /details\/flow\?link=/, loop: /^#loop\// };
   assert.equal(new Set(nodes.map(n => n.id)).size, nodes.length);
-  for (const node of nodes) { assert.match(node.target.hash, targets[node.kind]); assert.ok(node.label.length <= 40); assert.ok((node.detail?.length ?? 0) <= 60); }
+  for (const node of nodes) { assert.match(node.target.hash, targets[node.kind], node.kind); assert.ok(node.label.length <= 60); assert.ok((node.detail?.length ?? 0) <= 240); for (const key of ['state','lastRun','nextRun','lastError']) assert.ok(Object.hasOwn(node, key), key); }
   for (const kind of Object.keys(targets)) assert.ok(nodes.some(n => n.kind === kind), kind);
 });
 test('no network or model calls in pure generation', () => {
@@ -60,12 +66,41 @@ test('routine schedules use plain deterministic labels', () => {
   assert.equal(scheduleLabel('event:GITHUB_NEW_ISSUE'), 'When github new issue');
 });
 
-// HO-Q: count copy is exact and singular-aware. Goldens include new copy hashes.
-test('Outputs use true counts and correct singulars', () => {
-  for (const count of [1, 2, 5, 8]) {
+// v2: outputs are recorded facts from the reader. Definition counts and the purpose never invent nodes.
+test('Outputs lane holds only recorded output nodes; the purpose is a header, not an output', () => {
+  for (const count of [0, 1, 8]) {
     const input = structuredClone(fixtures.rich);
-    input.outputs = { files: count, reports: count, tasks: count, channels: [], purpose: '' };
-    const nodes = buildFlowModel(input).lanes.find(lane => lane.id === 'outputs')!.nodes;
-    assert.deepEqual(nodes.map(node => node.detail), ['report', 'file', 'task'].map(noun => `${count} ${noun}${count === 1 ? '' : 's'}`));
+    input.outputs = { files: count, reports: count, tasks: count, channels: ['chat'], purpose: 'Write weekly reports' };
+    const model = buildFlowModel(input);
+    assert.deepEqual(model.lanes.find(lane => lane.id === 'outputs')!.nodes, []);
+    assert.equal(model.purpose, 'Write weekly reports');
   }
+  const input = structuredClone(fixtures.rich);
+  input.runtime = { outputs: [{ id: 'outputs:report:reports', kind: 'report', label: 'Reports', detail: '1 report. Latest: weekly.md', state: 'ok', target: { hash: '#bot/flow-rich/details/files/reports' } }] };
+  assert.deepEqual(buildFlowModel(input).lanes.find(lane => lane.id === 'outputs')!.nodes.map(n => n.detail), ['1 report. Latest: weekly.md']);
+});
+
+test('lanes keep at most eight nodes and count the rest; the chat trigger is never cut', () => {
+  const model = buildFlowModel(fixtures.many), lane = (id: string) => model.lanes.find(l => l.id === id)!;
+  assert.equal(lane('triggers').nodes.length, 8); assert.equal(lane('triggers').more, 31 - 8); assert.equal(lane('triggers').nodes[0].kind, 'message');
+  assert.equal(lane('inputs').nodes.length, 8); assert.equal(lane('inputs').more, 40 - 8);
+  assert.deepEqual(lane('triggers').nodes.map(n => n.order), [0,1,2,3,4,5,6,7]);
+});
+
+test('empty and missing timezones read as UTC', () => {
+  const input = structuredClone(fixtures.rich);
+  input.routines[0].timezone = ''; input.routines[2].timezone = undefined;
+  const routines = buildFlowModel(input).lanes[0].nodes.filter(n => n.kind === 'routine');
+  assert.deepEqual(routines.map(n => n.detail), ['Mondays 09:00 · UTC', 'Weekdays 08:00 · UTC']);
+});
+
+test('safeText memo keys by hash, keeps only short inputs and stays bounded', async () => {
+  const { safeText, safeTextMemoSize } = await import('../../server/src/flow/facts.js');
+  const long = 'x '.repeat(4000) + 'password=private-value';
+  const before = safeTextMemoSize();
+  assert.doesNotMatch(safeText(long, 8000), /private-value/);
+  assert.equal(safeTextMemoSize(), before, 'inputs over 512 characters are not memoized');
+  assert.equal(safeText('token=abc123 done'), safeText('token=abc123 done'));
+  for (let i = 0; i < 9000; i++) safeText(`label ${i}`);
+  assert.ok(safeTextMemoSize() <= 4000);
 });

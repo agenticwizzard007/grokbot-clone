@@ -1,7 +1,8 @@
 import { observedTurnUsage } from './agent/goals.js';
+import { botRuns, decodeRunCursor } from './activity/bot-runs.js';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import type { AuthVars } from './lib/auth.js';
+import { requireUser, type AuthVars } from './lib/auth.js';
 import { getBotRow } from './store.js';
 import { activityAfter, botActivity, latestActivityId } from './activity/events.js';
 
@@ -42,4 +43,15 @@ activityApi.get('/bots/:id/activity/usage', c => {
   if (!runId || runId.length > 200) return c.json({ error: 'Invalid run.' }, 400);
   c.header('Cache-Control', 'no-store');
   return c.json(observedTurnUsage(userId, bot.id, 0, runId));
+});
+
+const runsQuery = z.object({ limit:z.coerce.number().int().min(1).max(100).default(30), cursor:z.string().max(500).optional(), eventBefore:z.coerce.number().int().min(1).optional() });
+activityApi.get('/bots/:id/runs', requireUser, c => {
+  const userId=c.get('user').id, bot=getBotRow(c.req.param('id'));
+  if(!bot || bot.user_id!==userId) return c.json({error:'Not found'},404);
+  const q=runsQuery.safeParse(c.req.query());
+  if(!q.success) return c.json({error:'Invalid run query.'},400);
+  try { decodeRunCursor(q.data.cursor); } catch { return c.json({error:'Invalid run cursor.'},400); }
+  c.header('Cache-Control','private, no-store');
+  return c.json(botRuns(userId,bot.id,q.data.limit,q.data.cursor,q.data.eventBefore));
 });

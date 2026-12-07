@@ -1,3 +1,4 @@
+import { BotConnections } from '../../flow/BotConnections';
 import { useConfigUI } from '../../configStore';
 import { useEffect, useRef, useState, type ReactNode, lazy, Suspense } from 'react';
 import '../../styles/agent-configuration.css';
@@ -47,7 +48,7 @@ function Items({ label, items }: { label: string; items: string[] }) {
 
 export function AgentConfiguration({ bot, navigation }: { bot: Bot; navigation?: ReactNode }) {
   const userId = useStore(state => state.user?.id);
-  return <>{bot.kind !== 'room' && <FlowCompact botId={bot.id} />}<SetupConfiguration key={JSON.stringify([userId, bot.id])} bot={bot} navigation={navigation} userId={userId} /></>;
+  return <>{bot.kind !== 'room' && <><FlowCompact botId={bot.id} /><BotConnections botId={bot.id} /></>}<SetupConfiguration key={JSON.stringify([userId, bot.id])} bot={bot} navigation={navigation} userId={userId} /></>;
 }
 
 function SetupConfiguration({ bot, navigation, userId }: { bot: Bot; navigation?: ReactNode; userId?: string }) {

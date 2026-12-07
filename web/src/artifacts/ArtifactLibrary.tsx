@@ -7,8 +7,14 @@ import { ArtifactDialog } from './ArtifactViewer';
 import { relativeShort } from '../lib/time';
 import { formatBytes } from '../components/config/ui';
 import './artifacts.css';
+import { useStore } from '../store';
 
 export function ArtifactLibrary({ botId }: { botId?: string }) {
+  const account = useStore(state => state.user?.id);
+  return <ScopedArtifactLibrary key={JSON.stringify([account, botId])} botId={botId} />;
+}
+
+function ScopedArtifactLibrary({ botId }: { botId?: string }) {
   const [files, setFiles] = useState<CollaborativeArtifact[]>([]);
   const [loading, setLoading] = useState(true), [error, setError] = useState('');
   const [query, setQuery] = useState(''), [kind, setKind] = useState('all'), [owner, setOwner] = useState('all');

@@ -1,3 +1,4 @@
+import { safeText } from './facts.js';
 export interface FlowSkill { id: string; name: string; body?: string }
 export interface ExtractedStep { id: string; kind: 'step' | 'skill'; label: string; skillId?: string; order: number }
 export function flowLabel(text: string, max = 40): string {
@@ -28,7 +29,7 @@ export function extractSteps(instructions: string, skills: readonly (FlowSkill |
   }
   if (!items.length) items = lines.flatMap(line => { const match = item.exec(line); return match ? [match[1]] : []; });
   if (!items.length) items = lines.join('\n').split(/(?<=[.!?])\s+|\n+/).map(s => s.trim()).filter(s => imperative.test(s));
-  const result: ExtractedStep[] = items.slice(0, 6).map((label, i): ExtractedStep => ({ id: `steps:step:${i + 1}`, kind: 'step', label: flowLabel(label), order: i })).filter(s => s.label);
+  const result: ExtractedStep[] = items.slice(0, 6).map((label, i): ExtractedStep => ({ id: `steps:step:${i + 1}`, kind: 'step', label: safeText(flowLabel(label.split(/(?<=[.!?;])\s/)[0], 10000), 60), order: i })).filter(s => s.label);
   const sorted = skills.map(skill => typeof skill === 'string' ? { id: skill, name: skill } : skill)
     .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   for (const skill of sorted) {

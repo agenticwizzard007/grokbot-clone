@@ -1,3 +1,4 @@
+import { BotRuns, useBotRuns } from './BotRuns';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Bot } from '@shared/types';
 import { Card, Row, Section } from '../layout';
@@ -35,19 +36,7 @@ function useSettled(ready: boolean) {
 export function BotActivity({ bot }: { bot: Bot }) {
   const tasks = useTasks(bot.id);
   const attention = useNeedsYou(bot.id);
-  const [runs, setRuns] = useState<string | null>(null);
-  useEffect(() => {
-    const controller = new AbortController();
-    fetch('/api/jobs', { credentials: 'include', signal: controller.signal }).then(async response => {
-      if (!response.ok) throw new Error('Runs unavailable');
-      const { jobs } = await response.json() as { jobs?: { bot_id: string; created_at: number }[] };
-      if (!jobs || controller.signal.aborted) return;
-      const since = Date.now() - 7 * 86400000;
-      const count = jobs.filter(job => job.bot_id === bot.id && job.created_at >= since).length;
-      setRuns(`${count}${jobs.length >= 200 && jobs[jobs.length - 1].created_at >= since ? '+' : ''}`);
-    }).catch(() => {});
-    return () => controller.abort();
-  }, [bot.id]);
+  const runData = useBotRuns(bot.id);
   const [analytics, setAnalytics] = useState<BotAnalytics | null>(null);
   // Each section below arrives with its own request. Keep a section out of layout until
   // everything above it has answered, so a list filling in never pushes it down.
@@ -62,10 +51,11 @@ export function BotActivity({ bot }: { bot: Bot }) {
   useEffect(() => { let current = true; configApi.botAnalytics(bot.id, '7d').then(value => { if (current) setAnalytics(value); }).catch(() => {}); return () => { current = false; }; }, [bot.id]);
   return <>
     <Section><div className="pb-activity-stats">
-      <Card><span>Runs this week</span><strong>{runs ?? '-'}</strong><small>Last 7 days</small></Card>
+      <Card><span>Runs this week</span><strong>{runData.count ?? '-'}</strong><small>Last 7 days</small></Card>
       <Card><span>Approvals</span><strong>{attention.items ? attention.items.filter(item => item.type === 'approval').length : '-'}</strong><small>Pending</small></Card>
       <Card><span>Time saved</span><strong>{analytics?.totals ? fmtHours(analytics.totals.minutesSaved) : '-'}</strong><small>Estimated</small></Card>
     </div></Section>
+    <BotRuns data={runData} />
     {bot.kind !== 'room' && <Section><ActivityFeed key={bot.id} botId={bot.id} /></Section>}
     <Reveal shown={feedSettled}><Section title="Activity">
       {(tasks.error || attention.error) && <Row title="Could not refresh" trailing={<button className="cfg-btn cfg-btn--secondary" onClick={() => { tasks.retry(); attention.retry(); }}>Retry</button>} />}

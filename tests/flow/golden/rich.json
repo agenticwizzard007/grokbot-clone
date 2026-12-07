@@ -1,6 +1,7 @@
 {
-  "v": 1,
+  "v": 2,
   "botId": "flow-rich",
+  "purpose": "",
   "version": 1,
   "inputsHash": "0e1b3b6355cb9630d3711b9df5db48c4ed70d64a7deeb194f5091bd5e21fc05b",
   "generatedAt": 0,
@@ -9,184 +10,262 @@
     {
       "id": "triggers",
       "label": "Triggers",
+      "emptyText": "No schedules. This bot runs when you message it.",
       "nodes": [
         {
-          "id": "triggers:routine:weekly",
-          "kind": "routine",
-          "label": "Weekly review",
+          "state": "ok",
+          "lastRun": null,
+          "nextRun": null,
+          "lastError": null,
+          "id": "triggers:message:chat",
+          "kind": "message",
+          "label": "Messages from you",
+          "target": {
+            "hash": "#bot/flow-rich"
+          },
+          "order": 0
+        },
+        {
+          "state": "ok",
+          "lastRun": null,
+          "nextRun": null,
+          "lastError": null,
+          "badge": "Schedule",
+          "detail": "Mondays 09:00 · UTC",
           "target": {
             "hash": "#bot/flow-rich/settings/routines",
             "focus": "routine:weekly"
           },
-          "state": "ok",
-          "detail": "Mondays 09:00"
+          "id": "triggers:routine:weekly",
+          "kind": "routine",
+          "label": "Weekly review",
+          "order": 1
         },
         {
-          "id": "triggers:event:event",
-          "kind": "event",
-          "label": "New issue",
+          "state": "ok",
+          "lastRun": null,
+          "nextRun": null,
+          "lastError": null,
+          "badge": "Event / webhook",
+          "detail": "When an issue opens",
           "target": {
             "hash": "#bot/flow-rich/settings/routines",
             "focus": "routine:event"
           },
-          "state": "ok",
-          "detail": "When an issue opens"
+          "id": "triggers:event:event",
+          "kind": "event",
+          "label": "New issue",
+          "order": 2
         },
         {
-          "id": "triggers:routine:paused",
-          "kind": "routine",
-          "label": "Daily check",
+          "state": "paused",
+          "lastRun": null,
+          "nextRun": null,
+          "lastError": null,
+          "badge": "Paused",
+          "detail": "Weekdays 08:00 · UTC",
           "target": {
             "hash": "#bot/flow-rich/settings/routines",
             "focus": "routine:paused"
           },
-          "state": "disabled",
-          "detail": "Weekdays 08:00",
-          "badge": "Paused"
+          "id": "triggers:routine:paused",
+          "kind": "routine",
+          "label": "Daily check",
+          "order": 3
         },
         {
-          "id": "triggers:message:chat",
-          "kind": "message",
-          "label": "You message me",
-          "target": {
-            "hash": "#bot/flow-rich"
-          },
-          "state": "ok"
-        },
-        {
+          "state": "ok",
+          "lastRun": null,
+          "nextRun": null,
+          "lastError": null,
           "id": "triggers:inbound_handoff:receive",
           "kind": "inbound_handoff",
           "label": "From Review agent",
           "target": {
-            "hash": "#bot/flow-rich/details/flow?link=receive",
-            "focus": "link-source:flow-checker"
+            "hash": "#bot/flow-rich/details/flow?link=receive"
           },
-          "state": "ok"
+          "order": 4
         }
       ],
       "more": 0
     },
     {
       "id": "inputs",
-      "label": "Inputs",
+      "label": "Connections and tools",
+      "emptyText": "No connected apps used yet.",
       "nodes": [
         {
-          "id": "inputs:app:github",
-          "kind": "app",
-          "label": "GitHub",
+          "state": "ok",
+          "lastRun": null,
+          "nextRun": null,
+          "lastError": null,
+          "detail": "Status unknown",
+          "logo": {
+            "kind": "toolkit",
+            "id": "github"
+          },
           "target": {
             "hash": "#settings/apps",
             "focus": "app:github"
           },
-          "state": "ok",
-          "logo": {
-            "kind": "toolkit",
-            "id": "github"
-          }
+          "id": "inputs:app:github",
+          "kind": "app",
+          "label": "GitHub",
+          "order": 0
         },
         {
-          "id": "inputs:mcp:docs",
-          "kind": "mcp",
-          "label": "Reference library",
+          "state": "ok",
+          "lastRun": null,
+          "nextRun": null,
+          "lastError": null,
           "target": {
             "hash": "#settings/mcp",
             "focus": "mcp:docs"
           },
-          "state": "ok",
-          "logo": {
-            "kind": "icon",
-            "id": "server"
-          }
-        },
-        {
-          "id": "inputs:knowledge:knowledge",
-          "kind": "knowledge",
-          "label": "Knowledge",
-          "target": {
-            "hash": "#bot/flow-rich/settings/memories"
-          },
-          "state": "ok",
-          "detail": "2 to 5 memories"
-        },
-        {
-          "id": "inputs:suggested_mcp:catalog",
-          "kind": "suggested_mcp",
-          "label": "Document catalog",
-          "target": {
-            "hash": "#settings/mcp",
-            "focus": "mcp:catalog"
-          },
-          "state": "suggested",
-          "badge": "Suggested",
-          "detail": "Connect",
-          "logo": {
-            "kind": "icon",
-            "id": "catalog"
-          }
-        },
-        {
-          "id": "inputs:suggested_app:googledrive",
-          "kind": "suggested_app",
-          "label": "Google Drive",
-          "target": {
-            "hash": "#apps/connect",
-            "focus": "app:googledrive"
-          },
-          "state": "suggested",
-          "badge": "Suggested",
-          "detail": "Connect",
-          "logo": {
-            "kind": "toolkit",
-            "id": "googledrive"
-          }
+          "id": "inputs:mcp:docs",
+          "kind": "mcp",
+          "label": "Reference library",
+          "order": 1
         }
       ],
       "more": 0
     },
     {
+      "id": "sources",
+      "label": "Sources",
+      "emptyText": "No sources configured or ingested yet.",
+      "nodes": [],
+      "more": 0
+    },
+    {
       "id": "steps",
-      "label": "Steps",
+      "label": "Reasoning and learning",
+      "emptyText": "No reasoning configuration recorded.",
       "nodes": [
         {
-          "id": "steps:step:1",
+          "state": "ok",
+          "lastRun": null,
+          "nextRun": null,
+          "lastError": null,
+          "badge": "From instructions",
+          "id": "steps:step:0",
           "kind": "step",
           "label": "Collect release notes",
           "target": {
             "hash": "#bot/flow-rich/details/setup/responsibilities"
           },
-          "state": "ok",
-          "badge": "Auto"
+          "order": 0
         },
         {
-          "id": "steps:step:2",
+          "state": "ok",
+          "lastRun": null,
+          "nextRun": null,
+          "lastError": null,
+          "badge": "From instructions",
+          "id": "steps:step:1",
           "kind": "step",
           "label": "Compare recent changes",
           "target": {
             "hash": "#bot/flow-rich/details/setup/responsibilities"
           },
-          "state": "ok",
-          "badge": "Auto"
+          "order": 1
         },
         {
-          "id": "steps:step:3",
+          "state": "ok",
+          "lastRun": null,
+          "nextRun": null,
+          "lastError": null,
+          "badge": "From instructions",
+          "id": "steps:step:2",
           "kind": "step",
           "label": "Draft a weekly report",
           "target": {
             "hash": "#bot/flow-rich/details/setup/responsibilities"
           },
-          "state": "ok",
-          "badge": "Auto"
+          "order": 2
         },
         {
-          "id": "steps:skill:verify",
-          "kind": "skill",
-          "label": "Skill: Fact verification",
+          "state": "ok",
+          "lastRun": null,
+          "nextRun": null,
+          "lastError": null,
+          "detail": "1 revision",
           "target": {
             "hash": "#bot/flow-rich/settings/skills",
             "focus": "skill:verify"
           },
+          "id": "steps:skill:verify",
+          "kind": "skill",
+          "label": "Fact verification",
+          "order": 3
+        }
+      ],
+      "more": 0
+    },
+    {
+      "id": "memory",
+      "label": "Memory and knowledge",
+      "emptyText": "No memories or shared knowledge yet.",
+      "nodes": [],
+      "more": 0
+    },
+    {
+      "id": "handoffs",
+      "label": "Handoffs",
+      "emptyText": "No handoffs or loops yet.",
+      "nodes": [
+        {
           "state": "ok",
-          "badge": "Auto"
+          "lastRun": null,
+          "nextRun": null,
+          "lastError": null,
+          "badge": "Suggest",
+          "detail": "Receives work",
+          "target": {
+            "hash": "#bot/flow-rich/details/flow?link=receive",
+            "focus": "link-source:flow-checker"
+          },
+          "logo": {
+            "kind": "bot",
+            "id": "flow-checker"
+          },
+          "id": "handoffs:handoff_from:receive",
+          "kind": "handoff_from",
+          "label": "Review agent",
+          "order": 0
+        },
+        {
+          "state": "ok",
+          "lastRun": null,
+          "nextRun": null,
+          "lastError": null,
+          "badge": "Suggest",
+          "detail": "Sends work",
+          "target": {
+            "hash": "#bot/flow-rich/details/flow?link=send",
+            "focus": "link-source:flow-rich"
+          },
+          "logo": {
+            "kind": "bot",
+            "id": "flow-checker"
+          },
+          "id": "handoffs:handoff_to:send",
+          "kind": "handoff_to",
+          "label": "Review agent",
+          "order": 1
+        },
+        {
+          "state": "ok",
+          "lastRun": null,
+          "nextRun": null,
+          "lastError": null,
+          "id": "handoffs:loop:lp_fixture",
+          "kind": "loop",
+          "label": "Release review loop",
+          "target": {
+            "hash": "#loop/lp_fixture"
+          },
+          "order": 2
         }
       ],
       "more": 0
@@ -194,104 +273,8 @@
     {
       "id": "outputs",
       "label": "Outputs",
-      "nodes": [
-        {
-          "id": "outputs:report:reports",
-          "kind": "report",
-          "label": "Reports",
-          "target": {
-            "hash": "#bot/flow-rich/details/files/reports"
-          },
-          "state": "ok",
-          "detail": "1 report"
-        },
-        {
-          "id": "outputs:files:files",
-          "kind": "files",
-          "label": "Files",
-          "target": {
-            "hash": "#bot/flow-rich/details/files"
-          },
-          "state": "ok",
-          "detail": "3 files"
-        },
-        {
-          "id": "outputs:message_out:chat",
-          "kind": "message_out",
-          "label": "Chat messages",
-          "target": {
-            "hash": "#settings/messaging"
-          },
-          "state": "ok"
-        },
-        {
-          "id": "outputs:message_out:iMessage",
-          "kind": "message_out",
-          "label": "iMessage",
-          "target": {
-            "hash": "#settings/messaging"
-          },
-          "state": "ok"
-        },
-        {
-          "id": "outputs:task:tasks",
-          "kind": "task",
-          "label": "Tasks",
-          "target": {
-            "hash": "#bot/flow-rich/details/tasks"
-          },
-          "state": "ok",
-          "detail": "2 tasks"
-        }
-      ],
-      "more": 0
-    },
-    {
-      "id": "handoffs",
-      "label": "Handoffs",
-      "nodes": [
-        {
-          "id": "handoffs:handoff_from:receive",
-          "kind": "handoff_from",
-          "label": "Review agent",
-          "target": {
-            "hash": "#bot/flow-rich/details/flow?link=receive",
-            "focus": "link-source:flow-checker"
-          },
-          "state": "ok",
-          "badge": "Suggest",
-          "detail": "Receives work",
-          "logo": {
-            "kind": "bot",
-            "id": "flow-checker"
-          }
-        },
-        {
-          "id": "handoffs:handoff_to:send",
-          "kind": "handoff_to",
-          "label": "Review agent",
-          "target": {
-            "hash": "#bot/flow-rich/details/flow?link=send",
-            "focus": "link-source:flow-rich"
-          },
-          "state": "ok",
-          "badge": "Suggest",
-          "detail": "Sends work",
-          "logo": {
-            "kind": "bot",
-            "id": "flow-checker"
-          }
-        },
-        {
-          "id": "handoffs:loop:lp_fixture",
-          "kind": "loop",
-          "label": "Release review loop",
-          "target": {
-            "hash": "#loop/lp_fixture"
-          },
-          "state": "ok"
-        }
-      ],
+      "emptyText": "No files, reports, tasks or sent messages yet.",
+      "nodes": [],
       "more": 0
     }
   ],
