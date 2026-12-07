@@ -18,6 +18,8 @@ on:
       - 'scripts/apple-ios-build-number.mjs'
       - 'scripts/apple-runner.py'
       - 'scripts/apple_signing.py'
+      - 'scripts/apple-signing-*'
+      - 'scripts/apple-testflight-upload.py'
   workflow_dispatch:
     inputs:
       dry_run:
@@ -53,6 +55,9 @@ jobs:
         with:
           clean: true
           persist-credentials: false
+
+      - name: Restore stale CI signing state
+        run: python3 scripts/apple-signing-keychain.py restore-stale
 
       - name: Prepare isolated Apple build files
         run: python3 scripts/apple-runner.py prepare
@@ -92,12 +97,6 @@ jobs:
         if: env.SKIP_RELEASE != 'true'
         with:
           node-version: '22'
-
-      - name: Prepare temporary signing keychain
-        if: env.SKIP_RELEASE != 'true' && env.DRY_RUN == 'false'
-        env:
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: python3 scripts/apple-runner.py keychain --bundle-id so.swarms.app
 
       - name: Write the App Store Connect API key
         if: env.SKIP_RELEASE != 'true' && env.DRY_RUN == 'false'
@@ -156,6 +155,14 @@ jobs:
         if: env.SKIP_RELEASE != 'true'
         run: scripts/apple-xcodegen.sh
 
+      - name: Prepare manual distribution signing
+        if: env.SKIP_RELEASE != 'true' && env.DRY_RUN == 'false'
+        env:
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: node scripts/apple-signing-bootstrap.mjs ios
+
       - name: Archive (unsigned dry run)
         if: env.SKIP_RELEASE != 'true' && env.DRY_RUN == 'true'
         working-directory: apple
@@ -176,18 +183,21 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           set -o pipefail
-          # DEVELOPMENT_TEAM on the command line overrides the team in project.yml.
+          # The bootstrap sets each app/extension profile in the generated project.
           xcodebuild archive -project Swarm.xcodeproj -scheme Swarm-iOS -configuration Release \
             -destination 'generic/platform=iOS' -archivePath "$ARCHIVE" -derivedDataPath "$APPLE_RUN_TEMP/derived-data" \
-            -allowProvisioningUpdates -authenticationKeyPath "$ASC_KEY_PATH" \
-            -authenticationKeyID "$APP_STORE_CONNECT_KEY_ID" -authenticationKeyIssuerID "$APP_STORE_CONNECT_ISSUER_ID" \
-            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic OTHER_CODE_SIGN_FLAGS="--keychain $APPLE_SIGNING_KEYCHAIN" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$APPLE_DISTRIBUTION_IDENTITY" \
+            OTHER_CODE_SIGN_FLAGS="--keychain \"$APPLE_SIGNING_KEYCHAIN\"" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
             2>&1 | python3 ../scripts/apple-release-redact.py | tee "$APPLE_RUN_TEMP/archive.log" | grep -E "error:|warning: .*Swarm/|ARCHIVE|\*\*|Signing|Provisioning" || true
           grep -q "ARCHIVE SUCCEEDED" "$APPLE_RUN_TEMP/archive.log"
 
       - name: Verify the archive
         if: env.SKIP_RELEASE != 'true'
         run: scripts/apple-ios-verify-archive.sh "$ARCHIVE" "$BUILD_NUMBER"
+
+      - name: Verify manual distribution identities and profiles
+        if: env.SKIP_RELEASE != 'true' && env.DRY_RUN == 'false'
+        run: node scripts/apple-signing-bootstrap.mjs verify "$ARCHIVE"
 
       - name: Export and upload to TestFlight
         if: env.SKIP_RELEASE != 'true' && env.DRY_RUN == 'false'
@@ -197,46 +207,16 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           set -o pipefail
-          options="$APPLE_RUN_TEMP/ExportOptions.plist"
-          write_options() {
-            /usr/libexec/PlistBuddy -c "Clear dict" "$options" >/dev/null 2>&1 || true
-            rm -f "$options"
-            /usr/libexec/PlistBuddy \
-              -c "Add :method string app-store-connect" \
-              -c "Add :destination string $1" \
-              -c "Add :teamID string $APPLE_TEAM_ID" \
-              -c "Add :signingStyle string automatic" \
-              -c "Add :manageAppVersionAndBuildNumber bool false" \
-              -c "Add :uploadSymbols bool true" \
-              "$options" >/dev/null 2>&1
-          }
-          export_archive() {
-            xcodebuild -exportArchive -archivePath "$ARCHIVE" -exportOptionsPlist "$options" -exportPath "$APPLE_RUN_TEMP/export" \
-              -allowProvisioningUpdates -authenticationKeyPath "$ASC_KEY_PATH" \
-              -authenticationKeyID "$APP_STORE_CONNECT_KEY_ID" -authenticationKeyIssuerID "$APP_STORE_CONNECT_ISSUER_ID" \
-              2>&1 | python3 scripts/apple-release-redact.py | tee -a "$APPLE_RUN_TEMP/export.log"
-          }
-          # Preferred: export uploads straight to App Store Connect.
-          write_options upload
-          if export_archive && grep -qE "EXPORT SUCCEEDED|Upload succeeded|Uploaded" "$APPLE_RUN_TEMP/export.log"; then
-            echo "::notice title=TestFlight::Build $BUILD_NUMBER uploaded. It appears in App Store Connect > TestFlight after Apple finishes processing."
-            exit 0
-          fi
-          # Fallback: export an .ipa, then upload it with altool and the same API key.
-          echo "::warning::Direct upload from export failed; exporting an .ipa and uploading with altool."
-          write_options export
-          export_archive
-          ipa=$(ls "$APPLE_RUN_TEMP"/export/*.ipa | head -1)
-          cp "$ASC_KEY_PATH" "$API_PRIVATE_KEYS_DIR/AuthKey_${APP_STORE_CONNECT_KEY_ID}.p8"
-          # altool searches ./private_keys first, before any personal home directory.
-          (cd "$APPLE_RUN_TEMP" && xcrun altool --upload-app --type ios --file "$ipa" \
-            --apiKey "$APP_STORE_CONNECT_KEY_ID" --apiIssuer "$APP_STORE_CONNECT_ISSUER_ID") \
-            2>&1 | python3 scripts/apple-release-redact.py
-          echo "::notice title=TestFlight::Build $BUILD_NUMBER uploaded with altool."
+          # Manual local export cannot create/revoke certificates or profiles.
+          xcodebuild -exportArchive -archivePath "$ARCHIVE" -exportOptionsPlist "$APPLE_EXPORT_OPTIONS" \
+            -exportPath "$APPLE_RUN_TEMP/export" \
+            2>&1 | python3 scripts/apple-release-redact.py | tee "$APPLE_RUN_TEMP/export.log"
+          python3 scripts/apple-testflight-upload.py ios 2>&1 | python3 scripts/apple-release-redact.py
+          echo "::notice title=TestFlight::Build $BUILD_NUMBER uploaded. Apple processing follows."
 
       - name: Restore signing state
         if: always()
-        run: python3 scripts/apple-runner.py restore
+        run: python3 scripts/apple-signing-keychain.py restore
 
       - name: Remove the API key
         if: always()

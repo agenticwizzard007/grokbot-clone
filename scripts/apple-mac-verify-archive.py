@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify an archive for App Store export, before distribution re-signing."""
+"""Verify an archive for App Store export, with manual distribution signing."""
 import datetime as dt
 import os
 from pathlib import Path
@@ -86,24 +86,18 @@ def verify(archive, build, dry_run, team):
     require(grants.get("com.apple.developer.applesignin") == ["Default"], "Profile must authorize Sign in with Apple")
     for architecture in ("arm64", "x86_64"):
         details = command("codesign", "--display", "--verbose=4", "--arch", architecture, app, stderr=True).decode()
-        # Automatic archives use development signing; app-store-connect export
-        # chooses the distribution and installer identities, possibly in the cloud.
         authorities = [line.removeprefix("Authority=") for line in details.splitlines() if line.startswith("Authority=")]
         authority = authorities[0] if authorities else ""
-        development = authority.startswith("Apple Development:")
-        require((development or authority.startswith("Apple Distribution:")) and f"TeamIdentifier={team}" in details.splitlines(),
-                "Archive requires an Apple development or distribution identity for the configured team")
-        if not development:
-            require(not profile.get("ProvisionedDevices") and not grants.get("com.apple.security.get-task-allow"),
-                    "Distribution-signed archive requires a distribution profile")
+        require(authority.startswith("Apple Distribution:") and f"TeamIdentifier={team}" in details.splitlines(),
+                "Archive requires an Apple Distribution identity for the configured team")
+        require(not profile.get("ProvisionedDevices") and not grants.get("com.apple.security.get-task-allow"),
+                "Distribution-signed archive requires a distribution profile")
         entitlements = plistlib.loads(command("codesign", "--display", "--arch", architecture, "--entitlements", ":-", app))
         for key, expected in REQUIRED.items():
             require(entitlements.get(key) == expected, f"Missing signed entitlement: {key}")
         identity_keys = {"com.apple.application-identifier", "com.apple.developer.team-identifier", "keychain-access-groups", "com.apple.security.get-task-allow"}
         require(set(entitlements) <= set(REQUIRED) | identity_keys, "Unexpected sandbox entitlement")
-        require(not entitlements.get("com.apple.security.get-task-allow")
-                or (development and grants.get("com.apple.security.get-task-allow") is True),
-                "Archive debugger entitlement is not authorized by its development profile")
+        require(not entitlements.get("com.apple.security.get-task-allow"), "Distribution archive must not allow debugger access")
         require(entitlements.get("com.apple.application-identifier") == f"{team}.{BUNDLE}", "Signed application identifier mismatch")
         require(entitlements.get("com.apple.developer.team-identifier") == team, "Signed team mismatch")
         require(all(group == f"{team}.{BUNDLE}" for group in entitlements.get("keychain-access-groups", [])), "Unexpected shared keychain access")
@@ -114,7 +108,7 @@ if __name__ == "__main__":
         mode = os.environ.get("DRY_RUN")
         require(mode in ("true", "false"), "DRY_RUN must be true or false")
         verify(Path(sys.argv[1]), sys.argv[2], mode == "true", os.environ.get("APPLE_TEAM_ID"))
-        print("Mac App Store archive verified (" + ("unsigned; entitlement template checked" if mode == "true" else "signed sandbox checked; distribution signing occurs at export") + ")")
+        print("Mac App Store archive verified (" + ("unsigned; entitlement template checked" if mode == "true" else "manual distribution signature and sandbox checked") + ")")
     except VerificationError as error:
         print(f"::error::Mac App Store archive: {error}", file=sys.stderr)
         sys.exit(1)

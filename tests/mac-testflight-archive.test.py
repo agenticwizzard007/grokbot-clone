@@ -64,16 +64,12 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual([c[c.index('--arch') + 1] for c in calls], ['arm64', 'x86_64'])
         self.assertIn(('codesign', '--verify', '--deep', '--strict', self.app), self.commands)
 
-    def test_automatic_development_archive_allows_profile_authorized_debugging_before_export(self):
+    def test_development_archive_is_rejected_even_with_profile_authorized_debugging(self):
         self.authority = 'Apple Development: Synthetic'
         self.entitlements['com.apple.security.get-task-allow'] = True
         self.profile['Entitlements'] = dict(self.entitlements)
         self.profile['ProvisionedDevices'] = ['synthetic-build-mac']
-        self.check()
-        calls = [c for c in self.commands if '--entitlements' in c]
-        self.assertEqual([c[c.index('--arch') + 1] for c in calls], ['arm64', 'x86_64'])
-        del self.profile['Entitlements']['com.apple.security.get-task-allow']
-        with self.assertRaisesRegex(ValueError, 'debugger entitlement'): self.check()
+        with self.assertRaisesRegex(ValueError, 'Apple Distribution'): self.check()
 
     def test_rejects_wrong_bundle_build_encryption_and_category(self):
         for key, value in [('CFBundleIdentifier', 'so.swarms.app'), ('CFBundleVersion', '100'), ('ITSAppUsesNonExemptEncryption', True), ('LSApplicationCategoryType', '')]:
@@ -95,8 +91,8 @@ class ArchiveTests(unittest.TestCase):
         self.profile['ProvisionedDevices'] = ['synthetic-device']
         with self.assertRaises(ValueError): self.check()
 
-    def test_development_archives_still_require_the_intended_team_bundle_and_sandbox(self):
-        self.authority = 'Apple Development: Synthetic'
+    def test_distribution_archives_require_the_intended_team_bundle_and_sandbox(self):
+        self.authority = 'Apple Distribution: Synthetic'
         self.signature_team = 'OTHERTEAM1'
         with self.assertRaisesRegex(ValueError, 'configured team'): self.check()
         self.signature_team = self.team

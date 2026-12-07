@@ -20,6 +20,7 @@
     "test:a11y": "node tests/ui-custom/e2e/accessibility-ui.mjs",
     "test:parity": "node --import tsx --test --test-concurrency=1 tests/parity/parity.test.mts",
     "test:mac-testflight": "node --test tests/mac-testflight.test.mjs && python3 -B tests/mac-testflight-archive.test.py",
+    "test:apple-signing": "node --test tests/apple-signing.test.mjs && python3 -B tests/apple-signing.test.py",
     "test:apple-runner": "node --test tests/apple-runner.test.mjs && python3 -B tests/apple-runner.test.py",
     "test:ios-release": "node --test tests/ios-build-number.test.mjs",
     "test:privacy-policy": "node --import tsx --test tests/privacy-policy.test.mts && node tests/privacy-policy-ui.mjs",

@@ -57,23 +57,17 @@ test('workflow serializes uploads, reserves first and gates real credentials and
   assert.doesNotMatch(read('.github/workflows/mac-testflight.yml'), /APPLE_DEVELOPER_ID|SPARKLE_ED_PRIVATE_KEY|notarytool|mac-latest/);
 });
 
-test('Mac archives use automatic development signing and export selects distribution certificates', () => {
+test('Mac archives and exports use the isolated manual signing plan, followed by a separate upload', () => {
   const archive = step('Archive and sign').run, upload = step('Export and upload to TestFlight').run;
   for (const script of [archive, upload]) {
-    for (const arg of ['-allowProvisioningUpdates', '-authenticationKeyPath "$ASC_KEY_PATH"', '-authenticationKeyID "$APP_STORE_CONNECT_KEY_ID"', '-authenticationKeyIssuerID "$APP_STORE_CONNECT_ISSUER_ID"']) assert.ok(script.includes(arg), arg);
-    assert.doesNotMatch(script, /CODE_SIGN_IDENTITY|PROVISIONING_PROFILE(?:_SPECIFIER)?=/);
+    assert.doesNotMatch(script, /allowProvisioningUpdates|authenticationKey/);
+    assert.match(script, /apple-release-redact\.py/);
   }
-  assert.match(archive, /DEVELOPMENT_TEAM="\$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic/);
+  assert.match(archive, /CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="\$APPLE_DISTRIBUTION_IDENTITY"/);
   assert.match(archive, /-scheme Swarm-macOS-AppStore/);
-  assert.match(upload, /method string app-store-connect/);
-  assert.match(upload, /signingStyle string automatic/);
-  assert.doesNotMatch(upload, /Add :(?:signingCertificate|installerSigningCertificate|provisioningProfiles) /);
-  assert.match(upload, /write_options upload/);
-  assert.match(upload, /write_options export/);
-  assert.match(upload, /export\/\*\.pkg/);
-  assert.match(upload, /altool --upload-app --type macos/);
-  assert.match(upload, /manageAppVersionAndBuildNumber bool false/);
-  for (const script of [archive, upload]) assert.match(script, /apple-release-redact\.py/);
+  assert.match(step('Prepare manual distribution signing').run, /apple-signing-bootstrap.mjs mac/);
+  assert.match(upload, /-exportOptionsPlist "\$APPLE_EXPORT_OPTIONS"/);
+  assert.match(upload, /apple-testflight-upload.py macos/);
   for (const item of steps.filter(s => s.run)) {
     const check = spawnSync('bash', ['-n'], { input: item.run, encoding: 'utf8' });
     assert.equal(check.status, 0, `${item.name}: ${check.stderr}`);
