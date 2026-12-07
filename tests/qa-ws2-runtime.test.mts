@@ -285,12 +285,19 @@ test('MF-006: policyFor asks for computer, browser and shell only when the accou
 });
 
 test('MF-006: account preference routes read and validate the setting', async () => {
-  assert.deepEqual(await (await call('GET', '/api/account/preferences')).json(), { askBeforeComputer: false, apiApprovalLevel: 'standard' });
+  assert.deepEqual(await (await call('GET', '/api/account/preferences')).json(), { askBeforeComputer: false, showFullToolDetails: false, apiApprovalLevel: 'standard' });
   const res = await call('PATCH', '/api/account/preferences', { askBeforeComputer: true });
-  assert.deepEqual(await res.json(), { askBeforeComputer: true, apiApprovalLevel: 'standard' });
+  assert.deepEqual(await res.json(), { askBeforeComputer: true, showFullToolDetails: false, apiApprovalLevel: 'standard' });
   assert.equal((await call('PATCH', '/api/account/preferences', { askBeforeComputer: 'yes' })).status, 400);
   assert.equal((await call('PATCH', '/api/account/preferences', { askBeforeComputer: true, extra: 1 })).status, 400);
   assert.equal((await app.request('/api/account/preferences')).status, 401);
+  for (const showFullToolDetails of [true, false]) {
+    assert.equal((await (await call('PATCH', '/api/account/preferences', { showFullToolDetails })).json()).showFullToolDetails, showFullToolDetails);
+    assert.equal((await (await call('GET', '/api/account/preferences')).json()).showFullToolDetails, showFullToolDetails);
+    assert.equal(accountPreferences('other').showFullToolDetails, false);
+  }
+  assert.equal((await call('PATCH', '/api/account/preferences', { showFullToolDetails: 'yes' })).status, 400);
+  assert.equal((await app.request('/api/account/preferences', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ showFullToolDetails: true }) })).status, 401);
   await call('PATCH', '/api/account/preferences', { askBeforeComputer: false });
 });
 
@@ -664,4 +671,17 @@ test('R2F-006: present_draft writes one draft card, no approval and no app call;
   const res = await call('POST', `/api/bots/${bot.id}/cards/${cards[0].seq}/dismiss`);
   assert.equal(res.status, 200);
   assert.equal((listRows(bot.id).find((r) => r.seq === cards[0].seq)!.body as any).status, 'discarded');
+});
+
+
+test('TD-1: run usage is scoped to the signed-in account and the requested bot', async () => {
+  const bot = createBot('owner', { name: 'Usage details' });
+  const other = createBot('other', { name: 'Other usage' });
+  const runId = 'tool-details-usage';
+  db.prepare("INSERT INTO usage_events(user_id,bot_id,job_id,kind,provider,model,input_tokens,output_tokens,cost_usd,cost_source,created_at) VALUES(?,?,?,'chat','fixture','fixture',12,8,0.001,'provider',?)").run('owner', bot.id, runId, Date.now());
+  assert.deepEqual(await (await call('GET', `/api/bots/${bot.id}/activity/usage?run=${runId}`)).json(), { tokens: 20, costUsd: 0.001 });
+  assert.deepEqual(await (await call('GET', `/api/bots/${bot.id}/activity/usage?run=missing`)).json(), { tokens: null, costUsd: null });
+  assert.equal((await call('GET', `/api/bots/${other.id}/activity/usage?run=${runId}`)).status, 404);
+  assert.equal((await app.request(`/api/bots/${bot.id}/activity/usage?run=${runId}`)).status, 401);
+  assert.equal((await call('GET', `/api/bots/${bot.id}/activity/usage`)).status, 400);
 });

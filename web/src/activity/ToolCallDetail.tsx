@@ -1,19 +1,33 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ActivityEvent } from '@shared/activity/types';
-import { redactText } from '@shared/activity/redact';
+import { redactValue } from '@shared/activity/redact';
+import { detailText } from '@shared/activity/details';
+import { useStore } from '../store';
+import { fmtElapsed } from '../components/BrailleSpinner';
 import { ImageViewer } from '../components/MessageAttachments';
 import { artifactDownloadUrl, artifactPreviewUrl } from '../lib/savedFiles';
 
-const PREVIEW = 600;
-
-/** Long text starts truncated; "Show more" reveals the rest that was stored. */
-function Truncated({ text, label }: { text: string; label: string }) {
-  const [all, setAll] = useState(false);
-  const long = text.length > PREVIEW;
+/** The exact redacted text shown here is also the only clipboard payload. */
+function TextBlock({ text, label }: { text: string; label: string }) {
+  const safe = detailText(text) ?? '';
+  const [copied, setCopied] = useState(false);
+  const [error, setError] = useState(false);
+  useEffect(() => { setCopied(false); setError(false); }, [safe]);
   return <>
-    <pre className="tool-detail__pre" aria-label={label}>{all || !long ? text : `${text.slice(0, PREVIEW)}…`}</pre>
-    {long && <button type="button" className="tool-detail__more" aria-expanded={all} onClick={() => setAll(value => !value)}>{all ? 'Show less' : 'Show more'}</button>}
+    <div className="tool-detail__heading"><h4>{label}</h4><button type="button" className="tool-detail__copy" aria-label={`Copy ${label.toLowerCase()}`} onClick={async () => {
+      try { await navigator.clipboard.writeText(safe); setCopied(true); setError(false); }
+      catch { setError(true); }
+    }}>{copied ? 'Copied' : 'Copy'}</button></div>
+    <pre className="tool-detail__pre" aria-label={label} tabIndex={0}>{safe}</pre>
+    {error && <p className="tool-detail__note" role="status">Could not copy. Select the text to copy it.</p>}
   </>;
+}
+
+const SOURCES = { composio: 'Composio', mcp: 'MCP', computer: 'Computer', web: 'Web', swarm: 'Swarm', shell: 'Shell' };
+function timestamp(value: number, timeZone?: string | null) {
+  const options: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit', timeZoneName: 'short' };
+  try { return new Date(value).toLocaleString(undefined, { ...options, ...(timeZone ? { timeZone } : {}) }); }
+  catch { return new Date(value).toLocaleString(undefined, options); }
 }
 
 const ARTIFACT_ID = /^[A-Za-z0-9_-]{1,120}$/;
@@ -38,20 +52,33 @@ function StepImage({ image }: { image: NonNullable<ActivityEvent['image']> }) {
  * Arguments and result for one tool call, collapsed by default. Everything shown
  * was redacted on the server; the client redacts again before rendering.
  */
-export function ToolCallDetail({ event }: { event: ActivityEvent }) {
-  const args = event.argsDetail ? redactText(event.argsDetail) : '';
-  const result = event.result ? redactText(event.result) : '';
-  const summary = event.summary && !['done', 'failed'].includes(event.summary) ? redactText(event.summary) : '';
-  if (!args && !result && !summary && !event.image) return null;
-  return <details className="tool-detail">
-    <summary>Details</summary>
-    <div className="tool-detail__body">
-      <p className="tool-detail__meta">{event.app}{event.source === 'composio' ? ' via Composio' : event.source === 'mcp' ? ' via MCP' : ''} · {event.action}</p>
-      {args && <><h4>Arguments</h4><Truncated text={args} label="Arguments" /></>}
-      {event.status === 'error' && summary && <><h4>Error</h4><p className="tool-detail__error">{summary}</p></>}
+export function ToolCallDetail({ event: raw, defaultOpen = false }: { event: ActivityEvent; defaultOpen?: boolean }) {
+  const event = redactValue(raw) as ActivityEvent;
+  const [open, setOpen] = useState(defaultOpen);
+  useEffect(() => { setOpen(defaultOpen); }, [defaultOpen]);
+  const timeZone = useStore(s => (s.user as { timezone?: string | null } | null)?.timezone);
+  const args = detailText(event.argsDetail ?? event.args);
+  const result = detailText(event.result);
+  const errors = event.errors?.length ? event.errors : event.status === 'error' && event.summary && !['done', 'failed'].includes(event.summary) ? [event.summary] : [];
+  return <details className="tool-detail" open={open}>
+    <summary onClick={e => { e.preventDefault(); setOpen(value => !value); }}>{open ? 'Hide details' : 'Show details'}</summary>
+    {open && <div className="tool-detail__body">
+      <p className="tool-detail__meta">{event.app} via {SOURCES[event.source]} · {event.action}</p>
+      {event.tool !== event.action && <p className="tool-detail__meta">Tool: {event.tool}</p>}
+      <dl className="tool-detail__timing">
+        {event.startedAt != null && <><dt>Started</dt><dd>{timestamp(event.startedAt, timeZone)}</dd></>}
+        {event.completedAt != null && <><dt>Ended</dt><dd>{timestamp(event.completedAt, timeZone)}</dd></>}
+        {event.durationMs != null && <><dt>Duration</dt><dd>{fmtElapsed(event.durationMs)}</dd></>}
+        {event.attempts != null && event.attempts > 1 && <><dt>Attempts</dt><dd>{event.attempts}</dd></>}
+      </dl>
+      {event.status !== 'error' && event.summary && !['done', 'failed'].includes(event.summary) && <><h4>Outcome</h4><p className="tool-detail__note">{event.summary}</p></>}
+      {event.reason && <><h4>Reason</h4><p className="tool-detail__note">{event.reason}</p></>}
+      {args && <><TextBlock text={args} label="Arguments" />{event.argsTruncated !== false && <p className="tool-detail__note">{event.argsTruncated ? 'Long input was shortened when saved.' : 'Older steps may have shortened arguments. All stored input is shown.'}</p>}</>}
+      {errors.map((error, index) => <div key={index}><h4>{errors.length > 1 ? `Error ${index + 1}` : 'Error'}</h4><p className="tool-detail__error">{error}</p></div>)}
+      {event.actions && event.actions.length > 0 && <><h4>Actions and URLs</h4><ul className="tool-detail__actions">{event.actions.map((action, index) => <li key={index}>{action.action}{action.url && <>: {action.url}</>}</li>)}</ul></>}
       {event.image && <><h4>Image</h4><StepImage image={event.image} /></>}
-      {result ? <><h4>Result</h4><Truncated text={result} label="Result" />{event.resultTruncated && <p className="tool-detail__note">Long output was shortened when saved.</p>}</>
+      {result ? <><TextBlock text={result} label="Result" />{event.resultTruncated && <p className="tool-detail__note">Long output was shortened when saved.</p>}</>
         : ['queued', 'running', 'awaiting-approval'].includes(event.status) ? <p className="tool-detail__note">Result appears when the step finishes.</p> : null}
-    </div>
+    </div>}
   </details>;
 }

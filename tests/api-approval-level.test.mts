@@ -293,7 +293,7 @@ test('R11 preferences are account-scoped, partial, validated and default to Stan
   assert.equal((await patch({ apiApprovalLevel: 'anything' })).status, 400);
   assert.equal((await patch({})).status, 400);
   db.prepare('INSERT INTO users(id,email,name,created_at) VALUES (?,?,?,?)').run('other', 'other@example.test', 'Other', Date.now());
-  assert.deepEqual(accountPreferences('other'), { askBeforeComputer: false, apiApprovalLevel: 'standard' });
+  assert.deepEqual(accountPreferences('other'), { askBeforeComputer: false, showFullToolDetails: false, apiApprovalLevel: 'standard' });
 });
 
 

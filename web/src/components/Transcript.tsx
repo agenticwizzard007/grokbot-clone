@@ -1,3 +1,7 @@
+import { useFullToolDetails } from '../lib/toolDetailsPreference';
+import { useActivity } from '../activity/store';
+import { stepRecords } from '../activity/stepRecord';
+import { RunSummary } from '../activity/RunSummary';
 import { useComponentVisible } from '../customization';
 import { useCustomization } from '../customization/store';
 import { previewMessageRows } from '../lib/previewMessages';
@@ -235,10 +239,13 @@ function stepIcon(name: string, status: string): LucideIcon {
   return Wrench;
 }
 
-function Steps({ rows, visibility, computerSeq }: { rows: Row[]; visibility: ComponentVisibility; computerSeq?: number }) {
+function Steps({ rows, visibility, computerSeq, reply = '' }: { rows: Row[]; visibility: ComponentVisibility; computerSeq?: number; reply?: string }) {
   const clean = useDisplayText();
-  const [open, setOpen] = useState(visibility === 'show');
-  useEffect(() => { setOpen(visibility === 'show'); }, [visibility]);
+  const full = useFullToolDetails();
+  const byKey = useActivity(s => s.byKey);
+  const records = useMemo(() => stepRecords(rows, byKey), [rows, byKey]);
+  const [open, setOpen] = useState(full || visibility === 'show');
+  useEffect(() => { setOpen(full || visibility === 'show'); }, [full, visibility]);
   const decisions = useStore(s => s.approvalDecisions);
   // Keep execution visible even when the user collapses completed history.
   const visible = open ? rows : rows.filter(r => stepApprovalOutcome(r.body as ToolCallBody, decisions)
@@ -252,7 +259,7 @@ function Steps({ rows, visibility, computerSeq }: { rows: Row[]; visibility: Com
   const active = runActive || statuses.some(s => ['queued', 'running', 'awaiting-approval'].includes(s));
   const Summary = active ? LoaderCircle
     : statuses.some(s => !['done', 'allowed', 'always', 'denied'].includes(s)) ? CircleAlert : Check;
-  if (visibility === 'hide') return null;
+  if (visibility === 'hide' && !full) return null;
   return (
     <div className={`steps${open ? ' is-open' : ''}`}>
       <button type="button" className="steps__toggle" onClick={() => setOpen(!open)} aria-expanded={open}>
@@ -260,6 +267,7 @@ function Steps({ rows, visibility, computerSeq }: { rows: Row[]; visibility: Com
         <span>Run log · {n} {n === 1 ? 'step' : 'steps'}</span>
         <Icon name="chev_down" size={14} opacity={0.66} className="steps__chev" />
       </button>
+      {open && <RunSummary events={records} reply={reply} complete={!active && !!reply} />}
       {rows.map(row => {
         // Images show inline in the reply instead (RunImages); other files keep this line.
         const saved = savedFileLine(row.body);
@@ -277,21 +285,20 @@ function Steps({ rows, visibility, computerSeq }: { rows: Row[]; visibility: Com
             return <li key={c.callId} className={`step is-${outcome?.status ?? c.status}`}>
               <StepIcon size={14} aria-hidden className="step__icon" />
               <StepApp botId={r.botId} generation={r.generation} seq={r.seq} />
-              <span className="step__label">{clean(appToolLabel(c.name, c.args) ?? c.label)}</span>
+              <span className="step__label">{clean(redactText(appToolLabel(c.name, c.args) ?? c.label))}</span>
               {outcome ? <span className="step__summary">{outcome.label}</span> : <>
               {c.status === 'running' && <span className="step__summary">Running · <ElapsedTimer since={c.startedAt ?? r.createdAt} /></span>}
               {c.status === 'queued' && <span className="step__summary">Queued</span>}
               {c.status === 'awaiting-approval' && <span className="step__summary">Waiting for approval</span>}
-              {c.summary && c.summary !== 'done' && c.summary !== 'failed' && <span className="step__summary">{clean(redactText(c.summary))}</span>}
               {c.status === 'done' && <span className="step__summary">Done{c.startedAt !== undefined && c.completedAt !== undefined ? ` · ${fmtElapsed(c.completedAt - c.startedAt)}` : ''}</span>}
               {c.status === 'error' && <span className="step__summary">Failed{c.startedAt !== undefined && c.completedAt !== undefined ? ` · ${fmtElapsed(c.completedAt - c.startedAt)}` : ''}</span>}
-              {c.status === 'denied' && !c.summary && <span className="step__summary">Not allowed</span>}
+              {c.status === 'denied' && <span className="step__summary">Not allowed</span>}
               {c.status === 'uncertain' && <span className="step__summary">Result unknown</span>}
               {c.status === 'interrupted' && <span className="step__summary">Interrupted</span>}
               </>}
               {c.screenshot && <img className="step__shot" src={c.screenshot} alt="" />}
               {r.seq === computerSeq && <StepComputerControl botId={r.botId} />}
-              <StepDetail botId={r.botId} generation={r.generation} seq={r.seq} />
+              <StepDetail row={r} event={records.find(e => e.seq === r.seq)} defaultOpen={full && open} />
             </li>;
           })}
         </ul>
@@ -338,7 +345,7 @@ function LiveStepsTail({ rows }: { rows: Row[] }) {
         <span key={c.callId} className={`step step--live is-${status}`} data-row-seq={r.seq}>
           <StepIcon size={14} aria-hidden className="step__icon" />
           <StepApp botId={r.botId} generation={r.generation} seq={r.seq} />
-          <span className="step__label">{clean(appToolLabel(c.name, c.args) ?? c.label)}</span>
+          <span className="step__label">{clean(redactText(appToolLabel(c.name, c.args) ?? c.label))}</span>
           <span className="step__summary">{liveStepSummary(c, outcome, r.createdAt)}</span>
         </span>
       </li>;
@@ -793,7 +800,7 @@ export const Transcript = memo(function Transcript({ bot, generation, rows, live
               return (
                 <div key={it.key} className={`group is-${it.side}`} style={height ? { minHeight: height } : undefined}>
                   {it.side === 'left' && <AgentMessageHeading bot={bot} from={it.from} />}
-                  {it.runRows && <Steps rows={it.runRows} visibility={runLog} computerSeq={computerSeq} />}
+                  {it.runRows && <Steps rows={it.runRows} visibility={runLog} computerSeq={computerSeq} reply={it.rows.map(r => (r.body as MessageBody).text ?? '').join(' ')} />}
                   {it.runRows && <RunImages rows={it.runRows} />}
                   {it.from && it.from.kind !== 'bot' && <SenderLabel from={it.from} />}
                   {it.rows.map((r, i) => {

@@ -113,9 +113,11 @@ export function initUiPreferences(db: Database.Database): void {
   db.exec(`CREATE TABLE IF NOT EXISTS account_preferences (
     user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     ask_before_computer INTEGER NOT NULL DEFAULT 0,
+    show_full_tool_details INTEGER NOT NULL DEFAULT 0,
     updated_at INTEGER NOT NULL
   )`);
   const columns = new Set((db.pragma('table_info(account_preferences)') as { name: string }[]).map(c => c.name));
+  if (!columns.has('show_full_tool_details')) db.exec('ALTER TABLE account_preferences ADD COLUMN show_full_tool_details INTEGER NOT NULL DEFAULT 0');
   if (!columns.has('ui_agent_widgets')) db.exec('ALTER TABLE account_preferences ADD COLUMN ui_agent_widgets INTEGER DEFAULT NULL CHECK(ui_agent_widgets IN (0,1))');
   if (!columns.has('ui_widget_cost_cap_usd')) db.exec('ALTER TABLE account_preferences ADD COLUMN ui_widget_cost_cap_usd REAL NOT NULL DEFAULT 1');
   if (!columns.has('ui_agent_apply')) db.exec("ALTER TABLE account_preferences ADD COLUMN ui_agent_apply TEXT NOT NULL DEFAULT 'ask'");

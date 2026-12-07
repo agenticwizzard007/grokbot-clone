@@ -1,5 +1,6 @@
 import { isDraining, registerShutdown, ShutdownPause } from '../lifecycle/shutdown.js';
 import { checkpoint, checkpointToolStart, checkpointToolResult, durableRunsEnabled, parkJob, resumingCheckpoint, checkpointCaptureTools, checkpointPrompt, checkpointVerificationPending, recordCheckpointObservation, safeCheckpointTool, postCheckpointReport, resumeCheckpoint } from './checkpoints.js';
+import { toolReason } from '../activity/details.js';
 import { textApprovalExpired } from '../messaging/store.js';
 import { isReviewApproval } from './review-approvals.js';
 import { apiRunDiagnostic, withApiRunDiagnostics } from './run-diagnostics.js';
@@ -673,7 +674,7 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
         const item = { type: 'function_call', call_id: newId('cli'), name: call.name, arguments: JSON.stringify(call.arguments) };
         appendHistory(botId, [item]);
         const activity = activityFor(item.name, call.arguments);
-        const row = appendRow(botId, 'tool-call', { type: 'tool-call', callId: item.call_id, name: item.name, label: activity.label, status: 'queued', args: call.arguments, ...audience });
+        const row = appendRow(botId, 'tool-call', { type: 'tool-call', callId: item.call_id, name: item.name, label: activity.label, status: 'queued', args: call.arguments, reason: toolReason(call), ...audience });
         toolRows.push(row.seq);
         const state: PendingState = { jobId, computerRevision: currentComputerRevision() ?? localAccess(userId).revision,
           calls: [{ ...item, rowSeq: row.seq }], outputs: [], approvalId: '', depth };
@@ -757,7 +758,7 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
         calls: calls.map((c: any) => {
           const args = safeParse(c.arguments);
           const act = activityFor(c.name, args);
-          const row = appendRow(botId, 'tool-call', { type: 'tool-call', callId: c.call_id, name: c.name, label: act.label, status: 'queued', args, ...audience } satisfies RowBody);
+          const row = appendRow(botId, 'tool-call', { type: 'tool-call', callId: c.call_id, name: c.name, label: act.label, status: 'queued', args, reason: toolReason(c, result.output), ...audience } satisfies RowBody);
           toolRows.push(row.seq);
           return { call_id: c.call_id, name: c.name, arguments: c.arguments, rowSeq: row.seq };
         }),

@@ -188,3 +188,27 @@ test('sidebar step labels fit two lines without cutting a word', async () => {
   assert.ok(long.length <= SIDEBAR_LABEL_MAX && long.endsWith('…'));
   assert.ok('Reading the quarterly planning document and its attached spreadsheets'.startsWith(`${long.slice(0, -1)} `), 'cut at a word boundary');
 });
+
+test('full tool records preserve rationale, retries, images and redaction across snapshots', async () => {
+  const botId = createBot('owner', { name: 'Tool details fixture' }).id;
+  const row = appendRow(botId, 'tool-call', { type: 'tool-call', callId: 'retry-detail', name: 'browser_navigate', label: 'Open page', status: 'running', startedAt: 1000,
+    reason: 'Check the documentation', args: { url: 'https://example.test/?token=synthetic', password: 'synthetic password with spaces', long: 'x'.repeat(5000) } });
+  assert.doesNotMatch(JSON.stringify(row), /synthetic/);
+  updateRow(botId, row.seq, { ...row.body, status: 'error', completedAt: 1500, summary: 'Timeout, password="synthetic password with spaces"' } as any);
+  updateRow(botId, row.seq, { ...row.body, status: 'running', startedAt: 2000 } as any);
+  updateRow(botId, row.seq, { ...row.body, status: 'error', completedAt: 2500, summary: 'Timeout, password="synthetic password with spaces"' } as any);
+  updateRow(botId, row.seq, { ...row.body, status: 'running', startedAt: 2600 } as any);
+  recordToolResult('owner', botId, row.generation, row.seq, { url: 'https://example.test/page', cookie: 'synthetic cookie', text: 'x'.repeat(20000) }, { artifactId: 'fixture-image', filename: 'page.png', href: '', mimeType: 'image/png' });
+  updateRow(botId, row.seq, { ...row.body, status: 'done', startedAt: 2000, completedAt: 3000 } as any);
+  const stored = botActivity('owner', botId)[0];
+  assert.equal(stored.attempts, 3);
+  assert.equal(stored.reason, 'Check the documentation');
+  assert.deepEqual(stored.errors, ['Timeout, password="[redacted]"', 'Timeout, password="[redacted]"']);
+  assert.equal(stored.image?.artifactId, 'fixture-image');
+  assert.equal(stored.resultTruncated, true);
+  assert.ok(stored.argsDetail!.length > 5000);
+  assert.equal(stored.argsTruncated, false);
+  assert.ok(stored.actions?.some(a => a.url?.includes('example.test/page')));
+  assert.doesNotMatch(JSON.stringify(stored), /synthetic/);
+  assert.doesNotMatch((db.prepare('SELECT data FROM activity_events WHERE bot_id=?').get(botId) as any).data, /synthetic/);
+});

@@ -1,3 +1,4 @@
+import { useFullToolDetails } from './lib/toolDetailsPreference';
 import { usePhoneTabs, isPhoneRoot, isPhoneTab } from './customization/layout/usePhoneTabs';
 import { useSidebarDefault } from './customization/layout/useSidebarItems';
 import { useHome } from './customization/layout/useHome';
@@ -68,6 +69,7 @@ const SearchModal = lazy(() => import('./components/modals/SearchModal').then(m 
 const BotSettingsModal = lazy(() => import('./components/config/BotSettingsModal').then(m => ({ default: m.BotSettingsModal })));
 
 function Shell() {
+  useFullToolDetails();
   useEffect(installVoiceShortcut, []);
   useHome();
   useSidebarDefault();

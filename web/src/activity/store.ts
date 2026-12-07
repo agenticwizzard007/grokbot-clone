@@ -1,3 +1,4 @@
+import { redactValue } from '@shared/activity/redact';
 import { create } from 'zustand';
 import type { ActivityEvent, RunHeartbeat } from '@shared/activity/types';
 
@@ -31,7 +32,7 @@ export const useActivity = create<ActivityState>((set) => ({
         const known = byKey[event.key];
         if (known && known.id >= event.id) continue;
         if (!changed) { byKey = { ...byKey }; changed = true; }
-        byKey[event.key] = event;
+        byKey[event.key] = redactValue(event) as ActivityEvent;
       }
       return changed || cursor !== state.cursor ? { byKey, cursor } : {};
     });

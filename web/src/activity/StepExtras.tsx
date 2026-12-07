@@ -1,3 +1,6 @@
+import type { Row } from '@shared/types';
+import type { ActivityEvent } from '@shared/activity/types';
+import { stepRecord } from './stepRecord';
 import './live-activity.css';
 import { useEffect } from 'react';
 import { activityKey, loadBotActivity, useActivity } from './store';
@@ -20,8 +23,8 @@ export function StepApp({ botId, generation, seq }: { botId: string; generation:
 }
 
 /** Expandable arguments and result for a transcript step. */
-export function StepDetail({ botId, generation, seq }: { botId: string; generation: number; seq: number }) {
-  useBotActivityHistory(botId);
-  const event = useActivity(state => state.byKey[activityKey(botId, generation, seq)]);
-  return event ? <ToolCallDetail event={event} /> : null;
+export function StepDetail({ row, event, defaultOpen = false }: { row: Row; event?: ActivityEvent; defaultOpen?: boolean }) {
+  useBotActivityHistory(row.botId);
+  const stored = useActivity(state => state.byKey[activityKey(row.botId, row.generation, row.seq)]);
+  return <ToolCallDetail event={event ?? stepRecord(row, stored)} defaultOpen={defaultOpen} />;
 }

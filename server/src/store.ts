@@ -1,3 +1,4 @@
+import { redactValue } from './activity/redact.js';
 import { approvalDisplayBot } from './agent/approval-display.js';
 import { sortBots } from './bot-order.js';
 import { asksBeforeEveryAction } from './agent/approval-level.js';
@@ -177,6 +178,7 @@ export function appendRow(botId: string, kind: RowKind, body: RowBody): Row {
   assertRunWritable();
   // Transcript rows (and the SSE events and analytics built from them) never hold a decrypted vault value.
   body = scrubVaultDeep(body);
+  if (body.type === 'tool-call') body = redactValue(body) as RowBody;
   // Group turns cannot write cards into a member's chat, except action approvals
   // required by API maximum mode. Questions, connection and draft cards stay excluded.
   if ((kind === 'card' || body.type === 'card') && roomTriggeredJob(botId, (body as { jobId?: unknown }).jobId ?? currentJobId())
@@ -215,6 +217,7 @@ export function appendRow(botId: string, kind: RowKind, body: RowBody): Row {
 export function updateRow(botId: string, seq: number, body: RowBody): Row | null {
   assertRunWritable();
   body = scrubVaultDeep(body);
+  if (body.type === 'tool-call') body = redactValue(body) as RowBody;
   const tx = db.transaction(() => {
     const b = db.prepare('SELECT user_id, generation FROM bots WHERE id=?').get(botId) as any;
     const existing = db.prepare('SELECT * FROM rows WHERE bot_id=? AND generation=? AND seq=?').get(botId, b.generation, seq) as any;
