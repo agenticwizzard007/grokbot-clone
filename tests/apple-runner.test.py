@@ -51,7 +51,7 @@ class KeychainTests(unittest.TestCase):
                 # Rollback never needs a password, login-keychain access, or a default change.
                 rollback = []
                 apple_signing.restore(directory, run=lambda *args: rollback.append(args))
-                self.assertEqual(rollback, [("delete-keychain", Path(state["keychain"])),
+                self.assertEqual(rollback, [("lock-keychain", Path(state["keychain"])), ("delete-keychain", Path(state["keychain"])),
                                            ("list-keychains", "-d", "user", "-s", *previous)])
                 self.assertFalse((directory / "keychain-state.json").exists())
                 self.assertFalse(any(c[0] == "default-keychain" for c in calls + rollback))

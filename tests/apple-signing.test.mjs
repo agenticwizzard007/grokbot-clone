@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtempSync, readFileSync, writeFileSync, rmSync, statSync, mkdirSync, existsSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, rmSync, statSync, mkdirSync, existsSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { X509Certificate, createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import YAML from 'yaml';
-import { AppleAPI, certificateInfo, ensureCertificate, ensureProfile, findBundle, profileCheck, targetGraph, configureTargets, Native, verifyArchive, manualExportOptions, signingEntitlements } from '../scripts/apple-signing-bootstrap.mjs';
+import { AppleAPI, certificateInfo, ensureCertificate, ensureProfile, findBundle, profileCheck, targetGraph, configureTargets, Native, verifyArchive, manualExportOptions, signingEntitlements, command } from '../scripts/apple-signing-bootstrap.mjs';
 import { safeBuildNumberDiagnostic } from '../scripts/apple-ios-build-number.mjs';
 
 const team = 'SYNTHETIC1', future = '2099-01-01T00:00:00Z';
@@ -161,7 +161,7 @@ test('PKCS12 imports grant only signing tools; temporary key files are removed o
     }
     if (exe === 'security' && args[0] === 'import') {
       assert.equal(statSync(args[1]).mode & 0o777, 0o600);
-      assert.deepEqual(args.slice(args.indexOf('-T')), ['-T', '/usr/bin/codesign', '-T', '/usr/bin/productbuild', '-T', '/usr/bin/security']);
+      assert.deepEqual(args.slice(args.indexOf('-T')), ['-T', '/usr/bin/codesign', '-T', '/usr/bin/productbuild', '-T', '/usr/bin/security', '-T', '/usr/bin/xcodebuild']);
       throw new Error('mock import failure');
     }
     return '';
@@ -213,6 +213,7 @@ test('pinned intermediate import is idempotent and a checksum mismatch never rea
   let pem = '', imports = 0;
   const native = new Native(dir, '/isolated/ci.keychain-db', dir, team, (_exe, args) => {
     if (args[0] === 'find-certificate') return pem;
+    if (args[0] === 'set-key-partition-list') return '';
     assert.equal(args[0], 'import'); imports++; pem = cert.toString(); return '';
   });
   const hashes = { [file]: createHash('sha256').update(bytes).digest('hex') };
@@ -224,30 +225,97 @@ test('pinned intermediate import is idempotent and a checksum mismatch never rea
   assert.equal(imports, 1);
 });
 
-test('archive verifier rejects wrong distribution certificate, team, debug access and profile without leaking public extraction files', () => {
+function archiveFixture(mac = false, extension = false, nativeAppleSignIn = true) {
   const folder = mkdtempSync(path.join(dir, 'archive-')), app = path.join(folder, 'Products/Applications/Swarm.app');
-  mkdirSync(app, { recursive: true });
+  const bundleId = mac ? 'so.swarms.app.macos' : target.bundle;
   const plist = object => spawnSync('python3', ['-c', 'import sys,json,plistlib; sys.stdout.buffer.write(plistlib.dumps(json.load(sys.stdin)))'], { input: JSON.stringify(object) }).stdout;
-  writeFileSync(path.join(app, 'Info.plist'), plist({ CFBundleIdentifier: target.bundle }));
-  const plan = { team, fingerprint: info.fingerprint, profiles: { [target.bundle]: { appId: `${team}.${target.bundle}`, uuid: 'profile-uuid' } } };
+  const requested = { ...(nativeAppleSignIn ? { 'com.apple.developer.applesignin': ['Default'] } : {}), ...(mac ? { 'com.apple.security.app-sandbox': true, 'com.apple.security.network.client': true } : {}) };
+  const plan = { team, fingerprint: info.fingerprint, profiles: {} }, profiles = new Map();
+  function add(bundle, id) {
+    const infoPath = path.join(bundle, mac ? 'Contents/Info.plist' : 'Info.plist');
+    mkdirSync(path.dirname(infoPath), { recursive: true });
+    writeFileSync(infoPath, plist({ CFBundleIdentifier: id, CFBundleExecutable: 'Swarm' }));
+    const appId = `${team}.${id}`;
+    plan.profiles[id] = { appId, uuid: id + '-uuid', entitlements: requested };
+    profiles.set(bundle, { UUID: id + '-uuid', TeamIdentifier: [team], ApplicationIdentifierPrefix: [team], ExpirationDate: future,
+      DeveloperCertificates: [record.attributes.certificateContent], Entitlements: { ...(nativeAppleSignIn ? { 'com.apple.developer.applesignin': ['Default'] } : {}),
+        'com.apple.developer.team-identifier': team, [mac ? 'com.apple.application-identifier' : 'application-identifier']: appId } });
+  }
+  add(app, bundleId);
+  if (extension) add(path.join(app, 'PlugIns/Widget.appex'), bundleId + '.widget');
   writeFileSync(path.join(folder, 'manual-signing-plan.json'), JSON.stringify(plan));
-  let signing = info, signedTeam = team, uuid = 'profile-uuid', debugging = false;
-  const run = (exe, args) => {
-    if (exe === 'security') return plist({ UUID: uuid });
-    if (args.includes('--extract-certificates')) { writeFileSync(args[args.indexOf('--extract-certificates') + 1] + '0', signing.cert.raw); return ''; }
-    if (args.includes('--entitlements')) return plist({ 'application-identifier': `${team}.${target.bundle}`, 'com.apple.developer.team-identifier': team, 'get-task-allow': debugging });
-    if (args.includes('--display')) return `Authority=Apple Distribution: Synthetic\nTeamIdentifier=${signedTeam}\n`;
-    return '';
+  const calls = [], state = { signing: info, signedTeam: team, debugging: false, badProfile: false, badNested: false, mutate: () => {} };
+  const run = (exe, args, options = {}) => {
+    calls.push({ exe, args, options });
+    const arch = args[args.indexOf('--architecture') + 1];
+    if (exe === 'lipo') {
+      assert.ok(args[1].endsWith(mac ? '/Contents/MacOS/Swarm' : '/Swarm'));
+      return mac ? 'arm64 x86_64' : 'arm64';
+    }
+    if (exe === 'security') {
+      const bundle = args.at(-1).replace(mac ? '/Contents/embedded.provisionprofile' : '/embedded.mobileprovision', '');
+      return plist({ ...profiles.get(bundle), ...(state.badProfile ? { UUID: 'another-profile' } : {}) });
+    }
+    if (args.includes('--verify')) {
+      for (const flag of ['--deep', '--strict', '--all-architectures']) assert.ok(args.includes(flag));
+      if (state.badNested) throw new Error('Nested framework signature is invalid');
+      return '';
+    }
+    assert.ok(['arm64', 'x86_64'].includes(arch), 'Every display operation selects an architecture');
+    assert.equal(args.includes('--extract-certificates'), false, 'Optional extraction prefix must be bound with =');
+    const extract = args.find(arg => arg.startsWith('--extract-certificates='));
+    if (extract) { if (!state.skipExtraction) writeFileSync(extract.slice('--extract-certificates='.length) + '0', state.signing.cert.raw); return ''; }
+    if (args.includes('--entitlements')) {
+      assert.equal(args[args.indexOf('--entitlements') + 1], ':-'); assert.notEqual(options.stderr, true);
+      const profile = profiles.get(args.at(-1));
+      const entitlements = { ...requested, ...profile.Entitlements, 'get-task-allow': state.debugging };
+      state.mutate(entitlements, arch); return plist(entitlements);
+    }
+    if (args.includes('--display')) {
+      assert.equal(options.stderr, true);
+      return `Authority=Apple Distribution: Synthetic\nTeamIdentifier=${state.signedTeam}\n`;
+    }
+    assert.fail('Unexpected native command');
   };
-  verifyArchive(folder, folder, run);
-  signing = certificateInfo(other, team);
-  assert.throws(() => verifyArchive(folder, folder, run), /differs from the selected/);
-  assert.equal(existsSync(path.join(folder, 'archive-certificate-0')), false);
-  signing = info; signedTeam = 'OTHERTEAM1'; assert.throws(() => verifyArchive(folder, folder, run), /identity\/team/);
-  signedTeam = team; debugging = true; assert.throws(() => verifyArchive(folder, folder, run), /permits debugging/);
-  debugging = false; uuid = 'another-profile'; assert.throws(() => verifyArchive(folder, folder, run), /different provisioning profile/);
+  return { folder, app, state, calls, verify: () => verifyArchive(folder, folder, run) };
+}
+
+test('archive verifier uses joined certificate prefixes, correct output streams and every Mac architecture', () => {
+  const f = archiveFixture(true);
+  f.verify();
+  assert.deepEqual(f.calls.filter(c => c.args.includes('--entitlements')).map(c => c.args[c.args.indexOf('--architecture') + 1]), ['arm64', 'x86_64']);
+  assert.deepEqual(readdirSync(f.folder).filter(n => n.startsWith('archive-certificate-')), []);
+  for (const mutate of [e => delete e['com.apple.security.app-sandbox'], e => e['com.apple.security.network.client'] = false,
+    e => e['com.apple.security.cs.allow-jit'] = true, e => e['com.apple.developer.applesignin'] = [], e => e['get-task-allow'] = true]) {
+    f.state.mutate = (e, arch) => { if (arch === 'x86_64') mutate(e); };
+    assert.throws(f.verify, /sandbox|entitlement|debugging/);
+  }
 });
 
+test('archive verifier still rejects wrong certificate/team/profile and deep nested signature failures', () => {
+  const f = archiveFixture(); f.verify();
+  f.state.skipExtraction = true; assert.throws(f.verify, /did not extract/);
+  assert.deepEqual(readdirSync(f.folder).filter(n => n.startsWith('archive-certificate-')), []);
+  f.state.skipExtraction = false;
+  f.state.signing = certificateInfo(other, team); assert.throws(f.verify, /differs from the selected/);
+  assert.deepEqual(readdirSync(f.folder).filter(n => n.startsWith('archive-certificate-')), []);
+  f.state.signing = info; f.state.signedTeam = 'OTHERTEAM1'; assert.throws(f.verify, /identity\/team/);
+  f.state.signedTeam = team; f.state.debugging = true; assert.throws(f.verify, /permits debugging/);
+  f.state.debugging = false; f.state.badProfile = true; assert.throws(f.verify, /different provisioning profile/);
+  f.state.badProfile = false; f.state.badNested = true; assert.throws(f.verify, /Nested framework signature/);
+});
+
+test('Mac archive without the unauthorized native Apple sign-in entitlement still verifies', () => {
+  const f = archiveFixture(true, false, false); f.verify();
+  f.state.mutate = e => { e['com.apple.developer.applesignin'] = ['Default']; };
+  assert.throws(f.verify, /Unexpected signed entitlement/);
+});
+
+test('embedded app extensions receive their own profile and per-architecture checks', () => {
+  const f = archiveFixture(false, true); f.verify();
+  const bundles = f.calls.filter(c => c.exe === 'codesign' && c.args.includes('--entitlements')).map(c => c.args.at(-1));
+  assert.deepEqual(bundles, [f.app, path.join(f.app, 'PlugIns/Widget.appex')]);
+});
 
 test('Mac profile can disable only Apple sign-in; iOS still requires its grant', () => {
   const key = 'com.apple.developer.applesignin';
@@ -272,4 +340,49 @@ test('Mac missing Apple capability may proceed to profile selection but all othe
   assert.equal((await findBundle(api, mac, 'mac')).id, 'mac');
   await assert.rejects(findBundle(api, mac, 'ios'), /APPLE_ID_AUTH/);
   await assert.rejects(findBundle(api, { ...mac, entitlements: { ...mac.entitlements, 'aps-environment': 'production' } }, 'mac'), /PUSH_NOTIFICATIONS/);
+});
+
+
+test('every keychain tool is preceded by the shared unlock helper and security cannot read a terminal or hang', () => {
+  for (const tool of ['security', 'codesign', 'productbuild', 'xcodebuild', 'altool']) {
+    const calls = [], env = { APPLE_SIGNING_KEYCHAIN: '/synthetic/ci.keychain-db' };
+    const execute = (exe, args, options) => { calls.push({ exe, args, options }); return { status: 0, stdout: '', stderr: '' }; };
+    command(tool, tool === 'security' ? ['find-identity'] : ['--test'], { env }, execute);
+    assert.equal(calls[0].exe, 'python3'); assert.equal(calls[0].args.at(-1), 'unlock');
+    assert.deepEqual(calls[0].options.stdio, ['ignore', 'pipe', 'pipe']);
+    assert.equal(calls[0].options.timeout, 120000);
+    assert.equal(calls[1].exe, tool); assert.deepEqual(calls[1].options.stdio, ['ignore', 'pipe', 'pipe']);
+    if (['security', 'codesign', 'productbuild'].includes(tool)) assert.equal(calls[1].options.timeout, 120000);
+  }
+  let calls = 0;
+  assert.throws(() => command('codesign', ['--sign'], { env: { APPLE_SIGNING_KEYCHAIN: '/synthetic/ci.keychain-db' } }, () => {
+    calls++; return { status: 1, stderr: '::error::CI keychain recovered. Rerun bootstrap.' };
+  }), /Rerun bootstrap/);
+  assert.equal(calls, 1, 'The native tool must not start after unlock fails');
+});
+
+test('native keychain interaction failures name remediation without emitting secret tool output', () => {
+  for (const text of ['User interaction is not allowed', 'errSecInteractionNotAllowed', 'errSecInternalComponent']) {
+    assert.throws(() => command('security', ['import', 'secret-file', '-P', 'synthetic-password'], {}, () => ({ status: 1, stderr: text + ' synthetic-password' })), error => {
+      assert.match(error.message, /refused noninteractive signing/); assert.doesNotMatch(error.message, /synthetic-password/); return true;
+    });
+  }
+});
+
+test('native failures report exact flags and bounded stderr while redacting home paths and credentials', () => {
+  const env = { HOME: '/Users/owner', SYNTHETIC_TOKEN: 'opaque-sensitive-value' };
+  const stderr = 'old line\n'.repeat(30) + '/Users/owner/work/Swarm.app: errSecInternalComponent\npassword=synthetic-password\nopaque-sensitive-value\n';
+  assert.throws(() => command('codesign', ['--display', '--architecture', 'x86_64', '/Users/owner/work/Swarm.app'], { env }, () => ({ status: 1, stderr })), error => {
+    assert.deepEqual(error.diagnostic.command, ['codesign', '--display', '--architecture', 'x86_64', '[HOME]/work/Swarm.app']);
+    assert.match(error.diagnostic.stderrTail, /errSecInternalComponent/);
+    assert.doesNotMatch(JSON.stringify(error.diagnostic), /Users\/owner|synthetic-password|opaque-sensitive-value/);
+    assert.ok(error.diagnostic.stderrTail.split('\n').length <= 20); return true;
+  });
+  for (const [args, secret] of [[['import', 'identity.p12', '-P', 'opaque-import-pass'], 'opaque-import-pass'],
+    [['set-key-partition-list', '-k', 'opaque-cache-pass', '/Users/owner/ci.keychain-db'], 'opaque-cache-pass']]) {
+    assert.throws(() => command('security', args, { env }, () => ({ status: 1, stderr: `security failed: ${secret}` })), error => {
+      assert.doesNotMatch(JSON.stringify(error.diagnostic), new RegExp(secret));
+      assert.equal(error.diagnostic.command[0], 'security'); assert.equal(error.diagnostic.command[1], args[0]); return true;
+    });
+  }
 });

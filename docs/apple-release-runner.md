@@ -44,12 +44,12 @@ The cache is `$HOME/.swarm-ci-signing` (0700), outside checkout and `RUNNER_TEMP
   so an uncertain API response can be recovered without blindly creating another cert.
 
 Each real job prepends only this keychain to the saved user search list and unlocks
-it. Imported keys allow codesign, productbuild and security, with the
+it. Imported keys allow codesign, productbuild, security and xcodebuild, with the
 `apple-tool:,apple:,codesign:` partition list. No helper selects a default keychain,
 reads login-keychain items, imports into login/system keychains, or revokes/deletes
 any Apple certificate/profile. The `always()` step restores the exact prior search
-list, locks the cache, and removes only profiles this job installed. The cache is
-not deleted. Profile cleanup checks inode and content hash, preserving existing
+list, locks the cache, and removes only profiles this job installed. The cache is retained unless its stored password is missing or rejected during
+noninteractive recovery; only the dedicated CI keychain can then be recreated. Profile cleanup checks inode and content hash, preserving existing
 profiles and files replaced by another process.
 
 Before setup, `restore-stale` recovers the durable journal after a killed runner,
@@ -109,7 +109,7 @@ exporting private keys or printing the password:
 
 ```sh
 python3 scripts/apple-signing-keychain.py restore-stale
-security find-identity -p basic "$HOME/.swarm-ci-signing/swarm-ci.keychain-db"
+python3 -c 'import json,pathlib; print(json.dumps(json.loads((pathlib.Path.home()/".swarm-ci-signing/state.json").read_text()), indent=2))'
 ```
 
 Keep a secure backup of the whole 0700 cache. Losing it loses the private keys;
@@ -146,3 +146,54 @@ on 2026-12-07. The schema lists `limit` for bundle-ID capabilities, but the live
 rejects it with `PARAMETER_ERROR.ILLEGAL`; omit it there and on certificate
 relationships. The current iOS archive embeds no extension targets and requires
 only `so.swarms.app`. Future embedded app/extension App IDs are checked explicitly.
+
+
+## Noninteractive keychain preparation
+
+Before each signing operation, the shared helper explicitly unlocks the CI keychain
+with its mode-0600 password file **before** changing keychain settings. Calling
+`set-keychain-settings` on a cache locked by the previous job can itself open a
+macOS password dialog. The helper then sets `-lut 21600` and unlocks again.
+Security commands have `/dev/null` stdin and a 120-second timeout. Known interaction
+errors stop with recovery instructions; no password, private key or raw security
+output is logged. Never enter the login-keychain password for a CI operation.
+
+Both TestFlight workflows invoke `python3 scripts/apple-signing-keychain.py unlock`
+immediately before archive/export. The bootstrap preflights every security and
+codesign operation, and the uploader preflights both tool selection and upload.
+The Developer ID lane uses the same unlock primitive before native signing tools,
+using its job-owned temporary password file. Every private-key import trusts the
+four explicit Apple tools and reapplies `apple-tool:,apple:,codesign:` partitions;
+later public certificate imports reapply them too. Unsigned dry runs do not unlock
+or create signing identities.
+
+At bootstrap, a missing/rejected cached password triggers recovery of exactly
+`~/.swarm-ci-signing/swarm-ci.keychain-db`: restore the prior search list, delete
+only that CI keychain, write a fresh random 0600 password, create/unlock the cache,
+and let bootstrap reuse/create distribution credentials. No Apple-side certificate
+or profile is revoked/deleted. An error during an unlock after bootstrap also
+recovers the cache, but stops the job so a rerun can create a fresh signing plan;
+it never archives with identity metadata from the lost keychain. A certificate
+limit still stops with the public certificate inventory.
+
+All three release workflows recover stale CI state at startup. Always-cleanup
+restores the prior search list, removes the persistent CI entry, and locks it.
+Developer ID cleanup locks and deletes only its temporary job keychain. The login
+and system keychains are never unlocked, read for items, made default or modified.
+
+## Archive verification and native diagnostics
+
+The shared TestFlight verifier inspects each executable architecture explicitly.
+It binds the optional certificate-extraction prefix with
+`--extract-certificates=<prefix>`; a separate argument may be interpreted as another
+bundle path. Entitlement XML is read from stdout using `--entitlements :-`, while
+identity details come from stderr. Each slice must match the selected Apple
+Distribution fingerprint, team, profile and approved entitlements. Mac requires
+sandbox; nested signatures retain deep, strict verification across architectures.
+
+Both signing lanes report a sanitized command argument list and the final 20 lines
+(up to 4096 characters) of stderr when a native tool fails. The shared renderer
+masks credential arguments, known environment credentials, generated passwords,
+JWTs, private-key blocks and absolute home paths before truncating. It never emits
+stdout or falls back to raw output if rendering fails. Interaction failures still
+stop with recovery instructions; timeout diagnostics retain safe partial stderr.
