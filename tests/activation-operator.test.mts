@@ -20,6 +20,11 @@ const {activationRequest}=await import('../server/src/ops/activation-cli.js');
 const {ACTIVATION_FLAG_NAMES,FLAG_METADATA}=await import('../server/src/lib/flag-metadata.js');
 for(const id of ['operator-one','operator-two'])db.prepare('INSERT INTO users(id,email,name,created_at) VALUES (?,?,?,?)').run(id,`${id}@example.test`,id,Date.now());
 service.initializeActivationLedger();
+// C's additive reset-ledger contract, in this isolated fixture only. Production inspect never creates it.
+const {addColumn}=await import('../server/src/db.js');
+addColumn('routines','limit_cleared_through','INTEGER');
+addColumn('bots','plan_account_ref','TEXT');
+db.exec('CREATE TABLE IF NOT EXISTS routine_limit_resets (user_id TEXT NOT NULL REFERENCES users(id), provider TEXT NOT NULL, account_ref TEXT NOT NULL, cleared_at INTEGER NOT NULL, resets_at INTEGER, PRIMARY KEY(user_id,provider,account_ref,cleared_at))');
 const allOn=Object.fromEntries(ACTIVATION_FLAG_NAMES.map(name=>[name,'on']));
 const ids=['operator-one','operator-two'];
 const plan=(changes:Record<string,string>=allOn)=>service.planActivation({accounts:ids,changes,reason:'isolated activation fixture'});
@@ -77,6 +82,12 @@ test('revert retains pending promises and refuses changed source settings',()=>{
   assert.equal((db.prepare("SELECT status FROM routine_followups WHERE source_run_id='accepted-followup'").get() as any).status,status);
   db.prepare("DELETE FROM routine_followups WHERE source_run_id='accepted-followup'").run();
  }
+ db.prepare("UPDATE routines SET schedule='limit:claude:every',created_at=? WHERE id='activation-routine'").run(Date.now()-10000);
+ db.prepare("INSERT INTO routine_limit_resets VALUES (?,'claude','default',?,?)").run(ids[0],Date.now()-1000,Date.now()-1000);
+ assert.equal(service.inspectActivation([ids[0]]).accounts[0].pending.limitResetIntents,1);
+ assert.throws(()=>service.revertActivation({id:p.id,reason:'preserve reset intent'}),/pending work/);
+ db.prepare("UPDATE routines SET limit_cleared_through=? WHERE id='activation-routine'").run(Date.now());
+ assert.equal(service.inspectActivation([ids[0]]).accounts[0].pending.limitResetIntents,0);
  setOverride(ids[1],'turn_retry','log');assert.throws(()=>service.revertActivation({id:p.id,reason:'fixture'}),/Stale revert/);
  for(const id of ids)for(const name of ACTIVATION_FLAG_NAMES)setOverride(id,name,null);
 });
