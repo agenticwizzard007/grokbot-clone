@@ -7,7 +7,7 @@ import { scheduleSlotsBetween } from '../lib/schedule-time.js';
 import { LEARNING_DEFAULTS } from '../knowledge/settings.js';
 import { liveState, parse, runtime, safeText } from './facts.js';
 import { one, rows } from './storage.js';
-import { botToolUses, definitionToolkits, readBotUsage, toolkitOfSlug, type DefinitionSources } from './usage.js';
+import { botToolUses, connectedToolkits, definitionToolkits, readBotUsage, toolkitOfSlug, type DefinitionSources } from './usage.js';
 import { hashValue } from './hash.js';
 import { LANE_CAP, scheduleLabel, timezoneOf, type FlowInputs } from './build.js';
 import type { FlowLaneId, FlowNode } from './model-types.js';
@@ -48,7 +48,7 @@ export function readBotDefinition(userId: string, bot: any, time = Date.now()): 
   const { brief, skills: skillRows, routines: routineRows, sources: definition } = readDefinitionRows(botId);
   const calls = botToolUses(botId);
   const usage = readBotUsage(userId,botId,definition,calls);
-  const extra = new Set(usage.apps.map(a=>a.id));
+  const extra = new Set([...usage.apps.map(a=>a.id),...connectedToolkits(userId)]);
   const laneNodes: Partial<Record<FlowLaneId,FlowNode[]>> = {};
   const node = (lane:FlowLaneId,kind:FlowNode['kind'],id:string,label:string,detail:string,hash:string,extra:Partial<FlowNode>={}) => {
     const n:FlowNode={id:`${lane}:${kind}:${id}`,kind,label:safeText(label,60),detail:safeText(detail),state:'ok',target:{hash},...extra};
@@ -86,7 +86,7 @@ export function readBotDefinition(userId: string, bot: any, time = Date.now()): 
     const sources:string[]=definitionToolkits({text:r.prompt,eventSlugs:r.schedule.startsWith('event:')?[r.schedule.slice(6)]:[],checkSlugs:[]},extra);
     if (/\b(?:web pages?|websites?|https?:\/\/)/i.test(r.prompt)) sources.push('Web pages');
     for(const c of configuredChecks) {
-      if(c.toolSlug) { const id=toolkitOfSlug(c.toolSlug,{trusted:true,extra}); if(id) sources.push(id); }
+      if(c.toolSlug) { const id=toolkitOfSlug(c.toolSlug,{extra}); if(id) sources.push(id); }
       else sources.push(c.source==='page'?'Web pages':c.source==='feed'?'RSS feeds':'Routine run history');
     }
     for(const source of new Set(sources)) node('sources','source',`${r.id}:${source}`,usage.apps.find(a=>a.id===source)?.name??source,

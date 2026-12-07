@@ -5,7 +5,7 @@ import { appName } from '../tool-activity.js';
 import { LEARNING_DEFAULTS } from '../knowledge/settings.js';
 import { parse, safeText } from './facts.js';
 import { one, rows } from './storage.js';
-import { definitionToolkits, toolkitOfSlug } from './usage.js';
+import { connectedToolkits, definitionToolkits, toolkitOfSlug } from './usage.js';
 import { readDefinitionRows } from './read.js';
 import { scheduleLabel, timezoneOf } from './build.js';
 import { extractSteps } from './extract-steps.js';
@@ -36,6 +36,8 @@ export function getFlowDefinition(userId: string, botId: string): FlowDefinition
   const bot = db.prepare('SELECT * FROM bots WHERE id=? AND user_id=?').get(botId, userId) as Record<string, any> | undefined;
   if (!bot || bot.kind === 'room') throw new FlowError('not_found', 'Agent not found.', 404);
   const { brief, skills, routines, sources } = readDefinitionRows(botId);
+  // Connections only validate explicit slugs; their status is runtime and is not exported.
+  const connected = connectedToolkits(userId);
   const triggers: FlowDefinition['triggers'] = [{ kind: 'message', label: 'Messages from you', detail: 'Chat', enabled: true }];
   const read: FlowDefinition['sources'] = [];
   for (const r of routines) {
@@ -43,10 +45,10 @@ export function getFlowDefinition(userId: string, botId: string): FlowDefinition
     triggers.push({ kind: event ? 'event' : 'schedule', label: safeText(r.name, 60), detail: event ? scheduleLabel(r.schedule) : `${scheduleLabel(r.schedule)} · ${timezoneOf(r.timezone)}`, enabled: !!r.enabled });
     const checks = parse<{ source?: string; toolSlug?: string }[]>(r.checks, []);
     if (checks.length) triggers.push({ kind: 'watch', label: safeText(`Watch: ${r.name}`, 60), detail: `${checks.length} source${checks.length === 1 ? '' : 's'} checked before running`, enabled: !!r.enabled });
-    for (const c of checks) read.push({ label: c.toolSlug ? appName(toolkitOfSlug(c.toolSlug, { trusted: true }) ?? '') ?? 'App' : c.source === 'page' ? 'Web pages' : c.source === 'feed' ? 'RSS feeds' : 'Routine run history', detail: safeText(r.name, 120) });
+    for (const c of checks) read.push({ label: c.toolSlug ? appName(toolkitOfSlug(c.toolSlug, { extra: connected }) ?? '') ?? 'App' : c.source === 'page' ? 'Web pages' : c.source === 'feed' ? 'RSS feeds' : 'Routine run history', detail: safeText(r.name, 120) });
   }
   const connections: FlowDefinition['connections'] = [
-    ...definitionToolkits(sources).sort().map(id => ({ kind: 'app' as const, name: safeText(appName(id) ?? id, 60) })),
+    ...definitionToolkits(sources, connected).sort().map(id => ({ kind: 'app' as const, name: safeText(appName(id) ?? id, 60) })),
     ...listMcpServers(userId).filter(s => s.config.botIds?.includes(botId)).map(s => ({ kind: 'mcp' as const, name: safeText(s.config.name, 60) })).sort((a, b) => a.name.localeCompare(b.name)),
   ];
   const settings = (owner: string) => parse<Record<string, unknown>>(one('knowledge_learning_settings', 'SELECT settings FROM knowledge_learning_settings WHERE user_id=? AND bot_id=?', userId, owner)?.settings, {});

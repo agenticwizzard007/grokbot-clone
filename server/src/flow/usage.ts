@@ -23,16 +23,21 @@ export function botToolUses(botId: string): ToolUse[] {
 const CATALOG = new Set([...APP_CATEGORIES.flatMap(c => c.slugs), 'hackernews']);
 const known = (id: string, extra: ReadonlySet<string>) => CATALOG.has(id) || extra.has(id) || isKnownToolkit(id);
 const SLUG = /^[A-Z][A-Z0-9]*_[A-Z0-9_]+$/;
+// Times, numbers and periods are not actions: 9AM, 0900, 30M, Q3, 2026.
+const NOT_ACTION = /^(?:\d+[a-z]{0,3}|q[1-4]|h[12]|fy\d{2,4})$/;
 /**
  * Toolkit of an app action slug such as GMAIL_SEND_EMAIL or MICROSOFT_TEAMS_SEND_MESSAGE.
- * The longest known prefix wins. Recorded calls and configured triggers fall back to the first segment,
- * because they name an action that actually exists. Text references must name a known toolkit.
+ * The toolkit must be known: the catalog or curated list, the account's connections, or this bot's
+ * recorded calls (passed in extra). The longest known prefix wins. The remainder must read as an
+ * action, so time-like tokens such as MONDAY_9AM are not slugs. Only a recorded call (`recorded`)
+ * may name a toolkit outside those sets, because the call itself proves the action exists.
  */
-export function toolkitOfSlug(slug: string, options: { trusted?: boolean; extra?: ReadonlySet<string> } = {}): string | null {
+export function toolkitOfSlug(slug: string, options: { recorded?: boolean; extra?: ReadonlySet<string> } = {}): string | null {
   if (!SLUG.test(slug) || /^(SWARM|COMPOSIO)_/.test(slug)) return null;
-  const parts = slug.toLowerCase().split('_'), extra = options.extra ?? new Set<string>();
-  for (let i = parts.length - 1; i >= 1; i--) { const id = parts.slice(0, i).join('_'); if (known(id, extra)) return id; }
-  return options.trusted ? parts[0] : null;
+  const parts = slug.toLowerCase().split('_').filter(Boolean), extra = options.extra ?? new Set<string>();
+  const action = (from: number) => parts.slice(from).some(part => /^[a-z][a-z0-9]*$/.test(part) && part.length >= 2 && !NOT_ACTION.test(part));
+  for (let i = parts.length - 1; i >= 1; i--) { const id = parts.slice(0, i).join('_'); if (known(id, extra)) return action(i) ? id : null; }
+  return options.recorded && action(1) ? parts[0] : null;
 }
 
 const negated = (text: string, index: number) => /\b(?:not|never|avoid|without|exclude|don't|do not|no)\b[^,;.!?\n]*$/i.test(text.slice(Math.max(0, index - 100), index));
@@ -53,10 +58,12 @@ export function referencedToolkits(text: string, extra: ReadonlySet<string> = ne
 
 export interface DefinitionSources { text: string; eventSlugs: string[]; checkSlugs: string[] }
 /** Explicit app references in this bot's own definition: setup brief, skills, routine prompts, event triggers and checks. */
+/** Account connection ids, used only to validate explicit slugs, never to add apps. */
+export const connectedToolkits = (userId: string) => new Set(connectionSnapshot(userId).connections.map(c => c.id.toLowerCase()));
 export function definitionToolkits(source: DefinitionSources, extra: ReadonlySet<string> = new Set()): string[] {
   return [...new Set([
     ...referencedToolkits(source.text, extra),
-    ...[...source.eventSlugs, ...source.checkSlugs].flatMap(slug => toolkitOfSlug(slug, { trusted: true, extra }) ?? []),
+    ...[...source.eventSlugs, ...source.checkSlugs].flatMap(slug => toolkitOfSlug(slug, { extra }) ?? []),
   ])];
 }
 
@@ -72,9 +79,11 @@ export function readBotUsage(userId: string, botId: string, definition: Definiti
   const used = new Map<string, ToolUse>();
   for (const call of calls) {
     const slug = call.name === 'SWARM_APPS_EXECUTE' ? call.slug : call.name;
-    const id = typeof slug === 'string' ? toolkitOfSlug(slug, { trusted: true, extra }) : null;
+    const id = typeof slug === 'string' ? toolkitOfSlug(slug, { recorded: true, extra }) : null;
     if (id && !used.has(id)) used.set(id, call);
   }
+  // Toolkits this bot actually called also validate slugs in its definition.
+  for (const id of used.keys()) extra.add(id);
   const apps: UsedApp[] = [...new Set([...used.keys(), ...definitionToolkits(definition, extra)])].sort().map(id => {
     const connection = connections.find(c => c.id.toLowerCase() === id), call = used.get(id);
     const status = connection ? connection.attention ? 'needs reconnect' : 'connected' : connectionsKnown ? 'not connected' : 'status unknown';

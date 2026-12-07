@@ -13,7 +13,8 @@ const { getFlow,readFlowInputs,recordFlowConnections,clearFlowTimers }=await imp
 const { getFlowDefinition }=await import('../server/src/flow/definition.js');
 const { readBotDefinition,nextFire }=await import('../server/src/flow/read.js');
 const { buildFlowModel,stepHash }=await import('../server/src/flow/build.js');
-const { referencedToolkits }=await import('../server/src/flow/usage.js');
+const usage=await import('../server/src/flow/usage.js');
+const { referencedToolkits }=usage;
 const { flowApi }=await import('../server/src/flow/routes.js');
 const { activityApi }=await import('../server/src/routes-activity.js');
 const { artifactLibrary }=await import('../server/src/deliverables/collaboration.js');
@@ -379,4 +380,24 @@ test('bot runs: 20k jobs with 374 uncertain and 2k routine runs page under 50 ms
   console.log(`BOT RUNS first=${first.ms.toFixed(2)}ms slowest_page=${slowest.toFixed(2)}ms pages=${pages}`);
   assert.ok(first.ms<50,`${first.ms}ms`);assert.ok(slowest<50,`${slowest}ms`);
   db.prepare('DELETE FROM bots WHERE id=?').run(bot.id);
+});
+
+test('time-like and generic upper case tokens are not app slugs, even when the toolkit name is known',()=>{
+  const {toolkitOfSlug}=usage;
+  for(const text of ['Every MONDAY_9AM run','Set MAX_RETRY_COUNT to 3','Use HTTP_GET_JSON for prices','Report MONDAY_0900 and GITHUB_Q3 numbers'])
+    assert.deepEqual(referencedToolkits(text),[],text);
+  const connected=new Set(['monday','max','http']);
+  assert.equal(toolkitOfSlug('MONDAY_9AM',{extra:connected}),null,'a known toolkit still needs an action');
+  assert.equal(toolkitOfSlug('MONDAY_CREATE_ITEM'),'monday');
+  assert.equal(toolkitOfSlug('HTTP_GET_JSON'),null,'unknown toolkit in text');
+  assert.equal(toolkitOfSlug('HTTP_GET_JSON',{extra:connected}),'http','connected toolkit validates the slug');
+  assert.equal(toolkitOfSlug('ACME_SYNC_ORDERS',{recorded:true}),'acme','a recorded call proves the action exists');
+  assert.equal(toolkitOfSlug('ACME_9AM',{recorded:true}),null);
+  recordFlowConnections(f.userId,[{id:'gmail',name:'Gmail'},{id:'github',name:'GitHub'},{id:'monday',name:'Monday'}]);
+  insert('routines',{id:'time-routine',bot_id:f.quinn.id,name:'Weekly run',schedule:'0 9 * * 1',prompt:'Every MONDAY_9AM run. Set MAX_RETRY_COUNT to 3. Use HTTP_GET_JSON for prices.',timezone:'UTC',enabled:1,created_at:f.time,checks:JSON.stringify([{source:'app_new',toolSlug:'MONDAY_9AM'}])});
+  try {
+    assert.deepEqual(readFlowInputs(f.userId,f.quinn.id).apps,[]);
+    assert.ok(!lane(getFlow(f.userId,f.quinn.id),'sources').nodes.some((n:any)=>/monday|max|http/i.test(n.label)));
+    assert.deepEqual(getFlowDefinition(f.userId,f.quinn.id).connections,[]);
+  } finally { db.prepare("DELETE FROM routines WHERE id='time-routine'").run(); recordFlowConnections(f.userId,[{id:'gmail',name:'Gmail'},{id:'github',name:'GitHub'}]); }
 });

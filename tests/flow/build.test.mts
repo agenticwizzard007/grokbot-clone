@@ -93,3 +93,14 @@ test('empty and missing timezones read as UTC', () => {
   const routines = buildFlowModel(input).lanes[0].nodes.filter(n => n.kind === 'routine');
   assert.deepEqual(routines.map(n => n.detail), ['Mondays 09:00 · UTC', 'Weekdays 08:00 · UTC']);
 });
+
+test('safeText memo keys by hash, keeps only short inputs and stays bounded', async () => {
+  const { safeText, safeTextMemoSize } = await import('../../server/src/flow/facts.js');
+  const long = 'x '.repeat(4000) + 'password=private-value';
+  const before = safeTextMemoSize();
+  assert.doesNotMatch(safeText(long, 8000), /private-value/);
+  assert.equal(safeTextMemoSize(), before, 'inputs over 512 characters are not memoized');
+  assert.equal(safeText('token=abc123 done'), safeText('token=abc123 done'));
+  for (let i = 0; i < 9000; i++) safeText(`label ${i}`);
+  assert.ok(safeTextMemoSize() <= 4000);
+});
