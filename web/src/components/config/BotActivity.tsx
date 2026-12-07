@@ -83,7 +83,7 @@ export function BotActivity({ bot }: { bot: Bot }) {
       <Row title="Routines" trailing={<button className="cfg-btn cfg-btn--secondary" onClick={() => useConfigUI.getState().openBotSettings(bot.id, 'routines')}>Manage routines</button>} />
       <Row title="Computer" trailing={<button className="cfg-btn cfg-btn--secondary" onClick={() => useConfigUI.getState().openAppSettings('computer')}>Computer settings</button>} />
       <Row title="Goals" trailing={<button className="cfg-btn cfg-btn--secondary" onClick={() => navigation.navigate({ kind: 'work', route: { tab: 'Goals' } })}>Open goals</button>} />
-      <VoiceSettings bot={bot} compact />
+      <VoiceSettings bot={bot} compact onStartCall={() => openConversation(bot.id)} />
     </details>}</Reveal>
   </>;
 }

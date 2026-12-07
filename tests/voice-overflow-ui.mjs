@@ -86,6 +86,8 @@ try {
     }, bot.id);
     await page.route('**/*', async route => {
       const request = route.request(), url = new URL(request.url()), path = url.pathname;
+      // The usage display refreshes its read cache on mount. Keep that request local too.
+      if (url.origin === origin && path === '/api/usage/connections/refresh' && request.method() === 'POST') return route.fulfill({ json: { ok: true } });
       if (url.origin !== origin || path.startsWith('/api/voice/') || request.method() !== 'GET') {
         forbiddenRequests.push(`${request.method()} ${url.origin}${path}`);
         return route.abort();

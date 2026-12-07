@@ -252,15 +252,22 @@ test('upstream failures and invalid credentials are sanitized, produce no call, 
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM usage_events').get().n, 0);
 });
 
-test('missing and removed platform keys give an admin instruction; env keys survive removal of an app override', async () => {
+test('missing platform voice is optional; env keys survive removal of an app override', async () => {
   const missing = await request('alice', '/voice/session', 'POST', { botId: alice.id });
-  assert.equal(missing.status, 503); assert.match((await missing.json()).error, /platform admin/);
+  assert.equal(missing.status, 200); assert.deepEqual(await missing.json(), { available: false, realtime: false, serverSpeech: true });
   await save(); process.env.XAI_API_KEY = 'deployment-secret';
   const removed = await request('admin', '/settings/keys/voice', 'DELETE');
   assert.deepEqual((await removed.json()).voice, { set: true, source: 'env', hint: null });
   assert.equal(env.voiceKey, 'deployment-secret');
   delete process.env.XAI_API_KEY;
   selectCli('alice', 'codex'); requests.length = 0;
-  assert.equal((await request('alice', '/voice/session', 'POST', { botId: alice.id })).status, 409);
+  const unavailable = await request('alice', '/voice/session', 'POST', { botId: alice.id });
+  assert.equal(unavailable.status, 200);
+  assert.deepEqual(await unavailable.json(), { available: false, realtime: false, serverSpeech: false });
+  const capabilities = await request('alice', '/voice/capabilities', 'GET');
+  assert.equal(capabilities.status, 200);
+  assert.equal(capabilities.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await capabilities.json(), { realtime: false, serverSpeech: false });
+  for (const path of ['/voice/stt', '/voice/preview']) assert.equal((await request('alice', path, 'POST', {})).status, 200);
   assert.equal(requests.length, 0);
 });

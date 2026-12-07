@@ -56,7 +56,7 @@ export function PrivateKeysSettings({ accountId, onReauth }: { accountId: string
       const saved = keys.find(item => item.provider === provider);
       const title = provider === 'voice' ? 'xAI voice' : 'Model API';
       return <div key={provider} className="settings-key-row">
-        <Row leading={<ProviderMark provider={provider === 'voice' ? 'xai' : 'direct'} />} title={<span className="settings-provider">{title}<span className="cfg-chip">{saved?.connected ? 'Key saved' : 'Not connected'}</span></span>} trailing={<button type="button" className="cfg-btn cfg-btn--secondary" disabled={busy} aria-expanded={editing === provider} onClick={() => setEditing(editing === provider ? null : provider)}>{saved?.connected ? 'Replace' : 'Add key'}</button>} />
+        <Row leading={<ProviderMark provider={provider === 'voice' ? 'xai' : 'direct'} />} title={<span className="settings-provider">{title}<span className="cfg-chip">{saved?.connected ? 'Key saved' : provider === 'voice' ? 'Optional' : 'Not connected'}</span></span>} subtitle={provider === 'voice' ? 'Optional. Free on-device voice is used when this is empty.' : undefined} trailing={<button type="button" className="cfg-btn cfg-btn--secondary" disabled={busy} aria-expanded={editing === provider} onClick={() => setEditing(editing === provider ? null : provider)}>{saved?.connected ? 'Replace' : 'Add key'}</button>} />
         {editing === provider && <form className="settings-inline-form" onSubmit={event => {
           event.preventDefault(); const key = values[provider].trim(); if (!key || running.current) return;
           setValues(previous => ({ ...previous, [provider]: '' }));

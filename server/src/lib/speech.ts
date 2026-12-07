@@ -35,7 +35,7 @@ export interface Audio { data: Buffer; mime: string }
 
 export class SpeechUnavailable extends Error {}
 
-export const SUBSCRIPTION_VOICE_UNAVAILABLE = 'Platform voice is not configured yet. Ask your platform admin to enable it. Voice is billed separately from CLI subscriptions.';
+export const SUBSCRIPTION_VOICE_UNAVAILABLE = 'Voice notes are unavailable here. Talk and Dictate still work in Swarm.';
 const subscriptionMode = () => !!selectedCli(currentUserId());
 const openrouterKey = () => usesPersonalOpenRouter(currentUserId()) ? personalOpenRouterKey(currentUserId()!) : env.openrouterKey;
 

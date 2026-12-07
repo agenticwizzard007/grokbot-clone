@@ -51,7 +51,8 @@ try {
         if (holdModels) return heldModels.push(route);
         return route.fulfill({ json: { provider: 'platform', billing: 'api', models: [model], defaultModel: model.id, favourites: [model.id] } });
       }
-      if (p === '/api/voice/options') return route.fulfill({ json: { voices: [{ id: 'default', name: 'Default' }], speeds: [1], languages: [{ code: 'en', name: 'English' }] } });
+      if (p === '/api/voice/capabilities') return route.fulfill({ json: { realtime: true, serverSpeech: true } });
+      if (p === '/api/voice/options') return route.fulfill({ json: { realtime: true, serverSpeech: true, voices: [{ id: 'default', name: 'Default' }], speeds: [1], languages: [{ code: 'en', name: 'English' }] } });
       if (p === '/api/voice/session') { sessionRequests++; if (holdSession) { heldSession = route; return; } return route.fulfill({ json: session }); }
       if (p === '/api/voice/end') { endRequests++; return route.fulfill({ json: { ok: true } }); }
       if (p === '/api/voice/updates') { updatePolls++; return route.fulfill({ json: { cursor: 0, tasks: [], updates: [] } }); }
@@ -93,7 +94,7 @@ window.settings=()=>useConfigUI.getState().openAppSettings('subscriptions','clau
 window.closeSettings=()=>useConfigUI.getState().closeAppSettings();
 window.refreshModels=()=>useModels.getState().load(true);
 // Match DetailsPanel's compact voice form so the fixture's fixed composer cannot cover it.
-function Harness(){const [showCall,setShowCall]=React.useState(true);const [showVoice,setShowVoice]=React.useState(false);window.showVoiceSettings=()=>setShowVoice(true);window.unmountCall=()=>setShowCall(false);const bot=useStore(s=>s.bots[0]);const settings=useConfigUI(s=>s.appSettings);return React.createElement('div',{className:'app'},settings&&React.createElement(AppSettings),showVoice&&React.createElement('div',{style:{padding:16,maxWidth:500,margin:'auto'}},React.createElement(VoiceSettings,{bot,compact:true})),React.createElement('div',{style:{position:'fixed',bottom:24,left:16,right:16,maxWidth:752,margin:'auto'}},showCall&&React.createElement(VoiceCallBar),React.createElement(Composer,{bot,running:false})));}
+function Harness(){const [showCall,setShowCall]=React.useState(true);const [showVoice,setShowVoice]=React.useState(false);window.showVoiceSettings=()=>setShowVoice(true);window.unmountCall=()=>setShowCall(false);const bot=useStore(s=>s.bots[0]);const settings=useConfigUI(s=>s.appSettings);return React.createElement('div',{className:'app'},settings&&React.createElement(AppSettings),showVoice&&React.createElement('div',{style:{padding:16,maxWidth:500,margin:'auto',maxHeight:'calc(100dvh - 280px)',overflowY:'auto'}},React.createElement(VoiceSettings,{bot,compact:true})),React.createElement('div',{style:{position:'fixed',bottom:24,left:16,right:16,maxWidth:752,margin:'auto'}},showCall&&React.createElement(VoiceCallBar),React.createElement(Composer,{bot,running:false})));}
 ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(Harness));
 ` }));
     await page.goto(origin);
@@ -105,7 +106,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(
         await page.locator('.composer__input').fill(draft);
         await page.getByRole('button', { name: 'More actions', exact: true }).click();
         const talk = page.getByRole('menuitem', { name: 'Talk live', exact: true }); await talk.waitFor();
-        await page.keyboard.press('Home'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown');
+        await page.keyboard.press('Home'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown');
         assert.equal(await talk.evaluate(el => el === document.activeElement), true);
         await page.screenshot({ path: path.join(evidence, `menu-${width}-${theme}-${group ? 'group' : 'normal'}-${draft ? 'draft' : 'empty'}.png`) });
         await page.keyboard.press('Escape');
@@ -114,12 +115,13 @@ ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(
     }
     // Hung probes of saved state stay Checking during the bounded check, then offer Retry.
     const startAt = performance.now(); await page.evaluate(() => window.settings());
-    const plans = page.getByRole('region', { name: 'Plan connection', exact: true });
+    const plans = page.getByRole('dialog', { name: /^Connect (Claude|ChatGPT)$/ });
     await plans.getByText('Status unavailable', { exact: true }).first().waitFor({ timeout: 20000 });
     assert.equal(await plans.getByText('Status unavailable', { exact: true }).count(), 1);
     const statusMs = performance.now() - startAt; assert.ok(statusMs < 18000, `${width}: status resolved in ${statusMs}ms`);
     assert.equal(await plans.getByRole('status').getByText('Checking', { exact: true }).count(), 0);
-    await page.getByRole('tab', {name:'Codex',exact:true}).click();
+    await plans.getByRole('button', { name: 'Close connection', exact: true }).click();
+    await page.locator('[data-provider="codex"]').getByRole('button', { name: 'Connect', exact: true }).click();
     await plans.getByText('Status unavailable', { exact: true }).waitFor();
     await page.screenshot({ path: path.join(evidence, `status-${width}-${theme}.png`) });
     await page.evaluate(() => window.closeSettings());
@@ -162,7 +164,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(
     await page.waitForTimeout(10500);
     assert.equal(await call.getByRole('button', { name: 'Retry', exact: true }).count(), 0);
     await page.evaluate(() => { window.permissionPending = false; window.grantMic(); });
-    await call.getByText('Connecting…', { exact: true }).waitFor();
+    await call.getByText('Connecting', { exact: true }).waitFor();
     await assertConnecting();
     assert.equal(sessionRequests, 1); assert.equal(endRequests, 0);
     await page.screenshot({ path: path.join(evidence, `connecting-${width}-${theme}.png`) });
@@ -210,7 +212,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(
     voiceMode = 'timeout';
     await page.getByRole('button', { name: 'More actions', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Talk live', exact: true }).click();
-    await call.getByText('Connecting…', { exact: true }).waitFor();
+    await call.getByText('Connecting', { exact: true }).waitFor();
     await page.getByRole('button', { name: 'More actions', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Connecting', exact: true }).click();
     assert.equal(await page.evaluate(() => window.voiceState().status), 'connecting');

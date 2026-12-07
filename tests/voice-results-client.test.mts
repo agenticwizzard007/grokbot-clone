@@ -90,6 +90,7 @@ async function fixture(t: TestContext) {
   let poll: (body: any, init: RequestInit) => Promise<Response> = async () => json({ cursor: 0, updates: [], tasks: [] });
   let tool: (body: any) => Promise<Response> = async () => json({ output: 'Read result' });
   t.mock.method(globalThis, 'fetch', async (path: string, init: RequestInit) => {
+    if (path === '/api/voice/capabilities') return json({ realtime: true, serverSpeech: true });
     const body = JSON.parse(String(init.body));
     requests.push({ path, body, init });
     if (path === '/api/voice/session') return json({ callId: `session-${sockets.length + 1}`, clientSecret: 'ephemeral', clientSecretProtocol: 'xai-client-secret', websocketUrl: 'wss://test/realtime', sampleRate: 24000, session: {} });

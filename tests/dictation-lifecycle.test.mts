@@ -48,7 +48,9 @@ const bundle = await build({
       }
     }
     window.MediaRecorder = FakeRecorder;
+    window.SpeechRecognition = window.webkitSpeechRecognition = undefined;
     window.fetch = (url, init) => {
+      if (url === '/api/voice/capabilities') return Promise.resolve(Response.json({ realtime: false, serverSpeech: true }));
       if (url !== '/api/voice/stt') throw new Error('Unexpected network request: ' + url);
       const request = { ...deferred(), init };
       requests.push(request);
@@ -67,7 +69,7 @@ const bundle = await build({
     render();
     window.h = {
       update(next) { props = { ...props, ...next }; render(); },
-      start() { flushSync(() => { void hook.start(); }); },
+      async start() { flushSync(() => { void hook.start(); }); await settle(); },
       stop() { flushSync(() => hook.stop()); },
       cancel() { flushSync(() => hook.cancel()); },
       escape() { flushSync(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))); },

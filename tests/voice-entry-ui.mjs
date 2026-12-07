@@ -45,6 +45,10 @@ try {
     const bots = [{ ...base, id: 'main' }, { ...base, id: 'research', name: 'Research agent', label: '', isPrimary: false }];
     page.on('pageerror', e => { errors.push(e.message); console.error('Browser error:', e.stack ?? e.message); });
     await page.addInitScript(selectedBot => {
+      window.SpeechRecognition = window.webkitSpeechRecognition = undefined;
+      const fetchRequest = window.fetch.bind(window);
+      // Exercise a token response winning the cancellation race, even after AbortSignal fires.
+      window.fetch = (url, init) => fetchRequest(url, String(url).endsWith('/api/voice/session') ? { ...init, signal: undefined } : init);
       localStorage.setItem('swarm.selectedBot', selectedBot);
       localStorage.setItem('swarm.detailsOpen', '0');
       window.__streams = [];
@@ -71,7 +75,8 @@ try {
       else if (path.endsWith('/tasks')) body = { tasks: [] };
       else if (path === '/api/settings') body = { settings: {}, computer: { provider: 'cloudvm' } };
       else if (path === '/api/computer') body = { computer: { status: 'absent', screens: [] } };
-      else if (path === '/api/voice/options') body = { voices: [{ id: 'ara', name: 'Ara' }], speeds: [1], languages: [{ code: 'auto', name: 'Auto-detect' }] };
+      else if (path === '/api/voice/capabilities') body = { realtime: true, serverSpeech: true };
+      else if (path === '/api/voice/options') body = { realtime: true, serverSpeech: true, voices: [{ id: 'ara', name: 'Ara' }], speeds: [1], languages: [{ code: 'auto', name: 'Auto-detect' }] };
       else if (path === '/api/models') body = {
         provider: plan ? 'codex-cli' : 'openrouter', billing: plan ? 'plan' : 'api', defaultModel: modelId, plan: plan ? 'pro' : null, canFast: !plan, favourites: [modelId],
         models: [{ id: modelId, name: plan ? 'GPT-6.1 Sol' : 'Opus 5.5', short: plan ? 'GPT-6.1 Sol' : 'Opus 5.5', billing: plan ? 'plan' : 'api', author: plan ? 'openai' : 'anthropic', efforts: null, defaultEffort: 'medium', reasoning: true, vision: true, context: 200000 }],
@@ -126,7 +131,7 @@ try {
     const visible = await fixture({ width, rows, selectedBot: 'research' });
     const transcript = visible.page.locator('.transcript');
     await transcript.getByText('Research three sources from the voice call.', { exact: true }).waitFor();
-    await transcript.getByText('From Quinn · voice task', { exact: true }).waitFor();
+    await transcript.locator('.agent-message__heading').getByText('Quinn · voice task', { exact: true }).waitFor();
     await transcript.getByText('The three sources are ready.', { exact: true }).waitFor();
     assert.equal(await transcript.getByText('Hidden internal coordination.', { exact: true }).count(), 0);
     assert.equal(await transcript.getByText('Hidden legacy peer message.', { exact: true }).count(), 0);
@@ -151,7 +156,7 @@ try {
   assert.equal(draft.requests.find(r => r.path === '/api/voice/session').body.botId, 'main');
   assert.equal(draft.count('/api/voice/stt'), 0, 'main microphone starts realtime, never dictation');
   await draft.page.screenshot({ path: new URL('desktop-live-draft.png', shots).pathname });
-  await draft.page.getByRole('button', { name: 'End call', exact: true }).click();
+  await draft.page.locator('.vcall').getByRole('button', { name: 'End call', exact: true }).click();
   draft.noChatAction();
   // Live voice remains available while Send itself is awaiting its response.
   const sendGate = deferred(); draft.holdSend(sendGate);
@@ -162,7 +167,7 @@ try {
   assert.equal(draft.count('/api/bots/main/messages'), 1);
   assert.equal(await area.inputValue(), 'Keep this unfinished draft');
   sendGate.resolve();
-  await draft.page.getByRole('button', { name: 'End call', exact: true }).click();
+  await draft.page.locator('.vcall').getByRole('button', { name: 'End call', exact: true }).click();
   await draft.close();
   console.log('PASS typed draft/selection retained, keyboard call/audio, no dictation or chat dispatch, voice available during send');
 
@@ -170,7 +175,7 @@ try {
   await (await busy.start()).click();
   await busy.page.locator('.vcall.is-live').waitFor();
   await busy.page.getByRole('button', { name: 'Stop', exact: true }).waitFor();
-  await busy.page.getByRole('button', { name: 'End call', exact: true }).click();
+  await busy.page.locator('.vcall').getByRole('button', { name: 'End call', exact: true }).click();
   busy.noChatAction();
   await busy.page.getByRole('button', { name: 'Stop', exact: true }).click();
   await waitFor(() => busy.count('/api/bots/main/interrupt') === 1);
@@ -191,7 +196,7 @@ try {
   await waitFor(() => switcher.count('/api/voice/session') === 2 && switcher.count('/api/voice/end') === 1);
   await switcher.page.getByRole('region', { name: 'Voice call with Research agent' }).waitFor();
   assert.equal(switcher.requests.filter(r => r.path === '/api/voice/session')[1].body.botId, 'research');
-  await switcher.page.getByRole('button', { name: 'End call', exact: true }).click();
+  await switcher.page.locator('.vcall').getByRole('button', { name: 'End call', exact: true }).click();
   await waitFor(() => switcher.count('/api/voice/end') === 2);
   await switcher.page.waitForFunction(() => window.__streams.every(s => s.getTracks().every(t => t.readyState === 'ended')));
   switcher.noChatAction(); await switcher.close();
@@ -213,13 +218,13 @@ try {
   await denied.page.evaluate(() => { window.__denyMic = true; });
   await (await denied.start()).click();
   await denied.page.locator('.vcall.is-error').waitFor();
-  assert.match(await denied.page.locator('.vcall__status').innerText(), /microphone access/i);
+  assert.match(await denied.page.locator('.vcall__status').innerText(), /microphone (?:access|permission)/i);
   assert.equal(denied.count('/api/voice/session'), 0);
   assert.equal(denied.count('/api/voice/stt'), 0);
   await denied.page.evaluate(() => { window.__denyMic = false; });
   await (await denied.start()).click();
   await denied.page.locator('.vcall.is-live').waitFor();
-  await denied.page.getByRole('button', { name: 'End call', exact: true }).click();
+  await denied.page.locator('.vcall').getByRole('button', { name: 'End call', exact: true }).click();
   denied.noChatAction(); await denied.close();
   console.log('PASS connecting cancellation releases late sessions; denied microphone keeps text and explicit retry available');
 
@@ -250,7 +255,7 @@ try {
   await textOnly.page.locator('.composer__dictation').waitFor({ state: 'detached' });
   assert.equal(await input.inputValue(), 'Before replaced after');
   assert.equal(textOnly.count('/api/voice/stt'), 1, 'switching to live voice cancels dictation');
-  await textOnly.page.getByRole('button', { name: 'End call', exact: true }).click();
+  await textOnly.page.locator('.vcall').getByRole('button', { name: 'End call', exact: true }).click();
   textOnly.noChatAction(); await textOnly.close();
   console.log('PASS explicit dictation only inserts text at saved selection; pending/complete/cancel focus and live-call mode switch');
 
@@ -262,17 +267,14 @@ try {
     await sidebar.page.getByRole('button', { name: 'Show details', exact: true }).click();
     const details = sidebar.page.getByRole('complementary', { name: 'Conversation details' });
     await details.waitFor();
-    if (width > 1100) {
-      await sidebar.page.getByRole('button', { name: 'Cancel dictation', exact: true }).click();
-    } else {
-      await waitFor(() => sidebar.page.evaluate(() => window.__streams.every(stream => stream.getTracks().every(track => track.readyState === 'ended'))));
-      assert.equal(sidebar.count('/api/voice/stt'), 0, 'hiding the composer cancels dictation without submitting audio');
-    }
+    await waitFor(() => sidebar.page.evaluate(() => window.__streams.every(stream => stream.getTracks().every(track => track.readyState === 'ended'))));
+    assert.equal(sidebar.count('/api/voice/stt'), 0, 'details replace the composer and cancel capture without submitting audio');
+    await details.locator('summary').filter({ hasText: /^More$/ }).click();
     await details.getByRole('button', { name: 'Start voice chat', exact: true }).click();
     await sidebar.page.locator('.vcall.is-live').waitFor();
-    assert.equal(await details.isVisible(), width > 1100, 'compact details return to visible live-call controls');
+    assert.equal(await details.isVisible(), false, 'details return to visible live-call controls');
     assert.equal(await draft.inputValue(), 'Keep my draft while reviewing voice settings');
-    await sidebar.page.getByRole('button', { name: 'End call', exact: true }).click();
+    await sidebar.page.locator('.vcall').getByRole('button', { name: 'End call', exact: true }).click();
     sidebar.noChatAction(); await sidebar.close();
   }
   console.log('PASS sidebar voice entry exposes call controls and compact details cancel hidden dictation');
@@ -293,7 +295,7 @@ try {
     });
     assert.ok(layout.fits && layout.bar.left >= 0 && layout.bar.right <= layout.width, JSON.stringify(layout));
     await mobile.page.screenshot({ path: new URL(`mobile-${width}-${plan ? 'plan' : 'api'}-live.png`, shots).pathname });
-    await mobile.page.getByRole('button', { name: 'End call', exact: true }).click();
+    await mobile.page.locator('.vcall').getByRole('button', { name: 'End call', exact: true }).click();
     await mobile.dictate();
     assert.equal(await mobile.page.evaluate(() => document.activeElement?.tagName), 'BUTTON', 'dictation does not focus the phone keyboard');
     await mobile.page.getByRole('button', { name: 'Cancel dictation', exact: true }).click();

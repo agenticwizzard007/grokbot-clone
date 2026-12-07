@@ -243,7 +243,8 @@ function KeyCard({ name, title, status, canEdit, onChange }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   return <div className="settings-key-row">
-    <Row leading={name === 'direct' ? <KeyRound className="provider-icon provider-icon--generic" size={16} strokeWidth={1.75} aria-hidden /> : <ProviderMark provider={name === 'voice' ? 'xai' : name} />} title={<span className="settings-provider">{title}<span className="cfg-chip">{status.set ? 'Key saved' : 'Not connected'}</span></span>}
+    <Row leading={name === 'direct' ? <KeyRound className="provider-icon provider-icon--generic" size={16} strokeWidth={1.75} aria-hidden /> : <ProviderMark provider={name === 'voice' ? 'xai' : name} />} title={<span className="settings-provider">{title}<span className="cfg-chip">{status.set ? 'Key saved' : name === 'voice' ? 'Optional' : 'Not connected'}</span></span>}
+      subtitle={name === 'voice' ? 'Optional. Free on-device voice is used when this is empty.' : undefined}
       trailing={canEdit && <button type="button" className="cfg-btn cfg-btn--secondary" disabled={busy} aria-expanded={editing} onClick={() => setEditing(v => !v)}>{status.set ? 'Replace' : 'Add key'}</button>} />
     {editing && <form className="settings-inline-form" onSubmit={async e => {
       e.preventDefault(); if (!value.trim() || busy) return;

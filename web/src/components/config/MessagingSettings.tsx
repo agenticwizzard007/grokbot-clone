@@ -358,13 +358,16 @@ function VoiceRepliesRow({ status, patch }: { status: MessagingStatus; patch: (p
   const bots = useStore((s) => s.bots);
   const primaryVoice = bots.find((b) => b.isPrimary)?.voice ?? 'luna';
   const [playing, setPlaying] = useState(false);
+  const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const available = !!status.speech?.speech;
   const voices = status.speech?.voices ?? [];
   const play = async () => {
-    setErr(null); setPlaying(true);
+    setErr(null); setVoiceNotice(null); setPlaying(true);
     try {
-      const url = URL.createObjectURL(await configApi.voiceSample(status.prefs.ttsVoice ?? primaryVoice));
+      const sample = await configApi.voiceSample(status.prefs.ttsVoice ?? primaryVoice);
+      if (!sample) { setVoiceNotice('Voice replies are unavailable. Text replies still work.'); setPlaying(false); return; }
+      const url = URL.createObjectURL(sample);
       const audio = new Audio(url);
       audio.onended = () => { URL.revokeObjectURL(url); setPlaying(false); };
       await audio.play();
@@ -373,6 +376,7 @@ function VoiceRepliesRow({ status, patch }: { status: MessagingStatus; patch: (p
   return (
     <Row className="cfg-key__form msg-voice" leading={<SettingIcon icon={MessageCircle} />} title={<>Reply by voice</>} subtitle={<><div className="cfg-row__sub">
           {available ? `Bots also answer with a voice note on iMessage (speech by ${status.speech.speech === 'xai' ? 'platform voice' : status.speech.speech === 'openrouter' ? 'OpenRouter' : 'custom provider'}). Text it /voice to change this from your phone.` : status.owner ? 'Enable a voice provider to use voice replies.' : 'Voice replies are not available yet. Your Bots can still reply with text.'}
+          {voiceNotice && <span role="status"> {voiceNotice}</span>}
           {err && <span className="msg-voice__err"> {err}</span>}
         </div></>} trailing={<><div className="msg-voice__controls">
         <Segmented label="Reply by voice" value={status.prefs.voiceReplies} onChange={(v) => void patch({ voiceReplies: v })}

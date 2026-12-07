@@ -100,6 +100,8 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
   const [text, setText] = useState(() => draftText(draftKey));
   const [sending, setSending] = useState(() => pendingSends.has(draftKey));
   const [error, setError] = useState<string | null>(() => sendErrors.get(draftKey) ?? null);
+  const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
+  const [interim, setInterim] = useState<string | null>(null);
   const [menu, setMenu] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
   useEffect(() => ref.current ? observeComposerInput(ref.current) : undefined, [accountId]);
@@ -339,6 +341,7 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
 
   // Dictation: insert the transcript at the cursor.
   const insertText = (t: string) => {
+    setInterim(null);
     const el = ref.current;
     const range = dictationRange.current;
     dictationRange.current = null;
@@ -359,7 +362,8 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
   const inCall = anyCall && !connecting && callBotId === bot.id;
   const switchingCall = anyCall && !connecting && !inCall;
   const dictation = useDictation(insertText, setError, bot.voiceLanguage, {
-    contextKey: `${bot.id}:${bot.generation}`, enabled: !anyCall && onScreen,
+    contextKey: `${accountId}:${bot.id}:${bot.generation}`, enabled: !anyCall && onScreen,
+    onPartial: setInterim, onCancel: () => setInterim(null), onNotice: setVoiceNotice,
   });
   const voiceLabel = connecting ? 'Connecting' : inCall ? `End call with ${bot.name}` : switchingCall ? `Switch call to ${bot.name}` : `Start live voice with ${bot.name}`;
   const wasDictating = useRef(false);
@@ -374,7 +378,7 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
   const dictate = () => {
     const el = ref.current;
     dictationRange.current = el ? { text: el.value, start: el.selectionStart, end: el.selectionEnd } : null;
-    setError(null);
+    setError(null); setVoiceNotice(null); setInterim(null);
     dictation.start();
   };
   const voice = () => {
@@ -388,6 +392,12 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
     catch (e) { setError((e as Error).message || 'Could not start live voice'); }
   };
 
+  const range = dictationRange.current;
+  let displayedText = text;
+  if (interim !== null && range?.text === text) {
+    const before = text.slice(0, range.start), after = text.slice(range.end);
+    displayedText = before + (before && !/\s$/.test(before) ? ' ' : '') + interim + (after && !/^\s/.test(after) ? ' ' : '') + after;
+  }
   const hasText = text.trim().length > 0;
   const hasDraft = hasText || files.items.length > 0;
   // Before a send: no plan or key, so say how to connect one above the composer. When the thread
@@ -406,6 +416,7 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
       <AttachmentTray draftKey={draftKey} items={files.items} />
       <DropOverlay rect={dropRect} label="Images, PDFs, documents and text files up to 20 MB" />
       {error && <div className="composer__error" role="alert">{clean(error)} <button type="button" className="link-btn" onClick={() => { sendErrors.delete(draftKey); setError(null); }}>Dismiss</button></div>}
+      {voiceNotice && <p role="status">{voiceNotice} <button type="button" className="link-btn" onClick={() => setVoiceNotice(null)}>Dismiss</button></p>}
       {dictation.state !== 'idle' && (
         <div className="composer__dictation">
           <span role="status">{dictation.state === 'starting' ? 'Opening microphone' : dictation.state === 'recording' ? 'Dictating a message' : 'Transcribing message'}</span>
@@ -448,9 +459,9 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
           ref={ref}
           className="composer__input"
           rows={1}
-          value={text}
+          value={displayedText}
           placeholder={placeholder}
-          onChange={(e) => { prefilledDrafts.delete(draftKey); setText(e.target.value); }}
+          onChange={(e) => { dictation.cancel(); setInterim(null); prefilledDrafts.delete(draftKey); setText(e.target.value); }}
           onFocus={placePrefillCaret}
           onPointerDown={() => { prefillPointerFocus.current = document.activeElement !== ref.current && prefilledDrafts.has(draftKey); }}
           onClick={() => {
