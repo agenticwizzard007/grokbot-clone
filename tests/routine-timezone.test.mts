@@ -63,12 +63,12 @@ test('create: ungrounded model London is ignored in favor of captured Dubai, wit
   assert.ok(!JSON.stringify(observations).includes('private saved notes'));
 });
 
-test('update: model London with no human zone uses captured Dubai; omission preserves a stored routine zone', async () => {
+test('update: an ungrounded model zone and an omitted zone both preserve the stored routine zone', async () => {
   const f = await fixture();
   await run(f, 'Check my notes at 9 daily.', 'create_routine', args);
   db.prepare('UPDATE routines SET timezone=? WHERE id=?').run('Asia/Tokyo', routine(f).id);
   await run(f, 'Change the schedule to 10.', 'update_routine', { routine_id: routine(f).id, schedule: '0 10 * * *', timezone: 'Europe/London' });
-  assert.equal(routine(f).timezone, 'Asia/Dubai');
+  assert.equal(routine(f).timezone, 'Asia/Tokyo');
   db.prepare('UPDATE routines SET timezone=? WHERE id=?').run('Asia/Tokyo', routine(f).id);
   await run(f, 'Rename the routine to Morning.', 'update_routine', { routine_id: routine(f).id, name: 'Morning' });
   assert.equal(routine(f).timezone, 'Asia/Tokyo');
@@ -173,6 +173,13 @@ for (const [text, zone, expected] of [
   ['Use London tz', 'Europe/London', true],
   ["Don't use the London timezone", 'Europe/London', false],
   ['Use Dubai time instead of London time', 'Europe/London', false],
+  ["I don't want London time", 'Europe/London', false],
+  ['Never mind London time', 'Europe/London', false],
+  ['Stop using London time', 'Europe/London', false],
+  ['forget London time', 'Europe/London', false],
+  ['not in London', 'Europe/London', false],
+  ["What's London time right now?", 'Europe/London', false],
+  ['what time is it in London?', 'Europe/London', false],
 ] as const) test(`zone cue: ${text} / ${zone}`, async () => {
   const f = await fixture();
   const { namesTimezone } = await import('../server/src/routines/timezone.js');
@@ -236,5 +243,64 @@ test('room-origin turns use owned member-room human rows, without expanding grou
     appendRow(room, 'message', { type: 'message', role: source === 'assistant' ? 'assistant' : 'user', text: 'Use London time.' });
     await toolMap.get('create_routine')!.impl({ ...args, timezone: 'Europe/London' }, { userId: f.userId, botId: f.bot.id, ...(source === 'no-room-turn' ? {} : { roomId: room }) } as any);
     assert.equal(routine(f).timezone, source === 'human' ? 'Europe/London' : 'Asia/Dubai', source);
+  }
+});
+
+test('ungrounded update to Tokyo or the account zone preserves a paused London routine and records the ignored zone', async () => {
+  for (const supplied of ['Asia/Tokyo', 'Asia/Dubai']) {
+    const f = await fixture();
+    await toolMap.get('create_routine')!.impl(args, { userId: f.userId, botId: f.bot.id } as any);
+    const id = routine(f).id;
+    db.prepare("UPDATE routines SET timezone='Europe/London',enabled=0 WHERE id=?").run(id);
+    await run(f, 'Change the schedule to 10.', 'update_routine', { routine_id: id, schedule: '0 10 * * *', timezone: supplied });
+    assert.equal(routine(f).timezone, 'Europe/London');
+    assert.equal(routine(f).enabled, 0);
+    assert.equal(routine(f).schedule, '0 10 * * *');
+    assert.equal((db.prepare('SELECT timezone FROM users WHERE id=?').get(f.userId) as any).timezone, 'Asia/Dubai');
+    const observations = db.prepare("SELECT decision,detail FROM gate_observations WHERE user_id=? AND kind='routine_timezone'").all(f.userId) as any[];
+    assert.equal(observations.length, 1);
+    assert.equal(observations[0].decision, 'ignored_unstated_zone');
+    assert.deepEqual(JSON.parse(observations[0].detail), { operation: 'update_routine', suppliedZone: supplied, effectiveZone: 'Europe/London' });
+  }
+});
+
+test('a held request replayed after three hours retains its explicit zone without a new human row', async () => {
+  const { acceptJob, beginJob, finishJob } = await import('../server/src/agent/jobs.js');
+  const { createWait, scanWaits } = await import('../server/src/agent/waits.js');
+  const f = await fixture(), old = Date.now() - 3 * 3600_000;
+  const text = 'Check my notes daily at 9, use London time.';
+  const row = appendRow(f.bot.id, 'message', { type: 'message', role: 'user', text });
+  db.prepare('UPDATE rows SET created_at=? WHERE bot_id=? AND seq=?').run(old, f.bot.id, row.seq);
+  const original = acceptJob(f.bot.id, { type: 'user', text });
+  db.prepare('UPDATE agent_jobs SET created_at=? WHERE id=?').run(old, original.id);
+  beginJob(original.id); finishJob(original.id, true);
+  const wait = createWait({ userId: f.userId, botId: f.bot.id, kind: 'limit_reset', spec: { provider: 'claude', held: true }, originJobId: original.id, now: old });
+  model.use((_body, index) => ({ output: index ? [msg('The schedule is saved.')] : [call('create_routine', { ...args, timezone: 'Europe/London' })] }));
+  const fired = await scanWaits(Date.now());
+  assert.equal(fired.fired.length, 1);
+  assert.equal(fired.fired[0].waitId, wait.id);
+  await settleAgentJobs();
+  const job = db.prepare('SELECT state,trigger FROM agent_jobs WHERE id=?').get(fired.fired[0].jobId) as any;
+  assert.equal(job.state, 'completed');
+  assert.equal(JSON.parse(job.trigger).type, 'wait');
+  assert.equal(routine(f).timezone, 'Europe/London');
+  assert.equal((db.prepare("SELECT count(*) n FROM rows WHERE bot_id=? AND kind='message' AND json_extract(body,'$.role')='user'").get(f.bot.id) as any).n, 1);
+  assert.equal((await scanWaits(Date.now() + 60_000)).fired.length, 0);
+});
+
+test('durable current and resumed user triggers count even without a recent transcript row', async () => {
+  const { acceptJob } = await import('../server/src/agent/jobs.js');
+  for (const kind of ['user', 'resume', 'restart', 'system', 'bot', 'foreign', 'other-bot', 'cycle', 'newer-rejection']) {
+    const f = await fixture();
+    const sourceBot = kind === 'foreign' ? (await fixture()).bot : kind === 'other-bot' ? createBot(f.userId, { name: 'Other' }) : f.bot;
+    const original = acceptJob(sourceBot.id, { type: kind === 'system' ? 'system' : kind === 'bot' ? 'bot' : 'user', text: 'Use London time.' });
+    db.prepare('UPDATE agent_jobs SET created_at=? WHERE id=?').run(Date.now() - 3 * 3600_000, original.id);
+    let jobId = original.id;
+    if (['resume', 'foreign', 'other-bot'].includes(kind)) jobId = acceptJob(f.bot.id, { type: 'resume', parentJobId: original.id }).id;
+    if (kind === 'restart') jobId = acceptJob(f.bot.id, { type: 'system', text: 'Continue the interrupted request.', restartOfJobId: original.id }).id;
+    if (kind === 'cycle') db.prepare('UPDATE agent_jobs SET trigger=? WHERE id=?').run(JSON.stringify({ type: 'resume', parentJobId: original.id }), original.id);
+    if (kind === 'newer-rejection') appendRow(f.bot.id, 'message', { type: 'message', role: 'user', text: "I don't want London time." });
+    await toolMap.get('create_routine')!.impl({ ...args, timezone: 'Europe/London' }, { userId: f.userId, botId: f.bot.id, jobId } as any);
+    assert.equal(routine(f).timezone, ['user', 'resume', 'restart'].includes(kind) ? 'Europe/London' : 'Asia/Dubai', kind);
   }
 });

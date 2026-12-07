@@ -44,6 +44,8 @@ function zoneChoice(text: string, timezone: string): boolean | null {
   for (const raw of plain.split(/[.!?;,\n]+|\bbut\b/).reverse()) {
     const clause = normalize(raw);
     if (/\bexample\b/.test(clause)) continue;
+    // Asking what a city's clock reads is not selecting it for a schedule.
+    if (/^(?:(?:please\s+)?(?:tell|show)\s+me\s+)?(?:what|when|where|why|how)\b/.test(clause)) continue;
     const names = new Set<string>();
     for (const match of raw.matchAll(/\b[a-z][a-z_+-]*(?:\/[a-z0-9_+-]+)+/g)) {
       if (canonicalZone(match[0]) === wanted) names.add(normalize(match[0]));
@@ -58,7 +60,7 @@ function zoneChoice(text: string, timezone: string): boolean | null {
         const before = clause.slice(0, match.index), after = clause.slice(match.index + match[0].length);
         // Only negation immediately governing this name counts. Unrelated instructions such
         // as "don't forget attachments" and "no matter what" cannot revoke the chosen zone.
-        const negative = /\b(?:not|don't|do not|never|instead of)\s+(?:use\s+)?(?:the\s+)?$/.test(before);
+        const negative = /\b(?:(?:not|don't|do not|never|instead of)\s+(?:(?:use|want(?:\s+to\s+use)?|in)\s+)?|never\s+mind\s+|stop\s+using\s+|forget\s+)(?:the\s+)?$/.test(before);
         const cueAfter = /^\s+(?:time(?:\s*zone)?|tz)\b/.test(after);
         const cueBefore = /\bmy\s+(?:time\s*zone|tz)\s*(?:is|:|=)\s*(?:the\s+)?$/.test(before)
           || /\bi(?:\s+live|\s+am\s+based|'m\s+based)\s+in\s+(?:the\s+)?$/.test(before);
@@ -78,7 +80,33 @@ const RECENT_MESSAGES = 5;
 const RECENT_MS = 60 * 60_000;
 type ZoneInput = { userId: string; botId: string; jobId?: string; roomId?: string; operation: 'create_routine' | 'update_routine'; supplied?: unknown; current?: string };
 
-/** At most five recent human messages, no older than one hour, in this conversation/room. */
+/** Durable human input survives plan holds, approval continuations and restart recovery.
+ * Follow only owned job links; generated wait/system prompts never become human evidence. */
+function jobEvidence(input: ZoneInput, sources: string[]): { text: string; createdAt: number }[] {
+  const evidence: { text: string; createdAt: number }[] = [];
+  const seen = new Set<string>();
+  const readJob = db.prepare('SELECT trigger,created_at FROM agent_jobs WHERE id=? AND user_id=? AND bot_id=?');
+  let id = input.jobId;
+  while (id && !seen.has(id) && seen.size < 1000) {
+    seen.add(id);
+    const job = readJob.get(id, input.userId, input.botId) as { trigger: string; created_at: number } | undefined;
+    if (!job) break;
+    let trigger: any;
+    try { trigger = JSON.parse(job.trigger); } catch { break; }
+    if (!trigger || trigger.audience === 'internal' || (trigger.roomId && !sources.includes(trigger.roomId))) break;
+    if (trigger.type === 'user' && typeof trigger.text === 'string') evidence.push({ text: trigger.text, createdAt: job.created_at });
+    let parent: unknown;
+    if (trigger.type === 'wait' && typeof trigger.waitId === 'string') {
+      const wait = db.prepare("SELECT origin_job_id FROM bot_waits WHERE id=? AND user_id=? AND bot_id=? AND kind='limit_reset' AND fired_job_id=?")
+        .get(trigger.waitId, input.userId, input.botId, id) as { origin_job_id: string | null } | undefined;
+      parent = wait?.origin_job_id;
+    } else if (['user', 'resume', 'system'].includes(trigger.type)) parent = trigger.restartOfJobId ?? trigger.parentJobId;
+    id = typeof parent === 'string' ? parent : undefined;
+  }
+  return evidence;
+}
+
+/** Five recent human rows plus this job's durable human input, even when held for hours. */
 function userNamedZone(input: ZoneInput, zone: string): boolean {
   const { userId, botId, roomId } = input;
   const sources = [botId];
@@ -86,17 +114,21 @@ function userNamedZone(input: ZoneInput, zone: string): boolean {
     const room = db.prepare("SELECT members FROM bots WHERE id=? AND user_id=? AND kind='room'").get(roomId, userId) as { members: string } | undefined;
     try { if (room && JSON.parse(room.members).includes(botId)) sources.push(roomId); } catch { /* Invalid membership is not evidence. */ }
   }
-  const rows = db.prepare(`SELECT r.body FROM rows r JOIN bots b ON b.id=r.bot_id AND b.generation=r.generation
+  const evidence = jobEvidence(input, sources);
+  const rows = db.prepare(`SELECT r.body,r.created_at FROM rows r JOIN bots b ON b.id=r.bot_id AND b.generation=r.generation
     WHERE b.id IN (${sources.map(() => '?').join(',')}) AND b.user_id=? AND r.created_at>=? AND r.kind='message' AND json_valid(r.body)
       AND json_extract(r.body,'$.role')='user' AND COALESCE(json_extract(r.body,'$.audience'),'user')!='internal'
       AND COALESCE(json_extract(r.body,'$.streaming'),0)=0
       AND COALESCE(json_extract(r.body,'$.from.kind'),'') IN ('','human','user','voice','imessage','sms','whatsapp')
     ORDER BY r.created_at DESC, (r.bot_id=?) DESC, r.seq DESC LIMIT ?`)
-    .iterate(...sources, userId, Date.now() - RECENT_MS, roomId ?? botId, RECENT_MESSAGES) as Iterable<{ body: string }>;
+    .iterate(...sources, userId, Date.now() - RECENT_MS, roomId ?? botId, RECENT_MESSAGES) as Iterable<{ body: string; created_at: number }>;
   for (const row of rows) {
     const body = JSON.parse(row.body);
     if (!isHumanUserMessage(body) || body.streaming || typeof body.text !== 'string') continue;
-    const choice = zoneChoice(body.text, zone);
+    evidence.push({ text: body.text, createdAt: row.created_at });
+  }
+  for (const item of evidence.sort((a, b) => b.createdAt - a.createdAt)) {
+    const choice = zoneChoice(item.text, zone);
     if (choice !== null) return choice; // A newer rejection revokes an older choice of this zone.
   }
   return false;
@@ -113,9 +145,9 @@ export function routineTimezone(input: ZoneInput): string {
   // stored spelling even when the same IANA zone is supplied under an equivalent alias.
   if (input.current && supplied && supplied === canonicalZone(input.current)) return input.current;
   if (supplied && userNamedZone(input, supplied)) return String(input.supplied).trim();
-  // Preserve a different routine zone explicitly chosen in this conversation. The account
-  // preference itself is never written here. Ungrounded legacy guesses are not grandfathered.
-  const effective = input.current && userNamedZone(input, input.current) ? input.current : fallback;
+  // An ungrounded update is an omitted zone, not permission to re-time an existing routine.
+  // Only creation falls back to the account zone. The account preference is never written.
+  const effective = input.current || fallback;
   if (!supplied || supplied !== canonicalZone(effective)) observe({ flag: 'routine_occurrences', kind: 'routine_timezone', decision: 'ignored_unstated_zone',
     userId: input.userId, botId: input.botId, jobId: input.jobId,
     detail: { operation: input.operation, suppliedZone: supplied, effectiveZone: effective } });

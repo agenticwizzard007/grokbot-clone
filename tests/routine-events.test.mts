@@ -22,6 +22,7 @@ mock.method(composio().triggers, 'disable', async () => ({}));
 const { db } = await import('../server/src/db.js');
 const { acceptJob, beginJob, finishJob } = await import('../server/src/agent/jobs.js');
 const { onJobStarted, onJobFinished } = await import('../server/src/deliverables/runs.js');
+const { resumeCheckpoint } = await import('../server/src/agent/checkpoints.js');
 const { onTrigger, initTriggers } = await import('../server/src/triggers.js');
 const { drainTriggerEvents } = await import('../server/src/trigger-events.js');
 const { prepareEventInbox, deliverRuntimeEvents } = await import('../server/src/runtime/event-inbox.js');
@@ -152,6 +153,23 @@ test('restart retains new events behind checkpoint review without replaying unce
   assert.deepEqual(jobs(f).map(j => j.id), [first.id]);
   assert.deepEqual(receipts(f).filter(r => !r.job_id), pending, 'a second restart does not lose or admit the retained event');
   assert.equal(quota(f), before, 'checkpoint review consumes no new event-run quota');
+  // The owner resumes the reviewed run; once it completes, the retained event can run.
+  resumeCheckpoint(f.id, f.bot, first.id);
+  complete(f, first.id);
+  drainTriggerEvents(enqueue);
+  const admitted = jobs(f);
+  assert.equal(admitted.length, 2);
+  const next = admitted[1], prompt = JSON.parse(next.trigger).prompt;
+  assert.equal(prompt.match(/"messageId":"after-start"/g)?.length, 1);
+  assert.ok(!prompt.includes('"messageId":"started"'));
+  assert.equal(receipts(f).find(r => JSON.parse(r.payload).messageId === 'after-start')?.job_id, next.id);
+  assert.equal(quota(f), before + 1);
+  complete(f, next.id);
+  expireGap(f);
+  onTrigger(event(f, 'after-start'), 'after-start');
+  drainTriggerEvents(enqueue);
+  assert.deepEqual(jobs(f).map(j => j.id), [first.id, next.id], 'redelivery and later drains cannot admit the held event twice');
+  assert.equal(quota(f), before + 1);
 });
 
 test('process loss before the inbox commit rolls back retention and allows safe redelivery', async () => {
