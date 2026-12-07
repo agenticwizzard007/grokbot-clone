@@ -16,8 +16,8 @@ Object.assign(process.env, {
   COMPUTER_PROVIDER: 'local', COMPOSIO_API_KEY: '', DIRECT_API_KEY: '', OPENROUTER_API_KEY: '', INKBOX_TUNNEL: '0',
   WHATSAPP_DISABLED: '1', SESSION_SECRET: 'notification-settings-fixture',
 });
-const source = fs.readFileSync('server/src/lib/flags.ts', 'utf8').split('export const FLAGS = {')[1].split('} as const')[0];
-for (const [, flag] of source.matchAll(/^\s+(\w+): '(?:off|on)',/gm)) process.env[`SWARM_FLAG_${flag.toUpperCase()}`] = 'on';
+const { ACTIVATION_FLAG_NAMES } = await import('../../server/src/lib/flag-metadata.js');
+for (const flag of ACTIVATION_FLAG_NAMES) process.env[`SWARM_FLAG_${flag.toUpperCase()}`] = 'on';
 if (process.argv[3] === 'off') {
   process.env.SWARM_FLAG_NATIVE_NOTIFICATIONS = 'off';
   process.env.SWARM_FLAG_REMOTE_PUSH = 'off';

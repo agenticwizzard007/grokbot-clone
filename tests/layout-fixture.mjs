@@ -17,8 +17,8 @@ export async function layoutServer({ root = path.resolve(new URL('..', import.me
     SWARM_ROLE: 'standalone', SWARM_NO_SCHEDULER: '1', SESSION_SECRET: 'layout-test', COMPUTER_PROVIDER: 'local',
     INKBOX_TUNNEL: '0', DEV_LOGIN: '1', PORT: String(apiPort), APP_URL: base, SERVER_URL: base, WHATSAPP_DISABLED: '1' };
   if (allFlags) {
-    const source = fs.readFileSync(path.join(root, 'server/src/lib/flags.ts'), 'utf8').split('export const FLAGS = {')[1].split('} as const')[0];
-    for (const [, name] of source.matchAll(/^\s+(\w+): '(?:off|on|log)',/gm)) env[`SWARM_FLAG_${name.toUpperCase()}`] = 'on';
+    const inventory = JSON.parse(fs.readFileSync(path.join(root, 'server/src/lib/flag-metadata.json'), 'utf8'));
+    for (const { feature } of [...inventory.productFlags, ...inventory.stopGateKinds, inventory.boot]) env[`SWARM_FLAG_${feature.toUpperCase()}`] = 'on';
   }
   if (privacyPolicyUrl !== undefined) env.PRIVACY_POLICY_URL = privacyPolicyUrl;
 

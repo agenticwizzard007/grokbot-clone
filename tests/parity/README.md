@@ -131,7 +131,7 @@ node tests/parity/run-with-flags.mjs all-flags .context/parity-all-flags.json
 node tests/parity/report.mjs --require-bar .context/parity-all-flags.json
 ```
 
-The runner clears inherited flag env overrides and derives all 27 off-default flags directly from `server/src/lib/flags.ts`.
+The runner clears inherited flag env overrides and reads the neutral `server/src/lib/flag-metadata.json` inventory, including boot and four stop kinds. `defaults` uses shipping defaults; `all-flags`, `all-off` and `log` explicitly set each inventory mode. Activation qualification requires the unchanged 36-scenario corpus, mean at least 0.99 and no duplicated effects for defaults/all-flags; off/log remain compatibility controls.
 The report requires all 36 scored IDs (P01–P37 except the intentionally unused P24), verifies the rubric,
 prints all eleven item averages and applicable no_duplicate counts, and `--require-bar` enforces every
 item against the conservative DuskBot bound plus a mean of at least 0.90. Low product scores still do not
