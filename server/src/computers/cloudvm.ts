@@ -5,12 +5,16 @@ import { env } from '../env.js';
 import { hub } from '../lib/hub.js';
 import { newId } from '../lib/ids.js';
 import type { ComputerState } from '../types.js';
-import { companionConnected, createPairing, dropCompanion, localProvider, revokeVmTokens, setComputerStateSource, waitForCompanion } from './local.js';
+import { keepCloudBrowsersWarm, companionConnected, createPairing, dropCompanion, localProvider, revokeVmTokens, setComputerStateSource, waitForCompanion } from './local.js';
 import { ComputerError, type ComputerProvider } from './types.js';
+import { BROWSER_TOOLS } from './browser-tools.js';
+import { browserProbeActive } from './browser-probe-lease.js';
+import { vmAllowed } from './vm-access.js';
 import type { VmDriver } from './vm/driver.js';
 import { fakeDriver } from './vm/fake.js';
 import { flyDriver } from './vm/fly.js';
-import { computerTurnRunning, lastAgentComputerUse, noteAgentComputerUse } from './agent-use.js';
+import { computerBotsBusy, lastAgentComputerUse, noteAgentComputerUse } from './agent-use.js';
+import { isDraining } from '../lifecycle/shutdown.js';
 
 /**
  * Cloud VMs (COMPUTER_PROVIDER=cloudvm): every user gets exactly one VM, created automatically
@@ -65,10 +69,36 @@ export const backgroundJobsRunning = (userId: string) => jobsRunning(userId) > 0
 
 /** Why this VM must stay awake now, or null (idle suspend; see idle.ts). Viewers don't count. */
 export function vmBusy(userId: string): string | null {
+  if (browserProbeActive(env.dbPath, userId)) return 'an isolated browser latency probe is running';
+  const busyBots = computerBotsBusy(userId);
+  if (busyBots.length) keepCloudBrowsersWarm(userId, busyBots);
   const jobs = jobsRunning(userId);
   if (jobs) return `${jobs} background job${jobs === 1 ? '' : 's'} running`;
-  if (computerTurnRunning(userId)) return 'an agent turn using the computer is running';
+  if (busyBots.length) {
+    return 'an agent turn is running or waiting to resume';
+  }
   return null;
+}
+
+/** Start waking while the job prepares its model request. Only Bots with prior computer use qualify. */
+export async function prewarmComputerJob(userId: string, botId: string, jobId: string) {
+  // Parked durable runs retain their VM lease, but must not start browser work until beginJob resumes them.
+  const runnable = () => !isDraining() && env.computerProvider === 'cloudvm' && vmAllowed(userId)
+    && !localAccess(userId).enabled && !legacyWorkHeld(userId)
+    && db.prepare("SELECT 1 FROM agent_jobs WHERE id=? AND user_id=? AND bot_id=? AND state='running' AND parked_at IS NULL").get(jobId, userId, botId);
+  if (!runnable()) return;
+  const usesComputer = db.prepare(`SELECT 1 FROM tool_dispatches WHERE bot_id=?
+    AND (tool GLOB 'browser_*' OR tool GLOB 'computer_*' OR tool IN ('open_browser','shell')) LIMIT 1`).get(botId)
+    || db.prepare('SELECT 1 FROM computer_agent_jobs WHERE user_id=? AND bot_id=? LIMIT 1').get(userId, botId)
+    || db.prepare(`SELECT 1 FROM job_checkpoint_steps WHERE job_id=?
+      AND (tool GLOB 'browser_*' OR tool GLOB 'computer_*' OR tool IN ('open_browser','shell')) LIMIT 1`).get(jobId);
+  if (!usesComputer) return;
+  noteAgentComputerUse(userId, Date.now(), jobId);
+  await ensureVm(userId);
+  if (!runnable()) return;
+  keepCloudBrowsersWarm(userId, [botId]);
+  const screen = await localProvider.screen(userId, botId);
+  if (runnable()) await screen.browser?.('browser_tabs', { action: 'list' });
 }
 
 /** Last agent activity on the VM, or when it last changed state (woke up): the idle clock starts there. */
@@ -289,7 +319,7 @@ async function resizeVmOpen(userId: string) {
 
 export const PROMPT =
   "You have your own hosted cloud computer: a Linux desktop with Google Chrome (your own logged-in profile) and a bash shell, run by Swarm for you. It sleeps when idle and wakes on its own when you use it, so just use your tools; never ask the user to connect, start or wake a computer, and never suggest outside browser services. Your teammates (the user's other Bots) each have their own screen on the same machine. " +
-  "Do all web work with the browser_* tools, which drive your Chrome through Playwright: browser_navigate to open a page, browser_snapshot to read it (every element has a ref, e.g. e12), then browser_click, browser_type, browser_fill_form, browser_select_option and browser_press_key on those refs; browser_tabs for tabs, browser_wait_for to wait for text, browser_file_upload for files on your computer, browser_take_screenshot to see the page. browser_navigate and the other actions (click, type, …) return the loaded page with its elements: work from that result. Don't call browser_wait_for, browser_snapshot or browser_navigate again unless the returned page is clearly still loading or is the wrong page. Keep tasks to as few steps as possible. " +
+  "Do all web work with the browser_* tools, which drive your Chrome through Playwright: browser_navigate to open a page, browser_snapshot to read it (every element has a ref, e.g. e12), then browser_click, browser_type, browser_fill_form, browser_select_option and browser_press_key on those refs; browser_tabs for tabs, browser_wait_for to wait for text, browser_file_upload for files on your computer, browser_take_screenshot to see the page. browser_navigate returns a compact page with URL, title and element refs. Clicks return changed elements; typing returns the field region. Work from those results. Use browser_find for omitted elements and browser_snapshot only when you need the complete page. A result saying the page is still loading is incomplete; wait for the specific text or element you need before relying on it. Do not navigate again just to observe the current page. Fill related fields together with browser_fill_form. When your CLI supports several tool calls in one turn, group independent observations and submit known actions in order; same-browser actions are serialized. Do not issue dependent actions until their targets are known. Check URL, title and ready state from the result instead of taking a screenshot after each browser step. Keep tasks to as few steps as possible. " +
   "Use the computer_* tools only for things outside the browser (other apps, system dialogs) or to look at your whole screen, and shell for commands and files (your folder is your shell's starting folder; files there persist). " +
   "For anything that runs longer than a minute or two (builds, downloads, data processing, test suites), start a background job with computer_job_start: it keeps running on your computer while you do other work and survives app restarts. Check it with computer_job_poll (status, exit code, last heartbeat; wait_seconds waits for it), read its output with computer_job_tail, list jobs with computer_job_list and stop one with computer_job_cancel. " +
   "CAPTCHAs and 'verify you are human' checks: never try to solve or get around them. When one appears, the system automatically asks the user to solve it on your screen and waits; you'll then be told to continue (or that it's still waiting, in which case tell the user and stop that step). Save finished deliverables (reports, notes, data) with save_file so they appear in the user's Library. To show an image or file from your computer in the chat (for example a chart you rendered to a png), call show_image or attach_file with its path.";
@@ -331,10 +361,23 @@ export const cloudvmProvider: ComputerProvider = {
 
   // Agent computer tools: the one path that wakes a sleeping VM, and agent activity for idle suspend.
   async screen(userId, botId) {
+    const started = performance.now();
     noteAgentComputerUse(userId);
     await ensureVm(userId);
     noteAgentComputerUse(userId);
-    return localProvider.screen(userId, botId);
+    const screen = await localProvider.screen(userId, botId);
+    const vmReadyMs = performance.now() - started;
+    if (screen.browser) {
+      const browser = screen.browser;
+      screen.browser = async (tool, args) => {
+        const result = await browser(tool, args);
+        const measured = result as typeof result & { timing?: Record<string, number> };
+        measured.timing = { ...measured.timing, vmReadyMs };
+        if (process.env.SWARM_BROWSER_TIMING === '1') console.log('[cloud-browser-timing]', JSON.stringify({ tool: BROWSER_TOOLS.find(t => t.name === tool)?.name, timing: measured.timing }));
+        return result;
+      };
+    }
+    return screen;
   },
   peek: (userId, botId) => (companionConnected(userId) ? localProvider.peek(userId, botId) : Promise.resolve(null)),
   resetScreen: (userId, botId) => (companionConnected(userId) ? localProvider.resetScreen(userId, botId) : Promise.resolve({ ok: true as const, note: 'The computer is asleep.' })),

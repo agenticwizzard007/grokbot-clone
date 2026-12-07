@@ -17,6 +17,7 @@ import { sha256, token as randomToken } from '../lib/ids.js';
 import type { ComputerState, LibraryFile } from '../types.js';
 import { ByteQueue, browserHandshake, jpegSize, jpegUpdate, msgLength, RFB_DESKTOP_SIZE, RFB_TIGHT, serverInit } from './rfb.js';
 import { ComputerError, type BotScreen, type BrowserResult, type ComputerProvider, type Shot } from './types.js';
+import { BROWSER_TOOLS } from './browser-tools.js';
 import { decodeCompanionFrame } from './frames.js';
 import { localAccess } from './local-access.js';
 import { vmAllowed } from './vm-access.js';
@@ -211,6 +212,7 @@ function call<T = any>(userId: string, method: string, params: Record<string, un
   const signal = runSignal();
   signal?.throwIfAborted();
   const id = ++c.nextId;
+  const dispatched = performance.now();
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => {
       c.pending.delete(id);
@@ -224,7 +226,17 @@ function call<T = any>(userId: string, method: string, params: Record<string, un
       try { c.ws.send(JSON.stringify({ method: 'cancel', params: { id } })); } catch { /* disconnected */ }
       reject(signal!.reason);
     };
-    c.pending.set(id, { resolve: value => { clean(); resolve(value); }, reject: error => { clean(); reject(error); }, timer });
+    c.pending.set(id, { resolve: value => {
+      clean();
+      if (!DEVICE && c.multi && (method === 'browser' || method === 'screenshot') && value && typeof value === 'object') {
+        const phases = Object.fromEntries(Object.entries(value.timing ?? {}).filter(([key, value]) => /^[A-Za-z]+Ms$/.test(key) && typeof value === 'number' && Number.isFinite(value)));
+        const timing = { ...phases, serverRoundTripMs: performance.now() - dispatched, responseBytes: Buffer.byteLength(JSON.stringify(value)) };
+        value.timing = timing;
+        // Metrics only: never URLs, arguments, page text, credentials or account identifiers.
+        if (process.env.SWARM_BROWSER_TIMING === '1') console.log('[browser-timing]', JSON.stringify({ method, tool: BROWSER_TOOLS.find(t => t.name === params.tool)?.name, timing }));
+      }
+      resolve(value);
+    }, reject: error => { clean(); reject(error); }, timer });
     signal?.addEventListener('abort', abort, { once: true });
     c.ws.send(JSON.stringify({ id, method, params }));
   });
@@ -861,7 +873,10 @@ function localFilePath(botId: string, rel: string): string {
   return inside(filesRoot(botId), rel);
 }
 
-return { localProvider, setComputerStateSource, companionConnected, tenantCompanionReady, waitForCompanion, dropCompanion,
+return { keepCloudBrowsersWarm: (userId: string, botIds: string[]) => {
+    const c = companions.get(userId);
+    if (!DEVICE && c?.multi) notify(userId, 'browser.keepalive', { botIds });
+  }, localProvider, setComputerStateSource, companionConnected, tenantCompanionReady, waitForCompanion, dropCompanion,
   createPairing, revokeVmTokens, revokePairings, pairingInfo, attachCompanionSocket, localFilePath,
   browserAvailable: (userId: string) => companions.get(userId)?.device.browser ?? false,
   // ---- phone control of the native Mac (server/src/mac-control) ----
@@ -891,6 +906,6 @@ return { localProvider, setComputerStateSource, companionConnected, tenantCompan
 
 const defaultBackend = createLocalBackend(false);
 const deviceBackend = createLocalBackend(true);
-export const { localProvider, setComputerStateSource, companionConnected, tenantCompanionReady, waitForCompanion, dropCompanion,
+export const { keepCloudBrowsersWarm, localProvider, setComputerStateSource, companionConnected, tenantCompanionReady, waitForCompanion, dropCompanion,
   createPairing, revokeVmTokens, revokePairings, pairingInfo, attachCompanionSocket, localFilePath } = defaultBackend;
 export const nativeLocal = deviceBackend;
