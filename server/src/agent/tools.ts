@@ -103,6 +103,8 @@ export interface ToolResult {
   /** Responses API function_call_output.output: string or content array (text + images). */
   output: string | any[];
   summary?: string;
+  /** Trusted action confirmation, safe as the final reply when the model finishes silently. */
+  confirmation?: string;
   savedFile?: ToolCallBody['savedFile'];
   /** Preserve tool-reported failures in the dispatch journal, UI and native MCP result. */
   isError?: boolean;
@@ -325,7 +327,7 @@ export const TOOLS: ToolDef[] = [
       const content = Buffer.from(String(a.content), 'utf8');
       const artifact = recordArtifact({ userId: ctx.userId, botId: ctx.botId, jobId: ctx.jobId, filename: name, content });
       const library = workHash({ tab: 'Reports', botSlug: botSlug(getBotRow(ctx.botId)!) });
-      return { output: `Saved ${name} to Artifacts. [View Artifacts](${library})`, summary: `Saved ${name}`, savedFile: savedFileFor(artifact, content, library) };
+      return { output: `Saved ${name} to Artifacts. [View Artifacts](${library})`, summary: `Saved ${name}`, confirmation: `Saved ${name} to Artifacts. [View Artifacts](${library})`, savedFile: savedFileFor(artifact, content, library) };
     },
   },
   {
@@ -402,7 +404,7 @@ export const TOOLS: ToolDef[] = [
     name: 'create_routine',
     effect: 'write_queryable',
     description: 'Create a recurring routine you will run on a schedule. `schedule` is a 5-field cron expression (minute hour day-of-month month day-of-week), e.g. "0 8 * * 1-5" for weekdays at 8:00. `prompt` is the instruction you will follow each time it runs.',
-    parameters: obj({ name: { type: 'string' }, prompt: { type: 'string' }, schedule: { type: 'string' }, timezone: { type: 'string', description: 'IANA timezone, e.g. America/New_York' } }, ['name', 'prompt', 'schedule']),
+    parameters: obj({ name: { type: 'string' }, prompt: { type: 'string' }, schedule: { type: 'string' }, timezone: { type: 'string', description: 'Omit to use the account time zone. Supply an IANA zone only if the user explicitly chose a different zone; never guess.' } }, ['name', 'prompt', 'schedule']),
     activity: 'working',
     label: 'Setting up a routine',
     impl: async (a, ctx) => {
@@ -418,7 +420,7 @@ export const TOOLS: ToolDef[] = [
       await scheduleRoutine(r);
       appendRow(ctx.botId, 'event', { type: 'event', event: 'routine-created', text: `Routine created: ${a.name} · ${describeCron(a.schedule)}`, ref: id });
       hub.emit(ctx.userId, { type: 'routines', botId: ctx.botId });
-      return { output: `Created the routine "${r.name}". Schedule: ${r.description} (${r.timezone}).`, summary: `Created routine ${a.name}` };
+      return { output: `Created the routine "${r.name}". Schedule: ${r.description} (${r.timezone}).`, summary: `Created routine ${a.name}`, confirmation: `Created the routine "${r.name}". Schedule: ${r.description} (${r.timezone}).` };
     },
   },
   {
@@ -490,7 +492,7 @@ export const TOOLS: ToolDef[] = [
     name: 'update_routine',
     effect: 'write_idempotent',
     description: 'Change or pause one of your routines.',
-    parameters: obj({ routine_id: { type: 'string' }, name: { type: 'string' }, prompt: { type: 'string' }, schedule: { type: 'string' }, timezone: { type: 'string' }, enabled: { type: 'boolean' } }, ['routine_id']),
+    parameters: obj({ routine_id: { type: 'string' }, name: { type: 'string' }, prompt: { type: 'string' }, schedule: { type: 'string' }, timezone: { type: 'string', description: 'Omit to preserve the routine time zone. Supply an IANA zone only if the user asked to change it.' }, enabled: { type: 'boolean' } }, ['routine_id']),
     activity: 'working',
     label: 'Updating a routine',
     impl: async (a, ctx) => {
@@ -942,7 +944,9 @@ export function functionSchemas(botId?: string, ctx?: Pick<ToolCtx, 'userId' | '
     .filter((t) => (!['create_bot', 'replicate_bot', 'retry_bot_setup', 'update_profile', 'inspect_teammate_setup', 'prepare_teammate_setup', 'get_team_state', 'get_team_records', 'read_team_source', 'read_team_job'].includes(t.name) || canCreate)).filter((t) => t.name !== 'shell' || computers.capabilities.shell).filter((t) => !COMPUTER_JOB_TOOL_NAMES.has(t.name) || computers.capabilities.jobs === true).filter((t) => !t.name.startsWith('browser_') || computers.capabilities.browser).filter((t) => !MAC_APP_TOOLS.has(t.name) || computers.capabilities.apps === true).filter((t) => t.name !== 'copy_file_to_mac' || computers.capabilities.files === true).map((t) => ({
     type: 'function',
     name: t.name,
-    description: computers.toolDescriptions?.[t.name] ?? t.description,
+    description: (computers.toolDescriptions?.[t.name] ?? t.description) +
+      (bot && (t.name === 'create_routine' || t.name === 'update_routine')
+        ? ` The account time zone is ${accountTimezone(bot.user_id)}. ${t.name === 'create_routine' ? 'Omit timezone to use it.' : 'Omit timezone to preserve the existing routine zone.'} Only supply a different zone if the user explicitly chose it.` : ''),
     parameters: computerJobParameters(t, botId, ctx?.userId),
   }));
 }

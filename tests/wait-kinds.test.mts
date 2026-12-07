@@ -84,7 +84,7 @@ test('url_contains: B8.3 when set, checks every minute, fires once (B8.4), and t
   const { user, bot } = account();
   page.body = '<p>Blue kettle</p><p>Sold out</p>'; page.status = 200;
   const { wait, text } = follow(user, bot, 'url_contains', { url: KETTLE, text: 'In stock' }, { reason: 'Tell them the kettle is back' });
-  assert.equal(text, 'Scout will follow up when example.com shows "In stock", or by Tuesday 4:22 PM at the latest.');
+  assert.equal(text, 'Scout will follow up when example.com shows "In stock", or by Tuesday 4:22 PM UTC at the latest.');
   assert.deepEqual(followUpRows(bot), [text]);
   assert.equal(wait.expiresAt - wait.createdAt, DAY, '24 hours by default');
   assert.equal(row(wait.id).follow_up, 1);
@@ -110,7 +110,7 @@ test('url_missing fires once when the text is gone', async () => {
   const { user, bot } = account();
   page.body = '<p>Blue kettle: Sold out</p>'; page.status = 200;
   const { wait, text } = follow(user, bot, 'url_missing', { url: KETTLE, text: 'Sold out' });
-  assert.equal(text, 'Scout will follow up when example.com no longer shows "Sold out", or by Tuesday 4:22 PM at the latest.');
+  assert.equal(text, 'Scout will follow up when example.com no longer shows "Sold out", or by Tuesday 4:22 PM UTC at the latest.');
   await scanWaits(T0);
   assert.equal(row(wait.id).status, 'waiting');
   page.body = '<p>Blue kettle: Add to cart</p>';
@@ -125,15 +125,15 @@ test('time: B8.3 and B8.4 copy, fires once at its time', async () => {
   const { user, bot } = account();
   const at = Date.UTC(2026, 11, 7, 17, 0);
   const { wait, text } = follow(user, bot, 'time', { at }, { now: Date.UTC(2026, 11, 7, 16, 58), reason: 'Remind them to stretch' });
-  assert.equal(text, 'Scout will follow up at 5:00 PM.');
+  assert.equal(text, 'Scout will follow up at 5:00 PM UTC.');
   await scanWaits(at - 1);
   assert.equal(row(wait.id).status, 'waiting');
   await Promise.all([scanWaits(at), scanWaits(at)]);
   assert.equal(waitJobs(wait.id).length, 1);
-  assert.deepEqual(followUpRows(bot), [text, "Follow-up: it's 5:00 PM."]);
+  assert.deepEqual(followUpRows(bot), [text, "Follow-up: it's 5:00 PM UTC."]);
   // Another day reads with the weekday.
   const later = follow(user, bot, 'time', { at: Date.UTC(2026, 11, 9, 9, 30) }, { reason: 'Ask about the invoice' });
-  assert.equal(later.text, 'Scout will follow up at Wednesday 9:30 AM.');
+  assert.equal(later.text, 'Scout will follow up at Wednesday 9:30 AM UTC.');
 });
 
 test('computer_job_done fires once when the job finishes; its notes reach the model redacted and fenced', async () => {
@@ -141,7 +141,7 @@ test('computer_job_done fires once when the job finishes; its notes reach the mo
   db.prepare(`INSERT INTO computer_jobs(id,user_id,bot_id,name,command,status,created_at,updated_at) VALUES ('cj_wk_1',?,?,'Nightly export','export.sh','running',?,?)`).run(user, bot, T0, T0);
   assert.throws(() => follow(user, bot, 'computer_job_done', { jobId: 'cj_missing' }), /No computer job/);
   const { wait, text } = follow(user, bot, 'computer_job_done', { jobId: 'cj_wk_1' });
-  assert.equal(text, 'Scout will follow up when the computer job "Nightly export" finishes, or by Tuesday 4:22 PM at the latest.');
+  assert.equal(text, 'Scout will follow up when the computer job "Nightly export" finishes, or by Tuesday 4:22 PM UTC at the latest.');
   await scanWaits(T0);
   assert.equal(row(wait.id).status, 'waiting');
   db.prepare("UPDATE computer_jobs SET status='succeeded',exit_code=0,excerpt=? WHERE id='cj_wk_1'")
@@ -163,7 +163,7 @@ test('bot_idle fires once when the other Bot has nothing running', async () => {
   const nova = addBot(user, 'Nova');
   const busy = job(user, nova, { type: 'user', text: 'work' });
   const { wait, text } = follow(user, bot, 'bot_idle', { botId: nova });
-  assert.equal(text, 'Scout will follow up when Nova is free, or by Tuesday 4:22 PM at the latest.');
+  assert.equal(text, 'Scout will follow up when Nova is free, or by Tuesday 4:22 PM UTC at the latest.');
   await scanWaits(T0 + MIN);
   assert.equal(row(wait.id).status, 'waiting');
   db.prepare("UPDATE agent_jobs SET state='completed' WHERE id=?").run(busy);
@@ -278,8 +278,8 @@ test('downtime: a wait due while the server was down fires once on start if befo
   assert.equal(row(missed.wait.id).status, 'expired');
   assert.equal(waitJobs(missed.wait.id).length, 1, 'the missed one still gets the Bot a turn');
   assert.deepEqual(followUpRows(bot).slice(2).sort(), [
-    "Follow-up: it's 4:32 PM.",
-    'Follow-up ended: Swarm was offline at 4:32 PM, so this follow-up was missed.',
+    "Follow-up: it's 4:32 PM UTC.",
+    'Follow-up ended: Swarm was offline at 4:32 PM UTC, so this follow-up was missed.',
   ].sort());
   // The same holds through tickProactive in this process.
   const third = follow(user, bot, 'time', { at: start + 10 * MIN }, { reason: 'Remind them to drink water', now: start });
@@ -327,7 +327,7 @@ test('wait_until on owner chat turns only: not rooms, handoffs or other Bots; pr
   const set = await impl('wait_until', { kind: 'time', in_minutes: 2, reason: 'Remind them to stretch' }, ctx(chat));
   const out = JSON.parse(set.output as string);
   assert.equal(out.ok, true);
-  assert.match(out.shown_to_person, /^Scout will follow up at \d{1,2}:\d{2} [AP]M\.$/);
+  assert.match(out.shown_to_person, /^Scout will follow up at \d{1,2}:\d{2} [AP]M UTC\.$/);
   assert.equal(row(out.wait_id).prompted, 1);
   assert.equal(row(out.wait_id).origin_job_id, chat);
 
@@ -410,7 +410,7 @@ test('API: GET /api/bots/:id/waits and DELETE /api/waits/:id are account scoped'
   assert.equal(mine.status, 200);
   const body = await mine.json() as any;
   assert.equal(body.enabled, true);
-  assert.deepEqual(body.waits.map((w: any) => [w.id, w.status, w.title, w.detail]), [[wait.id, 'waiting', 'When example.com shows "In stock"', 'Waiting, by Tuesday 4:22 PM at the latest']]);
+  assert.deepEqual(body.waits.map((w: any) => [w.id, w.status, w.title, w.detail]), [[wait.id, 'waiting', 'When example.com shows "In stock"', 'Waiting, by Tuesday 4:22 PM UTC at the latest']]);
   assert.equal((await as(b.user, `/api/bots/${a.bot}/waits`)).status, 404, 'another account cannot list');
   assert.equal((await as(b.user, `/api/waits/${wait.id}`, 'DELETE')).status, 404, 'another account cannot cancel');
   assert.equal(row(wait.id).status, 'waiting');

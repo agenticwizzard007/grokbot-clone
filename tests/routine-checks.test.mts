@@ -96,14 +96,14 @@ test('M10 and B7.3: 24 unchanged hourly checks through the occurrence scan give 
   const t = ticks(id);
   assert.equal(t.length, 25);
   assert.ok(t.every(x => x.outcome === 'unchanged' && x.run_id === null));
-  assert.equal(t[0].note, 'Checked at 12:00 PM. Nothing new.', 'the first check takes the baseline');
-  assert.equal(t[1].note, 'Checked at 1:00 PM. Nothing new.');
+  assert.equal(t[0].note, 'Checked at 12:00 PM UTC. Nothing new.', 'the first check takes the baseline');
+  assert.equal(t[1].note, 'Checked at 1:00 PM UTC. Nothing new.');
   const occ = db.prepare('SELECT status,reason,run_id FROM routine_occurrences WHERE routine_id=?').all(id) as any[];
   assert.equal(occ.length, 25);
   assert.ok(occ.every(o => o.status === 'superseded' && o.reason === 'checked: nothing new' && o.run_id === null), 'every occurrence was answered by its check');
   const history = listRoutineRuns(a.user, a.bot, id, 100);
   assert.equal(history.length, 25);
-  assert.equal(history.at(-1)!.note, 'Checked at 12:00 PM. Nothing new.');
+  assert.equal(history.at(-1)!.note, 'Checked at 12:00 PM UTC. Nothing new.');
   assert.ok(history.every(r => r.kind === 'check' && r.jobId === null));
 });
 
@@ -190,7 +190,7 @@ test('B7.5: a 503 is trouble, never nothing new, and the check backs off 15 minu
   await scanAt(at('12:15'));                         // offline 11:00 to 12:15: the 12:00 occurrence is checked at 12:15
   const failed = ticks(id).filter(t => t.outcome === 'failed');
   assert.equal(failed.length, 1);
-  assert.equal(failed[0].note, "Couldn't check the page: it answered 503. Trying again at 12:30 PM.");
+  assert.equal(failed[0].note, "Couldn't check the page: it answered 503. Trying again at 12:30 PM UTC.");
   assert.ok(!ticks(id).some(t => t.outcome === 'unchanged' && t.checked_at >= at('12:00')), 'never recorded as nothing new');
   assert.equal(jobs(a.bot), 0);
   const pending = db.prepare("SELECT occurrence_key FROM routine_occurrences WHERE routine_id=? AND status='pending'").all(id) as any[];
@@ -200,9 +200,9 @@ test('B7.5: a 503 is trouble, never nothing new, and the check backs off 15 minu
   assert.equal(reads, before, 'no read before the retry time');
   await scanAt(at('12:30'));
   assert.equal(reads, before + 1, 'read again at 12:30');
-  assert.equal(ticks(id).at(-1).note, "Couldn't check the page: it answered 503. Trying again at 1:00 PM.", 'second failure waits 30 minutes');
+  assert.equal(ticks(id).at(-1).note, "Couldn't check the page: it answered 503. Trying again at 1:00 PM UTC.", 'second failure waits 30 minutes');
   const history = listRoutineRuns(a.user, a.bot, id, 10);
-  assert.equal(history[0].note, "Couldn't check the page: it answered 503. Trying again at 1:00 PM.");
+  assert.equal(history[0].note, "Couldn't check the page: it answered 503. Trying again at 1:00 PM UTC.");
   pages.set(url, { status: 200, body: page('ok') });
   await scanAt(at('13:00'));
   assert.equal(ticks(id).at(-1).outcome, 'unchanged');

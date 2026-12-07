@@ -54,3 +54,17 @@ test('P-02: unavailable retry storage prevents submission before any network wor
   assert.throws(() => beginSubmission('account:bot', 'Do work'), /Unable to save this message for retry/);
   assert.equal(pendingSubmission('account:bot'), null);
 });
+
+test('only matching durable steer or queue receipts acknowledge a draft', async () => {
+  const { requireSubmissionReceipt } = await import('../web/src/lib/chatSubmission.js');
+  const sent = { botId: 'bot', submissionId: 'send-1', text: 'Also add prices' };
+  const queued = { submissionId: sent.submissionId, row: { botId: 'bot', generation: 1, seq: 2, kind: 'message', body: { type: 'message', role: 'user', text: sent.text } }, jobIds: ['job-1'], status: 'converted' };
+  const steer = { ...queued, jobIds: [], steerId: 'steer-1', status: 'pending', row: { ...queued.row, body: { ...queued.row.body, steerId: 'steer-1' } } };
+  assert.doesNotThrow(() => requireSubmissionReceipt(queued, sent));
+  assert.doesNotThrow(() => requireSubmissionReceipt(steer, sent));
+  assert.doesNotThrow(() => requireSubmissionReceipt({ ...queued, jobIds: [] }, { ...sent, room: true }), 'a room message can be durably posted without available responders');
+  for (const bad of [null, {}, { ok: true }, { ...queued, jobIds: [] }, { ...queued, submissionId: 'another-send' },
+    { ...queued, row: { ...queued.row, botId: 'another-bot' } }, { ...steer, status: 'dropped' }, { ...steer, steerId: 'another-steer' }]) {
+    assert.throws(() => requireSubmissionReceipt(bad, sent), /text is still here/);
+  }
+});

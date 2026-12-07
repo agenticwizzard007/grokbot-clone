@@ -51,13 +51,16 @@ async function openCase(browser, { width, theme, touch, flags, mac = false }) {
   const rows = [];
   const receipts = new Map();
   let seq = 0, restore = '';
-  let serverFinished = false, loseAcknowledgement = false;
-  fixture.respond = ({ path, method, request }) => {
+  let serverFinished = false, loseAcknowledgement = false, malformedAcknowledgement = false;
+  let heldAcknowledgement, releaseAcknowledgement;
+  fixture.respond = async ({ path, method, request }) => {
     if (path === '/api/bots' && method === 'GET') return { json: { bots: fixture.bots, live: [], ...(flags ? { composer: flags } : {}) } };
     if (path === `/api/bots/${BOT}/rows` || path === `/api/bots/${BOT}/rows/`) return { json: { generation: 1, rows } };
     if (path.endsWith('/rows') && method === 'GET') return { json: { generation: 1, rows: [] } };
     if (path === `/api/bots/${BOT}/messages` && method === 'POST') {
       const body = request.postDataJSON();
+      if (malformedAcknowledgement) { malformedAcknowledgement = false; return { json: { ok: true } }; }
+      if (heldAcknowledgement) { await heldAcknowledgement; heldAcknowledgement = undefined; }
       if (receipts.has(body.submissionId)) return { json: receipts.get(body.submissionId) };
       const steer = body.mode === 'steer';
       const converted = steer && serverFinished;
@@ -89,6 +92,9 @@ async function openCase(browser, { width, theme, touch, flags, mac = false }) {
   const reload = () => page.evaluate(bot => window.__store.getState().loadRows(bot), BOT);
   return { page, input, errors, writes, posts, reload, setRestore: text => { restore = text; },
     finishServerTurn: () => { serverFinished = true; loseAcknowledgement = true; },
+    malformedNextAck: () => { malformedAcknowledgement = true; },
+    holdAck: () => { heldAcknowledgement = new Promise(resolve => { releaseAcknowledgement = resolve; }); },
+    releaseAck: () => releaseAcknowledgement?.(),
     convertedReceipts: () => [...receipts.values()].filter(receipt => receipt.status === 'converted') };
 }
 
@@ -118,6 +124,8 @@ async function assertNoticeClearance(page, c) {
   await pane.hover();
   await page.mouse.wheel(0, -650);
   await page.locator('.jump-btn').waitFor();
+  // Measure settled geometry, not the jump button's 160 ms entrance transform.
+  await page.locator('.jump-btn').evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
   await frame(page);
   const selectors = ['.connection-feedback', '.transcript', '.jump-btn', '.model-access--dock', '.composer', '.composer__steer-hint'];
   const boxes = await page.evaluate(selectors => selectors.map(selector => {
@@ -154,7 +162,7 @@ async function assertNoticeClearance(page, c) {
 }
 
 async function steerCase(browser, c) {
-  const { page, input, errors, posts, reload, setRestore, finishServerTurn, convertedReceipts } = await openCase(browser, c);
+  const { page, input, errors, posts, reload, setRestore, finishServerTurn, convertedReceipts, malformedNextAck, holdAck, releaseAck } = await openCase(browser, c);
   const at = `${c.width} ${c.theme}`;
   assert.equal(await page.evaluate(() => matchMedia('(pointer: coarse)').matches), c.touch, `${at}: pointer emulation`);
   const idlePlaceholder = await input.getAttribute('placeholder');
@@ -317,6 +325,29 @@ async function steerCase(browser, c) {
   await lateBubble.locator('[data-steer-tag]').waitFor();
   assert.equal(await lateBubble.locator('[data-steer-tag]').textContent(), 'Sent as a new message', 'the receipt renders the conversion before any row event');
   await shot(page, c, 'late-converted');
+  // A nominal HTTP success without a durable receipt must never erase a late steer.
+  await setLive(page, running());
+  malformedNextAck();
+  const unconfirmed = 'Keep this addition until it is durably accepted.';
+  await input.fill(unconfirmed);
+  await page.getByRole('button', { name: 'Steer', exact: true }).click();
+  await page.locator('.composer__error').waitFor();
+  assert.match(await page.locator('.composer__error').textContent(), /delivery was not confirmed/);
+  assert.equal(await input.inputValue(), unconfirmed);
+  const unconfirmedId = posts().at(-1).submissionId;
+  holdAck();
+  await page.getByRole('button', { name: 'Steer', exact: true }).click();
+  await page.waitForTimeout(100);
+  assert.equal(await input.inputValue(), unconfirmed, 'draft remains while admission is pending');
+  await setLive(page, idle);
+  await input.fill('An edit made while the acknowledgement is pending.');
+  releaseAck();
+  await page.waitForFunction(() => !document.querySelector('.composer__right button[disabled]'));
+  assert.equal(posts().at(-1).submissionId, unconfirmedId);
+  assert.equal(await input.inputValue(), 'An edit made while the acknowledgement is pending.');
+  assert.equal(convertedReceipts().length, 2, 'retry admits the second addition exactly once');
+  await input.fill('');
+
   await page.reload();
   await lateBubble.locator('[data-steer-tag]').waitFor();
   assert.equal(await lateBubble.count(), 1);

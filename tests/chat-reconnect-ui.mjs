@@ -75,8 +75,18 @@ const env = {
 };
 let log = '', server, vite, browser;
 function startServer() {
-  server = spawn(process.execPath, ['--import', 'tsx', 'tests/fixtures/chat-reconnect-server.mts'], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  server = spawn(process.execPath, ['--import', 'tsx', 'tests/fixtures/chat-reconnect-server.mts'], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
   for (const s of [server.stdout, server.stderr]) s.on('data', b => { log += b; });
+}
+async function routineEvent(botId) {
+  const request = id('control');
+  const reply = new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => { server.off('message', receive); reject(new Error('Fixture control timed out')); }, 5000);
+    const receive = message => { if (message.id === request) { clearTimeout(timeout); server.off('message', receive); resolve(message.row); } };
+    server.on('message', receive);
+  });
+  server.send({ id: request, command: 'routine-event', botId });
+  return reply;
 }
 async function until(fn, label, ms = 40_000) {
   const end = Date.now() + ms;
@@ -114,6 +124,17 @@ try {
     await page.goto(`${origin}/#bot/${encodeURIComponent(bot.id)}`);
     await page.locator('.composer__input').first().waitFor();
     const loadsBefore = documents;
+    const initialEvent = await routineEvent(bot.id);
+    await until(async () => await page.locator(`.system-event[data-row-seq="${initialEvent.seq}"]`).count() === 1, 'one routine event after duplicate live deliveries');
+    assert.equal(await page.locator('.system-event', { hasText: 'Running routine: Fixture check' }).count(), 1);
+    let holdEvents = false, releaseEvents;
+    const eventBarrier = new Promise(resolve => { releaseEvents = resolve; });
+    await page.route('**/api/events', async route => { if (holdEvents) await eventBarrier; await route.continue(); });
+    let failCatchup = false, failedCatchups = 0;
+    await page.route(`**/api/bots/${bot.id}/rows*`, async route => {
+      if (failCatchup) { failCatchup = false; failedCatchups++; await route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"Restarting fixture"}' }); }
+      else await route.continue();
+    });
 
     const reads = [];
     page.on('request', request => { const url = new URL(request.url()); if (url.pathname.startsWith('/api/')) reads.push({ path: url.pathname, at: Date.now() }); });
@@ -146,6 +167,7 @@ try {
 
     // Hard restart in the middle of the run, as a crash or a machine replacement does. Behind the
     // dev proxy the event stream stays open and silent, the hard case: nothing tells the page.
+    holdEvents = true;
     server.kill('SIGKILL'); await once(server, 'exit');
     const killedAt = Date.now();
     const reconnecting = page.locator('.connection-feedback', { hasText: 'Reconnecting...' });
@@ -157,6 +179,11 @@ try {
     startServer();
     await until(healthy, 'API after restart');
     const upAt = Date.now();
+    // A different scheduled slot has the same text but a different durable identity. It is
+    // written while disconnected and must survive a failed first snapshot after SSE reopens.
+    const missedEvent = await routineEvent(bot.id);
+    failCatchup = true;
+    holdEvents = false; releaseEvents();
 
     // No reload, no click: the chat reconnects, resyncs and shows the reply of the resumed run.
     await page.getByText(FINAL, { exact: true }).waitFor({ timeout: 30_000 });
@@ -172,6 +199,10 @@ try {
     assert.equal(await page.locator('.transcript').getByRole('button', { name: /Retry/ }).count(), 0, 'no Retry for a run that resumed');
     assert.equal(await page.getByText(/Paused for an app update/).count(), 0, 'the pause notice collapsed into the resumed line');
     assert.equal(await page.getByText(FINAL, { exact: true }).count(), 1, 'the reply shows once, never duplicated by the resume');
+    await until(async () => await page.locator(`.system-event[data-row-seq="${missedEvent.seq}"]`).count() === 1, 'the missed routine event after snapshot retry');
+    assert.equal(failedCatchups, 1, 'the first catch-up really failed');
+    for (const row of [initialEvent, missedEvent]) assert.equal(await page.locator(`.system-event[data-row-seq="${row.seq}"]`).count(), 1, 'each durable event renders once');
+    assert.equal(await page.locator('.system-event', { hasText: 'Running routine: Fixture check' }).count(), 2, 'distinct slots with the same text remain visible');
     assert.equal(documents, loadsBefore, 'the page was never reloaded');
     assert.deepEqual(await page.evaluate(() => { clearInterval(window.__forbiddenTimer); return window.__forbidden; }), [], 'no roster, model or connection error copy at any point');
     assert.equal((await modelLabel.innerText()).trim(), label, 'the model label and selection are kept');
@@ -181,7 +212,7 @@ try {
     if (scenario.name === 'web') await page.screenshot({ path: path.join(shots, 'after-restart.png') });
     assert.deepEqual(errors.filter(message => !/ResizeObserver loop/.test(message)), []);
     await context.close();
-    console.log(`PASS ${scenario.name}: restart mid run noticed in ${detectedMs} ms, final reply ${recoveredMs} ms after the server was back, no reload or click`);
+    console.log(`PASS ${scenario.name}: restart mid run noticed in ${detectedMs} ms, final reply ${recoveredMs} ms after the server was back, missed routine event recovered after failed catch-up, replay deduped, no reload or click`);
   }
 } catch (error) {
   console.error(log.slice(-3000));

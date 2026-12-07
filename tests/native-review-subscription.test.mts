@@ -306,3 +306,52 @@ for (const provider of ['claude', 'codex'] as const) {
     assert.deepEqual(listMemories(f.userId, f.botId), []); assert.deepEqual(paidRequests, []);
   });
 }
+
+for (const provider of ['claude', 'codex'] as const) {
+  for (const action of ['wait_until', 'read_only', 'invalid_wait', 'none', 'silent'] as const) test(`${provider}: empty final after ${action} respects confirmed effects and silent boundaries`, { timeout: 15000 }, async () => {
+    const f = await fixture(provider);
+    const { enqueue, settleAgentJobs } = await import('../server/src/agent/loop.js');
+    const { listRows } = await import('../server/src/store.js');
+    db.prepare('UPDATE bots SET model=? WHERE id=?').run(f.body.model, f.botId);
+    const results: any[] = [];
+    f.bridge.ws.on('message', raw => {
+      const message = JSON.parse(raw.toString());
+      if (message.type !== 'tool_result') return;
+      results.push(message);
+      if (action === 'silent' && results.length === 1) {
+        f.bridge.ws.send(JSON.stringify({ id: message.id, type: 'tool_call', call: { id: 'fixture-silent', name: 'stay_silent', arguments: {} } }));
+      } else f.bridge.reply(message.id, { ...envelope(''), ...(provider === 'codex' ? { model: 'default' } : {}) });
+    });
+    f.bridge.generate = rpc => {
+      if (action === 'none') return envelope('');
+      f.bridge.ws.send(JSON.stringify({ id: rpc.id, type: 'tool_call', call: { id: 'fixture-action',
+        name: action === 'read_only' ? 'tool_search' : 'wait_until',
+        arguments: action === 'read_only' ? { query: 'list follow-ups' } : { kind: 'time', in_minutes: action === 'invalid_wait' ? -1 : 30, reason: 'Remind me to stretch' } } }));
+      return HOLD;
+    };
+    const job = enqueue(f.botId, { type: 'user', text: 'Remind me to stretch in 30 minutes.' }); await settleAgentJobs();
+    const status = (db.prepare('SELECT state FROM agent_jobs WHERE id=?').get(job) as any).state;
+    const rows = listRows(f.botId, { limit: 500 });
+    const replies = rows.filter(r => r.body.type === 'message' && r.body.role === 'assistant' && r.audience !== 'internal');
+    if (action === 'wait_until' || action === 'silent') {
+      assert.equal(status, 'completed', JSON.stringify(results));
+      assert.equal((db.prepare('SELECT COUNT(*) n FROM bot_waits WHERE bot_id=?').get(f.botId) as any).n, 1);
+      assert.equal(replies.length, action === 'silent' ? 0 : 1);
+      if (action === 'wait_until') assert.match((replies[0].body as any).text, /will follow up at .* UTC/);
+      assert.ok(!JSON.stringify(rows).includes('neither a reply nor an action'));
+    } else {
+      assert.notEqual(status, 'completed');
+      assert.ok(JSON.stringify(rows).includes('neither a reply nor an action'), JSON.stringify(rows));
+      assert.equal(replies.length, 0);
+    }
+    assert.equal(f.bridge.generations.length, 1, 'empty completion must not replay dispatched tools');
+  });
+}
+
+for (const provider of ['claude', 'codex'] as const) test(`${provider}: management reviews cannot borrow a foreground action confirmation`, async () => {
+  const f = await fixture(provider);
+  f.bridge.generate = () => envelope('');
+  await withNativeTools(f.userId, async () => ({ output: 'unused' }), async () => {
+    await assert.rejects(cliResponsesClient(f.userId, provider, 2000).responses.create(f.body), /neither a reply nor an action/);
+  }, () => 'Foreground action confirmation');
+});

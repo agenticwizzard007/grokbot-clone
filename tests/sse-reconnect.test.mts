@@ -224,6 +224,55 @@ test('failed revision recovery retains its watermark and a later reconnect retri
   assert.equal(useStore.getState().transcripts.selected.revision, 800);
 });
 
+for (const failure of ['snapshot', 'revision']) test(`a healthy reconnected stream retries a failed ${failure} catch-up without a reload`, async t => {
+  setup(t);
+  let failed = false;
+  const event = { ...row('selected', 2), kind: 'event' as const,
+    body: { type: 'event' as const, event: 'routine-run' as const, text: 'Running routine: Daily check', ref: 'fixture-routine' } };
+  t.mock.method(api, 'rows', async (id: string) => {
+    if (id === 'selected' && failure === 'snapshot' && !failed) { failed = true; throw new Error('Deploy proxy unavailable'); }
+    return { generation: 1, revision: 3, rows: [row(id, 3)], olderCursor: null };
+  });
+  const changes = t.mock.method(api, 'rowChanges', async (id: string) => {
+    if (id === 'selected' && failure === 'revision' && !failed) { failed = true; throw new Error('Deploy proxy unavailable'); }
+    return { generation: 1, rows: id === 'selected' ? [event, row(id, 3)] : [], nextRev: null };
+  });
+  const stop = startEvents();
+  try {
+    sources[0].onopen();
+    await sources[0].onerror(); t.mock.timers.tick(1000);
+    const source = sources[1]; source.onopen(); await settle();
+    assert.equal(failed, true);
+    assert.equal(useStore.getState().transcripts.selected.revision, 1);
+    t.mock.timers.tick(1000); await settle();
+    assert.equal(sources.length, 2, 'catch-up does not disrupt the healthy stream');
+    assert.deepEqual(useStore.getState().transcripts.selected.bySeq[2], event);
+    assert.equal(useStore.getState().transcripts.selected.revision, 3);
+    source.onmessage({ data: JSON.stringify({ type: 'rows', botId: 'selected', generation: 1, rows: [event, event] }) });
+    assert.equal(Object.values(useStore.getState().transcripts.selected.bySeq).filter(r => r.seq === 2).length, 1);
+    const count = changes.mock.callCount();
+    t.mock.timers.tick(1000); await settle();
+    assert.equal(changes.mock.callCount(), count, 'successful catch-up stops retrying');
+    assert.equal(currentToast(), null);
+  } finally { stop(); }
+});
+
+for (const boundary of ['stop', 'account', 'reconnect']) test(`pending catch-up retries do not outlive ${boundary}`, async t => {
+  setup(t);
+  const reads = t.mock.method(api, 'rows', async () => { throw new Error('Snapshot unavailable'); });
+  const stop = startEvents();
+  try {
+    sources[0].onopen(); await sources[0].onerror(); t.mock.timers.tick(1000);
+    sources[1].onopen(); await settle();
+    const count = reads.mock.callCount();
+    if (boundary === 'stop') stop();
+    if (boundary === 'account') useStore.setState({ user: { ...user, id: 'next-account' } });
+    if (boundary === 'reconnect') await sources[1].onerror();
+    t.mock.timers.tick(1000); await settle();
+    assert.equal(reads.mock.callCount(), count, 'old retries issue no requests after their lifecycle ends');
+  } finally { stop(); }
+});
+
 test('an empty cached conversation keeps an older cursor after a large missed burst', async t => {
   setup(t);
   useStore.setState({ transcripts: { selected: { generation: 1, loaded: true, bySeq: {}, olderCursor: null, revision: 0 } } });
@@ -377,4 +426,47 @@ test('resync drops a reply preview from a run that ended while disconnected', as
     await settle();
     assert.deepEqual(Object.keys(useStore.getState().drafts), ['cached']);
   } finally { stop(); }
+});
+
+test('session bootstrap suggests the device zone only for an unset account and fences a late response', async t => {
+  setup(t);
+  const zoneUser = { ...user, timezone: null };
+  t.mock.method(api, 'me', async () => ({ user: zoneUser } as any));
+  const capture = Promise.withResolvers<{ timezone: string; captured: boolean }>();
+  const calls = t.mock.method(api, 'captureTimezone', () => capture.promise);
+  const real = Intl.DateTimeFormat;
+  t.mock.method(Intl, 'DateTimeFormat', function (...args: any[]) { return new real(...(args.length ? args : ['en-US', { timeZone: 'Asia/Dubai' }]) as any); } as any);
+  await useStore.getState().checkAuth();
+  assert.deepEqual(calls.mock.calls[0].arguments, ['Asia/Dubai', user.id]);
+  capture.resolve({ timezone: 'Asia/Dubai', captured: true }); await settle();
+  assert.equal(useStore.getState().user?.timezone, 'Asia/Dubai');
+  zoneUser.timezone = 'Europe/London' as any;
+  await useStore.getState().checkAuth();
+  assert.equal(calls.mock.callCount(), 1, 'explicit zone is never suggested over');
+  zoneUser.timezone = null;
+  const late = Promise.withResolvers<{ timezone: string; captured: boolean }>();
+  calls.mock.mockImplementation(() => late.promise);
+  await useStore.getState().checkAuth();
+  useStore.setState({ user: { ...user, id: 'another-account', timezone: null } });
+  late.resolve({ timezone: 'Asia/Dubai', captured: true }); await settle();
+  assert.equal(useStore.getState().user?.timezone, null, 'a response from the old account cannot update the new one');
+});
+
+test('durable background rows survive an idle or different run, while stale generations and drafts stay fenced', t => {
+  setup(t);
+  useStore.setState({ live: { selected: { botId: 'selected', isRunning: false, runId: 'old', revision: 10, activity: null, awaiting: null, startedAt: null } } });
+  const event = { type: 'rows' as const, botId: 'selected', runId: 'wait', runBotId: 'selected', generation: 1, rows: [row('selected', 2, 4)] };
+  useStore.getState().handleEvent(event);
+  assert.equal(useStore.getState().transcripts.selected.bySeq[2].updatedSeq, 4);
+  useStore.getState().handleEvent({ ...event, rows: [row('selected', 2, 3)] });
+  assert.equal(useStore.getState().transcripts.selected.bySeq[2].updatedSeq, 4);
+  useStore.getState().handleEvent({ type: 'draft', botId: 'selected', runId: 'wait', runBotId: 'selected', text: 'old preview' } as any);
+  assert.equal(useStore.getState().drafts.selected, undefined);
+  useStore.setState({ drafts: { selected: { text: 'Current preview', runId: 'new-chat' } } });
+  useStore.getState().handleEvent(event);
+  assert.equal(useStore.getState().drafts.selected.text, 'Current preview', 'a previous run final cannot erase the new run preview');
+  useStore.getState().handleEvent({ type: 'cleared', botId: 'selected', generation: 2 });
+  useStore.getState().handleEvent({ ...event, runId: 'new-chat' });
+  assert.equal(useStore.getState().transcripts.selected.bySeq[2], undefined);
+  assert.equal(useStore.getState().drafts.selected.text, 'Current preview', 'a stale generation cannot clear the current preview');
 });

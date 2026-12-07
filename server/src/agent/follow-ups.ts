@@ -1,3 +1,4 @@
+import { displayTime } from '../lib/display-time.js';
 /**
  * Follow-ups (S12; PAR-13 to PAR-17, MPR-33.4): the Bot's wait_until tool sets a bot_waits row with follow_up=1.
  * This module adds the kinds url_contains, url_missing, computer_job_done and bot_idle to the registry in
@@ -137,7 +138,7 @@ function registerKinds() {
 const parts = (time: number, timeZone: string) => {
   const fmt = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-US', { timeZone, ...o }).format(new Date(time)).replace(/[  ]/g, ' ');
   return {
-    clock: fmt({ hour: 'numeric', minute: '2-digit' }),
+    clock: displayTime(time, timeZone),
     weekday: fmt({ weekday: 'long' }),
     date: fmt({ month: 'short', day: 'numeric' }),
     day: new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(time)),

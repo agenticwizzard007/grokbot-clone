@@ -75,7 +75,7 @@ interface State {
   loadBots(opts?: { silent?: boolean }): Promise<void>;
   /** Select a Bot. `open: false` selects without navigating (phones stay on the list). */
   selectBot(id: string, opts?: { open?: boolean; replace?: boolean }): void;
-  loadRows(id: string, opts?: { resync?: boolean }): Promise<void>;
+  loadRows(id: string, opts?: { resync?: boolean; throwOnError?: boolean }): Promise<void>;
   loadOlderRows(id: string): Promise<void>;
   ensureRowLoaded(id: string, generation: number, seq: number): Promise<boolean>;
   loadRoutines(id: string): Promise<void>;
@@ -154,6 +154,15 @@ export const useStore = create<State>((set, get) => ({
       if (sessionExpired()) return;
       if (user !== null && (!user || typeof user.id !== 'string' || !user.id)) throw new Error('Invalid session response');
       set({ user, devLogin, platform: platform === true, googleLogin: googleLogin !== false, appleLogin: !!appleLogin, appleLinked: !!appleLinked, googleLinked: !!googleLinked, authChecked: true, authError: null });
+      const timezone = user?.timezone === null ? browserTimezone() : null;
+      if (user && timezone) {
+        const epoch = accountEpoch;
+        void api.captureTimezone(timezone, user.id).then(saved => {
+          if (accountEpoch === epoch && get().user?.id === user.id && get().user?.timezone === null && saved.timezone) {
+            set({ user: { ...get().user!, timezone: saved.timezone } });
+          }
+        }).catch(() => { /* Retry on the next bootstrap; an unavailable suggestion never blocks sign-in. */ });
+      }
     } catch {
       if (sessionExpired()) return;
       set({ authChecked: false, authError: "We couldn't check your session. Check your connection and try again." });
@@ -280,12 +289,13 @@ export const useStore = create<State>((set, get) => ({
       if (import.meta.env?.DEV && new URLSearchParams(location.search).has('fixtures')) {
         import('./dev/fixtures').then((m) => m.injectFixtures());
       }
-    } catch {
+    } catch (error) {
       // Ordinary load failures remain retryable, but confirmed expiry must reject.
       requireActiveSession();
       if (current() && get().transcripts[id]?.generation === expectedGeneration) set(s => ({ transcripts: { ...s.transcripts, [id]: {
         ...s.transcripts[id], loading: false, ...(!opts.resync ? { error: "Couldn't load messages. Check your connection and try again." } : {}),
       } } }));
+      if (opts.throwOnError) throw error;
     }
   },
 
@@ -403,13 +413,13 @@ export const useStore = create<State>((set, get) => ({
 
   handleEvent(ev) {
     const s = get();
-    // SSE can outlive the request that produced it. Only the current turn may
-    // alter chat state; transcript snapshots remain the source for older rows.
+    // Run fences protect ephemeral state. Durable rows use generation and revision
+    // ordering, including background jobs and rows delivered after their run settles.
     const runBotId = ev.runBotId ?? (ev.type === 'rows' ? ev.botId : ev.type === 'live' ? ev.state.botId : undefined);
     const current = runBotId ? s.live[runBotId] : undefined;
     if (ev.type === 'live') {
       if ((ev.state.revision ?? 0) < (current?.revision ?? 0)) return;
-    } else if (ev.runId && current?.runId && (ev.runId !== current.runId || !current.isRunning)) return;
+    } else if (ev.type !== 'rows' && ev.runId && current?.runId && (ev.runId !== current.runId || !current.isRunning)) return;
     // Time zone changes (PATCH /api/auth/me) refresh synopses; picked up by configStore.ts like the topics below.
     if (ev.type === 'synopses') {
       if (ev.timezone && get().user) set({ user: { ...get().user!, timezone: ev.timezone } as User });
@@ -423,7 +433,11 @@ export const useStore = create<State>((set, get) => ({
         noteRowsEvent(ev.botId);
         s.upsertRows(ev.botId, ev.generation, ev.rows);
         // The validated reply row replaces the live preview in the same task, so it never shows twice.
-        if (s.drafts[ev.botId] && ev.rows.some(row => row.body.type === 'message' && row.body.role === 'assistant' && !row.body.streaming && row.body.text.trim())) clearDraft(ev.botId);
+        const draft = s.drafts[ev.botId];
+        if (draft && ev.generation === get().transcripts[ev.botId]?.generation
+          && (!ev.runId || !draft.runId || ev.runId === draft.runId)
+          && ev.rows.some(row => row.body.type === 'message' && row.body.role === 'assistant' && !row.body.streaming && row.body.text.trim()
+            && (s.transcripts[ev.botId]?.bySeq[row.seq]?.updatedSeq ?? -1) <= row.updatedSeq)) clearDraft(ev.botId);
         return;
       case 'draft':
         if (ev.text) set(st => ({ drafts: { ...st.drafts, [ev.botId]: { text: ev.text, runId: ev.runId } } }));
@@ -533,7 +547,7 @@ useStore.subscribe((state, previous) => {
   }
 });
 
-/** Browser zone is a suggestion only. Account changes require an explicit selection. */
+/** Browser/native WebView zone initializes an unset account; saved choices always win. */
 export function browserTimezone(): string | null {
   try { const zone = Intl.DateTimeFormat().resolvedOptions().timeZone; return zone && zone !== 'Etc/Unknown' ? zone : null; } catch { return null; }
 }

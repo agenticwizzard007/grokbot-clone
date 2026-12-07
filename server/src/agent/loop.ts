@@ -30,7 +30,7 @@ import { agentCli, lookupPlanModel } from '../cli/catalog.js';
 import { noteRunFailure, pinnedBot } from './binding.js';
 import { modelWaitDetail } from './run-status.js';
 import { settleWaitingTakeovers } from './takeover.js';
-import { withNativeTools, type NativeToolHandler } from '../cli/native-tools.js';
+import { withNativeTools, nativeActionConfirmation, type NativeToolHandler } from '../cli/native-tools.js';
 import { ModelAccessRequired, MODEL_ACCESS_NOTICE, NEEDS_MODEL_ACCESS, isModelAccessRequired } from '../lib/model-access.js';
 import { hasModelAccess, llmClient, llmProvider, modelFor, withFast, modelInfo, prepareInput, textOnlyInput, providerFields, serverTools, tagOutput } from '../lib/llm.js';
 import { db, now } from '../db.js';
@@ -53,7 +53,7 @@ import { systemPrompt } from './prompt.js';
 import { requestAppConnection, connectionRequiredMessage } from './app-connections.js';
 import { isSetupRefusal, mayBeSetupRefusal, messageText, operationalHistory } from './setup-reply.js';
 import { deduplicateBrowserSnapshots, repairHistory } from './history.js';
-import { maybeCompact, noteUsage, latestHumanInput } from './memory.js';
+import { maybeCompact, noteUsage, latestHumanInput, latestAsk } from './memory.js';
 import { approvalKeyLabel } from './approval-labels.js';
 import { activityFor, allowedDuringSetup, allowedInGroupTurn, COMPUTER_POLICY_TITLES, policyFor, executionPolicyFor, functionSchemas, humanizeSlug, runComposioTool, toolMap, type ToolCtx, type ToolResult } from './tools.js';
 import { postToRoomById, setupNotice } from './rooms.js';
@@ -747,8 +747,8 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
         try {
           const result = await withNativeTools(userId, nativeCall, () => callModel(ctx, tools, ctrl.signal, output => {
             if (nativeBoundary || output.some(item => item.type === 'function_call') || !replyText(output).trim()) return null;
-            return stopGatesAtAccept({ userId, botId, jobId, replyText: replyText(output), toolRows, turn: stopGates, beforePublish: true });
-          }));
+            return stopGatesAtAccept({ userId, botId, jobId, requestText: latestAsk(loadHistory(botId)), replyText: replyText(output), toolRows, turn: stopGates, beforePublish: true });
+          }), () => nativeBoundary ? undefined : confirmedActionReply(ctx));
           facts.toolCall ||= ranTool() || result.output.some((o: any) => o.type === 'function_call');
           return { ok: true, result, facts };
         } catch (error) {
@@ -1219,6 +1219,12 @@ async function processCalls(ctx: ToolCtx, st: PendingState, options: { nested?: 
       if (dispatched) finishTool(botId, c.call_id, outcome);
       checkpointToolResult(ctx, c.call_id, c.name, res, { nested: options.nested, outcome });
     })();
+    if (thrown || res.isError || res.summary === 'failed') failedConfirmationTurns.add(ctx);
+    else if (res.confirmation?.trim()) {
+      const confirmations = actionConfirmations.get(ctx) ?? new Map<string, string>();
+      confirmations.set(c.call_id, scrubVaultDeep(res.confirmation.trim()));
+      actionConfirmations.set(ctx, confirmations);
+    }
     // Live activity keeps the redacted output for the expandable result.
     recordToolResult(userId, botId, getBotRow(botId)?.generation ?? -1, c.rowSeq, res.output, res.isError === true ? undefined : res.savedFile);
     if (['SWARM_APPS_SEARCH', 'SWARM_APPS_EXECUTE'].includes(c.name) && (res.isError || res.summary === 'failed')) {
@@ -1302,6 +1308,11 @@ function turnAudience(ctx: Pick<ToolCtx, 'roomId'>): { audience?: 'internal' } {
 // ---------- model call with streaming into a message row ----------
 
 const imageWarnings = new WeakSet<ToolCtx>();
+/** Explicit server-authored confirmations only, never arbitrary tool summaries or fetched text. */
+const actionConfirmations = new WeakMap<ToolCtx, Map<string, string>>();
+const failedConfirmationTurns = new WeakSet<ToolCtx>();
+const confirmedActionReply = (ctx: ToolCtx) => failedConfirmationTurns.has(ctx) ? undefined
+  : [...(actionConfirmations.get(ctx)?.values() ?? [])].join('\n') || undefined;
 /** Turns whose reply text reached the user (a draft, a streamed row or a final message): never safe to retry. */
 const replyShown = new WeakSet<ToolCtx>();
 /** What the model call in flight for a turn has left behind (turn_retry). Set only around a call. */
@@ -1582,6 +1593,10 @@ async function callModel(ctx: ToolCtx, toolsPromise: Promise<any[]>, signal: Abo
     clearDraft();
     if (setupRetries >= 2) throw new Error('The model repeatedly returned an obsolete setup response. Please retry your request.');
     return callModel(ctx, toolsPromise, signal, acceptReply, refreshes, setupRetries + 1);
+  }
+  if (!(final.output ?? []).some((item: any) => item.type === 'function_call') && !replyText(final.output ?? []).trim()) {
+    const confirmation = nativeActionConfirmation(userId);
+    if (confirmation) final.output = [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: confirmation }] }];
   }
   const gateNote = acceptReply(final.output ?? []);
   if (gateNote) clearDraft();

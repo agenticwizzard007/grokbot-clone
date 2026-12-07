@@ -37,9 +37,31 @@ export function startEvents(): () => void {
   let needsResync = false;
   let dropping: EventSource | null = null;
   let probing = false, lastProbe = -Infinity;
+  let resyncEpoch = 0;
+  const rowRetries = new Set<ReturnType<typeof setTimeout>>();
+  const cancelRowRetries = () => {
+    resyncEpoch++;
+    for (const timer of rowRetries) clearTimeout(timer);
+    rowRetries.clear();
+  };
 
   const resync = () => {
+    cancelRowRetries();
     const st = useStore.getState();
+    const epoch = resyncEpoch, accountId = st.user?.id;
+    // A deploy can accept SSE before the snapshot/revision reads succeed. Retry only those
+    // reads, with bounded backoff, without tearing down a healthy stream or advancing its cursor.
+    const syncRows = async (id: string, delay = 1000) => {
+      const current = () => !stopped && !sessionExpired() && epoch === resyncEpoch
+        && accountId === useStore.getState().user?.id && useStore.getState().bots.some(bot => bot.id === id);
+      if (!current()) return;
+      try { await useStore.getState().loadRows(id, { resync: true, throwOnError: true }); }
+      catch {
+        if (!current()) return;
+        const timer = setTimeout(() => { rowRetries.delete(timer); void syncRows(id, Math.min(delay * 2, EVENTS_RETRY_MAX_MS)); }, delay);
+        rowRetries.add(timer);
+      }
+    };
     window.dispatchEvent(new CustomEvent('swarm:event', { detail: { type: 'reconnect' } }));
     void refreshUiConfig();
     // The run state comes back with the roster. A preview from a run that ended during the gap
@@ -53,7 +75,7 @@ export function startEvents(): () => void {
     const cached = new Set([...Object.keys(st.transcripts), ...Object.keys(st.routines)]);
     if (st.selectedBotId) cached.add(st.selectedBotId);
     for (const id of cached) {
-      st.loadRows(id, { resync: true }).catch(() => {});
+      void syncRows(id);
       st.loadRoutines(id).catch(() => {});
     }
     // Refresh subscribers to invalidations that may have arrived during the gap.
@@ -106,6 +128,7 @@ export function startEvents(): () => void {
   async function drop(source: EventSource) {
     if (stopped || sessionExpired() || es !== source || dropping === source) return;
     dropping = source;
+    cancelRowRetries();
     needsResync = true;
     useStore.getState().set({ sseConnected: false });
     source.close();
@@ -130,6 +153,7 @@ export function startEvents(): () => void {
   const resume = () => {
     if (stopped || sessionExpired() || document.visibilityState === 'hidden') return;
     clearTimeout(timer);
+    cancelRowRetries();
     es?.close(); es = null;
     needsResync = true;
     open();
@@ -141,6 +165,7 @@ export function startEvents(): () => void {
     if (stopped || sessionExpired()) return;
     needsResync = true;
     clearTimeout(timer);
+    cancelRowRetries();
     es?.close(); es = null;
     useStore.getState().set({ sseConnected: false });
     open(); // onopen resyncs rows, Bots and the computer
@@ -154,6 +179,7 @@ export function startEvents(): () => void {
   open();
   function stop() {
     stopped = true; clearTimeout(timer); es?.close(); watchdog.stop();
+    cancelRowRetries();
     document.removeEventListener('visibilitychange', resume);
     window.removeEventListener('online', resume);
     window.removeEventListener('focus', focus);

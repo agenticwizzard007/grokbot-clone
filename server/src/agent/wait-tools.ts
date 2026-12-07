@@ -111,7 +111,7 @@ export const WAIT_TOOLS: ToolDef[] = [
           expiresInHours: a.expires_in_hours === undefined ? undefined : Number(a.expires_in_hours),
           prompted: turn.prompted, originJobId: ctx.jobId ?? null, routineId: turn.routineId,
         });
-        return { output: JSON.stringify({ ok: true, wait_id: wait.id, shown_to_person: text, expires_at: new Date(wait.expiresAt).toISOString() }), summary: text };
+        return { output: JSON.stringify({ ok: true, wait_id: wait.id, shown_to_person: text, expires_at: new Date(wait.expiresAt).toISOString() }), summary: text, confirmation: text };
       } catch (e) {
         if (e instanceof FollowUpRefused) return refusal(e.message);
         return { output: `Follow-up not set: ${(e as Error).message}`, isError: true, summary: 'Follow-up not set' };
@@ -146,7 +146,7 @@ export const WAIT_TOOLS: ToolDef[] = [
       if (!wait || wait.botId !== ctx.botId || !wait.followUp) return { output: 'No follow-up with that id for this Bot.', isError: true, summary: 'Not found' };
       if (wait.status !== 'waiting') return { output: JSON.stringify({ ok: true, status: wait.status, note: 'It was not waiting, so nothing changed.' }), summary: `Already ${wait.status}` };
       const cancelled = cancelWait(ctx.userId, wait.id);
-      return { output: JSON.stringify({ ok: true, status: cancelled ? 'cancelled' : getWait(ctx.userId, wait.id)?.status }), summary: 'Follow-up cancelled' };
+      return { output: JSON.stringify({ ok: true, status: cancelled ? 'cancelled' : getWait(ctx.userId, wait.id)?.status }), summary: 'Follow-up cancelled', ...(cancelled ? { confirmation: 'Follow-up cancelled.' } : {}) };
     },
   },
 ];
