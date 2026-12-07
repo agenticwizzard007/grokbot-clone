@@ -180,6 +180,8 @@ for (const [text, zone, expected] of [
   ['not in London', 'Europe/London', false],
   ["What's London time right now?", 'Europe/London', false],
   ['what time is it in London?', 'Europe/London', false],
+  ['How about London time?', 'Europe/London', true],
+  ['What about London time?', 'Europe/London', true],
 ] as const) test(`zone cue: ${text} / ${zone}`, async () => {
   const f = await fixture();
   const { namesTimezone } = await import('../server/src/routines/timezone.js');
@@ -264,7 +266,7 @@ test('ungrounded update to Tokyo or the account zone preserves a paused London r
   }
 });
 
-test('a held request replayed after three hours retains its explicit zone without a new human row', async () => {
+for (const correction of ['none', 'rejected', 'rejected-before-many-messages', 'chosen-again']) test(`three-hour held replay uses the latest human zone evidence: ${correction}`, async () => {
   const { acceptJob, beginJob, finishJob } = await import('../server/src/agent/jobs.js');
   const { createWait, scanWaits } = await import('../server/src/agent/waits.js');
   const f = await fixture(), old = Date.now() - 3 * 3600_000;
@@ -274,6 +276,15 @@ test('a held request replayed after three hours retains its explicit zone withou
   const original = acceptJob(f.bot.id, { type: 'user', text });
   db.prepare('UPDATE agent_jobs SET created_at=? WHERE id=?').run(old, original.id);
   beginJob(original.id); finishJob(original.id, true);
+  const humanRows = () => (db.prepare("SELECT count(*) n FROM rows WHERE bot_id=? AND kind='message' AND json_extract(body,'$.role')='user'").get(f.bot.id) as any).n;
+  const addHuman = (text: string, age: number) => {
+    const row = appendRow(f.bot.id, 'message', { type: 'message', role: 'user', text });
+    db.prepare('UPDATE rows SET created_at=? WHERE bot_id=? AND seq=?').run(Date.now() - age, f.bot.id, row.seq);
+  };
+  if (correction !== 'none') addHuman("Actually don't use London time.", 2 * 3600_000);
+  if (correction === 'rejected-before-many-messages') for (let i = 0; i < 8; i++) addHuman(`Unrelated note ${i}.`, 30 * 60_000 - i);
+  if (correction === 'chosen-again') addHuman('Use London time after all.', 90 * 60_000);
+  const beforeRows = humanRows();
   const wait = createWait({ userId: f.userId, botId: f.bot.id, kind: 'limit_reset', spec: { provider: 'claude', held: true }, originJobId: original.id, now: old });
   model.use((_body, index) => ({ output: index ? [msg('The schedule is saved.')] : [call('create_routine', { ...args, timezone: 'Europe/London' })] }));
   const fired = await scanWaits(Date.now());
@@ -283,9 +294,49 @@ test('a held request replayed after three hours retains its explicit zone withou
   const job = db.prepare('SELECT state,trigger FROM agent_jobs WHERE id=?').get(fired.fired[0].jobId) as any;
   assert.equal(job.state, 'completed');
   assert.equal(JSON.parse(job.trigger).type, 'wait');
-  assert.equal(routine(f).timezone, 'Europe/London');
-  assert.equal((db.prepare("SELECT count(*) n FROM rows WHERE bot_id=? AND kind='message' AND json_extract(body,'$.role')='user'").get(f.bot.id) as any).n, 1);
+  assert.equal(routine(f).timezone, correction.startsWith('rejected') ? 'Asia/Dubai' : 'Europe/London');
+  assert.equal(humanRows(), beforeRows, 'the replay did not append a new human row');
   assert.equal((await scanWaits(Date.now() + 60_000)).fired.length, 0);
+});
+
+for (const [question, answer, supplied, expected] of [
+  ['Should I use London time for this routine?', 'No', 'Europe/London', 'Asia/Tokyo'],
+  ['Which zone: London time or Dubai time?', 'Dubai', 'Europe/London', 'Asia/Tokyo'],
+  ['Should I use "London time"?\nChoose a zone.', 'No', 'Europe/London', 'Asia/Tokyo'],
+  ['Which zone: London time or Dubai time?', 'Use Dubai time.', 'Asia/Dubai', 'Asia/Dubai'],
+] as const) test(`answer route uses only the human answer: ${JSON.stringify(question)} -> ${answer}`, async () => {
+  const f = await fixture();
+  db.prepare("UPDATE users SET timezone='Asia/Tokyo' WHERE id=?").run(f.userId);
+  await run(f, 'Check my notes daily at 9.', 'ask_user', { question, options: ['No', 'Dubai'] });
+  const row = db.prepare("SELECT seq,body FROM rows WHERE bot_id=? AND kind='card' AND json_extract(body,'$.card')='question' ORDER BY seq DESC LIMIT 1").get(f.bot.id) as any;
+  assert.ok(JSON.parse(row.body).jobId, 'the real question has parent job lineage');
+  model.use((_body, index) => ({ output: index ? [msg('The schedule is saved.')] : [call('create_routine', { ...args, timezone: supplied })] }));
+  const response = await app.request(`/api/bots/${f.bot.id}/cards/${row.seq}/answer`, { method: 'POST', headers: f.headers, body: JSON.stringify({ answer }) });
+  assert.equal(response.status, 200);
+  const { jobId } = await response.json() as any;
+  await settleAgentJobs();
+  const job = db.prepare('SELECT state,trigger FROM agent_jobs WHERE id=?').get(jobId) as any;
+  assert.equal(job.state, 'completed');
+  assert.equal(JSON.parse(job.trigger).text, `[Answer to "${question}"] ${answer}`);
+  const saved = JSON.parse((db.prepare('SELECT body FROM rows WHERE bot_id=? AND seq=?').get(f.bot.id, row.seq) as any).body);
+  assert.equal(saved.answerJobId, jobId);
+  assert.equal(saved.answer, answer);
+  assert.equal(routine(f).timezone, expected);
+});
+
+test('legacy answer triggers without a linked card cannot turn a quoted question into a choice', async () => {
+  const { acceptJob } = await import('../server/src/agent/jobs.js');
+  for (const text of [
+    '[Answer to "Should I use London time?"] No',
+    '[Answer to "Which zone: London time or Dubai time?"] Dubai',
+    '[Answer to "Use the text "] London time?\nWhich zone?"] No',
+    '[Answer to "Should I use London time?',
+  ]) {
+    const f = await fixture();
+    const { id: jobId } = acceptJob(f.bot.id, { type: 'user', text });
+    await toolMap.get('create_routine')!.impl({ ...args, timezone: 'Europe/London' }, { userId: f.userId, botId: f.bot.id, jobId } as any);
+    assert.equal(routine(f).timezone, 'Asia/Dubai', text);
+  }
 });
 
 test('durable current and resumed user triggers count even without a recent transcript row', async () => {

@@ -45,7 +45,8 @@ function zoneChoice(text: string, timezone: string): boolean | null {
     const clause = normalize(raw);
     if (/\bexample\b/.test(clause)) continue;
     // Asking what a city's clock reads is not selecting it for a schedule.
-    if (/^(?:(?:please\s+)?(?:tell|show)\s+me\s+)?(?:what|when|where|why|how)\b/.test(clause)) continue;
+    if (!/^(?:how|what)\s+about\b/.test(clause)
+      && /^(?:(?:please\s+)?(?:tell|show)\s+me\s+)?(?:what|when|where|why|how)\b/.test(clause)) continue;
     const names = new Set<string>();
     for (const match of raw.matchAll(/\b[a-z][a-z_+-]*(?:\/[a-z0-9_+-]+)+/g)) {
       if (canonicalZone(match[0]) === wanted) names.add(normalize(match[0]));
@@ -80,6 +81,20 @@ const RECENT_MESSAGES = 5;
 const RECENT_MS = 60 * 60_000;
 type ZoneInput = { userId: string; botId: string; jobId?: string; roomId?: string; operation: 'create_routine' | 'update_routine'; supplied?: unknown; current?: string };
 
+/** Answer jobs include the bot's question for model context. Only the answer is human input. */
+function humanJobText(botId: string, jobId: string, text: string): string {
+  if (!text.startsWith('[Answer to "')) return text;
+  const card = db.prepare(`SELECT json_extract(body,'$.answer') answer FROM rows
+    WHERE bot_id=? AND kind='card' AND json_valid(body) AND json_extract(body,'$.card')='question'
+      AND json_extract(body,'$.answerJobId')=? ORDER BY seq DESC LIMIT 1`).get(botId, jobId) as { answer: unknown } | undefined;
+  const answer = typeof card?.answer === 'string' ? card.answer : text;
+  if (!answer.startsWith('[Answer to "')) return answer;
+  // Older answer jobs may lack a linked card. Greedy removal also handles quoted/multiline
+  // questions without leaving any of the bot's question behind as a human selection.
+  const end = answer.lastIndexOf('"]');
+  return end < 0 ? '' : answer.slice(end + 2).trimStart();
+}
+
 /** Durable human input survives plan holds, approval continuations and restart recovery.
  * Follow only owned job links; generated wait/system prompts never become human evidence. */
 function jobEvidence(input: ZoneInput, sources: string[]): { text: string; createdAt: number }[] {
@@ -94,7 +109,7 @@ function jobEvidence(input: ZoneInput, sources: string[]): { text: string; creat
     let trigger: any;
     try { trigger = JSON.parse(job.trigger); } catch { break; }
     if (!trigger || trigger.audience === 'internal' || (trigger.roomId && !sources.includes(trigger.roomId))) break;
-    if (trigger.type === 'user' && typeof trigger.text === 'string') evidence.push({ text: trigger.text, createdAt: job.created_at });
+    if (trigger.type === 'user' && typeof trigger.text === 'string') evidence.push({ text: humanJobText(input.botId, id, trigger.text), createdAt: job.created_at });
     let parent: unknown;
     if (trigger.type === 'wait' && typeof trigger.waitId === 'string') {
       const wait = db.prepare("SELECT origin_job_id FROM bot_waits WHERE id=? AND user_id=? AND bot_id=? AND kind='limit_reset' AND fired_job_id=?")
@@ -106,7 +121,7 @@ function jobEvidence(input: ZoneInput, sources: string[]): { text: string; creat
   return evidence;
 }
 
-/** Five recent human rows plus this job's durable human input, even when held for hours. */
+/** A replay considers every human row since its original input, including later corrections. */
 function userNamedZone(input: ZoneInput, zone: string): boolean {
   const { userId, botId, roomId } = input;
   const sources = [botId];
@@ -115,19 +130,22 @@ function userNamedZone(input: ZoneInput, zone: string): boolean {
     try { if (room && JSON.parse(room.members).includes(botId)) sources.push(roomId); } catch { /* Invalid membership is not evidence. */ }
   }
   const evidence = jobEvidence(input, sources);
+  const oldest = evidence.reduce((at, item) => Math.min(at, item.createdAt), Date.now() - RECENT_MS);
   const rows = db.prepare(`SELECT r.body,r.created_at FROM rows r JOIN bots b ON b.id=r.bot_id AND b.generation=r.generation
     WHERE b.id IN (${sources.map(() => '?').join(',')}) AND b.user_id=? AND r.created_at>=? AND r.kind='message' AND json_valid(r.body)
       AND json_extract(r.body,'$.role')='user' AND COALESCE(json_extract(r.body,'$.audience'),'user')!='internal'
       AND COALESCE(json_extract(r.body,'$.streaming'),0)=0
       AND COALESCE(json_extract(r.body,'$.from.kind'),'') IN ('','human','user','voice','imessage','sms','whatsapp')
     ORDER BY r.created_at DESC, (r.bot_id=?) DESC, r.seq DESC LIMIT ?`)
-    .iterate(...sources, userId, Date.now() - RECENT_MS, roomId ?? botId, RECENT_MESSAGES) as Iterable<{ body: string; created_at: number }>;
+    .iterate(...sources, userId, oldest, roomId ?? botId, evidence.length ? -1 : RECENT_MESSAGES) as Iterable<{ body: string; created_at: number }>;
+  const recent: { text: string; createdAt: number }[] = [];
   for (const row of rows) {
     const body = JSON.parse(row.body);
     if (!isHumanUserMessage(body) || body.streaming || typeof body.text !== 'string') continue;
-    evidence.push({ text: body.text, createdAt: row.created_at });
+    recent.push({ text: body.text, createdAt: row.created_at });
   }
-  for (const item of evidence.sort((a, b) => b.createdAt - a.createdAt)) {
+  // At an equal millisecond the newest transcript seq is later evidence than job admission.
+  for (const item of [...recent, ...evidence].sort((a, b) => b.createdAt - a.createdAt)) {
     const choice = zoneChoice(item.text, zone);
     if (choice !== null) return choice; // A newer rejection revokes an older choice of this zone.
   }
