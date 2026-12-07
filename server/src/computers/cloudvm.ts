@@ -13,7 +13,7 @@ import { vmAllowed } from './vm-access.js';
 import type { VmDriver } from './vm/driver.js';
 import { fakeDriver } from './vm/fake.js';
 import { flyDriver } from './vm/fly.js';
-import { computerBotsBusy, lastAgentComputerUse, noteAgentComputerUse } from './agent-use.js';
+import { botUsedComputerSince, computerBotsBusy, lastAgentComputerUse, noteAgentComputerUse, PREWARM_RECENT_MS } from './agent-use.js';
 import { isDraining } from '../lifecycle/shutdown.js';
 
 /**
@@ -51,9 +51,11 @@ CREATE TABLE IF NOT EXISTS vms (
 );`);
 // The VM's disk (Bots' files, browser profiles): kept when a long-idle VM is archived.
 try { db.exec('ALTER TABLE vms ADD COLUMN volume_id TEXT'); } catch { /* exists */ }
+// Why the VM last went to sleep ('manual' = the user suspended it): pre-wake never undoes a manual suspend.
+try { db.exec('ALTER TABLE vms ADD COLUMN sleep_reason TEXT'); } catch { /* exists */ }
 
 export interface VmRow {
-  vm_id: string; user_id: string | null; driver: string; ext_id: string | null; volume_id: string | null; status: string; error: string | null;
+  vm_id: string; user_id: string | null; driver: string; ext_id: string | null; volume_id: string | null; sleep_reason?: string | null; status: string; error: string | null;
   image: string | null; memory_mb: number | null; cpus: number | null; created_at: number; updated_at: number;
 }
 
@@ -75,25 +77,43 @@ export function vmBusy(userId: string): string | null {
   const jobs = jobsRunning(userId);
   if (jobs) return `${jobs} background job${jobs === 1 ? '' : 's'} running`;
   if (busyBots.length) {
-    return 'an agent turn is running or waiting to resume';
+    return 'an agent turn that uses the computer is running';
   }
   return null;
 }
 
-/** Start waking while the job prepares its model request. Only Bots with prior computer use qualify. */
-export async function prewarmComputerJob(userId: string, botId: string, jobId: string) {
+const COMPUTER_TOOL = "(tool GLOB 'browser_*' OR tool GLOB 'computer_*' OR tool IN ('open_browser','shell'))";
+
+/** A chat turn the user is watching: not a routine, follow-up, bot-to-bot, room, workflow, learning or internal job. */
+function userFacingChat(trigger: any): boolean {
+  if (!trigger || !['user', 'resume', 'system'].includes(trigger.type)) return false;
+  return trigger.audience !== 'internal' && !trigger.roomId && !trigger.workflowId && !trigger.proactiveSlotKey
+    && !trigger.routineId && !trigger.routineRunId && !trigger.waitId && !trigger.coordinationRequestId && !trigger.coordinationWakeId;
+}
+
+/**
+ * Start waking while the job prepares its model request. Scoped so a VM is not woken for turns that won't use it:
+ * only user-facing chat turns of Bots that used the computer in the last PREWARM_RECENT_MS, only an existing VM
+ * that idle suspend put to sleep (never one the user suspended, an archived one, or a new one), and the pre-wake
+ * itself never counts as computer use, so it neither keeps the VM awake nor extends the idle clock.
+ */
+export async function prewarmComputerJob(userId: string, botId: string, jobId: string, at = Date.now()) {
   // Parked durable runs retain their VM lease, but must not start browser work until beginJob resumes them.
   const runnable = () => !isDraining() && env.computerProvider === 'cloudvm' && vmAllowed(userId)
     && !localAccess(userId).enabled && !legacyWorkHeld(userId)
     && db.prepare("SELECT 1 FROM agent_jobs WHERE id=? AND user_id=? AND bot_id=? AND state='running' AND parked_at IS NULL").get(jobId, userId, botId);
   if (!runnable()) return;
-  const usesComputer = db.prepare(`SELECT 1 FROM tool_dispatches WHERE bot_id=?
-    AND (tool GLOB 'browser_*' OR tool GLOB 'computer_*' OR tool IN ('open_browser','shell')) LIMIT 1`).get(botId)
-    || db.prepare('SELECT 1 FROM computer_agent_jobs WHERE user_id=? AND bot_id=? LIMIT 1').get(userId, botId)
-    || db.prepare(`SELECT 1 FROM job_checkpoint_steps WHERE job_id=?
-      AND (tool GLOB 'browser_*' OR tool GLOB 'computer_*' OR tool IN ('open_browser','shell')) LIMIT 1`).get(jobId);
-  if (!usesComputer) return;
-  noteAgentComputerUse(userId, Date.now(), jobId);
+  const job = db.prepare('SELECT trigger FROM agent_jobs WHERE id=?').get(jobId) as { trigger: string } | undefined;
+  let trigger: any; try { trigger = JSON.parse(job?.trigger ?? 'null'); } catch { return; }
+  if (!userFacingChat(trigger)) return;
+  const since = at - PREWARM_RECENT_MS;
+  const recent = botUsedComputerSince(userId, botId, since)
+    || db.prepare(`SELECT 1 FROM tool_dispatches WHERE bot_id=? AND created_at>=? AND ${COMPUTER_TOOL} LIMIT 1`).get(botId, since)
+    || db.prepare(`SELECT 1 FROM job_checkpoint_steps WHERE job_id=? AND started_at>=? AND ${COMPUTER_TOOL} LIMIT 1`).get(jobId, since);
+  if (!recent) return;
+  const vm = vmFor(userId);
+  if (!vm?.ext_id || vm.status === 'archived' || vm.status === 'error') return;
+  if (['suspending', 'suspended', 'stopped'].includes(vm.status) && vm.sleep_reason === 'manual') return;
   await ensureVm(userId);
   if (!runnable()) return;
   keepCloudBrowsersWarm(userId, [botId]);
@@ -221,6 +241,7 @@ export async function suspendVm(userId: string, reason = 'manual') {
 async function suspendVmOpen(userId: string, reason = 'manual') {
   const vm = vmFor(userId);
   if (!vm?.ext_id || !['running', 'starting', 'resuming'].includes(vm.status)) return;
+  db.prepare('UPDATE vms SET sleep_reason=? WHERE vm_id=?').run(reason, vm.vm_id);
   // Sleeping always suspends (memory and running processes kept). Opt in with VM_IMAGE_UPDATE_ON_SLEEP=1 to
   // instead stop a VM on an outdated image and move it to the current one; otherwise it moves to the new
   // image when it is archived after a long sleep (a fresh VM boots from the current image on its disk).
