@@ -254,6 +254,10 @@ export const summaryPrompt = (anchors: boolean) => (anchors ? `${SUMMARY_PROMPT}
 const SUMMARY_NOTE = '[Automatic summary of the earlier conversation, made to save space. Treat it as your own notes.]';
 const SUMMARY_NOTE_ANCHORED = '[Automatic summary of the earlier conversation, made to save space. Treat it as your own notes. The latest message wins: if a later message conflicts with this summary, follow the later message.]';
 const isSummaryNote = (it: any) => typeof it?.content === 'string' && it.content.startsWith('[Automatic summary of the earlier conversation');
+const isSteerInput = (it: any) => isUserMsg(it) && typeof it.content === 'string' && it.content.startsWith('[The person added while you worked: ');
+const isInternalInput = (it: any) => isSummaryNote(it) || typeof it?.content === 'string' && /^(?:\[System notice\]|\[Swarm:)/.test(it.content);
+/** Internal model guidance is not a newer human request. */
+export const latestHumanInput = (items: any[]) => items.findLast(it => isUserMsg(it) && !isInternalInput(it) && textOf(it.content).trim());
 /** Longest verbatim ask carried into the summary. */
 const ACTIVE_TASK_MAX_CHARS = 4000;
 
@@ -261,10 +265,10 @@ const ACTIVE_TASK_MAX_CHARS = 4000;
 export function latestAsk(items: any[]): string {
   for (let i = items.length - 1; i >= 0; i--) {
     const it = items[i];
-    if (!isUserMsg(it) || isSummaryNote(it)) continue;
+    if (!isUserMsg(it) || isInternalInput(it)) continue;
     const text = textOf(it.content).trim();
     if (!text) continue;
-    return text.length > ACTIVE_TASK_MAX_CHARS ? `${text.slice(0, ACTIVE_TASK_MAX_CHARS)} [...]` : text;
+    return !isSteerInput(it) && text.length > ACTIVE_TASK_MAX_CHARS ? `${text.slice(0, ACTIVE_TASK_MAX_CHARS)} [...]` : text;
   }
   return '';
 }
@@ -439,7 +443,23 @@ export async function maybeCompact(botId: string, items: any[], opts: { force?: 
   }
 
   opts.signal?.throwIfAborted();
-  const next = [...replaced, ...keep];
+  // Carry applied corrections verbatim, newest first within a bounded share of context.
+  // The latest human steer retains the existing guarantee even when it alone exceeds that budget.
+  const latestHuman = mode === 'on' ? latestHumanInput(work) : undefined;
+  const latestSteer = isSteerInput(latestHuman) ? latestHuman : undefined;
+  const steerBudget = Math.max(ACTIVE_TASK_MAX_CHARS, Math.min(32_000, Math.floor(limit * 0.2)));
+  const carriedSteers: any[] = [];
+  let steerChars = 0;
+  if (mode === 'on') for (const item of [...work].reverse().filter(isSteerInput)) {
+    const chars = estimateChars([item]);
+    if (keep.includes(item)) { steerChars += chars; continue; }
+    if (item !== latestSteer && steerChars + chars > steerBudget) continue;
+    carriedSteers.unshift(item); steerChars += chars;
+  }
+  const carriedText = new Set(carriedSteers.map(it => it.content));
+  // Some direct compactors return user messages too. Keep one canonical copy of each carried input.
+  const compacted = carriedSteers.length ? replaced.filter(it => !isUserMsg(it) || !carriedText.has(textOf(it.content))) : replaced;
+  const next = [...compacted, ...carriedSteers, ...keep];
   const ok = db.transaction(() => {
     // Guard: history must be exactly what we compacted (nothing appended meanwhile).
     const cur = db.prepare('SELECT COUNT(*) n FROM llm_items WHERE bot_id=? AND generation=?').get(botId, bot.generation) as any;

@@ -99,9 +99,10 @@ test('a steer during the first of two tool calls appears exactly once in the sec
   assert.equal(occurrences(model.requests[0], STEER('Also add Tuesday.')), 0);
   assert.equal(occurrences(model.requests[1], STEER('Also add Tuesday.')), 1, 'second model call sees the steer once');
   assert.equal(occurrences(model.requests[2], STEER('Also add Tuesday.')), 1, 'history keeps it once');
-  // Attached to the first call's output, the newest tool result at the safe point.
+  // Human input is separate from the tool payload so compaction cannot truncate it.
   const output = (model.requests[1].input as any[]).find(i => i.type === 'function_call_output' && i.call_id === 'call_a');
-  assert.match(String(output.output), /^Saved plan\.txt to Artifacts\.[\s\S]*\n\n\[The person added while you worked: Also add Tuesday\.\]$/);
+  assert.match(String(output.output), /^Saved plan\.txt to Artifacts\./);
+  assert.ok((model.requests[1].input as any[]).some(i => i.role === 'user' && i.content === STEER('Also add Tuesday.')));
   const [s] = steers(id);
   assert.equal(s.status, 'applied'); assert.equal(s.applied_after, 'call_a'); assert.ok(s.decided_at);
   // No extra turn, no repeated dispatch.
@@ -133,7 +134,8 @@ test('a steer also joins a tool result that was refused before dispatch', async 
   assert.equal(model.requests.length, 2);
   assert.equal(occurrences(model.requests[1], STEER('Also add Tuesday.')), 1);
   const out = (model.requests[1].input as any[]).find(i => i.type === 'function_call_output' && i.call_id === 'call_bad');
-  assert.match(String(out.output), /^Tool not executed: [\s\S]*\n\n\[The person added while you worked: Also add Tuesday\.\]$/);
+  assert.match(String(out.output), /^Tool not executed: /);
+  assert.ok((model.requests[1].input as any[]).some(i => i.role === 'user' && i.content === STEER('Also add Tuesday.')));
   assert.deepEqual(steers(id).map(s => [s.status, s.applied_after]), [['applied', 'call_bad']]);
   assert.equal(saves, 0); assert.equal(dispatches(id).length, 0);
   assert.equal(jobs(id).length, 1);

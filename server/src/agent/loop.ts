@@ -46,7 +46,7 @@ import { systemPrompt } from './prompt.js';
 import { requestAppConnection, connectionRequiredMessage } from './app-connections.js';
 import { isSetupRefusal, mayBeSetupRefusal, messageText, operationalHistory } from './setup-reply.js';
 import { deduplicateBrowserSnapshots, repairHistory } from './history.js';
-import { maybeCompact, noteUsage } from './memory.js';
+import { maybeCompact, noteUsage, latestHumanInput } from './memory.js';
 import { approvalKeyLabel } from './approval-labels.js';
 import { activityFor, allowedDuringSetup, allowedInGroupTurn, COMPUTER_POLICY_TITLES, policyFor, executionPolicyFor, functionSchemas, humanizeSlug, runComposioTool, toolMap, type ToolCtx, type ToolResult } from './tools.js';
 import { postToRoomById, setupNotice } from './rooms.js';
@@ -57,9 +57,10 @@ import { latency } from '../lib/latency.js';
 import { localAccess } from '../computers/local-access.js';
 import { currentComputerRevision, executionAudience } from '../usage-context.js';
 import { approvalBinding } from '../security/approval.js';
-import { acceptJob, beginJob, finishJob, recoverJobs, beginTool, finishTool } from './jobs.js';
+import { acceptJob, beginJob, finishJob, recoverJobs, beginTool, finishTool, restartSource } from './jobs.js';
 import { newStopGateTurn, stopGatesAtAccept, stopGateModes } from './stop-gates.js';
-import { applySteers, convertSteersAtTurnEnd } from './steer.js';
+import { applySteers, convertSteersAtTurnEnd, toolBatchHistory, settleStoppedCalls, settleStoppedSteerCheckpoint, type SteerInput } from './steer.js';
+import { chatRetryState, chatRetryFailureText } from './chat-retry.js';
 import { afterCommit } from '../lib/commit-effects.js';
 import { BrowserRecovery } from './browser-recovery.js';
 import { assembleToolCatalog, isSchemaRetry, resolveToolCall, SCHEMA_CHANGED, toolSchemaHash, validateToolArguments } from './tool-catalog.js';
@@ -89,7 +90,7 @@ export type Trigger = (
   | { type: 'user'; text: string; channel?: 'imessage' | 'sms' | 'whatsapp'; images?: string[]; voice?: boolean; quote?: string; voiceAssignment?: boolean; /** Retry of the failed request whose notice has this seq: no new message row. */ retryOf?: number; /** "Send anyway" during a plan limit hold (B5.5): runs now instead of waiting for the reset. */ bypassHold?: boolean }
   | { type: 'routine'; routineId: string; routineRunId?: string; name: string; prompt: string }
   | { type: 'bot'; fromBotId: string; fromName: string; text: string; depth: number }
-  | { type: 'system'; text: string; connectionCardSeq?: number }
+  | { type: 'system'; text: string; connectionCardSeq?: number; restartOfJobId?: string }
   | { type: 'native-tool'; name: 'SWARM_APPS_EXECUTE'; args: Record<string, unknown>; callId: string; requireApproval?: boolean; readOnly?: boolean }
   | { type: 'resume' }
   /** A fired bot wait (agent/waits.ts). Its kind's onFire says what to run. */
@@ -109,6 +110,8 @@ interface PendingState {
   calls: { call_id: string; name: string; arguments: string; rowSeq: number; schemaHash?: string }[];
   /** outputs already produced for this batch. */
   outputs: any[];
+  steerInputs?: SteerInput[];
+  steerCheckpoint?: boolean;
   approvalId: string;
   approvedWrappers?: string[];
   depth: number;
@@ -562,7 +565,8 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
       // B5.5 (plan_limit_hold and bot_waits on): during an active plan hold the person's message is saved for the
       // reset as one limit_reset wait, and no model is called. "Send anyway" runs it with bypassHold.
       if (trigger.type === 'user' && !trigger.bypassHold && !trigger.voiceAssignment && !trigger.roomId && trigger.audience !== 'internal' && holdMessage(userId, botId, jobId)) return;
-      let source: Trigger = trigger;
+      const restarted = restartSource(botId, trigger);
+      let source: Trigger = restarted ?? trigger;
       if (trigger.type === 'wait') {
         const fired = await waitFire(userId, trigger.waitId);
         if (!fired) return;
@@ -573,7 +577,8 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
       const item = await withAttachments(triggerItem(source), userId, botId, source.attachments, { library: !trigger.roomId });
       // Retry re-runs a failed request on its original message. When that request already
       // reached model history, it is not added a second time. A wait that carries on a request does the same.
-      const last = (trigger.type === 'user' && trigger.retryOf !== undefined) || trigger.type === 'wait' ? loadHistory(botId).at(-1) : undefined;
+      const last = restarted ? latestHumanInput(loadHistory(botId))
+        : (trigger.type === 'user' && trigger.retryOf !== undefined) || trigger.type === 'wait' ? loadHistory(botId).at(-1) : undefined;
       if (item && !(last && JSON.stringify(last) === JSON.stringify(item))) appendHistory(botId, [item]);
     }
 
@@ -625,7 +630,7 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
         const output = state.outputs.find(value => value.call_id === item.call_id)?.output;
         if (paused) nativeBoundary = 'approval';
         else if (state.outputs.some(value => value.__endTurn)) nativeBoundary = 'end';
-        else if (state.replan) nativeBoundary = 'replan';
+        else if (state.replan || state.steerInputs?.length) nativeBoundary = 'replan';
         else if (nativeCount >= CLI_TOOL_CHECKPOINT_INTERVAL) nativeBoundary = 'checkpoint';
         // The agent's own plan and model (agentCli), never the account's plan preference.
         if (!nativeBoundary) setLive(botId, { activity: { kind: 'thinking', detail: modelWaitDetail(agentCli(userId, botId), runModelNames.get(ctx)), since: now() } });
@@ -741,12 +746,14 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
     const rateLimitText = !ctrl.signal.aborted && !hold && !(e instanceof TurnRetryEnd) ? rateLimitNotice({ userId, botId, jobId, failure }) : null;
     // A stalled run did real work: keep its steps with the error so it is reviewed before a retry.
     const stalled = ctrl.signal.reason instanceof RunStalled ? { recovery: { jobId, activity: toolRows.flatMap(seq => { const step = getRow(botId, seq)?.body; return step?.type === 'tool-call' && step.audience !== 'internal' ? [{ label: step.label, status: step.status, summary: step.summary ? redactText(step.summary) : step.summary }] : []; }) } } : {};
+    const retryState = !userStopped && !needsAccess && !overflowEnd && trigger.type === 'user' ? chatRetryState(userId, botId, jobId, true) : undefined;
     if (planLimit && getBotRow(botId)?.generation === bot.generation) {
       if ('event' in planLimit) appendRow(botId, 'event', { type: 'event', event: 'limit', text: planLimit.event, ...audience });
       else appendRow(botId, 'notice', { type: 'notice', text: planLimit.notice.text, tone: 'warn', terminal: true, limit: planLimit.notice.limit, ...audience });
-    } else if (getBotRow(botId)?.generation === bot.generation) appendRow(botId, 'notice', { type: 'notice', text: rateLimitText ?? msg, tone: userStopped ? 'info' : needsAccess ? 'warn' : 'error', terminal: true, ...(credits ? { credits } : {}), ...stalled,
+    } else if (getBotRow(botId)?.generation === bot.generation) appendRow(botId, 'notice', { type: 'notice', text: chatRetryFailureText(rateLimitText ?? msg, retryState), tone: userStopped ? 'info' : needsAccess ? 'warn' : 'error', terminal: true, ...(credits ? { credits } : {}), ...stalled,
+      ...(retryState?.safe === false ? { recovery: retryState.recovery } : {}),
       ...(needsAccess ? { code: NEEDS_MODEL_ACCESS } : overflowEnd ? { code: CONTEXT_OVERFLOW } : {}),
-      ...(!userStopped && !needsAccess && !overflowEnd && trigger.type === 'user' ? { retry: { text: trigger.text } } : {}), ...audience });
+      ...(!userStopped && !needsAccess && !overflowEnd && retryState?.safe !== false && trigger.type === 'user' ? { retry: { text: trigger.text } } : {}), ...audience });
     // S21 (backup_plan on, off by default): an opted-in Bot's own request runs on the account's other plan. Never an API.
     if (hold && getBotRow(botId)?.generation === bot.generation) backupAfterLimit({ userId, botId, jobId, hold, trigger, toolDispatched: toolRows.length > 0, replyShown: replyShown.has(ctx), enqueue: t => enqueue(botId, t) });
     if (ctrl.signal.aborted) console.warn('[agent] turn interrupted', { botId, jobId, source: ctrl.signal.reason instanceof TurnInterruption ? ctrl.signal.reason.source : 'unknown', ...failure });
@@ -759,6 +766,7 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
     aborts.delete(botId);
     running.delete(botId);
     activeJobs.delete(botId);
+    if (ctrl.signal.aborted) settleStoppedSteerCheckpoint(botId, jobId, trigger.type === 'resume' ? trigger.parentJobId : undefined);
     const stillPending = db.prepare('SELECT 1 FROM pending_turns WHERE bot_id=?').get(botId);
     const decisionPending = db.prepare(`SELECT 1 FROM rows WHERE bot_id=? AND generation=? AND kind='card'
       AND json_extract(body,'$.jobId')=? AND json_extract(body,'$.status')='pending'
@@ -795,8 +803,8 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
 async function processCalls(ctx: ToolCtx, st: PendingState, options: { nested?: boolean; signal?: AbortSignal; onPause?: (state: PendingState) => void } = {}): Promise<boolean> {
   const { botId, userId } = ctx;
   let failure: string | undefined;
-  // Steer safe point (MPR-13.3): after each recorded tool result, pending steers join that newest
-  // output. Never in a nested batch, a stopped turn or a batch that ends the turn.
+  // Steer safe point (MPR-13.3): after a recorded result, commit pending steers beside the batch.
+  // Never in a nested batch, a stopped turn or a batch that ends the turn.
   let steerNote: string | undefined, steerSeen = st.outputs.length;
   const steerRows = new Map(st.calls.map(call => [call.call_id, call.rowSeq]));
   const steerSafePoint = () => {
@@ -804,7 +812,12 @@ async function processCalls(ctx: ToolCtx, st: PendingState, options: { nested?: 
     steerSeen = st.outputs.length;
     const item = st.outputs[st.outputs.length - 1];
     if (st.outputs.some((o: any) => o.__endTurn) || turnSignal(botId)?.aborted) return;
-    steerNote = applySteers({ userId, botId, jobId: ctx.jobId, callId: item.call_id, item,
+    steerNote = applySteers({ userId, botId, jobId: ctx.jobId, callId: item.call_id,
+      checkpoint: instructions => {
+        st.steerInputs = [...(st.steerInputs ?? []), ...instructions];
+        st.steerCheckpoint = true;
+        db.prepare('INSERT OR REPLACE INTO pending_turns(bot_id,state) VALUES (?,?)').run(botId, JSON.stringify(st));
+      },
       step: () => getRow(botId, steerRows.get(item.call_id) ?? -1)?.body as ToolCallBody | undefined }) ?? steerNote;
   };
   const assertTurnCanContinue = () => {
@@ -998,7 +1011,7 @@ async function processCalls(ctx: ToolCtx, st: PendingState, options: { nested?: 
       setLive(botId, { isRunning: true, activity: { kind: c.name === 'send_to_bot' ? 'messaging_named' : act.kind, detail, since: now() }, awaiting: null });
       const toolStart = performance.now();
       try {
-        if (!beginTool(botId, c.call_id, c.name, approvalBinding(userId, botId, c.call_id, c.name, args))
+        if (!beginTool(botId, c.call_id, c.name, approvalBinding(userId, botId, c.call_id, c.name, args), ctx.jobId)
           && !(c.name === 'execute_code' && isProgramResumable(c.call_id, botId)) && !st.approvedWrappers?.includes(c.call_id)) throw new Error('This action has already been dispatched. Reconcile its outcome before requesting another action.');
         const impl = toolMap.get(c.name);
         if (legacyWrapper) {
@@ -1096,8 +1109,12 @@ async function processCalls(ctx: ToolCtx, st: PendingState, options: { nested?: 
   steerSafePoint();
   // Batch complete: persist outputs (strip internal markers).
   if (!options.nested) {
-    appendHistory(botId, st.outputs.map(({ __endTurn, ...o }: any) => o));
-    db.prepare('DELETE FROM pending_turns WHERE bot_id=?').run(botId);
+    const persist = () => {
+      appendHistory(botId, toolBatchHistory(st));
+      db.prepare('DELETE FROM pending_turns WHERE bot_id=?').run(botId);
+    };
+    if (st.steerCheckpoint) db.transaction(persist)();
+    else persist();
   }
   if (failure) throw new AppToolFailure(failure);
   setLive(botId, { isRunning: true, activity: { kind: 'thinking', ...(steerNote ? { detail: steerNote } : {}), since: now() }, awaiting: null });
@@ -1115,17 +1132,13 @@ async function finishPending(ctx: ToolCtx, st: PendingState, reason: string) {
       if (card && card.body.type === 'card' && card.body.card === 'approval') updateRow(botId, ap.row_seq, { ...card.body, status: 'expired' });
     }
   }
-  for (const c of st.calls) {
-    cancelProgram(c.call_id, botId);
-    st.outputs.push({ type: 'function_call_output', call_id: c.call_id, output: reason === 'computer-changed'
+  for (const c of st.calls) cancelProgram(c.call_id, botId);
+  db.transaction(()=>{
+    st.outputs.push(...settleStoppedCalls(botId, st.calls, reason === 'computer-changed'
       ? 'Skipped: the selected computer changed after these actions were planned. Do not retry unless the user sends a new request.'
       : reason === 'stopped' ? 'Skipped: the user stopped this work. Do not retry unless they ask.'
-      : 'Skipped: the user sent a new message before approving this. Do not retry unless they ask.' });
-    const row = getRow(botId, c.rowSeq);
-    if (row) updateRow(botId, c.rowSeq, { ...(row.body as ToolCallBody), status: 'denied', summary: 'Skipped' });
-  }
-  db.transaction(()=>{
-    appendHistory(botId, st.outputs.map(({ __endTurn, ...o }: any) => o));
+      : 'Skipped: the user sent a new message before approving this. Do not retry unless they ask.'));
+    appendHistory(botId, toolBatchHistory(st));
     db.prepare("DELETE FROM pending_turns WHERE bot_id=? AND (? IS NULL OR json_extract(state,'$.jobId')=?)").run(botId,st.jobId??null,st.jobId??null);
     if(st.jobId)recordCoordinationJobOutcome({userId:ctx.userId,botId,jobId:st.jobId,status:'interrupted',finalText:''});
   })();

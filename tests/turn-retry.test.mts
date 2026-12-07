@@ -23,7 +23,7 @@ const { api } = await import('../server/src/routes.js');
 const { createBot } = await import('../server/src/bots.js');
 const { listRows, getLive } = await import('../server/src/store.js');
 const { enqueue, interrupt, settleAgentJobs } = await import('../server/src/agent/loop.js');
-const { setOverride } = await import('../server/src/lib/flags.js');
+const { setOverride, isOn } = await import('../server/src/lib/flags.js');
 const { llmClient } = await import('../server/src/lib/llm.js');
 const retry = await import('../server/src/agent/turn-retry.js');
 const app = new Hono().route('/api', api);
@@ -188,7 +188,13 @@ test('MPR-06.2: a tool call that comes back is dispatched once even when every l
   const v = await turn(id, (_b, i) => i === 0 ? { output: [call('save_file', { filename: 'once.txt', content: 'x' })] } : unavailable, 'Save once.txt.');
   assert.equal(v.dispatches, 1);
   assertNoDoubleDispatch(id);
-  assert.equal(v.errors.at(-1)?.text, B42);
+  if (isOn('chat_restart_recovery', user.id)) {
+    const notice = v.errors.at(-1)!;
+    assert.match(notice.text, /model service didn't answer/);
+    assert.doesNotMatch(notice.text, /Nothing was changed/);
+    assert.equal(notice.retry, undefined);
+    assert.equal(notice.recovery.activity[0].status, 'done');
+  } else assert.equal(v.errors.at(-1)?.text, B42);
 });
 
 test('other causes keep today\'s copy and are not retried', async () => {

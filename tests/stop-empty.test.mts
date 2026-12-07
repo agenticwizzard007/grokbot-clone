@@ -19,6 +19,7 @@ const { createBot } = await import('../server/src/bots.js');
 const { listRows, getLive } = await import('../server/src/store.js');
 const { enqueue, interrupt, settleAgentJobs } = await import('../server/src/agent/loop.js');
 const { llmClient } = await import('../server/src/lib/llm.js');
+const { isOn } = await import('../server/src/lib/flags.js');
 const app = new Hono().route('/api', api);
 const login = await app.request('/api/auth/dev', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'stop-fixture@example.test', name: 'QA account' }) });
 const cookie = login.headers.get('set-cookie')!.split(';')[0];
@@ -42,13 +43,17 @@ async function until(check: () => boolean) {
   assert.fail('Fixture did not reach running tool');
 }
 for (const scenario of ['failed', 'expired', 'timeout', 'gateway-timeout', 'empty']) {
-  test(`S-01: ${scenario} ends with an actionable terminal error and retry`, async () => {
+  test(`S-01: ${scenario} ends with an actionable terminal error and ledger-safe retry`, async () => {
     const id = bot(scenario);
     enqueue(id, { type: 'user', text: 'Read the local fixture.' }); await settleAgentJobs();
     const rows = listRows(id), notice = rows.find(r => r.body.type === 'notice' && r.body.terminal)?.body as any;
     assert.equal(notice?.tone, 'error');
     assert.match(notice.text, scenario === 'empty' ? /without a reply/i : scenario.includes('timeout') ? /Gmail:.*timed out/ : scenario === 'expired' ? /Gmail:.*rejected authorization/ : /Gmail:.*could not be completed/);
-    assert.deepEqual(notice.retry, { text: 'Read the local fixture.' });
+    if (scenario !== 'empty' && isOn('chat_restart_recovery', user.id)) {
+      assert.equal(notice.retry, undefined);
+      assert.ok(notice.recovery.activity.some((step: any) => step.status === 'uncertain'));
+      assert.match(notice.text, /must be checked/);
+    } else assert.deepEqual(notice.retry, { text: 'Read the local fixture.' });
     assert.doesNotMatch(notice.text, /Stopped\.|private fixture/);
     assert.equal(getLive(id).isRunning, false);
   });
@@ -80,7 +85,7 @@ for (const source of ['user', 'system'] as const) {
     assert.equal(notice.terminal, true);
     assert.match(notice.text, source === 'user' ? /You stopped/ : /server action.*retry/);
     assert.equal(notice.tone, source === 'user' ? 'info' : 'error');
-    assert.equal(!!notice.retry, source !== 'user');
+    assert.equal(!!notice.retry, source !== 'user' && !isOn('chat_restart_recovery', user.id));
   });
 }
 
