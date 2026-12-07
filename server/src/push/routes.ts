@@ -94,6 +94,10 @@ pushApi.post('/push/claim', async (c, next) => {
   if (!input || typeof input.itemId !== 'string') return c.json({ error: 'Invalid notification receipt.' }, 400);
   const device = devices.find(device => device.token === input.token);
   if (!device) return c.json({ error: 'Device not registered.' }, 404);
+  if (input.release === true) {
+    const result = db.prepare("DELETE FROM push_sent WHERE user_id=? AND device_id=? AND item_id=? AND status='local'").run(userId, device.id, input.itemId);
+    return c.json({ released: result.changes > 0 });
+  }
   if (!needsYouNotificationsEnabled(userId) || !needsYou(userId).some(item => item.id === input.itemId)) return c.json({ claimed: false });
   return c.json({ claimed: claimLocal(userId, device.id, input.itemId) });
 });

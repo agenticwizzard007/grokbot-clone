@@ -440,6 +440,16 @@ describe('activation delivery lifecycle', () => {
     setPushSender(new FakePushSender());
     assert.equal((await pushPassFor(alice.userId)).sent, 0);
   });
+  it('a definite local post failure releases only the local reservation', async () => {
+    await call(alice, 'POST', '/push/devices', { token: tokenA });
+    const row = question(aliceBot.id, 'Retry local failure?');
+    const itemId = needsYou(alice.userId).find(item => item.seq === row.seq)!.id;
+    await call(alice, 'POST', '/push/claim', { token: tokenA, itemId });
+    assert.deepEqual(await (await call(alice, 'POST', '/push/claim', { token: tokenA, itemId, release: true })).json(), { released: true });
+    setPushSender(new FakePushSender());
+    assert.equal((await pushPassFor(alice.userId)).sent, 1);
+    assert.deepEqual(await (await call(alice, 'POST', '/push/claim', { token: tokenA, itemId, release: true })).json(), { released: false });
+  });
   it('account canary survives the process-wide off shortcut', () => {
     assert.equal(flagMode('remote_push'), 'off');
     assert.equal(remotePushOffEverywhere(), false);

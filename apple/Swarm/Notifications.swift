@@ -224,6 +224,9 @@ final class NeedsYouNotifier: NSObject, ObservableObject, WKHTTPCookieStoreObser
                     postedCount += 1
                     lastPosted = item
                 } catch {
+                    #if os(iOS)
+                    await RemotePushRegistration.shared.releaseLocal(item.id)
+                    #endif
                     lastError = error.localizedDescription
                     AppLog.write("Could not post a notification (\((error as NSError).domain) \((error as NSError).code))")
                 }
@@ -630,6 +633,11 @@ final class RemotePushRegistration {
         if await request(address, cookie: current, method: "POST", path: "api/push/devices", body: ["token": token, "platform": "ios", "environment": environment, "notified": NotifiedIDs.load(from: .standard).ids]) != nil, version == generation {
             registeredToken = token; ownsAlerts = true; registeredOrigin = address.url.absoluteString
         }
+    }
+
+    func releaseLocal(_ itemID: String) async {
+        guard let token, let cookie, let address else { return }
+        _ = await request(address, cookie: cookie, method: "POST", path: "api/push/claim", body: ["token": token, "itemId": itemID, "release": true])
     }
 
     func claimLocal(_ itemID: String) async -> Bool {
