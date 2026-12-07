@@ -1,4 +1,5 @@
 import { installAPNsSender } from './push/apns.js';
+import { codexModelList } from './cli/codex-models.js';
 import { publicVersion } from './public-config.js';
 import { macDownloadRoutes } from './downloads.js';
 import { startTenantMeter } from './runtime/tenant-meter.js';
@@ -142,6 +143,8 @@ if (fs.existsSync(webDist)) {
   app.get('*', spaFallback(() => fs.readFileSync(path.join(webDist, 'index.html'), 'utf8')));
 }
 
+// Warm bundled model discovery without delaying the HTTP listener.
+void codexModelList().catch(() => {});
 const server = serve({ fetch: withHeadSupport(app.fetch), port: env.port, ...(isTenant ? { hostname: '0.0.0.0' } : {}) }, (info) => console.log(`[swarm] server on http://localhost:${info.port} (models: ${env.llmProvider} ${defaultModel()}, computers: ${computers.kind})`));
 attachComputerSockets(server as unknown as Server);
 attachCliSocket(server as unknown as Server);

@@ -134,3 +134,26 @@ A text-only model can continue a new plain-text turn after older screenshots. Sw
 Verification: `npm run test:cli`, `npm run test:models`, and `node tests/model-selector-ui.mjs` cover fake-provider control protocols, every fixture catalog selection through hosted and bridge HTTP chat, saved default aliases through Bot turns, capability failures, account isolation and browser rendering. Browser checks exercise both the composer and Bot settings, including catalog refresh, failed reads, late responses and account changes. These checks do not establish live account entitlement, actual inference, hosted provider policy, or tenant container containment. Test those separately on the intended signed-in account and qualified host.
 
 Protocol references: [Codex app-server](https://developers.openai.com/codex/app-server/), [Claude SDK reference](https://code.claude.com/docs/en/agent-sdk/typescript), [Claude model configuration](https://code.claude.com/docs/en/model-config).
+
+### Catalog completeness and model availability
+
+CLI catalogs carry `complete`. A Codex bundled-list failure produces an incomplete
+execution alias, cached for at most three seconds. Claude catalogs are complete.
+The picker keeps the last complete list as stale and exposes `catalogComplete: false`
+while discovery is unavailable. A last-good bundled list returned after a failed
+read stays stale, cannot prove absence, and does not populate the catalog cache. Missing rows in an incomplete list never disable a
+saved model or show a plan exclusion notice.
+
+`lookupPlanModel` returns `available`, `not-offered`, or `unknown`. A missing model
+or incomplete catalog triggers one fresh read, shared across callers and limited to
+once per account, runtime and provider every 15 seconds. Only a successful complete
+fresh read can return `not-offered`. Failed, aborted or incomplete reads return
+`unknown`; usage limits carry the `usage-limit` reason. Generation keeps the saved
+slug and requested effort when availability is unknown, leaving validation to the
+CLI. Fast mode requires a known model row.
+
+Bundled discovery warms in the background at boot, retries up to three times with a
+30 second first-attempt budget, retains its last good list and memoizes failures for
+three seconds. Usage resets, cleared plan holds, renewed connections and generation
+limit errors invalidate model decisions and the refresh throttle. Limits continue
+through the existing failure and reset messaging, never through a plan exclusion.

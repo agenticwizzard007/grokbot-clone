@@ -721,6 +721,7 @@ export async function readCatalog(params, options = {}) {
       // quota require authenticated app-server APIs, which hosted services cannot use.
       // This is an execution alias, not an invented model or account catalog.
       if (provider === 'codex') return {
+        complete: false,
         models: [{ id: 'codex/default', name: 'Codex CLI default', efforts: [], defaultEffort: null, vision: true }],
         defaultModel: 'codex/default', plan: null,
         usage: { windows: [], available: false, checkedAt: Date.now() },
@@ -743,7 +744,7 @@ export async function readCatalog(params, options = {}) {
           plan = safeLabel(result?.subscription_type) || plan;
         } catch (error) { aborted(signal); reason = error?.code === 'timeout' ? 'timeout' : 'request-failed'; }
         aborted(signal);
-        return { models, defaultModel, plan, usage: { windows, available: windows.length > 0, checkedAt: Date.now(), ...(reason ? { reason } : {}) } };
+        return { complete: true, models, defaultModel, plan, usage: { windows, available: windows.length > 0, checkedAt: Date.now(), ...(reason ? { reason } : {}) } };
       });
     } finally { await rm(cwd, { recursive: true, force: true }); }
   });

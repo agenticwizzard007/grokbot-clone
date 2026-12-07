@@ -60,35 +60,69 @@ function codexExecutable(): string {
   return path.resolve(path.dirname(manifestPath), require(manifestPath).bin.codex);
 }
 
-type Reader = () => Promise<unknown>;
+type Reader = (timeoutMs: number) => Promise<unknown>;
 /** Runs the CLI with an empty, temporary home: no profile, credentials or server keys. */
-const readBundled: Reader = async () => {
-  const home = await mkdtemp(path.join(os.tmpdir(), 'swarm-codex-models-'));
+const readBundled: Reader = async timeoutMs => {
+  const catalogHome = await mkdtemp(path.join(os.tmpdir(), 'swarm-codex-models-'));
   try {
     const stdout = await new Promise<string>((resolve, reject) => {
-      execFile(codexExecutable(), ['debug', 'models', '--bundled'], {
-        timeout: 10_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true,
-        env: { PATH: process.env.PATH, HOME: home, CODEX_HOME: home, LANG: 'C.UTF-8' },
+      const child = execFile(codexExecutable(), ['debug', 'models', '--bundled'], {
+        timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024, windowsHide: true,
+        env: { PATH: process.env.PATH, HOME: catalogHome, CODEX_HOME: catalogHome, LANG: 'C.UTF-8' },
       }, (error, out) => error ? reject(error) : resolve(out));
+      child.stdin?.end();
     });
     return JSON.parse(stdout);
-  } finally { await rm(home, { recursive: true, force: true }); }
+  } finally { await rm(catalogHome, { recursive: true, force: true }); }
 };
 
 let reader: Reader = readBundled;
-let cached: Promise<ReturnType<typeof parseCodexModels> | null> | null = null;
+type ModelList = ReturnType<typeof parseCodexModels> & { stale?: boolean };
+let pending: Promise<ModelList | null> | null = null;
+let lastGood: ModelList | null = null;
+let retryAt = 0;
+let outcome = '';
+let revision = 0;
+const rememberedList = () => lastGood && outcome !== 'ok' ? { ...lastGood, stale: true } : lastGood;
 
-/** Cached for the process: the bundled list only changes when the CLI is upgraded (a deploy). Null when unavailable. */
-export function codexModelList(): Promise<ReturnType<typeof parseCodexModels> | null> {
-  cached ??= reader().then(raw => {
-    const parsed = parseCodexModels(raw);
-    return parsed.models.length ? parsed : null;
-  }).catch(() => { cached = null; return null; });
-  return cached;
+function errorCode(error: unknown): string {
+  const e = error as { code?: unknown; killed?: boolean } | null;
+  if (e?.killed) return 'TIMEOUT';
+  // Only fixed codes may be logged, never CLI output or an arbitrary error field.
+  if (['ENOENT', 'EACCES', 'ETIMEDOUT', 'ENOMEM', 'EAGAIN', 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER'].includes(String(e?.code))) return String(e!.code);
+  return error instanceof SyntaxError ? 'INVALID_JSON' : 'READ_FAILED';
+}
+
+/** Coalesced reads retain the last good list; a cold failure is retried after three seconds. */
+export function codexModelList(force = false): Promise<ModelList | null> {
+  if (pending) return pending;
+  if (Date.now() < retryAt && (!force || outcome !== 'ok')) return Promise.resolve(rememberedList());
+  const version = revision;
+  const read = reader;
+  const request = (async () => {
+    let code = 'READ_FAILED';
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (attempt) await new Promise(resolve => setTimeout(resolve, attempt * 100));
+      try {
+        const parsed = parseCodexModels(await read(attempt === 0 ? 30_000 : 5_000));
+        if (!parsed.models.length) throw new Error('Empty model catalog.');
+        if (version === revision) { lastGood = parsed; retryAt = Infinity; outcome = 'ok'; }
+        return parsed;
+      } catch (error) { code = errorCode(error); }
+    }
+    if (version === revision) {
+      retryAt = Date.now() + 3_000;
+      if (outcome !== code) console.warn(`[model-catalog] codex bundled list unreadable: ${code}`);
+      outcome = code;
+    }
+    return rememberedList();
+  })().finally(() => { if (pending === request) pending = null; });
+  pending = request;
+  return request;
 }
 
 /** Tests only: replace the CLI read. */
-export function setCodexModelReader(next: Reader | null) { reader = next ?? readBundled; cached = null; }
+export function setCodexModelReader(next: Reader | null) { revision++; reader = next ?? readBundled; pending = null; lastGood = null; retryAt = 0; outcome = ''; }
 
 /** A bridge or runner that cannot pass Codex's ultra level never offers it. */
 export function withoutUltra<T extends { models: CodexCatalogModel[] }>(list: T | null | undefined): T | null | undefined {

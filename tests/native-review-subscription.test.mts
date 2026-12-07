@@ -284,8 +284,13 @@ for (const provider of ['claude', 'codex'] as const) {
     assert.equal(dispatched, 0); assert.deepEqual(listMemories(f.userId, f.botId), []);
   });
 
-  test(`${provider}: invalid route and offline review fail without changing the selected subscription or using paid APIs`, { timeout: 10000 }, async () => {
+  test(`${provider}: invalid route and offline review fail without changing the selected subscription or using paid APIs`, { timeout: 10000 }, async t => {
     const f = await fixture(provider); let dispatched = 0;
+    if (provider === 'codex') {
+      const { setCodexModelReader } = await import('../server/src/cli/codex-models.js');
+      setCodexModelReader(async () => ({ models: [{ slug: 'review-model', display_name: 'Review model' }] }));
+      t.after(() => setCodexModelReader(() => Promise.reject(new Error('Fixture: no bundled Codex model list'))));
+    }
     await withUsage({ userId: f.userId, botId: f.botId, kind: 'background_review' }, () =>
       withNativeTools(f.userId, async () => { dispatched++; return { output: 'Must not execute' }; }, async () => {
         const client = llmClient(2000);

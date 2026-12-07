@@ -1,6 +1,5 @@
-import { accountAgentCli, cachedCliCatalog, cliDisplayCatalog, cliModelCatalog, connectedCliProviders, normalizedPlanModels } from './cli/catalog.js';
-import { accountDefaultLabel, apiModelFor, apiProviderFor, blockedText, botBilling, bindingOn, CHOICE_LABEL, choicePlan, effortName, isBotBilling, modelEffortText, planModelName, setBotBilling, BOT_BILLINGS } from './agent/binding.js';
-import { codexModelList } from './cli/codex-models.js';
+import { accountAgentCli, cachedCliCatalog, cliDisplayCatalog, cliModelCatalog, connectedCliProviders } from './cli/catalog.js';
+import { accountDefaultLabel, apiModelFor, apiProviderFor, blockedText, botBilling, bindingOn, CHOICE_LABEL, choicePlan, effortName, isBotBilling, modelEffortText, refreshedPlanModelName, setBotBilling, BOT_BILLINGS } from './agent/binding.js';
 import { cliPlanUsageReport } from './plan-usage.js';
 import type { CliProvider } from './cli/store.js';
 import { createHash } from 'node:crypto';
@@ -50,22 +49,23 @@ function favouritesOf(userId: string): string[] | null {
 }
 
 /**
- * Other connected plans, listed under their own heading in the picker. Read only from what is already
- * known (the Codex CLI's bundled list, a cached Claude catalog). A missing Claude catalog warms in the background.
+ * Other connected plans retain complete cached rows. Codex shares the active plan's bounded display
+ * read; a missing Claude catalog warms in the background.
  */
 async function otherPlans(userId: string, active: CliProvider) {
-  const plans: { provider: CliProvider; models: unknown[]; defaultModel: string | null }[] = [];
+  const plans: { provider: CliProvider; models: unknown[]; defaultModel: string | null; catalogComplete: boolean; stale: boolean }[] = [];
   for (const provider of connectedCliProviders(userId)) {
     if (provider === active) continue;
     const cached = cachedCliCatalog(userId, provider);
-    if (cached) { plans.push({ provider, models: cached.models, defaultModel: cached.defaultModel }); continue; }
-    if (provider === 'codex') {
-      const bundled = await codexModelList();
-      plans.push({ provider, models: bundled ? normalizedPlanModels('codex', bundled.models) : [], defaultModel: bundled?.defaultModel ?? null });
+    if (cached?.complete) {
+      plans.push({ provider, models: cached.models, defaultModel: cached.defaultModel, catalogComplete: true, stale: false });
+    } else if (cached || provider === 'codex') {
+      const data = await cliDisplayCatalog(userId, provider).catch(() => null);
+      plans.push({ provider, models: data?.models ?? [], defaultModel: data?.defaultModel ?? null,
+        catalogComplete: data?.complete ?? false, stale: data?.stale ?? true });
     } else {
-      // Warm the other plan's catalog for the next read; this response does not wait for it.
       void cliModelCatalog(userId, provider).catch(() => {});
-      plans.push({ provider, models: [], defaultModel: null });
+      plans.push({ provider, models: [], defaultModel: null, catalogComplete: false, stale: true });
     }
   }
   return plans;
@@ -83,8 +83,8 @@ modelsApi.get('/models', async (c) => {
       const ids = new Set(data.models.map(m => m.id));
       const saved = favouritesOf(user.id)?.filter(id => ids.has(id));
       // Plan models carry their own Fast support; canFast says whether any of them has it.
-      return c.json({ provider, botAccess, billing: 'plan', canFast: data.models.some(m => (m as { fast?: boolean }).fast), ...data, usage: cliPlanUsageReport(user.id, cli), plans: await otherPlans(user.id, cli), favourites: saved?.length ? saved : data.models.slice(0, 12).map(m => m.id) });
-    } catch (e) { return c.json({ provider, botAccess, billing: 'plan', canFast: false, models: [], favourites: [], plans: await otherPlans(user.id, cli).catch(() => []), error: (e as Error).message }); }
+      return c.json({ provider, botAccess, billing: 'plan', canFast: data.models.some(m => (m as { fast?: boolean }).fast), ...data, catalogComplete: data.complete, usage: cliPlanUsageReport(user.id, cli), plans: await otherPlans(user.id, cli), favourites: saved?.length ? saved : data.models.slice(0, 12).map(m => m.id) });
+    } catch (e) { return c.json({ provider, botAccess, billing: 'plan', catalogComplete: false, canFast: false, models: [], favourites: [], plans: await otherPlans(user.id, cli).catch(() => []), error: (e as Error).message }); }
   }
   let models: (ModelInfo & { short: string })[] = [];
   let error: string | undefined;
@@ -160,7 +160,7 @@ async function botBindingView(userId: string, botId: string) {
   const chosen = choicePlan(choice);
   const plan = chosen === undefined ? accountPlan : chosen;
   let model: string;
-  if (plan) model = planModelName(userId, plan, bot.model);
+  if (plan) model = await refreshedPlanModelName(userId, plan, bot.model);
   else {
     // The model an API run would use for this Bot (the account's API provider, the Bot's saved API model if it suits).
     const id = apiModelFor(userId, bot.model);

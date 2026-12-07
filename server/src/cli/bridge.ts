@@ -5,7 +5,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { authenticateCli, cliRuntime, selectedCli, type CliProvider } from './store.js';
 import { hostedCatalog, hostedGenerate, hostedStatus, hostedUsage, hostedNativeWebSearchSupported, refreshHosted, refreshHostedAccount, serverLoginAvailable } from './hosted.js';
 import { legacyWorkHeld, withLegacyWork } from '../security/legacy-work.js';
-import { clearCliCatalog, invalidateSignedOutCliCatalogs, noteCliRunFinished } from './catalog.js';
+import { clearCliCatalog, invalidateSignedOutCliCatalogs, noteCliRunFinished, noteCliModelFailure } from './catalog.js';
 import { hub } from '../lib/hub.js';
 import { codexDefaultCatalog } from './codex-default.js';
 import { codexModelList, withoutUltra } from './codex-models.js';
@@ -109,7 +109,7 @@ export function cliRequest(userId: string, method: 'status' | 'generate' | 'cata
       : cliRequest(userId, 'status', {}, timeoutMs, signal);
     // An older computer bridge cannot pass Codex's ultra level, so it is not offered there.
     const ultra = cliRuntime(userId) !== 'bridge' || connections.get(userId)?.codexUltra === true;
-    return Promise.all([status, codexModelList()]).then(([providers, bundled]) => codexDefaultCatalog(providers.codex, ultra ? bundled : withoutUltra(bundled)));
+    return Promise.all([status, codexModelList((params as { refreshModels?: boolean }).refreshModels === true)]).then(([providers, bundled]) => codexDefaultCatalog(providers.codex, ultra ? bundled : withoutUltra(bundled)));
   }
   if (method === 'generate') {
     // S22 (multi_plan_accounts on): the run's pinned plan account. A blocked account rejects here, before any CLI starts.
@@ -121,7 +121,7 @@ export function cliRequest(userId: string, method: 'status' | 'generate' | 'cata
   // The plan's usage changed: re-read it in the background (no prompt is sent).
   const provider = (params as { provider?: unknown })?.provider;
   // A Claude turn also reports its plan windows (planUsage, from its rate_limit_event); that reading is kept at once.
-  if (provider === 'claude' || provider === 'codex') void result.then(value => finished((value as { planUsage?: unknown } | null)?.planUsage), () => finished());
+  if (provider === 'claude' || provider === 'codex') void result.then(value => finished((value as { planUsage?: unknown } | null)?.planUsage), error => { noteCliModelFailure(userId, provider, error); finished(); }).catch(() => {});
   // S22: a run on another plan account reports that account's windows; they never replace today's profile's reading.
   const ownAccount = typeof (params as { account?: unknown })?.account === 'string';
   function finished(planUsage?: unknown) { noteCliRunFinished(userId, provider as CliProvider, () => hub.emit(userId, { type: 'usage' }), ownAccount ? undefined : planUsage); }

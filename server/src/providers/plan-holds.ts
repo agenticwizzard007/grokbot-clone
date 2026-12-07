@@ -18,6 +18,7 @@ import { flagMode, observe } from '../lib/flags.js';
 import { classifyFailure, parseCliReset } from '../lib/failure-cause.js';
 import { limitEpoch, structuredLimitReset } from '../../../companion/limit-reset.mjs';
 import { usageObservation, type CliUsageObservation, type CliUsageWindow } from '../cli/usage-history.js';
+import { invalidatePlanModelCatalog } from '../cli/catalog.js';
 import { cliRuntime, type CliProvider } from '../cli/store.js';
 
 export type HoldWindow = 'five_hour' | 'weekly' | 'unknown' | `model:${string}`;
@@ -234,6 +235,7 @@ export function clearPlanHold(userId: string, provider: string, o: { botId?: str
     })();
     for (const row of cleared) observe({ flag: FLAG, kind: row.window, decision: 'clear', userId, botId: o.botId, jobId: o.jobId,
       detail: { provider: plan, accountRef, reason: o.reason ?? 'success', resetsAt: row.resets_at, heldMs: time - row.observed_at } });
+    if (cleared.length) invalidatePlanModelCatalog(userId, plan);
     return cleared.length;
   } catch (e) {
     console.warn('[plan-holds] hold not cleared:', (e as Error)?.message ?? String(e));
@@ -313,6 +315,7 @@ export function recheckPlanHolds(time = clock(), options: RecheckOptions = {}): 
 function clearOne(row: HoldRow, time: number): number {
   const changed = db.prepare('UPDATE plan_limit_holds SET cleared_at=?,next_check_at=NULL WHERE user_id=? AND provider=? AND account_ref=? AND window=? AND cleared_at IS NULL')
     .run(time, row.user_id, row.provider, row.account_ref, row.window).changes;
+  if (changed) invalidatePlanModelCatalog(row.user_id, row.provider as CliProvider);
   if (changed) observe({ flag: FLAG, kind: row.window, decision: 'clear', userId: row.user_id,
     detail: { provider: row.provider, accountRef: row.account_ref, reason: 'status_read', resetsAt: row.resets_at, heldMs: time - row.observed_at } });
   return changed;
