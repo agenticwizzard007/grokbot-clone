@@ -91,6 +91,14 @@
       ]
     },
     {
+      "name": "BRAVE_SEARCH_API_KEY",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/env.ts"
+      ],
+      "note": "Optional paid research prerequisite from main #447/#448; do not provision or forward credentials as part of flag activation."
+    },
+    {
       "name": "BROWSER_ACCESS_WAIT_MIN",
       "classification": "test_operational_control",
       "sources": [
@@ -352,6 +360,14 @@
         "server/src/auth/google-provider.ts",
         "server/src/messaging/format.ts"
       ]
+    },
+    {
+      "name": "GOOGLE_PLACES_API_KEY",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/env.ts"
+      ],
+      "note": "Optional paid places prerequisite from main #447/#448; do not provision or forward credentials as part of flag activation."
     },
     {
       "name": "HANDOFFS_DISABLED",
@@ -739,6 +755,14 @@
         "server/src/runtime/tenant-meter.ts",
         "server/src/runtime/tunnel-client.ts"
       ]
+    },
+    {
+      "name": "SEARCH_PROVIDER",
+      "classification": "prerequisite",
+      "sources": [
+        "server/src/env.ts"
+      ],
+      "note": "Server scraping stays none unless explicitly opted into bing or duckduckgo; technical flag activation does not select a research provider."
     },
     {
       "name": "SERVER_URL",
