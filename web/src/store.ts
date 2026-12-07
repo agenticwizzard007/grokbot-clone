@@ -75,7 +75,7 @@ interface State {
   loadBots(opts?: { silent?: boolean }): Promise<void>;
   /** Select a Bot. `open: false` selects without navigating (phones stay on the list). */
   selectBot(id: string, opts?: { open?: boolean; replace?: boolean }): void;
-  loadRows(id: string, opts?: { resync?: boolean }): Promise<void>;
+  loadRows(id: string, opts?: { resync?: boolean; throwOnError?: boolean }): Promise<void>;
   loadOlderRows(id: string): Promise<void>;
   ensureRowLoaded(id: string, generation: number, seq: number): Promise<boolean>;
   loadRoutines(id: string): Promise<void>;
@@ -289,12 +289,13 @@ export const useStore = create<State>((set, get) => ({
       if (import.meta.env?.DEV && new URLSearchParams(location.search).has('fixtures')) {
         import('./dev/fixtures').then((m) => m.injectFixtures());
       }
-    } catch {
+    } catch (error) {
       // Ordinary load failures remain retryable, but confirmed expiry must reject.
       requireActiveSession();
       if (current() && get().transcripts[id]?.generation === expectedGeneration) set(s => ({ transcripts: { ...s.transcripts, [id]: {
         ...s.transcripts[id], loading: false, ...(!opts.resync ? { error: "Couldn't load messages. Check your connection and try again." } : {}),
       } } }));
+      if (opts.throwOnError) throw error;
     }
   },
 

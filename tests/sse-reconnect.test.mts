@@ -224,6 +224,55 @@ test('failed revision recovery retains its watermark and a later reconnect retri
   assert.equal(useStore.getState().transcripts.selected.revision, 800);
 });
 
+for (const failure of ['snapshot', 'revision']) test(`a healthy reconnected stream retries a failed ${failure} catch-up without a reload`, async t => {
+  setup(t);
+  let failed = false;
+  const event = { ...row('selected', 2), kind: 'event' as const,
+    body: { type: 'event' as const, event: 'routine-run' as const, text: 'Running routine: Daily check', ref: 'fixture-routine' } };
+  t.mock.method(api, 'rows', async (id: string) => {
+    if (id === 'selected' && failure === 'snapshot' && !failed) { failed = true; throw new Error('Deploy proxy unavailable'); }
+    return { generation: 1, revision: 3, rows: [row(id, 3)], olderCursor: null };
+  });
+  const changes = t.mock.method(api, 'rowChanges', async (id: string) => {
+    if (id === 'selected' && failure === 'revision' && !failed) { failed = true; throw new Error('Deploy proxy unavailable'); }
+    return { generation: 1, rows: id === 'selected' ? [event, row(id, 3)] : [], nextRev: null };
+  });
+  const stop = startEvents();
+  try {
+    sources[0].onopen();
+    await sources[0].onerror(); t.mock.timers.tick(1000);
+    const source = sources[1]; source.onopen(); await settle();
+    assert.equal(failed, true);
+    assert.equal(useStore.getState().transcripts.selected.revision, 1);
+    t.mock.timers.tick(1000); await settle();
+    assert.equal(sources.length, 2, 'catch-up does not disrupt the healthy stream');
+    assert.deepEqual(useStore.getState().transcripts.selected.bySeq[2], event);
+    assert.equal(useStore.getState().transcripts.selected.revision, 3);
+    source.onmessage({ data: JSON.stringify({ type: 'rows', botId: 'selected', generation: 1, rows: [event, event] }) });
+    assert.equal(Object.values(useStore.getState().transcripts.selected.bySeq).filter(r => r.seq === 2).length, 1);
+    const count = changes.mock.callCount();
+    t.mock.timers.tick(1000); await settle();
+    assert.equal(changes.mock.callCount(), count, 'successful catch-up stops retrying');
+    assert.equal(currentToast(), null);
+  } finally { stop(); }
+});
+
+for (const boundary of ['stop', 'account', 'reconnect']) test(`pending catch-up retries do not outlive ${boundary}`, async t => {
+  setup(t);
+  const reads = t.mock.method(api, 'rows', async () => { throw new Error('Snapshot unavailable'); });
+  const stop = startEvents();
+  try {
+    sources[0].onopen(); await sources[0].onerror(); t.mock.timers.tick(1000);
+    sources[1].onopen(); await settle();
+    const count = reads.mock.callCount();
+    if (boundary === 'stop') stop();
+    if (boundary === 'account') useStore.setState({ user: { ...user, id: 'next-account' } });
+    if (boundary === 'reconnect') await sources[1].onerror();
+    t.mock.timers.tick(1000); await settle();
+    assert.equal(reads.mock.callCount(), count, 'old retries issue no requests after their lifecycle ends');
+  } finally { stop(); }
+});
+
 test('an empty cached conversation keeps an older cursor after a large missed burst', async t => {
   setup(t);
   useStore.setState({ transcripts: { selected: { generation: 1, loaded: true, bySeq: {}, olderCursor: null, revision: 0 } } });

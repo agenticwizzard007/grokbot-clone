@@ -80,6 +80,39 @@ test('UTC and invalid-zone fallback times are labelled; a captured local zone is
   assert.equal(whenLabel(at, at, 'Asia/Dubai'), '11:29 PM');
 });
 
+test('routine creation sees the captured account zone; explicit choices and unrelated updates preserve it', async () => {
+  const f = fixture();
+  const capture = await app.request('/api/account/timezone', { method: 'POST', headers: f.headers,
+    body: JSON.stringify({ timezone: 'Asia/Dubai', expectedUserId: f.userId }) });
+  assert.equal(capture.status, 200);
+  const { functionSchemas } = await import('../server/src/agent/tools.js');
+  const create = functionSchemas(f.bot.id).find(t => t.name === 'create_routine')!;
+  assert.match(create.description, /account time zone is Asia\/Dubai/);
+  assert.match(JSON.stringify(create.parameters), /only if the user explicitly chose/);
+  const run = async (text: string, name: string, args: object) => {
+    model.use((body, index) => {
+      if (!index) {
+        assert.match(JSON.stringify(body), /Scheduling time zone: Asia\/Dubai/);
+        assert.match(JSON.stringify(body), /Never infer a zone from an example/);
+      }
+      return { output: index ? [msg('The schedule is saved.')] : [call(name, args)] };
+    });
+    enqueue(f.bot.id, { type: 'user', text }); await settleAgentJobs();
+  };
+  const args = { name: 'Daily check', prompt: 'Check the saved notes', schedule: '0 9 * * *' };
+  await run('Check my saved notes daily at 9.', 'create_routine', args);
+  const routine = () => db.prepare('SELECT id, timezone, schedule FROM routines WHERE bot_id=? ORDER BY created_at DESC').get(f.bot.id) as any;
+  assert.equal(routine().timezone, 'Asia/Dubai');
+  await run('Change the daily check to 10.', 'update_routine', { routine_id: routine().id, schedule: '0 10 * * *' });
+  assert.equal(routine().timezone, 'Asia/Dubai');
+  await run('Use London time for this routine.', 'update_routine', { routine_id: routine().id, timezone: 'Europe/London' });
+  assert.equal(routine().timezone, 'Europe/London');
+  await run('Rename the routine.', 'update_routine', { routine_id: routine().id, name: 'Morning check' });
+  assert.equal(routine().timezone, 'Europe/London');
+  await run('Create another daily check at 9 in Tokyo time.', 'create_routine', { ...args, name: 'Tokyo check', timezone: 'Asia/Tokyo' });
+  assert.equal(routine().timezone, 'Asia/Tokyo');
+});
+
 test('a real wait reaches an open stream even when the roster snapshot arrives before queued rows', { timeout: 15000 }, async () => {
   const f = fixture(), at = Date.now();
   const { wait } = createFollowUp({ userId: f.userId, botId: f.bot.id, kind: 'time', spec: { at: at + 1000 }, reason: 'Stretch reminder', prompted: true, now: at });

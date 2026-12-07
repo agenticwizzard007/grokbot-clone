@@ -11,6 +11,7 @@ import { agentsMarkdown, creationContext, getSetup, setupMissing } from '../bot-
 import { mcpForBot } from '../mcp/store.js';
 import { isLive, listUserLinks } from '../messaging/store.js';
 import { isPlaceholderEmail } from '../accounts.js';
+import { accountTimezone } from '../proactive.js';
 import { RECOVERY_PROMPT } from './browser-recovery.js';
 import { learningContext } from './learning.js';
 import { coordinationPrompt } from '../coordination/index.js';
@@ -75,7 +76,7 @@ ${creationContext(botId).slice(0, 30).reverse().map((m) => `Message ${m.seq}: ${
   const mem = memoriesForPrompt(botId);
   const memories = mem.lines.length ? mem.lines.join('\n') + (mem.omitted ? `\n(${mem.omitted} older memories not shown; use recall to search them.)` : '') : '';
   const skills = skillIndexForPrompt(botId);
-  const routines = listRoutines(botId).map((r) => `- ${r.name} (${r.id}): ${r.enabled ? r.description : 'paused'}; ${r.prompt.slice(0, 120)}`).join('\n');
+  const routines = listRoutines(botId).map((r) => `- ${r.name} (${r.id}): ${r.enabled ? r.description : 'paused'}; time zone ${r.timezone}; ${r.prompt.slice(0, 120)}`).join('\n');
   let apps = '';
   let connectedApps = new Set<string>();
   try { connectedApps = await connectedToolkits(userId, true); apps = [...connectedApps].join(', '); } catch { apps = '(unavailable)'; }
@@ -143,6 +144,7 @@ ${appearance}
 ## Context
 ${nativeState}
 
+- Scheduling time zone: ${accountTimezone(userId)}${user?.timezone ? '' : ' (fallback; no account time zone saved yet)'}. Interpret times in this zone unless the user chose another. For create_routine omit timezone to use this account zone; supply another IANA zone only when the user explicitly chose it. For update_routine omit timezone to preserve the routine's existing zone unless the user asked to change it. Never infer a zone from an example. If using the UTC fallback, label displayed times UTC.
 - User: ${user?.name ?? ''}${user?.email && !isPlaceholderEmail(user.email) ? ` <${user.email}>` : ''}${user?.phone ? ` (phone +${user.phone})` : ''}${user?.timezone ? `, time zone ${user.timezone}` : ''}
 - Connected apps: ${apps || 'none yet'}
 - Custom MCP servers assigned to you: ${mcpForBot(userId, botId).map(s => `${s.config.name} (${s.error ? 'last connection check failed' : s.checkedAt ? `${s.tools.length} tools` : 'needs connection test'})`).join(', ') || 'none'}

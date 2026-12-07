@@ -11,4 +11,15 @@ mock.method(globalThis, 'fetch', async (input: any, init?: any) => {
   throw new Error(`External requests are disabled in the chat reconnect fixture: ${url.origin}`);
 });
 await import('../../server/src/index.js');
+// Parent-process-only controls for replay/catch-up tests. No HTTP test endpoint.
+const { appendRow, getBotRow } = await import('../../server/src/store.js');
+const { hub } = await import('../../server/src/lib/hub.js');
+process.on('message', (message: any) => {
+  if (message.command !== 'routine-event') return;
+  const bot = getBotRow(message.botId);
+  const row = appendRow(bot.id, 'event', { type: 'event', event: 'routine-run', text: 'Running routine: Fixture check', ref: 'fixture-routine' });
+  // The same durable row is intentionally delivered more than once, just like a replay.
+  hub.emit(bot.user_id, { type: 'rows', botId: bot.id, generation: row.generation, rows: [row, row] });
+  process.send?.({ id: message.id, row });
+});
 console.log('[chat-reconnect fixture] ready');
