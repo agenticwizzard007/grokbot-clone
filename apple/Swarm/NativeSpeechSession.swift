@@ -62,8 +62,9 @@ final class NativeAnalyzerSpeech: NativeSpeechSession {
         self.format = format
         self.completed = completed
         self.failure = failure
-        converter = inputFormat == format ? nil : AVAudioConverter(from: inputFormat, to: format)
+        let converter = inputFormat == format ? nil : AVAudioConverter(from: inputFormat, to: format)
         guard inputFormat == format || converter != nil else { throw CocoaError(.featureUnsupported) }
+        self.converter = converter
         let (stream, continuation) = AsyncStream.makeStream(of: AnalyzerInput.self, bufferingPolicy: .bufferingNewest(16))
         self.continuation = continuation
         analyzer = SpeechAnalyzer(modules: [transcriber])

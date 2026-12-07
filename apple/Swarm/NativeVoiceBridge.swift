@@ -216,7 +216,7 @@ final class NativeVoiceBridge: NSObject, WKScriptMessageHandler, AVSpeechSynthes
             let source = UnsafeMutableAudioBufferListPointer(buffer.mutableAudioBufferList)
             let destination = UnsafeMutableAudioBufferListPointer(copy.mutableAudioBufferList)
             for (from, to) in zip(source, destination) {
-                if let src = from.mData, let dst = to.mData { memcpy(dst, src, Int(from.mDataByteSize)) }
+                if let src = from.mData, let dst = to.mData { memcpy(dst, src, Int(min(from.mDataByteSize, to.mDataByteSize))) }
             }
             continuation.yield((copy, ProcessInfo.processInfo.systemUptime))
         }
@@ -320,7 +320,7 @@ final class NativeVoiceBridge: NSObject, WKScriptMessageHandler, AVSpeechSynthes
             return
         }
         do { try activateAudioSession() }
-        catch { error(id: id, code: "failed", message: "Voice playback could not start."); restoreAudioSessionIfIdle(); return }
+        catch { self.error(id: id, code: "failed", message: "Voice playback could not start."); restoreAudioSessionIfIdle(); return }
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = selected
         utterance.rate = min(AVSpeechUtteranceMaximumSpeechRate, max(AVSpeechUtteranceMinimumSpeechRate, AVSpeechUtteranceDefaultSpeechRate * Float(rate)))
