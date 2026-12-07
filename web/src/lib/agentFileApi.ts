@@ -7,6 +7,25 @@ export interface AgentImportSummary {
   connectorsToConnect: { toolkit: string; display_name: string; permissions: string[] }[];
   mcpServersToConnect: { name: string; host: string | null; transport: string }[];
   pausedRoutines: string[]; skipped: { section: string; reason: string }[];
+  eventRoutinesToReconnect?: { routine: string; toolkit: string; trigger_slug: string; note: string }[];
+}
+/** The only upload types the server accepts for agent files. */
+export function agentFileType(name: string): string | null {
+  if (/\.zip$/i.test(name)) return 'application/zip';
+  if (/\.json$/i.test(name)) return 'application/json';
+  if (/\.ya?ml$/i.test(name)) return 'application/x-yaml';
+  return null;
+}
+export interface AgentExportReview {
+  name: string; filename: string; redacted: number;
+  redactions: { field: string; label: string; count: number }[];
+  counts: { skills: number; routines: number; memories: number; connectors: number; mcpServers: number };
+}
+export async function reviewAgentExport(botId: string): Promise<AgentExportReview> {
+  requireActiveSession();
+  const response = await fetch(`/api/bots/${encodeURIComponent(botId)}/export/review`, { credentials: 'include' });
+  await check(response);
+  return response.json();
 }
 async function check(response: Response) {
   requireActiveSession();
@@ -19,8 +38,10 @@ export async function uploadAgent(file: File, account: string, preview: boolean)
   requireActiveSession();
   if (useStore.getState().user?.id !== account) throw new Error('Your account changed. Select the file again.');
   if (file.size > 2 * 1024 * 1024) throw new Error('Choose an agent file smaller than 2 MB.');
+  const type = agentFileType(file.name);
+  if (!type) throw new Error('Choose a .zip, .json, .yaml or .yml agent file.');
   // Sending the file directly leaves the full byte budget for its content.
-  const response = await fetch(`/api/bots/import${preview ? '?preview=1' : ''}`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/octet-stream', 'X-Swarm-Import-Account': account }, body: file });
+  const response = await fetch(`/api/bots/import${preview ? '?preview=1' : ''}`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': type, 'X-Swarm-Import-Account': account }, body: file });
   await check(response);
   if (useStore.getState().user?.id !== account) throw new Error('Your account changed. Select the file again.');
   return response.json();

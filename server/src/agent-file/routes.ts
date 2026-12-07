@@ -2,19 +2,33 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { requireUser, userFromCookieHeader, type AuthVars } from '../lib/auth.js';
 import { AgentFileError, encodeAgentZip, MAX_UPLOAD, parseAgentUpload, slug } from './archive.js';
-import { exportAgent, importAgent, previewAgent } from './service.js';
+import { ZodError } from 'zod';
+import { exportAgentReport, importAgent, previewAgent } from './service.js';
 
 export const agentFileApi = new Hono<AuthVars>();
-for (const path of ['/bots/import', '/bots/:id/export']) agentFileApi.use(path, requireUser);
-agentFileApi.onError((error, c) => c.json({ error: error instanceof AgentFileError ? error.message : 'Agent file operation failed.' }, error instanceof AgentFileError ? error.status : 500));
+for (const path of ['/bots/import', '/bots/:id/export', '/bots/:id/export/review']) agentFileApi.use(path, requireUser);
+agentFileApi.onError((error, c) => {
+  if (error instanceof AgentFileError) return c.json({ error: error.message }, error.status);
+  if (error instanceof ZodError) return c.json({ error: 'The file does not match Swarm Agent File v1.' }, 400);
+  return c.json({ error: 'Agent file operation failed.' }, 500);
+});
+/** Pre-export review: what the archive will contain and which fields were redacted. Never the redacted values. */
+agentFileApi.get('/bots/:id/export/review', c => {
+  const { agent, redactions } = exportAgentReport(c.get('user').id, c.req.param('id'));
+  c.header('Cache-Control', 'private, no-store');
+  return c.json({ name: agent.agent.name, filename: `${slug(agent.agent.name)}.swarm-agent.zip`, redacted: redactions.reduce((n, r) => n + r.count, 0), redactions,
+    counts: { skills: agent.skills.length, routines: agent.routines.length, memories: agent.memories.length, connectors: agent.connectors_needed.length, mcpServers: agent.mcp_servers_needed.length } });
+});
 agentFileApi.get('/bots/:id/export', c => {
-  const agent = exportAgent(c.get('user').id, c.req.param('id'));
+  const { agent, redactions } = exportAgentReport(c.get('user').id, c.req.param('id'));
+  c.header('X-Swarm-Redactions', String(redactions.reduce((n, r) => n + r.count, 0)));
   c.header('Content-Type', 'application/zip'); c.header('Cache-Control', 'private, no-store');
   c.header('Content-Disposition', `attachment; filename="${slug(agent.agent.name)}.swarm-agent.zip"`);
   return c.body(new Uint8Array(encodeAgentZip(agent)));
 });
 agentFileApi.post('/bots/import', bodyLimit({ maxSize: MAX_UPLOAD, onError: c => c.json({ error: 'Agent files must be 2 MB or smaller.' }, 413) }), async (c, next) => {
   const type = c.req.header('content-type') ?? '';
+  if (!/^(?:application\/(?:json|zip|x-yaml|yaml)|text\/yaml|multipart\/form-data)(?:;|$)/i.test(type)) return c.json({ error: 'Upload a ZIP, JSON or YAML agent file.' }, 415);
   // Keep the existing setup-manifest API for older clients. Only that envelope falls through.
   if (type.includes('application/json')) {
     const json = await c.req.json().catch(() => null);

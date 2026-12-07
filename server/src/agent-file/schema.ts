@@ -25,6 +25,18 @@ const check = object({
   tool: name.optional(), arguments: filterSchema.optional(), sinceArg: name.optional(), itemsPath: name.optional(), idField: name.optional(),
   bot_name: name.optional(), routine_name: name.optional(),
 });
+/** Definition only: what the agent is wired to do. No runtime output, ids, timestamps, errors or artifact names. */
+export const flowDefinitionSchema = object({
+  kind: z.literal('definition'), version: z.literal(1),
+  triggers: z.array(object({ kind: z.enum(['chat', 'schedule', 'event', 'watch']), name: text(200), schedule: text(200).optional(), timezone: text(200).optional(),
+    toolkit: text(200).optional(), trigger_slug: text(200).optional(), sources: z.array(z.enum(['page', 'feed', 'app_new', 'routine_runs'])).max(3).optional() })).max(301),
+  connectors: z.array(name).max(100), mcp_servers: z.array(name).max(20), skills: z.array(text(80)).max(100), workflows: z.array(text(120)).max(20),
+  reasoning: object({ effort: text(40), model_preference: text(120).nullable(), mode: z.enum(['personal', 'teammate']) }),
+  learning: object({ enabled: z.boolean(), automaticReview: z.boolean(), memoryReview: z.boolean(), skillReview: z.boolean(), skillApproval: z.boolean(), curatorEnabled: z.boolean() }),
+  knowledge_sharing: z.array(object({ kind: z.enum(['skills', 'memories']), scope: z.enum(['account', 'project']), grant_to_bot_names: list(60) })).max(1100),
+  handoffs: z.array(object({ direction: z.enum(['to', 'from']), bot_name: name, mode: z.enum(['off', 'suggest', 'auto']), trigger: text(2000) })).max(200),
+  outputs: z.array(z.enum(['chat', 'handoff', 'app_action', 'mcp_tool', 'workflow_output', 'memory', 'skill'])).max(7),
+});
 export const agentFileSchema = object({
   format: z.literal('swarm-agent-file'), version: z.literal(1), exportedAt: z.string().datetime(),
   agent: object({ name: text(60).min(1), label: text(40), description: text(300),
@@ -50,12 +62,15 @@ export const agentFileSchema = object({
   knowledge: z.array(object({ kind: z.enum(['skills', 'memories']), item: text(10000), scope: z.enum(['account', 'project']), grant_to_bot_names: list(60) })).max(1100),
   handoff_links: z.array(object({ from_bot_name: name, to_bot_name: name, mode: z.enum(['off', 'suggest', 'auto']), trigger: text(2000), template: text(), auto_approve_loops: z.boolean() })).max(200),
   settings: object({ approvals: z.null(), notifications: z.null(), quiet_hours: z.array(object({ start: text(5), end: text(5) })).max(6), learning: learningSchema }),
-  // A display snapshot from getFlow, never executable input or authorization.
-  flow: z.json(),
+  // Derived from the fields above on export and ignored on import. Never executable input or authorization.
+  flow: flowDefinitionSchema,
 });
 export type AgentFile = z.infer<typeof agentFileSchema>;
 export type ImportSummary = {
   botId?: string; name: string; created: { skills: number; routines: number; memories: number; eventTriggers: number };
   connectorsToConnect: AgentFile['connectors_needed']; mcpServersToConnect: AgentFile['mcp_servers_needed'];
   pausedRoutines: string[]; skipped: { section: string; reason: string }[];
+  /** Event routines saved without a provider subscription. They need the app connected and the trigger recreated. */
+  eventRoutinesToReconnect: { routine: string; toolkit: string; trigger_slug: string; note: string }[];
 };
+export type FlowDefinition = z.infer<typeof flowDefinitionSchema>;
