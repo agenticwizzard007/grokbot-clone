@@ -42,6 +42,8 @@ export function beginJob(id: string) {
     if(!db.prepare("UPDATE agent_jobs SET state='running',started_at=COALESCE(started_at,?) WHERE id=? AND state='queued'").run(now(),id).changes)return false;
     const job=db.prepare('SELECT user_id,bot_id FROM agent_jobs WHERE id=?').get(id) as any;
     publishNativeEvent({userId:job.user_id,botId:job.bot_id,jobId:id,kind:'job.started',sourceType:'job',sourceId:id,sourceRevision:'running'});
+    // Browser warm-up is independent of recovery and never delays starting the model.
+    queueMicrotask(() => { void import('../computers/cloudvm.js').then(m => m.prewarmComputerJob(job.user_id, job.bot_id, id)).catch(() => {}); });
     return true;
   })();
 }

@@ -29,7 +29,7 @@ const { createPairing, companionConnected } = await import('../server/src/comput
 const { setLocalAccess } = await import('../server/src/computers/local-access.js');
 const cloud = await import('../server/src/computers/cloudvm.js');
 const jobs = await import('../server/src/computers/jobs.js');
-const { resetAgentComputerUse, noteAgentComputerUse } = await import('../server/src/computers/agent-use.js');
+const { computerBotsBusy, resetAgentComputerUse, noteAgentComputerUse } = await import('../server/src/computers/agent-use.js');
 const { createIdleWatcher, idleConfig, viewerOpened, viewerClosed } = await import('../server/src/idle.js');
 const { withUsage } = await import('../server/src/usage-context.js');
 const { functionSchemas } = await import('../server/src/agent/tools.js');
@@ -562,4 +562,48 @@ test('computer failure hints: "connect a computer" only for local companions; th
   assert.equal(computerFailureHint('computer_click', pcOffline, 'cloudvm'), null, 'never the PC hint for a cloud VM account');
   assert.equal(computerFailureHint('shell', "Your PC isn't connected.", 'local'), null, 'only computer tools');
   assert.match(CLOUD_COMPUTER_RETRY_HINT, /Never ask the user to connect/);
+});
+
+// CB-B: persisted leases cover queued continuations and parked jobs, including after server restart.
+test('browser warmth survives a queued continuation and a parked job, then releases on expiry', async () => {
+  resetAgentComputerUse();
+  const insert = (id: string, state: string, trigger = '{}') => db.prepare('INSERT INTO agent_jobs(id,user_id,bot_id,trigger,state,created_at) VALUES (?,?,?,?,?,?)')
+    .run(id, 'vm-user', 'bot-vm-user', trigger, state, Date.now());
+  insert('warm-parent', 'running');
+  assert.match(cloud.vmBusy('vm-user') ?? '', /agent turn/, 'thinking before the first tool keeps an existing VM awake');
+  noteAgentComputerUse('vm-user', Date.now(), 'warm-parent');
+  assert.match(cloud.vmBusy('vm-user') ?? '', /agent turn/);
+  db.prepare("UPDATE agent_jobs SET state='completed' WHERE id='warm-parent'").run();
+  insert('warm-resume', 'queued', '{"type":"resume","parentJobId":"warm-parent"}');
+  assert.match(cloud.vmBusy('vm-user') ?? '', /agent turn/);
+  db.prepare("UPDATE agent_jobs SET state='completed' WHERE id='warm-resume'").run();
+  db.prepare(`INSERT INTO bot_waits(id,user_id,bot_id,kind,spec,origin_job_id,status,next_check_at,expires_at,created_at)
+    VALUES ('warm-wait','vm-user','bot-vm-user','computer_job_done','{}','warm-parent','waiting',?,?,?)`).run(Date.now(),Date.now()+60000,Date.now());
+  assert.match(cloud.vmBusy('vm-user') ?? '', /agent turn/);
+  db.prepare("UPDATE bot_waits SET expires_at=0 WHERE id='warm-wait'").run();
+  assert.equal(cloud.vmBusy('vm-user'),null);
+  resetAgentComputerUse();
+});
+
+test('browser pre-wake overlaps a computer-using job, but never a new bot or completed job', async () => {
+  const insert = (id: string) => db.prepare("INSERT INTO agent_jobs(id,user_id,bot_id,trigger,state,created_at) VALUES (?,'vm-user','bot-vm-user','{}','running',?)").run(id,Date.now());
+  insert('warm-prewake');
+  db.prepare("INSERT INTO tool_dispatches(bot_id,call_id,tool,arguments_hash,state,created_at) VALUES ('bot-vm-user','warm-browser-call','browser_navigate','fixture','completed',?)").run(Date.now());
+  const before = requests.filter(m=>m==='browser').length;
+  await cloud.prewarmComputerJob('vm-user','bot-vm-user','warm-prewake');
+  assert.equal(requests.filter(m=>m==='browser').length,before+1);
+  assert.match(cloud.vmBusy('vm-user') ?? '', /agent turn/);
+  db.prepare("UPDATE agent_jobs SET state='completed' WHERE id='warm-prewake'").run();
+  await cloud.prewarmComputerJob('vm-user','bot-vm-user','warm-prewake');
+  await cloud.prewarmComputerJob('pc-user','bot-pc-user','unknown');
+  assert.equal(requests.filter(m=>m==='browser').length,before+1);
+  resetAgentComputerUse();
+});
+
+test('persisted browser activity is scoped to the owner even with a supplied foreign job id', () => {
+  db.prepare("INSERT INTO agent_jobs(id,user_id,bot_id,trigger,state,created_at) VALUES ('warm-foreign','alice','bot-alice','{}','running',?)").run(Date.now());
+  noteAgentComputerUse('vm-user',Date.now(),'warm-foreign');
+  assert.equal(db.prepare("SELECT 1 FROM computer_agent_jobs WHERE job_id='warm-foreign'").get(),undefined);
+  assert.ok(!computerBotsBusy('vm-user').includes('bot-alice'));
+  db.prepare("UPDATE agent_jobs SET state='completed' WHERE id='warm-foreign'").run();
 });

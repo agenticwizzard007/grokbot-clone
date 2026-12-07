@@ -135,6 +135,16 @@ test('idle Bot browsers close to save memory, keep their logins, and reopen on u
     await until(() => c.browsers.bots.includes('bot-a') && !c.browsers.closed.some((x) => x.botId === 'bot-a'));
   });
 
+  await t.test('an active or parked agent lease keeps Chrome warm between calls', async () => {
+    const before = chromes(vm.child.pid)['bot-a'];
+    c.socket.send(JSON.stringify({method:'browser.keepalive',params:{botIds:['bot-a']}}));
+    await sleep(IDLE + 2500);
+    assert.equal(chromes(vm.child.pid)['bot-a']?.pid,before.pid);
+    // Reset still closes a leased browser and clears its lease.
+    await rpc(c, 'close', {botId:'bot-a'});
+    await browser(c,'bot-a','browser_navigate',{url:`${url}/?bot=A`});
+  });
+
   await t.test('a Watch in progress keeps the browser open', async () => {
     await rpc(c, 'screencast.start', { botId: 'bot-a', mode: 'watch' });
     await sleep(IDLE + 2500);

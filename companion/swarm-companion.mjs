@@ -1728,10 +1728,145 @@ if (DESKTOP) {
 // Chrome DevTools protocol to the Bot's visible, logged-in Chrome on its own screen. One MCP process
 // per Bot; it runs as this companion's user and reaches Chrome on a port only this machine can use.
 
+/** Runs inside the pinned MCP child, not in the browser. Keep self contained: VM installs use one file.
+ * This adapter deliberately targets 0.0.85's exported Tab and tool handlers. It preserves validation,
+ * actionability, dialogs, downloads and URL policy; only optional completion waits and observations change.
+ * An MCP upgrade must pass the real-browser compatibility tests before updating this version guard.
+ */
+export function cloudMcpBootstrap(cli, captchaDetector) {
+  const require = process.getBuiltinModule('module').createRequire(cli);
+  if (require('./package.json').version !== '0.0.85') throw new Error('Cloud browser adapter requires Playwright MCP 0.0.85. Set SWARM_BROWSER_FAST=0 to use the unmodified MCP.');
+  const { tools } = require('playwright-core/lib/coreBundle');
+  const { AsyncLocalStorage } = require('node:async_hooks');
+  const calls = new AsyncLocalStorage();
+  const elapsed = start => Math.round((performance.now() - start) * 10) / 10;
+  const record = (name, ms) => { const c = calls.getStore(); if (c) c.timing[name] = (c.timing[name] ?? 0) + ms; };
+  const tabProto = tools.Tab.prototype;
+  const load = tabProto.waitForLoadState;
+  tabProto.waitForLoadState = async function(state, options) {
+    // navigate() already waited for DOMContentLoaded. Never wait for images/trackers after it.
+    return load.call(this, state === 'load' ? 'domcontentloaded' : state, { ...options, timeout: 750 });
+  };
+  const navigate = tabProto.navigate;
+  tabProto.navigate = async function(url) {
+    const start = performance.now();
+    let committed = false;
+    const commit = frame => { if (frame === this.page.mainFrame()) committed = true; };
+    this.page.on('framenavigated', commit);
+    try { await navigate.call(this, url); }
+    catch (e) {
+      // A committed document with a stalled parser is useful but explicitly incomplete. A failed
+      // connection, DNS error or timeout before commit remains an error, never a successful navigation.
+      if (e.name !== 'TimeoutError' || !committed) throw e;
+      const c = calls.getStore(); if (c) c.loading = true;
+    } finally { this.page.off('framenavigated', commit); record('navigationMs', elapsed(start)); }
+  };
+  tabProto.waitForCompletion = async function(callback) {
+    await this.waitForInitialized();
+    await this._raceAgainstModalStates(async () => {
+      const start = performance.now();
+      const pending = new Set();
+      const requested = request => pending.add(request);
+      const finished = request => pending.delete(request);
+      this.page.on('request', requested).on('requestfinished', finished).on('requestfailed', finished);
+      try {
+        await callback(); // Playwright's normal actionability and navigation-commit checks still apply.
+        record('actionMs', elapsed(start));
+        const settle = performance.now();
+        await this.waitForTimeout(this.context.config.timeouts?.settle ?? 150);
+        record('settleMs', elapsed(settle));
+        const c = calls.getStore(); if (c) c.pendingRequests = pending.size;
+      } finally { this.page.off('request', requested).off('requestfinished', finished).off('requestfailed', finished); }
+    });
+  };
+  const capture = tabProto.captureSnapshot;
+  tabProto.captureSnapshot = async function(...args) {
+    const start = performance.now();
+    try { return await capture.apply(this, args); } finally { record('snapshotMs', elapsed(start)); }
+  };
+  const compact = (text, limit = 12000) => {
+    const lines = [];
+    let skipIndent = null, omitted = false;
+    for (const line of text.split('\n')) {
+      const indent = line.search(/\S/);
+      if (skipIndent !== null && indent > skipIndent) { omitted = true; continue; }
+      skipIndent = null;
+      if (/^\s*- (navigation|contentinfo)(?:\s|:|$)/.test(line) || /\[(?:aria-hidden|hidden)\]/.test(line)) { skipIndent = indent; omitted = true; continue; }
+      lines.push(line);
+    }
+    let out = lines.join('\n');
+    if (out.length > limit) { out = out.slice(0, limit); out = out.slice(0, out.lastIndexOf('\n')); omitted = true; }
+    return out + (omitted ? '\n[Compact snapshot. Use browser_find or browser_snapshot for omitted content.]' : '');
+  };
+  const previous = new WeakMap();
+  const changing = new Set(['browser_navigate','browser_navigate_back','browser_click','browser_type','browser_fill_form','browser_select_option','browser_press_key','browser_drag','browser_file_upload','browser_handle_dialog','browser_tabs','browser_wait_for']);
+  for (const tool of tools.browserTools) {
+    const name = tool.schema.name;
+    const handle = tool.handle;
+    tool.handle = async (context, params, response, signal) => {
+      const serialize = response.serialize;
+      response.serialize = async function(...args) {
+        const start = performance.now();
+        try { return await serialize.apply(this,args); } finally { record('responseSerializationMs', elapsed(start)); }
+      };
+      const automatic = changing.has(name) && !(name === 'browser_tabs' && params.action === 'list');
+      if (automatic) response.setIncludeSnapshot = () => {}; // explicit browser_snapshot stays complete
+      await handle(context, params, response, signal);
+      const tab = context.currentTab();
+      if (!tab || tab.modalStates().length || response._errors.length) return;
+      if (!automatic && name !== 'browser_snapshot') return;
+      const c = calls.getStore();
+      const stateStart = performance.now();
+      // Combine readiness and the existing CAPTCHA check in one cheap page evaluation.
+      const state = await tab.page.evaluate(`(() => ({url:location.href,title:document.title,readyState:document.readyState,captcha:(${captchaDetector})()}))()`);
+      record('stateMs', elapsed(stateStart));
+      if (c) c.captcha = state.captcha?.kind ? state.captcha : null;
+      response.addTextResult(`### Page\n- Page URL: ${state.url}\n- Page Title: ${state.title}\nReady state: ${state.readyState}${state.readyState !== 'complete' || c?.loading ? '\nPage is still loading. Use browser_find or browser_wait_for for the content you need.' : ''}`);
+      if (c?.pendingRequests) response.addTextResult('Page has pending requests; content may still change. Wait for the specific text you need before relying on it.');
+      if (!automatic) return;
+      let root;
+      const fields = name === 'browser_fill_form' ? params.fields : name === 'browser_type' || name === 'browser_select_option' ? [params] : [];
+      // A field edit needs its form/parent, not a new full-page accessibility traversal.
+      if (fields.length && !params.submit) {
+        const target = await tab.targetLocator(fields[0]);
+        root = target.locator.locator('xpath=ancestor::form[1]');
+        if (!await root.count()) root = target.locator.locator('xpath=..');
+      }
+      const snap = await tab.captureSnapshot(root, root ? 6 : undefined, false, undefined, 'text', false);
+      let text = compact(snap.ariaSnapshot, root ? 4000 : 12000);
+      const old = previous.get(tab);
+      if (!root && name === 'browser_click' && old?.url === state.url) {
+        const oldLines = new Set(old.text.split('\n'));
+        const changed = text.split('\n').filter(line => !oldLines.has(line));
+        const newLines = new Set(text.split('\n'));
+        const removed = old.text.split('\n').some(line => !newLines.has(line));
+        const diff = changed.join('\n');
+        if (diff.length < text.length / 2) text = `Changed elements:\n${diff || '(no new elements)'}${removed ? '\nSome previous elements were removed. Use browser_snapshot if needed.' : ''}`;
+      }
+      if (!root) previous.set(tab, {url:state.url, text:compact(snap.ariaSnapshot)});
+      else previous.delete(tab);
+      response.addTextResult(`${root ? 'Field region.\n' : ''}### Snapshot\n\`\`\`yaml\n${text}\n\`\`\``);
+    };
+  }
+  const call = tools.BrowserBackend.prototype.callTool;
+  tools.BrowserBackend.prototype.callTool = function(...args) {
+    return calls.run({timing:{}}, async () => {
+      const start = performance.now();
+      const result = await call.apply(this, args);
+      const c = calls.getStore();
+      c.timing.mcpMs = elapsed(start);
+      result._meta = {...result._meta, swarm: {timing:c.timing, captcha:c.captcha}};
+      return result;
+    });
+  };
+}
+
 /** A minimal MCP client over stdio (newline-delimited JSON-RPC). */
 class McpProcess {
   constructor(cli, args, cwd) {
-    this.proc = spawn(process.execPath, [cli, ...args], { cwd, detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    const fast = process.env.SWARM_BROWSER_FAST !== '0';
+    const boot = `(${cloudMcpBootstrap.toString()})(${JSON.stringify(cli)}, ${JSON.stringify(CAPTCHA_DETECTOR)}); require(${JSON.stringify(cli)});`;
+    this.proc = spawn(process.execPath, fast ? ['-e', boot, '--', cli, ...args] : [cli, ...args], { cwd, detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
     this.pending = new Map();
     this.nextId = 0;
     this.dead = false;
@@ -2179,15 +2314,26 @@ async function createScreen(botId) {
         const out = path.join(DATA_DIR, 'playwright', botId);
         fs.mkdirSync(out, { recursive: true });
         mcp = await new McpProcess(PLAYWRIGHT_MCP, ['--cdp-endpoint', `http://127.0.0.1:${cdpPort}`, '--output-dir', out, '--image-responses', 'allow',
-          '--timeout-settle', String(bounded(process.env.SWARM_BROWSER_SETTLE_MS ?? '150', 150, 0, 2000))], out).init();
+          '--timeout-settle', String(bounded(process.env.SWARM_BROWSER_SETTLE_MS ?? '150', 150, 0, 2000)),
+          ...(process.env.SWARM_BROWSER_FAST !== '0' ? ['--timeout-navigation', '3000', '--timeout-action', '3000', '--codegen', 'none', '--snapshot-mode', 'none'] : [])], out).init();
         return mcp;
       })().finally(() => { mcpStarting = null; }));
     };
-    const browser = async (tool, args = {}) => {
+    let browserQueue = Promise.resolve();
+    const browser = (tool, args = {}) => {
+      const queued = performance.now();
+      const p = serialCommand(browserQueue, () => browserCall(tool, args, performance.now() - queued));
+      browserQueue = p.catch(() => {});
+      return p;
+    };
+    const browserCall = async (tool, args = {}, queueMs = 0) => {
       if (!BROWSER_TOOLS.has(tool)) throw new Error(`Unknown browser tool ${tool}.`);
       if (!PLAYWRIGHT_MCP) throw new Error('The browser tools are not installed on this computer yet (it updates on its next restart). For now, use open_browser and the computer_* tools.');
+      const started = performance.now();
       await ensureChrome();
       const mcp = await getMcp();
+      const readyMs = performance.now() - started;
+      const sent = performance.now();
       const r = await mcp.request('tools/call', { name: tool, arguments: args }, 150_000);
       let content = r?.content ?? [];
       // After an action that changes the page, return the updated page too, so the Bot doesn't need
@@ -2217,10 +2363,10 @@ async function createScreen(botId) {
       } else {
         content = content.map((c) => (c.type === 'text' ? { ...c, text: c.text.replace(/- \[Snapshot\]\([^)]*\)/g, '- Call browser_snapshot to read the page.') } : c));
       }
-      const captcha = !r?.isError && (PAGE_CHANGING.has(tool) || tool === 'browser_snapshot') ? await detectCaptcha().catch(() => null) : null;
+      const captcha = r?._meta?.swarm ? r._meta.swarm.captcha ?? null : !r?.isError && (PAGE_CHANGING.has(tool) || tool === 'browser_snapshot') ? await detectCaptcha().catch(() => null) : null;
       // The generated Playwright code is noise for the Bot (and costs tokens): keep the result and the page.
       content = content.map((c) => (c.type === 'text' ? { ...c, text: c.text.replace(/### Ran Playwright code\n```js\n[\s\S]*?\n```\n?/g, '').trim() } : c)).filter((c) => c.type !== 'text' || c.text);
-      return { content, isError: !!r?.isError, captcha };
+      return { content, isError: !!r?.isError, captcha, timing: { ...r?._meta?.swarm?.timing, queueMs, readyMs, mcpRoundTripMs: performance.now() - sent, companionMs: performance.now() - started } };
     };
     /** The CAPTCHA (kind, url, title) on the Bot's current page, or null. */
     const detectCaptcha = async () => {
@@ -2281,6 +2427,7 @@ function closeScreen(botId) {
 
 async function shutScreen(botId, p) {
   const s = await p.catch(() => null);
+  screenLeases.delete(botId);
   if (!s) return;
   s.desktop.stopScreencasts();
   s.closeBrowser?.();
@@ -2303,6 +2450,7 @@ async function shutScreen(botId, p) {
 const screenUse = new Map();
 /** botId -> requests in flight. */
 const screenBusy = new Map();
+const screenLeases = new Map();
 /** botId -> last use, for screens closed while idle: still listed in Settings, with logins kept. */
 const closedScreens = new Map();
 /** botId -> a screen shutting down (its Chrome still holds the profile). */
@@ -2330,7 +2478,7 @@ export function memoryAvailableMb(meminfo = process.env.SWARM_MEMINFO || '/proc/
 /** May this Bot's screen be closed now? Only if nobody watches it, nothing is in flight and no job runs. */
 async function screenCanClose(botId) {
   const p = screens.get(botId);
-  if (!p || (screenBusy.get(botId) ?? 0) > 0) return false;
+  if (!p || (screenBusy.get(botId) ?? 0) > 0 || (screenLeases.get(botId) ?? 0) > Date.now()) return false;
   const s = await Promise.race([p.catch(() => null), sleep(50).then(() => null)]);
   if (!s || s.desktop.viewers.size) return false;
   try {
@@ -2473,8 +2621,15 @@ const DESKTOP_METHODS = {
 async function handleDesktop(msg) {
   const { id, method, params = {} } = msg;
   let tracked = null;
+  const received = performance.now();
   try {
     let result;
+    if (MULTI && method === 'browser.keepalive') {
+      for (const botId of Array.isArray(params.botIds) ? params.botIds : []) {
+        if (/^[A-Za-z0-9_-]{1,64}$/.test(botId)) screenLeases.set(botId, Date.now() + 90_000);
+      }
+      return;
+    }
     if (!/^[A-Za-z0-9_-]{1,64}$/.test(String(params.botId))) throw new Error('bad bot id');
     if (MULTI) {
       // Each Bot has its own screen; nothing is shared between Bots but the shell's machine.
@@ -2507,7 +2662,7 @@ async function handleDesktop(msg) {
       else if (method === 'browser') {
         const tool = String(params.tool ?? '');
         result = await (await screenFor(params.botId)).browser(tool, params.args && typeof params.args === 'object' ? params.args : {});
-        log(`${params.botId} ${tool}${tool === 'browser_navigate' ? ` ${params.args?.url}` : ''}`);
+        log(`${params.botId} ${tool}`);
       }
       else if (method === 'screencast.stop' && !screens.has(params.botId)) result = {};
       else if (DESKTOP_METHODS[method]) {
@@ -2515,6 +2670,7 @@ async function handleDesktop(msg) {
         result = await DESKTOP_METHODS[method](d, params);
         if (!['screenshot', 'screencast.start', 'screencast.stop'].includes(method)) log(`${params.botId} ${method}${method === 'open' ? ` ${params.url}` : method === 'key' ? ` ${params.keys}` : method === 'shell' ? ` ${String(params.command).slice(0, 80)}` : ''}`);
       } else throw new Error(`Unknown method ${method}`);
+      if (result && (method === 'browser' || method === 'screenshot')) result.timing = { ...result.timing, companionTotalMs: performance.now() - received };
       if (id !== undefined) send({ id, result: result ?? {} });
       return;
     }
