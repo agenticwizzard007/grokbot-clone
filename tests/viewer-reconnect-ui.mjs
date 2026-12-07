@@ -1,0 +1,153 @@
+// Real noVNC in the built app, with local RFB and HTTP fixtures only.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import http from 'node:http';
+import { chromium } from 'playwright';
+import { WebSocketServer } from 'ws';
+import { ByteQueue, browserHandshake, serverInit } from '../server/dist/computers/rfb.js';
+
+const port = await new Promise(resolve => {
+  const server = http.createServer().listen(0, '127.0.0.1', () => {
+    const assigned = server.address().port;
+    server.close(() => resolve(assigned));
+  });
+});
+const vite = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--host', '127.0.0.1', '--port', String(port)], { cwd: new URL('../web', import.meta.url), stdio: 'pipe' });
+let logs = '';
+vite.stdout.on('data', d => { logs += d; }); vite.stderr.on('data', d => { logs += d; });
+const origin = `http://127.0.0.1:${port}`;
+async function until(fn) {
+  const end = Date.now() + 12000;
+  while (Date.now() < end) { if (await fn()) return; await new Promise(r => setTimeout(r, 20)); }
+  throw new Error(`Timed out: ${logs}`);
+}
+const bot = { id: 'reconnect-bot', name: 'Quinn', label: 'Your primary bot', description: '', instructions: '', avatarShape: 'blob', avatarColor: 'blue', mode: 'personal', isPrimary: true, pinned: true, effort: 'medium', model: null, voice: 'ara', voiceSpeed: 1, voiceLanguage: 'auto', generation: 1, unread: 0, lastPreview: '', lastActivityAt: Date.now(), createdAt: Date.now() };
+const pixels = Buffer.alloc(320 * 200 * 4);
+for (let i = 0; i < pixels.length; i += 4) { pixels[i] = 40; pixels[i + 1] = 90; pixels[i + 2] = 180; }
+const head = Buffer.alloc(16); head.writeUInt16BE(1, 2); head.writeUInt16BE(320, 8); head.writeUInt16BE(200, 10);
+const frame = Buffer.concat([head, pixels]);
+let browser, desktop;
+try {
+  await until(() => fetch(origin).then(r => r.ok, () => false));
+  desktop = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  await new Promise(resolve => desktop.once('listening', resolve));
+  browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+  for (const scenario of [
+    { name: 'web transient and prolonged outage', terminal: null },
+    { name: 'web sleep and wake', terminal: 4404 },
+    { name: 'web expired session', terminal: 4401 },
+    { name: 'Mac native resume', native: 'macOS', terminal: null },
+    { name: 'iOS desktop remote off', native: 'iOS', mac: true, terminal: 4403 },
+    { name: 'Mac desktop transient', native: 'macOS', mac: true, terminal: null },
+  ]) {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, ...(scenario.native ? { userAgent: `Mozilla/5.0 AppleWebKit/605.1.15 SwarmNative/1.0 (${scenario.native})` } : {}) });
+    page.setDefaultTimeout(12000);
+    if (!scenario.native && !scenario.terminal) await page.clock.install();
+    const errors = []; page.on('pageerror', e => errors.push(e.message));
+    await page.addInitScript(socketURL => {
+      window.testVisibility = 'visible';
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => window.testVisibility });
+      window.WebSocket = new Proxy(window.WebSocket, { construct(Target, args) {
+        if (String(args[0]).includes('/screen?')) args[0] = socketURL;
+        return Reflect.construct(Target, args);
+      } });
+      window.EventSource = class {
+        static CLOSED = 2; readyState = 1;
+        constructor() { window.testEvents = this; queueMicrotask(() => this.onopen?.()); }
+        close() { this.readyState = 2; }
+      };
+    }, `ws://127.0.0.1:${desktop.address().port}`);
+    let opened = 0, reject = false, statusError = false, current;
+    const connect = socket => {
+      opened++; current = socket;
+      if (reject) { socket.close(1013, 'Server restarting'); return; }
+      const queue = new ByteQueue();
+      socket.on('message', data => queue.push(Buffer.from(data)));
+      socket.on('close', () => queue.close(new Error('closed')));
+      void browserHandshake(queue, data => socket.send(data), serverInit(320, 200, 'Fixture')).then(() => socket.send(frame)).catch(() => {});
+    };
+    desktop.on('connection', connect);
+    const computer = { provider: 'cloudvm', status: 'running', screens: [{ botId: bot.id, screenId: 'browser' }], error: null };
+    const mac = { linked: true, device: { id: 'fixture', name: 'Phone', kind: 'phone', current: true }, mac: { selected: true, paired: true, online: true, name: 'Fixture Mac', stopped: null, controller: null, activity: [] }, cli: { onMac: false, connected: false }, offlinePolicy: 'wait' };
+    let wakes = 0;
+    await page.route('**/api/**', async route => {
+      const path = new URL(route.request().url()).pathname;
+      let body = {};
+      if (path === '/api/auth/me') body = { user: { id: 'fixture-user', name: 'Alex', email: 'fixture@example.test' } };
+      else if (path === '/api/bots') body = { bots: [bot], live: [] };
+      else if (path.endsWith('/rows')) body = { generation: 1, rows: [] };
+      else if (path.endsWith('/coworker-setups')) body = { setups: [] };
+      else if (path.endsWith('/routines')) body = { routines: [] };
+      else if (path.endsWith('/tasks')) body = { tasks: [] };
+      else if (path === '/api/voice/options') body = { voices: [], languages: [], speeds: [], configured: false };
+      else if (path === '/api/mac/status') body = mac;
+      else if (path === '/api/mac/runs') body = { bots: [] };
+      else if (path === '/api/mac/apps') body = { running: [], installed: [] };
+      else if (path === '/api/mac/audit') body = { entries: [] };
+      else if (path === '/api/computer') {
+        if (statusError) return route.fulfill({ status: 503, json: { error: 'Restarting' } });
+        body = { computer };
+      } else if (path === '/api/computer/ensure') wakes++;
+      await route.fulfill({ json: body });
+    });
+    await page.goto(`${origin}${scenario.mac ? '/#settings/mac' : ''}`);
+    if (!scenario.mac) {
+      await page.locator('.chat__pill').click();
+      await page.getByRole('menuitem', { name: 'Open computer', exact: true }).click();
+    }
+    const viewer = page.locator(scenario.mac ? '.mac-screen' : '.viewer');
+    const liveCanvas = viewer.locator('.live-screen__live canvas');
+    const readPixel = locator => locator.evaluate(c => [...c.getContext('2d').getImageData(0, 0, 1, 1).data]);
+    await until(async () => await liveCanvas.count() === 1 && (await readPixel(liveCanvas))[0] === 40);
+    assert.equal(opened, 1);
+    reject = true;
+    if (scenario.terminal === 4401) statusError = true;
+    if (scenario.terminal === 4404) computer.status = 'suspended';
+    if (scenario.terminal === 4403) mac.mac.stopped = { by: 'mac', at: Date.now() };
+    current.close(scenario.terminal ?? 1012, 'Fixture drop');
+    const frozen = viewer.locator('.live-screen__frame canvas');
+    await frozen.waitFor();
+    assert.deepEqual(await readPixel(frozen), [40, 90, 180, 255], 'last frame pixels retained');
+    assert.equal(await viewer.getByRole('button', { name: 'Reconnect', exact: true }).count(), 0, 'no immediate manual button');
+    if (scenario.terminal) {
+      const message = scenario.terminal === 4404 ? 'The computer is asleep. It wakes when Quinn uses it.' : scenario.terminal === 4403 ? 'Remote control is off. Connect this Mac to see the screen.' : 'Sign in again to see the screen.';
+      await viewer.getByText(message, { exact: true }).waitFor();
+      await page.evaluate(() => window.dispatchEvent(new Event('swarm:resume')));
+      await page.waitForTimeout(1100);
+      assert.equal(opened, 1, 'terminal close waits without opening more sockets');
+      reject = false; statusError = false; computer.status = 'running'; mac.mac.stopped = null;
+      // Status polling alone recovers without a click or a focus event.
+      await until(() => opened >= 2);
+    } else {
+      await viewer.getByText('Reconnecting...', { exact: true }).waitFor();
+      await until(() => opened >= 3);
+      assert.deepEqual(await readPixel(frozen), [40, 90, 180, 255], 'failed attempts do not replace the last frame');
+      if (!scenario.native) {
+        await page.clock.fastForward(61000);
+        await viewer.getByRole('button', { name: 'Reconnect', exact: true }).waitFor();
+        const before = opened;
+        await page.clock.runFor(11000);
+        await until(() => opened > before);
+        assert.ok(opened > before, 'background retries continue after the button appears');
+      }
+      reject = false;
+      await page.evaluate(event => window.dispatchEvent(new Event(event)), scenario.native ? 'swarm:resume' : 'focus');
+    }
+    await until(async () => await liveCanvas.count() === 1 && (await readPixel(liveCanvas))[0] === 40);
+    assert.equal(await frozen.count(), 0, 'successful connection replaces the frozen frame');
+    assert.equal(await viewer.getByRole('button', { name: 'Reconnect', exact: true }).count(), 0);
+    const beforeCleanClose = opened;
+    const droppedAt = Date.now();
+    current.close(1000, 'Clean transient drop');
+    await until(() => opened > beforeCleanClose);
+    assert.ok(Date.now() - droppedAt < 1500, 'success resets backoff before a clean transient close');
+    assert.equal(wakes, 0);
+    assert.deepEqual(errors, []);
+    await page.close(); desktop.off('connection', connect);
+    console.log(`PASS ${scenario.name}: automatic recovery, frame retention, terminal policy and cleanup`);
+  }
+} finally {
+  await browser?.close();
+  if (desktop) { for (const socket of desktop.clients) socket.terminate(); desktop.close(); }
+  vite.kill();
+}

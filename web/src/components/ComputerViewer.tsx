@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Maximize2, Minimize2 } from 'lucide-react';
 import { api } from '../lib/api';
-import type RFBType from '@novnc/novnc';
 import { BotAvatarFor } from '../avatar/BotAvatar';
-import { usePageVisible } from '../lib/usePageVisible';
+import { useLiveScreen } from '../lib/useLiveScreen';
+import { viewerTerminalMessage } from '../lib/viewerReconnect';
 import { botVars } from '../lib/colors';
 import { useSelectedBot, useStore } from '../store';
 import { computerStatusText } from './DetailsPanel';
@@ -11,7 +11,6 @@ import { useConfigUI } from '../configStore';
 import './viewer-loading.css';
 
 type Mode = 'watch' | 'control';
-type Conn = 'connecting' | 'connected' | 'disconnected' | 'error';
 
 function WakeProgress({ detail, local = false, title }: { detail: string; local?: boolean; title?: string }) {
   return (
@@ -29,14 +28,10 @@ export function ComputerViewer() {
   const computer = useStore((s) => s.computer);
   const set = useStore((s) => s.set);
   const screenRef = useRef<HTMLDivElement>(null);
-  const rfbRef = useRef<RFBType | null>(null);
   const [mode, setMode] = useState<Mode>(() => (useStore.getState().viewerControl ? 'control' : 'watch'));
   // Take control requests (a takeover card, or a /?screen= link) also apply when the viewer is already open in Watch.
   const controlRequested = useStore((s) => s.viewerControl);
   useEffect(() => { if (controlRequested) { setMode('control'); useStore.setState({ viewerControl: false }); } }, [controlRequested]);
-  const [conn, setConn] = useState<Conn>('connecting');
-  const [attempt, setAttempt] = useState(0);
-  const visible = usePageVisible();
   // On a cloud VM each Bot has its own browser, closed while idle to save memory: watching never opens it.
   const browserOpen = computer?.provider !== 'cloudvm' || !!computer?.screens?.some((s) => s.botId === bot?.id);
   const awake = computer?.status === 'running';
@@ -83,34 +78,20 @@ export function ComputerViewer() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode]);
 
-  useEffect(() => {
-    if (!visible || !bot || !running || !screenRef.current) return;
-    let disposed = false;
-    let rfb: RFBType | null = null;
-    setConn('connecting');
-    (async () => {
-      const { default: RFB } = await import('@novnc/novnc');
-      if (disposed || !screenRef.current) return;
-      const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-      const url = `${proto}://${location.host}/api/bots/${bot.id}/screen?mode=${mode}`;
-      rfb = new RFB(screenRef.current, url, { shared: true });
-      rfb.viewOnly = mode === 'watch';
-      rfb.scaleViewport = true;
-      rfb.resizeSession = false;
-      rfb.background = 'transparent';
-      rfb.focusOnClick = mode === 'control';
-      rfb.addEventListener('connect', () => { if (!disposed) { setConn('connected'); if (mode === 'control') rfb?.focus(); } });
-      rfb.addEventListener('disconnect', (e) => { if (!disposed) setConn((e as CustomEvent<{ clean: boolean }>).detail?.clean ? 'disconnected' : 'error'); });
-      rfb.addEventListener('securityfailure', () => { if (!disposed) setConn('error'); });
-      rfbRef.current = rfb;
-    })().catch(() => { if (!disposed) setConn('error'); });
-    return () => {
-      disposed = true;
-      try { rfb?.disconnect(); } catch { /* already closed */ }
-      rfbRef.current = null;
-      if (screenRef.current) screenRef.current.innerHTML = '';
-    };
-  }, [visible, bot?.id, running, mode, attempt]);
+  const statusKey = JSON.stringify([computer?.provider, computer?.status, browserOpen]);
+  const { conn, terminal, manual, retry } = useLiveScreen(screenRef, {
+    identity: bot?.id ?? '', mode, expected: !!bot && running, statusKey,
+    readStatus: async signal => {
+      const before = useStore.getState().computer;
+      const { computer: fetched } = await api.computer();
+      signal.throwIfAborted();
+      const current = useStore.getState().computer === before ? fetched : useStore.getState().computer ?? fetched;
+      // Do not overwrite a newer SSE event with an older status response.
+      if (useStore.getState().computer === before) useStore.setState({ computer: current });
+      const open = current.provider !== 'cloudvm' || !!current.screens?.some(s => s.botId === bot?.id);
+      return { ready: current.status === 'running' && open };
+    },
+  });
 
   if (!bot) return null;
   const busy = computer?.status === 'starting' || computer?.status === 'resuming' || computer?.status === 'creating';
@@ -118,7 +99,7 @@ export function ComputerViewer() {
   // A Bot is waking it: say so instead of a generic loading state.
   const wakingFromSleep = busy && !running && computer?.provider !== 'local';
   const wakingTitle = `Waking ${bot.name}'s computer...`;
-  const lost = running && (conn === 'error' || conn === 'disconnected');
+  const lost = running && conn === 'reconnecting';
   const openComputerSettings = () => { close(); useConfigUI.getState().openAppSettings('computer'); };
 
   return (
@@ -152,14 +133,18 @@ export function ComputerViewer() {
       </div>
 
       <div className="viewer__stage">
+        <div ref={screenRef} className={`viewer__screen${mode === 'control' ? ' is-control' : ''}`} />
         {running ? (
           <>
-            <div ref={screenRef} className={`viewer__screen${mode === 'control' ? ' is-control' : ''}`} />
-            {conn !== 'connected' && (
+            {conn === 'connecting' && !terminal && (
               <div className="viewer__overlay">
-                {conn === 'connecting' ? <WakeProgress local={computer?.provider === 'local'} detail={computer?.provider === 'cloudvm' ? 'Getting Chrome ready…' : 'Connecting to the screen…'} /> : (
-                  <p className="viewer__connection-lost" role="status">Connection lost · Reconnect to see the current screen.</p>
-                )}
+                <WakeProgress local={computer?.provider === 'local'} detail={computer?.provider === 'cloudvm' ? 'Getting Chrome ready…' : 'Connecting to the screen…'} />
+              </div>
+            )}
+            {(conn === 'reconnecting' || terminal) && (
+              <div className="live-screen__chip" role="status">
+                <span>{terminal ? viewerTerminalMessage(terminal) : 'Reconnecting...'}</span>
+                {manual && !terminal && <button type="button" onClick={retry}>Reconnect</button>}
               </div>
             )}
           </>
@@ -182,8 +167,6 @@ export function ComputerViewer() {
           </div>
         )}
       </div>
-
-      {lost && <div className="viewer__recovery"><div><strong>Disconnected</strong><p>Reconnect to see the current screen.</p></div><button type="button" className="btn btn--primary" onClick={() => setAttempt(value => value + 1)}>Reconnect</button></div>}
 
       {/* In control mode the hand-back stays reachable even while the live view reconnects. */}
       {running && (conn === 'connected' || mode === 'control') && (

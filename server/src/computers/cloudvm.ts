@@ -344,8 +344,13 @@ export const cloudvmProvider: ComputerProvider = {
   // Watching never wakes the VM: an asleep VM closes the viewer (the UI says it wakes when an agent uses it).
   async viewer(client, userId, botId, mode) {
     const vm = vmFor(userId);
-    if (!vm || vm.status !== 'running' || !companionConnected(userId)) {
+    if (!vm || ['suspending', 'suspended', 'stopped', 'archived'].includes(vm.status)) {
       try { client.close(4404, 'The computer is asleep. It wakes when an agent uses it.'); } catch { /* */ }
+      return;
+    }
+    // Deploys briefly disconnect the companion while the VM remains awake. This is retryable.
+    if (!companionConnected(userId)) {
+      client.close(1013, 'Reconnecting to the computer.');
       return;
     }
     return localProvider.viewer(client, userId, botId, mode);
