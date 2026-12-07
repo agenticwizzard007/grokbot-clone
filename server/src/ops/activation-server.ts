@@ -28,7 +28,7 @@ export async function startActivationOperator(socketPath = process.env.SWARM_ACT
     if (req.method !== 'POST' || req.url !== '/activation') {res.writeHead(404).end();return;}
     try {
       const chunks:Buffer[]=[]; let bytes=0;
-      for await (const chunk of req) {bytes+=chunk.length; if (bytes>1024*1024) throw new Error('Operator request too large'); chunks.push(chunk);}
+      for await (const chunk of req) {bytes+=chunk.length; if (bytes>4*1024*1024) throw new Error('Operator request too large'); chunks.push(chunk);}
       const input=JSON.parse(Buffer.concat(chunks).toString('utf8'));
       let result:unknown;
       switch(input.command) {

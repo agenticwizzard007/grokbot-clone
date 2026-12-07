@@ -45,6 +45,31 @@ function count(table: string, userId: string, where = '1'): number | null {
   if (!tableExists(table)) return null;
   return (db.prepare(`SELECT count(*) AS n FROM ${table} WHERE user_id=? AND (${where})`).get(userId) as {n: number}).n;
 }
+/** Read-only counterpart of reset admission. Never calls runHoldRef, which can migrate profiles. */
+function pendingLimitResets(userId: string): number | null {
+  if (!tableExists('routine_limit_resets') || !(db.prepare('PRAGMA table_info(routines)').all() as {name:string}[]).some(c => c.name === 'limit_cleared_through')) return null;
+  const hasRef = (db.prepare('PRAGMA table_info(bots)').all() as {name:string}[]).some(c => c.name === 'plan_account_ref');
+  const rows = db.prepare(`SELECT r.schedule,r.created_at,r.limit_cleared_through,${hasRef ? 'b.plan_account_ref' : 'NULL AS plan_account_ref'} FROM routines r JOIN bots b ON b.id=r.bot_id WHERE b.user_id=? AND r.enabled=1 AND r.schedule LIKE 'limit:%'`).all(userId) as {schedule:string;created_at:number;limit_cleared_through:number|null;plan_account_ref:string|null}[];
+  let pending = 0;
+  for (const row of rows) {
+    const parsed = /^limit:(claude|codex):(once|every)$/.exec(row.schedule.trim());
+    if (!parsed) return null;
+    let accountRef = 'default';
+    if (flagMode('multi_plan_accounts', userId) === 'on') {
+      if (!tableExists('cli_accounts') || !hasRef) return null;
+      type Account = {id:string;provider:string;profile_key:string;status:string};
+      const selected = row.plan_account_ref ? db.prepare('SELECT id,provider,profile_key,status FROM cli_accounts WHERE user_id=? AND id=?').get(userId,row.plan_account_ref) as Account|undefined : undefined;
+      const account = selected?.provider === parsed[1] ? selected : db.prepare("SELECT id,provider,profile_key,status FROM cli_accounts WHERE user_id=? AND provider=? AND is_default=1 AND status!='removed'").get(userId,parsed[1]) as Account|undefined;
+      if (account) {
+        if (account.status !== 'connected' && account.profile_key !== 'legacy') return null;
+        accountRef = account.profile_key === 'legacy' ? 'default' : account.id;
+      } else if (row.plan_account_ref || db.prepare('SELECT 1 FROM cli_accounts WHERE user_id=? AND provider=? LIMIT 1').get(userId,parsed[1])) return null;
+    }
+    const n = (db.prepare('SELECT count(*) AS n FROM routine_limit_resets WHERE user_id=? AND provider=? AND account_ref=? AND cleared_at>? AND cleared_at<=?').get(userId,parsed[1],accountRef,row.limit_cleared_through ?? row.created_at,Date.now()) as {n:number}).n;
+    pending += parsed[2] === 'once' ? Math.min(n,1) : n;
+  }
+  return pending;
+}
 function pending(userId: string) {
   return {
     waits: count('bot_waits', userId, "status='waiting'"),
@@ -53,7 +78,11 @@ function pending(userId: string) {
     checkCursors: count('routine_check_state', userId, 'pending_cursor IS NOT NULL OR pending_run_id IS NOT NULL'),
     jobs: count('agent_jobs', userId, "state IN ('queued','running','uncertain')"),
     approvals: (db.prepare("SELECT count(*) AS n FROM approvals a JOIN bots b ON b.id=a.bot_id WHERE b.user_id=? AND a.status='pending'").get(userId) as {n:number}).n,
-    jobWakes: count('computer_job_notify', userId, "wake_on_exit=1 AND wake_state NOT IN ('admitted','cancelled')"),
+    jobWakes: count('computer_job_notify', userId, "wake_state='due' OR (wake_on_exit=1 AND wake_state IS NULL AND EXISTS (SELECT 1 FROM computer_jobs j WHERE j.id=computer_job_notify.job_id AND j.status IN ('starting','running')))"),
+    jobNotes: count('job_note_events', userId, "turn_state='pending'"),
+    routineExecutions: count('routine_executions', userId, "status IN ('queued','running','waiting','unknown')"),
+    undeliveredReports: count('artifact_deliveries', userId, "status IN ('pending','sending','unknown')"),
+    limitResetIntents: pendingLimitResets(userId),
     planHolds: count('plan_limit_holds', userId, 'cleared_at IS NULL'),
   };
 }
@@ -71,6 +100,7 @@ function dependencies(feature: string, userId: string) {
   const row = FLAG_METADATA.productFlags.find(row => row.feature === feature);
   const checks = (row?.dependencies ?? []).map(name => ({ name, ready: flagMode(name, userId) === 'on' }));
   if (schedulerFeatures.has(feature)) checks.push({name:'scheduler_started', ready: schedulerStarted && process.env.SWARM_NO_SCHEDULER !== '1'});
+  if (feature === 'limit_schedules') checks.push({name:'limit_reset_ledger', ready: tableExists('routine_limit_resets') && (db.prepare('PRAGMA table_info(routines)').all() as {name:string}[]).some(c => c.name === 'limit_cleared_through')});
   if (feature === 'remote_push') {
     checks.push({name:'apns_sender', ready: activePushSender()?.name === 'apns'});
     checks.push({name:'registered_device', ready: (count('push_devices', userId) ?? 0) > 0});
@@ -99,7 +129,7 @@ function reason(input: unknown): string {
 }
 // Read rows including updated_at: an intervening write must invalidate the plan even if the mode was restored.
 function sourceState(ids: string[], snapshot: Snapshot) {
-  return { runtime: snapshot.runtime, settings: snapshot.accounts.map(row => ({account:row.account, flags:row.flags, nonRegistry:row.nonRegistry})),
+  return { runtime: snapshot.runtime, environmentHash: hash([...ACTIVATION_FLAG_NAMES.map(name => `SWARM_FLAG_${name.toUpperCase()}`), ...productEnv].map(name => [name,process.env[name] ?? null])), settings: snapshot.accounts.map(row => ({account:row.account, flags:row.flags, nonRegistry:row.nonRegistry})),
     overrides: ids.map(id => db.prepare('SELECT flag,mode,updated_at FROM feature_overrides WHERE user_id=? ORDER BY flag').all(id)) };
 }
 function validateTransition(snapshot: Snapshot, desired: Changes) {
