@@ -8,6 +8,7 @@ import './live-screen.css';
 export interface ScreenStatus { ready: boolean; terminal?: ViewerTerminal; commit?: () => void }
 interface Options {
   identity: string;
+  cloud?: boolean;
   mode: 'watch' | 'control';
   expected: boolean;
   statusKey: string;
@@ -21,7 +22,7 @@ const initial: ScreenState = { conn: 'connecting', terminal: null, manual: false
 export function useLiveScreen(target: RefObject<HTMLDivElement>, options: Options) {
   const latest = useRef(options);
   latest.current = options;
-  const key = `${options.identity}:${options.mode}`;
+  const key = `${options.identity}:${options.mode}:${options.cloud ? 'cloud' : 'selected'}`;
   const [view, setView] = useState({ key, value: initial });
   const actions = useRef({ update: () => {}, retry: () => {} });
   // Switching Watch and Take control reconnects; carry the frame across so the screen never blanks.
@@ -124,7 +125,7 @@ export function useLiveScreen(target: RefObject<HTMLDivElement>, options: Option
         const { default: RFB } = await import('@novnc/novnc');
         if (disposed || current !== generation) return;
         const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-        socket = new WebSocket(`${proto}://${location.host}/api/bots/${encodeURIComponent(options.identity)}/screen?mode=${options.mode}`);
+        socket = new WebSocket(`${proto}://${location.host}/api/bots/${encodeURIComponent(options.identity)}/screen?mode=${options.mode}${options.cloud ? '&computer=cloud' : ''}`);
         // Register before noVNC so we see the actual close code and retain the frame.
         socket.addEventListener('close', event => { if (current === generation) fail(event.code); });
         rfb = new RFB(live, socket, { shared: true });
@@ -222,7 +223,7 @@ export function useLiveScreen(target: RefObject<HTMLDivElement>, options: Option
       window.removeEventListener('swarm:resume', resume);
       document.removeEventListener('visibilitychange', visibility);
     };
-  }, [key, options.identity, options.mode, target]);
+  }, [key, options.identity, options.mode, options.cloud, target]);
   useEffect(() => actions.current.update(), [options.expected, options.statusKey]);
   return { ...(view.key === key ? view.value : initial), retry: () => actions.current.retry() };
 }

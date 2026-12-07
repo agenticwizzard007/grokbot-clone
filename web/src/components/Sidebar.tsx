@@ -5,7 +5,7 @@ import { Fragment } from 'react';
 import { RosterFeedback } from './LoadFeedback';
 import { userFacingLive } from '../lib/audience';
 import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react';
-import { Blocks, ChevronDown, ChevronRight, Boxes, Gauge, GitBranch, House, LayoutDashboard, LogOut, Settings, Terminal, X, Repeat } from 'lucide-react';
+import { Blocks, ChevronDown, ChevronRight, Boxes, Gauge, GitBranch, House, LayoutDashboard, LogOut, Settings, Terminal, X, Repeat, Monitor } from 'lucide-react';
 import { navigation, openConversation, useConfigUI } from '../configStore';
 import { TasksIsland } from './config/TasksIsland';
 import type { Bot } from '@shared/types';
@@ -205,6 +205,7 @@ export function Sidebar({ onClose }: { onClose?: () => void }) {
                 onClose={() => setAccountMenu(false)}
                 items={[
                   { label: 'Settings', icon: Settings, hint: shortcutLabel('settings'), onSelect: () => { useConfigUI.getState().openAppSettings(); onClose?.(); } },
+                  { label: 'Computers', icon: Monitor, onSelect: () => { useConfigUI.getState().openAppSettings('computers'); onClose?.(); } },
                   { label: 'Usage', icon: Gauge, onSelect: () => { useConfigUI.getState().openAppSettings('usage'); onClose?.(); } },
                   { label: 'Loops', icon: GitBranch, onSelect: () => { navigation.navigate({ kind: 'loops' }); onClose?.(); } },
                   { label: 'Models and access', icon: Terminal, onSelect: () => { useConfigUI.getState().openAppSettings('subscriptions'); onClose?.(); } },

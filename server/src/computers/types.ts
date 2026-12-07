@@ -100,7 +100,7 @@ export interface ComputerProvider {
   };
 
   /** Serve the live viewer: an RFB (VNC) session over the browser's WebSocket, shown with noVNC. */
-  viewer(client: WebSocket, userId: string, botId: string, mode: 'watch' | 'control'): Promise<void>;
+  viewer(client: WebSocket, userId: string, botId: string, mode: 'watch' | 'control', options?: { selectionIndependent?: boolean }): Promise<void>;
 
   /** Start background jobs (e.g. idle hibernation). */
   start?(): void;

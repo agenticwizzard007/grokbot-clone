@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Maximize2, Minimize2 } from 'lucide-react';
 import { api } from '../lib/api';
+import { computersApi } from '../lib/computersApi';
+import { macApi } from '../lib/macApi';
 import { BotAvatarFor } from '../avatar/BotAvatar';
 import { useLiveScreen } from '../lib/useLiveScreen';
 import { viewerTerminalMessage } from '../lib/viewerReconnect';
@@ -51,32 +53,38 @@ function WakeProgress({ detail, local = false, title }: { detail: string; local?
 }
 
 /** Fullscreen computer stage: noVNC over our relay. Watch mode is view-only; Take control reconnects with mode=control. */
-export function ComputerViewer() {
-  const bot = useSelectedBot();
-  const computer = useStore((s) => s.computer);
+export function ComputerViewer({ target }: { target?: { botId: string; computer: ComputerState; control: boolean; cloud: boolean; mac?: boolean; onClose(): void } } = {}) {
+  const selected = useSelectedBot();
+  const targetBot = useStore(s => target ? s.bots.find(b => b.id === target.botId) : undefined);
+  const bot = target ? targetBot : selected;
+  const storedComputer = useStore((s) => s.computer);
+  const targetKey = target ? `${target.botId}:${target.mac ? 'mac' : 'cloud'}` : '';
+  const [targetStatus, setTargetStatus] = useState<{ key: string; computer: ComputerState } | null>(null);
+  const computer = target ? targetStatus?.key === targetKey ? targetStatus.computer : target.computer : storedComputer;
   const set = useStore((s) => s.set);
   const screenRef = useRef<HTMLDivElement>(null);
-  const [mode, setMode] = useState<Mode>(() => (useStore.getState().viewerControl ? 'control' : 'watch'));
-  // Take control requests (a takeover card, or a /?screen= link) also apply when the viewer is already open in Watch.
+  const [mode, setMode] = useState<Mode>(() => ((target?.control ?? useStore.getState().viewerControl) ? 'control' : 'watch'));
+  // Take control requests also apply when the selected viewer is already open.
   const controlRequested = useStore((s) => s.viewerControl);
-  useEffect(() => { if (controlRequested) { setMode('control'); useStore.setState({ viewerControl: false }); } }, [controlRequested]);
+  useEffect(() => { if (!target && controlRequested) { setMode('control'); useStore.setState({ viewerControl: false }); } }, [controlRequested]);
   // On a cloud VM each Bot has its own browser, closed while idle to save memory: watching never opens it.
   const browserOpen = computer?.provider !== 'cloudvm' || !!computer?.screens?.some((s) => s.botId === bot?.id);
   const awake = computer?.status === 'running';
   const confirmed = awake && browserOpen;
   const appConnected = useStore((s) => s.sseConnected);
   const { shown: running, holding } = useRunningThroughRestart(confirmed, appConnected, computer);
-  const minimized = useStore((s) => s.viewerMinimized);
-  const close = () => set({ viewerOpen: false, viewerMinimized: false });
+  const storedMinimized = useStore((s) => s.viewerMinimized);
+  const minimized = !target && storedMinimized;
+  const close = () => target ? target.onClose() : set({ viewerOpen: false, viewerMinimized: false });
   // A takeover card still waiting for this Bot: "I'm done" hands control back and resumes the agent.
   const waitingTakeover = useStore((s) => !!bot && Object.values(s.transcripts[bot.id]?.bySeq ?? {}).some((row) => row.body.type === 'card' && row.body.card === 'takeover' && row.body.status === 'waiting'));
   const [handingBack, setHandingBack] = useState(false);
   const [handBackError, setHandBackError] = useState('');
   const handBack = async () => {
     setHandBackError('');
-    if (bot && waitingTakeover) {
+    if (bot && (waitingTakeover || target)) {
       setHandingBack(true);
-      try { await api.takeoverDone(bot.id); }
+      try { await api.takeoverDone(bot.id, undefined, target?.cloud ? 'cloud' : target?.mac ? 'mac' : undefined); }
       catch (e) { setHandBackError((e as Error).message || 'Could not hand control back. Try again.'); setHandingBack(false); return; }
       setHandingBack(false);
     }
@@ -110,8 +118,21 @@ export function ComputerViewer() {
 
   const statusKey = JSON.stringify([computer?.provider, computer?.status, browserOpen]);
   const { conn, terminal, manual, kept, retry } = useLiveScreen(screenRef, {
-    identity: bot?.id ?? '', mode, expected: !!bot && running, statusKey,
+    identity: target?.mac ? '__desktop' : bot?.id ?? '', cloud: target?.cloud, mode, expected: !!bot && running, statusKey,
     readStatus: async signal => {
+      if (target?.cloud) {
+        const { cloud } = await computersApi.inventory();
+        signal.throwIfAborted();
+        if (cloud) setTargetStatus({ key: targetKey, computer: { ...cloud, screens: cloud.screens.filter(s => s.status === 'running').map(s => ({ botId: s.botId, screenId: 'browser' })) } });
+        return { ready: cloud?.status === 'running' && cloud.screens.some(s => s.botId === bot?.id && s.status === 'running') };
+      }
+      if (target?.mac) {
+        const { mac, linked } = await macApi.status();
+        signal.throwIfAborted();
+        const allowed = linked && !mac.stopped && mac.remoteControl !== false;
+        setTargetStatus({ key: targetKey, computer: { provider: 'local', desktop: true, status: mac.online ? 'running' : 'stopped', orgoId: null, error: null, screens: [] } });
+        return { ready: mac.online && allowed, ...(!allowed ? { terminal: 4403 as const } : {}) };
+      }
       const before = useStore.getState().computer;
       const { computer: fetched } = await api.computer();
       signal.throwIfAborted();
@@ -125,6 +146,8 @@ export function ComputerViewer() {
       };
     },
   });
+
+
 
   if (!bot) return null;
   const busy = computer?.status === 'starting' || computer?.status === 'resuming' || computer?.status === 'creating';
@@ -161,7 +184,7 @@ export function ComputerViewer() {
         <div className="viewer__actions">
           {/* R2F-011: settings are one click away for every provider and state. */}
           <button type="button" className="viewer__close viewer__settings" onClick={openComputerSettings} aria-label="Computer settings"><span className="viewer__label-long">Computer settings</span><span className="viewer__label-short" aria-hidden="true">Settings</span></button>
-          <button type="button" className="viewer__close viewer__minimize" onClick={() => set({ viewerMinimized: true })} aria-label="Minimize computer"><Minimize2 size={15} aria-hidden /><span className="viewer__label-long">Minimize</span></button>
+          {!target && <button type="button" className="viewer__close viewer__minimize" onClick={() => set({ viewerMinimized: true })} aria-label="Minimize computer"><Minimize2 size={15} aria-hidden /><span className="viewer__label-long">Minimize</span></button>}
           <button type="button" className="viewer__close" onClick={close} aria-label="Close computer"><span className="viewer__label-long">Close computer</span><span className="viewer__label-short" aria-hidden="true">Close</span></button>
         </div>
       </div>

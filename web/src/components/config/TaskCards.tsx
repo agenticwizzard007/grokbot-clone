@@ -170,7 +170,7 @@ export function openNeedsYou(item: NeedsYouItem) {
 
 export function NeedsYouCard({ item, bot, compact = false }: { item: NeedsYouItem; bot?: Bot; compact?: boolean }) {
   const kind = needsYouChip(item.type);
-  const action = item.type === 'setup_review' ? 'Review setup' : item.type === 'approval' ? 'Review approval' : item.type === 'connect' ? 'Connect in chat' : 'Reply in chat';
+  const action = item.type === 'setup_review' ? 'Review setup' : item.type === 'approval' ? 'Review approval' : item.type === 'connect' ? 'Connect in chat' : item.type === 'takeover' ? 'Open screen in chat' : 'Reply in chat';
   const name = bot?.name ?? item.botName ?? 'Bot unavailable';
   return (
     <LayoutCard className="task-card-frame is-needs_input"><button type="button" className={`task-card is-needs_input is-attention${compact ? ' is-compact' : ''}`} onClick={() => openNeedsYou(item)} disabled={!bot}

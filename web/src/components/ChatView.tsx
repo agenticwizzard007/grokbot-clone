@@ -1,3 +1,4 @@
+import { ComputerTargetCue } from './mac/ComputerTargetCue';
 import { useComponentVisible } from '../customization';
 import { ComposerVisibility } from '../customization/layout/markers';
 import { RoomHeaderActions, RoomMembersHeader, RoomSubtitle, RoomTile } from './MembersCard';
@@ -98,7 +99,7 @@ function BotChat({ bot }: { accountId: string; bot: Bot }) {
         <button ref={menuTrigger} type="button" className="chat__pill" aria-label={bot.name} onClick={() => setMenu(!menu)} aria-haspopup="menu" aria-expanded={menu}>
           <span className="chat__pill-name" title={bot.name}>{bot.name.split(/\s+/).some(word => word.length > 12) ? 'Bot' : bot.name}</span><ChevronDown size={14} aria-hidden />
         </button>
-        <span className="chat__subtitle">{offline ? (navigator.onLine ? 'Reconnecting...' : 'Offline') : bot.kind === 'room' ? <RoomSubtitle room={bot} /> : <><span className="chat__subtitle-role">{bot.label || (bot.isPrimary ? 'Primary' : bot.mode === 'personal' ? 'Personal assistant' : 'Your teammate')}</span><HeaderModel bot={bot} /></>}</span>
+        <span className="chat__subtitle">{offline ? (navigator.onLine ? 'Reconnecting...' : 'Offline') : bot.kind === 'room' ? <RoomSubtitle room={bot} /> : <><span className="chat__subtitle-role">{bot.label || (bot.isPrimary ? 'Primary' : bot.mode === 'personal' ? 'Personal assistant' : 'Your teammate')}</span><HeaderModel bot={bot} /><ComputerTargetCue /></>}</span>
         {menu && <Menu triggerRef={menuTrigger} onClose={() => setMenu(false)} items={[
           { label: detailsOpen ? 'Hide details' : 'Show details', hint: shortcutLabel('details'), onSelect: () => {
             // Details must capture the persistent trigger, not the departing menu item.

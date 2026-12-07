@@ -19,7 +19,7 @@ import { ByteQueue, browserHandshake, jpegSize, jpegUpdate, msgLength, RFB_DESKT
 import { ComputerError, type BotScreen, type BrowserResult, type ComputerProvider, type Shot } from './types.js';
 import { BROWSER_TOOLS } from './browser-tools.js';
 import { decodeCompanionFrame } from './frames.js';
-import { localAccess } from './local-access.js';
+import { localAccess, localGrant, confirmLocalConnection } from './local-access.js';
 import { vmAllowed } from './vm-access.js';
 import { currentUserId, withUsage } from '../usage-context.js';
 import { assertLegacyWorkOpen, legacyWorkHeld } from '../security/legacy-work.js';
@@ -60,6 +60,7 @@ export interface DeviceHooks {
   closed?: (userId: string) => void;
 }
 export interface ViewerOptions {
+  selectionIndependent?: boolean;
   /** Checked on every input event; false drops the event (and the caller may close the socket). */
   allowInput?: () => boolean;
 }
@@ -99,6 +100,7 @@ interface Companion {
   /** One screen per Bot (the cloud VM companion, --multi). */
   multi: boolean;
   device: { name: string; platform: string; version: string; headless: boolean; desktop: boolean; browser: boolean };
+  remoteControl: boolean;
   width: number;
   height: number;
   nextId: number;
@@ -122,7 +124,19 @@ const botScreen = (id: string) => id !== MAC_DESKTOP;
 
 // ---------- Stop latch (native Mac): a Stop from the Mac or a linked phone halts control ----------
 
-const halts = new Map<string, MacHalt>();
+db.exec(`CREATE TABLE IF NOT EXISTS mac_control_halts (
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, body TEXT NOT NULL
+)`);
+const halts = {
+  get: (userId: string): MacHalt | undefined => {
+    if (!DEVICE) return undefined;
+    const row = db.prepare('SELECT body FROM mac_control_halts WHERE user_id=?').get(userId) as { body: string } | undefined;
+    return row ? JSON.parse(row.body) as MacHalt : undefined;
+  },
+  has: (userId: string) => DEVICE && !!db.prepare('SELECT 1 FROM mac_control_halts WHERE user_id=?').get(userId),
+  set: (userId: string, value: MacHalt) => { if (DEVICE) db.prepare('INSERT OR REPLACE INTO mac_control_halts(user_id,body) VALUES (?,?)').run(userId, JSON.stringify(value)); },
+  delete: (userId: string) => { if (DEVICE) db.prepare('DELETE FROM mac_control_halts WHERE user_id=?').run(userId); },
+};
 const HALTED = 'Control of your Mac was stopped. Choose Connect this Mac in the Swarm Mac app to continue.';
 let hooks: DeviceHooks = {};
 
@@ -201,7 +215,7 @@ function forget(c: Companion) {
 function need(userId: string): Companion {
   assertLegacyWorkOpen(userId);
   const c = companions.get(userId);
-  if ((DEVICE && !localAccess(userId).enabled) || !c || c.ws.readyState !== WebSocket.OPEN) throw new ComputerError(offline(userId), 409);
+  if ((DEVICE && !localGrant(userId).granted) || !c || c.ws.readyState !== WebSocket.OPEN) throw new ComputerError(offline(userId), 409);
   if (DEVICE && halts.has(userId)) throw new ComputerError(HALTED, 409);
   return c;
 }
@@ -328,7 +342,7 @@ function onCompanion(ws: WebSocket) {
       const hash = sha256(msg.token);
       const row = db.prepare('SELECT user_id, vm_id FROM companion_tokens WHERE token_hash=? AND scope=? AND (expires_at IS NULL OR expires_at>?)').get(hash, SCOPE, now()) as any;
       if (isTenant && row?.user_id !== tenantId) return ws.close(4401, 'invalid token');
-      if (!row || legacyWorkHeld(row.user_id) || (DEVICE && !localAccess(row.user_id).enabled)) return ws.close(4401, 'invalid token');
+      if (!row || legacyWorkHeld(row.user_id) || (DEVICE && !localGrant(row.user_id).granted)) return ws.close(4401, 'invalid token');
       if (DEVICE && (msg.mode !== 'desktop' || msg.desktop !== true || !String(msg.platform).startsWith('darwin'))) return ws.close(4403, 'This pairing requires the Swarm Mac desktop companion.');
       clearTimeout(helloTimer);
       // A VM's own token (or an account on the VM allowlist) needs the VM companion; other accounts connect a PC.
@@ -355,6 +369,7 @@ function onCompanion(ws: WebSocket) {
           desktop: msg.desktop === true,
           browser: msg.capabilities?.browser === true,
         },
+        remoteControl: msg.remoteControl !== false,
         width: Number(msg.width) || 1280,
         height: Number(msg.height) || 800,
         nextId: 0,
@@ -373,6 +388,7 @@ function onCompanion(ws: WebSocket) {
       });
       console.log(`[local] PC connected user=${row.user_id} name="${comp.device.name}" platform=${comp.device.platform} headless=${comp.device.headless}`);
       if (DEVICE) {
+        confirmLocalConnection(row.user_id, comp.device.name);
         // An automatic relaunch (resume:false) never lifts a Stop; the user's own Connect on the Mac does.
         const resume = msg.resume !== false;
         if (resume) halts.delete(row.user_id);
@@ -382,7 +398,11 @@ function onCompanion(ws: WebSocket) {
       return;
     }
     if (companions.get(comp.userId) !== comp) return;
-    if (typeof msg.id === 'number') {
+    if (DEVICE && msg.type === 'remote-control' && typeof msg.allowed === 'boolean') {
+      comp.remoteControl = msg.allowed;
+      hooks.event?.(comp.userId, { event: 'remote-control', allowed: msg.allowed });
+      emitState(comp.userId);
+    } else if (typeof msg.id === 'number') {
       const p = comp.pending.get(msg.id);
       if (!p) return;
       comp.pending.delete(msg.id);
@@ -427,6 +447,7 @@ async function viewer(client: WebSocket, userId: string, botId: string, mode: 'w
   keepViewerAlive(client);
   let comp: Companion;
   try { comp = need(userId); } catch { client.close(1011, 'Your computer is offline'); return; }
+  if (DEVICE && !comp.remoteControl) { client.close(4403, 'Remote control is off on your Mac'); return; }
   const revision = localAccess(userId).revision;
   const fromClient = new ByteQueue();
   let ready = false;
@@ -445,7 +466,7 @@ async function viewer(client: WebSocket, userId: string, botId: string, mode: 'w
 
   const send = (b: Buffer) => { if (client.readyState === WebSocket.OPEN) client.send(b); };
   const input = (params: Record<string, unknown>) => {
-    if (closed || client.readyState !== WebSocket.OPEN || companions.get(userId) !== comp || localAccess(userId).revision !== revision) return;
+    if (closed || client.readyState !== WebSocket.OPEN || companions.get(userId) !== comp || (!options.selectionIndependent && botId !== MAC_DESKTOP && localAccess(userId).revision !== revision)) return;
     if (DEVICE && halts.has(userId)) return;
     if (options.allowInput && !options.allowInput()) return;
     touch(userId, botId);
@@ -895,6 +916,7 @@ return { keepCloudBrowsersWarm: (userId: string, botIds: string[]) => {
   /** The hash of the pairing the connected Mac uses (binds link codes to that Mac). */
   pairingHashOf: (userId: string) => companions.get(userId)?.tokenHash ?? null,
   pairingValid: (userId: string, hash: string) => !!db.prepare('SELECT 1 FROM companion_tokens WHERE token_hash=? AND user_id=? AND scope=?').get(hash, userId, SCOPE),
+  remoteControlAllowed: (userId: string) => companions.get(userId)?.remoteControl !== false,
   deviceInfo: (userId: string) => { const c = companions.get(userId); return c ? { name: c.device.name, version: c.device.version, width: c.width, height: c.height } : null; },
   halt: (userId: string, h: MacHalt) => {
     halts.set(userId, h);

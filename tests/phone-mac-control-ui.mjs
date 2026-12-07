@@ -9,6 +9,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import Database from 'better-sqlite3';
 import { chromium } from 'playwright';
 import { WebSocketServer } from 'ws';
 import { layoutServer } from './layout-fixture.mjs';
@@ -21,7 +22,7 @@ const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome'
 // noVNC needs a real WebSocket, so the page's desktop socket is pointed at this local fake (see open()).
 const vnc = new WebSocketServer({ port: 0, host: '127.0.0.1', handleProtocols: protocols => (protocols.has('binary') ? 'binary' : false) });
 let currentRecord = null;
-vnc.on('connection', (ws, req) => { currentRecord?.urls.push(req.url); if (currentRecord) fakeVnc(ws, currentRecord); });
+vnc.on('connection', (ws, req) => { currentRecord?.urls.push(req.url); currentRecord?.sockets.push(ws); if (currentRecord) fakeVnc(ws, currentRecord); });
 await new Promise(resolve => vnc.once('listening', resolve));
 const vncOrigin = `ws://127.0.0.1:${vnc.address().port}`;
 const failures = [];
@@ -78,7 +79,7 @@ function relay(state) {
   const device = { id: 'dev-1', kind: 'phone', name: 'Alex iPhone', createdAt: Date.now() - 86_400_000, lastSeenAt: Date.now() - 60_000, current: true };
   const status = () => ({
     linked: state.linked, device: state.linked ? device : null,
-    mac: { selected: true, paired: true, online: state.online, name: 'Studio Mac', width: 1440, height: 900, stopped: state.stopped, controller: state.controller, activity: state.online ? [{ botId: 'b1', name: 'Researcher' }] : [] },
+    mac: { selected: state.selected !== 'cloud', remoteControl: state.remoteControl !== false, paired: true, online: state.online, name: 'Studio Mac', width: 1440, height: 900, stopped: state.stopped, controller: state.controller, activity: state.online ? [{ botId: 'b1', name: 'Researcher' }] : [] },
     cli: { onMac: state.cliOnMac, connected: state.cliOnMac && state.online, device: state.cliOnMac ? 'Studio Mac' : null }, offlinePolicy: state.offlinePolicy,
   });
   let links = 0;
@@ -97,6 +98,7 @@ function relay(state) {
     if (m === 'DELETE' && p.startsWith('/devices/')) { state.devices = state.devices.filter(d => d.id !== decodeURIComponent(p.split('/')[2])); return json({ ok: true }); }
     if (m === 'POST' && p === '/link') { links++; return json({ code: links === 1 ? 'K7QM-4XHP' : 'R2WN-8TJD', link: `${server.base}/link#t=sml_test${links}abcdefghijklmnop`, appLink: `so.swarms.app://link?t=sml_test${links}abcdefghijklmnop`, qrSvg: qr, expiresAt: Date.now() + 5 * 60_000 - 1000 }); }
     if (m === 'POST' && p === '/link/exchange') return body?.code === 'ABCDEFGH' || body?.token ? json({ ok: true, device: { ...device, name: body.name }, signedIn: false }) : json({ error: 'That code is not valid. Check it, or make a new code on your Mac.', code: 'link_unknown' }, 400);
+    if (m === 'POST' && p === '/takeover/done') return json({ resumed: [{ id: 'b1', name: 'Researcher' }] });
     if (m === 'POST' && p === '/stop') { state.stopped = { by: 'phone', at: Date.now() }; return json({ ok: true, stopped: 1 }); }
     if (m === 'PUT' && p === '/preferences') { state.offlinePolicy = body.offlinePolicy; return json({ offlinePolicy: state.offlinePolicy, cliOnMac: state.cliOnMac }); }
     if (m === 'POST' && ['/input', '/open-app', '/open-url', '/cli/login'].includes(p)) return json({ ok: true });
@@ -115,7 +117,7 @@ async function open({ width = 390, height = 844, dark = false, ua = IOS_UA, path
     const Native = window.WebSocket;
     window.WebSocket = new Proxy(Native, { construct(target, [url, protocols]) {
       const u = new URL(String(url), location.href);
-      return /\/api\/bots\/__desktop\/screen$/.test(u.pathname) ? new target(`${vncAt}${u.pathname}${u.search}`, protocols) : new target(url, protocols);
+      return /\/api\/bots\/[^/]+\/screen$/.test(u.pathname) ? new target(`${vncAt}${u.pathname}${u.search}`, protocols) : new target(url, protocols);
     } });
     window.__scans = [];
     if (withScanner) window.webkit = { messageHandlers: { swarmScanner: { postMessage: body => window.__scans.push(body) } } };
@@ -124,7 +126,17 @@ async function open({ width = 390, height = 844, dark = false, ua = IOS_UA, path
   if (process.env.DEBUG_UI) page.on('console', m => console.log('console:', m.text()));
   const mock = relay(state);
   await page.route('**/api/mac/**', mock.handler);
-  const record = { pointer: [], keys: [], urls: [] };
+  if (state.executionTarget) await page.route('**/api/computer', r => r.fulfill({ json: { computer: { status: 'running', orgoId: null, error: null, screens: [], executionTarget: state.executionTarget, provider: state.executionTarget === 'mac' ? 'local' : 'cloudvm', desktop: state.executionTarget === 'mac' } } }));
+  await page.route('**/api/computers{,/**}', async route => {
+    const p = new URL(route.request().url()).pathname;
+    if (p.endsWith('/selection')) { state.selected = route.request().postDataJSON().computer; state.revision = (state.revision ?? 1) + 1; return route.fulfill({ json: { selected: state.selected, revision: state.revision } }); }
+    if (p.endsWith('/wake')) { state.cloudStatus = 'running'; return route.fulfill({ json: {} }); }
+    return route.fulfill({ json: { selected: state.selected ?? 'mac', revision: state.revision ?? 1, mac: { available: true, stopped: !!state.stopped },
+      cloud: { status: state.cloudStatus ?? 'running', provider: 'cloudvm', error: null, orgoId: null, screens: [{ botId: server.fixture.bot.id, name: 'Researcher', status: 'running' }, { botId: 'b2', name: 'Writer', status: 'closed' }] }, approvals: state.approved ? [] : [{ computer: 'mac', botName: 'Researcher', row: { botId: server.fixture.bot.id, seq: 500, generation: 0, kind: 'card', createdAt: 1, body: { type: 'card', card: 'approval', approvalId: 'fixture-mac-risk', status: 'pending', title: 'Allow Researcher to make a sensitive change on your Mac?', tool: 'shell', args: { command: 'sudo softwareupdate --list' } } } }] } });
+  });
+  await page.route('**/api/bots/*/takeover/done', route => { mock.calls.push({ p: new URL(route.request().url()).pathname, body: route.request().postDataJSON() }); return route.fulfill({ json: { resolved: [1], continued: 'wait' } }); });
+  await page.route('**/api/approvals/fixture-mac-risk', route => { state.approved = true; mock.calls.push({ p: '/approval', body: route.request().postDataJSON() }); return route.fulfill({ json: { ok: true } }); });
+  const record = { pointer: [], keys: [], urls: [], sockets: [] };
   currentRecord = record;
   await page.goto(`${server.base}${target}`);
   await page.locator(wait).first().waitFor();
@@ -137,6 +149,111 @@ const box = (page, sel) => page.locator(sel).first().evaluate(el => { const r = 
 const shot = (page, name, fullPage = false) => page.screenshot({ path: path.join(shots, `${name}.png`), fullPage });
 
 try {
+  for (const target of ['mac', 'cloud']) {
+    const { context, page } = await open({ state: { ...baseState(), executionTarget: target }, path: `/#bot/${server.fixture.bot.id}`, wait: '.chat:visible' });
+    try {
+      await page.locator('.chat__subtitle .computers-target-cue').waitFor();
+      const top = await page.locator('.transcript').evaluate(el => el.getBoundingClientRect().top);
+      await page.locator('.computers-target-cue').evaluate(el => { el.style.display = 'none'; });
+      assert.equal(await page.locator('.transcript').evaluate(el => el.getBoundingClientRect().top), top, 'execution cue does not move the chat');
+      await page.locator('.computers-target-cue').evaluate(el => { el.style.removeProperty('display'); });
+      await page.getByRole('button', { name: target === 'mac' ? 'On your Mac' : 'On your cloud computer', exact: true }).click();
+      await page.locator('.computers-page').waitFor();
+      assert.equal(new URL(page.url()).hash, '#computers');
+    } finally { await context.close(); }
+  }
+  // A saved takeover belongs to its original computer, regardless of today's account selection.
+  for (const target of ['mac', 'cloud']) {
+    const db = new Database(server.dbPath);
+    const { generation, next_seq: seq } = db.prepare('SELECT generation,next_seq FROM bots WHERE id=?').get(server.fixture.bot.id);
+    const body = { type: 'card', card: 'takeover', botId: server.fixture.bot.id, computer: target, reason: 'Review the original screen.', status: 'waiting' };
+    db.prepare('INSERT INTO rows(bot_id,generation,seq,updated_seq,kind,body,created_at) VALUES(?,?,?,?,?,?,?)').run(server.fixture.bot.id, generation, seq, seq, 'card', JSON.stringify(body), Date.now());
+    db.prepare('UPDATE bots SET next_seq=next_seq+1 WHERE id=?').run(server.fixture.bot.id);
+    const state = { ...baseState(), selected: target === 'mac' ? 'cloud' : 'mac', executionTarget: target === 'mac' ? 'cloud' : 'mac' };
+    const { context, page, calls, record } = await open({ state, path: `/#bot/${server.fixture.bot.id}`, wait: '.takeover-card' });
+    try {
+      await page.locator('.takeover-card').getByRole('button', { name: 'Take over', exact: true }).click();
+      await page.locator('.viewer__screen canvas').waitFor();
+      const socket = new URL(record.urls.at(-1), vncOrigin);
+      assert.equal(socket.pathname, `/api/bots/${target === 'mac' ? '__desktop' : server.fixture.bot.id}/screen`);
+      assert.equal(socket.searchParams.get('computer'), target === 'cloud' ? 'cloud' : null);
+      assert.equal(state.selected, target === 'mac' ? 'cloud' : 'mac', 'opening the card does not switch the account target');
+      const connections = record.urls.length;
+      record.sockets.at(-1).close(1012, 'Fixture transient disconnect');
+      for (let i = 0; i < 100 && record.urls.length === connections; i++) await page.waitForTimeout(50);
+      assert.ok(record.urls.length > connections, 'pinned viewer reconnects after a transient drop');
+      assert.equal(record.urls.at(-1), socket.pathname + socket.search, 'reconnect stays on the original computer');
+      await page.locator('.viewer__screen .live-screen__live canvas').waitFor({ state: 'visible' });
+      await page.locator('.viewer').getByRole('button', { name: "I'm done", exact: true }).click();
+      assert.ok(calls.some(c => c.p.endsWith('/takeover/done') && c.body.computer === target));
+      console.log(`Pinned ${target} takeover after switching selection: checked`);
+    } finally {
+      await context.close();
+      db.prepare('DELETE FROM rows WHERE bot_id=? AND seq=?').run(server.fixture.bot.id, seq); db.close();
+    }
+  }
+  for (const [status, label] of [['error', 'Error'], ['stopped', 'Stopped'], ['starting', 'Starting']]) {
+    const { context, page } = await open({ state: { ...baseState(), cloudStatus: status }, path: '/#computers' });
+    try {
+      const cloud = page.locator('.layout-section').filter({ has: page.getByRole('heading', { name: 'Cloud computer', exact: true }) });
+      assert.ok((await cloud.innerText()).includes(label));
+      assert.equal(await page.getByRole('button', { name: 'Wake', exact: true }).count(), status === 'starting' ? 0 : 1);
+    } finally { await context.close(); }
+  }
+  // Same account and capabilities on desktop web, Mac and phone; no UA-specific inventory.
+  let desktopInventory;
+  for (const [width, height, dark, ua] of [[1280, 900, false, MAC_UA], [390, 844, false, IOS_UA], [390, 844, true, IOS_UA], [844, 390, false, IOS_UA], [844, 390, true, IOS_UA]]) {
+    const state = baseState();
+    const { context, page, calls, record } = await open({ state, width, height, dark, ua, path: '/#computers' });
+    try {
+      await page.locator('.computers-bot-screen').first().waitFor();
+      await page.getByRole('group', { name: 'Action preview' }).getByText('sudo softwareupdate --list', { exact: true }).waitFor();
+      const content = await page.locator('.computers-page').innerText();
+      if (width === 1280) desktopInventory = content; else assert.equal(content, desktopInventory, 'same computers, statuses and actions');
+      assert.equal(await page.getByRole('radio', { name: /Agents run here/ }).count(), 2);
+      assert.equal(await page.getByRole('button', { name: 'Watch Researcher', exact: true }).isEnabled(), true);
+      assert.equal(await page.getByRole('button', { name: 'Watch Writer', exact: true }).isDisabled(), true);
+      assert.ok(await noOverflow(page));
+      await shot(page, `computers-${width}-${dark ? 'dark' : 'light'}`, true);
+      await page.getByRole('button', { name: 'Watch Writer', exact: true }).scrollIntoViewIfNeeded();
+      await shot(page, `computers-cloud-${width}-${dark ? 'dark' : 'light'}`);
+      await page.getByRole('radio', { name: 'Agents run here: Cloud computer' }).click();
+      await page.waitForFunction(() => document.querySelector('input[aria-label="Agents run here: Cloud computer"]').checked);
+      await page.getByRole('radio', { name: 'Agents run here: Your Mac' }).click();
+      await page.waitForFunction(() => document.querySelector('input[aria-label="Agents run here: Your Mac"]').checked);
+      await page.getByRole('button', { name: 'Always allow', exact: true }).click();
+      assert.ok(calls.some(c => c.p === '/approval'));
+      await page.getByRole('button', { name: 'Open Mac controls' }).click();
+      await page.locator('.mac-screen[data-conn="connected"]').waitFor();
+      await page.getByRole('button', { name: 'Fullscreen', exact: true }).click();
+      await page.locator('.viewer.mac-fullscreen').waitFor();
+      await shot(page, `computers-mac-fullscreen-${width}-${dark ? 'dark' : 'light'}`);
+      await page.getByRole('button', { name: 'Take over', exact: true }).click();
+      await page.getByRole('button', { name: "I'm done", exact: true }).click();
+      assert.ok(calls.some(c => c.p === '/takeover/done'));
+      await page.getByRole('button', { name: 'Close fullscreen', exact: true }).click();
+      await page.getByRole('button', { name: 'Take over Researcher', exact: true }).click();
+      await page.locator('.viewer:not(.is-mini) .viewer__screen canvas').waitFor();
+      assert.ok(record.urls.some(u => u.includes('computer=cloud')), 'existing Bot viewer with explicit cloud target');
+      await page.getByRole('button', { name: "I'm done", exact: true }).click();
+      assert.ok(calls.some(c => c.p === `/api/bots/${server.fixture.bot.id}/takeover/done` && c.body.computer === 'cloud'));
+      console.log(`Computers parity ${width}x${height} ${dark ? 'dark' : 'light'}: checked`);
+    } finally { await context.close(); }
+  }
+  {
+    const state = { ...baseState(), cloudStatus: 'suspended', remoteControl: false };
+    const { context, page } = await open({ state, path: '/#computers' });
+    try {
+      await page.getByRole('button', { name: 'Wake', exact: true }).waitFor();
+      assert.equal(state.cloudStatus, 'suspended', 'viewing never wakes');
+      await page.getByText('Remote control is off on your Mac. Turn it on in the Swarm Mac app.', { exact: true }).waitFor();
+      await shot(page, 'computers-remote-off-asleep-390-light', true);
+      await page.getByRole('button', { name: 'Wake', exact: true }).click();
+      await page.getByRole('button', { name: 'Watch Researcher' }).waitFor();
+      assert.equal(state.cloudStatus, 'running');
+    } finally { await context.close(); }
+  }
+
   // 1. Your Mac, online, light, portrait: take over, tap, keyboard, Stop.
   {
     const view = 'mac-online-390-light';
@@ -163,6 +280,7 @@ try {
       // Take over: control socket, then a tap at 3/4 across, 1/4 down maps into picture pixels.
       await page.getByRole('button', { name: 'Take over' }).click();
       await page.waitForFunction(() => document.querySelector('.mac-screen.is-control[data-conn="connected"]'));
+      for (let i = 0; i < 100 && !/mode=control/.test(record.urls.at(-1)); i++) await page.waitForTimeout(20);
       check(/mode=control/.test(record.urls.at(-1)), `${view}: Take over did not reconnect in control mode (${record.urls.at(-1)})`);
       const after = { frame: await box(page, '.mac-screen-frame'), bar: await box(page, '.mac-screen-bar') };
       check(JSON.stringify(before.frame) === JSON.stringify(after.frame), `${view}: screen moved or resized on Take over ${JSON.stringify(before.frame)} -> ${JSON.stringify(after.frame)}`);

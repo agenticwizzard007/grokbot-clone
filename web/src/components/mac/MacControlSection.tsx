@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { computersApi } from '../../lib/computersApi';
+import '../../styles/computers.css';
 import { AppWindow, Bot as BotIcon, Globe, Keyboard, Laptop, Link2, OctagonX, Terminal } from 'lucide-react';
 import { Section, Card, Row, ButtonGroup } from '../layout';
 import { SettingIcon } from '../config/SettingRow';
@@ -77,16 +80,26 @@ function NotLinked({ status, onLinked }: { status: MacStatus; onLinked: () => vo
 function Linked({ status, reload, note, setNote }: { status: MacStatus; reload: () => void; note: string; setNote: (v: string) => void }) {
   const [mode, setMode] = useState<ScreenMode>('watch');
   const [keyboard, setKeyboard] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [viewport, setViewport] = useState<{ height: number; top: number }>();
+  useEffect(() => {
+    if (!fullscreen || !window.visualViewport) return;
+    const view = window.visualViewport;
+    const resize = () => setViewport({ height: view.height, top: view.offsetTop });
+    resize(); view.addEventListener('resize', resize); view.addEventListener('scroll', resize);
+    return () => { view.removeEventListener('resize', resize); view.removeEventListener('scroll', resize); };
+  }, [fullscreen]);
+  const [handingBack, setHandingBack] = useState(false);
   const [stopping, setStopping] = useState(false);
   const { mac } = status;
   const stopped = !!mac.stopped;
-  const usable = mac.online && !stopped;
+  const usable = mac.online && !stopped && mac.remoteControl !== false;
   useEffect(() => { if (!usable) { setMode('watch'); setKeyboard(false); } }, [usable]);
   const act = async (fn: () => Promise<unknown>, done?: string) => {
     setNote('');
     try { await fn(); if (done) setNote(done); }
     catch (e) {
-      if (e instanceof MacError && (e.macCode === 'mac_stopped' || e.macCode === 'mac_offline' || e.macCode === 'device_revoked')) reload();
+      if (e instanceof MacError && (e.macCode === 'mac_stopped' || e.macCode === 'mac_offline' || e.macCode === 'device_revoked' || e.macCode === 'remote_off')) reload();
       setNote(message(e));
     }
   };
@@ -95,33 +108,43 @@ function Linked({ status, reload, note, setNote }: { status: MacStatus; reload: 
     await act(() => macApi.stop(), 'Stopped. Nothing runs on your Mac until you connect again on the Mac.');
     setStopping(false); reload();
   };
+  const done = async () => {
+    setMode('watch'); setKeyboard(false); setHandingBack(true);
+    await act(async () => { const result = await macApi.takeoverDone(); setNote(result.resumed.length ? `Resumed ${result.resumed.map(bot => bot.name).join(', ')}.` : 'Control is back with your agents.'); });
+    setHandingBack(false);
+  };
   const ratio = mac.width && mac.height ? `${mac.width} / ${mac.height}` : '16 / 10';
+  const screen = (<div className={fullscreen ? 'viewer mac-fullscreen' : undefined} style={fullscreen && viewport ? { height: viewport.height, top: viewport.top } : undefined} role={fullscreen ? 'dialog' : undefined} aria-modal={fullscreen || undefined} aria-label={fullscreen ? 'Your Mac screen' : undefined}>
+      <div className="mac-screen-frame" style={{ aspectRatio: ratio }}>
+        <MacScreen mode={usable ? mode : 'watch'} online={usable} unavailableText={stopped ? 'Control was stopped on your Mac.' : mac.remoteControl === false ? 'Remote control is off on your Mac.' : undefined} />
+      </div>
+      <div className="mac-screen-bar"><button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => setFullscreen(!fullscreen)}>{fullscreen ? 'Close fullscreen' : 'Fullscreen'}</button>
+        {mode === 'watch'
+          ? <button type="button" className="cfg-btn cfg-btn--primary" disabled={!usable} onClick={() => setMode('control')}>Take over</button>
+          : <button type="button" className="cfg-btn cfg-btn--secondary" disabled={handingBack} onClick={() => void done()}>I'm done</button>}
+        <button type="button" className="cfg-btn cfg-btn--secondary" disabled={!usable || mode !== 'control'} aria-pressed={keyboard} onClick={() => setKeyboard(v => !v)}><Keyboard size={16} aria-hidden /> Keyboard</button>
+        {fullscreen && <button type="button" className="cfg-btn cfg-btn--danger" disabled={stopping} onClick={() => void stop()}>Stop Mac</button>}
+      </div>
+      {mode === 'control' && <div className="cfg-field__hint">Tap to click, drag to move, two fingers to scroll.</div>}
+      {keyboard && mode === 'control' && <KeyboardPanel send={(input) => act(() => macApi.input(input))} />}
+    </div>);
   return <div className="mac-control">
     <Section title="Your Mac">
       <Card variant="list">
-        <Row leading={<SettingIcon icon={Laptop} />} title={<span className="settings-provider">{mac.name ?? 'Your Mac'} <span className={`cfg-chip mac-chip${mac.online ? ' is-online' : ''}`} data-testid="mac-online">{stopped ? 'Stopped' : mac.online ? 'Online' : 'Offline'}</span></span>}
+        <Row leading={<SettingIcon icon={Laptop} />} title={<span className="settings-provider">{mac.name ?? 'Your Mac'} <span className={`cfg-chip mac-chip${mac.online ? ' is-online' : ''}`} data-testid="mac-online">{stopped ? 'Stopped' : mac.remoteControl === false ? 'Remote control off' : mac.online ? 'Online' : 'Offline'}</span></span>}
           subtitle={<span className="cfg-row__sub">{mac.controller ? `Controlled from ${mac.controller}` : mac.activity.length ? `${mac.activity.map(a => a.name).join(', ')} working` : `This device: ${status.device?.name ?? 'linked'}`}</span>} />
       </Card>
+      <p className="cfg-field__hint">Turning off phone control blocks the live screen and remote actions. Chatting with Bots from your phone still uses the selected computer. Use Stop to halt everything.</p>
+      {mac.remoteControl === false && <p role="status">Remote control is off on your Mac. Turn it on in the Swarm Mac app.</p>}
+      {!mac.selected && <button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => void act(async () => { const inventory = await computersApi.inventory(); await computersApi.select('mac', inventory.revision); reload(); })}>Run agents on this Mac</button>}
       {!mac.online && <OfflineBanner status={status} reload={reload} />}
       {stopped && mac.online && <div className="mac-banner mac-banner--stopped" role="status"><strong>{mac.stopped!.by === 'mac' ? 'Stopped on your Mac.' : 'Stopped from a phone.'}</strong> Nothing runs on your Mac until you choose Connect this Mac on the Mac.</div>}
     </Section>
 
-    <Section title="Screen">
-      <div className="mac-screen-frame" style={{ aspectRatio: ratio }}>
-        <MacScreen mode={usable ? mode : 'watch'} online={mac.online} />
-      </div>
-      <div className="mac-screen-bar">
-        {mode === 'watch'
-          ? <button type="button" className="cfg-btn cfg-btn--primary" disabled={!usable} onClick={() => setMode('control')}>Take over</button>
-          : <button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => { setMode('watch'); setKeyboard(false); }}>I'm done</button>}
-        <button type="button" className="cfg-btn cfg-btn--secondary" disabled={!usable || mode !== 'control'} aria-pressed={keyboard} onClick={() => setKeyboard(v => !v)}><Keyboard size={16} aria-hidden /> Keyboard</button>
-      </div>
-      {mode === 'control' && <div className="cfg-field__hint">Tap to click, drag to move, two fingers to scroll.</div>}
-      {keyboard && mode === 'control' && <KeyboardPanel send={(input) => act(() => macApi.input(input))} />}
-    </Section>
+    <Section title="Screen">{fullscreen ? createPortal(screen, document.body) : screen}</Section>
 
     <OpenSection disabled={!usable} act={act} />
-    <RunsSection disabled={!mac.online && status.offlinePolicy === 'wait'} act={act} />
+    <RunsSection disabled={stopped || mac.remoteControl === false || !mac.selected || (!mac.online && status.offlinePolicy === 'wait')} act={act} />
     <CliSection status={status} reload={reload} act={act} />
     <ActivitySection />
 

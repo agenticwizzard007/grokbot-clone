@@ -42,6 +42,9 @@ export const defaultComputerKindFor = (userId: string): ComputerProvider['kind']
   serverProvider.kind === 'cloudvm' && !vmAllowed(userId) ? 'local' : serverProvider.kind;
 /** Is this account's selected computer the user's own Mac (the Swarm Mac app)? */
 export const usesMacFor = (userId: string) => localAccess(userId).enabled;
+/** Explicit cloud viewers are independent of the account's agent target and never wake a VM. */
+export const cloudComputerFor = (userId: string) => serverProvider.kind === 'cloudvm' && vmAllowed(userId) ? cloudvmProvider : null;
+export const executionComputerFor = (userId: string): 'mac' | 'cloud' => providerFor(userId) === nativeLocal.localProvider ? 'mac' : 'cloud';
 
 /** How long an action waits for an offline Mac (policy "wait") before failing with the offline message. */
 const MAC_WAIT_MS = Number(process.env.MAC_OFFLINE_WAIT_MS ?? 30_000);
@@ -66,8 +69,8 @@ export const computers: ComputerProvider = {
   get promptLine() { return providerFor().promptLine; },
   get toolDescriptions() { return providerFor().toolDescriptions; },
   promptFor: (userId) => { const p = providerFor(userId); return p.promptFor?.(userId) ?? p.promptLine; },
-  state: (userId) => providerFor(userId, false).state(userId),
-  refresh: (userId) => providerFor(userId).refresh(userId),
+  state: (userId) => ({ ...providerFor(userId, false).state(userId), executionTarget: providerFor(userId) === nativeLocal.localProvider ? 'mac' : providerFor(userId).kind === 'local' ? undefined : 'cloud' }),
+  refresh: async (userId) => ({ ...await providerFor(userId).refresh(userId), executionTarget: providerFor(userId) === nativeLocal.localProvider ? 'mac' : providerFor(userId).kind === 'local' ? undefined : 'cloud' }),
   ensure: async (userId) => {
     await waitForMac(userId);
     const revision = localAccess(userId).revision;
@@ -150,12 +153,14 @@ export function attachComputerSockets(server: Server) {
       return;
     }
     const mode = url.searchParams.get('mode') === 'control' ? 'control' : 'watch';
+    const explicitCloud = url.searchParams.get('computer') === 'cloud';
+    if (explicitCloud && !cloudComputerFor(user.id)) { socket.write('HTTP/1.1 403 Forbidden\r\n\r\n'); socket.destroy(); return; }
     wss.handleUpgrade(req, socket, head, (client) => {
       const close = () => client.close(4401, 'Session expired or revoked');
       const unsubscribe = onSessionRevoked(sessionHash(sessionFromCookie(req.headers.cookie) ?? ''), close);
       const timer = setInterval(() => { if (!userFromCookieHeader(req.headers.cookie)) close(); }, 15_000).unref();
       client.once('close', () => { clearInterval(timer); unsubscribe(); });
-      void computers.viewer(client, user.id, bot.id, mode);
+      void (explicitCloud ? cloudComputerFor(user.id)! : computers).viewer(client, user.id, bot.id, mode, { selectionIndependent: explicitCloud });
     });
   });
   if (serverProvider.kind === 'local' || serverProvider.kind === 'cloudvm') attachCompanionSocket(server);

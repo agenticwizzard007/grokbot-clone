@@ -52,7 +52,7 @@ export function ApprovalCard({ body }: { body: Card<'approval'> }) {
   const status = decision?.status ?? body.status;
   const pending = status === 'pending';
   const decide = (d: 'allow' | 'always' | 'deny') => run(d, () => useStore.getState().decideApproval(body.approvalId, d));
-  const name = isVaultApproval(body.tool) ? 'Password vault' : clean(body.toolkitName ?? (body.toolkit ? humanizeToolkit(body.toolkit) : prettyTool(clean(body.tool))));
+  const name = isVaultApproval(body.tool) ? 'Password vault' : body.tool.startsWith('mac-risk:') ? 'Sensitive action on your Mac' : clean(body.toolkitName ?? (body.toolkit ? humanizeToolkit(body.toolkit) : prettyTool(clean(body.tool))));
   // Older persisted approvals stored their verified account label ahead of JSON.
   const accountLabel = body.accountLabel ?? body.detail?.match(/^Account: ([^\n]*)$/m)?.[1];
   const ref = useRef<HTMLDivElement>(null);

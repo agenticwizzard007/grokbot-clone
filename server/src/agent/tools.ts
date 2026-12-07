@@ -1,5 +1,6 @@
 import { CHECKPOINT_TOOLS } from './checkpoints.js';
 import { ROUTINE_CHECK_TOOLS } from './tools-routine-checks.js';
+import { isRiskyMacAction, MAC_RISK_TITLE } from '../computers/mac-risk.js';
 import { asksBeforeEveryAction, MAX_APPROVAL_PREFIX } from './approval-level.js';
 import { nativeWebSearchForTurn } from '../cli/native-web-search.js';
 import { db, now } from '../db.js';
@@ -975,6 +976,11 @@ function sessionSearchTitle(args: any): string {
 }
 
 export function policyFor(userId: string, toolName: string, args: any, botId?: string): { decision: Decision; key: string; toolkit?: string; title: string } {
+  if (toolMap.has(toolName) && usesMacFor(userId) && isRiskyMacAction(toolName, args)) {
+    const key = `mac-risk:${toolName}`;
+    const policy = db.prepare('SELECT mode FROM policies WHERE user_id=? AND tool=?').get(userId, key) as { mode: string } | undefined;
+    return { decision: policy?.mode === 'blocked' ? 'block' : 'ask', key, title: MAC_RISK_TITLE };
+  }
   if (!selectedCli(userId) && toolName === 'update_profile' && typeof args?.timezone === 'string' && args.timezone.trim()) {
     // Never let an old Always allow policy authorize future account-wide changes.
     return { decision: 'ask', key: 'update_profile:timezone', title: `change your account time zone to ${args.timezone.trim()}` };

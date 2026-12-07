@@ -16,6 +16,7 @@ export const NAV: { group: string; items: NavItem[] }[] = [
     { id: 'messaging', label: SETTINGS_LABELS.messaging, icon: MessageCircle, keywords: 'imessage sms text phone number whatsapp voice replies invite friends contact' },
     { id: 'usage', label: SETTINGS_LABELS.usage, icon: Gauge, keywords: 'cost spend money dollars tokens requests billing limits' },
     { id: 'learning', label: SETTINGS_LABELS.learning, icon: Brain, keywords: 'hermes memory skills review approval refine history maintenance' },
+    { id: 'computers', label: SETTINGS_LABELS.computers, icon: Monitor, keywords: 'mac cloud screens picker wake remote control' },
     { id: 'computer', label: SETTINGS_LABELS.computer, icon: Monitor, keywords: 'vm cloud browser screen desktop pc linux macos companion sleep wake reset device access accessibility recording files automation' },
     { id: 'permissions', label: SETTINGS_LABELS.permissions, icon: ShieldCheck, keywords: 'approvals always allow ask again tools' },
     { id: 'vault', label: SETTINGS_LABELS.vault, icon: Lock, keywords: 'password passwords vault login logins card cards secure note totp one-time code autofill credentials' },

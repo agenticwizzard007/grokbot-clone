@@ -79,7 +79,7 @@ export const api = {
   approve: (approvalId: string, decision: 'allow' | 'always' | 'deny') => req<{ ok: true; status: ApprovalStatus }>('POST', `/approvals/${approvalId}`, { decision }),
   answer: (id: string, seq: number, answer: string) => req<{ ok: true }>('POST', `/bots/${id}/cards/${seq}/answer`, { answer }),
   dismiss: (id: string, seq: number) => req<{ ok: true }>('POST', `/bots/${id}/cards/${seq}/dismiss`),
-  takeoverDone: (id: string, seq?: number) => req<{ ok: true; resolved: number[]; continued: 'wait' | 'reply' | 'none' }>('POST', `/bots/${id}/takeover/done`, seq === undefined ? {} : { seq }),
+  takeoverDone: (id: string, seq?: number, computer?: 'mac' | 'cloud') => req<{ ok: true; resolved: number[]; continued: 'wait' | 'reply' | 'none' }>('POST', `/bots/${id}/takeover/done`, { ...(seq === undefined ? {} : { seq }), ...(computer ? { computer } : {}) }),
   decideMcp: (id: string, seq: number, requestId: string, decision: 'allow' | 'deny' | 'retry') => req<{ ok: true }>('POST', `/bots/${id}/cards/${seq}/mcp`, { requestId, decision }),
 
   routines: (id: string) => req<{ routines: Routine[] }>('GET', `/bots/${id}/routines`),
@@ -112,7 +112,7 @@ export const api = {
   conversationSearch: (q: string) => req<{ results: ConversationSearchHit[] }>('GET', `/conversation-search?q=${encodeURIComponent(q)}`),
 };
 
-export interface NeedsYouItem { id: string; type: 'setup_review' | 'approval' | 'question' | 'connect'; botId: string; botName: string; title: string; createdAt: number; seq: number | null }
+export interface NeedsYouItem { id: string; type: 'setup_review' | 'approval' | 'question' | 'connect' | 'takeover'; botId: string; botName: string; title: string; createdAt: number; seq: number | null }
 export interface AccountPreferences { askBeforeComputer: boolean; showFullToolDetails: boolean; apiApprovalLevel: 'standard' | 'every_action'; needsYouNotifications?: boolean }
 export interface ConversationSearchHit { botId: string; botName: string; seq: number; generation: number; role: string; text: string; createdAt: number }
 

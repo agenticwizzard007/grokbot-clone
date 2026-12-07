@@ -63,7 +63,7 @@ export interface ComputerJob {
 export interface LibraryListing { status: 'ok' | 'asleep' | 'error'; path: string; files: LibraryFile[]; error?: string }
 
 export interface ComputerDetails {
-  localComputer?: { enabled: boolean; paired: boolean; connected: boolean; device: { name: string; platform: string } | null; desktop: boolean; browser: boolean; fallback?: 'cloudvm' | 'local' | 'orgo' };
+  localComputer?: { granted?: boolean; selected?: 'mac' | 'cloud'; enabled: boolean; paired: boolean; connected: boolean; device: { name: string; platform: string } | null; desktop: boolean; browser: boolean; fallback?: 'cloudvm' | 'local' | 'orgo' };
   computer: ComputerState;
   /** closed: the Bot's browser on the cloud computer closed while idle (logins kept; it reopens when the Bot uses it). */
   screens: { botId: string; screenId: string; lastUsedAt: number; closed?: boolean }[];

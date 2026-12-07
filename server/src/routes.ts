@@ -15,7 +15,7 @@ import { hub } from './lib/hub.js';
 import { activeSessionPredicate, activeSessionBounds, clearSessionCookies, createSession, destroySession, requireUser, requireRecentAuth, recentlyAuthenticated, userFromCookieHeader, revokeSession, sessionHash, sessionFromCookie, type AuthVars } from './lib/auth.js';
 import { appendRow, clearConversation, emitBot, getBot, getBotRow, getLive, getRow, listBots, listRoutines, listRows, listRowChanges, listTasks, listAccountTasks, toRoutine, updateRow } from './store.js';
 import { enqueue, interrupt, resolveApproval, runInBotQueue } from './agent/loop.js';
-import { computerKindFor, computers } from './computers/index.js';
+import { cloudComputerFor, computerKindFor, computers } from './computers/index.js';
 import { catalog, connectedToolkits, connectionsDetail, manageConnection, removeExpiredConnection, ExpiredConnectionRemovalError, disconnect, invalidateComposioSession, connectFailureStatus, toolkitInfo, enabledNoAuthToolkits } from './composio.js';
 import { ConnectionCardChanged, pendingConnectionCards, reconcileConnectionCards, startCardConnect } from './agent/connection-cards.js';
 import { runRoutine, scheduleRoutine, testRunRoutine, unscheduleRoutine } from './routines.js';
@@ -48,6 +48,7 @@ import { isChannel, lastUserChannel, signUser, verifyUserSig } from './messaging
 import { createAccount, deleteAccount, updateProfile, AccountAuthorizationChanged } from './accounts.js';
 import { adoptAccountTimezone } from './proactive.js';
 import { finishNativeLogin, nativeAuth } from './native-auth.js';
+import { computersApi } from './computers/inventory-routes.js';
 import { macControlApi } from './mac-control/routes.js';
 import { appleAuth } from './auth/apple.js';
 import { appleAvailableForAgent } from './auth/apple-provider.js';
@@ -164,6 +165,7 @@ api.use('/approvals/*', apiBodyLimit);
 api.route('/vault', vaultApi);
 // Phone control of the user's Mac, relayed through this server (docs/phone-mac-control.md).
 api.route('/mac', macControlApi);
+api.route('/computers', computersApi);
 api.route('/', appSuggestionsApi);
 // Live tool activity: replay after a cursor and per Bot history (session required above).
 api.route('/', activityApi);
@@ -773,8 +775,9 @@ api.post('/bots/:id/takeover/done', async (c) => {
   let input: any = {};
   try { const text = await c.req.text(); input = text ? JSON.parse(text) : {}; } catch { return c.json({ error: 'Invalid JSON body' }, 400); }
   if (input?.seq !== undefined && !(Number.isSafeInteger(input.seq) && input.seq >= 0)) return c.json({ error: 'Invalid card.' }, 400);
+  if (input?.computer !== undefined && !['mac', 'cloud'].includes(input.computer)) return c.json({ error: 'Invalid computer.' }, 400);
   const { finishTakeover } = await import('./agent/takeover.js');
-  return c.json({ ok: true, ...await finishTakeover(b.id, input?.seq) });
+  return c.json({ ok: true, ...await finishTakeover(b.id, input?.seq, input?.computer) });
 });
 
 // MCP from chat (t205u): Allow / Don't allow on the add_mcp_server card, or Try again after a failed test.
@@ -934,7 +937,10 @@ api.get('/bots/:id/screenshot', async (c) => {
   const b = ownBot(user.id, c.req.param('id'));
   if (!b) return c.json({ error: 'not found' }, 404);
   try {
-    const s = await computers.peek(user.id, b.id);
+    const explicitCloud = c.req.query('computer') === 'cloud';
+    const provider = explicitCloud ? cloudComputerFor(user.id) : computers;
+    if (!provider) return c.json({ error: 'Cloud computer unavailable' }, 403);
+    const s = await provider.peek(user.id, b.id);
     if (!s) return c.body(null, 204);
     return c.body(Buffer.from(s.image, 'base64'), 200, { 'Content-Type': s.mime, 'Cache-Control': 'no-store' });
   } catch {

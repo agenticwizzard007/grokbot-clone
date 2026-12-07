@@ -177,6 +177,7 @@ export type CardBody =
   | {
       type: 'card';
       card: 'approval';
+      computer?: 'mac' | 'cloud';
       approvalId: string;
       /** Helper-owned approval shown in a visible parent conversation. */
       approvalSourceBotId?: string;
@@ -210,6 +211,7 @@ export type CardBody =
   | {
       type: 'card';
       card: 'takeover';
+      computer?: 'mac' | 'cloud';
       /** The Bot whose screen (and browser) the user takes over. */
       botId: string;
       jobId?: string;
@@ -391,6 +393,7 @@ export interface Skill { id: string; botId: string; name: string; description: s
 export interface LibraryFile { name: string; size: number; modifiedAt: number; isDir: boolean }
 
 export interface ComputerState {
+  executionTarget?: 'mac' | 'cloud';
   status: 'absent' | 'creating' | 'starting' | 'running' | 'suspending' | 'suspended' | 'resuming' | 'error' | 'stopped';
   orgoId: string | null;
   error: string | null;

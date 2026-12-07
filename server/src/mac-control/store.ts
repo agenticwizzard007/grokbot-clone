@@ -201,6 +201,7 @@ export function revokeAllDevices(userId: string, at = now()): ControlDevice[] {
 export type AuditAction =
   | 'link_create' | 'link_exchange' | 'device_pair' | 'device_revoke' | 'cross_account'
   | 'session_start' | 'input' | 'open_app' | 'open_url' | 'list_apps' | 'run_start' | 'run_stop'
+  | 'computer_select' | 'cloud_wake' | 'remote_control' | 'takeover_done'
   | 'stop' | 'local_stop' | 'mac_resume' | 'cli_connect' | 'cli_disconnect' | 'cli_login' | 'offline_policy';
 export type AuditResult = 'ok' | 'denied' | 'failed' | 'limited';
 

@@ -1,6 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Check, MonitorUp, MoonStar, PlugZap } from 'lucide-react';
-import type { CardBody, Row } from '@shared/types';
+import type { CardBody, ComputerState, Row } from '@shared/types';
+import { computersApi } from '../../lib/computersApi';
+import { macApi } from '../../lib/macApi';
+import { ComputerViewer } from '../ComputerViewer';
 import { api, needsReauth, openPopup } from '../../lib/api';
 import { configApi } from '../../lib/configApi';
 import { usePageVisible } from '../../lib/usePageVisible';
@@ -62,12 +65,12 @@ function useScreenLimit(card: RefObject<HTMLElement | null>, screen: RefObject<H
  * otherwise it shows a neutral placeholder. The whole screen is always shown: its real aspect ratio, never cropped,
  * scaled down in width when the chat is short.
  */
-export function TakeoverPanel({ botId, active, actions, card }: { botId: string; active: boolean; actions?: ReactNode; card: RefObject<HTMLElement | null> }) {
+export function TakeoverPanel({ botId, active, actions, card, target, onTakeover }: { botId: string; active: boolean; actions?: ReactNode; card: RefObject<HTMLElement | null>; target?: 'mac' | 'cloud'; onTakeover?: () => void }) {
   const computer = useStore(s => s.computer);
   const botName = useStore(s => s.bots.find(b => b.id === botId)?.name ?? 'the agent');
   const visible = usePageVisible();
-  const awake = computer?.status === 'running';
-  const waking = computer?.status === 'starting' || computer?.status === 'resuming' || computer?.status === 'creating';
+  const awake = target ? target === 'cloud' : computer?.status === 'running';
+  const waking = !target && (computer?.status === 'starting' || computer?.status === 'resuming' || computer?.status === 'creating');
   const [frame, setFrame] = useState<string | null>(null);
   const [ratio, setRatio] = useState(16 / 9);
   const [noScreen, setNoScreen] = useState(false);
@@ -82,7 +85,7 @@ export function TakeoverPanel({ botId, active, actions, card }: { botId: string;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const load = async () => {
       try {
-        const response = await fetch(`/api/bots/${encodeURIComponent(botId)}/screenshot`, { credentials: 'include', cache: 'no-store' });
+        const response = await fetch(`/api/bots/${encodeURIComponent(botId)}/screenshot${target === 'cloud' ? '?computer=cloud' : ''}`, { credentials: 'include', cache: 'no-store' });
         if (!alive) return;
         if (response.status === 200) {
           const url = URL.createObjectURL(await response.blob());
@@ -97,13 +100,13 @@ export function TakeoverPanel({ botId, active, actions, card }: { botId: string;
     };
     void load();
     return () => { alive = false; clearTimeout(timer); };
-  }, [botId, awake, visible, active]);
+  }, [botId, awake, visible, active, target]);
   const shown = !!frame && awake;
-  const placeholder = waking ? 'Waking the computer' : !awake ? 'Computer asleep' : !active && !frame ? 'Open the live screen' : noScreen && !frame ? 'Screen opens when the agent uses it' : !frame ? 'Loading screen' : null;
+  const placeholder = target === 'mac' ? 'Open your Mac live screen' : waking ? 'Waking the computer' : !awake ? 'Computer asleep' : !active && !frame ? 'Open the live screen' : noScreen && !frame ? 'Screen opens when the agent uses it' : !frame ? 'Loading screen' : null;
   const size = limit === null ? undefined : { width: `min(100%, ${Math.floor(limit * ratio)}px)` };
   return (
     <div className="takeover-panel">
-      <button ref={screen} type="button" className="takeover-panel__screen" style={{ aspectRatio: String(ratio), ...size }} onClick={() => takeOver(botId)} aria-label={`Take over ${botName}'s screen`} data-live={shown && active ? 'true' : undefined}>
+      <button ref={screen} type="button" className="takeover-panel__screen" style={{ aspectRatio: String(ratio), ...size }} onClick={onTakeover ?? (() => takeOver(botId))} aria-label={`Take over ${botName}'s screen`} data-live={shown && active ? 'true' : undefined}>
         {shown ? <img src={frame!} alt={`Live screen of ${botName}`} draggable={false}
           onLoad={event => { const { naturalWidth: w, naturalHeight: h } = event.currentTarget; if (w > 0 && h > 0 && Math.abs(w / h - ratio) > 0.01) setRatio(w / h); }} />
           : <span className="takeover-panel__placeholder" role="status">{!awake ? <MoonStar size={18} strokeWidth={1.75} aria-hidden /> : <MonitorUp size={18} strokeWidth={1.75} aria-hidden />}{placeholder}</span>}
@@ -116,9 +119,12 @@ export function TakeoverPanel({ botId, active, actions, card }: { botId: string;
 export function TakeoverCard({ row, body }: { row: Row; body: Takeover }) {
   const clean = useDisplayText();
   const botName = useStore(s => s.bots.find(b => b.id === body.botId)?.name ?? 'The agent');
-  const live = useStore(s => s.computer?.status === 'running');
+  const live = useStore(s => s.computer?.status === 'running' && (!body.computer || s.computer.executionTarget === body.computer));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [viewer, setViewer] = useState<ComputerState | null>(null);
+  const [opening, setOpening] = useState(false);
+  const account = useStore(s => s.user?.id);
   const ref = useRef<HTMLDivElement>(null);
   const waiting = body.status === 'waiting' && !busy;
   // A new request for the user scrolls fully into view, even when the reader had scrolled up.
@@ -132,9 +138,29 @@ export function TakeoverCard({ row, body }: { row: Row; body: Takeover }) {
     });
     return () => cancelAnimationFrame(frame);
   }, [body.status]);
+  const open = async () => {
+    if (!body.computer) { takeOver(body.botId); return; }
+    if (opening) return;
+    setOpening(true); setError('');
+    try {
+      let computer: ComputerState;
+      if (body.computer === 'cloud') {
+        const { cloud } = await computersApi.inventory();
+        if (!cloud) throw new Error('Your cloud computer is unavailable.');
+        computer = { ...cloud, screens: cloud.screens.filter(s => s.status === 'running').map(s => ({ botId: s.botId, screenId: 'browser' })) };
+      } else {
+        const { mac, linked } = await macApi.status();
+        if (!linked) throw new Error('Link this device to your Mac in Computers first.');
+        if (mac.remoteControl === false) throw new Error('Remote control is off on your Mac. Turn it on in the Swarm Mac app.');
+        computer = { provider: 'local', status: mac.stopped ? 'stopped' : mac.online ? 'running' : 'stopped', desktop: true, orgoId: null, error: null, screens: [] };
+      }
+      if (useStore.getState().user?.id === account) setViewer(computer);
+    } catch (e) { if (useStore.getState().user?.id === account) setError((e as Error).message); }
+    finally { setOpening(false); }
+  };
   const done = async () => {
     setBusy(true); setError('');
-    try { await api.takeoverDone(row.botId, row.seq); }
+    try { await api.takeoverDone(row.botId, row.seq, body.computer); }
     catch (e) { setBusy(false); setError((e as Error).message || 'Something went wrong'); }
   };
   const title = body.status === 'done' || busy ? `You finished on ${botName}'s screen` : body.status === 'waiting' ? `${botName} needs you on its screen` : `${botName}'s screen`;
@@ -150,10 +176,11 @@ export function TakeoverCard({ row, body }: { row: Row; body: Takeover }) {
         </div>
         {waiting && live && <span className="takeover-card__live" aria-label="Live screen">Live</span>}
       </div>
-      {!finished && <TakeoverPanel card={ref} botId={body.botId} active={waiting} actions={waiting ? <>
+      {!finished && <TakeoverPanel card={ref} botId={body.botId} active={waiting} target={body.computer} onTakeover={() => void open()} actions={waiting ? <>
         <button type="button" className="btn btn--secondary" onClick={() => void done()}>I'm done</button>
-        <button type="button" className="btn btn--primary" onClick={() => takeOver(body.botId)}>Take over</button>
-      </> : <button type="button" className="btn btn--secondary" onClick={() => takeOver(body.botId)}>Take over</button>} />}
+        <button type="button" className="btn btn--primary" disabled={opening} onClick={() => void open()}>Take over</button>
+      </> : <button type="button" className="btn btn--secondary" disabled={opening} onClick={() => void open()}>Take over</button>} />}
+      {viewer && <ComputerViewer target={{ botId: body.botId, computer: viewer, control: true, cloud: body.computer === 'cloud', mac: body.computer === 'mac', onClose: () => setViewer(null) }} />}
       {finished && <div className="card__outcome is-allowed takeover-card__done"><Check size={12} aria-hidden /> Done. Control is back with {botName}.</div>}
       {error && <div className="card__error" role="alert">{clean(error)}</div>}
     </div>
