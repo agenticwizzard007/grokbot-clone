@@ -265,9 +265,8 @@ enum NeedsYouPermission: Equatable {
 //
 // The server's remote_push flag (off by default) lets a closed iOS app still alert: the server
 // pushes each needs-you item once to the account's registered devices. The app already treats a
-// delivered remote push as its item's notification (noticeIdentifier). The registration helpers
-// below (config, token hex, body) are for the device registration step, which needs the Push
-// Notifications capability and lands with the Apple push key; this build does not register.
+// delivered remote push as its item's notification (noticeIdentifier). Registration uses the
+// authenticated session; sender readiness is separate from evidence of device delivery.
 
 /// The body of GET /api/push/config.
 struct RemotePushConfig: Decodable, Equatable {
