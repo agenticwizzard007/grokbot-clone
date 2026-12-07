@@ -1,3 +1,4 @@
+import { ImportAgentButton } from './config/AgentFileTransfer';
 import { useComponentVisible, useUiConfig } from '../customization';
 import { useSidebarItems } from '../customization/layout/useSidebarItems';
 import { dashboardScreen } from '../customization/layout/usePhoneTabs';
@@ -189,7 +190,7 @@ export function Sidebar({ onClose }: { onClose?: () => void }) {
 </>,
     createBot: <>        <button type="button" className="sidebar__create" style={rosterPending ? { visibility: 'hidden' } : undefined} onClick={createBot} aria-label="Create a Bot" title={`Create a Bot (${shortcutLabel('new-bot')})`}>
           <Icon name="plus" size={20} opacity={0.66} />{!collapsed && <span>Create a Bot</span>}
-        </button></>,
+        </button><ImportAgentButton collapsed={collapsed} /></>,
     usage: usageVisibility !== 'hide' ? <div data-ui-id="sidebar.usage" className="sidebar__usage"><SidebarUsage collapsed={collapsed} onNavigate={onClose} /></div> : null,
     settings: <>      <div className={`sidebar__footer${settingsOpen ? ' is-active' : ''}`}>
         <div className="account" ref={accountRef}>
