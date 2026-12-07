@@ -11,7 +11,7 @@ const evidence = path.join(root, '.context/lifetime-touch'); await fs.mkdir(evid
 async function port() { const s = http.createServer().listen(0, '127.0.0.1'); await once(s, 'listening'); const n = s.address().port; await new Promise(r => s.close(r)); return n; }
 const apiPort = await port(), uiPort = await port(), origin = `http://127.0.0.1:${uiPort}`;
 const cli = path.join(tmp, 'slow-cli');
-await fs.writeFile(cli, `#!${process.execPath}\nsetTimeout(()=>{console.log(process.argv.includes('--json') ? JSON.stringify({loggedIn:false}) : 'Not logged in');process.exit(1)},4000);`, { mode: 0o700 });
+const writeCli = delay => fs.writeFile(cli, `#!${process.execPath}\nsetTimeout(()=>{console.log(process.argv.includes('--json') ? JSON.stringify({loggedIn:false}) : 'Not logged in');process.exit(1)},${delay});`, { mode: 0o700 });
 const env = { PATH: process.env.PATH, NODE_ENV: 'test', SWARM_ROLE: 'standalone', DEV_LOGIN: '1',
   DB_PATH: path.join(tmp, 'db'), FILES_DIR: path.join(tmp, 'files'), CLI_PROFILES_DIR: path.join(tmp, 'profiles'),
   SWARM_CLI_CODEX_PATH: cli, SWARM_CLI_CLAUDE_PATH: cli, XAI_API_KEY: 'fixture', XAI_BASE_URL: 'https://voice.fixture',
@@ -27,6 +27,7 @@ try {
   await until(() => fetch(origin).then(r => r.ok, () => false));
   browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
   for (const width of [390, 1280]) {
+    await writeCli(4000);
     const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: width === 390, permissions: ['microphone', 'clipboard-read', 'clipboard-write'], reducedMotion: 'reduce' });
     const login = await context.request.post(`${origin}/api/auth/dev`, { data: { email: `local-${width}@example.test`, name: 'Local QA' } }); assert.equal(login.status(), 200);
     const { user } = await (await context.request.get(`${origin}/api/auth/me`)).json();
@@ -91,13 +92,25 @@ ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(
     assert.deepEqual([...ids], [sessionId]);
     await page.getByRole('button', { name: 'End call', exact: true }).click();
     await page.getByRole('button', { name: 'Toggle status' }).click();
-    const plan = page.getByRole('region', { name: 'Plan connection', exact: true });
-    await plan.getByRole('status').getByText('Checking', { exact: true }).waitFor();
-    await plan.getByText('Not connected', { exact: true }).waitFor();
+    const plans = ['claude', 'codex'].map(provider => page.locator('[data-provider="' + provider + '"]'));
+    for (const plan of plans) await plan.getByRole('status').getByText('Checking', { exact: true }).waitFor();
+    // The current passive probe has a two-second deadline. A four-second Codex
+    // probe must stay unavailable until a later successful probe confirms sign-out.
+    await plans[1].getByRole('status').getByText('Status unavailable', { exact: true }).waitFor();
+    assert.equal(await plans[1].getByRole('status').getByText('Not connected', { exact: true }).count(), 0);
+    await writeCli(500);
+    for (const plan of plans) {
+      await plan.getByRole('status').getByText('Not connected', { exact: true }).waitFor();
+      assert.equal(await plan.getByRole('button', { name: 'Connect', exact: true }).isEnabled(), true);
+    }
     assert.equal(await page.getByText(/CLI request timed out|Login required/).count(), 0);
-    assert.equal(await plan.getByRole('button', { name: 'Connect plan' }).isEnabled(), true);
-    await page.getByRole('tab', { name: 'Codex', exact: true }).click();
-    await plan.getByText('Not connected', { exact: true }).waitFor();
+    for (const [index, provider] of ['Claude', 'ChatGPT'].entries()) {
+      await plans[index].getByRole('button', { name: 'Connect', exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: 'Connect ' + provider, exact: true });
+      await dialog.locator('.settings-connect-sheet__status').getByText('Not connected', { exact: true }).waitFor();
+      assert.equal(await dialog.getByRole('button', { name: 'Continue with ' + provider, exact: true }).isEnabled(), true);
+      await dialog.getByRole('button', { name: 'Close connection', exact: true }).click();
+    }
     await page.screenshot({ path: path.join(evidence, `status-${width}.png`) });
     assert.deepEqual(errors, []);
     console.log(`PASS ${width}: touch/keyboard copy and toast, text selection and links, ${polls.length} polls with server ID and zero 404s across restart, slow signed-out Claude and Codex`);

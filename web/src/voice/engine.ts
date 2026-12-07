@@ -3,9 +3,10 @@ export type SpeechEvent =
   | { type: 'listening' | 'speechStart' | 'endOfTurn' | 'speakStart' | 'speakEnd' | 'speakIdle'; id?: string }
   | { type: 'partial' | 'final'; id: string; text: string }
   | { type: 'level'; id: string; value: number }
-  | { type: 'error'; id?: string; code: 'permission' | 'unavailable' | 'failed'; message: string };
+  | { type: 'error'; id?: string; code: 'permission' | 'unavailable' | 'failed'; message: string; source?: 'tts' }
+  | { type: 'models'; state: string; progress: number };
 export interface NativeCapabilities {
-  type: 'capabilities'; stt: 'parakeet' | 'apple' | null; tts: 'kokoro' | 'apple' | null; sttReady: boolean; ttsReady: boolean;
+  type: 'capabilities'; dictation?: 'parakeet' | 'apple' | null; stt: 'parakeet' | 'apple' | null; tts: 'kokoro' | 'apple' | null; sttReady: boolean; ttsReady: boolean;
 }
 export interface ListenOptions { mode: 'dictation' | 'talk'; locale?: string }
 export interface SpeakOptions { locale?: string; voice?: string; rate?: number }
@@ -48,11 +49,13 @@ export class NativeEngine implements SpeechEngine {
   readonly label = 'On-device';
   private listening?: string;
   private speaking = new Set<string>();
+  private speechQueue: { op: 'speak'; id: string; text: string; voice?: string; rate?: number }[] = [];
   private pending?: (capabilities: NativeCapabilities | null) => void;
   private timer?: ReturnType<typeof setTimeout>;
   private onEvent = (event: Event) => {
     const detail = (event as CustomEvent<NativeCapabilities | SpeechEvent>).detail;
     if (!detail || typeof detail !== 'object') return;
+    if (detail.type === 'models') return;
     if (detail.type === 'capabilities') { this.pending?.(detail); return; }
     if (detail.type === 'speakIdle') {
       // An idle event from a flushed queue must not end a newer utterance.
@@ -60,8 +63,16 @@ export class NativeEngine implements SpeechEngine {
       return;
     }
     if (detail.id && detail.id !== this.listening && !this.speaking.has(detail.id)) return;
+    if (detail.type === 'error' && detail.id && this.speaking.has(detail.id)) {
+      // The native error code is shared with recognition. Its operation id identifies playback.
+      this.speaking.delete(detail.id);
+      this.emit({ ...detail, source: 'tts' });
+      this.pumpSpeech();
+      if (!this.speaking.size) this.emit({ type: 'speakIdle' });
+      return;
+    }
     if (detail.type === 'speakEnd' && detail.id) {
-      this.speaking.delete(detail.id); this.emit(detail);
+      this.speaking.delete(detail.id); this.emit(detail); this.pumpSpeech();
       if (!this.speaking.size) this.emit({ type: 'speakIdle' });
     } else this.emit(detail);
   };
@@ -83,11 +94,20 @@ export class NativeEngine implements SpeechEngine {
     if (previous) bridge()?.postMessage({ op: 'listenCancel', id: previous });
   }
   speak(text: string, options: SpeakOptions = {}) {
-    const next = id(); this.speaking.add(next);
-    bridge()?.postMessage({ op: 'speak', id: next, text, ...(options.voice ? { voice: options.voice } : {}), ...(options.rate ? { rate: options.rate } : {}) });
+    const voice = options.voice ?? (options.locale && options.locale !== 'auto' ? options.locale : undefined);
+    this.speechQueue.push({ op: 'speak', id: id(), text, ...(voice ? { voice } : {}), ...(options.rate ? { rate: options.rate } : {}) });
+    this.pumpSpeech();
   }
-  speakStop() { this.speaking.clear(); bridge()?.postMessage({ op: 'speakStop' }); }
-  dispose() { this.pending?.(null); this.listenCancel(); if (this.speaking.size) this.speakStop(); window.removeEventListener('swarm-voice', this.onEvent); }
+  private pumpSpeech() {
+    // Keep native's finite speech queue below its limit, including the utterance playing now.
+    while (this.speaking.size < 8 && this.speechQueue.length) {
+      const next = this.speechQueue.shift()!;
+      this.speaking.add(next.id);
+      bridge()?.postMessage(next);
+    }
+  }
+  speakStop() { this.speechQueue = []; this.speaking.clear(); bridge()?.postMessage({ op: 'speakStop' }); }
+  dispose() { this.pending?.(null); this.listenCancel(); if (this.speaking.size || this.speechQueue.length) this.speakStop(); window.removeEventListener('swarm-voice', this.onEvent); }
 }
 
 const voiceCache = new Map<string, SpeechSynthesisVoice>();
@@ -170,7 +190,7 @@ export class BrowserEngine implements SpeechEngine {
       if (--this.queued === 0) this.emit({ type: 'speakIdle' });
     };
     utterance.onend = finish;
-    utterance.onerror = event => { if (epoch !== this.speechEpoch) return; finish(); if (event.error !== 'canceled' && event.error !== 'interrupted') this.emit({ type: 'error', code: 'failed', message: 'Audio playback is unavailable. Replies are in chat.' }); };
+    utterance.onerror = event => { if (epoch !== this.speechEpoch) return; finish(); if (event.error !== 'canceled' && event.error !== 'interrupted') this.emit({ type: 'error', id: operationId, source: 'tts', code: 'failed', message: 'Audio playback is unavailable. Replies are in chat.' }); };
     window.speechSynthesis.speak(utterance);
   }
   speakStop() { this.speechEpoch++; this.queued = 0; window.speechSynthesis?.cancel(); }
@@ -178,17 +198,19 @@ export class BrowserEngine implements SpeechEngine {
 }
 
 export interface FreeEngines { stt: SpeechEngine | null; tts: SpeechEngine | null; dispose(): void }
-export function engineSelection(native: NativeCapabilities | null, browser: { stt: boolean; tts: boolean }, nativePresent: boolean, serverSpeech = false) {
+export function engineSelection(native: NativeCapabilities | null, browser: { stt: boolean; tts: boolean }, nativePresent: boolean, serverSpeech = false, mode: ListenOptions['mode'] = 'talk') {
+  const stt = mode === 'dictation' && native?.dictation !== undefined ? native.dictation : native?.stt;
+  const ready = mode === 'dictation' && native?.dictation === 'parakeet' ? true : native?.sttReady;
   return {
-    stt: native?.stt ? native.sttReady ? 'native' : null : nativePresent && !native ? null : browser.stt ? 'browser' : !nativePresent && serverSpeech ? 'server' : null,
+    stt: stt ? ready ? 'native' : null : nativePresent && !native ? null : browser.stt ? 'browser' : !nativePresent && serverSpeech ? 'server' : null,
     tts: native?.tts ? native.ttsReady ? 'native' : null : nativePresent && !native ? null : browser.tts ? 'browser' : null,
   } as const;
 }
-export async function freeEngines(emit: SpeechListener): Promise<FreeEngines> {
+export async function freeEngines(emit: SpeechListener, mode: ListenOptions['mode'] = 'talk'): Promise<FreeEngines> {
   const native = hasNativeVoice() ? new NativeEngine(emit) : null;
   const browser = new BrowserEngine(emit);
   const capabilities = native ? await native.capabilities() : null;
-  const selection = engineSelection(capabilities, { stt: !!recognitionType(), tts: !!window.speechSynthesis }, !!native);
+  const selection = engineSelection(capabilities, { stt: !!recognitionType(), tts: !!window.speechSynthesis }, !!native, false, mode);
   return { stt: selection.stt === 'native' ? native : selection.stt === 'browser' ? browser : null,
     tts: selection.tts === 'native' ? native : selection.tts === 'browser' ? browser : null,
     dispose: () => { native?.dispose(); browser.dispose(); } };
