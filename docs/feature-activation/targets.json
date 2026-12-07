@@ -310,74 +310,86 @@
       "feature": "ui_customization",
       "owner": "A",
       "classification": "deployment_availability",
-      "probe": "Account opted in can preview/apply/restore a layout; preserve ui_agent_apply ask/auto"
+      "probe": "Account opted in can preview/apply/restore a layout; preserve ui_agent_apply ask/auto",
+      "activationRequired": true
     },
     {
       "feature": "ui_adaptation",
       "owner": "A",
       "classification": "per_user_preference",
-      "probe": "An eligible account can inspect adaptation suggestions; explicit account opt-out is preserved"
+      "probe": "An eligible account can inspect adaptation suggestions; explicit account opt-out is preserved",
+      "activationRequired": true
     },
     {
       "feature": "ui_agent_widgets",
       "owner": "A",
       "classification": "per_user_preference",
-      "probe": "An eligible account can use approved widgets and explicitly disable them"
+      "probe": "An eligible account can use approved widgets and explicitly disable them",
+      "activationRequired": true
     },
     {
       "feature": "scheduling_runtime",
       "owner": "A",
       "classification": "deployment_availability",
-      "probe": "Serving process starts proactive, learning, supervision, delivery and routine loops; due fixture settles"
+      "probe": "Serving process starts proactive, learning, supervision, delivery and routine loops; due fixture settles",
+      "activationRequired": true
     },
     {
       "feature": "learning_reviews",
       "owner": "B",
       "classification": "per_user_preference",
-      "probe": "Eligible correction review persists a revision/proposal, appears in future context and supports rollback"
+      "probe": "Eligible correction review persists a revision/proposal, appears in future context and supports rollback",
+      "activationRequired": true
     },
     {
       "feature": "skill_curation",
       "owner": "B",
       "classification": "per_user_preference",
-      "probe": "Owner consolidation respects pins, locks, budgets and approval policy"
+      "probe": "Owner consolidation respects pins, locks, budgets and approval policy",
+      "activationRequired": true
     },
     {
       "feature": "team_supervision",
       "owner": "B",
       "classification": "per_user_preference",
-      "probe": "Healthy coordinator with primary bot silently reviews once without self-wake"
+      "probe": "Healthy coordinator with primary bot silently reviews once without self-wake",
+      "activationRequired": true
     },
     {
       "feature": "goals_workflows",
       "owner": "B/C",
       "classification": "per_user_preference",
-      "probe": "Durable fixture continues, waits and resumes with stored budget"
+      "probe": "Durable fixture continues, waits and resumes with stored budget",
+      "activationRequired": true
     },
     {
       "feature": "handoffs",
       "owner": "C",
       "classification": "per_user_preference",
-      "probe": "Authorized fixture handoff has result receipt with membership and loop limits"
+      "probe": "Authorized fixture handoff has result receipt with membership and loop limits",
+      "activationRequired": true
     },
     {
       "feature": "browser_computer_native_access",
       "owner": "D",
       "classification": "prerequisite",
-      "probe": "Matching clients and companion preserve profiles, grants and takeover/return behavior"
+      "probe": "Matching clients and companion preserve profiles, grants and takeover/return behavior",
+      "activationRequired": true
     },
     {
       "feature": "voice_dictation",
       "owner": "D",
       "classification": "prerequisite",
-      "probe": "Free browser/native voice and dictation work with cancellation and permission denial"
+      "probe": "Free browser/native voice and dictation work with cancellation and permission denial",
+      "activationRequired": true
     },
     {
       "feature": "subscription_login_transport",
       "owner": "B",
       "classification": "deployment_availability",
       "setting": "SWARM_CLI_SERVER_LOGIN",
-      "probe": "Qualified selected subscription uses supported hosted/tenant/local profile transport; do not enable without isolation"
+      "probe": "Qualified selected subscription uses supported hosted/tenant/local profile transport; do not enable without isolation",
+      "activationRequired": true
     },
     {
       "feature": "tenant_usage_metering",
@@ -387,14 +399,16 @@
         "TENANT_METERING",
         "TENANT_USAGE_COLLECTION"
       ],
-      "probe": "Retain qualified opt-in metering contract; no billing choice changed by activation"
+      "probe": "Retain qualified opt-in metering contract; no billing choice changed by activation",
+      "activationRequired": false
     },
     {
       "feature": "password_vault",
       "owner": "A",
       "classification": "prerequisite",
       "setting": "VAULT_MASTER_KEY",
-      "probe": "Encrypted owner-scoped fixture vault roundtrip; missing deployment key stays an explicit prerequisite"
+      "probe": "Encrypted owner-scoped fixture vault roundtrip; missing deployment key stays an explicit prerequisite",
+      "activationRequired": true
     },
     {
       "feature": "text_messaging",
@@ -405,7 +419,8 @@
         "MESSAGING_MEMBER_INVITES",
         "MESSAGING_SIGNUP_MODE"
       ],
-      "probe": "Existing configured test-owned destination delivers with invitation/access policy preserved"
+      "probe": "Existing configured test-owned destination delivers with invitation/access policy preserved",
+      "activationRequired": true
     }
   ],
   "companionCorrections": [
