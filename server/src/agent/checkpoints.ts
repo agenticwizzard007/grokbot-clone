@@ -211,9 +211,20 @@ const sameConversation = (job: Job) => {
   const saved = db.prepare('SELECT generation FROM job_checkpoints WHERE job_id=?').get(job.id) as { generation: number } | undefined;
   return !saved || saved.generation === getBotRow(job.bot_id)?.generation;
 };
-/** Resume can only start an uncertain run of the current conversation with no open approval. */
+function hasRetryChild(job: Job) {
+  return !!db.prepare(`SELECT 1 FROM agent_jobs WHERE user_id=? AND bot_id=? AND state!='cancelled'
+    AND json_extract(trigger,'$.parentJobId')=? LIMIT 1`).get(job.user_id, job.bot_id, job.id);
+}
+/** Resume can only start an uncertain run of the current conversation with no open approval or Retry child. */
 function canResume(job: Job) {
-  return job.state === 'uncertain' && !pendingApproval(job.bot_id, job.id) && sameConversation(job);
+  return job.state === 'uncertain' && !hasRetryChild(job) && !pendingApproval(job.bot_id, job.id) && sameConversation(job);
+}
+/** A published checkpoint or a resumed run owns continuation. Ordinary failed turns also
+ * save checkpoints, but their Retry offer must remain usable until Resume is selected. */
+export function hasResumableCheckpoint(jobId: string) {
+  const job = jobFor(jobId);
+  const saved = db.prepare('SELECT report_seq FROM job_checkpoints WHERE job_id=?').get(jobId) as { report_seq: number | null } | undefined;
+  return !!job && !!saved && (saved.report_seq !== null || !!job.resume_mode) && canResume(job);
 }
 /** A report stops offering Resume once its run continues. A later pause updates the same row. */
 function retireCheckpointReport(job: Job) {
@@ -334,6 +345,7 @@ function hasWaitsTable() {
 export function resumeCheckpoint(userId: string, botId: string, jobId: string) {
   const job = jobFor(jobId);
   if (!job || job.user_id !== userId || job.bot_id !== botId) throw new Error('Checkpoint not found.');
+  if (hasRetryChild(job)) throw new Error('This checkpoint cannot be resumed: this request already has a Retry continuation.');
   if (job.state === 'queued' || job.state === 'running') return job;
   if (job.state !== 'uncertain' || !db.prepare('SELECT 1 FROM job_checkpoints WHERE job_id=?').get(jobId)) throw new Error('This checkpoint cannot be resumed.');
   if (pendingApproval(botId, jobId)) throw new Error('Resolve the existing approval card before continuing.');

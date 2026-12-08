@@ -16,7 +16,7 @@ const idle = () => import('../idle.js');
 import { sha256, token as randomToken } from '../lib/ids.js';
 import type { ComputerState, LibraryFile } from '../types.js';
 import { ByteQueue, browserHandshake, jpegSize, jpegUpdate, msgLength, RFB_DESKTOP_SIZE, RFB_TIGHT, serverInit } from './rfb.js';
-import { ComputerError, type BotScreen, type BrowserResult, type ComputerProvider, type Shot } from './types.js';
+import { ComputerError, ComputerNotReady, type BotScreen, type BrowserResult, type ComputerProvider, type Shot } from './types.js';
 import { BROWSER_TOOLS } from './browser-tools.js';
 import { decodeCompanionFrame } from './frames.js';
 import { localAccess, localGrant, confirmLocalConnection } from './local-access.js';
@@ -218,11 +218,11 @@ function forget(c: Companion) {
   c.onClose.clear();
 }
 
-function need(userId: string): Companion {
+function need(userId: string, ErrorType = ComputerError): Companion {
   assertLegacyWorkOpen(userId);
   const c = companions.get(userId);
-  if ((DEVICE && !localGrant(userId).granted) || !c || c.ws.readyState !== WebSocket.OPEN) throw new ComputerError(offline(userId), 409);
-  if (DEVICE && halts.has(userId)) throw new ComputerError(HALTED, 409);
+  if ((DEVICE && !localGrant(userId).granted) || !c || c.ws.readyState !== WebSocket.OPEN) throw new ErrorType(offline(userId), 409);
+  if (DEVICE && halts.has(userId)) throw new ErrorType(HALTED, 409);
   return c;
 }
 
@@ -803,7 +803,9 @@ const localProvider: ComputerProvider = {
   suspend: async () => { /* a PC isn't suspended by us */ },
 
   async screen(userId, botId) {
-    const connection = need(userId);
+    // No command has reached the computer yet. Later connection failures must remain
+    // uncertain: a compound tool may already have acted before its next RPC fails.
+    const connection = need(userId, ComputerNotReady);
     const guard = () => { if (need(userId) !== connection) throw new ComputerError('Computer connection changed. Start a new action.', 409); };
     const rpc = async (method: string, params: Record<string, unknown> = {}, timeoutMs?: number) => {
       guard();

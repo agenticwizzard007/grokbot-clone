@@ -848,17 +848,21 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
     const rateLimitText = !ctrl.signal.aborted && !hold && !(e instanceof TurnRetryEnd) ? rateLimitNotice({ userId, botId, jobId, failure }) : null;
     // A stalled run did real work: keep its steps with the error so it is reviewed before a retry.
     const stalled = ctrl.signal.reason instanceof RunStalled ? { recovery: { jobId, activity: toolRows.flatMap(seq => { const step = getRow(botId, seq)?.body; return step?.type === 'tool-call' && step.audience !== 'internal' ? [{ label: step.label, status: step.status, summary: step.summary ? redactText(step.summary) : step.summary }] : []; }) } } : {};
+    // A failed continuation belongs to Resume. Aborted stalls are already cancelled above:
+    // their checkpoint cannot resume, so the ledger may still offer a safe Retry.
+    const checkpointOwnsContinuation = resuming && !ctrl.signal.aborted;
+    if (checkpointOwnsContinuation) db.prepare("UPDATE agent_jobs SET state='uncertain',finished_at=? WHERE id=? AND state='running'").run(now(), jobId);
     const retryState = !userStopped && !needsAccess && !overflowEnd && trigger.type === 'user' ? chatRetryState(userId, botId, jobId, true) : undefined;
     if (planLimit && getBotRow(botId)?.generation === bot.generation) {
       if ('event' in planLimit) appendRow(botId, 'event', { type: 'event', event: 'limit', text: planLimit.event, ...audience });
       else appendRow(botId, 'notice', { type: 'notice', text: planLimit.notice.text, tone: 'warn', terminal: true, limit: planLimit.notice.limit, ...audience });
     } else if (getBotRow(botId)?.generation === bot.generation) appendRow(botId, 'notice', { type: 'notice', text: chatRetryFailureText(rateLimitText ?? msg, retryState), tone: userStopped ? 'info' : needsAccess ? 'warn' : 'error', terminal: true, ...(credits ? { credits } : {}), ...stalled,
-      ...(retryState?.safe === false ? { recovery: retryState.recovery } : {}),
+      // A resumed stall still owns the steps from before the restart, including safe/failed ones.
+      ...(retryState?.recovery && (retryState.safe === false || ctrl.signal.reason instanceof RunStalled) ? { recovery: retryState.recovery } : {}),
       ...(needsAccess ? { code: NEEDS_MODEL_ACCESS } : overflowEnd ? { code: CONTEXT_OVERFLOW } : {}),
-      ...(!userStopped && !needsAccess && !overflowEnd && retryState?.safe !== false && trigger.type === 'user' ? { retry: { text: trigger.text } } : {}), ...audience });
+      ...(!checkpointOwnsContinuation && !userStopped && !needsAccess && !overflowEnd && retryState?.safe !== false && trigger.type === 'user' ? { retry: { text: trigger.text } } : {}), ...audience });
     if (resuming && !userStopped) {
-      // The report offers Resume, so the run must stay resumable instead of settling as completed.
-      db.prepare("UPDATE agent_jobs SET state='uncertain',finished_at=? WHERE id=? AND state='running'").run(now(), jobId);
+      // Cancelled stalls retain their report/activity, with Resume disabled by their terminal state.
       postCheckpointReport(jobId, 'This continuation could not finish. Review the checkpoint before resuming.');
     }
     // S21 (backup_plan on, off by default): an opted-in Bot's own request runs on the account's other plan. Never an API.
@@ -1218,9 +1222,8 @@ async function processCalls(ctx: ToolCtx, st: PendingState, options: { nested?: 
     // Central redaction: no decrypted vault value leaves a tool result for history, transcripts, SSE or the model.
     res = scrubToolResult(res, botId);
     db.transaction(() => {
-      // A returned error, or a computer that could not take the action, is a known outcome. Only a call with no result
-      // (thrown after dispatch, timed out) stays uncertain.
-      const outcome = thrown ? 'uncertain' : res.isError || res.summary === 'failed' ? 'failed' : 'completed';
+      // A returned provider error can still hide a completed write (timeout, 5xx, lost response).
+      const outcome = thrown || res.outcomeUnknown ? 'uncertain' : res.isError || res.summary === 'failed' ? 'failed' : 'completed';
       if (dispatched) finishTool(botId, c.call_id, outcome);
       checkpointToolResult(ctx, c.call_id, c.name, res, { nested: options.nested, outcome });
     })();

@@ -222,7 +222,8 @@ export async function performVaultFill(toolName: string, args: any, ctx: ToolCtx
   }
   if (failure !== null) {
     record('fill_failed', origin);
-    return refused(`Fill failed for ${refs.join(', ')}: ${scrubVault(failure, extra).slice(0, 400)}`);
+    // Typing/filling can submit or partially change a form before its acknowledgement is lost.
+    return { ...refused(`Fill failed for ${refs.join(', ')}: ${scrubVault(failure, extra).slice(0, 400)}`), outcomeUnknown: true };
   }
   recentFills.set(ctx.botId, Date.now());
   for (const item of items.values()) touchItem(ctx.userId, item.id);

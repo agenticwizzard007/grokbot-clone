@@ -650,3 +650,26 @@ test('audit migration: a table from the first release is rebuilt to accept the n
   assert.ok(db.prepare("SELECT 1 FROM sqlite_master WHERE type='index' AND name='vault_audit_user'").get());
   assert.ok(kept.n >= before.n);
 });
+
+for (const name of ['vault_fill', 'browser_type', 'browser_fill_form', 'computer_type']) test(`${name}: failure after typing preserves outcome uncertainty; pre-dispatch refusal does not`, async t => {
+  const id = bot(alice.id), secret = 'Outcome-fixture-private-value';
+  const item = await create(alice, { type: 'login', label: 'Outcome fixture', site: 'accounts.example.com', approval: 'never', secrets: { password: secret } });
+  const reference = `vault_${item.id}_password`, context = ctx(alice.id, id);
+  const args = name === 'vault_fill' ? { reference, target: 'e2', submit: true }
+    : name === 'browser_fill_form' ? { fields: [{ target: 'e2', name: 'Password', type: 'textbox', value: reference }] }
+    : { text: reference, target: 'e2', submit: true };
+  if (name === 'computer_type') approve(id, context.toolCallId, `vault:${item.id}@unknown`);
+  let writes = 0;
+  const browser = fakeScreen.browser.bind(fakeScreen);
+  t.mock.method(fakeScreen, 'browser', async (tool, input) => {
+    if (tool === 'browser_evaluate') return browser(tool, input);
+    writes++; return { isError: true, content: [{ type: 'text' as const, text: `Lost acknowledgement after filling ${secret}` }] };
+  });
+  t.mock.method(fakeScreen, 'type', async () => { writes++; throw new Error(`Lost acknowledgement after typing ${secret}`); });
+  const result = await performVaultFill(name, args, context);
+  assert.equal(writes, 1); assert.equal(result.isError, true); assert.equal(result.outcomeUnknown, true);
+  assert.ok(!JSON.stringify(result).includes(secret));
+  screenError = new ComputerError('Computer unavailable before any typing', 409);
+  const refused = await performVaultFill(name, args, context);
+  assert.equal(refused.isError, true); assert.notEqual(refused.outcomeUnknown, true); assert.equal(writes, 1);
+});

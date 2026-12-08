@@ -319,7 +319,7 @@ function startWorkflowMutation(userId:string,id:string) {
   publishNativeEvent({userId,botId:w.botId,kind:'workflow.started',sourceType:'workflow',sourceId:id,audience:'internal'});
   return dispatchReadyWorkflow(userId,id);
 }
-function cancelExactJob(userId:string,botId:string,jobId:string) {
+function cancelExactJob(userId:string,botId:string,jobId:string,onChanged?:()=>void) {
   const job=db.prepare('SELECT state FROM agent_jobs WHERE id=? AND user_id=? AND bot_id=?').get(jobId,userId,botId) as any;
   if(!job)return;
   if(job.state==='queued') {
@@ -330,11 +330,14 @@ function cancelExactJob(userId:string,botId:string,jobId:string) {
   const run=db.prepare('SELECT status FROM native_workflow_runs WHERE job_id=? AND bot_id=?').get(jobId,botId) as any;
   const pending=db.prepare('SELECT state FROM pending_turns WHERE bot_id=?').get(botId) as any;
   let ownsPending=false;try{ownsPending=!!pending && JSON.parse(pending.state).jobId===jobId;}catch{/* Cannot prove ownership of malformed pending state. */}
-  if(job.state==='running' || run?.status==='waiting' || ownsPending)runtime?.interrupt(botId,jobId);
+  if(job.state==='running' || run?.status==='waiting' || ownsPending) {
+    // Interrupting an executing job cannot be rolled back with the surrounding database transaction.
+    if(runtime) { onChanged?.(); runtime.interrupt(botId,jobId); }
+  }
   db.prepare("UPDATE native_workflow_runs SET status='cancelled',finished_at=? WHERE job_id=? AND status IN ('queued','waiting')").run(now(),jobId);
 }
-function stopTaskExecution(w:Workflow,t:WorkflowTask,cancel:boolean,reason:string) {
-  if(t.activeJobId && t.assignedBotId)cancelExactJob(w.userId,t.assignedBotId,t.activeJobId);
+function stopTaskExecution(w:Workflow,t:WorkflowTask,cancel:boolean,reason:string,onChanged?:()=>void) {
+  if(t.activeJobId && t.assignedBotId)cancelExactJob(w.userId,t.assignedBotId,t.activeJobId,onChanged);
   if(cancel) {
     // A child bot is not exclusive authority over all work on that bot. Follow
     // persisted job lineage, not parent_bot_id, to cancel only bound descendants.
@@ -347,21 +350,21 @@ function stopTaskExecution(w:Workflow,t:WorkflowTask,cancel:boolean,reason:strin
     for(const r of descendants) {
       if(r.workflow_id && r.workflow_id!==w.id) {
         const nested=getWorkflow(w.userId,r.workflow_id);
-        if(!['completed','cancelled'].includes(nested.status))controlWorkflow(w.userId,nested.id,'stop',reason);
+        if(!['completed','cancelled'].includes(nested.status))controlWorkflow(w.userId,nested.id,'stop',reason,onChanged);
       }
       if(r.goal_id && r.goal_id!==w.goalId) {
         const nested=getGoal(w.userId,r.goal_id);
-        if(!['completed','cancelled'].includes(nested.status))controlGoal(w.userId,nested.id,'stop',reason);
+        if(!['completed','cancelled'].includes(nested.status))controlGoal(w.userId,nested.id,'stop',reason,onChanged);
       }
-      cancelExactJob(w.userId,r.bot_id,r.job_id);
+      cancelExactJob(w.userId,r.bot_id,r.job_id,onChanged);
     }
   }
   if (t.status !== 'completed' && t.status !== 'cancelled') setTask(t.id,cancel ? 'cancelled' : ['running','blocked'].includes(t.status) ? 'blocked' : 'ready',reason);
 }
-export function controlWorkflow(userId:string,id:string,action:'pause'|'resume'|'block'|'stop',reason='') {
-  return db.transaction(()=>controlWorkflowMutation(userId,id,action,reason))();
+export function controlWorkflow(userId:string,id:string,action:'pause'|'resume'|'block'|'stop',reason='',onChanged?:()=>void) {
+  return db.transaction(()=>controlWorkflowMutation(userId,id,action,reason,onChanged))();
 }
-function controlWorkflowMutation(userId:string,id:string,action:'pause'|'resume'|'block'|'stop',reason:string) {
+function controlWorkflowMutation(userId:string,id:string,action:'pause'|'resume'|'block'|'stop',reason:string,onChanged?:()=>void) {
   assertLegacyWorkOpen(userId);const w = getWorkflow(userId,id); if (['completed','cancelled'].includes(w.status)) throw new WorkflowError('Workflow is terminal.',409);
   if (action === 'resume') {
     for (const t of w.tasks.filter(t => t.status === 'blocked')) {
@@ -373,7 +376,7 @@ function controlWorkflowMutation(userId:string,id:string,action:'pause'|'resume'
   }
   const state = action === 'stop' ? 'cancelled' : action === 'block' ? 'blocked' : 'paused';
   db.prepare('UPDATE native_workflows SET status=?,reason=?,updated_at=? WHERE id=?').run(state,reason.slice(0,2000),now(),id);
-  for (const t of w.tasks) stopTaskExecution(w,t,action === 'stop',reason || `Workflow ${state}.`);
+  for (const t of w.tasks) stopTaskExecution(w,t,action === 'stop',reason || `Workflow ${state}.`,onChanged);
   publishNativeEvent({userId,botId:w.botId,kind:'workflow.controlled',sourceType:'workflow',sourceId:id,audience:'internal',data:{action,status:state,reason}});
   emitWorkflow(userId,w.botId); return getWorkflow(userId,id);
 }
@@ -407,7 +410,7 @@ export function startGoalExecution(userId:string,goalId:string,parentJobId?:stri
   })();
 }
 
-export function completeWorkflowTask(userId:string,workflowId:string,taskId:string,evidence:Evidence[],actorBotId?:string) {
+export function completeWorkflowTask(userId:string,workflowId:string,taskId:string,evidence:Evidence[],actorBotId?:string,onChanged?:()=>void) {
   assertLegacyWorkOpen(userId);let w = getWorkflow(userId,workflowId),t = taskOf(w,taskId);
   if (actorBotId && actorBotId !== w.botId && actorBotId !== t.assignedBotId) throw new WorkflowError('Only the parent or assigned worker can complete this task.',404);
   if (t.status === 'completed') return w;
@@ -425,6 +428,7 @@ export function completeWorkflowTask(userId:string,workflowId:string,taskId:stri
     if(t.workerBotId&&t.assignedBotId&&t.assignedBotId!==w.botId)recordWorkflowResult({userId,fromBotId:t.assignedBotId,toBotId:w.botId,workflowId,taskId,result:t.result,evidence:receipts});
     publishNativeEvent({userId,botId:t.assignedBotId??w.botId,kind:'workflow.verified',sourceType:'workflow',sourceId:workflowId,jobId:t.activeJobId??undefined,audience:'internal',data:{taskId,evidence:receipts}});
   })();
+  onChanged?.();
   w = getWorkflow(userId,workflowId);
   if (t.assignedBotId && t.assignedBotId !== w.botId && !t.workerBotId) {
     appendRow(w.botId,'message',{type:'message',role:'assistant',text:`Delegated task verified: ${t.title}\n${JSON.stringify({taskId,result:t.result,evidence:receipts})}`});

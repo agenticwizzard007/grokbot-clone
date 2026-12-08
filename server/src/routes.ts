@@ -701,10 +701,11 @@ api.post('/bots/:id/rows/:seq/retry', (c) => {
       if (row.body.resumed && row.body.jobId && db.prepare(`SELECT 1 FROM agent_jobs WHERE bot_id=? AND user_id=? AND state IN ('queued','running')
         AND (id=? OR json_extract(trigger,'$.parentJobId')=?) LIMIT 1`).get(b.id, userId, row.body.jobId, row.body.jobId))
         throw new NotRetryable('This request resumed after the app update and is still running. Wait for it to finish.');
+      // Checked inside the admission, after replay but before ledger refusals: older
+      // notices without a job must show the connect prompt when access is missing.
+      if (!hasModelAccess(userId, b.id)) throw new ModelAccessRequired();
       const retryState = chatRetryState(userId, b.id, row.body.recovery?.jobId ?? row.body.jobId);
       if (retryState?.safe === false) throw new NotRetryable(retryState.text);
-      // Checked inside the admission so a replay above still returns its job after access changes.
-      if (!hasModelAccess(userId, b.id)) throw new ModelAccessRequired();
       const text = row.body.retry.text, jobIds: string[] = [];
       if (b.kind === 'room') dispatchRoomMessage(b.id, text, (id, trigger) => { jobIds.push(enqueue(id, { ...trigger, retryOf: seq })); });
       else jobIds.push(enqueue(b.id, { type: 'user', text, retryOf: seq,

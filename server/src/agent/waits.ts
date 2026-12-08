@@ -184,7 +184,7 @@ export interface CreateWaitInput {
 }
 
 /** Server only (tools and routes come later). Throws when bot_waits is off for the account. */
-export function createWait(input: CreateWaitInput): BotWait {
+export function createWait(input: CreateWaitInput, onChanged?: () => void): BotWait {
   assertTenant(input.userId);
   if (flagMode('bot_waits', input.userId) === 'off') throw new Error('Bot waits are not enabled.');
   const time = input.now ?? clock();
@@ -208,6 +208,7 @@ export function createWait(input: CreateWaitInput): BotWait {
       VALUES (?,?,?,?,?,?,?,?,'waiting',?,?,0,?,?,?,?,?)`).run(id, input.userId, input.botId, input.kind, specText, reason, input.originJobId ?? null, input.routineId ?? null, nextCheckAt, expiresAt, time,
       input.followUp ? 1 : 0, input.followUp?.itemKey ?? null, input.followUp?.prompted ? 1 : 0, flagMode('bot_waits', input.userId));
   }).immediate();
+  onChanged?.();
   return getWait(input.userId, id)!;
 }
 

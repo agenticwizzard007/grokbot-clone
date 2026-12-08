@@ -18,7 +18,7 @@ import { newId } from '../lib/ids.js';
 import { botSlug, workHash } from '../lib/user-routes.js';
 import { hub } from '../lib/hub.js';
 import { computers, usesMacFor } from '../computers/index.js';
-import type { BotScreen } from '../computers/types.js';
+import type { BotScreen, BrowserResult } from '../computers/types.js';
 import { appendRow, getBotRow, listRoutines, toRoutine, describeCron, setLive } from '../store.js';
 import { APPS_OFF, connectionsDetail, enabledNoAuthToolkits, executeComposio, innerToolSlugs, isReadOnlySlug, toolkitInfo } from '../composio.js';
 import { env } from '../env.js';
@@ -71,7 +71,7 @@ import { validateRoutineSchedule } from '../lib/schedule-time.js';
 import { COMPUTER_JOB_TOOLS, COMPUTER_JOB_TOOL_NAMES, computerJobParameters } from './computer-job-tools.js';
 import { SHOW_FILE_TOOLS, saveScreenshot } from './show-file-tools.js';
 import { WAIT_TOOLS, WAIT_TOOL_NAMES, waitToolsOffered } from './wait-tools.js';
-import { registerEffects, type EffectClass } from './effects.js';
+import { effectOf, isWriteClass, registerEffects, type EffectClass } from './effects.js';
 import { testRunDraft, withTestRunDrafts } from '../routines/test-run.js';
 import { ROUTINE_FOLLOWUP_TOOLS, ROUTINE_FOLLOWUP_TOOL_NAMES, routineFollowupsOffered } from './tools-routine-followups.js';
 import { routineTimezone } from '../routines/timezone.js';
@@ -109,6 +109,8 @@ export interface ToolResult {
   savedFile?: ToolCallBody['savedFile'];
   /** Preserve tool-reported failures in the dispatch journal, UI and native MCP result. */
   isError?: boolean;
+  /** Trusted adapter metadata: a dispatched write may have acted despite returning an error. */
+  outcomeUnknown?: boolean;
   /** End the turn after this tool (e.g. a question was asked). */
   endTurn?: boolean;
   /** Drop subsequent calls planned before this unexpected result and let the model inspect it. */
@@ -833,6 +835,7 @@ const BROWSER_EFFECTS: Record<string, EffectClass> = {
   browser_fill_form: 'write', browser_select_option: 'write', browser_press_key: 'write', browser_hover: 'local', browser_drag: 'write',
   browser_file_upload: 'write', browser_handle_dialog: 'write', browser_tabs: 'local', browser_wait_for: 'read',
   browser_take_screenshot: 'read', browser_find: 'read', browser_evaluate: 'write', browser_console_messages: 'read',
+  browser_network_requests: 'read', browser_network_request: 'read',
 };
 
 // Playwright browser tools (cloud VMs): every web action runs on the Bot's own Chrome through Playwright MCP.
@@ -852,15 +855,15 @@ const BROWSER_EFFECTS: Record<string, EffectClass> = {
         if (vault) return vault;
         if (isSwarmSelfUrl((a as { url?: unknown } | undefined)?.url)) return { output: SELF_UI_REFUSAL, isError: true, summary: 'Refused to open the Swarm app', replan: true };
         const screen = await onScreen(ctx);
-        if (!screen.browser) return { output: 'Browser tools are not available on this computer.', summary: 'No browser' };
+        if (!screen.browser) return { output: 'Browser tools are not available on this computer.', summary: 'No browser', isError: true };
         const recovery = ctx.recovery ?? new BrowserRecovery();
         if (recovery.blocked(b.name, a ?? {})) {
           // The person/page may have made progress since the last observation. Recheck before skipping.
           const fresh = await screen.browser('browser_snapshot', {});
           recovery.observe('browser_snapshot', {}, fresh);
-          if (recovery.blocked(b.name, a ?? {})) return { output: `Skipped an action that already produced the same observed state twice. Inspect this page and change approach; use wait_for_browser_access if only the user can restore access, or ask_user for an unresolved decision.\n${browserText(fresh)}`, summary: 'Repeated ineffective action skipped', replan: true };
+          if (recovery.blocked(b.name, a ?? {})) return { output: `Skipped an action that already produced the same observed state twice. Inspect this page and change approach; use wait_for_browser_access if only the user can restore access, or ask_user for an unresolved decision.\n${browserText(fresh)}`, summary: 'Repeated ineffective action skipped', isError: true, replan: true };
         }
-        let r;
+        let r: BrowserResult;
         try { r = await screen.browser(b.name, a ?? {}); }
         catch (error) {
           recovery.observe(b.name, a ?? {}, { isError: true, content: [{ type: 'text', text: String(error) }] });
@@ -898,7 +901,12 @@ const BROWSER_EFFECTS: Record<string, EffectClass> = {
         // An explicit page screenshot is also shown in the chat (fix 1205-b); the model still receives the image.
         const savedFile = b.name === 'browser_take_screenshot' && r.isError !== true && images[0] ? saveScreenshot(ctx, { image: images[0].data, mime: images[0].mimeType }) : undefined;
         if (savedFile && Array.isArray(output) && output[0] && 'text' in output[0]) output[0] = { ...output[0], text: `${output[0].text}\nThis screenshot is shown inline in the chat.` };
-        return { output, isError: r.isError === true, summary: r.isError ? `${what} failed` : what, replan: handedOff || recoveryResult.replan, endTurn: captchaStopped, ...(savedFile ? { savedFile } : {}) };
+        // Playwright may return an error after submitting/clicking or running page script.
+        // Local browser movement can also send requests, so only observation tools are exempt.
+        // Even a DNS/invalid-URL failure can unload a scripted page. Neither MCP's
+        // unescaped tab text nor its incomplete network log proves that nothing was sent.
+        const outcomeUnknown = r.isError === true && !COMPUTER_READ_TOOLS.has(b.name);
+        return { output, isError: r.isError === true, outcomeUnknown, summary: r.isError ? `${what} failed` : what, replan: handedOff || recoveryResult.replan, endTurn: captchaStopped, ...(savedFile ? { savedFile } : {}) };
       },
     });
   }
@@ -963,7 +971,7 @@ export const MAC_POLICY_TITLES: Record<ComputerPolicyKey, string> = { computer: 
 export const computerPolicyTitle = (userId: string, family: ComputerPolicyKey) => (usesMacFor(userId) ? MAC_POLICY_TITLES : COMPUTER_POLICY_TITLES)[family];
 const MAC_APP_TOOLS = new Set(['open_app', 'list_apps']);
 /** Observation-only tools never change anything, so they do not ask. */
-const COMPUTER_READ_TOOLS = new Set(['list_apps', 'computer_screenshot', 'browser_snapshot', 'browser_take_screenshot', 'browser_find', 'browser_console_messages', 'browser_wait_for', 'wait_for_browser_access', 'computer_job_poll', 'computer_job_tail', 'computer_job_list']);
+const COMPUTER_READ_TOOLS = new Set(['list_apps', 'computer_screenshot', 'browser_snapshot', 'browser_take_screenshot', 'browser_find', 'browser_console_messages', 'browser_network_requests', 'browser_network_request', 'browser_wait_for', 'wait_for_browser_access', 'computer_job_poll', 'computer_job_tail', 'computer_job_list']);
 export function computerFamily(toolName: string): ComputerPolicyKey | null {
   if (COMPUTER_READ_TOOLS.has(toolName)) return null;
   if (toolName === 'shell' || toolName === 'computer_job_start' || toolName === 'computer_job_cancel') return 'shell';
@@ -1103,7 +1111,11 @@ export async function runComposioTool(ctx: ToolCtx, name: string, args: any): Pr
     const failure = appFailure(error);
     const message = `${app}: ${failure.message}${caution}`;
     console.warn('[app-operation]', { tool: safeToolName(name), action: safeToolName(args?.tool_slug ?? name), code: failure.code });
-    return { output: message, summary: message, isError: true };
+    const status = (error as any)?.status ?? (error as any)?.cause?.status;
+    const definitive = ['app_auth', 'app_access', 'app_rate_limit', 'app_selection', 'app_arguments', 'app_tool_selection'].includes(failure.code)
+      || status === 404 || status === 405;
+    return { output: message, summary: message, isError: true,
+      outcomeUnknown: isWriteClass(effectOf(name, args)) && !definitive };
   };
   try {
     // A no-login app the user enabled from its Connect card has no account: discovery runs directly.

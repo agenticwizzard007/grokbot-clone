@@ -21,6 +21,10 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH 
 
 try {
   for (const width of [390, 1280]) {
+    // Exercise first-bootstrap capture independently at both sizes.
+    const fixtureDb = new Database(server.dbPath);
+    fixtureDb.prepare('UPDATE users SET timezone=NULL WHERE id=?').run(server.fixture.userId);
+    fixtureDb.close();
     const context = await browser.newContext({ viewport: { width, height: 900 }, timezoneId: 'Europe/Malta', reducedMotion: 'reduce' });
     await context.addCookies([{ name: 'swarm_session', value: 'layout-test-token', url: server.base }]);
     // Standalone has no platform administration, but discovery must return JSON instead of 404.
@@ -39,14 +43,20 @@ try {
     });
     const page = await context.newPage();
     page.setDefaultTimeout(15000);
-    const errors = [], writes = [];
+    // Fix winter offset without stopping browser timers or network activity.
+    await page.clock.setFixedTime(new Date('2026-12-08T12:00:00Z'));
+    const errors = [], writes = [], captures = [];
+    const capturedZone = { timezone: 'Europe/Malta', expectedUserId: server.fixture.userId };
     page.on('pageerror', error => errors.push(error.message));
     page.on('request', request => { if (request.url().endsWith('/api/auth/me') && request.method() !== 'GET') writes.push(request.postDataJSON()); });
+    page.on('request', request => { if (request.url().endsWith('/api/account/timezone') && request.method() === 'POST') captures.push(request.postDataJSON()); });
     await page.route('**/api/handoff-settings', route => route.fulfill({ json: { settings: { enabled: true, agentHandoffs: 'team' } } }));
     await page.route('**/api/handoff-links?*', route => route.fulfill({ json: { links: [] } }));
 
     // 1. A stored no-model error is the owner-fixable connect prompt, not an error, and opens the existing tabs.
+    const capture = page.waitForResponse(response => response.url().endsWith('/api/account/timezone') && response.request().method() === 'POST');
     await page.goto(`${server.base}/#bot/${server.fixture.bot.id}`);
+    assert.equal((await capture).status(), 200, 'Bootstrap captures the browser zone');
     const card = page.locator('[data-testid="model-access-prompt"][data-variant="notice"]');
     const link = card.getByRole('link', { name: 'Connect a plan', exact: true });
     const keys = card.getByRole('link', { name: 'Add an API key', exact: true });
@@ -69,7 +79,7 @@ try {
     await page.locator('.app-settings__page').waitFor();
     await page.waitForFunction(() => document.title === 'Settings · Models & access · Swarm');
 
-    // 2. With no saved zone, General and Account agree and nothing is saved by opening them.
+    // 2. Bootstrap captures an unset zone; opening General/Account makes no further settings writes.
     await page.goto(`${server.base}/#settings/general`);
     const general = page.locator('.settings-general .layout-row').filter({ hasText: 'Time zone' });
     await general.waitFor();
@@ -85,15 +95,57 @@ try {
       assert.equal(await themeRow.getByRole('radio', { name: theme, exact: true }).getAttribute('aria-checked'), 'true');
       await themeRow.screenshot({ path: `.context/settings-theme-${theme.toLowerCase()}-${width}.png` });
     }
-    assert.equal(await general.locator('.layout-row__subtitle').innerText(), 'Not set (using UTC)');
+    assert.equal(await general.locator('.layout-row__subtitle').innerText(), '(UTC+01:00) Malta');
     await general.getByRole('button', { name: 'Change', exact: true }).click();
     await page.waitForURL(/#settings\/account$/);
     const account = page.getByRole('button', { name: /^Time zone:/ });
-    assert.equal(await account.innerText(), 'Not set (using UTC)');
+    assert.equal(await account.innerText(), '(UTC+01:00) Malta');
     // Sign out has its own section on phones only; desktop keeps it in the profile row menu.
     assert.equal(await page.locator('.account-signout').count(), width > 760 ? 0 : 1);
-    await page.getByRole('button', { name: 'Use (UTC+01:00) Malta', exact: true }).or(page.getByRole('button', { name: 'Use (UTC+02:00) Malta', exact: true })).waitFor();
-    assert.deepEqual(writes, [], 'Opening General and Account does not save the detected zone');
+    const useBrowserZone = page.getByRole('button', { name: 'Use (UTC+01:00) Malta', exact: true });
+    assert.equal(await useBrowserZone.count(), 0, 'A saved zone needs no fallback suggestion');
+    assert.deepEqual(writes, [], 'Opening General and Account makes no settings writes beyond bootstrap capture');
+    assert.deepEqual(captures, [capturedZone], 'Opening settings does not repeat bootstrap capture');
+
+    // An explicit choice wins over the browser zone, including after another bootstrap.
+    await account.click();
+    await page.getByRole('combobox', { name: 'Search time zones', exact: true }).fill('Tokyo');
+    const saveTokyo = page.waitForResponse(response => response.url().endsWith('/api/auth/me') && response.request().method() !== 'GET');
+    await page.getByRole('option', { name: '(UTC+09:00) Tokyo', exact: true }).click();
+    assert.equal((await saveTokyo).status(), 200);
+    await page.reload();
+    await page.getByRole('button', { name: 'Time zone: (UTC+09:00) Tokyo', exact: true }).waitFor();
+    assert.equal(await useBrowserZone.count(), 0, 'A saved explicit choice is not replaced by the browser suggestion');
+    await page.goto(`${server.base}/#settings/general`);
+    await general.getByText('(UTC+09:00) Tokyo', { exact: true }).waitFor();
+    assert.deepEqual(captures, [capturedZone], 'Bootstrap preserves an explicit saved zone');
+    assert.deepEqual(writes, [{ timezone: 'Asia/Tokyo' }]);
+
+    // The Use button remains useful if automatic capture is unavailable and the zone is still unset.
+    const unsetDb = new Database(server.dbPath);
+    unsetDb.prepare('UPDATE users SET timezone=NULL WHERE id=?').run(server.fixture.userId);
+    unsetDb.close();
+    await page.route('**/api/account/timezone', route => route.fulfill({ status: 503, json: { error: 'Capture temporarily unavailable' } }));
+    const failedCapture = page.waitForResponse(response => response.url().endsWith('/api/account/timezone'));
+    await page.reload();
+    assert.equal((await failedCapture).status(), 503);
+    await general.getByText('Not set (using UTC)', { exact: true }).waitFor();
+    await general.getByRole('button', { name: 'Change', exact: true }).click();
+    assert.equal(await account.innerText(), 'Not set (using UTC)');
+    await useBrowserZone.waitFor();
+    assert.deepEqual(writes, [{ timezone: 'Asia/Tokyo' }], 'Opening unset settings still makes no explicit save');
+    const saveMalta = page.waitForResponse(response => response.url().endsWith('/api/auth/me') && response.request().method() !== 'GET');
+    await useBrowserZone.click();
+    assert.equal((await saveMalta).status(), 200);
+    await page.getByRole('button', { name: 'Time zone: (UTC+01:00) Malta', exact: true }).waitFor();
+    await page.unroute('**/api/account/timezone');
+    await page.reload();
+    await page.getByRole('button', { name: 'Time zone: (UTC+01:00) Malta', exact: true }).waitFor();
+    await page.goto(`${server.base}/#settings/general`);
+    await general.getByText('(UTC+01:00) Malta', { exact: true }).waitFor();
+    assert.equal(await useBrowserZone.count(), 0);
+    assert.deepEqual(writes, [{ timezone: 'Asia/Tokyo' }, { timezone: 'Europe/Malta' }]);
+    assert.deepEqual(captures, [capturedZone, capturedZone], 'Explicit fallback save survives reload without another capture');
 
     // 3. The Loops card gives its disclosure row height and a divider on desktop; phone spacing is unchanged.
     await page.goto(`${server.base}/#settings/agents`);

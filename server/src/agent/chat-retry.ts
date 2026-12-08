@@ -1,6 +1,10 @@
 import { db } from '../db.js';
 import { isOn } from '../lib/flags.js';
 import { redactText } from '../activity/redact.js';
+import { findMcpTool } from '../mcp/store.js';
+import { effectOf, isWriteClass } from './effects.js';
+import { computerFamily } from './tools.js';
+import { hasResumableCheckpoint } from './checkpoints.js';
 import type { NoticeBody, ToolCallBody } from '../types.js';
 
 const REVIEW = 'This request did not finish. An action may already have completed. Its result must be checked before repeating the request. Review the activity and check the affected app. Nothing was automatically retried.';
@@ -17,6 +21,8 @@ export function chatRetryFailureText(message: string, state: ReturnType<typeof c
 /** The notice is an offer, not authority to repeat work. Recheck the original job's durable ledger on every Retry. */
 export function chatRetryState(userId: string, botId: string, jobId?: string, failingJob = false) {
   if (!isOn('chat_restart_recovery', userId)) return undefined;
+  // Older/provider-only notices have no job ledger. Preserve their original Retry offer.
+  if (!jobId) return { safe: true, text: REVIEW, recovery: undefined };
   const read = (id: string) => db.prepare('SELECT id,trigger,state,started_at,finished_at FROM agent_jobs WHERE id=? AND bot_id=? AND user_id=?').get(id, botId, userId) as Job | undefined;
   const original = jobId ? read(jobId) : undefined;
   if (!original) return { safe: false, text: REVIEW, recovery: undefined };
@@ -43,14 +49,31 @@ export function chatRetryState(userId: string, botId: string, jobId?: string, fa
       AND d.created_at>=j.started_at AND (j.finished_at IS NULL OR d.created_at<=j.finished_at))))`)
     .all(botId, ids, JSON.stringify(rows.map(row => row.callId)), ids) as Dispatch[];
   const active = family.some(j => ['queued', 'running'].includes(j.state) && !(failingJob && j.id === jobId));
+  const resumable = family.some(j => j.state === 'uncertain' && hasResumableCheckpoint(j.id));
+  const risky = new Set(dispatches.filter(dispatch => {
+    if (!['completed', 'uncertain', 'dispatching'].includes(dispatch.state)) return false;
+    const row = rows.find(row => row.callId === dispatch.call_id);
+    let mcpToolName: string | undefined;
+    try {
+      if (dispatch.tool.startsWith('mcp_')) mcpToolName = findMcpTool(userId, dispatch.tool, botId)?.tool.name;
+    } catch { return true; } // Unavailable metadata cannot establish that an external action was a read.
+    const effect = effectOf(dispatch.tool, row?.args, { mcpToolName });
+    // Approval permission is not evidence of safety. Reuse effect tags, and keep computer
+    // actions (including navigation, which can follow a mutating link) conservative.
+    return isWriteClass(effect) || computerFamily(dispatch.tool) !== null;
+  }));
   const activity: NonNullable<NoticeBody['recovery']>['activity'] = dispatches.map(dispatch => {
     const row = rows.find(row => row.callId === dispatch.call_id);
+    if (!risky.has(dispatch)) return { label: row?.label ?? dispatch.tool,
+      status: dispatch.state === 'failed' ? 'error' : dispatch.state === 'completed' ? 'done' : row?.status ?? 'interrupted',
+      summary: row?.summary ? redactText(row.summary) : undefined };
     return { label: row?.label ?? dispatch.tool, status: dispatch.state === 'completed' ? 'done' : 'uncertain',
       summary: dispatch.state === 'completed' ? 'Completed in the original request. Do not repeat it.' : 'The external result is unknown. Check it before taking another action.' };
   });
   for (const row of rows) if (!dispatches.some(dispatch => dispatch.call_id === row.callId)) {
     activity.push({ label: row.label, status: row.status, summary: row.summary ? redactText(row.summary) : undefined });
   }
-  return { safe: !active && dispatches.length === 0, text: active ? 'This request already has a continuation. Wait for it to finish before retrying.' : REVIEW,
+  return { safe: !active && !resumable && risky.size === 0, text: active ? 'This request already has a continuation. Wait for it to finish before retrying.'
+    : resumable ? 'This request can continue from its checkpoint. Use Resume to continue it.' : REVIEW,
     recovery: { jobId: jobId!, activity } };
 }

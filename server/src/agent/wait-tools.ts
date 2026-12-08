@@ -96,6 +96,7 @@ export const WAIT_TOOLS: ToolDef[] = [
       if (!turn.ok) return refusal(turn.reason);
       const kind = String(a?.kind ?? '') as FollowUpKind;
       if (!FOLLOW_UP_KINDS.includes(kind)) return { output: `kind must be one of ${FOLLOW_UP_KINDS.join(', ')}.`, isError: true, summary: 'Follow-up not set' };
+      let changed = false;
       try {
         let spec: unknown;
         if (kind === 'time') {
@@ -110,11 +111,11 @@ export const WAIT_TOOLS: ToolDef[] = [
           userId: ctx.userId, botId: ctx.botId, kind, spec, reason: String(a.reason ?? ''),
           expiresInHours: a.expires_in_hours === undefined ? undefined : Number(a.expires_in_hours),
           prompted: turn.prompted, originJobId: ctx.jobId ?? null, routineId: turn.routineId,
-        });
+        }, () => { changed = true; });
         return { output: JSON.stringify({ ok: true, wait_id: wait.id, shown_to_person: text, expires_at: new Date(wait.expiresAt).toISOString() }), summary: text, confirmation: text };
       } catch (e) {
-        if (e instanceof FollowUpRefused) return refusal(e.message);
-        return { output: `Follow-up not set: ${(e as Error).message}`, isError: true, summary: 'Follow-up not set' };
+        if (!changed && e instanceof FollowUpRefused) return refusal(e.message);
+        return { output: `Follow-up not set: ${(e as Error).message}`, isError: true, summary: 'Follow-up not set', ...(changed ? { outcomeUnknown: true } : {}) };
       }
     },
   },

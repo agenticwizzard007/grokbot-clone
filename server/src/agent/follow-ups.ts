@@ -285,7 +285,7 @@ function guard(userId: string, botId: string, key: string, prompted: boolean, ti
 }
 
 /** Creates a follow-up and posts B8.3. Throws FollowUpRefused (limits) or Error (bad input). */
-export function createFollowUp(input: FollowUpInput): { wait: BotWait; text: string } {
+export function createFollowUp(input: FollowUpInput, onChanged?: () => void): { wait: BotWait; text: string } {
   assertTenant(input.userId);
   if (!FOLLOW_UP_KINDS.includes(input.kind)) throw new Error(`Unknown follow-up kind: ${input.kind}`);
   const time = input.now ?? clock();
@@ -309,7 +309,7 @@ export function createFollowUp(input: FollowUpInput): { wait: BotWait; text: str
     userId: input.userId, botId: input.botId, kind: input.kind, spec: preview, reason, originJobId: input.originJobId ?? null,
     routineId: input.routineId ?? null, expiresAt, now: time,
     followUp: { itemKey: key, prompted: input.prompted, guard: () => guard(input.userId, input.botId, key, input.prompted, time) },
-  });
+  }, onChanged);
   const bot = getBotRow(input.botId);
   const text = followUpSetText(bot?.name ?? 'This Bot', wait, accountTimezone(input.userId), time);
   postEvent(wait, text);

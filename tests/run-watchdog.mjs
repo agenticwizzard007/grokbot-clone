@@ -5,7 +5,7 @@
 // 2. heartbeat events stream while a run is in progress;
 // 3. a run whose model stops answering ends after the stall timeout with an
 //    explained error (reason, last step, secrets redacted) and Retry;
-// 4. a worker restart during a run shows an honest interrupted state.
+// 4. a worker restart resumes the same run; a stalled continuation also ends with no endless spinner.
 // The SSRF limits of the server-side fetch are covered in live-activity.test.mts.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -14,6 +14,7 @@ import fs from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import Database from 'better-sqlite3';
 
 const root = process.cwd(), tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'run-watchdog-'));
 async function port() { const s = http.createServer().listen(0, '127.0.0.1'); await once(s, 'listening'); const n = s.address().port; await new Promise(r => s.close(r)); return n; }
@@ -103,18 +104,49 @@ try {
   assert.ok(beats.some(b => b.idleMs >= HEARTBEAT_MS), 'idle time grows without progress');
   console.log(`PASS stall timeout ended the run after ${elapsed} ms with an explained error`);
 
-  // 4: the worker dies during a run; after restart the run reads as interrupted, not running.
+  // 4: durable recovery (#445/#463/#467) resumes the same job. It can be running at
+  // boot; the watchdog must still end that continuation if its model never answers.
   controller.abort(); await sse;
   await send('This run will stall again before the restart.');
   await until(async () => (await rows()).filter(r => r.body.type === 'tool-call' && r.body.name === 'open_browser').length >= 3, 'third run started');
+  await until(async () => (await rows()).findLast(r => r.body.type === 'tool-call')?.body.status === 'error', 'failed step committed before restart');
+  const interruptedJobId = (await rows()).findLast(r => r.body.type === 'tool-call').body.jobId;
+  const ledger = () => {
+    const db = new Database(env.DB_PATH, { readonly: true });
+    try { return {
+      job: db.prepare('SELECT state,resume_count FROM agent_jobs WHERE id=?').get(interruptedJobId),
+      dispatches: db.prepare('SELECT call_id,tool,state FROM tool_dispatches WHERE job_id=? ORDER BY call_id').all(interruptedJobId),
+      jobs: db.prepare('SELECT id FROM agent_jobs WHERE bot_id=? ORDER BY id').all(bot.id),
+    }; } finally { db.close(); }
+  };
+  const beforeRestart = ledger();
+  assert.deepEqual(beforeRestart.dispatches.map(d => [d.tool, d.state]), [['open_browser', 'failed']]);
   server.kill('SIGKILL'); await once(server, 'exit');
   // Boot like production: startup recovery runs with the scheduler.
+  const restartedAt = Date.now();
   start({ SWARM_NO_SCHEDULER: '0' }); await ready();
   await until(async () => (await rows()).some(r => r.body.type === 'notice' && /restart/.test(r.body.text)), 'restart notice');
   const after = await rows();
   const lastPrompt = after.findLast(r => r.body.type === 'message' && r.body.role === 'user').seq;
   const recovered = after.filter(r => r.seq > lastPrompt && r.body.type === 'notice');
   assert.ok(recovered.length >= 1, 'a notice explains the interruption');
+  const resumed = recovered.find(r => r.body.jobId === interruptedJobId && r.body.resumed);
+  assert.ok(resumed, 'durable recovery explains that the original job resumed');
+  await until(async () => { const state = await live(); return state.isRunning && state.runId === interruptedJobId; }, 'same job resumes', 50);
+  assert.equal(ledger().job.resume_count, beforeRestart.job.resume_count + 1, 'one automatic continuation');
+  const retryWhileRunning = await fetch(`${origin}/api/bots/${bot.id}/rows/${resumed.seq}/retry`, { method: 'POST', headers });
+  assert.equal(retryWhileRunning.status, 409, 'Retry cannot start a second copy of a resumed run');
+  assert.equal((await retryWhileRunning.json()).code, 'not_retryable');
+  const continuationFailure = async () => (await rows()).find(r => r.body.type === 'notice' && r.body.jobId === interruptedJobId && r.body.terminal && /no progress/.test(r.body.text));
+  await until(async () => !!await continuationFailure(), 'resumed run stall notice', 250);
+  assert.ok(Date.now() - restartedAt < STALL_MS + 20_000, 'the resumed run also ends within the watchdog deadline');
+  assert.deepEqual((await continuationFailure()).body.retry, { text: 'This run will stall again before the restart.' });
+  assert.deepEqual((await continuationFailure()).body.recovery.activity.map(step => [step.label, step.status]), [['Browsing a site', 'error']], 'the resumed failure retains the original failed step for review');
+  await until(async () => !(await live()).isRunning, 'resumed run settles', 50);
+  const settled = ledger();
+  assert.ok(!['queued', 'running'].includes(settled.job.state), 'the original durable job is terminal');
+  assert.deepEqual(settled.dispatches, beforeRestart.dispatches, 'recovery did not repeat the failed tool or dispatch new work');
+  assert.deepEqual(settled.jobs, beforeRestart.jobs, 'recovery and the refused Retry created no second job');
   // Background (internal) jobs the scheduler may start are hidden from the chat, as before.
   const state = await live();
   assert.ok(!state.isRunning || state.audience === 'internal' || state.runId !== after.findLast(r => r.body.type === 'notice').body.jobId, 'no endless spinner for the interrupted request after a restart');

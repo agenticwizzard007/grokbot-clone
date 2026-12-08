@@ -19,21 +19,24 @@ const { createBot } = await import('../server/src/bots.js');
 const { listRows, getLive } = await import('../server/src/store.js');
 const { enqueue, interrupt, settleAgentJobs } = await import('../server/src/agent/loop.js');
 const { llmClient } = await import('../server/src/lib/llm.js');
-const { isOn } = await import('../server/src/lib/flags.js');
+const { setOverride } = await import('../server/src/lib/flags.js');
 const app = new Hono().route('/api', api);
 const login = await app.request('/api/auth/dev', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'stop-fixture@example.test', name: 'QA account' }) });
 const cookie = login.headers.get('set-cookie')!.split(';')[0];
 const { user } = await (await app.request('/api/auth/me', { headers: { cookie } })).json() as any;
 db.prepare("INSERT INTO policies(user_id,tool,mode) VALUES(?,?,'always_allow')").run(user.id, 'GMAIL_FETCH_EMAILS');
-let mode = 'slow', calls = 0;
+db.prepare("INSERT INTO policies(user_id,tool,mode) VALUES(?,?,'always_allow')").run(user.id, 'GMAIL_SEND_EMAIL');
+setOverride(user.id, 'chat_restart_recovery', 'on');
+let mode = 'slow', calls = 0, slug = 'GMAIL_FETCH_EMAILS';
 mock.method(llmClient(360_000).responses, 'create', async () => (async function* () {
-  const output = mode === 'empty' ? [] : calls++ === 0 ? [{ type: 'function_call', call_id: 'fixture-call', name: 'SWARM_APPS_EXECUTE', arguments: JSON.stringify({ connectionId: 'fixture-gmail', revision: 1, tool_slug: 'GMAIL_FETCH_EMAILS', arguments: { scenario: mode } }) }]
+  if (slug === 'GMAIL_SEND_EMAIL' && calls > 0) throw Object.assign(new Error('Provider rejected the continuation'), { status: 400 });
+  const output = mode === 'empty' ? [] : calls++ === 0 ? [{ type: 'function_call', call_id: 'fixture-call', name: 'SWARM_APPS_EXECUTE', arguments: JSON.stringify({ connectionId: mode === 'not-connected' ? 'missing-connection' : 'fixture-gmail', revision: 1, tool_slug: slug, arguments: { scenario: mode } }) }]
     : [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Local fixture read completed.' }] }];
   yield { type: 'response.completed', response: { output } };
 })());
 after(async () => { await settleAgentJobs(); mock.restoreAll(); db.close(); fs.rmSync(temp, { recursive: true, force: true }); });
-function bot(scenario: string) {
-  mode = scenario; calls = 0;
+function bot(scenario: string, tool = 'GMAIL_FETCH_EMAILS') {
+  mode = scenario; calls = 0; slug = tool;
   const bot = createBot(user.id, { name: 'Stop fixture' });
   db.prepare("UPDATE bot_setups SET onboarding_status='active',confirmed_at=? WHERE bot_id=?").run(Date.now(), bot.id);
   return bot.id;
@@ -49,11 +52,7 @@ for (const scenario of ['failed', 'expired', 'timeout', 'gateway-timeout', 'empt
     const rows = listRows(id), notice = rows.find(r => r.body.type === 'notice' && r.body.terminal)?.body as any;
     assert.equal(notice?.tone, 'error');
     assert.match(notice.text, scenario === 'empty' ? /without a reply/i : scenario.includes('timeout') ? /Gmail:.*timed out/ : scenario === 'expired' ? /Gmail:.*rejected authorization/ : /Gmail:.*could not be completed/);
-    if (scenario !== 'empty' && isOn('chat_restart_recovery', user.id)) {
-      assert.equal(notice.retry, undefined);
-      assert.ok(notice.recovery.activity.some((step: any) => step.status === 'uncertain'));
-      assert.match(notice.text, /must be checked/);
-    } else assert.deepEqual(notice.retry, { text: 'Read the local fixture.' });
+    assert.deepEqual(notice.retry, { text: 'Read the local fixture.' });
     assert.doesNotMatch(notice.text, /Stopped\.|private fixture/);
     assert.equal(getLive(id).isRunning, false);
   });
@@ -85,9 +84,47 @@ for (const source of ['user', 'system'] as const) {
     assert.equal(notice.terminal, true);
     assert.match(notice.text, source === 'user' ? /You stopped/ : /server action.*retry/);
     assert.equal(notice.tone, source === 'user' ? 'info' : 'error');
-    assert.equal(!!notice.retry, source !== 'user' && !isOn('chat_restart_recovery', user.id));
+    assert.equal(!!notice.retry, source !== 'user');
   });
 }
+
+// A failed read can be repeated; a send whose response was lost cannot. Exercise the real adapter and loop ledger.
+for (const [scenario, state] of [
+  ['slow', 'completed'], ['failed', 'uncertain'], ['timeout', 'uncertain'], ['gateway-timeout', 'uncertain'],
+  ['network', 'uncertain'], ['provider', 'uncertain'], ['expired', 'failed'], ['access', 'failed'],
+  ['validation', 'failed'], ['not-found', 'failed'], ['rate-limit', 'failed'], ['not-connected', 'failed'],
+] as const) {
+  test(`S-01: GMAIL_SEND_EMAIL ${scenario} records ${state} and gates Retry by the external outcome`, async () => {
+    const id = bot(scenario, 'GMAIL_SEND_EMAIL'), text = 'Send the fixture email.';
+    const jobId = enqueue(id, { type: 'user', text }); await settleAgentJobs();
+    const row = listRows(id).find(r => r.body.type === 'notice' && r.body.terminal)!;
+    assert.equal(row.body.type, 'notice');
+    if (row.body.type !== 'notice') assert.fail();
+    assert.equal((db.prepare('SELECT state FROM tool_dispatches WHERE job_id=?').get(jobId) as any).state, state);
+    assert.equal((db.prepare('SELECT status FROM job_checkpoint_steps WHERE job_id=?').get(jobId) as any).status, state);
+    if (state === 'failed') assert.deepEqual(row.body.retry, { text });
+    else {
+      assert.equal(row.body.retry, undefined);
+      assert.equal(row.body.recovery?.jobId, jobId);
+      assert.deepEqual(row.body.recovery?.activity.map(s => s.status), [state === 'completed' ? 'done' : 'uncertain']);
+      assert.match(row.body.text, /must be checked/);
+      // A stale Retry button cannot bypass the same write fence at admission.
+      (await import('../server/src/store.js')).updateRow(id, row.seq, { ...row.body, retry: { text } });
+      const response = await app.request(`/api/bots/${id}/rows/${row.seq}/retry`, { method: 'POST', headers: { cookie } });
+      assert.equal(response.status, 409);
+      assert.equal((await response.json() as any).code, 'not_retryable');
+      assert.equal((db.prepare('SELECT count(*) n FROM agent_jobs WHERE bot_id=?').get(id) as any).n, 1);
+    }
+  });
+}
+
+for (const scenario of ['network', 'provider', 'validation', 'not-connected']) test(`S-01: read-only ${scenario} keeps Retry`, async () => {
+  const id = bot(scenario), text = 'Read the local fixture.';
+  const jobId = enqueue(id, { type: 'user', text }); await settleAgentJobs();
+  const notice = listRows(id).find(r => r.body.type === 'notice' && r.body.terminal)?.body as any;
+  assert.deepEqual(notice.retry, { text });
+  assert.equal((db.prepare('SELECT state FROM tool_dispatches WHERE job_id=?').get(jobId) as any).state, 'failed');
+});
 
 for (const scenario of ['denied', 'timeout', 'network'] as const) {
   test(`S-02: voice session ${scenario} returns a safe reason and creates no call`, async t => {
