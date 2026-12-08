@@ -99,8 +99,25 @@ export function clearSentAttachments(draftKey: string, uploadIds: string[]) {
   write(draftKey, list.filter(a => !a.uploadId || !sent.has(a.uploadId)));
 }
 
+export const getDraftAttachments = (draftKey: string) => drafts.get(draftKey) ?? EMPTY;
+
+/** Recreate ready chips after reload using the existing uploads, without uploading another copy. */
+export function restoreDraftAttachments(draftKey: string, botId: string, ids: string[], names: string[], sizes: number[] = []) {
+  const current = getDraftAttachments(draftKey);
+  const missing = ids.flatMap((uploadId, index) => {
+    if (current.some(file => file.uploadId === uploadId)) return [];
+    const name = names[index] ?? 'Attachment';
+    const file = new File([], name);
+    const image = isImageFile(file);
+    return [{ key: `a${++sequence}`, botId, file, name, size: sizes[index] ?? 0, image,
+      previewUrl: image ? `/api/uploads/${encodeURIComponent(uploadId)}/content` : undefined,
+      status: 'ready' as const, progress: 1, retryable: false, uploadId }];
+  });
+  if (missing.length) write(draftKey, [...current, ...missing]);
+}
+
 export function useDraftAttachments(draftKey: string) {
-  const items = useSyncExternalStore(subscribe, () => drafts.get(draftKey) ?? EMPTY);
+  const items = useSyncExternalStore(subscribe, () => getDraftAttachments(draftKey));
   const ready = items.filter(a => a.status === 'ready' && a.uploadId);
   return {
     items,

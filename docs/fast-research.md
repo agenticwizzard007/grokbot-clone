@@ -52,11 +52,25 @@ even when `queries` or a search provider are configured. It deduplicates URLs,
 reads up to five pages concurrently, and returns at most 1,500 passage characters
 per source plus numbered citation instructions. No search key is needed.
 
-For places, the routing prompt asks for native search (or `search_web`) plus at
-most one `find_places` call, answering directly when that already gives five
-good options. `research_web` is only for specific gaps, and independent calls go
-in the same round instead of a serial native search, `find_places`,
-`research_web` chain. The target is an answer in under 20 seconds.
+For local places, both the routing prompt and CLI wrapper ask for one
+`find_places` call first, with the requested count, landmark/address or city and
+`open_now: true` when requested. `scope: nearby` is for near a landmark/address
+and defaults to 1,500 straight-line meters. `scope: area` (the default) keeps
+the provider's city/area behavior: OSM uses its original 10,000-meter search;
+Google uses a single text search ranked by relevance with no default radius.
+For city/area queries, omit `radius_m` unless the user explicitly requests a
+radius. Optional `center: {lat, lon}` from the user or a previous tool skips
+geocoding when an anchor is needed; coordinates must not be guessed. Replies
+must check `distance_m` when a radius applies and never expand it to fill the count.
+When ratings or hours are requested, enrich the returned named candidates and
+exact branches with one web-search step: batch queries in parallel where the
+provider supports it, or use one combined query. Swarm MCP callbacks are
+serialized, so individual MCP searches are not a parallel enrichment step.
+Then answer with the requested count of nearby results, sourced ratings/hours
+and explicit uncertainty for missing or unverified evidence. Never label
+weekly hours or snippets alone as verified open now. The intended flow is at
+most three model rounds: places, enrichment, answer. The 20-second live target
+remains a post-deploy check, not a measured end-to-end guarantee.
 
 The `browser_navigate` description is a Swarm override applied by
 `scripts/gen-browser-tools.mjs` (`DESCRIPTION_OVERRIDES`), so regenerating
@@ -69,14 +83,32 @@ twelve-second deadline with searches. Partial results preserve page failures
 separately from unverified search snippets. This bounds tool time; it does not
 establish end-to-end model response p50 latency.
 
-`find_places` geocodes with Nominatim and queries nearby OSM amenities with
-Overpass. Overpass failure or empty results falls back to bounded Nominatim
+Without a Google key, `find_places` geocodes with Nominatim and queries nearby
+OSM amenities with Overpass. A small category table covers pharmacy (including
+chemist and 24-hour pharmacy), hospital, clinic, ATM, cafe, restaurant,
+supermarket and fuel. Brand/name queries retain literal name matching.
+Overpass failure or empty results falls back to bounded Nominatim
 search. Nominatim requests use a contact User-Agent, a process-wide queue with
 at least one second between starts, and cached geocodes. OSM results include
 available address, cuisine, website, hours, coordinates and map links, sorted
-by proximity. Missing data and ratings remain null. `GOOGLE_PLACES_API_KEY`
-explicitly opts into paid Places API (New) Text Search, with ratings and review
-counts attributed to Google Maps.
+by proximity after enforcing the radius. Missing data and ratings remain null.
+OSM weekly hours do not verify current status; an open-now request returns these
+candidates separately as `unverified_places`, with no confirmed `places`.
+The response includes named `enrichment.queries` for the next web-search step.
+No Google key is needed or added for this flow. An existing
+`GOOGLE_PLACES_API_KEY` opts into Places API (New) Text Search.
+Google area queries preserve provider relevance order and make one text-search
+request even on a cold cache, with no geocode, location bias or distance cutoff.
+Their `center`, `radius_m` and `distance_m` are null. If an area query explicitly
+specifies `radius_m`, the tool resolves an anchor and filters by distance while
+preserving relevance order. For `scope: nearby`, Google resolves the anchor,
+uses a location bias and DISTANCE ranking, then enforces the radius and sorts
+by distance locally. Both modes include live opening status, ratings and review
+counts in the search response. Only the anchor is cached, never current hours.
+A nearby or explicit-radius query takes two dependent HTTP steps on a cold
+cache, or one when coordinates are supplied or cached.
+No per-place detail reads or automatic browser retries are added. The existing
+twelve-second overall deadline still applies.
 
 Every request uses `safeFetch`, with DNS/IP SSRF checks, bounded response sizes
 and run cancellation. Keyed API calls refuse redirects and put credentials in
@@ -86,10 +118,19 @@ Activity summaries contain queries or URLs, never fetched page text.
 Run the fixture checks with:
 
 ```sh
-node --import tsx --test --test-concurrency=1 tests/research-tools.test.mts tests/native-search.test.mts tests/cli-tool-manifest.test.mts
+node --import tsx --test --test-concurrency=1 tests/local-search.test.mts tests/local-search-turn.test.mts tests/research-tools.test.mts tests/native-search.test.mts tests/cli-tool-manifest.test.mts
 npm run typecheck
 npm run build
 ```
+
+`local-search-turn.test.mts` runs the actual API turn loop and Codex CLI adapter
+with a scripted model, an isolated fixture account, and no Google key. It counts
+model decisions separately from CLI generations, asserts one places call plus
+one combined enrichment search, and checks three nearby results with explicit
+uncertainty. The comparison script uses the routing paragraph saved from
+`de5cfd2f`: broad search, places, then individual enrichment. Its six model
+decisions versus three for the guided script illustrate the flow; they are not
+a reconstruction of the reported live turn or a prediction of model behavior.
 
 The manual live smoke is separate from CI, ignores paid keys and leaves scraping
 off unless explicitly selected:

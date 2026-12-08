@@ -277,12 +277,19 @@ test('Overpass failure falls back to a bounded Nominatim place search without ma
 });
 
 test('Google Places is opted in by key and attributes rating/count/price correctly', async () => {
+  let calls = 0;
   const place = { displayName: { text: 'Fixture Sushi' }, formattedAddress: 'Fixture Street', location: { latitude: 50.08, longitude: 14.42 }, rating: 4.5, userRatingCount: 42, priceLevel: 'PRICE_LEVEL_MODERATE', googleMapsUri: 'https://maps.google.com/fixture', websiteUri: 'https://sushi.example.test', regularOpeningHours: { weekdayDescriptions: ['Monday: 11:00-22:00'] } };
   const client = createResearchClient({ config: () => ({ googlePlacesKey: 'fixture-places' }), fetch: async (url, options) => {
+    calls++;
     assert.equal(url, 'https://places.googleapis.com/v1/places:searchText'); assert.equal(options.headers!['x-goog-api-key'], 'fixture-places');
-    assert.equal(options.redirect, 'error'); assert.equal(JSON.parse(options.body!).pageSize, 10); return response(url, { places: [place] });
+    assert.equal(options.redirect, 'error');
+    const body = JSON.parse(options.body!);
+    assert.equal(body.textQuery, 'sushi near Fixture City'); assert.equal(body.pageSize, 10);
+    assert.equal(body.rankPreference, 'RELEVANCE'); assert.equal(body.locationBias, undefined);
+    return response(url, { places: [place] });
   } });
   const found = await client.findPlaces({ query: 'sushi', near: 'Fixture City', limit: 99 });
+  assert.equal(calls, 1);
   assert.equal(found.places[0].rating, 4.5); assert.equal(found.places[0].rating_source, 'Google Maps'); assert.equal(found.places[0].user_rating_count, 42);
   assert.equal(found.places[0].price_level, 'PRICE_LEVEL_MODERATE'); assert.match(found.attribution, /Google Maps/);
   assert.equal(shapeGooglePlaces([{ ...place, rating: undefined }])[0].rating_source, null);
