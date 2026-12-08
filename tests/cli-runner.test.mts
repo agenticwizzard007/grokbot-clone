@@ -629,7 +629,7 @@ for (const provider of ['codex', 'claude']) for (const webSearch of [undefined, 
 for (const provider of ['codex', 'claude']) test(`${provider}: native search events preserve structured output and measured usage`, async t => {
   const events = provider === 'codex' ? [
     { type: 'item.started', item: { id: 'search_1', type: 'web_search', query: 'fixture sushi Prague' } },
-    { type: 'item.completed', item: { id: 'search_1', type: 'web_search', query: 'fixture sushi Prague' } },
+    { type: 'item.completed', item: { id: 'search_1', type: 'web_search', query: 'fixture sushi Prague', results: [{ title: 'Fixture sushi', url: 'https://example.test/sushi' }] } },
     { type: 'turn.completed', usage: { input_tokens: 20, cached_input_tokens: 12, output_tokens: 4 } },
   ] : [
     { type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'search_1', name: 'WebSearch', input: { query: 'fixture sushi Prague' } }] } },
@@ -644,6 +644,7 @@ for (const provider of ['codex', 'claude']) test(`${provider}: native search eve
   assert.equal(result.usage_status, 'complete');
   assert.equal(result.usage.input_tokens, 20); assert.equal(result.usage.output_tokens, 4);
   if (provider === 'codex') assert.equal(result.usage.input_tokens_details.cached_tokens, 12);
-  assert.deepEqual(searches, ['in_progress', 'completed'].map(status => ({ id: 'search_1', status, query: 'fixture sushi Prague' })));
+  assert.deepEqual(searches, ['in_progress', 'completed'].map(status => ({ id: 'search_1', status, query: 'fixture sushi Prague',
+    ...(status === 'completed' ? { result: provider === 'claude' ? 'fixture source https://example.test/sushi' : JSON.stringify([{ title: 'Fixture sushi', url: 'https://example.test/sushi' }]) } : {}) })));
   assert.ok(progress.includes('searching'));
 });

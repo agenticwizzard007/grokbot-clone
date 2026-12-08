@@ -85,16 +85,18 @@ export function usageCliProviders(userId: string): CliProvider[] {
  * belongs to another connected plan runs on that plan, so choosing it never changes any other agent.
  * Billing mode (plan or API) stays an account setting; with per_bot_binding on a Bot may choose its own (agent/binding.ts).
  */
-export function agentCli(userId: string | null | undefined, botId: string | null | undefined): CliProvider | null {
+export function agentCli(userId: string | null | undefined, botId: string | null | undefined, draftModel?: string | null): CliProvider | null {
   // per_bot_binding on (S16): a run reads the binding pinned at admission; outside a run, the Bot's own billing choice.
   const bound = userId && botId ? boundCli(userId, botId) : undefined;
-  return bound !== undefined ? bound : accountAgentCli(userId, botId);
+  return bound !== undefined ? bound : accountAgentCli(userId, botId, draftModel);
 }
 /** The account rule (main): the account's plan, or another connected plan the Bot's saved model belongs to. */
-export function accountAgentCli(userId: string | null | undefined, botId: string | null | undefined): CliProvider | null {
+export function accountAgentCli(userId: string | null | undefined, botId: string | null | undefined, draftModel?: string | null): CliProvider | null {
   const cli = selectedCli(userId);
-  if (!cli || !userId || !botId) return cli;
-  const model = (db.prepare('SELECT model FROM bots WHERE id=? AND user_id=?').get(botId, userId) as { model: string | null } | undefined)?.model;
+  if (!cli || !userId) return cli;
+  // Read-only settings previews can supply a draft, including null to clear the saved model.
+  const model = draftModel !== undefined ? draftModel : botId
+    ? (db.prepare('SELECT model FROM bots WHERE id=? AND user_id=?').get(botId, userId) as { model: string | null } | undefined)?.model : null;
   const other: CliProvider = cli === 'codex' ? 'claude' : 'codex';
   return model?.startsWith(`${other}/`) && connectedCliProviders(userId).includes(other) ? other : cli;
 }
