@@ -33,7 +33,17 @@ import './composer/steer.css';
 const MAX_LINES = 6;
 const drafts = new Map<string, string>();
 const prefilledDrafts = new Set<string>();
-const pendingSends = new Map<string, symbol>();
+interface ComposerSend {
+  originalText: string;
+  attachmentIds: string[];
+  mode: ReturnType<typeof requestMode>;
+  steering: boolean;
+  turnStartedAt: number | null;
+}
+const pendingSends = new Map<string, ComposerSend[]>();
+const isPendingSend = (key: string, text: string, attachmentIds: string[]) => pendingSends.get(key)?.some(
+  send => send.originalText.trim() === text.trim() && send.attachmentIds.join() === attachmentIds.join(),
+);
 const sendErrors = new Map<string, string>();
 const draftListeners = new Set<(key: string) => void>();
 const notifyDraft = (key: string) => draftListeners.forEach(listener => listener(key));
@@ -98,7 +108,7 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
   const compactDetails = useDetailsReplaceChat();
   const onScreen = paneVisible && !(detailsOpen && compactDetails);
   const [text, setText] = useState(() => draftText(draftKey));
-  const [sending, setSending] = useState(() => pendingSends.has(draftKey));
+  const [pendingCount, setPendingCount] = useState(() => pendingSends.get(draftKey)?.length ?? 0);
   const [error, setError] = useState<string | null>(() => sendErrors.get(draftKey) ?? null);
   const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
   const [interim, setInterim] = useState<string | null>(null);
@@ -132,7 +142,7 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
   useEffect(() => {
     const sync = (key: string) => {
       if (key !== draftKey) return;
-      setText(draftText(key)); setSending(pendingSends.has(key)); setError(sendErrors.get(key) ?? null);
+      setText(draftText(key)); setPendingCount(pendingSends.get(key)?.length ?? 0); setError(sendErrors.get(key) ?? null);
     };
     sync(draftKey);
     draftListeners.add(sync);
@@ -278,37 +288,51 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
 
   const send = async (intent: SendIntent = 'send') => {
     const originalText = ref.current?.value ?? text;
-    const t = originalText.trim();
-    const attachmentIds = files.readyIds;
-    if ((!t && !files.items.length) || sending || pendingSends.has(draftKey) || !isActiveComposer(accountId, bot.id)) return;
+    const attachmentIds = [...files.readyIds];
+    if ((!originalText.trim() && !files.items.length) || !isActiveComposer(accountId, bot.id)) return;
     if (files.uploading) { setError('Wait for the files to finish uploading.'); return; }
     if (files.failed) { setError('Remove or retry the files that did not upload.'); return; }
-    const request = Symbol();
-    pendingSends.set(draftKey, request); sendErrors.delete(draftKey);
-    const current = () => useStore.getState().user?.id === accountId && pendingSends.get(draftKey) === request;
-    drafts.set(draftKey, originalText);
-    setSending(true); setError(null);
-    const sentAt = Date.now();
+    if (isPendingSend(draftKey, originalText, attachmentIds)) return;
     // Only text steers; a message with files queues behind the turn.
     const mode = requestMode(intent === 'steer' && files.items.length ? 'queue' : intent, steerFlags, running);
     const turnStartedAt = useStore.getState().live[bot.id]?.startedAt ?? null;
+    const message = { originalText, attachmentIds, mode, steering, turnStartedAt };
+    drafts.set(draftKey, originalText);
+    const pending = pendingSends.get(draftKey);
+    if (pending) {
+      // Keep the submitted snapshot and intent, even if typing continues before the receipt.
+      pending.push(message);
+      notifyDraft(draftKey);
+      return;
+    }
+    const request = [message];
+    pendingSends.set(draftKey, request); sendErrors.delete(draftKey);
+    notifyDraft(draftKey);
+    const current = () => useStore.getState().user?.id === accountId && pendingSends.get(draftKey) === request;
     try {
-      const submission = beginSubmission(draftKey, t, attachmentIds);
-      const sent = await api.send(bot.id, t, submission.id, undefined, attachmentIds, mode);
-      requireSubmissionReceipt(sent, { botId: bot.id, submissionId: submission.id, text: t, room: bot.kind === 'room' });
-      // Render the durable acknowledgement even if the stream is delayed.
-      if (current()) {
+      // New submissions append to this list while a receipt is pending. Admit them in order,
+      // stopping on failure so the current draft stays available for an explicit retry.
+      for (const { originalText, attachmentIds, mode, steering, turnStartedAt } of request) {
+        if (!current()) return;
+        const t = originalText.trim();
+        const sentAt = Date.now();
+        const submission = beginSubmission(draftKey, t, attachmentIds);
+        const sent = await api.send(bot.id, t, submission.id, undefined, attachmentIds, mode);
+        requireSubmissionReceipt(sent, { botId: bot.id, submissionId: submission.id, text: t, room: bot.kind === 'room' });
+        if (!current()) return;
+        // Render the durable acknowledgement even if the stream is delayed.
         useStore.getState().upsertRows(bot.id, sent.row.generation, [sent.row]);
+        if (steering && sent?.steerId) noteSteer(sent.steerId, sent.status ?? 'pending');
+        else if (steering && mode === 'queue' && typeof sent?.row?.seq === 'number') noteQueued(bot.id, sent.row.seq, turnStartedAt);
+        acknowledgeSubmission(draftKey, submission.id);
+        clearSentAttachments(draftKey, attachmentIds);
+        // MF-011: if the event stream stays silent for this Bot, reload its rows once.
+        const botId = bot.id;
+        expectRowsAfterSend(botId, () => { if (useStore.getState().user?.id === accountId) useStore.getState().loadRows(botId).catch(() => {}); }, { since: sentAt });
+        // Notify any newly mounted composer for this bot, preserving drafts edited during the request.
+        if (drafts.get(draftKey) === originalText) drafts.delete(draftKey);
+        notifyDraft(draftKey);
       }
-      if (steering && sent?.steerId) noteSteer(sent.steerId, sent.status ?? 'pending');
-      else if (steering && mode === 'queue' && typeof sent?.row?.seq === 'number') noteQueued(bot.id, sent.row.seq, turnStartedAt);
-      acknowledgeSubmission(draftKey, submission.id);
-      clearSentAttachments(draftKey, attachmentIds);
-      // MF-011: if the event stream stays silent for this Bot, reload its rows once.
-      const botId = bot.id;
-      expectRowsAfterSend(botId, () => { if (useStore.getState().user?.id === accountId) useStore.getState().loadRows(botId).catch(() => {}); }, { since: sentAt });
-      // Notify any newly mounted composer for this bot, preserving drafts edited during the request.
-      if (current() && drafts.get(draftKey) === originalText) drafts.delete(draftKey);
     } catch (e) {
       if (current()) sendErrors.set(draftKey, (e as Error).message || 'Message failed to send');
     } finally {
@@ -402,6 +426,7 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
   }
   const hasText = text.trim().length > 0;
   const hasDraft = hasText || files.items.length > 0;
+  const sendingDraft = pendingCount > 0 && isPendingSend(draftKey, text, files.readyIds);
   // Before a send: no plan or key, so say how to connect one above the composer. When the thread
   // already ends with that prompt (a request ended there), it is not repeated here.
   const accessMissing = useModelAccessMissing(bot.id);
@@ -504,7 +529,7 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
             </button>}
           {steering && coarse && (
             <button type="button" className="composer__cta composer__cta--label composer__queue" onClick={() => send('queue')}
-              disabled={sending || files.uploading || !hasDraft} aria-label="Queue" title="Queue: send after this turn">
+              disabled={sendingDraft || files.uploading || !hasDraft} aria-label="Queue" title="Queue: send after this turn">
               Queue
             </button>
           )}
@@ -514,7 +539,7 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
             </button>
           ) : hasDraft && steering && hasText && !files.items.length ? (
             <button type="button" className="composer__cta composer__cta--label" onClick={() => send('steer')}
-              disabled={sending} aria-label="Steer" title={steerTitle(steerFlags.enterSteers === 'on', coarse)}>
+              disabled={sendingDraft} aria-label="Steer" title={steerTitle(steerFlags.enterSteers === 'on', coarse)}>
               Steer
             </button>
           ) : hasDraft ? (
@@ -522,7 +547,7 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
               type="button"
               className="composer__cta"
               onClick={() => send()}
-              disabled={sending || files.uploading || (!hasText && !files.readyIds.length)}
+              disabled={sendingDraft || files.uploading || (!hasText && !files.readyIds.length)}
               aria-label="Send"
               title="Send (Enter)"
             >
