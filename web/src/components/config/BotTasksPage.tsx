@@ -29,7 +29,7 @@ function BotTasksContent({ bot }: { bot: Bot }) {
   const empty = tasks.tasks !== null && (filter === 'done' || attention.items !== null) && !visible?.length && (!showAttention || !attention.items?.length);
   const addTask = (placement: 'bar' | 'end') => <button className={`cfg-btn cfg-btn--secondary pb-tasks__add pb-tasks__add--${placement}`} type="button" onClick={() => { prefillComposer(bot.id, 'Please add a task: '); openConversation(bot.id); }}><Plus size={16} aria-hidden />Add task</button>;
   return <Section className="pb-tasks">
-    <AgentWorkflowPanel bots={[bot]} botId={bot.id} />
+    <AgentWorkflowPanel bots={[bot]} botId={bot.id} headingLevel={2} />
     <div className="pb-tasks__bar">
       <PriorityNav role="group" label="Task filter">{['Open', 'Done', 'All'].map(label => <button key={label} type="button" aria-pressed={filter === label.toLowerCase()} onClick={() => setFilter(label.toLowerCase())}>{label}</button>)}</PriorityNav>
       {addTask('bar')}

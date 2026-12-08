@@ -164,9 +164,9 @@ function SetupConfiguration({ bot, navigation, userId }: { bot: Bot; navigation?
   // pill is in place from the first paint and the computer status beside it stays put.
   const onboarding = data?.onboarding.status ?? (loading ? bot.onboarding?.status : undefined);
   const tabs = ['responsibilities', 'harness', 'files', 'history'] as const;
-  const header = <>{navigation}<PriorityNav role="tablist" label="Bot configuration sections">
+  const header = <>{navigation}{(loading || data) && <PriorityNav role="tablist" label="Bot configuration sections">
       {tabs.map(value => <button type="button" key={value} role="tab" id={`config-${bot.id}-${value}`} aria-controls={data ? `config-${bot.id}-${value}-panel` : undefined} aria-selected={tab === value} onClick={() => setTab(value)}>{value === 'responsibilities' ? 'Responsibilities' : value === 'harness' ? 'Harness' : value === 'history' ? 'History' : 'Files'}</button>)}
-    </PriorityNav>{bot.kind !== 'room' && <><FlowCompact botId={bot.id} /><BotConnections botId={bot.id} /></>}<div className="pb-setup-status">
+    </PriorityNav>}{bot.kind !== 'room' && <><FlowCompact botId={bot.id} /><BotConnections botId={bot.id} /></>}<div className="pb-setup-status">
     {onboarding && <span className="pb-pill">{onboarding === 'active' ? 'Active' : onboarding === 'review' ? 'Ready for review' : 'Setup interview'}</span>}
     <span className="pb-pill agent-config__computer" role="status"><ComputerStatusLine /></span>
   </div></>;
@@ -192,7 +192,6 @@ function SetupConfiguration({ bot, navigation, userId }: { bot: Bot; navigation?
   const stale = review && (status !== 'review' || review.onboarding.revision !== data.onboarding.revision);
   return <>{header}<div className="details__sections agent-config">
     {error && <p className="cfg-error" role="alert">{error} <button type="button" className="link-btn" onClick={() => setRefresh((v) => v + 1)}>Retry</button></p>}
-
     <div className="agent-config__content" role="tabpanel" id={`config-${bot.id}-responsibilities-panel`} aria-labelledby={`config-${bot.id}-responsibilities`} tabIndex={0} hidden={tab !== 'responsibilities'}>
       {status !== 'active' && <Card className="agent-config__review" role="region" aria-label="Setup status">
         <p>{status === 'review' ? 'Review the setup, then activate.' : 'Define the job in chat.'}</p>

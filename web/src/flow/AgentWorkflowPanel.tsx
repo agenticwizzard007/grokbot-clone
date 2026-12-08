@@ -7,7 +7,7 @@ import { prefillComposer } from '../components/Composer';
 import { WorkflowPlans } from './WorkflowPlans';
 
 /** onSettled: called once the first workflow answer is in (or there is no agent), so a host can hold content below until then. */
-export function AgentWorkflowPanel({ bots, botId, onSettled, hideEmpty = false }: { bots: Bot[]; botId?: string; onSettled?: () => void; hideEmpty?: boolean }) {
+export function AgentWorkflowPanel({ bots, botId, onSettled, hideEmpty = false, headingLevel = 3 }: { bots: Bot[]; botId?: string; onSettled?: () => void; hideEmpty?: boolean; headingLevel?: 2 | 3 }) {
   const userId = useStore(state => state.user?.id);
   const agents = bots.filter(bot => bot.kind !== 'room');
   const [chosen, setChosen] = useState('');
@@ -24,11 +24,11 @@ export function AgentWorkflowPanel({ bots, botId, onSettled, hideEmpty = false }
   // Keep the selector reachable when another Bot may have a saved workflow.
   return <section className="agent-workflow" hidden={empty && (!!botId || agents.length === 1)} aria-label="Agent workflow plan">
     <div className="agent-workflow__select"><label htmlFor={id}>Workflow for</label><select id={id} value={bot.id} disabled={!!botId} onChange={event => setChosen(event.target.value)}>{agents.map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}</select>{!empty && <button type="button" onClick={() => setOpen(value => !value)} aria-expanded={open} aria-controls={`${id}-map`}>{open ? 'Hide map' : 'Show map'}</button>}</div>
-    <div id={`${id}-map`} hidden={!open || empty}><SavedWorkflow key={workflowKey} bot={bot} userId={userId} onSettled={onSettled} onEmpty={onEmpty} /></div>
+    <div id={`${id}-map`} hidden={!open || empty}><SavedWorkflow headingLevel={headingLevel} key={workflowKey} bot={bot} userId={userId} onSettled={onSettled} onEmpty={onEmpty} /></div>
   </section>;
 }
 
-function SavedWorkflow({ bot, userId, onSettled, onEmpty }: { bot: Bot; userId?: string; onSettled?: () => void; onEmpty: (empty: boolean) => void }) {
+function SavedWorkflow({ bot, userId, onSettled, onEmpty, headingLevel }: { headingLevel: 2 | 3; bot: Bot; userId?: string; onSettled?: () => void; onEmpty: (empty: boolean) => void }) {
   const version = useVersion(`setup:${bot.id}`);
   const [data, setData] = useState<AgentSetupView | null>(null);
   const [loading, setLoading] = useState(true);
@@ -62,5 +62,5 @@ function SavedWorkflow({ bot, userId, onSettled, onEmpty }: { bot: Bot; userId?:
   };
   if (loading && !answered.current) return <p className="agent-workflow__state" role="status">Loading the agent's workflow...</p>;
   if (error) return <p className="agent-workflow__state" role="alert">{error}<button type="button" onClick={() => setRefresh(value => value + 1)}>Retry workflow</button></p>;
-  return <WorkflowPlans workflows={data?.manifest.brief.workflows ?? []} onRequest={data ? request : undefined} requestLabel={`Map workflow with ${bot.name}`} />;
+  return <WorkflowPlans headingLevel={headingLevel} workflows={data?.manifest.brief.workflows ?? []} onRequest={data ? request : undefined} requestLabel={`Map workflow with ${bot.name}`} />;
 }
