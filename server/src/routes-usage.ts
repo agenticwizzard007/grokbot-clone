@@ -32,6 +32,7 @@ usageApi.get('/summary', async (c) => {
   const hash = personal?.encrypted_key ? personal.key_hash : canManageServer(user) && env.openrouterKey ? sha256(env.openrouterKey) : null;
   const cached = hash ? providerCache.get(hash)?.report : undefined;
   const summary = planUsageSummary(user.id, Date.now(), 'account', cached && { checkedAt: cached.checkedAt, ...cached.body.openrouter });
+  if (usageRefreshes.has(user.id)) summary.refreshing = true;
   // A missing or due plan reading is fetched in the background; its usage event re-reads this summary.
   void refreshCliUsage(user.id, () => hub.emit(user.id, { type: 'usage' })).catch(() => {});
   if (isTenant && tenantMeteringEnabled()) {
@@ -48,7 +49,7 @@ usageApi.post('/connections/refresh', (c) => {
   if (!usageRefreshes.has(user.id)) {
     const publish = () => hub.emit(user.id, { type: 'usage' });
     const providerRefresh = refreshOpenRouterUsage(user).then(updated => { if (updated) publish(); });
-    const refresh = Promise.allSettled([refreshCliUsage(user.id, publish), providerRefresh]);
+    const refresh = Promise.allSettled([refreshCliUsage(user.id, publish, c.req.query('force') === '1'), providerRefresh]);
     usageRefreshes.set(user.id, refresh.then(() => { usageRefreshes.delete(user.id); }));
   }
   return c.json({ ok: true }, 202);

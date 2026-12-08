@@ -1325,8 +1325,57 @@ function searchResultPayload(result) {
   return { result: value && typeof value === 'object' ? boundedSearchJson(value, SEARCH_RESULT_CHARS) : text.slice(0, SEARCH_RESULT_CHARS), resultTruncated: true };
 }
 
+/** Collect only supplied source URLs. This never guesses a publisher's address. */
+function searchCitations() {
+  const sources = new Map();
+  const add = (raw, title) => {
+    if (typeof raw !== 'string' || raw.length > 2048 || !/^https?:\/\//i.test(raw) || /[\s<>]/.test(raw)) return;
+    try {
+      const url = new URL(raw);
+      if (url.username || url.password || sources.size >= 24) return;
+      const href = url.href.replace(/[()[\]\\]/g, char => '%' + char.charCodeAt(0).toString(16).toUpperCase());
+      if (!sources.has(href)) sources.set(href, typeof title === 'string' && title.trim() ? title : url.hostname);
+    } catch { /* Invalid provider URL. */ }
+  };
+  const collect = value => {
+    let visited = 0;
+    const walk = (item, depth = 0) => {
+      if (++visited > 2048 || depth > 8 || sources.size >= 24) return;
+      if (typeof item === 'string') {
+        for (const match of item.matchAll(/https?:\/\/[^\s<>"`]+/gi)) add(match[0].replace(/[.,;!?)]+$/, ''));
+      } else if (Array.isArray(item)) { for (const child of item) walk(child, depth + 1); }
+      else if (item && typeof item === 'object') {
+        add(item.url, item.title ?? item.document_title);
+        for (const [key, child] of Object.entries(item)) if (key !== 'url' && key !== 'title' && key !== 'document_title') walk(child, depth + 1);
+      }
+    };
+    walk(redactValue(value));
+  };
+  return {
+    collect,
+    reply(text) {
+      let body;
+      try { body = JSON.parse(text); } catch { return text; }
+      // Only the final chat envelope, never arbitrary output schemas or pending tool actions.
+      if (typeof body?.text !== 'string' || !body.text.trim() || !Array.isArray(body.tool_calls) || body.tool_calls.length) return text;
+      // Redact URLs before Markdown punctuation is attached: the text redactor treats a closing
+      // parenthesis as part of a secret query value. Preserve that delimiter and encode the marker.
+      body.text = body.text.replace(/https?:\/\/[^\s<>"`]+/gi, value => {
+        const suffix = value.match(/[.,;!?)]+$/)?.[0] ?? '';
+        const url = suffix ? value.slice(0, -suffix.length) : value;
+        return redactText(url).replace(/[()[\]\\]/g, char => '%' + char.charCodeAt(0).toString(16).toUpperCase()) + suffix;
+      });
+      const missing = [...sources].filter(([url]) => !body.text.includes(url) && !body.text.includes(url.replace(/%5B/gi, '[').replace(/%5D/gi, ']').replace(/%28/gi, '(').replace(/%29/gi, ')')));
+      if (missing.length) body.text += '\n\nSources:\n' + missing.map(([url, title]) =>
+        `- [${title.replace(/[\r\n]+/g, ' ').slice(0, 120).replace(/[\\\[\]]/g, '\\$&')}](${url})`).join('\n');
+      return JSON.stringify(body);
+    },
+  };
+}
+
 /** Native search is reporting only; Swarm action execution still goes through MCP. */
 export function nativeSearchObserver(provider, onSearch, onProgress) {
+  const citations = searchCitations();
   const searches = new Map();
   const report = (id, status, query, result) => {
     if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,256}$/.test(id)) return;
@@ -1338,10 +1387,12 @@ export function nativeSearchObserver(provider, onSearch, onProgress) {
     // Retain at most 512 small metadata records, never completed result bodies.
     searches.set(id, search);
     if (!previous) onProgress?.('searching');
+    if (status === 'completed' && result != null) citations.collect(result);
     onSearch?.({ ...search, ...(status !== 'in_progress' && result != null ? searchResultPayload(result) : {}) });
   };
-  return event => {
+  const observe = event => {
     if (provider === 'codex') {
+      if (event?.type === 'item.completed' && event.item?.type === 'agent_message') citations.collect(event.item.annotations);
       if (!['item.started', 'item.updated', 'item.completed'].includes(event?.type) || event.item?.type !== 'web_search') return;
       const item = event.item;
       report(item.id, event.type === 'item.completed' ? (item.status === 'failed' ? 'failed' : 'completed') : 'in_progress', item.query ?? item.action?.query ?? item.action?.queries?.join('; '), item.results);
@@ -1351,10 +1402,13 @@ export function nativeSearchObserver(provider, onSearch, onProgress) {
     if (partial?.type === 'content_block_start' && partial.content_block?.type === 'tool_use' && partial.content_block.name === 'WebSearch') onProgress?.('searching');
     if (!Array.isArray(event?.message?.content)) return;
     for (const block of event.message.content) {
-      if (event.type === 'assistant' && block?.type === 'tool_use' && block.name === 'WebSearch') report(block.id, 'in_progress', block.input?.query);
-      if (event.type === 'user' && block?.type === 'tool_result' && searches.has(block.tool_use_id)) report(block.tool_use_id, block.is_error ? 'failed' : 'completed', undefined, block.content);
+      if (event.type === 'assistant' && block?.type === 'text') citations.collect(block.citations ?? block.annotations);
+      if (event.type === 'assistant' && ((block?.type === 'tool_use' && block.name === 'WebSearch') || (block?.type === 'server_tool_use' && block.name === 'web_search'))) report(block.id, 'in_progress', block.input?.query);
+      if (((event.type === 'user' && block?.type === 'tool_result') || (event.type === 'assistant' && block?.type === 'web_search_tool_result')) && searches.has(block.tool_use_id)) report(block.tool_use_id, block.is_error || block.content?.type === 'web_search_tool_result_error' ? 'failed' : 'completed', undefined, block.content);
     }
   };
+  observe.citeReply = citations.reply;
+  return observe;
 }
 
 /** Codex exec emits whole items, not reply tokens: report what it is doing instead. */
@@ -1490,7 +1544,8 @@ async function generateCodex(params, options, cwd, signal) {
   // Codex exec has no reply token events; its item events become progress for the app.
   const progress = typeof options.onProgress === 'function'
     ? jsonLines(options.plainProgress === true ? plainCodexProgress(options.onProgress) : codexProgress(throttled(options.onProgress, 250))) : undefined;
-  const search = params.webSearch === true ? jsonLines(nativeSearchObserver('codex', options.onSearch, options.onProgress)) : undefined;
+  const searchObserver = params.webSearch === true ? nativeSearchObserver('codex', options.onSearch, options.onProgress) : undefined;
+  const search = searchObserver ? jsonLines(searchObserver) : undefined;
   const onStdout = chunk => { options.nativeUsage?.observe(chunk); progress?.(chunk); search?.(chunk); return false; };
   const output = await execute(executable('codex', options), args, { cwd, env: childEnvironment(options.env), signal, input: params.prompt, onStdout });
   aborted(signal);
@@ -1506,7 +1561,8 @@ async function generateCodex(params, options, cwd, signal) {
   if (!samples.length) throw new RunnerError('Codex returned no completed generation.');
   const accounting = measuredCliUsage('codex', samples, true);
   options.nativeUsage?.complete(accounting);
-  return { ...(params.model ? { model: params.model } : {}), text: structuredText(await readBounded(outputFile, MAX_BYTES - output.bytes), 'codex'),
+  const text = structuredText(await readBounded(outputFile, MAX_BYTES - output.bytes), 'codex');
+  return { ...(params.model ? { model: params.model } : {}), text: searchObserver ? searchObserver.citeReply(text) : text,
     ...accounting };
 }
 
@@ -1519,7 +1575,7 @@ async function generateClaude(params, options, cwd, signal) {
     '--system-prompt', options.nativeMcp
       ? 'You are the stateless reasoning engine for Swarm. Follow the supplied conversation roles. Use the registered Swarm MCP tools for Swarm actions and consume their results in this generation. Only application tool results establish execution outcomes. Return the requested final JSON schema with text and an empty tool_calls array.'
       : 'You are the stateless reasoning engine for Swarm. Follow the supplied conversation roles and return the requested JSON schema. Available Swarm tools are actions for the outer application, not native CLI tools. Put requested actions in tool_calls with JSON-encoded arguments, then stop so Swarm can execute them. Do not attempt native tool_use calls for Swarm actions, use local tools, or infer that a Swarm action is unavailable from the CLI tool registry. Only supplied application tool results establish execution outcomes.'];
-  if (params.webSearch === true) args[args.indexOf('--system-prompt') + 1] += ' Native WebSearch is allowed for public information. Cite source URLs in your reply. Fetch pages with Swarm fetch_url; use Swarm browser tools for interactive pages.';
+  if (params.webSearch === true) args[args.indexOf('--system-prompt') + 1] += ' Native WebSearch is allowed for public information. Cite known sources as Markdown links [source name](https://source-url) in your reply text. Publisher names and native citation markers alone are not links. Never invent URLs. Fetch pages with Swarm fetch_url; use Swarm browser tools for interactive pages.';
   const allowedTools = [...(options.nativeMcp ? params.nativeTools.map(tool => `mcp__swarm__${tool.name}`) : []), ...(params.webSearch === true ? ['WebSearch'] : [])];
   if (allowedTools.length) args.push('--allowedTools', allowedTools.join(','));
   // Partial messages let the app show the reply while Claude writes it.
@@ -1591,7 +1647,7 @@ async function generateClaude(params, options, cwd, signal) {
   const accounting = measuredClaudeResult(result);
   options.nativeUsage?.complete(accounting);
   const actualModels = Object.keys(result.modelUsage ?? {});
-  return { ...(actualModels.length === 1 || params.model ? { model: actualModels.length === 1 ? actualModels[0] : params.model } : {}), text, ...accounting };
+  return { ...(actualModels.length === 1 || params.model ? { model: actualModels.length === 1 ? actualModels[0] : params.model } : {}), text: search ? search.citeReply(text) : text, ...accounting };
 }
 
 /** Generate JSON text using subscription auth. Options never come from the server. */

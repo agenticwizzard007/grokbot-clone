@@ -88,3 +88,20 @@ test('web-7: importing artifacts on a fresh database initializes jobs and routin
   const columns = db.prepare('PRAGMA table_info(routine_executions)').all() as { name: string }[];
   assert.ok(columns.some(column => column.name === 'hold_reason'));
 });
+
+test('the library total matches all pages for one bot and includes other bots only in the global view', async () => {
+  const { artifactLibrary } = await import('../server/src/deliverables/collaboration.js');
+  const { listArtifacts } = await import('../server/src/deliverables/artifacts.js');
+  for (const id of ['count_bot', 'count_other']) db.prepare('INSERT INTO bots(id,user_id,name,created_at,updated_at) VALUES(?,?,?,?,?)').run(id, 'stranger', id, Date.now(), Date.now());
+  for (let i = 0; i < 19; i++) recordArtifact({ userId: 'stranger', botId: 'count_bot', filename: `${i}.txt`, content: 'Fixture' });
+  for (let i = 0; i < 34; i++) recordArtifact({ userId: 'stranger', botId: 'count_other', filename: `${i}.txt`, content: 'Fixture' });
+  assert.equal(artifactLibrary('stranger', 0, 'count_bot').total, 19);
+  assert.equal(artifactLibrary('stranger').total, 53);
+  for (let i = 19; i < 125; i++) recordArtifact({ userId: 'stranger', botId: 'count_bot', filename: `${i}.txt`, content: 'Fixture' });
+  assert.equal(listArtifacts('stranger', 'count_bot').length, 100, 'the delivery list is capped and cannot supply the summary count');
+  const first = artifactLibrary('stranger', 0, 'count_bot');
+  const all = [...first.artifacts, ...artifactLibrary('stranger', 60, 'count_bot').artifacts, ...artifactLibrary('stranger', 120, 'count_bot').artifacts];
+  assert.equal(first.total, 125);
+  assert.equal(new Set(all.map(file => file.id)).size, first.total);
+  assert.ok(all.every(file => file.botId === 'count_bot'));
+});

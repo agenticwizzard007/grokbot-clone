@@ -264,3 +264,38 @@ test('CLI native-search prompt routes local places through one distance-checked 
     assert.equal(schema.properties.open_now.type, 'boolean');
   }
 });
+
+test('Claude server search tool results retain redacted source URLs in the RESULT event', () => {
+  const bot = createBot('search_fixture', { name: 'Claude server search fixture' });
+  const log = nativeSearchLog(bot.id, { audience: 'user' });
+  const observe = nativeSearchObserver('claude', value => log.observe(value));
+  observe({ type: 'assistant', message: { content: [
+    { type: 'server_tool_use', id: 'server-search', name: 'web_search', input: { query: 'markets' } },
+    { type: 'web_search_tool_result', tool_use_id: 'server-search', content: [{ type: 'web_search_result', title: 'Bloomberg', url: 'https://example.test/markets?token=synthetic-secret' }] },
+  ] } });
+  const events = botActivity('search_fixture', bot.id);
+  assert.equal(events.length, 1);
+  assert.equal(events[0].status, 'done');
+  assert.match(events[0].result!, /https:\/\/example.test\/markets/);
+  assert.doesNotMatch(events[0].result!, /synthetic-secret/);
+});
+
+for (const provider of ['codex', 'claude']) test(`${provider}: reply citations use only known safe sources and preserve pending actions`, () => {
+  const observe = nativeSearchObserver(provider, () => {});
+  const sources = [{ title: 'Source', url: 'https://example.test/a(b)?token=synthetic-secret' },
+    { title: 'Unsafe', url: 'javascript:alert(1)' }, { title: 'Credentials', url: 'https://user:password@example.test/private' },
+    { title: 'Local', url: 'file:///private' }];
+  if (provider === 'codex') observe({ type: 'item.completed', item: { id: 'cite', type: 'web_search', results: sources } });
+  else {
+    observe({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'cite', name: 'WebSearch', input: { query: 'source' } }] } });
+    observe({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'cite', content: sources }] } });
+  }
+  const reply = JSON.parse(observe.citeReply(JSON.stringify({ text: 'Source reports growth.', tool_calls: [] })));
+  assert.match(reply.text, /\[Source\]\(https:\/\/example.test\/a%28b%29\?token=%5Bredacted%5D\)/);
+  assert.doesNotMatch(reply.text, /synthetic-secret|javascript:|file:|private|password/);
+  assert.equal(observe.citeReply(JSON.stringify(reply)), JSON.stringify(reply), 'already cited URLs are not repeated');
+  const pending = JSON.stringify({ text: 'Checking.', tool_calls: [{ name: 'fetch_url', arguments: '{}' }] });
+  assert.equal(observe.citeReply(pending), pending);
+  const unrelated = JSON.stringify({ answer: 'Structured output' });
+  assert.equal(observe.citeReply(unrelated), unrelated);
+});

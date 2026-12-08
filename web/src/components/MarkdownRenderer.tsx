@@ -3,6 +3,7 @@ import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkBreaks from 'remark-breaks';
 import { inAppHash } from '../lib/savedFiles';
+import { externalHref } from '../lib/externalLinks';
 import { urlLabel } from '../lib/linkLabel';
 
 /**
@@ -15,6 +16,8 @@ function linkLabel(children: React.ReactNode, href: string | undefined): React.R
 }
 
 function MarkdownLink({ node: _n, children, ...props }: React.ComponentProps<'a'> & { node?: unknown }) {
+  const local = inAppHash(props.href) || (props.href && /^\/(?!\/)[^\u0000-\u0020\\]*$/.test(props.href) ? props.href : undefined);
+  if (!local && !externalHref(props.href)) return <>{children}</>;
   // Hash navigation keeps the transcript and its Back history in this tab.
   return <a {...props} target={inAppHash(props.href) ? undefined : '_blank'} rel="noreferrer noopener">{linkLabel(children, props.href)}</a>;
 }

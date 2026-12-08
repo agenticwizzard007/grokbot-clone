@@ -1,4 +1,4 @@
-import { Card } from '../layout';
+import { Card, Row, Section } from '../layout';
 import { Boxes, ChevronRight } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { AgentSetupView, Bot } from '@shared/types';
@@ -6,7 +6,7 @@ import { useConfigUI, useVersion } from '../../configStore';
 import { useStore } from '../../store';
 import { ApiError } from '../../lib/api';
 import { configApi } from '../../lib/configApi';
-import { deliverablesApi } from '../../lib/deliverablesApi';
+import { artifactApi } from '../../artifacts/api';
 import { settingsRead } from '../../lib/settingsReads';
 import { setupResourceText } from './setupResources';
 import { SetupConnectionHelp } from './SetupConnectionHelp';
@@ -21,9 +21,8 @@ export function FilesSummary({ bot, onReports }: { bot: Bot; onReports: () => vo
     const controller = new AbortController();
     const current = () => !controller.signal.aborted && useStore.getState().user?.id === userId;
     setReports('Loading artifacts…'); setSetup(undefined); setSetupError('');
-    void settingsRead(signal => deliverablesApi.list(bot.id, signal), controller.signal).then(({ artifacts }) => {
-      const count = artifacts.filter(file => file.botId === bot.id).length;
-      if (current()) setReports(count === 1 ? '1 artifact' : count ? `${count} artifacts` : 'No artifacts yet');
+    void settingsRead(signal => artifactApi.library(bot.id, 0, signal), controller.signal).then(({ total }) => {
+      if (current()) setReports(total === 1 ? '1 artifact from this bot' : total ? `${total} artifacts from this bot` : 'No artifacts from this bot yet');
     }).catch(() => { if (current()) setReports('Could not load artifacts.'); });
     if (bot.kind !== 'room') void settingsRead(signal => configApi.agentSetup(bot.id, signal), controller.signal).then(value => {
       if (current()) setSetup(value);
@@ -42,10 +41,12 @@ export function FilesSummary({ bot, onReports }: { bot: Bot; onReports: () => vo
       <span className="pb-entry-card__text"><strong>Artifacts</strong><span role="status">{reports}</span></span>
       <ChevronRight size={18} className="pb-entry-card__chevron" aria-hidden />
     </button></Card>
-    {bot.kind !== 'room' && <details className="pb-disclosure"><summary>Saved setup</summary>
-      <p role="status">{setupError || (setup === undefined ? 'Checking saved setup...' : hasSetup ? 'Saved configuration' : 'No saved setup yet.')}</p>
-      {resources.map((text, index) => <p key={index}>{text}</p>)}<SetupConnectionHelp text={resources.join('\n')} />
-      <button className="cfg-btn cfg-btn--secondary" type="button" onClick={() => useConfigUI.getState().setDetailsTab('configuration')}>View setup</button>
-    </details>}
+    {bot.kind !== 'room' && <Section title="Saved setup">
+      <Card><Row title="Configuration and connection notes for this bot."
+        subtitle={<span role="status">{setupError || (setup === undefined ? 'Checking saved setup...' : hasSetup ? 'Saved configuration is available in Setup.' : 'No saved setup yet.')}</span>}
+        trailing={<button className="cfg-btn cfg-btn--secondary" type="button" onClick={() => useConfigUI.getState().setDetailsTab('configuration')}>View setup</button>} />
+        {resources.map((text, index) => <p key={index}>{text}</p>)}<SetupConnectionHelp text={resources.join('\n')} />
+      </Card>
+    </Section>}
   </>;
 }

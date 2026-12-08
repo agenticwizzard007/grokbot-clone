@@ -56,7 +56,7 @@ interface RowPage { generation: number; rows: Row[]; revision?: number; olderCur
 
 export const api = {
   usageSummary: (signal?: AbortSignal) => req<PlanUsageSummary>('GET', '/usage/summary', undefined, signal),
-  refreshUsageConnections: (signal?: AbortSignal) => req<{ ok: boolean }>('POST', '/usage/connections/refresh', {}, signal),
+  refreshUsageConnections: (signal?: AbortSignal, force = false) => req<{ ok: boolean }>('POST', `/usage/connections/refresh${force ? '?force=1' : ''}`, {}, signal),
   me: (signal?: AbortSignal) => req<{ user: User | null; devLogin: boolean; platform?: boolean; googleLogin?: boolean; googleLinked?: boolean; appleLogin?: boolean; appleLinked?: boolean }>('GET', '/auth/me', undefined, signal),
   captureTimezone: (timezone: string, expectedUserId: string) => req<{ timezone: string | null; captured: boolean }>('POST', '/account/timezone', { timezone, expectedUserId }),
   devLogin: (email: string, name?: string) => req<{ ok: true }>('POST', '/auth/dev', { email, name }),

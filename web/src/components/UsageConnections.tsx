@@ -3,7 +3,7 @@ import { Gauge, KeyRound } from 'lucide-react';
 import type { PlanUsageConnection } from '@shared/plan-usage-types';
 import { ProviderMark } from './ProviderMark';
 import { providerBrand } from '../lib/providerBrand';
-import { connectionName, connectionSpend, connectionUnavailable, connectionWindows, limitingWindow, readingAge, remainingLabel, remainingUsage, remainingUsageDescription, usageResetPhrase } from '../lib/usageConnections';
+import { connectionName, connectionSpend, connectionUnavailable, connectionWindows, limitingWindow, lastUsageCheck, readingAge, remainingLabel, remainingUsage, remainingUsageDescription, usageResetPhrase } from '../lib/usageConnections';
 import '../styles/usage-connections.css';
 
 function ConnectionName({ connection }: { connection: PlanUsageConnection }) {
@@ -37,9 +37,9 @@ function useMinuteClock(connections: PlanUsageConnection[]) {
 function CompactConnection({ connection, outdated, now }: { connection: PlanUsageConnection; outdated: boolean; now: number }) {
   const name = connectionName(connection);
   const window = limitingWindow(connection, now);
-  const remaining = outdated ? null : remainingUsage(window?.percentUsed ?? null);
+  const remaining = outdated || connection.lastCheck ? null : remainingUsage(window?.percentUsed ?? null);
   const level = quotaLevel(remaining);
-  const unavailable = outdated ? { short: 'Update needed', detail: 'Usage couldn’t be updated.' } : connectionUnavailable(connection, now);
+  const unavailable = outdated ? { short: 'Update needed', detail: 'Usage couldn’t be updated.' } : lastUsageCheck(connection, now) ?? connectionUnavailable(connection, now);
   // A reading past its fresh period keeps its figure; the sub-line then says how old it is, in the same single line
   // the reset phrase used, so the row never changes height. The reset phrase stays in the title.
   const age = remaining !== null ? readingAge(connection, now) : null;
@@ -74,7 +74,7 @@ export function UsageConnections({ connections, compact = false, outdated = fals
       const name = connectionName(connection);
       const windows = connectionWindows(connection, now);
       const spend = outdated ? null : connectionSpend(connection, now);
-      const unavailable = outdated ? { short: 'Update unavailable', detail: 'Usage couldn’t be updated.' } : connectionUnavailable(connection, now);
+      const unavailable = outdated ? { short: 'Update unavailable', detail: 'Usage couldn’t be updated.' } : lastUsageCheck(connection, now) ?? connectionUnavailable(connection, now);
       const note = unavailable.detail !== unavailable.short && unavailable.detail !== 'Usage unavailable' ? unavailable.detail : null;
       const age = outdated ? null : readingAge(connection, now);
       return <span className="usage-connection" key={connection.id} data-connection={connection.id}>
@@ -83,7 +83,7 @@ export function UsageConnections({ connections, compact = false, outdated = fals
           <span className="usage-connection__type">{connection.billing === 'free' ? 'Free' : connection.billing === 'plan' ? 'Subscription' : 'API'}</span>
         </span>
         {windows.length ? windows.map((window, index) => {
-          const remaining = outdated ? null : remainingUsage(window.percentUsed);
+          const remaining = outdated || connection.lastCheck ? null : remainingUsage(window.percentUsed);
           // Plans without a current reading explain why; allowances keep their calendar reset.
           const reset = remaining === null && connection.billing === 'plan' ? index === 0 ? note : null
             : window.resetsAt !== null && (remaining !== null || window.resetsAt > now) ? usageResetPhrase(window.label, window.resetsAt, now) : null;
