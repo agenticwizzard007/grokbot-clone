@@ -22,6 +22,7 @@ mock.method(composio().triggers, 'disable', async () => ({}));
 const { db } = await import('../server/src/db.js');
 const { acceptJob, beginJob, finishJob } = await import('../server/src/agent/jobs.js');
 const { onJobStarted, onJobFinished } = await import('../server/src/deliverables/runs.js');
+const { resumeCheckpoint } = await import('../server/src/agent/checkpoints.js');
 const { onTrigger, initTriggers } = await import('../server/src/triggers.js');
 const { drainTriggerEvents } = await import('../server/src/trigger-events.js');
 const { prepareEventInbox, deliverRuntimeEvents } = await import('../server/src/runtime/event-inbox.js');
@@ -124,7 +125,7 @@ test('tenant acknowledgement follows retention, and lost acknowledgements and re
   complete(f);
 });
 
-test('restart retains new events without replaying a job whose external effects are uncertain', () => {
+test('restart retains new events behind checkpoint review without replaying uncertain external effects', () => {
   const f = fixture();
   onTrigger(event(f, 'started'), 'started'); drainTriggerEvents(enqueue);
   const first = jobs(f)[0];
@@ -136,10 +137,39 @@ test('restart retains new events without replaying a job whose external effects 
   restart(`jobs.recoverJobs(); runs.recoverRoutineRuns();
     await triggers.initTriggers((bot, trigger) => jobs.acceptJob(bot, trigger).id);`);
   const recovered = jobs(f);
-  assert.equal(recovered.length, 2); assert.equal(recovered[0].state, 'uncertain');
-  assert.equal(JSON.parse(recovered[1].trigger).prompt.includes('"messageId":"after-start"'), true);
-  assert.equal(JSON.parse(recovered[1].trigger).prompt.includes('"messageId":"started"'), false);
-  complete(f);
+  // Durable checkpoint recovery owns the earlier run until its unknown effect is reviewed.
+  // Starting another batch before that review would bypass the routine's overlap fence.
+  assert.equal(recovered.length, 1); assert.equal(recovered[0].state, 'uncertain');
+  assert.deepEqual(db.prepare('SELECT status,finished_at FROM routine_executions WHERE job_id=?').get(first.id), { status: 'waiting', finished_at: null });
+  assert.ok(db.prepare('SELECT report_seq FROM job_checkpoints WHERE job_id=?').get(first.id));
+  const pending = receipts(f).filter(r => !r.job_id);
+  assert.equal(pending.length, 1);
+  assert.equal(JSON.parse(pending[0].payload).messageId, 'after-start');
+  assert.equal(receipts(f).find(r => JSON.parse(r.payload).messageId === 'started')?.job_id, first.id);
+  const before = quota(f);
+  restart(`jobs.recoverJobs(); runs.recoverRoutineRuns();
+    await triggers.initTriggers((bot, trigger) => jobs.acceptJob(bot, trigger).id);`);
+  drainTriggerEvents(enqueue);
+  assert.deepEqual(jobs(f).map(j => j.id), [first.id]);
+  assert.deepEqual(receipts(f).filter(r => !r.job_id), pending, 'a second restart does not lose or admit the retained event');
+  assert.equal(quota(f), before, 'checkpoint review consumes no new event-run quota');
+  // The owner resumes the reviewed run; once it completes, the retained event can run.
+  resumeCheckpoint(f.id, f.bot, first.id);
+  complete(f, first.id);
+  drainTriggerEvents(enqueue);
+  const admitted = jobs(f);
+  assert.equal(admitted.length, 2);
+  const next = admitted[1], prompt = JSON.parse(next.trigger).prompt;
+  assert.equal(prompt.match(/"messageId":"after-start"/g)?.length, 1);
+  assert.ok(!prompt.includes('"messageId":"started"'));
+  assert.equal(receipts(f).find(r => JSON.parse(r.payload).messageId === 'after-start')?.job_id, next.id);
+  assert.equal(quota(f), before + 1);
+  complete(f, next.id);
+  expireGap(f);
+  onTrigger(event(f, 'after-start'), 'after-start');
+  drainTriggerEvents(enqueue);
+  assert.deepEqual(jobs(f).map(j => j.id), [first.id, next.id], 'redelivery and later drains cannot admit the held event twice');
+  assert.equal(quota(f), before + 1);
 });
 
 test('process loss before the inbox commit rolls back retention and allows safe redelivery', async () => {

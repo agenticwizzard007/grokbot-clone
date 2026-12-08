@@ -666,7 +666,7 @@ test('P35 D4 supersede_waiting: next occurrence replaces the waiting run', async
   const done = visibleReplies(id).filter(s => s === 'The 10:00 report is ready.').length;
   record({ id: 'P35', item: 6, title: 'supersede a routine waiting past its next occurrence', finished: done === 1 && next[0]?.status === 'completed' ? 1 : 0,
     promise_kept: old?.status === 'cancelled' && old?.report_state === 'superseded' && questions.every(q => q.status === 'dismissed') ? 1 : 0,
-    clarity: /Replaced by the 10:00 AM run/.test(old?.history_note ?? '') ? 2 : 0, quiet: null,
+    clarity: old?.history_note === 'Replaced by the 10:00 AM UTC run because it waited for approval past its next time.' ? 2 : 0, quiet: null,
     no_duplicate: next.length <= 1 && done <= 1 && model.requests.length <= 2 ? 1 : 0,
     notes: `old ${old?.status}/${old?.report_state}; replacement ${next.map(r => r.status).join(',') || 'none'}; questions ${questions.map(q => q.status).join(',')}; replies ${done}; ${old?.history_note ?? ''}` });
 });

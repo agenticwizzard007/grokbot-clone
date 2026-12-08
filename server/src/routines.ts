@@ -10,6 +10,7 @@ import { bindRoutineJob, recordMissedRun, reserveRoutineRun } from './deliverabl
 import { DeliverableError } from './deliverables/types.js';
 import { flagMode, observe, type FlagMode } from './lib/flags.js';
 import { gapRunNote, scheduleSlotsBetween } from './lib/schedule-time.js';
+import { displayTime } from './lib/display-time.js';
 import { lastScheduledRunAt, overlapGate, personFireKey } from './routines/overlap.js';
 import { testRunNote } from './routines/test-run.js';
 import { assertTenant, isTenant, tenantId } from './deployment.js';
@@ -198,10 +199,9 @@ configureRoutineChecks({ runRoutine });
 
 export const isOneTimeSchedule = (schedule: string) => /^\d{4}-\d{2}-\d{2}T/.test(schedule.trim());
 
-const clock = (time: number, tz: string) =>
-  new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }).format(new Date(time)).replace(/[  ]/g, ' ');
+const clock = displayTime;
 const dayClock = (time: number, tz: string) =>
-  `${new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short' }).format(new Date(time))} ${clock(time, tz)}`;
+  displayTime(time, tz, { weekday: 'short', hour: 'numeric', minute: '2-digit' });
 function windowText(minutes: number) {
   if (minutes % 60 === 0) { const h = minutes / 60; return `${h} hour${h === 1 ? '' : 's'}`; }
   return `${minutes} minute${minutes === 1 ? '' : 's'}`;

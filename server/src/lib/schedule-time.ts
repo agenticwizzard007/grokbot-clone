@@ -12,6 +12,7 @@
  * Pure functions. Croner is used only as a calculator in a UTC frame (no callback, never started).
  */
 import { Cron } from 'croner';
+import { displayTime } from './display-time.js';
 
 const MINUTE = 60_000;
 const HOUR = 3_600_000;
@@ -160,10 +161,10 @@ export function gapWallFor(schedule: string, tz: string, instant: number): numbe
 }
 
 /** "9:00 AM" for an instant in a zone (the S5 history copy format). */
-export const clockAt = (instant: number, tz: string) =>
-  new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }).format(new Date(instant)).replace(/[  ]/g, ' ');
+export const clockAt = displayTime;
 /** "2:30 AM" for a UTC frame wall value. */
-export const clockOfWall = (wall: number) => clockAt(wall, 'Etc/UTC');
+export const clockOfWall = (wall: number) =>
+  new Intl.DateTimeFormat('en-US', { timeZone: 'Etc/UTC', hour: 'numeric', minute: '2-digit' }).format(new Date(wall)).replace(/[\u202f\u00a0]/g, ' ');
 
 /** B3.3 exact copy for a run admitted at the first valid minute after a spring gap. */
 export function gapRunNote(schedule: string, tz: string, instant: number): string | undefined {

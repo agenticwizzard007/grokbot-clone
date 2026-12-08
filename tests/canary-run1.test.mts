@@ -19,7 +19,7 @@ const { db } = await import('../server/src/db.js');
 (await import('../server/src/agent/rooms.js')).initRooms();
 await import('../server/src/db-config.js');
 const { createBot } = await import('../server/src/bots.js');
-const { listRows } = await import('../server/src/store.js');
+const { listRows, appendRow } = await import('../server/src/store.js');
 const { enqueue, settleAgentJobs } = await import('../server/src/agent/loop.js');
 const { api, SseQueue } = await import('../server/src/routes.js');
 Object.assign(globalThis, { window: new EventTarget() });
@@ -97,6 +97,7 @@ test('routine creation sees the captured account zone; explicit choices and unre
       }
       return { output: index ? [msg('The schedule is saved.')] : [call(name, args)] };
     });
+    appendRow(f.bot.id, 'message', { type: 'message', role: 'user', text });
     enqueue(f.bot.id, { type: 'user', text }); await settleAgentJobs();
   };
   const args = { name: 'Daily check', prompt: 'Check the saved notes', schedule: '0 9 * * *' };
