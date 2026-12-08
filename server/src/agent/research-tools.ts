@@ -132,7 +132,10 @@ export interface Place {
   name: string; address: string | null; cuisine: string | null; website: string | null; opening_hours: string | null;
   lat: number; lon: number; osm_url: string | null; google_maps_url: string;
   rating: number | null; user_rating_count: number | null; rating_source: 'Google Maps' | null; price_level: string | null;
+  open_now: boolean | null;
 }
+export interface FindPlacesArgs { query: string; near: string; limit?: number; radius_m?: number; open_now?: boolean }
+const PLACE_INSTRUCTIONS = 'Use distance_m to check proximity to the requested anchor before answering. Distances are straight-line meters, not walking distances. Only open_now=true verifies currently open. Return fewer results when necessary; do not broaden the area to fill the count. Cite map links and rating_source; never invent ratings or opening status. Do not retry with a browser.';
 const mapsSearch = (name: string, address: string, lat: number, lon: number) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${name} ${address || `${lat},${lon}`}`)}`;
 export function shapeOsmPlaces(elements: any[], limit = 10): Place[] {
   const result: Place[] = [], seen = new Set<string>();
@@ -146,7 +149,7 @@ export function shapeOsmPlaces(elements: any[], limit = 10): Place[] {
     const address = [street, tags['addr:suburb'], tags['addr:city'], tags['addr:postcode']].filter(Boolean).join(', ') || tags['addr:full'] || null;
     result.push({ name: clip(tags.name, 300), address, cuisine: tags.cuisine ?? null, website: publicUrl(tags.website ?? tags['contact:website']) ?? null,
       opening_hours: tags.opening_hours ?? null, lat, lon, osm_url, google_maps_url: mapsSearch(tags.name, address ?? '', lat, lon),
-      rating: null, user_rating_count: null, rating_source: null, price_level: null });
+      rating: null, user_rating_count: null, rating_source: null, price_level: null, open_now: null });
     if (result.length >= limit) break;
   }
   return result;
@@ -159,6 +162,7 @@ export function shapeGooglePlaces(places: any[], limit = 10): Place[] {
     google_maps_url: publicUrl(p.googleMapsUri) ?? mapsSearch(p.displayName.text, p.formattedAddress ?? '', p.location.latitude, p.location.longitude),
     rating: Number.isFinite(p.rating) ? p.rating : null, user_rating_count: Number.isFinite(p.userRatingCount) ? p.userRatingCount : null,
     rating_source: Number.isFinite(p.rating) ? 'Google Maps' as const : null, price_level: p.priceLevel ?? null,
+    open_now: typeof p.currentOpeningHours?.openNow === 'boolean' ? p.currentOpeningHours.openNow : null,
   }));
 }
 
@@ -277,32 +281,58 @@ export function createResearchClient(deps: { fetch?: typeof safeFetch; config?: 
     parent?.throwIfAborted();
     return { question, sources, instructions: CITATION_INSTRUCTIONS, ...(errors.length ? { errors } : {}), ...(sources.length ? {} : { error: `No sources found. ${SEARCH_FALLBACK}` }) };
   }
-  async function findPlaces(args: { query: string; near: string; limit?: number }, parent = currentRun()?.signal) {
+  async function findPlaces(args: FindPlacesArgs, parent = currentRun()?.signal) {
     parent?.throwIfAborted();
     const query = requiredText(args.query, 'query'), near = requiredText(args.near, 'near'), limit = integer(args.limit, 5, 10);
+    const radius = args.radius_m ?? 1500;
+    if (!Number.isFinite(radius) || radius < 100 || radius > 10000) throw new Error('radius_m must be between 100 and 10000 meters.');
+    if (args.open_now !== undefined && typeof args.open_now !== 'boolean') throw new Error('open_now must be a boolean.');
     const cfg = config(), signal = timedSignal(parent, RESEARCH_LIMITS.overallMs);
-    if (cfg.googlePlacesKey) {
-      const data = await json('https://places.googleapis.com/v1/places:searchText', signal, {
-        method: 'POST', redirect: 'error', timeoutMs: RESEARCH_LIMITS.pageMs,
-        headers: { 'content-type': 'application/json', 'x-goog-api-key': cfg.googlePlacesKey,
-          'x-goog-fieldmask': 'places.displayName,places.formattedAddress,places.location,places.websiteUri,places.regularOpeningHours.weekdayDescriptions,places.rating,places.userRatingCount,places.priceLevel,places.googleMapsUri' },
-        body: JSON.stringify({ textQuery: `${query} near ${near}`, pageSize: limit }),
-      });
-      return { query, near, provider: 'Google Places', attribution: 'Ratings and review counts are from Google Maps.', places: shapeGooglePlaces(data.places ?? [], limit) };
-    }
-    let center = geocodes.get(near.toLowerCase());
+    // Resolve the named anchor before searching, never the server IP or an inferred user location.
+    const geocodeKey = `${cfg.googlePlacesKey ? 'google' : 'osm'}:${near.toLowerCase()}`;
+    let center = geocodes.get(geocodeKey);
     if (!center || center.expires <= now()) {
-      const url = new URL('https://nominatim.openstreetmap.org/search');
-      url.search = new URLSearchParams({ q: near, format: 'jsonv2', limit: '1' }).toString();
-      const data = await nominatimRequest(signal, () => json(url.toString(), signal));
-      const lat = Number(data[0]?.lat), lon = Number(data[0]?.lon);
-      if (!Number.isFinite(lat) || !Number.isFinite(lon)) throw new Error('The area could not be found. Use a more specific city or address.');
+      let lat: number, lon: number;
+      if (cfg.googlePlacesKey) {
+        const data = await json('https://places.googleapis.com/v1/places:searchText', timedSignal(signal, RESEARCH_LIMITS.searchMs), {
+          method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json', 'x-goog-api-key': cfg.googlePlacesKey,
+            'x-goog-fieldmask': 'places.location' }, body: JSON.stringify({ textQuery: near, pageSize: 1 }),
+        });
+        lat = data.places?.[0]?.location?.latitude; lon = data.places?.[0]?.location?.longitude;
+      } else {
+        const url = new URL('https://nominatim.openstreetmap.org/search');
+        url.search = new URLSearchParams({ q: near, format: 'jsonv2', limit: '1' }).toString();
+        const data = await nominatimRequest(signal, () => json(url.toString(), timedSignal(signal, RESEARCH_LIMITS.searchMs)));
+        lat = Number(data[0]?.lat ?? NaN); lon = Number(data[0]?.lon ?? NaN);
+      }
+      if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) throw new Error('The area could not be found. Use a more specific city or address.');
       center = { lat, lon, expires: now() + RESEARCH_LIMITS.cacheMs };
       if (geocodes.size >= 100) geocodes.delete(geocodes.keys().next().value!);
-      geocodes.set(near.toLowerCase(), center);
+      geocodes.set(geocodeKey, center);
+    }
+    const anchor = { lat: center.lat, lon: center.lon };
+    const select = (places: Place[]) => places
+      .filter(p => Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180)
+      .map(p => ({ ...p, distance_m: distanceMeters(p, anchor) }))
+      .filter(p => p.distance_m <= radius)
+      .sort((a, b) => a.distance_m - b.distance_m);
+    const metadata = { query, near, center: anchor, radius_m: radius, requested_open_now: args.open_now === true, instructions: PLACE_INSTRUCTIONS };
+    if (cfg.googlePlacesKey) {
+      const data = await json('https://places.googleapis.com/v1/places:searchText', timedSignal(signal, RESEARCH_LIMITS.pageMs), {
+        method: 'POST', redirect: 'error', timeoutMs: RESEARCH_LIMITS.pageMs,
+        headers: { 'content-type': 'application/json', 'x-goog-api-key': cfg.googlePlacesKey,
+          'x-goog-fieldmask': 'places.displayName,places.formattedAddress,places.location,places.websiteUri,places.regularOpeningHours.weekdayDescriptions,places.currentOpeningHours.openNow,places.rating,places.userRatingCount,places.priceLevel,places.googleMapsUri' },
+        // A bias is not a strict radius. Fetch candidates, then enforce distance and hours locally.
+        body: JSON.stringify({ textQuery: `${query} near ${near}`, pageSize: 10,
+          locationBias: { circle: { center: { latitude: anchor.lat, longitude: anchor.lon }, radius } },
+          ...(args.open_now ? { openNow: true } : {}) }),
+      });
+      const places = select(shapeGooglePlaces(data.places ?? [], 10)).filter(p => !args.open_now || p.open_now === true).slice(0, limit);
+      return { ...metadata, checked_at: new Date(now()).toISOString(), provider: 'Google Places', attribution: 'Ratings and review counts are from Google Maps.', places,
+        ...(places.length < limit ? { note: 'Fewer verified matches were found within the requested radius. Do not fill the list with farther or unverified places.' } : {}) };
     }
     const filter = placeFilter(query);
-    const overpass = `[out:json][timeout:6];nwr(around:10000,${center.lat},${center.lon})${filter};out center tags 100;`;
+    const overpass = `[out:json][timeout:6];nwr(around:${radius},${center.lat},${center.lon})${filter};out center tags 100;`;
     let elements: any[] = [], via = 'Overpass';
     try {
       const data = await json('https://overpass-api.de/api/interpreter', signal, { method: 'POST', timeoutMs: RESEARCH_LIMITS.pageMs,
@@ -311,9 +341,9 @@ export function createResearchClient(deps: { fetch?: typeof safeFetch; config?: 
     } catch { signal.throwIfAborted(); }
     if (!elements.length) {
       via = 'Nominatim';
-      const latSpan = 10 / 111, lonSpan = latSpan / Math.max(0.1, Math.cos(center.lat * Math.PI / 180));
+      const latSpan = radius / 1000 / 111, lonSpan = latSpan / Math.max(0.1, Math.cos(center.lat * Math.PI / 180));
       const url = new URL('https://nominatim.openstreetmap.org/search');
-      url.search = new URLSearchParams({ q: query, format: 'jsonv2', limit: String(limit), addressdetails: '1', extratags: '1', bounded: '1',
+      url.search = new URLSearchParams({ q: query, format: 'jsonv2', limit: '10', addressdetails: '1', extratags: '1', bounded: '1',
         viewbox: `${center.lon - lonSpan},${center.lat + latSpan},${center.lon + lonSpan},${center.lat - latSpan}` }).toString();
       const data = await nominatimRequest(signal, () => json(url.toString(), signal));
       elements = data.map((p: any) => ({ type: p.osm_type, id: p.osm_id, lat: Number(p.lat), lon: Number(p.lon), tags: {
@@ -322,17 +352,24 @@ export function createResearchClient(deps: { fetch?: typeof safeFetch; config?: 
         'addr:city': p.address?.city ?? p.address?.town, 'addr:suburb': p.address?.suburb, 'addr:postcode': p.address?.postcode,
       } }));
     }
-    // OSM supplies proximity, not quality or popularity rankings.
-    const ranked = elements.sort((a: any, b: any) => distance(a, center!) - distance(b, center!));
-    return { query, near, provider: 'OpenStreetMap', via, attribution: 'OpenStreetMap contributors (ODbL). No ratings are supplied by OpenStreetMap. Results are ordered by proximity; use web search for reviews.', places: shapeOsmPlaces(ranked, limit) };
+    const nearby = select(shapeOsmPlaces(elements, 100)).slice(0, limit);
+    // Raw opening_hours strings do not verify live status, holidays or temporary closures.
+    return { ...metadata, checked_at: new Date(now()).toISOString(), provider: 'OpenStreetMap', via,
+      attribution: 'OpenStreetMap contributors (ODbL). No ratings or verified current opening status are supplied by OpenStreetMap.',
+      places: args.open_now ? [] : nearby, ...(args.open_now ? { unverified_places: nearby } : {}),
+      note: 'Google Places is not configured. Report missing ratings and opening status; do not repeat searches or open a browser to fill the list.' };
   }
   return { searchWeb, researchWeb, findPlaces };
 }
-function distance(p: any, center: { lat: number; lon: number }) {
-  return (Number(p.lat ?? p.center?.lat) - center.lat) ** 2 + ((Number(p.lon ?? p.center?.lon) - center.lon) * Math.cos(center.lat * Math.PI / 180)) ** 2;
+function distanceMeters(p: { lat: number; lon: number }, center: { lat: number; lon: number }) {
+  const rad = Math.PI / 180;
+  const a = Math.sin((p.lat - center.lat) * rad / 2) ** 2
+    + Math.cos(p.lat * rad) * Math.cos(center.lat * rad) * Math.sin((p.lon - center.lon) * rad / 2) ** 2;
+  return 6371000 * 2 * Math.asin(Math.sqrt(Math.min(1, Math.max(0, a))));
 }
 function placeFilter(query: string) {
   const q = query.toLowerCase();
+  if (/^(pharmacy|pharmacies|drugstores?)( open now)?$/.test(q)) return '["amenity"="pharmacy"]';
   if (/\bsushi\b/.test(q)) return '["amenity"~"^(restaurant|fast_food)$"]["cuisine"~"sushi",i]';
   if (/^(restaurants?|food)$/.test(q)) return '["amenity"="restaurant"]';
   if (/^(bars?|pubs?)$/.test(q)) return '["amenity"~"^(bar|pub)$"]';
@@ -360,7 +397,7 @@ const obj = (properties: Record<string, unknown>, required: string[]) => ({ type
 const textSchema = { type: 'string', minLength: 1, maxLength: 500 };
 const urlsSchema = { type: 'array', minItems: 1, maxItems: 5, items: { type: 'string', minLength: 1, maxLength: 8000 }, description: 'Exact public URLs from built-in search results, other tools or the user. When supplied, skips server search even if queries are also supplied. Never guess a domain.' };
 const countSchema = (max: number) => ({ type: 'integer', minimum: 1, maximum: max });
-async function result(summary: string, work: () => Promise<unknown>): Promise<ToolResult> {
+async function result(summary: string, work: () => Promise<unknown>, fallback = SEARCH_FALLBACK): Promise<ToolResult> {
   try {
     const data = await work();
     return { output: JSON.stringify(data), summary: summary.slice(0, 500), ...((data as any)?.error ? { isError: true } : {}) };
@@ -368,7 +405,7 @@ async function result(summary: string, work: () => Promise<unknown>): Promise<To
     currentRun()?.signal.throwIfAborted();
     // Never reflect raw HTTP errors, provider bodies, headers or keys into a model/UI result.
     const message = error instanceof Error && (error.message.startsWith('Web search is unavailable') || error.message.startsWith('SEARCH_PROVIDER') || error.message === SERVER_SEARCH_NOT_CONFIGURED || error.message.startsWith('Explicit URLs'))
-      ? error.message : `Research request could not be completed. ${SEARCH_FALLBACK}`;
+      ? error.message : `Research request could not be completed. ${fallback}`;
     return { output: message, summary: summary.slice(0, 500), isError: true };
   }
 }
@@ -379,9 +416,11 @@ export const RESEARCH_TOOLS: ToolDef[] = [
   { name: 'research_web', description: 'Read explicit urls from native search results, other tools or the user in parallel without server search or a computer. If urls are omitted, server search must be configured to search up to 3 queries. Reads at most 5 distinct pages within about 12 seconds. Returns short source passages and numbered citation instructions [n](url). Prefer this for quick comparisons and recommendations. Never guess domains.',
     parameters: obj({ question: textSchema, urls: urlsSchema, queries: { type: 'array', minItems: 1, maxItems: 3, items: textSchema }, max_pages: countSchema(5) }, ['question']),
     effect: 'read', activity: 'reading_web', label: 'Researching the web', impl: async a => result(`Research: ${clip((a.urls ?? a.queries ?? [a.question]).join('; '), 400)}`, () => researchWeb(a)) },
-  { name: 'find_places', description: 'Find restaurants, bars, hotels or shops near a city or address without a computer. Free OpenStreetMap results include location and known details, without ratings. Google Places is used only when configured; ratings are attributed to Google Maps. One call is usually enough. Pair with web search for reviews and give a short ranked list of 5 by default with name, why, sourced rating if known, area/address and link. Never invent ratings.',
-    parameters: obj({ query: textSchema, near: textSchema, limit: countSchema(10) }, ['query', 'near']),
-    effect: 'read', activity: 'searching_web', label: 'Finding places', impl: async a => result(`Places: ${clip(a.query, 200)} near ${clip(a.near, 200)}`, () => findPlaces(a)) },
+  { name: 'find_places', description: 'Start local recommendations here: pharmacies, restaurants, bars, hotels or shops near an explicit landmark, city or address. One call resolves the anchor, checks distance and returns nearby places with map links. Set open_now=true when asked for open now. Google Places supplies current opening status and attributed ratings when configured. Otherwise OpenStreetMap has no ratings or verified live hours and returns unverified_places separately. Answer from this call; report missing evidence or fewer matches rather than repeating searches or widening the area. Never invent ratings.',
+    parameters: obj({ query: textSchema, near: { ...textSchema, description: 'Exact user-requested landmark or address including city/country. For near me, ask for a location if none was supplied; never infer it from server IP.' }, limit: countSchema(10),
+      radius_m: { type: 'number', minimum: 100, maximum: 10000, default: 1500, description: 'Maximum straight-line distance in meters from the named anchor. Only increase if the user requests a wider area.' },
+      open_now: { type: 'boolean', description: 'Require verified current opening status. Unknown hours are not treated as open.' } }, ['query', 'near']),
+    effect: 'read', activity: 'searching_web', label: 'Finding places', impl: async a => result(`Places: ${clip(a.query, 200)} near ${clip(a.near, 200)}`, () => findPlaces(a), 'Local places could not be verified. Report the limitation without repeating searches, widening the area or opening a browser.') },
 ];
 
 /**

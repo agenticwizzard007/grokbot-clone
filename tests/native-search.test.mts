@@ -121,3 +121,26 @@ test('nativeWebSearchEnabled follows hosted billing, approval policy and the pin
   db.prepare("UPDATE agent_jobs SET state='cancelled' WHERE id=?").run(job.id);
   setOverride(userId, 'per_bot_binding', null);
 });
+
+test('CLI native-search prompt routes local places through one distance-checked places call', async () => {
+  const { selectCli, setCliRuntime } = await import('../server/src/cli/store.js');
+  const { prepareCliRequest } = await import('../server/src/cli/responses.js');
+  const { RESEARCH_TOOLS } = await import('../server/src/agent/research-tools.js');
+  const userId = 'local_routing_fixture';
+  db.prepare('INSERT INTO users(id,email,name,created_at) VALUES (?,?,?,?)').run(userId, 'local@example.test', 'Local routing fixture', Date.now());
+  const bot = createBot(userId, { name: 'Local routing fixture' });
+  setCliRuntime(userId, 'server');
+  for (const provider of ['codex', 'claude'] as const) {
+    selectCli(userId, provider);
+    const tools = RESEARCH_TOOLS.filter(t => t.name === 'find_places').map(t => ({ ...t, type: 'function' }));
+    const request = prepareCliRequest({ input: [], tools, webSearch: true }, true, userId, bot.id);
+    assert.equal(request.webSearch, true);
+    assert.match(request.prompt, /For local places.*one Swarm find_places call/);
+    assert.match(request.prompt, /open_now=true/);
+    assert.match(request.prompt, /distance_m/);
+    assert.match(request.prompt, /Do not start native web search for local recommendations/);
+    const schema = request.nativeTools.find((t: any) => t.name === 'find_places').parameters;
+    assert.equal(schema.properties.radius_m.default, 1500);
+    assert.equal(schema.properties.open_now.type, 'boolean');
+  }
+});

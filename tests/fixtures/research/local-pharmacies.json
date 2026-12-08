@@ -1,0 +1,13 @@
+{
+  "near": "Dubai Mall, Dubai, UAE",
+  "center": { "latitude": 25.1972, "longitude": 55.2796 },
+  "places": [
+    { "displayName": { "text": "Fixture Business Bay A" }, "formattedAddress": "Business Bay", "location": { "latitude": 25.179, "longitude": 55.263 }, "rating": 4.9, "userRatingCount": 500, "currentOpeningHours": { "openNow": true } },
+    { "displayName": { "text": "Fixture Business Bay B" }, "formattedAddress": "Business Bay", "location": { "latitude": 25.183, "longitude": 55.261 }, "rating": 4.8, "userRatingCount": 400, "currentOpeningHours": { "openNow": true } },
+    { "displayName": { "text": "Fixture Closed Pharmacy" }, "location": { "latitude": 25.1973, "longitude": 55.2796 }, "rating": 4.9, "currentOpeningHours": { "openNow": false } },
+    { "displayName": { "text": "Fixture Unknown Hours" }, "location": { "latitude": 25.1974, "longitude": 55.2796 }, "rating": 4.7 },
+    { "displayName": { "text": "Fixture Mall East" }, "location": { "latitude": 25.201, "longitude": 55.2796 }, "rating": 4.3, "userRatingCount": 30, "currentOpeningHours": { "openNow": true } },
+    { "displayName": { "text": "Fixture Mall Central" }, "location": { "latitude": 25.198, "longitude": 55.2796 }, "rating": 4.1, "userRatingCount": 20, "currentOpeningHours": { "openNow": true } },
+    { "displayName": { "text": "Fixture Mall West" }, "location": { "latitude": 25.199, "longitude": 55.2796 }, "rating": 4.2, "userRatingCount": 25, "currentOpeningHours": { "openNow": true } }
+  ]
+}

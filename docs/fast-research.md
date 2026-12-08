@@ -52,11 +52,14 @@ even when `queries` or a search provider are configured. It deduplicates URLs,
 reads up to five pages concurrently, and returns at most 1,500 passage characters
 per source plus numbered citation instructions. No search key is needed.
 
-For places, the routing prompt asks for native search (or `search_web`) plus at
-most one `find_places` call, answering directly when that already gives five
-good options. `research_web` is only for specific gaps, and independent calls go
-in the same round instead of a serial native search, `find_places`,
-`research_web` chain. The target is an answer in under 20 seconds.
+For local places, both the routing prompt and CLI wrapper ask for one
+`find_places` call first, with the requested count, named landmark/address and
+`open_now: true` when requested. The default radius is 1,500 straight-line
+meters, configurable from 100 to 10,000 meters. Replies must check `distance_m`
+and opening status, report missing evidence or fewer results, and never expand
+the area to fill the count. Native search and parallel `research_web` reading
+remain available for explicitly requested additional research. The target is
+an answer in under 20 seconds, not a measured end-to-end guarantee.
 
 The `browser_navigate` description is a Swarm override applied by
 `scripts/gen-browser-tools.mjs` (`DESCRIPTION_OVERRIDES`), so regenerating
@@ -69,14 +72,22 @@ twelve-second deadline with searches. Partial results preserve page failures
 separately from unverified search snippets. This bounds tool time; it does not
 establish end-to-end model response p50 latency.
 
-`find_places` geocodes with Nominatim and queries nearby OSM amenities with
-Overpass. Overpass failure or empty results falls back to bounded Nominatim
+Without a Google key, `find_places` geocodes with Nominatim and queries nearby
+OSM amenities with Overpass, including `amenity=pharmacy` for pharmacies.
+Overpass failure or empty results falls back to bounded Nominatim
 search. Nominatim requests use a contact User-Agent, a process-wide queue with
 at least one second between starts, and cached geocodes. OSM results include
 available address, cuisine, website, hours, coordinates and map links, sorted
-by proximity. Missing data and ratings remain null. `GOOGLE_PLACES_API_KEY`
-explicitly opts into paid Places API (New) Text Search, with ratings and review
-counts attributed to Google Maps.
+by proximity after enforcing the radius. Missing data and ratings remain null.
+OSM weekly hours do not verify current status; an open-now request returns these
+candidates separately as `unverified_places`, with no confirmed `places`.
+`GOOGLE_PLACES_API_KEY` explicitly opts into paid Places API (New) Text Search.
+Google resolves the anchor, then fetches up to ten candidates with a location
+bias, live opening status, ratings and review counts in one response. The tool
+enforces distance and open status before sorting and limiting. It caches only
+the anchor, never current hours. Cold calls take two dependent HTTP steps;
+warm calls take one. No per-place detail reads or automatic web/browser retries
+are added. The existing twelve-second overall deadline still applies.
 
 Every request uses `safeFetch`, with DNS/IP SSRF checks, bounded response sizes
 and run cancellation. Keyed API calls refuse redirects and put credentials in
@@ -86,7 +97,7 @@ Activity summaries contain queries or URLs, never fetched page text.
 Run the fixture checks with:
 
 ```sh
-node --import tsx --test --test-concurrency=1 tests/research-tools.test.mts tests/native-search.test.mts tests/cli-tool-manifest.test.mts
+node --import tsx --test --test-concurrency=1 tests/local-search.test.mts tests/research-tools.test.mts tests/native-search.test.mts tests/cli-tool-manifest.test.mts
 npm run typecheck
 npm run build
 ```

@@ -254,10 +254,11 @@ test('find_places geocodes with contact UA, respects Nominatim one request per s
     assert.match(url, /overpass-api.de/); queries.push(new URLSearchParams(options.body).get('data')!);
     return response(url, osm);
   } });
-  const [one, two] = await Promise.all([client.findPlaces({ query: 'sushi', near: 'Fixture City' }), client.findPlaces({ query: 'sushi', near: 'Another Fixture City', limit: 1 })]);
+  // This fixture spans 2.4 km; explicitly request its original 10 km area.
+  const [one, two] = await Promise.all([client.findPlaces({ query: 'sushi', near: 'Fixture City', radius_m: 10000 }), client.findPlaces({ query: 'sushi', near: 'Another Fixture City', limit: 1, radius_m: 10000 })]);
   assert.ok(starts[1] - starts[0] >= 990); assert.equal(one.places.length, 2); assert.equal(two.places.length, 1);
   assert.match(one.attribution, /No ratings/); assert.match(queries[0], /cuisine.*sushi/);
-  await client.findPlaces({ query: 'sushi', near: 'Fixture City' }); assert.equal(starts.length, 2);
+  await client.findPlaces({ query: 'sushi', near: 'Fixture City', radius_m: 10000 }); assert.equal(starts.length, 2);
 });
 
 test('Overpass failure falls back to a bounded Nominatim place search without making up ratings', async () => {
@@ -280,7 +281,11 @@ test('Google Places is opted in by key and attributes rating/count/price correct
   const place = { displayName: { text: 'Fixture Sushi' }, formattedAddress: 'Fixture Street', location: { latitude: 50.08, longitude: 14.42 }, rating: 4.5, userRatingCount: 42, priceLevel: 'PRICE_LEVEL_MODERATE', googleMapsUri: 'https://maps.google.com/fixture', websiteUri: 'https://sushi.example.test', regularOpeningHours: { weekdayDescriptions: ['Monday: 11:00-22:00'] } };
   const client = createResearchClient({ config: () => ({ googlePlacesKey: 'fixture-places' }), fetch: async (url, options) => {
     assert.equal(url, 'https://places.googleapis.com/v1/places:searchText'); assert.equal(options.headers!['x-goog-api-key'], 'fixture-places');
-    assert.equal(options.redirect, 'error'); assert.equal(JSON.parse(options.body!).pageSize, 10); return response(url, { places: [place] });
+    assert.equal(options.redirect, 'error');
+    const body = JSON.parse(options.body!);
+    if (body.textQuery === 'Fixture City') { assert.equal(body.pageSize, 1); assert.equal(options.headers!['x-goog-fieldmask'], 'places.location'); }
+    else { assert.equal(body.pageSize, 10); assert.equal(body.locationBias.circle.radius, 1500); }
+    return response(url, { places: [place] });
   } });
   const found = await client.findPlaces({ query: 'sushi', near: 'Fixture City', limit: 99 });
   assert.equal(found.places[0].rating, 4.5); assert.equal(found.places[0].rating_source, 'Google Maps'); assert.equal(found.places[0].user_rating_count, 42);
