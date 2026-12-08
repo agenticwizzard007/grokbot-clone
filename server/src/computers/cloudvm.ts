@@ -3,12 +3,13 @@ import { localAccess } from './local-access.js';
 import { db, now } from '../db.js';
 import { env } from '../env.js';
 import { hub } from '../lib/hub.js';
+import { getLive, setLive } from '../store.js';
 import { newId } from '../lib/ids.js';
 import type { ComputerState } from '../types.js';
 import { keepCloudBrowsersWarm, companionConnected, createPairing, dropCompanion, localProvider, revokeVmTokens, setComputerStateSource, waitForCompanion } from './local.js';
 import { ComputerError, ComputerNotReady, type ComputerProvider } from './types.js';
 import { BROWSER_TOOLS } from './browser-tools.js';
-import { browserProbeActive } from './browser-probe-lease.js';
+import { probeLease } from './browser-probe-lease.js';
 import { vmAllowed } from './vm-access.js';
 import type { VmDriver } from './vm/driver.js';
 import { fakeDriver } from './vm/fake.js';
@@ -64,6 +65,9 @@ export const vmFor = (userId: string) => db.prepare('SELECT * FROM vms WHERE use
 const BOOT_TIMEOUT_MS = Number(process.env.VM_BOOT_TIMEOUT_SEC ?? 240) * 1000;
 const IMAGE_UPDATE_ON_SLEEP = process.env.VM_IMAGE_UPDATE_ON_SLEEP === '1';
 const IMAGE_UPDATE_ON_WAKE = process.env.VM_IMAGE_UPDATE_ON_WAKE === '1';
+/** A failed wake-time image update boots the old image; the next attempt waits this long (one cold boot per try). */
+const IMAGE_UPDATE_RETRY_MS = Number(process.env.VM_IMAGE_UPDATE_RETRY_MIN ?? 60) * 60_000;
+const imageUpdateFailedAt = new Map<string, number>();
 
 /** Running background computer jobs keep the VM awake (set by computers/jobs.ts; avoids an import cycle). */
 let jobsRunning: (userId: string) => number = () => 0;
@@ -72,7 +76,8 @@ export const backgroundJobsRunning = (userId: string) => jobsRunning(userId) > 0
 
 /** Why this VM must stay awake now, or null (idle suspend; see idle.ts). Viewers don't count. */
 export function vmBusy(userId: string): string | null {
-  if (browserProbeActive(env.dbPath, userId)) return 'an isolated browser latency probe is running';
+  const probe = probeLease(env.dbPath, userId);
+  if (probe) return `a ${probe.mode} browser latency probe is running`;
   const busyBots = computerBotsBusy(userId);
   if (busyBots.length) keepCloudBrowsersWarm(userId, busyBots);
   const jobs = jobsRunning(userId);
@@ -146,6 +151,8 @@ function setStatus(vmId: string, status: string, extra: { error?: string | null;
 const STATUS: Record<string, ComputerState['status']> = {
   creating: 'creating', starting: 'starting', resuming: 'resuming', running: 'running', suspending: 'suspending',
   suspended: 'suspended', stopped: 'stopped', error: 'error',
+  // Moving to a new image before a wake: shown as starting.
+  updating: 'starting',
   // Archived: the VM was deleted after a long sleep; its disk is kept and a new VM boots on it when needed.
   archived: 'suspended',
 };
@@ -169,6 +176,51 @@ if (env.computerProvider === 'cloudvm') setComputerStateSource(state);
 // ---------- lifecycle ----------
 
 const inflight = new Map<string, Promise<VmRow>>();
+
+/** Shown on the running step while a wake also moves the VM to a new image (one cold boot, mostly the image pull). */
+export const UPDATING_DETAIL = 'Updating your computer, about 30 s';
+/** Boot to companion takes about 5 s; past this, look at the machine instead of waiting out the boot timeout. */
+const ONLINE_CHECK_MS = Number(process.env.VM_ONLINE_CHECK_SEC ?? 20) * 1000;
+const wakeListeners = new Map<string, Set<(detail: string) => void>>();
+/** Tell the steps waiting on this account's computer what the wake is doing. */
+function wakeProgress(userId: string, detail: string) {
+  for (const listener of wakeListeners.get(userId) ?? []) { try { listener(detail); } catch { /* display only */ } }
+}
+export function onWakeProgress(userId: string, listener: (detail: string) => void) {
+  const set = wakeListeners.get(userId) ?? new Set();
+  set.add(listener); wakeListeners.set(userId, set);
+  return () => { set.delete(listener); if (!set.size) wakeListeners.delete(userId); };
+}
+const settleVm = (id: string) => driver.settle ? driver.settle(id) : driver.get(id);
+
+/**
+ * Wait for the companion, but never silently for the whole boot timeout: if it has not connected after
+ * ONLINE_CHECK_MS, look at the machine. One that is stopped or suspended (a start the provider dropped) is
+ * started again, and one still updating is first allowed to settle.
+ */
+async function waitOnline(userId: string, vmId: string, extId: string): Promise<boolean> {
+  const deadline = Date.now() + BOOT_TIMEOUT_MS;
+  for (let restarts = 0; ;) {
+    if (await waitForCompanion(userId, Math.max(0, Math.min(ONLINE_CHECK_MS, deadline - Date.now())))) return true;
+    if (Date.now() >= deadline) return false;
+    let m = await driver.get(extId);
+    assertLegacyWorkOpen(userId);
+    if (!m) throw new Error('The computer was removed while it was starting.');
+    if (m.state === 'updating') {
+      setStatus(vmId, 'updating');
+      wakeProgress(userId, UPDATING_DETAIL);
+      m = await settleVm(extId);
+      assertLegacyWorkOpen(userId);
+      if (!m) throw new Error('The computer was removed while it was updating.');
+    }
+    if (['stopped', 'suspended'].includes(m.state)) {
+      if (restarts++ >= 2) return false;
+      console.warn(`[cloudvm] VM for user=${userId} is ${m.state} while waking; starting it again`);
+      setStatus(vmId, m.state === 'suspended' ? 'resuming' : 'starting');
+      await driver.start(extId);
+    }
+  }
+}
 
 /** Make sure the user's VM exists, is running and its companion is connected. One VM per user, always. */
 export function ensureVm(userId: string): Promise<VmRow> {
@@ -216,19 +268,45 @@ function ensureVmOpen(userId: string): Promise<VmRow> {
           inflight.delete(userId);
           return ensureVm(userId);
         }
-        // Only replace an asleep machine's root image. A frozen background job must resume intact.
-        if (IMAGE_UPDATE_ON_WAKE && ['suspended', 'suspending', 'stopped', 'stopping'].includes(info.state)
-            && (info.image ?? vm.image) !== env.vmImage && !backgroundJobsRunning(userId)) {
-          dropCompanion(userId, 'computer updating');
-          await driver.setImage(vm.ext_id, env.vmImage);
+        // A machine the provider is still replacing (an image or config update) cannot start yet: let it settle.
+        if (info.state === 'updating') {
+          setStatus(vm.vm_id, 'updating');
+          wakeProgress(userId, UPDATING_DETAIL);
+          info = await settleVm(vm.ext_id);
           assertLegacyWorkOpen(userId);
-          db.prepare('UPDATE vms SET image=? WHERE vm_id=?').run(env.vmImage, vm.vm_id);
-          info = { ...info, state: 'stopped' };
+          if (!info) throw new Error('The computer was removed while it was updating.');
+        }
+        // Only replace an asleep machine's root image. A frozen background job must resume intact.
+        const retryAt = (imageUpdateFailedAt.get(vm.vm_id) ?? -Infinity) + IMAGE_UPDATE_RETRY_MS;
+        if (IMAGE_UPDATE_ON_WAKE && ['suspended', 'suspending', 'stopped', 'stopping'].includes(info.state)
+            && (info.image ?? vm.image) !== env.vmImage && !backgroundJobsRunning(userId) && Date.now() >= retryAt) {
+          dropCompanion(userId, 'computer updating');
+          setStatus(vm.vm_id, 'updating');
+          wakeProgress(userId, UPDATING_DETAIL);
+          console.log(`[cloudvm] updating VM image for user=${userId} (${info.image ?? vm.image} → ${env.vmImage}) before waking it`);
+          try {
+            // Resolves once the provider has finished replacing the machine, so the start below is accepted.
+            await driver.setImage(vm.ext_id, env.vmImage);
+            assertLegacyWorkOpen(userId);
+            db.prepare('UPDATE vms SET image=? WHERE vm_id=?').run(env.vmImage, vm.vm_id);
+            imageUpdateFailedAt.delete(vm.vm_id);
+            info = { ...info, state: 'stopped' };
+          } catch (e: any) {
+            if (legacyWorkHeld(userId)) throw e;
+            // The update is optional; the computer is not. Boot the image the machine still has, and retry later.
+            imageUpdateFailedAt.set(vm.vm_id, Date.now());
+            console.warn(`[cloudvm] image update failed for user=${userId}; booting its current image: ${String(e?.message ?? e).slice(0, 300)}`);
+            const current = await settleVm(vm.ext_id);
+            assertLegacyWorkOpen(userId);
+            if (!current) throw e;
+            info = current;
+            if (current.image) db.prepare('UPDATE vms SET image=? WHERE vm_id=?').run(current.image, vm.vm_id);
+          }
         }
         if (info.state === 'suspended' || info.state === 'suspending') { setStatus(vm.vm_id, 'resuming'); await driver.start(vm.ext_id); }
         else if (info.state === 'stopped' || info.state === 'stopping' || info.state === 'creating') { setStatus(vm.vm_id, 'starting'); await driver.start(vm.ext_id); }
       }
-      if (!(await waitForCompanion(userId, BOOT_TIMEOUT_MS))) throw new Error('The computer started but did not come online in time.');
+      if (!(await waitOnline(userId, vm.vm_id, vm.ext_id!))) throw new Error('The computer started but did not come online in time.');
       setStatus(vm.vm_id, 'running');
       return vmFor(userId)!;
     } catch (e: any) {
@@ -394,7 +472,12 @@ export const cloudvmProvider: ComputerProvider = {
   async screen(userId, botId) {
     const started = performance.now();
     noteAgentComputerUse(userId);
-    await ensureVm(userId);
+    // The running step says what a slow wake is doing (an image update), instead of looking stuck.
+    const stop = onWakeProgress(userId, detail => {
+      const live = getLive(botId);
+      if (live.isRunning && live.activity) setLive(botId, { activity: { ...live.activity, detail } });
+    });
+    try { await ensureVm(userId); } finally { stop(); }
     noteAgentComputerUse(userId);
     const screen = await localProvider.screen(userId, botId);
     const vmReadyMs = performance.now() - started;

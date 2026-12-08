@@ -22,6 +22,13 @@ ${Array.from({length: 200}, (_, i) => `<p>Menu item ${i}: Fixture content for sn
 export const resultText = r => (r.content ?? []).filter(c => c.type === 'text').map(c => c.text).join('\n');
 export const percentile = (values, p) => [...values].sort((a,b) => a-b)[Math.max(0, Math.ceil(values.length*p)-1)] ?? null;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+/** A process and all its descendants, including those in other process groups (Playwright MCP, Xvfb, Chrome). */
+export function processTree(root) {
+  const rows = spawnSync('ps',['-axo','pid=,ppid='],{encoding:'utf8'}).stdout.trim().split('\n').map(l=>l.trim().split(/\s+/).map(Number));
+  const pids = new Set([root]);
+  for(let changed=true;changed;) { changed=false; for(const [pid,parent] of rows) if(pids.has(parent)&&!pids.has(pid)){pids.add(pid);changed=true;} }
+  return pids;
+}
 export const probeDiagnostics = (text, secrets = []) => {
   let safe = String(text ?? '');
   for (const secret of secrets) if (secret) safe = safe.replaceAll(secret, '[redacted]');
@@ -63,7 +70,9 @@ export async function remoteTestVm(userId, {cold = false, live = false} = {}) {
   const leaseDir = path.join(path.dirname(process.env.DB_PATH),'browser-latency-probes');
   const leaseFile = path.join(leaseDir,`${userId}.json`), runId = randomUUID();
   fs.mkdirSync(leaseDir,{recursive:true,mode:0o700});
-  const leaseText = () => JSON.stringify({runId,mode:live ? 'live' : 'isolated',expiresAt:Date.now()+20*60_000});
+  // startedAt is fixed: renewals extend expiresAt, but the app keeps the VM awake for at most an hour per run.
+  const startedAt = Date.now();
+  const leaseText = () => JSON.stringify({runId,mode:live ? 'live' : 'isolated',startedAt,expiresAt:Date.now()+20*60_000});
   try {if(JSON.parse(fs.readFileSync(leaseFile,'utf8')).expiresAt <= Date.now()) fs.unlinkSync(leaseFile);} catch {}
   fs.writeFileSync(leaseFile,leaseText(),{flag:'wx',mode:0o600});
   const renew = setInterval(()=> {
@@ -170,7 +179,7 @@ export async function startProbe({ companion = fileURLToPath(new URL('../compani
   const extension = source === 'src' ? 'ts' : 'js';
   const load = name => import(pathToFileURL(path.join(rootSource,`server/${source}/${name}.${extension}`)).href);
   const {db} = await load('db');
-  const {localProvider,createPairing,attachCompanionSocket,waitForCompanion,dropCompanion} = await load('computers/local');
+  const {localProvider,createPairing,attachCompanionSocket,waitForCompanion,dropCompanion,companionCloses} = await load('computers/local');
   db.prepare('INSERT INTO users(id,email,name,created_at) VALUES (?,?,?,?)').run('latency-fixture','probe@example.invalid','Fixture',Date.now());
   const pairing = createPairing('latency-fixture');
   attachCompanionSocket(server);
@@ -178,11 +187,25 @@ export async function startProbe({ companion = fileURLToPath(new URL('../compani
   const host = remote?.host ? `[${remote.host}]` : '127.0.0.1';
   const url = `http://${host}:${server.address().port}`;
   let child, stopRemote, logs = '';
+  const screenLines = [];
+  // The companion's whole output (up to 4 MB, then its last 4 MB) and how its process ended, for failure reports.
+  let output = '', exited = null;
+  const keep = d => { output += d; if (output.length > 4_000_000) output = output.slice(-4_000_000); };
+  const screens = new Map();
   let closing;
   const close = () => closing ??= (async () => {
-    child?.kill('SIGTERM');
-    await sleep(500);
-    if (child) spawnSync('pkill', ['-KILL', '-f', root]);
+    if (child) {
+      // The companion closes its screens on SIGTERM. Whatever is left after that (it was stuck, or it exited first)
+      // is killed by process tree, collected before it exits: an orphaned Xvfb or Chrome would keep its display
+      // and DevTools port, and the next run would pick them up.
+      const tree = processTree(child.pid);
+      const exited = child.exitCode !== null || child.signalCode !== null ? Promise.resolve() : new Promise(r => child.once('exit', r));
+      child.kill('SIGTERM');
+      await Promise.race([exited, sleep(5000)]);
+      const alive = child.exitCode === null && child.signalCode === null; // its pid is not reused yet
+      for (const pid of new Set([...tree, ...(alive ? processTree(child.pid) : [])])) try { process.kill(pid, 'SIGKILL'); } catch {}
+      spawnSync('pkill', ['-KILL', '-f', root]);
+    }
     for (const t of timers) clearTimeout(t);
     let remoteError;
     try {await stopRemote?.();} catch(error) {remoteError=error;}
@@ -198,14 +221,59 @@ export async function startProbe({ companion = fileURLToPath(new URL('../compani
       const token = path.join(root, 'token'); fs.writeFileSync(token, pairing, {mode:0o600});
       child = spawn(process.execPath, [companion, '--server', url, '--token-file', token, '--multi', '--no-sandbox', '--data-dir', root, '--screen-width', '1280', '--screen-height', '800'], {stdio:['ignore','pipe','pipe'], env:{...process.env, SWARM_FFMPEG:'swarm-no-ffmpeg'}});
     }
-    child?.stdout.on('data', d => { logs = (logs + d).slice(-8000); });
-    child?.stderr.on('data', d => { logs = (logs + d).slice(-8000); });
+    // Each Bot's current screen, from the companion's own launch log (kept apart from the bounded log tail).
+    let pending = '';
+    child?.on('exit', (code, signal) => { exited = {code, signal, at:new Date().toISOString()}; });
+    child?.stdout.on('data', d => {
+      keep(d);
+      logs = (logs + d).slice(-8000);
+      const lines = (pending + d).split('\n'); pending = lines.pop();
+      for (const line of lines) {
+        // A new screen (no Chrome yet), then each Chrome start on it with the DevTools port that Chrome chose.
+        const screen = line.match(/Screen (:\d+) ready for Bot (\S+)/);
+        // Every screen opened or lost, kept whole (the log tail above is bounded).
+        if (/Screen :\d+ (ready for|of) Bot /.test(line)) screenLines.push(line);
+        if (screen) screens.set(screen[2], {display:screen[1], port:null});
+        const chrome = line.match(/Chrome for (\S+) ready in \d+ ms.*\(DevTools port (\d+)\)/);
+        if (chrome && screens.has(chrome[1])) screens.get(chrome[1]).port = Number(chrome[2]);
+      }
+    });
+    child?.stderr.on('data', d => { keep(d); logs = (logs + d).slice(-8000); });
     if (!await waitForCompanion('latency-fixture',connectTimeoutMs ?? 15000)) {
       const detail = remote ? await stopRemote?.diagnostics?.() : probeDiagnostics(logs,[pairing]);
       throw new Error(`Companion did not connect. Companion stderr: ${detail || '(empty)'}${remote ? '\nVM egress rejects new connections to Fly private IPv6 (fdaa::/16), including this fixture port. Use --live to measure through the production companion WebSocket without changing the firewall.' : ''}`);
     }
   } catch(e) { try { await close(); } catch(cleanupError) { throw new AggregateError([e,cleanupError],`${e.message}; cleanup: ${cleanupError.message}`); } throw e; }
+  const closes = () => companionCloses?.('latency-fixture') ?? [];
+  const processState = () => !child ? 'remote companion' : exited ? `exited (${exited.signal ? `signal ${exited.signal}` : `code ${exited.code}`}) at ${exited.at}` : `running (pid ${child.pid})`;
+  // Everything known about the companion: its process, how the server saw its connections end, and its whole output.
+  const report = () => `\n--- companion process: ${processState()} ---\n--- server: companion connections that ended ---\n${closes().map(c => `${new Date(c.at).toISOString()} code ${c.code}${c.reason ? ` "${c.reason}"` : ''}: ${c.by}`).join('\n') || 'none'}\n--- full companion output (${output.length} characters) ---\n${probeDiagnostics(output,[pairing])}`;
+  // A companion that died is reported with its exit code or signal: wait briefly for Node to collect it (a process
+  // that is still running, rather than dead and not yet collected, adds no wait).
+  const settleExit = async (ms = 2000) => {
+    for (const end = Date.now() + ms; child && !exited && Date.now() < end; await sleep(50)) {
+      let state = 'gone';
+      try { state = fs.readFileSync(`/proc/${child.pid}/stat`, 'utf8').match(/\) (\S)/)?.[1] ?? 'gone'; } catch { /* gone */ }
+      if (state !== 'Z' && state !== 'gone') return;
+    }
+  };
+  const lostConnection = /disconnected|isn't running|isn't connected|didn't respond in time|connection changed|companion exited|connection to the companion closed/i;
   const rpc = async (method, params = {}, botId = 'latency-probe') => {
+    // A call fails at once, with the full report, if the companion exits or its connection closes meanwhile; it
+    // never waits for a timeout on a companion that is gone.
+    const closedBefore = closes().length;
+    const work = rpcOnce(method, params, botId);
+    work.catch(() => {});
+    let watch;
+    const gone = new Promise((_, reject) => { watch = setInterval(() => {
+      if (exited) reject(new Error(`The companion exited during this ${method} call: ${processState()}.`));
+      else if (closes().length > closedBefore) { const c = closes().at(-1); reject(new Error(`The connection to the companion closed during this ${method} call (code ${c.code}: ${c.by}).`)); }
+    }, 200); });
+    try { return await Promise.race([work, gone]); }
+    catch (e) { if (lostConnection.test(String(e?.message))) { await settleExit(); e.message += report(); } throw e; }
+    finally { clearInterval(watch); }
+  };
+  const rpcOnce = async (method, params, botId) => {
     db.prepare('INSERT OR IGNORE INTO bots(id,user_id,name,created_at,updated_at) VALUES (?,?,?,?,?)').run(botId,'latency-fixture','Fixture',Date.now(),Date.now());
     if (method === 'close') return localProvider.resetScreen('latency-fixture',botId);
     const screen = await localProvider.screen('latency-fixture',botId);
@@ -216,9 +284,7 @@ export async function startProbe({ companion = fileURLToPath(new URL('../compani
   const suspendedNavigation = child ? async () => {
     // A CI surrogate, explicitly labelled separately from Fly VM resume. Freeze every descendant,
     // including MCP's separate process group, and force the real WebSocket reconnect path.
-    const rows = spawnSync('ps',['-axo','pid=,ppid='],{encoding:'utf8'}).stdout.trim().split('\n').map(l=>l.trim().split(/\s+/).map(Number));
-    const pids = new Set([child.pid]);
-    for(let changed=true;changed;) { changed=false; for(const [pid,parent] of rows) if(pids.has(parent)&&!pids.has(pid)){pids.add(pid);changed=true;} }
+    const pids = processTree(child.pid);
     const signal = sig => { for(const pid of pids) try {process.kill(pid,sig);} catch{} };
     signal('SIGSTOP');
     try {
@@ -232,10 +298,33 @@ export async function startProbe({ companion = fileURLToPath(new URL('../compani
       return {result:r,ms:performance.now()-start};
     } finally { signal('SIGCONT'); }
   } : undefined;
-  return {url, rpc, close, suspendedNavigation, logs:() => logs, browser: async (tool,args={},botId) => {
+  return {url, rpc, close, suspendedNavigation, logs:() => logs, report, lostConnection:() => !!exited || closes().length > 0, connectionsEnded:closes, companionPid:() => child?.pid ?? null, screenLines:() => [...screenLines], screen:(botId='latency-probe') => screens.get(botId) ?? null, browser: async (tool,args={},botId) => {
     const r = await rpc('browser',{tool,args},botId);
     assert.equal(!!r.isError, false, resultText(r)); return r;
   }};
+}
+
+/**
+ * The Chrome a local probe's companion launched for a Bot: its DevTools port, from the companion's own launch log for
+ * that Bot's current screen (never derived here from a display number), and its browser process id, asked from that
+ * Chrome over DevTools (no process-list parsing: Chrome may rewrite its process title). Null without a screen.
+ */
+export async function probeChrome(probe, botId = 'latency-probe') {
+  const port = probe.screen(botId)?.port;
+  if (!port) return null;
+  try {
+    const {webSocketDebuggerUrl} = await (await fetch(`http://127.0.0.1:${port}/json/version`, {signal:AbortSignal.timeout(2000)})).json();
+    const ws = new WebSocket(webSocketDebuggerUrl);
+    try {
+      await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = () => reject(new Error('DevTools socket failed')); setTimeout(() => reject(new Error('DevTools did not answer')), 2000); });
+      const info = await new Promise((resolve, reject) => {
+        ws.onmessage = e => { const m = JSON.parse(e.data); if (m.id === 1) resolve(m.result ?? {}); };
+        ws.send(JSON.stringify({id:1, method:'SystemInfo.getProcessInfo'}));
+        setTimeout(() => reject(new Error('SystemInfo.getProcessInfo did not answer')), 2000);
+      });
+      return {port, pid:info.processInfo?.find(p => p.type === 'browser')?.id ?? null};
+    } finally { ws.close(); }
+  } catch { return {port, pid:null}; }
 }
 
 export function liveProbeRequest(socketPath, body, {timeoutMs=180000} = {}) {

@@ -36,11 +36,14 @@ function centre(jpegBase64, dir, name) {
 const reddish = ([r, g, b]) => r > 150 && g < 90 && b < 90;
 const bluish = ([r, g, b]) => b > 150 && r < 90 && g < 120;
 
+/** The DevTools port a Chrome chose (--remote-debugging-port=0): the first line of DevToolsActivePort in its profile. */
+const activePort = (profile) => { try { return Number(fs.readFileSync(path.join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0]) || null; } catch { return null; } };
+
 /** Chrome browser processes (not renderers) started for --multi screens: profile, CDP port and display. */
 function chromes(rootPid) {
   return [...new Set([rootPid, ...descendantPids(rootPid)])].map((pid) => ({ pid, args: cmdline(pid) }))
     .filter(({ args }) => args.some((a) => a.startsWith('--user-data-dir=')) && args.some((a) => a.startsWith('--remote-debugging-port=')) && !args.join(' ').includes('--type='))
-    .map(({ pid, args }) => ({ pid, profile: argValue(args, '--user-data-dir'), port: argValue(args, '--remote-debugging-port'), display: environ(pid).DISPLAY }));
+    .map(({ pid, args }) => ({ pid, profile: argValue(args, '--user-data-dir'), port: activePort(argValue(args, '--user-data-dir')), display: environ(pid).DISPLAY }));
 }
 
 test('two Bots on one cloud VM: separate displays, Chrome processes and profiles; isolated cookies, screenshots and viewer frames', { skip: !ready && 'needs Linux, Xvfb, xdotool, ImageMagick, Chrome and Playwright MCP', timeout: 240000 }, async (t) => {
@@ -123,6 +126,7 @@ test('two Bots on one cloud VM: separate displays, Chrome processes and profiles
     assert.ok(a && b, JSON.stringify(list));
     assert.notEqual(a.pid, b.pid, 'two Chrome processes');
     assert.notEqual(a.profile, b.profile, 'two profiles');
+    assert.ok(a.port > 0 && b.port > 0, `each Chrome has its own DevTools port (${a.port}, ${b.port})`);
     assert.notEqual(a.port, b.port, 'two CDP ports');
     assert.ok(a.display && b.display && a.display !== b.display, `two displays (${a.display}, ${b.display})`);
     await until(() => c.browsers.includes('bot-a') && c.browsers.includes('bot-b'));

@@ -27,9 +27,9 @@ kill_timeout = 120
   VM_DRIVER = "fly"
   FLY_VM_APP = "swarm-team-app-vms"
   VM_IMAGE = "registry.fly.io/swarm-team-app-vms:v2"
-  # Image updates on wake are temporarily off until the wake path waits for image replacement (fix in cb-browser-fix3).
-  # Sleeping VMs keep their current image.
-  VM_IMAGE_UPDATE_ON_WAKE = "0"
+  # Upgrade sleeping VMs before an agent wakes them, preserving the machine and /home/agent volume.
+  # Running VMs and recorded background jobs are left alone. The upgrade wake is a cold boot.
+  VM_IMAGE_UPDATE_ON_WAKE = "1"
   VM_REGION = "iad"
   VM_BASE_MEMORY_MB = "2048"
   VM_SCREEN_MEMORY_MB = "512"

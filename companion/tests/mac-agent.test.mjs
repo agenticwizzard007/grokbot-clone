@@ -123,6 +123,15 @@ test('wake detection: a clock jump triggers reconnect, for cloud VMs and the nat
   assert.equal(tick, null);
 });
 
+test('wake detection reports the monotonic gap too, which tells a stalled process from a clock that was set', () => {
+  let clock = 0, mono = 0, tick = null;
+  const woke = [];
+  watchForWake((gap, monotonicGap) => woke.push([gap, monotonicGap]), { now: () => clock, monotonic: () => mono, setIntervalFn: fn => (tick = fn, 1), clearIntervalFn: () => {} });
+  clock += 6_500; mono += 6_500; tick(); // the process was paused: both clocks moved
+  clock += 30_000; mono += 1_000; tick(); // the wall clock was set forward: only it jumped
+  assert.deepEqual(woke, [[6_500, 6_500], [30_000, 1_000]]);
+});
+
 test('native Mac companion end to end: status file follows connection and agent activity, and a pause reconnects at once',
   { skip: process.platform === 'win32', timeout: 60_000 }, async () => {
     const root = tmp();

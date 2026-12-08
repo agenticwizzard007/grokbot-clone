@@ -1,6 +1,4255 @@
 {
-  "at": "2026-12-07T15:05:13.355Z",
-  "revision": "d7aff092fb5bb5ed17641816e769321a30cc55e5",
+  "at": "2026-12-08T01:34:24.179Z",
+  "iterations": 20,
+  "groups": [
+    {
+      "state": "cold-browser",
+      "action": "navigate",
+      "n": 5,
+      "p50_ms": 838.5,
+      "p95_ms": 873.5,
+      "p50_bytes": 13093,
+      "phases": {
+        "frontMs": {
+          "p50": 3.5,
+          "p95": 3.6
+        },
+        "navigationMs": {
+          "p50": 17.3,
+          "p95": 19.7
+        },
+        "stateMs": {
+          "p50": 12.4,
+          "p95": 13.7
+        },
+        "snapshotMs": {
+          "p50": 51.9,
+          "p95": 53.3
+        },
+        "responseSerializationMs": {
+          "p50": 2,
+          "p95": 2.1
+        },
+        "mcpMs": {
+          "p50": 87.9,
+          "p95": 91.6
+        },
+        "queueMs": {
+          "p50": 632.2724230000001,
+          "p95": 653.1290180000001
+        },
+        "readyMs": {
+          "p50": 1.4135689999998249,
+          "p95": 1.7185150000000249
+        },
+        "mcpRoundTripMs": {
+          "p50": 88.75890100000015,
+          "p95": 92.75114500000007
+        },
+        "companionMs": {
+          "p50": 89.84191400000009,
+          "p95": 94.47243600000002
+        },
+        "companionTotalMs": {
+          "p50": 836.8117250000005,
+          "p95": 869.776831
+        },
+        "serverRoundTripMs": {
+          "p50": 837.5315229999997,
+          "p95": 872.0852269999998
+        },
+        "responseBytes": {
+          "p50": 13033,
+          "p95": 13039
+        }
+      }
+    },
+    {
+      "state": "local-suspended-processes",
+      "action": "navigate",
+      "n": 5,
+      "p50_ms": 1074.7,
+      "p95_ms": 1084.2,
+      "p50_bytes": 12999,
+      "phases": {
+        "frontMs": {
+          "p50": 1.8,
+          "p95": 2.6
+        },
+        "navigationMs": {
+          "p50": 14.9,
+          "p95": 16
+        },
+        "stateMs": {
+          "p50": 5.8,
+          "p95": 6.6
+        },
+        "snapshotMs": {
+          "p50": 43.3,
+          "p95": 49.2
+        },
+        "responseSerializationMs": {
+          "p50": 1.7,
+          "p95": 2.3
+        },
+        "mcpMs": {
+          "p50": 67.3,
+          "p95": 75.6
+        },
+        "queueMs": {
+          "p50": 0.007543000001533073,
+          "p95": 0.008694000000105007
+        },
+        "readyMs": {
+          "p50": 0.8457240000007005,
+          "p95": 0.9966070000009495
+        },
+        "mcpRoundTripMs": {
+          "p50": 68.20807400000012,
+          "p95": 76.48987099999977
+        },
+        "companionMs": {
+          "p50": 69.05469799999992,
+          "p95": 77.34448799999973
+        },
+        "companionTotalMs": {
+          "p50": 69.18880900000113,
+          "p95": 77.46983499999988
+        },
+        "serverRoundTripMs": {
+          "p50": 69.69921399999839,
+          "p95": 78.02355900000111
+        },
+        "responseBytes": {
+          "p50": 12939,
+          "p95": 12941
+        }
+      }
+    },
+    {
+      "state": "warm",
+      "action": "navigate",
+      "n": 20,
+      "p50_ms": 78.5,
+      "p95_ms": 83.9,
+      "p50_bytes": 13034,
+      "phases": {
+        "frontMs": {
+          "p50": 11.2,
+          "p95": 17
+        },
+        "navigationMs": {
+          "p50": 12.6,
+          "p95": 14.5
+        },
+        "stateMs": {
+          "p50": 5.6,
+          "p95": 7.4
+        },
+        "snapshotMs": {
+          "p50": 44.1,
+          "p95": 47.3
+        },
+        "responseSerializationMs": {
+          "p50": 1.3,
+          "p95": 1.8
+        },
+        "mcpMs": {
+          "p50": 76,
+          "p95": 81.1
+        },
+        "queueMs": {
+          "p50": 0.005345999990822747,
+          "p95": 0.00630500000261236
+        },
+        "readyMs": {
+          "p50": 0.6903800000000047,
+          "p95": 0.8488310000011552
+        },
+        "mcpRoundTripMs": {
+          "p50": 76.58728200000041,
+          "p95": 81.6285280000011
+        },
+        "companionMs": {
+          "p50": 77.23964900000283,
+          "p95": 82.27557299999899
+        },
+        "companionTotalMs": {
+          "p50": 77.33786200000031,
+          "p95": 82.41425799999706
+        },
+        "serverRoundTripMs": {
+          "p50": 77.7906509999957,
+          "p95": 82.91764800000237
+        },
+        "responseBytes": {
+          "p50": 12974,
+          "p95": 12977
+        }
+      }
+    },
+    {
+      "state": "warm",
+      "action": "click",
+      "n": 20,
+      "p50_ms": 225.5,
+      "p95_ms": 233.2,
+      "p50_bytes": 888,
+      "phases": {
+        "frontMs": {
+          "p50": 1.2,
+          "p95": 17.5
+        },
+        "actionMs": {
+          "p50": 34.3,
+          "p95": 55.5
+        },
+        "settleMs": {
+          "p50": 150.4,
+          "p95": 150.5
+        },
+        "stateMs": {
+          "p50": 1.7,
+          "p95": 2.4
+        },
+        "snapshotMs": {
+          "p50": 15.9,
+          "p95": 17.5
+        },
+        "responseSerializationMs": {
+          "p50": 1.3,
+          "p95": 1.5
+        },
+        "mcpMs": {
+          "p50": 223.2,
+          "p95": 230.8
+        },
+        "queueMs": {
+          "p50": 0.005199999999604188,
+          "p95": 0.006905999998707557
+        },
+        "readyMs": {
+          "p50": 0.7115469999989728,
+          "p95": 0.9349169999986771
+        },
+        "mcpRoundTripMs": {
+          "p50": 223.65683000000718,
+          "p95": 231.28261700000076
+        },
+        "companionMs": {
+          "p50": 224.34064399999625,
+          "p95": 231.98868800000128
+        },
+        "companionTotalMs": {
+          "p50": 224.4488710000005,
+          "p95": 232.09279700000116
+        },
+        "serverRoundTripMs": {
+          "p50": 224.86469599998964,
+          "p95": 232.4939059999997
+        },
+        "responseBytes": {
+          "p50": 829,
+          "p95": 832
+        }
+      }
+    },
+    {
+      "state": "warm",
+      "action": "type",
+      "n": 20,
+      "p50_ms": 30.9,
+      "p95_ms": 34.3,
+      "p50_bytes": 664,
+      "phases": {
+        "frontMs": {
+          "p50": 1,
+          "p95": 1.1
+        },
+        "stateMs": {
+          "p50": 1.1,
+          "p95": 2
+        },
+        "snapshotMs": {
+          "p50": 13.7,
+          "p95": 14.9
+        },
+        "responseSerializationMs": {
+          "p50": 1.1,
+          "p95": 1.4
+        },
+        "mcpMs": {
+          "p50": 28.7,
+          "p95": 31.4
+        },
+        "queueMs": {
+          "p50": 0.005113000006531365,
+          "p95": 0.006913999999596854
+        },
+        "readyMs": {
+          "p50": 0.6920099999988452,
+          "p95": 0.8797009999998409
+        },
+        "mcpRoundTripMs": {
+          "p50": 29.039316999995208,
+          "p95": 31.963933000002726
+        },
+        "companionMs": {
+          "p50": 29.702386999997543,
+          "p95": 33.03544099999999
+        },
+        "companionTotalMs": {
+          "p50": 29.796234000001277,
+          "p95": 33.143880999999965
+        },
+        "serverRoundTripMs": {
+          "p50": 30.183797999998205,
+          "p95": 33.56125199999951
+        },
+        "responseBytes": {
+          "p50": 605,
+          "p95": 609
+        }
+      }
+    },
+    {
+      "state": "warm",
+      "action": "fill_form",
+      "n": 20,
+      "p50_ms": 46.1,
+      "p95_ms": 48.5,
+      "p50_bytes": 654,
+      "phases": {
+        "frontMs": {
+          "p50": 6.2,
+          "p95": 9.3
+        },
+        "stateMs": {
+          "p50": 1,
+          "p95": 1.5
+        },
+        "snapshotMs": {
+          "p50": 12.5,
+          "p95": 14
+        },
+        "responseSerializationMs": {
+          "p50": 1.1,
+          "p95": 1.5
+        },
+        "mcpMs": {
+          "p50": 43.7,
+          "p95": 46.2
+        },
+        "queueMs": {
+          "p50": 0.004823000002943445,
+          "p95": 0.0087439999988419
+        },
+        "readyMs": {
+          "p50": 0.6661470000035479,
+          "p95": 0.8843259999994189
+        },
+        "mcpRoundTripMs": {
+          "p50": 44.136335999995936,
+          "p95": 46.629019999993034
+        },
+        "companionMs": {
+          "p50": 44.82376899999508,
+          "p95": 47.31937800000014
+        },
+        "companionTotalMs": {
+          "p50": 44.92341099999612,
+          "p95": 47.406563999989885
+        },
+        "serverRoundTripMs": {
+          "p50": 45.32316799999535,
+          "p95": 47.76224799999909
+        },
+        "responseBytes": {
+          "p50": 596,
+          "p95": 598
+        }
+      }
+    },
+    {
+      "state": "warm",
+      "action": "snapshot",
+      "n": 20,
+      "p50_ms": 27.3,
+      "p95_ms": 30.8,
+      "p50_bytes": 31475,
+      "phases": {
+        "frontMs": {
+          "p50": 8.3,
+          "p95": 11
+        },
+        "stateMs": {
+          "p50": 0.9,
+          "p95": 1.3
+        },
+        "snapshotMs": {
+          "p50": 13.2,
+          "p95": 14.7
+        },
+        "responseSerializationMs": {
+          "p50": 14.5,
+          "p95": 16.6
+        },
+        "mcpMs": {
+          "p50": 24.3,
+          "p95": 28.2
+        },
+        "queueMs": {
+          "p50": 0.004646999994292855,
+          "p95": 0.005667999997967854
+        },
+        "readyMs": {
+          "p50": 0.6317280000002938,
+          "p95": 0.7235000000000582
+        },
+        "mcpRoundTripMs": {
+          "p50": 24.84574900000007,
+          "p95": 28.708533000004536
+        },
+        "companionMs": {
+          "p50": 25.61727299999984,
+          "p95": 29.37722300000314
+        },
+        "companionTotalMs": {
+          "p50": 25.71807500000068,
+          "p95": 29.474622999994608
+        },
+        "serverRoundTripMs": {
+          "p50": 26.33422000000064,
+          "p95": 30.04040900000109
+        },
+        "responseBytes": {
+          "p50": 31414,
+          "p95": 31418
+        }
+      }
+    },
+    {
+      "state": "warm",
+      "action": "browser_screenshot",
+      "n": 20,
+      "p50_ms": 67.1,
+      "p95_ms": 82.9,
+      "p50_bytes": 287518,
+      "phases": {
+        "frontMs": {
+          "p50": 0.8,
+          "p95": 13.8
+        },
+        "snapshotMs": {
+          "p50": 0,
+          "p95": 0
+        },
+        "responseSerializationMs": {
+          "p50": 1.3,
+          "p95": 1.7
+        },
+        "mcpMs": {
+          "p50": 60.1,
+          "p95": 76.7
+        },
+        "queueMs": {
+          "p50": 0.004161999997450039,
+          "p95": 0.007592999994812999
+        },
+        "readyMs": {
+          "p50": 0.6460079999997106,
+          "p95": 0.8390460000082385
+        },
+        "mcpRoundTripMs": {
+          "p50": 62.73859100000118,
+          "p95": 78.66940699999395
+        },
+        "companionMs": {
+          "p50": 63.40261000000464,
+          "p95": 79.22177299999748
+        },
+        "companionTotalMs": {
+          "p50": 63.49471600000106,
+          "p95": 79.3057400000107
+        },
+        "serverRoundTripMs": {
+          "p50": 65.82099500000186,
+          "p95": 81.68612899999425
+        },
+        "responseBytes": {
+          "p50": 287457,
+          "p95": 287565
+        }
+      }
+    },
+    {
+      "state": "warm",
+      "action": "computer_screenshot",
+      "n": 20,
+      "p50_ms": 37.3,
+      "p95_ms": 43.1,
+      "p50_bytes": 216734,
+      "phases": {}
+    },
+    {
+      "state": "warm",
+      "action": "navigate-heavy",
+      "n": 20,
+      "p50_ms": 68.8,
+      "p95_ms": 76,
+      "p50_bytes": 13134,
+      "phases": {
+        "frontMs": {
+          "p50": 1.4,
+          "p95": 9.2
+        },
+        "navigationMs": {
+          "p50": 12.5,
+          "p95": 14.6
+        },
+        "stateMs": {
+          "p50": 6.4,
+          "p95": 7.7
+        },
+        "snapshotMs": {
+          "p50": 43.2,
+          "p95": 46.7
+        },
+        "responseSerializationMs": {
+          "p50": 1.3,
+          "p95": 1.8
+        },
+        "mcpMs": {
+          "p50": 66.3,
+          "p95": 73.5
+        },
+        "queueMs": {
+          "p50": 0.005172000004677102,
+          "p95": 0.013741000002482906
+        },
+        "readyMs": {
+          "p50": 0.6997689999989234,
+          "p95": 1.1258379999999306
+        },
+        "mcpRoundTripMs": {
+          "p50": 66.87223400000948,
+          "p95": 74.08665900000051
+        },
+        "companionMs": {
+          "p50": 67.5115650000007,
+          "p95": 74.76182100000005
+        },
+        "companionTotalMs": {
+          "p50": 67.61841999999888,
+          "p95": 74.86961399999564
+        },
+        "serverRoundTripMs": {
+          "p50": 68.0758730000016,
+          "p95": 75.32711700000073
+        },
+        "responseBytes": {
+          "p50": 13074,
+          "p95": 13075
+        }
+      }
+    },
+    {
+      "state": "warm",
+      "action": "navigate-blocking",
+      "n": 20,
+      "p50_ms": 3057.8,
+      "p95_ms": 3071.4,
+      "p50_bytes": 13142,
+      "phases": {
+        "frontMs": {
+          "p50": 1,
+          "p95": 16.3
+        },
+        "navigationMs": {
+          "p50": 3002.4,
+          "p95": 3003
+        },
+        "stateMs": {
+          "p50": 3.7,
+          "p95": 4
+        },
+        "snapshotMs": {
+          "p50": 44.3,
+          "p95": 48.1
+        },
+        "responseSerializationMs": {
+          "p50": 1.2,
+          "p95": 1.8
+        },
+        "mcpMs": {
+          "p50": 3054.8,
+          "p95": 3068.9
+        },
+        "queueMs": {
+          "p50": 0.005403000002843328,
+          "p95": 0.006637999998929445
+        },
+        "readyMs": {
+          "p50": 0.6893770000024233,
+          "p95": 0.9057859999884386
+        },
+        "mcpRoundTripMs": {
+          "p50": 3055.4291699999994,
+          "p95": 3069.420318000004
+        },
+        "companionMs": {
+          "p50": 3056.3453420000005,
+          "p95": 3070.089467999991
+        },
+        "companionTotalMs": {
+          "p50": 3056.4704309999997,
+          "p95": 3070.193450999999
+        },
+        "serverRoundTripMs": {
+          "p50": 3056.9863139999998,
+          "p95": 3070.6398090000002
+        },
+        "responseBytes": {
+          "p50": 13082,
+          "p95": 13084
+        }
+      }
+    }
+  ],
+  "samples": [
+    {
+      "action": "navigate",
+      "state": "cold-browser",
+      "ms": 873.5,
+      "bytes": 13093,
+      "timing": {
+        "frontMs": 3.5,
+        "navigationMs": 19.7,
+        "stateMs": 13.7,
+        "snapshotMs": 51.9,
+        "responseSerializationMs": 1.8,
+        "mcpMs": 91.6,
+        "queueMs": 653.1290180000001,
+        "readyMs": 1.7185150000000249,
+        "mcpRoundTripMs": 92.75114500000007,
+        "companionMs": 94.47243600000002,
+        "companionTotalMs": 869.776831,
+        "serverRoundTripMs": 872.0852269999998,
+        "responseBytes": 13033
+      }
+    },
+    {
+      "action": "navigate",
+      "state": "cold-browser",
+      "ms": 839,
+      "bytes": 13098,
+      "timing": {
+        "frontMs": 3.6,
+        "navigationMs": 17.1,
+        "stateMs": 11,
+        "snapshotMs": 52.7,
+        "responseSerializationMs": 1.9,
+        "mcpMs": 87.4,
+        "queueMs": 632.2724230000001,
+        "readyMs": 1.6521350000000439,
+        "mcpRoundTripMs": 88.04383400000006,
+        "companionMs": 89.69740500000012,
+        "companionTotalMs": 837.3623080000002,
+        "serverRoundTripMs": 838.1260750000001,
+        "responseBytes": 13038
+      }
+    },
+    {
+      "action": "navigate",
+      "state": "cold-browser",
+      "ms": 836.3,
+      "bytes": 13091,
+      "timing": {
+        "frontMs": 3.5,
+        "navigationMs": 17.6,
+        "stateMs": 12.4,
+        "snapshotMs": 51.4,
+        "responseSerializationMs": 2,
+        "mcpMs": 87.9,
+        "queueMs": 630.5598260000002,
+        "readyMs": 1.0819320000000516,
+        "mcpRoundTripMs": 88.75890100000015,
+        "companionMs": 89.84191400000009,
+        "companionTotalMs": 834.620038,
+        "serverRoundTripMs": 835.3933400000001,
+        "responseBytes": 13031
+      }
+    },
+    {
+      "action": "navigate",
+      "state": "cold-browser",
+      "ms": 838.1,
+      "bytes": 13099,
+      "timing": {
+        "frontMs": 3.2,
+        "navigationMs": 17.3,
+        "stateMs": 12.6,
+        "snapshotMs": 53.3,
+        "responseSerializationMs": 2.1,
+        "mcpMs": 89.6,
+        "queueMs": 629.4453200000003,
+        "readyMs": 1.4135689999998249,
+        "mcpRoundTripMs": 90.4315590000001,
+        "companionMs": 91.84665200000018,
+        "companionTotalMs": 836.6977609999999,
+        "serverRoundTripMs": 837.3214029999999,
+        "responseBytes": 13039
+      }
+    },
+    {
+      "action": "navigate",
+      "state": "cold-browser",
+      "ms": 838.5,
+      "bytes": 13089,
+      "timing": {
+        "frontMs": 3.3,
+        "navigationMs": 16.4,
+        "stateMs": 11.5,
+        "snapshotMs": 51.1,
+        "responseSerializationMs": 2,
+        "mcpMs": 85.5,
+        "queueMs": 636.102151,
+        "readyMs": 1.07306299999982,
+        "mcpRoundTripMs": 86.23196400000052,
+        "companionMs": 87.30627600000025,
+        "companionTotalMs": 836.8117250000005,
+        "serverRoundTripMs": 837.5315229999997,
+        "responseBytes": 13029
+      }
+    },
+    {
+      "action": "navigate",
+      "state": "local-suspended-processes",
+      "ms": 1084.2,
+      "bytes": 13001,
+      "timing": {
+        "frontMs": 1.8,
+        "navigationMs": 15.3,
+        "stateMs": 6.6,
+        "snapshotMs": 49.2,
+        "responseSerializationMs": 2.3,
+        "mcpMs": 75.6,
+        "queueMs": 0.007234000000607921,
+        "readyMs": 0.8536439999998038,
+        "mcpRoundTripMs": 76.48987099999977,
+        "companionMs": 77.34448799999973,
+        "companionTotalMs": 77.46983499999988,
+        "serverRoundTripMs": 78.02355900000111,
+        "responseBytes": 12941
+      }
+    },
+    {
+      "action": "navigate",
+      "state": "local-suspended-processes",
+      "ms": 1075.5,
+      "bytes": 12999,
+      "timing": {
+        "frontMs": 1.8,
+        "navigationMs": 14.9,
+        "stateMs": 6.3,
+        "snapshotMs": 43.3,
+        "responseSerializationMs": 1.4,
+        "mcpMs": 68,
+        "queueMs": 0.007421000000249478,
+        "readyMs": 0.8234879999999976,
+        "mcpRoundTripMs": 68.86900599999899,
+        "companionMs": 69.69343200000003,
+        "companionTotalMs": 69.83518699999877,
+        "serverRoundTripMs": 70.36314599999969,
+        "responseBytes": 12939
+      }
+    },
+    {
+      "action": "navigate",
+      "state": "local-suspended-processes",
+      "ms": 1073.4,
+      "bytes": 13001,
+      "timing": {
+        "frontMs": 2.6,
+        "navigationMs": 14.1,
+        "stateMs": 4.3,
+        "snapshotMs": 42.9,
+        "responseSerializationMs": 1.4,
+        "mcpMs": 65.6,
+        "queueMs": 0.008694000000105007,
+        "readyMs": 0.9966070000009495,
+        "mcpRoundTripMs": 66.70398399999976,
+        "companionMs": 67.70157699999982,
+        "companionTotalMs": 67.86166700000103,
+        "serverRoundTripMs": 68.63931400000001,
+        "responseBytes": 12941
+      }
+    },
+    {
+      "action": "navigate",
+      "state": "local-suspended-processes",
+      "ms": 1073.3,
+      "bytes": 12998,
+      "timing": {
+        "frontMs": 1.7,
+        "navigationMs": 13,
+        "stateMs": 5.7,
+        "snapshotMs": 43.7,
+        "responseSerializationMs": 1.7,
+        "mcpMs": 66.1,
+        "queueMs": 0.007543000001533073,
+        "readyMs": 0.8444200000012643,
+        "mcpRoundTripMs": 67.11493300000075,
+        "companionMs": 67.9606760000006,
+        "companionTotalMs": 68.09979299999941,
+        "serverRoundTripMs": 68.62833300000057,
+        "responseBytes": 12938
+      }
+    },
+    {
+      "action": "navigate",
+      "state": "local-suspended-processes",
+      "ms": 1074.7,
+      "bytes": 12999,
+      "timing": {
+        "frontMs": 1.7,
+        "navigationMs": 16,
+        "stateMs": 5.8,
+        "snapshotMs": 41.9,
+        "responseSerializationMs": 1.7,
+        "mcpMs": 67.3,
+        "queueMs": 0.008112000001347042,
+        "readyMs": 0.8457240000007005,
+        "mcpRoundTripMs": 68.20807400000012,
+        "companionMs": 69.05469799999992,
+        "companionTotalMs": 69.18880900000113,
+        "serverRoundTripMs": 69.69921399999839,
+        "responseBytes": 12939
+      }
+    },
+    {
+      "action": "navigate",
+      "state": "warm",
+      "ms": 69.8,
+      "bytes": 13001,
+      "timing": {
+        "frontMs": 0.9,
+        "navigationMs": 13.2,
+        "stateMs": 7.4,
+        "snapshotMs": 42.9,
+        "responseSerializationMs": 2.2,
+        "mcpMs": 66.7,
+        "queueMs": 0.006102000001192209,
+        "readyMs": 0.8488310000011552,
+        "mcpRoundTripMs": 67.35148499999923,
+        "companionMs": 68.20124900000155,
+        "companionTotalMs": 68.32209599999987,
+        "serverRoundTripMs": 68.83304399999906,
+        "responseBytes": 12941
+      }
+    },
+    {
+      "action": "click",
+      "state": "warm",
+      "ms": 222.7,
+      "bytes": 864,
+      "timing": {
+        "frontMs": 8.2,
+        "actionMs": 33.3,
+        "settleMs": 150.6,
+        "stateMs": 1.9,
+        "snapshotMs": 15.4,
+        "responseSerializationMs": 1.4,
+        "mcpMs": 219.6,
+        "queueMs": 0.005010999999285559,
+        "readyMs": 0.8583760000001348,
+        "mcpRoundTripMs": 220.30269200000112,
+        "companionMs": 221.16347400000086,
+        "companionTotalMs": 221.30330999999933,
+        "serverRoundTripMs": 221.86884999999893,
+        "responseBytes": 805
+      }
+    },
+    {
+      "action": "type",
+      "state": "warm",
+      "ms": 38.1,
+      "bytes": 660,
+      "timing": {
+        "frontMs": 1.1,
+        "stateMs": 3,
+        "snapshotMs": 14.9,
+        "responseSerializationMs": 1.4,
+        "mcpMs": 35.2,
+        "queueMs": 0.006913999999596854,
+        "readyMs": 0.8797009999998409,
+        "mcpRoundTripMs": 35.75602499999877,
+        "companionMs": 36.63809599999877,
+        "companionTotalMs": 36.76314900000034,
+        "serverRoundTripMs": 37.26745200000005,
+        "responseBytes": 602
+      }
+    },
+    {
+      "action": "fill_form",
+      "state": "warm",
+      "ms": 47.5,
+      "bytes": 652,
+      "timing": {
+        "frontMs": 1,
+        "stateMs": 1.1,
+        "snapshotMs": 14.9,
+        "responseSerializationMs": 1.3,
+        "mcpMs": 44.6,
+        "queueMs": 0.005218000000240863,
+        "readyMs": 0.8843259999994189,
+        "mcpRoundTripMs": 45.25212399999873,
+        "companionMs": 46.13842199999999,
+        "companionTotalMs": 46.25362500000119,
+        "serverRoundTripMs": 46.761695999999574,
+        "responseBytes": 593
+      }
+    },
+    {
+      "action": "snapshot",
+      "state": "warm",
+      "ms": 21.4,
+      "bytes": 31141,
+      "timing": {
+        "frontMs": 1,
+        "stateMs": 1.3,
+        "snapshotMs": 14.5,
+        "responseSerializationMs": 15.6,
+        "mcpMs": 18.6,
+        "queueMs": 0.004765000001498265,
+        "readyMs": 0.7235000000000582,
+        "mcpRoundTripMs": 19.219137000000046,
+        "companionMs": 19.943687999999383,
+        "companionTotalMs": 20.023205000001326,
+        "serverRoundTripMs": 20.570905000000494,
+        "responseBytes": 31080
+      }
+    },
+    {
+      "action": "browser_screenshot",
+      "state": "warm",
+      "ms": 66.8,
+      "bytes": 287537,
+      "timing": {
+        "frontMs": 0.8,
+        "snapshotMs": 0,
+        "responseSerializationMs": 1.5,
+        "mcpMs": 59.1,
+        "queueMs": 0.003786999999647378,
+        "readyMs": 0.583096000000296,
+        "mcpRoundTripMs": 61.880214000000706,
+        "companionMs": 62.46751899999981,
+        "companionTotalMs": 62.55571500000042,
+        "serverRoundTripMs": 65.36585700000069,
+        "responseBytes": 287476
+      }
+    },
+    {
+      "action": "computer_screenshot",
+      "state": "warm",
+      "ms": 37.2,
+      "bytes": 217886,
+      "timing": null
+    },
+    {
+      "action": "navigate-heavy",
+      "state": "warm",
+      "ms": 66.9,
+      "bytes": 13193,
+      "timing": {
+        "frontMs": 1.3,
+        "navigationMs": 12.5,
+        "stateMs": 5.1,
+        "snapshotMs": 43,
+        "responseSerializationMs": 1.9,
+        "mcpMs": 64.1,
+        "queueMs": 0.00512699999853794,
+        "readyMs": 0.6938520000003336,
+        "mcpRoundTripMs": 64.72383199999967,
+        "companionMs": 65.41899799999919,
+        "companionTotalMs": 65.55925299999944,
+        "serverRoundTripMs": 66.15659899999991,
+        "responseBytes": 13133
+      }
+    },
+    {
+      "action": "navigate-blocking",
+      "state": "warm",
+      "ms": 3057.8,
+      "bytes": 13201,
+      "timing": {
+        "frontMs": 1,
+        "navigationMs": 3002.8,
+        "stateMs": 4,
+        "snapshotMs": 45.3,
+        "responseSerializationMs": 1.5,
+        "mcpMs": 3054.8,
+        "queueMs": 0.00636800000029325,
+        "readyMs": 0.9151239999991958,
+        "mcpRoundTripMs": 3055.4291699999994,
+        "companionMs": 3056.3453420000005,
+        "companionTotalMs": 3056.4704309999997,
+        "serverRoundTripMs": 3056.9863139999998,
+        "responseBytes": 13140
+      }
+    },
+    {
+      "action": "navigate",
+      "state": "warm",
+      "ms": 81.3,
+      "bytes": 13095,
+      "timing": {
+        "frontMs": 17,
+        "navigationMs": 12.6,
+        "stateMs": 5.7,
+        "snapshotMs": 41.7,
+        "responseSerializationMs": 1.2,
+        "mcpMs": 78.4,
+        "queueMs": 0.010373000000981847,
+        "readyMs": 0.7513889999972889,
+        "mcpRoundTripMs": 79.04489100000137,
+        "companionMs": 79.79720499999894,
+        "companionTotalMs": 79.94247499999983,
+        "serverRoundTripMs": 80.48844100000133,
+        "responseBytes": 13035
+      }
+    },
+    {
+      "action": "click",
+      "state": "warm",
+      "ms": 228.8,
+      "bytes": 888,
+      "timing": {
+        "frontMs": 17.7,
+        "actionMs": 34.3,
+        "settleMs": 150.4,
+        "stateMs": 1.8,
+        "snapshotMs": 15.5,
+        "responseSerializationMs": 1.6,
+        "mcpMs": 226.1,
+        "queueMs": 0.0059759999967354815,
+        "readyMs": 0.8757259999983944,
+        "mcpRoundTripMs": 226.6385279999995,
+        "companionMs": 227.51520099999834,
+        "companionTotalMs": 227.66190199999983,
+        "serverRoundTripMs": 228.12778199999957,
+        "responseBytes": 829
+      }
+    },
+    {
+      "action": "type",
+      "state": "warm",
+      "ms": 34.3,
+      "bytes": 662,
+      "timing": {
+        "frontMs": 1.1,
+        "stateMs": 1.3,
+        "snapshotMs": 14,
+        "responseSerializationMs": 1.2,
+        "mcpMs": 31.4,
+        "queueMs": 0.006155999999464257,
+        "readyMs": 1.0704899999982445,
+        "mcpRoundTripMs": 31.963933000002726,
+        "companionMs": 33.03544099999999,
+        "companionTotalMs": 33.143880999999965,
+        "serverRoundTripMs": 33.56125199999951,
+        "responseBytes": 604
+      }
+    },
+    {
+      "action": "fill_form",
+      "state": "warm",
+      "ms": 43.1,
+      "bytes": 652,
+      "timing": {
+        "frontMs": 4.4,
+        "stateMs": 1,
+        "snapshotMs": 12.3,
+        "responseSerializationMs": 1.1,
+        "mcpMs": 40.9,
+        "queueMs": 0.004849000000831438,
+        "readyMs": 0.6714070000016363,
+        "mcpRoundTripMs": 41.273676999997406,
+        "companionMs": 41.94607100000212,
+        "companionTotalMs": 42.03731300000072,
+        "serverRoundTripMs": 42.39831399999821,
+        "responseBytes": 594
+      }
+    },
+    {
+      "action": "snapshot",
+      "state": "warm",
+      "ms": 32.1,
+      "bytes": 31140,
+      "timing": {
+        "frontMs": 12.8,
+        "stateMs": 1.5,
+        "snapshotMs": 14,
+        "responseSerializationMs": 15.3,
+        "mcpMs": 29.6,
+        "queueMs": 0.004579000000376254,
+        "readyMs": 0.6213559999996505,
+        "mcpRoundTripMs": 30.180618999998842,
+        "companionMs": 30.80337199999849,
+        "companionTotalMs": 30.88425499999721,
+        "serverRoundTripMs": 31.396833999999217,
+        "responseBytes": 31079
+      }
+    },
+    {
+      "action": "browser_screenshot",
+      "state": "warm",
+      "ms": 83.2,
+      "bytes": 287435,
+      "timing": {
+        "frontMs": 12.7,
+        "snapshotMs": 0,
+        "responseSerializationMs": 1.7,
+        "mcpMs": 76.9,
+        "queueMs": 0.0035580000003392342,
+        "readyMs": 0.5857819999982894,
+        "mcpRoundTripMs": 78.91020999999819,
+        "companionMs": 79.49732099999892,
+        "companionTotalMs": 79.58042600000044,
+        "serverRoundTripMs": 81.93663799999922,
+        "responseBytes": 287374
+      }
+    },
+    {
+      "action": "computer_screenshot",
+      "state": "warm",
+      "ms": 37.1,
+      "bytes": 217854,
+      "timing": null
+    },
+    {
+      "action": "navigate-heavy",
+      "state": "warm",
+      "ms": 65.6,
+      "bytes": 13135,
+      "timing": {
+        "frontMs": 1.2,
+        "navigationMs": 14.2,
+        "stateMs": 4.4,
+        "snapshotMs": 41.2,
+        "responseSerializationMs": 1.2,
+        "mcpMs": 62.5,
+        "queueMs": 0.007278000000951579,
+        "readyMs": 0.9832209999985935,
+        "mcpRoundTripMs": 63.16034199999922,
+        "companionMs": 64.14466600000014,
+        "companionTotalMs": 64.30851199999961,
+        "serverRoundTripMs": 64.93871500000023,
+        "responseBytes": 13075
+      }
+    },
+    {
+      "action": "navigate-blocking",
+      "state": "warm",
+      "ms": 3062.9,
+      "bytes": 13133,
+      "timing": {
+        "frontMs": 9.5,
+        "navigationMs": 3002.6,
+        "stateMs": 3.5,
+        "snapshotMs": 43,
+        "responseSerializationMs": 1.3,
+        "mcpMs": 3060,
+        "queueMs": 0.005709000000933884,
+        "readyMs": 0.8461089999982505,
+        "mcpRoundTripMs": 3060.655261,
+        "companionMs": 3061.5021269999997,
+        "companionTotalMs": 3061.6460670000015,
+        "serverRoundTripMs": 3062.176557999999,
+        "responseBytes": 13073
+      }
+    },
+    {
+      "action": "navigate",
+      "state": "warm",
+      "ms": 81.5,
+      "bytes": 13035,
+      "timing": {
+        "frontMs": 13.1,
+        "navigationMs": 12.1,
+        "stateMs": 7.2,
+        "snapshotMs": 44.7,
+        "responseSerializationMs": 1.3,
+        "mcpMs": 78.6,
+        "queueMs": 0.00630500000261236,
+        "readyMs": 0.8282870000002731,
+        "mcpRoundTripMs": 79.23430399999779,
+        "companionMs": 80.06418400000257,
+        "companionTotalMs": 80.20633500000258,
+        "serverRoundTripMs": 80.74303800000052,
+        "responseBytes": 12975
+      }
+    },
+    {
+      "action": "click",
+      "state": "warm",
+      "ms": 211.1,
+      "bytes": 888,
+      "timing": {
+        "frontMs": 1.2,
+        "actionMs": 30.1,
+        "settleMs": 149.6,
+        "stateMs": 1.8,
+        "snapshotMs": 18.1,
+        "responseSerializationMs": 1.3,
+        "mcpMs": 207.7,
+        "queueMs": 0.006905999998707557,
+        "readyMs": 0.9531430000024557,
+        "mcpRoundTripMs": 208.68928099999903,
+        "companionMs": 209.64353400000255,
+        "companionTotalMs": 209.766384999999,
+        "serverRoundTripMs": 210.37016800000129,
+        "responseBytes": 829
+      }
+    },
+    {
+      "action": "type",
+      "state": "warm",
+      "ms": 33.7,
+      "bytes": 662,
+      "timing": {
+        "frontMs": 1.1,
+        "stateMs": 1.2,
+        "snapshotMs": 15,
+        "responseSerializationMs": 1.2,
+        "mcpMs": 30.9,
+        "queueMs": 0.005009000000427477,
+        "readyMs": 0.7577720000008412,
+        "mcpRoundTripMs": 31.38205200000084,
+        "companionMs": 32.1409870000025,
+        "companionTotalMs": 32.26958400000149,
+        "serverRoundTripMs": 32.809769999999844,
+        "responseBytes": 603
+      }
+    },
+    {
+      "action": "fill_form",
+      "state": "warm",
+      "ms": 44,
+      "bytes": 654,
+      "timing": {
+        "frontMs": 2.8,
+        "stateMs": 1,
+        "snapshotMs": 12.5,
+        "responseSerializationMs": 1.1,
+        "mcpMs": 41.1,
+        "queueMs": 0.005348000002413755,
+        "readyMs": 0.8275519999988319,
+        "mcpRoundTripMs": 41.60485400000107,
+        "companionMs": 42.433413999999175,
+        "companionTotalMs": 42.55042599999797,
+        "serverRoundTripMs": 43.09534600000188,
+        "responseBytes": 596
+      }
+    },
+    {
+      "action": "snapshot",
+      "state": "warm",
+      "ms": 27.3,
+      "bytes": 31472,
+      "timing": {
+        "frontMs": 8.2,
+        "stateMs": 1,
+        "snapshotMs": 13.7,
+        "responseSerializationMs": 15.1,
+        "mcpMs": 24.3,
+        "queueMs": 0.005166999999346444,
+        "readyMs": 0.7706810000017867,
+        "mcpRoundTripMs": 24.84574900000007,
+        "companionMs": 25.61727299999984,
+        "companionTotalMs": 25.71807500000068,
+        "serverRoundTripMs": 26.33422000000064,
+        "responseBytes": 31412
+      }
+    },
+    {
+      "action": "browser_screenshot",
+      "state": "warm",
+      "ms": 66.7,
+      "bytes": 287501,
+      "timing": {
+        "frontMs": 1.5,
+        "snapshotMs": 0,
+        "responseSerializationMs": 1.3,
+        "mcpMs": 58.7,
+        "queueMs": 0.020387000000482658,
+        "readyMs": 0.7548749999987194,
+        "mcpRoundTripMs": 61.42412500000137,
+        "companionMs": 62.18015699999887,
+        "companionTotalMs": 62.33517899999788,
+        "serverRoundTripMs": 65.17888500000117,
+        "responseBytes": 287440
+      }
+    },
+    {
+      "action": "computer_screenshot",
+      "state": "warm",
+      "ms": 41.8,
+      "bytes": 217894,
+      "timing": null
+    },
+    {
+      "action": "navigate-heavy",
+      "state": "warm",
+      "ms": 73.3,
+      "bytes": 13134,
+      "timing": {
+        "frontMs": 1.2,
+        "navigationMs": 13.2,
+        "stateMs": 3.9,
+        "snapshotMs": 50.1,
+        "responseSerializationMs": 1.1,
+        "mcpMs": 69.7,
+        "queueMs": 0.007745999999315245,
+        "readyMs": 1.466919999998936,
+        "mcpRoundTripMs": 70.26361600000018,
+        "companionMs": 71.73226699999941,
+        "companionTotalMs": 71.85661900000196,
+        "serverRoundTripMs": 72.37521200000265,
+        "responseBytes": 13074
+      }
+    },
+    {
+      "action": "navigate-blocking",
+      "state": "warm",
+      "ms": 3068.6,
+      "bytes": 13145,
+      "timing": {
+        "frontMs": 15.6,
+        "navigationMs": 3000.9,
+        "stateMs": 3.9,
+        "snapshotMs": 43.5,
+        "responseSerializationMs": 1.8,
+        "mcpMs": 3065.8,
+        "queueMs": 0.0053169999991951045,
+        "readyMs": 0.7118809999992664,
+        "mcpRoundTripMs": 3066.3854460000002,
+        "companionMs": 3067.098019000001,
+        "companionTotalMs": 3067.207591999999,
+        "serverRoundTripMs": 3067.8115910000015,
+        "responseBytes": 13084
+      }
+    },
+    {
+      "action": "navigate",
+      "state": "warm",
+      "ms": 80,
+      "bytes": 13034,
+      "timing": {
+        "frontMs": 13.1,
+        "navigationMs": 13,
+        "stateMs": 7.9,
+        "snapshotMs": 41.7,
+        "responseSerializationMs": 1.3,
+        "mcpMs": 77.2,
+        "queueMs": 0.004928000002109911,
+        "readyMs": 0.7757189999974798,
+        "mcpRoundTripMs": 77.70544300000256,
+        "companionMs": 78.48202200000014,
+        "companionTotalMs": 78.58560600000055,
+        "serverRoundTripMs": 79.05290199999945,
+        "responseBytes": 12974
+      }
+    },
+    {
+      "action": "click",
+      "state": "warm",
+      "ms": 227.3,
+      "bytes": 889,
+      "timing": {
+        "frontMs": 16.2,
+        "actionMs": 34.4,
+        "settleMs": 150.4,
+        "stateMs": 2,
+        "snapshotMs": 15.9,
+        "responseSerializationMs": 1.3,
+        "mcpMs": 224.7,
+        "queueMs": 0.005004000002372777,
+        "readyMs": 0.9349169999986771,
+        "mcpRoundTripMs": 225.15356900000188,
+        "companionMs": 226.09006600000066,
+        "companionTotalMs": 226.19594100000177,
+        "serverRoundTripMs": 226.60434200000236,
+        "responseBytes": 830
+      }
+    },
+    {
+      "action": "type",
+      "state": "warm",
+      "ms": 31.6,
+      "bytes": 660,
+      "timing": {
+        "frontMs": 1.2,
+        "stateMs": 1,
+        "snapshotMs": 13.8,
+        "responseSerializationMs": 1.2,
+        "mcpMs": 29.2,
+        "queueMs": 0.0050760000012815,
+        "readyMs": 0.79833299999882,
+        "mcpRoundTripMs": 29.64914399999907,
+        "companionMs": 30.449173999997583,
+        "companionTotalMs": 30.540624000001117,
+        "serverRoundTripMs": 30.90794900000037,
+        "responseBytes": 602
+      }
+    },
+    {
+      "action": "fill_form",
+      "state": "warm",
+      "ms": 47.9,
+      "bytes": 654,
+      "timing": {
+        "frontMs": 7.3,
+        "stateMs": 1,
+        "snapshotMs": 12.5,
+        "responseSerializationMs": 1.5,
+        "mcpMs": 45.7,
+        "queueMs": 0.004621000000042841,
+        "readyMs": 0.6304620000009891,
+        "mcpRoundTripMs": 46.10461700000087,
+        "companionMs": 46.73587100000077,
+        "companionTotalMs": 46.824875000002066,
+        "serverRoundTripMs": 47.19318199999907,
+        "responseBytes": 596
+      }
+    },
+    {
+      "action": "snapshot",
+      "state": "warm",
+      "ms": 27.3,
+      "bytes": 31470,
+      "timing": {
+        "frontMs": 9.4,
+        "stateMs": 1,
+        "snapshotMs": 13,
+        "responseSerializationMs": 14.1,
+        "mcpMs": 24.6,
+        "queueMs": 0.00442299999849638,
+        "readyMs": 0.6119040000012319,
+        "mcpRoundTripMs": 25.335105999998632,
+        "companionMs": 25.97115499999927,
+        "companionTotalMs": 26.049001999999746,
+        "serverRoundTripMs": 26.5580979999977,
+        "responseBytes": 31411
+      }
+    },
+    {
+      "action": "browser_screenshot",
+      "state": "warm",
+      "ms": 67.6,
+      "bytes": 287490,
+      "timing": {
+        "frontMs": 0.9,
+        "snapshotMs": 0,
+        "responseSerializationMs": 1.4,
+        "mcpMs": 60.8,
+        "queueMs": 0.004055999997945037,
+        "readyMs": 0.5625309999995807,
+        "mcpRoundTripMs": 63.29079300000012,
+        "companionMs": 63.854865000001155,
+        "companionTotalMs": 63.93632699999944,
+        "serverRoundTripMs": 66.28148200000214,
+        "responseBytes": 287429
+      }
+    },
+    {
+      "action": "computer_screenshot",
+      "state": "warm",
+      "ms": 38.1,
+      "bytes": 217890,
+      "timing": null
+    },
+    {
+      "action": "navigate-heavy",
+      "state": "warm",
+      "ms": 73,
+      "bytes": 13130,
+      "timing": {
+        "frontMs": 8.7,
+        "navigationMs": 12,
+        "stateMs": 7,
+        "snapshotMs": 41.1,
+        "responseSerializationMs": 1.5,
+        "mcpMs": 70.6,
+        "queueMs": 0.004639999999199063,
+        "readyMs": 0.6336890000020503,
+        "mcpRoundTripMs": 71.20259699999951,
+        "companionMs": 71.83700400000089,
+        "companionTotalMs": 71.9443050000009,
+        "serverRoundTripMs": 72.36136500000066,
+        "responseBytes": 13070
+      }
+    },
+    {
+      "action": "navigate-blocking",
+      "state": "warm",
+      "ms": 3053.1,
+      "bytes": 13141,
+      "timing": {
+        "frontMs": 0.9,
+        "navigationMs": 3002.4,
+        "stateMs": 3.7,
+        "snapshotMs": 42,
+        "responseSerializationMs": 1.3,
+        "mcpMs": 3050.4,
+        "queueMs": 0.005410999998275656,
+        "readyMs": 0.7399530000002414,
+        "mcpRoundTripMs": 3050.998071000002,
+        "companionMs": 3051.7389269999985,
+        "companionTotalMs": 3051.8470339999985,
+        "serverRoundTripMs": 3052.298193999999,
+        "responseBytes": 13081
+      }
+    },
+    {
+      "action": "navigate",
+      "state": "warm",
+      "ms": 81.7,
+      "bytes": 13035,
+      "timing": {
+        "frontMs": 16.2,
+        "navigationMs": 14.2,
+        "stateMs": 5.4,
+        "snapshotMs": 41.6,
+        "responseSerializationMs": 1.2,
+        "mcpMs": 78.8,
+        "queueMs": 0.00572200000169687,
+        "readyMs": 0.9208179999986896,
+        "mcpRoundTripMs": 79.41568700000062,
+        "companionMs": 80.33739199999764,
+        "companionTotalMs": 80.44782100000157,
+        "serverRoundTripMs": 80.97853900000337,
+        "responseBytes": 12975
+      }
+    },
+    {
+      "action": "click",
+      "state": "warm",
+      "ms": 227.8,
+      "bytes": 890,
+      "timing": {
+        "frontMs": 17.5,
+        "actionMs": 34.8,
+        "settleMs": 150.3,
+        "stateMs": 1.6,
+        "snapshotMs": 15.4,
+        "responseSerializationMs": 1.3,
+        "mcpMs": 225.4,
+        "queueMs": 0.005208999999013031,
+        "readyMs": 0.6888039999976172,
+        "mcpRoundTripMs": 225.82829800000036,
+        "companionMs": 226.5196020000003,
+        "companionTotalMs": 226.62972000000082,
+        "serverRoundTripMs": 227.05602599999838,
+        "responseBytes": 831
+      }
+    },
+    {
+      "action": "type",
+      "state": "warm",
+      "ms": 30.4,
+      "bytes": 667,
+      "timing": {
+        "frontMs": 1,
+        "stateMs": 0.9,
+        "snapshotMs": 13.8,
+        "responseSerializationMs": 1.1,
+        "mcpMs": 27.7,
+        "queueMs": 0.0062050000015005935,
+        "readyMs": 0.7570799999994051,
+        "mcpRoundTripMs": 28.124904000000242,
+        "companionMs": 28.883759000000282,
+        "companionTotalMs": 28.995069000000512,
+        "serverRoundTripMs": 29.683062000000064,
+        "responseBytes": 608
+      }
+    },
+    {
+      "action": "fill_form",
+      "state": "warm",
+      "ms": 48.4,
+      "bytes": 656,
+      "timing": {
+        "frontMs": 9.3,
+        "stateMs": 1.1,
+        "snapshotMs": 13.3,
+        "responseSerializationMs": 1.1,
+        "mcpMs": 46.1,
+        "queueMs": 0.005711000001610955,
+        "readyMs": 0.6540160000004107,
+        "mcpRoundTripMs": 46.49489800000083,
+        "companionMs": 47.14984600000025,
+        "companionTotalMs": 47.26261599999998,
+        "serverRoundTripMs": 47.660885999997845,
+        "responseBytes": 597
+      }
+    },
+    {
+      "action": "snapshot",
+      "state": "warm",
+      "ms": 28.1,
+      "bytes": 31478,
+      "timing": {
+        "frontMs": 10.6,
+        "stateMs": 0.9,
+        "snapshotMs": 12.8,
+        "responseSerializationMs": 13.9,
+        "mcpMs": 25.5,
+        "queueMs": 0.005341000000044005,
+        "readyMs": 0.6522800000020652,
+        "mcpRoundTripMs": 25.97468200000003,
+        "companionMs": 26.627787000001263,
+        "companionTotalMs": 26.737687999997434,
+        "serverRoundTripMs": 27.324044000000868,
+        "responseBytes": 31417
+      }
+    },
+    {
+      "action": "browser_screenshot",
+      "state": "warm",
+      "ms": 67.8,
+      "bytes": 287501,
+      "timing": {
+        "frontMs": 0.8,
+        "snapshotMs": 0,
+        "responseSerializationMs": 1.3,
+        "mcpMs": 60.5,
+        "queueMs": 0.004161999997450039,
+        "readyMs": 0.701348999999027,
+        "mcpRoundTripMs": 63.16513599999962,
+        "companionMs": 63.867379999999685,
+        "companionTotalMs": 63.96738499999992,
+        "serverRoundTripMs": 66.45894100000078,
+        "responseBytes": 287440
+      }
+    },
+    {
+      "action": "computer_screenshot",
+      "state": "warm",
+      "ms": 39.7,
+      "bytes": 216702,
+      "timing": null
+    },
+    {
+      "action": "navigate-heavy",
+      "state": "warm",
+      "ms": 66.9,
+      "bytes": 13133,
+      "timing": {
+        "frontMs": 1.5,
+        "navigationMs": 14.6,
+        "stateMs": 5.3,
+        "snapshotMs": 41.5,
+        "responseSerializationMs": 1.1,
+        "mcpMs": 64.3,
+        "queueMs": 0.005562999998801388,
+        "readyMs": 0.7531750000016473,
+        "mcpRoundTripMs": 64.8822050000017,
+        "companionMs": 65.63625400000092,
+        "companionTotalMs": 65.75435300000026,
+        "serverRoundTripMs": 66.2238099999995,
+        "responseBytes": 13074
+      }
+    },
+    {
+      "action": "navigate-blocking",
+      "state": "warm",
+      "ms": 3054,
+      "bytes": 13130,
+      "timing": {
+        "frontMs": 1.3,
+        "navigationMs": 3001.2,
+        "stateMs": 3.9,
+        "snapshotMs": 42.9,
+        "responseSerializationMs": 1.7,
+        "mcpMs": 3051.2,
+        "queueMs": 0.006637999998929445,
+        "readyMs": 0.7025179999982356,
+        "mcpRoundTripMs": 3051.763368,
+        "companionMs": 3052.466912,
+        "companionTotalMs": 3052.5865859999976,
+        "serverRoundTripMs": 3053.103811000001,
+        "responseBytes": 13070
+      }
+    },
+    {
+      "action": "navigate",
+      "state": "warm",
+      "ms": 65.2,
+      "bytes": 13032,
+      "timing": {
+        "frontMs": 1,
+        "navigationMs": 12.1,
+        "stateMs": 5,
+        "snapshotMs": 43.1,
+        "responseSerializationMs": 1.2,
+        "mcpMs": 62.5,
+        "queueMs": 0.005177999999432359,
+        "readyMs": 0.7353920000023209,
+        "mcpRoundTripMs": 63.09176200000002,
+        "companionMs": 63.828278000000864,
+        "companionTotalMs": 63.93553299999985,
+        "serverRoundTripMs": 64.38698899999872,
+        "responseBytes": 12972
+      }
+    },
+    {
+      "action": "click",
+      "state": "warm",
+      "ms": 233.2,
+      "bytes": 886,
+      "timing": {
+        "frontMs": 0.8,
+        "actionMs": 56,
+        "settleMs": 150.4,
+        "stateMs": 1.8,
+        "snapshotMs": 15.8,
+        "responseSerializationMs": 1.4,
+        "mcpMs": 230.8,
+        "queueMs": 0.00486799999998766,
+        "readyMs": 0.7051180000016757,
+        "mcpRoundTripMs": 231.28261700000076,
+        "companionMs": 231.98868800000128,
+        "companionTotalMs": 232.09279700000116,
+        "serverRoundTripMs": 232.4939059999997,
+        "responseBytes": 828
+      }
+    },
+    {
+      "action": "type",
+      "state": "warm",
+      "ms": 31.4,
+      "bytes": 663,
+      "timing": {
+        "frontMs": 1,
+        "stateMs": 1,
+        "snapshotMs": 13.7,
+        "responseSerializationMs": 1.5,
+        "mcpMs": 28.9,
+        "queueMs": 0.0047550000017508864,
+        "readyMs": 0.7508009999983187,
+        "mcpRoundTripMs": 29.404961000000185,
+        "companionMs": 30.15689399999974,
+        "companionTotalMs": 30.26790500000061,
+        "serverRoundTripMs": 30.659621999999217,
+        "responseBytes": 604
+      }
+    },
+    {
+      "action": "fill_form",
+      "state": "warm",
+      "ms": 46.8,
+      "bytes": 652,
+      "timing": {
+        "frontMs": 6.2,
+        "stateMs": 1,
+        "snapshotMs": 13,
+        "responseSerializationMs": 1.1,
+        "mcpMs": 44.4,
+        "queueMs": 0.021522999999433523,
+        "readyMs": 0.7035109999997076,
+        "mcpRoundTripMs": 44.88677599999937,
+        "companionMs": 45.59118899999885,
+        "companionTotalMs": 45.705666000001656,
+        "serverRoundTripMs": 46.10872599999857,
+        "responseBytes": 594
+      }
+    },
+    {
+      "action": "snapshot",
+      "state": "warm",
+      "ms": 27.6,
+      "bytes": 31474,
+      "timing": {
+        "frontMs": 9.5,
+        "stateMs": 1,
+        "snapshotMs": 13.4,
+        "responseSerializationMs": 14.5,
+        "mcpMs": 25,
+        "queueMs": 0.005981999998766696,
+        "readyMs": 0.6247530000000552,
+        "mcpRoundTripMs": 25.503843000002234,
+        "companionMs": 26.129424999999173,
+        "companionTotalMs": 26.221897999999783,
+        "serverRoundTripMs": 26.778122999996413,
+        "responseBytes": 31413
+      }
+    },
+    {
+      "action": "browser_screenshot",
+      "state": "warm",
+      "ms": 66.7,
+      "bytes": 287484,
+      "timing": {
+        "frontMs": 0.8,
+        "snapshotMs": 0,
+        "responseSerializationMs": 1.3,
+        "mcpMs": 59.6,
+        "queueMs": 0.0043920000025536865,
+        "readyMs": 0.6460079999997106,
+        "mcpRoundTripMs": 62.311594999999215,
+        "companionMs": 62.95825100000002,
+        "companionTotalMs": 63.060238999998546,
+        "serverRoundTripMs": 65.40876000000571,
+        "responseBytes": 287423
+      }
+    },
+    {
+      "action": "computer_screenshot",
+      "state": "warm",
+      "ms": 36.2,
+      "bytes": 216698,
+      "timing": null
+    },
+    {
+      "action": "navigate-heavy",
+      "state": "warm",
+      "ms": 65.1,
+      "bytes": 13133,
+      "timing": {
+        "frontMs": 1.3,
+        "navigationMs": 12.1,
+        "stateMs": 5.9,
+        "snapshotMs": 41.3,
+        "responseSerializationMs": 1.8,
+        "mcpMs": 62.5,
+        "queueMs": 0.005353000000468455,
+        "readyMs": 0.6619649999993271,
+        "mcpRoundTripMs": 63.13821900000039,
+        "companionMs": 63.8012920000001,
+        "companionTotalMs": 63.91512599999987,
+        "serverRoundTripMs": 64.3655859999999,
+        "responseBytes": 13074
+      }
+    },
+    {
+      "action": "navigate-blocking",
+      "state": "warm",
+      "ms": 3055.9,
+      "bytes": 13143,
+      "timing": {
+        "frontMs": 0.9,
+        "navigationMs": 3003,
+        "stateMs": 3.7,
+        "snapshotMs": 44.3,
+        "responseSerializationMs": 1.3,
+        "mcpMs": 3053.4,
+        "queueMs": 0.004869000000326196,
+        "readyMs": 0.6556290000007721,
+        "mcpRoundTripMs": 3053.9440740000027,
+        "companionMs": 3054.6005509999995,
+        "companionTotalMs": 3054.7166929999985,
+        "serverRoundTripMs": 3055.1847960000014,
+        "responseBytes": 13082
+      }
+    },
+    {
+      "action": "navigate",
+      "state": "warm",
+      "ms": 68.9,
+      "bytes": 13033,
+      "timing": {
+        "frontMs": 1,
+        "navigationMs": 15.2,
+        "stateMs": 4.5,
+        "snapshotMs": 44.1,
+        "responseSerializationMs": 1.3,
+        "mcpMs": 66.3,
+        "queueMs": 0.005283999998937361,
+        "readyMs": 0.7197640000013052,
+        "mcpRoundTripMs": 66.83505499999592,
+        "companionMs": 67.55577300000004,
+        "companionTotalMs": 67.69633500000054,
+        "serverRoundTripMs": 68.14700399999856,
+        "responseBytes": 12973
+      }
+    },
+    {
+      "action": "click",
+      "state": "warm",
+      "ms": 234,
+      "bytes": 889,
+      "timing": {
+        "frontMs": 0.9,
+        "actionMs": 55.2,
+        "settleMs": 150.5,
+        "stateMs": 1.8,
+        "snapshotMs": 17.1,
+        "responseSerializationMs": 1.3,
+        "mcpMs": 231.6,
+        "queueMs": 0.004929999995511025,
+        "readyMs": 0.7187389999962761,
+        "mcpRoundTripMs": 232.0078100000028,
+        "companionMs": 232.72744399999647,
+        "companionTotalMs": 232.84514900000067,
+        "serverRoundTripMs": 233.24782399999822,
+        "responseBytes": 830
+      }
+    },
+    {
+      "action": "type",
+      "state": "warm",
+      "ms": 31.7,
+      "bytes": 664,
+      "timing": {
+        "frontMs": 0.9,
+        "stateMs": 1,
+        "snapshotMs": 13.9,
+        "responseSerializationMs": 1.1,
+        "mcpMs": 29.3,
+        "queueMs": 0.0049230000004172325,
+        "readyMs": 0.6652249999970081,
+        "mcpRoundTripMs": 29.67815200000041,
+        "companionMs": 30.3442040000009,
+        "companionTotalMs": 30.460841000000073,
+        "serverRoundTripMs": 30.982800000005227,
+        "responseBytes": 605
+      }
+    },
+    {
+      "action": "fill_form",
+      "state": "warm",
+      "ms": 46.1,
+      "bytes": 653,
+      "timing": {
+        "frontMs": 5.3,
+        "stateMs": 1.1,
+        "snapshotMs": 12.9,
+        "responseSerializationMs": 1.3,
+        "mcpMs": 43.3,
+        "queueMs": 0.0087439999988419,
+        "readyMs": 0.734403000002203,
+        "mcpRoundTripMs": 43.80802100000437,
+        "companionMs": 44.54347400000552,
+        "companionTotalMs": 44.653832000003604,
+        "serverRoundTripMs": 45.22038099999918,
+        "responseBytes": 595
+      }
+    },
+    {
+      "action": "snapshot",
+      "state": "warm",
+      "ms": 28.2,
+      "bytes": 31473,
+      "timing": {
+        "frontMs": 9.5,
+        "stateMs": 1,
+        "snapshotMs": 13.2,
+        "responseSerializationMs": 14.2,
+        "mcpMs": 24.8,
+        "queueMs": 0.005667999997967854,
+        "readyMs": 0.7018420000022161,
+        "mcpRoundTripMs": 25.31753899999603,
+        "companionMs": 26.02032500000496,
+        "companionTotalMs": 26.10805199999595,
+        "serverRoundTripMs": 27.164270999994187,
+        "responseBytes": 31412
+      }
+    },
+    {
+      "action": "browser_screenshot",
+      "state": "warm",
+      "ms": 67.7,
+      "bytes": 287505,
+      "timing": {
+        "frontMs": 0.7,
+        "snapshotMs": 0,
+        "responseSerializationMs": 1.3,
+        "mcpMs": 60.1,
+        "queueMs": 0.004085000000486616,
+        "readyMs": 0.6757429999997839,
+        "mcpRoundTripMs": 62.73859100000118,
+        "companionMs": 63.41498999999749,
+        "companionTotalMs": 63.509617000003345,
+        "serverRoundTripMs": 66.1825119999994,
+        "responseBytes": 287445
+      }
+    },
+    {
+      "action": "computer_screenshot",
+      "state": "warm",
+      "ms": 36.8,
+      "bytes": 216678,
+      "timing": null
+    },
+    {
+      "action": "navigate-heavy",
+      "state": "warm",
+      "ms": 73,
+      "bytes": 13133,
+      "timing": {
+        "frontMs": 8.3,
+        "navigationMs": 11.8,
+        "stateMs": 6.9,
+        "snapshotMs": 41.4,
+        "responseSerializationMs": 1.5,
+        "mcpMs": 70,
+        "queueMs": 0.014985000001615845,
+        "readyMs": 0.9855390000011539,
+        "mcpRoundTripMs": 70.55483300000196,
+        "companionMs": 71.54111900000134,
+        "companionTotalMs": 71.70757400000002,
+        "serverRoundTripMs": 72.29536399999779,
+        "responseBytes": 13073
+      }
+    },
+    {
+      "action": "navigate-blocking",
+      "state": "warm",
+      "ms": 3053,
+      "bytes": 13145,
+      "timing": {
+        "frontMs": 0.8,
+        "navigationMs": 3001.6,
+        "stateMs": 3.3,
+        "snapshotMs": 43.4,
+        "responseSerializationMs": 1.2,
+        "mcpMs": 3050.5,
+        "queueMs": 0.005071999999927357,
+        "readyMs": 0.7801039999976638,
+        "mcpRoundTripMs": 3050.9834760000012,
+        "companionMs": 3051.7649390000006,
+        "companionTotalMs": 3051.8679300000003,
+        "serverRoundTripMs": 3052.3046140000006,
+        "responseBytes": 13084
+      }
+    },
+    {
+      "action": "navigate",
+      "state": "warm",
+      "ms": 83.9,
+      "bytes": 13033,
+      "timing": {
+        "frontMs": 16.9,
+        "navigationMs": 12,
+        "stateMs": 6.9,
+        "snapshotMs": 43.4,
+        "responseSerializationMs": 1.8,
+        "mcpMs": 81.1,
+        "queueMs": 0.005574000002525281,
+        "readyMs": 0.6461789999957546,
+        "mcpRoundTripMs": 81.6285280000011,
+        "companionMs": 82.27557299999899,
+        "companionTotalMs": 82.41425799999706,
+        "serverRoundTripMs": 82.91764800000237,
+        "responseBytes": 12973
+      }
+    },
+    {
+      "action": "click",
+      "state": "warm",
+      "ms": 209.2,
+      "bytes": 888,
+      "timing": {
+        "frontMs": 0.9,
+        "actionMs": 33,
+        "settleMs": 150.4,
+        "stateMs": 1.6,
+        "snapshotMs": 15.3,
+        "responseSerializationMs": 1.1,
+        "mcpMs": 206.8,
+        "queueMs": 0.004985999999917112,
+        "readyMs": 0.6643250000051921,
+        "mcpRoundTripMs": 207.25562000000355,
+        "companionMs": 207.92068700000527,
+        "companionTotalMs": 208.02550099999644,
+        "serverRoundTripMs": 208.44633899999462,
+        "responseBytes": 829
+      }
+    },
+    {
+      "action": "type",
+      "state": "warm",
+      "ms": 31.1,
+      "bytes": 666,
+      "timing": {
+        "frontMs": 0.9,
+        "stateMs": 1.1,
+        "snapshotMs": 13.4,
+        "responseSerializationMs": 1.1,
+        "mcpMs": 28.7,
+        "queueMs": 0.00502000000415137,
+        "readyMs": 0.8235579999964102,
+        "mcpRoundTripMs": 29.091801000002306,
+        "companionMs": 29.916246000000683,
+        "companionTotalMs": 30.005639999995765,
+        "serverRoundTripMs": 30.39355500000238,
+        "responseBytes": 608
+      }
+    },
+    {
+      "action": "fill_form",
+      "state": "warm",
+      "ms": 46.3,
+      "bytes": 656,
+      "timing": {
+        "frontMs": 8.1,
+        "stateMs": 1.5,
+        "snapshotMs": 12.5,
+        "responseSerializationMs": 1.1,
+        "mcpMs": 44.1,
+        "queueMs": 0.004585000002407469,
+        "readyMs": 0.6332499999989523,
+        "mcpRoundTripMs": 44.47520700000314,
+        "companionMs": 45.110060999999405,
+        "companionTotalMs": 45.21318799999426,
+        "serverRoundTripMs": 45.64392999999836,
+        "responseBytes": 598
+      }
+    },
+    {
+      "action": "snapshot",
+      "state": "warm",
+      "ms": 19.4,
+      "bytes": 31476,
+      "timing": {
+        "frontMs": 1.1,
+        "stateMs": 1.3,
+        "snapshotMs": 13.2,
+        "responseSerializationMs": 14.3,
+        "mcpMs": 16.8,
+        "queueMs": 0.0051049999965471216,
+        "readyMs": 0.6753349999999045,
+        "mcpRoundTripMs": 17.3088179999977,
+        "companionMs": 17.98480700000073,
+        "companionTotalMs": 18.074845999995887,
+        "serverRoundTripMs": 18.637058000000252,
+        "responseBytes": 31415
+      }
+    },
+    {
+      "action": "browser_screenshot",
+      "state": "warm",
+      "ms": 60.7,
+      "bytes": 287434,
+      "timing": {
+        "frontMs": 0.9,
+        "snapshotMs": 0,
+        "responseSerializationMs": 1.7,
+        "mcpMs": 53.7,
+        "queueMs": 0.007592999994812999,
+        "readyMs": 0.6620570000013686,
+        "mcpRoundTripMs": 56.22748600000341,
+        "companionMs": 56.89024100000097,
+        "companionTotalMs": 56.986345999997866,
+        "serverRoundTripMs": 59.33553099999699,
+        "responseBytes": 287373
+      }
+    },
+    {
+      "action": "computer_screenshot",
+      "state": "warm",
+      "ms": 38.4,
+      "bytes": 216638,
+      "timing": null
+    },
+    {
+      "action": "navigate-heavy",
+      "state": "warm",
+      "ms": 67.1,
+      "bytes": 13135,
+      "timing": {
+        "frontMs": 1.2,
+        "navigationMs": 11.8,
+        "stateMs": 6.7,
+        "snapshotMs": 43.3,
+        "responseSerializationMs": 1.3,
+        "mcpMs": 64.5,
+        "queueMs": 0.004710000001068693,
+        "readyMs": 0.7677879999973811,
+        "mcpRoundTripMs": 65.07480600000417,
+        "companionMs": 65.84353099999862,
+        "companionTotalMs": 65.95267600000079,
+        "serverRoundTripMs": 66.40543699999398,
+        "responseBytes": 13075
+      }
+    },
+    {
+      "action": "navigate-blocking",
+      "state": "warm",
+      "ms": 3055.1,
+      "bytes": 13142,
+      "timing": {
+        "frontMs": 0.8,
+        "navigationMs": 3002.9,
+        "stateMs": 3.4,
+        "snapshotMs": 44.2,
+        "responseSerializationMs": 1.2,
+        "mcpMs": 3052.7,
+        "queueMs": 0.004562999994959682,
+        "readyMs": 0.638081000004604,
+        "mcpRoundTripMs": 3053.229320999999,
+        "companionMs": 3053.8687229999996,
+        "companionTotalMs": 3053.9709749999965,
+        "serverRoundTripMs": 3054.427284000005,
+        "responseBytes": 13082
+      }
+    },
+    {
+      "action": "navigate",
+      "state": "warm",
+      "ms": 66.4,
+      "bytes": 13034,
+      "timing": {
+        "frontMs": 0.9,
+        "navigationMs": 12.2,
+        "stateMs": 4.6,
+        "snapshotMs": 44.9,
+        "responseSerializationMs": 1.2,
+        "mcpMs": 63.9,
+        "queueMs": 0.005333000000973698,
+        "readyMs": 0.691687999998976,
+        "mcpRoundTripMs": 64.37672499999462,
+        "companionMs": 65.06922399999894,
+        "companionTotalMs": 65.17081199999666,
+        "serverRoundTripMs": 65.62233500000002,
+        "responseBytes": 12974
+      }
+    },
+    {
+      "action": "click",
+      "state": "warm",
+      "ms": 216.5,
+      "bytes": 886,
+      "timing": {
+        "frontMs": 0.9,
+        "actionMs": 37.7,
+        "settleMs": 150.5,
+        "stateMs": 2.4,
+        "snapshotMs": 16.7,
+        "responseSerializationMs": 1.4,
+        "mcpMs": 214,
+        "queueMs": 0.004699999997683335,
+        "readyMs": 0.7334639999971841,
+        "mcpRoundTripMs": 214.498434000001,
+        "companionMs": 215.23298100000102,
+        "companionTotalMs": 215.33548300000257,
+        "serverRoundTripMs": 215.79477100000076,
+        "responseBytes": 827
+      }
+    },
+    {
+      "action": "type",
+      "state": "warm",
+      "ms": 30.9,
+      "bytes": 662,
+      "timing": {
+        "frontMs": 1,
+        "stateMs": 1.1,
+        "snapshotMs": 14,
+        "responseSerializationMs": 1,
+        "mcpMs": 28.7,
+        "queueMs": 0.005691999998816755,
+        "readyMs": 0.6621869999944465,
+        "mcpRoundTripMs": 29.039316999995208,
+        "companionMs": 29.702386999997543,
+        "companionTotalMs": 29.796234000001277,
+        "serverRoundTripMs": 30.183797999998205,
+        "responseBytes": 603
+      }
+    },
+    {
+      "action": "fill_form",
+      "state": "warm",
+      "ms": 47.3,
+      "bytes": 651,
+      "timing": {
+        "frontMs": 6.3,
+        "stateMs": 0.9,
+        "snapshotMs": 14,
+        "responseSerializationMs": 1,
+        "mcpMs": 45.1,
+        "queueMs": 0.004912000003969297,
+        "readyMs": 0.695384999999078,
+        "mcpRoundTripMs": 45.48153400000592,
+        "companionMs": 46.17784500000562,
+        "companionTotalMs": 46.27468599999702,
+        "serverRoundTripMs": 46.641889999998966,
+        "responseBytes": 592
+      }
+    },
+    {
+      "action": "snapshot",
+      "state": "warm",
+      "ms": 30.8,
+      "bytes": 31475,
+      "timing": {
+        "frontMs": 9.3,
+        "stateMs": 0.9,
+        "snapshotMs": 14.4,
+        "responseSerializationMs": 17.8,
+        "mcpMs": 28.2,
+        "queueMs": 0.004645000000891741,
+        "readyMs": 0.667847000004258,
+        "mcpRoundTripMs": 28.708533000004536,
+        "companionMs": 29.37722300000314,
+        "companionTotalMs": 29.474622999994608,
+        "serverRoundTripMs": 30.04040900000109,
+        "responseBytes": 31415
+      }
+    },
+    {
+      "action": "browser_screenshot",
+      "state": "warm",
+      "ms": 80.7,
+      "bytes": 287503,
+      "timing": {
+        "frontMs": 10.8,
+        "snapshotMs": 0,
+        "responseSerializationMs": 2,
+        "mcpMs": 73.1,
+        "queueMs": 0.005444000002171379,
+        "readyMs": 0.7427929999976186,
+        "mcpRoundTripMs": 75.98546199999691,
+        "companionMs": 76.72924100000091,
+        "companionTotalMs": 76.84734200000094,
+        "serverRoundTripMs": 79.3151199999993,
+        "responseBytes": 287443
+      }
+    },
+    {
+      "action": "computer_screenshot",
+      "state": "warm",
+      "ms": 36.4,
+      "bytes": 216682,
+      "timing": null
+    },
+    {
+      "action": "navigate-heavy",
+      "state": "warm",
+      "ms": 67.8,
+      "bytes": 13135,
+      "timing": {
+        "frontMs": 1.2,
+        "navigationMs": 12.5,
+        "stateMs": 6.4,
+        "snapshotMs": 43.7,
+        "responseSerializationMs": 1.2,
+        "mcpMs": 65.1,
+        "queueMs": 0.006659000006038696,
+        "readyMs": 0.7377550000019255,
+        "mcpRoundTripMs": 65.76782200000162,
+        "companionMs": 66.50663599999825,
+        "companionTotalMs": 66.61756700000115,
+        "serverRoundTripMs": 67.05485200000112,
+        "responseBytes": 13075
+      }
+    },
+    {
+      "action": "navigate-blocking",
+      "state": "warm",
+      "ms": 3055.2,
+      "bytes": 13143,
+      "timing": {
+        "frontMs": 0.8,
+        "navigationMs": 3002.9,
+        "stateMs": 3.3,
+        "snapshotMs": 44.2,
+        "responseSerializationMs": 1.2,
+        "mcpMs": 3052.7,
+        "queueMs": 0.004691000001912471,
+        "readyMs": 0.7588319999995292,
+        "mcpRoundTripMs": 3053.1714900000006,
+        "companionMs": 3053.931129999997,
+        "companionTotalMs": 3054.038769999999,
+        "serverRoundTripMs": 3054.5153349999964,
+        "responseBytes": 13082
+      }
+    },
+    {
+      "action": "navigate",
+      "state": "warm",
+      "ms": 67.5,
+      "bytes": 13035,
+      "timing": {
+        "frontMs": 0.9,
+        "navigationMs": 13.4,
+        "stateMs": 4.2,
+        "snapshotMs": 44.5,
+        "responseSerializationMs": 1.5,
+        "mcpMs": 64.6,
+        "queueMs": 0.004854000006162096,
+        "readyMs": 0.6903800000000047,
+        "mcpRoundTripMs": 65.44364700000006,
+        "companionMs": 66.13499500000034,
+        "companionTotalMs": 66.24220900000364,
+        "serverRoundTripMs": 66.69717300000048,
+        "responseBytes": 12975
+      }
+    },
+    {
+      "action": "click",
+      "state": "warm",
+      "ms": 230.2,
+      "bytes": 889,
+      "timing": {
+        "frontMs": 1.2,
+        "actionMs": 52.1,
+        "settleMs": 150.4,
+        "stateMs": 1.6,
+        "snapshotMs": 16.1,
+        "responseSerializationMs": 1.2,
+        "mcpMs": 227.8,
+        "queueMs": 0.005393999999796506,
+        "readyMs": 0.7518659999986994,
+        "mcpRoundTripMs": 228.23570600000676,
+        "companionMs": 228.9884749999983,
+        "companionTotalMs": 229.09208800000488,
+        "serverRoundTripMs": 229.49996299999475,
+        "responseBytes": 830
+      }
+    },
+    {
+      "action": "type",
+      "state": "warm",
+      "ms": 32.7,
+      "bytes": 664,
+      "timing": {
+        "frontMs": 1,
+        "stateMs": 1.1,
+        "snapshotMs": 14.1,
+        "responseSerializationMs": 1.3,
+        "mcpMs": 30.4,
+        "queueMs": 0.004726999999547843,
+        "readyMs": 0.715423000001465,
+        "mcpRoundTripMs": 30.762713999996777,
+        "companionMs": 31.479777000000468,
+        "companionTotalMs": 31.581379000002926,
+        "serverRoundTripMs": 32.00885700000072,
+        "responseBytes": 606
+      }
+    },
+    {
+      "action": "fill_form",
+      "state": "warm",
+      "ms": 46,
+      "bytes": 655,
+      "timing": {
+        "frontMs": 6.4,
+        "stateMs": 1,
+        "snapshotMs": 12.9,
+        "responseSerializationMs": 1.1,
+        "mcpMs": 43.7,
+        "queueMs": 0.0046319999964907765,
+        "readyMs": 0.6865749999997206,
+        "mcpRoundTripMs": 44.136335999995936,
+        "companionMs": 44.82376899999508,
+        "companionTotalMs": 44.92341099999612,
+        "serverRoundTripMs": 45.32316799999535,
+        "responseBytes": 597
+      }
+    },
+    {
+      "action": "snapshot",
+      "state": "warm",
+      "ms": 30.2,
+      "bytes": 31475,
+      "timing": {
+        "frontMs": 10.4,
+        "stateMs": 1,
+        "snapshotMs": 14.9,
+        "responseSerializationMs": 16,
+        "mcpMs": 27.6,
+        "queueMs": 0.004559000000881497,
+        "readyMs": 0.6503260000026785,
+        "mcpRoundTripMs": 28.084210000000894,
+        "companionMs": 28.735294000005524,
+        "companionTotalMs": 28.828659999999218,
+        "serverRoundTripMs": 29.401853999996092,
+        "responseBytes": 31414
+      }
+    },
+    {
+      "action": "browser_screenshot",
+      "state": "warm",
+      "ms": 82.9,
+      "bytes": 287518,
+      "timing": {
+        "frontMs": 13.8,
+        "snapshotMs": 0,
+        "responseSerializationMs": 1.4,
+        "mcpMs": 75.7,
+        "queueMs": 0.004760000003443565,
+        "readyMs": 0.7369800000014948,
+        "mcpRoundTripMs": 78.24803499999689,
+        "companionMs": 78.98654199999874,
+        "companionTotalMs": 79.09387000000424,
+        "serverRoundTripMs": 81.57418800000596,
+        "responseBytes": 287457
+      }
+    },
+    {
+      "action": "computer_screenshot",
+      "state": "warm",
+      "ms": 38.2,
+      "bytes": 216686,
+      "timing": null
+    },
+    {
+      "action": "navigate-heavy",
+      "state": "warm",
+      "ms": 68.8,
+      "bytes": 13132,
+      "timing": {
+        "frontMs": 1.1,
+        "navigationMs": 12.6,
+        "stateMs": 6.3,
+        "snapshotMs": 44.1,
+        "responseSerializationMs": 1.8,
+        "mcpMs": 66.1,
+        "queueMs": 0.005044000005000271,
+        "readyMs": 0.837801000001491,
+        "mcpRoundTripMs": 66.67197499999747,
+        "companionMs": 67.5115650000007,
+        "companionTotalMs": 67.61841999999888,
+        "serverRoundTripMs": 68.0758730000016,
+        "responseBytes": 13073
+      }
+    },
+    {
+      "action": "navigate-blocking",
+      "state": "warm",
+      "ms": 3054.7,
+      "bytes": 13140,
+      "timing": {
+        "frontMs": 1,
+        "navigationMs": 3002.1,
+        "stateMs": 3.7,
+        "snapshotMs": 43.6,
+        "responseSerializationMs": 1.6,
+        "mcpMs": 3052.1,
+        "queueMs": 0.005573000002186745,
+        "readyMs": 0.6565580000024056,
+        "mcpRoundTripMs": 3052.637858999995,
+        "companionMs": 3053.295300000005,
+        "companionTotalMs": 3053.404027000004,
+        "serverRoundTripMs": 3053.9026749999975,
+        "responseBytes": 13079
+      }
+    },
+    {
+      "action": "navigate",
+      "state": "warm",
+      "ms": 86.1,
+      "bytes": 13036,
+      "timing": {
+        "frontMs": 17.3,
+        "navigationMs": 12.6,
+        "stateMs": 6.6,
+        "snapshotMs": 45.1,
+        "responseSerializationMs": 1.6,
+        "mcpMs": 83.5,
+        "queueMs": 0.0054180000006454065,
+        "readyMs": 0.6708010000002105,
+        "mcpRoundTripMs": 83.99578800000018,
+        "companionMs": 84.66746799999964,
+        "companionTotalMs": 84.77609699999448,
+        "serverRoundTripMs": 85.2661700000026,
+        "responseBytes": 12977
+      }
+    },
+    {
+      "action": "click",
+      "state": "warm",
+      "ms": 223.9,
+      "bytes": 891,
+      "timing": {
+        "frontMs": 15.3,
+        "actionMs": 31.9,
+        "settleMs": 150.4,
+        "stateMs": 1.6,
+        "snapshotMs": 15.9,
+        "responseSerializationMs": 1.1,
+        "mcpMs": 221.5,
+        "queueMs": 0.005514000004041009,
+        "readyMs": 0.7131209999934072,
+        "mcpRoundTripMs": 221.94366399999853,
+        "companionMs": 222.65847299999587,
+        "companionTotalMs": 222.76737700000376,
+        "serverRoundTripMs": 223.16298000000097,
+        "responseBytes": 832
+      }
+    },
+    {
+      "action": "type",
+      "state": "warm",
+      "ms": 28.8,
+      "bytes": 667,
+      "timing": {
+        "frontMs": 0.9,
+        "stateMs": 1.5,
+        "snapshotMs": 13.2,
+        "responseSerializationMs": 1.1,
+        "mcpMs": 26.5,
+        "queueMs": 0.005089999998745043,
+        "readyMs": 0.6671920000007958,
+        "mcpRoundTripMs": 26.91225499999564,
+        "companionMs": 27.581270000002405,
+        "companionTotalMs": 27.68137299999944,
+        "serverRoundTripMs": 28.064430999998876,
+        "responseBytes": 608
+      }
+    },
+    {
+      "action": "fill_form",
+      "state": "warm",
+      "ms": 38.6,
+      "bytes": 655,
+      "timing": {
+        "frontMs": 0.8,
+        "stateMs": 0.9,
+        "snapshotMs": 12.8,
+        "responseSerializationMs": 1,
+        "mcpMs": 36.4,
+        "queueMs": 0.004731000000901986,
+        "readyMs": 0.6315219999960391,
+        "mcpRoundTripMs": 36.77217099999689,
+        "companionMs": 37.4043709999969,
+        "companionTotalMs": 37.504069000002346,
+        "serverRoundTripMs": 37.893097000000125,
+        "responseBytes": 596
+      }
+    },
+    {
+      "action": "snapshot",
+      "state": "warm",
+      "ms": 23.8,
+      "bytes": 31473,
+      "timing": {
+        "frontMs": 6.3,
+        "stateMs": 0.9,
+        "snapshotMs": 12.8,
+        "responseSerializationMs": 13.7,
+        "mcpMs": 21,
+        "queueMs": 0.005036000002291985,
+        "readyMs": 0.680010999996739,
+        "mcpRoundTripMs": 21.600601999998617,
+        "companionMs": 22.281264999997802,
+        "companionTotalMs": 22.382491999997,
+        "serverRoundTripMs": 22.967727000002924,
+        "responseBytes": 31412
+      }
+    },
+    {
+      "action": "browser_screenshot",
+      "state": "warm",
+      "ms": 66.8,
+      "bytes": 287602,
+      "timing": {
+        "frontMs": 0.8,
+        "snapshotMs": 0,
+        "responseSerializationMs": 1.3,
+        "mcpMs": 59.8,
+        "queueMs": 0.004892000004474539,
+        "readyMs": 0.6703379999962635,
+        "mcpRoundTripMs": 62.306118000000424,
+        "companionMs": 62.97725899999932,
+        "companionTotalMs": 63.07806300000084,
+        "serverRoundTripMs": 65.45532399999502,
+        "responseBytes": 287541
+      }
+    },
+    {
+      "action": "computer_screenshot",
+      "state": "warm",
+      "ms": 36.7,
+      "bytes": 216766,
+      "timing": null
+    },
+    {
+      "action": "navigate-heavy",
+      "state": "warm",
+      "ms": 66.9,
+      "bytes": 13133,
+      "timing": {
+        "frontMs": 1.2,
+        "navigationMs": 12.5,
+        "stateMs": 6.2,
+        "snapshotMs": 43,
+        "responseSerializationMs": 1.4,
+        "mcpMs": 64.5,
+        "queueMs": 0.009308000000601169,
+        "readyMs": 0.6827169999960461,
+        "mcpRoundTripMs": 64.97034799999528,
+        "companionMs": 65.65399500000058,
+        "companionTotalMs": 65.76832499999728,
+        "serverRoundTripMs": 66.21423299999879,
+        "responseBytes": 13073
+      }
+    },
+    {
+      "action": "navigate-blocking",
+      "state": "warm",
+      "ms": 3064.1,
+      "bytes": 13145,
+      "timing": {
+        "frontMs": 11.1,
+        "navigationMs": 3001.6,
+        "stateMs": 3.3,
+        "snapshotMs": 44.3,
+        "responseSerializationMs": 1.2,
+        "mcpMs": 3061.6,
+        "queueMs": 0.005718000000342727,
+        "readyMs": 0.6272570000000997,
+        "mcpRoundTripMs": 3062.1385609999998,
+        "companionMs": 3062.766616000001,
+        "companionTotalMs": 3062.8742749999947,
+        "serverRoundTripMs": 3063.3358430000008,
+        "responseBytes": 13084
+      }
+    },
+    {
+      "action": "navigate",
+      "state": "warm",
+      "ms": 81.8,
+      "bytes": 13037,
+      "timing": {
+        "frontMs": 14.2,
+        "navigationMs": 13.7,
+        "stateMs": 5.1,
+        "snapshotMs": 44.7,
+        "responseSerializationMs": 1.4,
+        "mcpMs": 79.3,
+        "queueMs": 0.0050029999983962625,
+        "readyMs": 0.6481809999968391,
+        "mcpRoundTripMs": 79.81330999999773,
+        "companionMs": 80.46238900000026,
+        "companionTotalMs": 80.56600600000093,
+        "serverRoundTripMs": 81.02474100000109,
+        "responseBytes": 12977
+      }
+    },
+    {
+      "action": "click",
+      "state": "warm",
+      "ms": 209.5,
+      "bytes": 886,
+      "timing": {
+        "frontMs": 0.9,
+        "actionMs": 32,
+        "settleMs": 150.4,
+        "stateMs": 2.1,
+        "snapshotMs": 15.6,
+        "responseSerializationMs": 1.5,
+        "mcpMs": 207,
+        "queueMs": 0.005282999998598825,
+        "readyMs": 0.7115469999989728,
+        "mcpRoundTripMs": 207.44186099999934,
+        "companionMs": 208.15410100000008,
+        "companionTotalMs": 208.27538500000082,
+        "serverRoundTripMs": 208.74216899999738,
+        "responseBytes": 827
+      }
+    },
+    {
+      "action": "type",
+      "state": "warm",
+      "ms": 29.6,
+      "bytes": 663,
+      "timing": {
+        "frontMs": 1,
+        "stateMs": 1,
+        "snapshotMs": 12.9,
+        "responseSerializationMs": 1.1,
+        "mcpMs": 27.4,
+        "queueMs": 0.005044999998062849,
+        "readyMs": 0.6430399999953806,
+        "mcpRoundTripMs": 27.75596499999665,
+        "companionMs": 28.39971499999956,
+        "companionTotalMs": 28.499550000000454,
+        "serverRoundTripMs": 28.900187999999616,
+        "responseBytes": 604
+      }
+    },
+    {
+      "action": "fill_form",
+      "state": "warm",
+      "ms": 46.2,
+      "bytes": 653,
+      "timing": {
+        "frontMs": 9.3,
+        "stateMs": 0.9,
+        "snapshotMs": 12.5,
+        "responseSerializationMs": 1,
+        "mcpMs": 44,
+        "queueMs": 0.0047770000019227155,
+        "readyMs": 0.6000360000034561,
+        "mcpRoundTripMs": 44.37520100000256,
+        "companionMs": 44.97592400000576,
+        "companionTotalMs": 45.07554099999834,
+        "serverRoundTripMs": 45.48177800000121,
+        "responseBytes": 595
+      }
+    },
+    {
+      "action": "snapshot",
+      "state": "warm",
+      "ms": 21,
+      "bytes": 31477,
+      "timing": {
+        "frontMs": 0.8,
+        "stateMs": 0.9,
+        "snapshotMs": 13.1,
+        "responseSerializationMs": 16.6,
+        "mcpMs": 18.3,
+        "queueMs": 0.0047229999981937,
+        "readyMs": 0.6145509999987553,
+        "mcpRoundTripMs": 18.800947999996424,
+        "companionMs": 19.416368999998667,
+        "companionTotalMs": 19.502215000000433,
+        "serverRoundTripMs": 20.155228999996325,
+        "responseBytes": 31416
+      }
+    },
+    {
+      "action": "browser_screenshot",
+      "state": "warm",
+      "ms": 77,
+      "bytes": 287490,
+      "timing": {
+        "frontMs": 4.5,
+        "snapshotMs": 0,
+        "responseSerializationMs": 1.3,
+        "mcpMs": 68.9,
+        "queueMs": 0.0046099999963189475,
+        "readyMs": 1.5007239999977173,
+        "mcpRoundTripMs": 71.52449799999886,
+        "companionMs": 73.02620200000092,
+        "companionTotalMs": 73.12576999999874,
+        "serverRoundTripMs": 75.59025100000144,
+        "responseBytes": 287429
+      }
+    },
+    {
+      "action": "computer_screenshot",
+      "state": "warm",
+      "ms": 36.8,
+      "bytes": 216698,
+      "timing": null
+    },
+    {
+      "action": "navigate-heavy",
+      "state": "warm",
+      "ms": 76,
+      "bytes": 13135,
+      "timing": {
+        "frontMs": 10.5,
+        "navigationMs": 12.3,
+        "stateMs": 6.4,
+        "snapshotMs": 42.9,
+        "responseSerializationMs": 1.1,
+        "mcpMs": 73.5,
+        "queueMs": 0.005204000000958331,
+        "readyMs": 0.674419000002672,
+        "mcpRoundTripMs": 74.08665900000051,
+        "companionMs": 74.76182100000005,
+        "companionTotalMs": 74.86961399999564,
+        "serverRoundTripMs": 75.32711700000073,
+        "responseBytes": 13075
+      }
+    },
+    {
+      "action": "navigate-blocking",
+      "state": "warm",
+      "ms": 3056.9,
+      "bytes": 13141,
+      "timing": {
+        "frontMs": 1,
+        "navigationMs": 3002.1,
+        "stateMs": 5.3,
+        "snapshotMs": 44.6,
+        "responseSerializationMs": 1.1,
+        "mcpMs": 3054.4,
+        "queueMs": 0.005150999997567851,
+        "readyMs": 0.7271140000011656,
+        "mcpRoundTripMs": 3054.8882040000026,
+        "companionMs": 3055.616154000003,
+        "companionTotalMs": 3055.7179109999997,
+        "serverRoundTripMs": 3056.196029000006,
+        "responseBytes": 13081
+      }
+    },
+    {
+      "action": "navigate",
+      "state": "warm",
+      "ms": 76.5,
+      "bytes": 13034,
+      "timing": {
+        "frontMs": 11.2,
+        "navigationMs": 11.7,
+        "stateMs": 6,
+        "snapshotMs": 43.9,
+        "responseSerializationMs": 1.1,
+        "mcpMs": 74.1,
+        "queueMs": 0.005684999996447004,
+        "readyMs": 0.6505550000001676,
+        "mcpRoundTripMs": 74.56718399999954,
+        "companionMs": 75.21867199999542,
+        "companionTotalMs": 75.32334600000468,
+        "serverRoundTripMs": 75.76729499999783,
+        "responseBytes": 12974
+      }
+    },
+    {
+      "action": "click",
+      "state": "warm",
+      "ms": 226.3,
+      "bytes": 884,
+      "timing": {
+        "frontMs": 0.8,
+        "actionMs": 50.9,
+        "settleMs": 149.3,
+        "stateMs": 1.4,
+        "snapshotMs": 16,
+        "responseSerializationMs": 1.2,
+        "mcpMs": 224,
+        "queueMs": 0.005199999999604188,
+        "readyMs": 0.6465119999993476,
+        "mcpRoundTripMs": 224.42562399999588,
+        "companionMs": 225.07289799999853,
+        "companionTotalMs": 225.18265399999655,
+        "serverRoundTripMs": 225.578042000001,
+        "responseBytes": 827
+      }
+    },
+    {
+      "action": "type",
+      "state": "warm",
+      "ms": 28.7,
+      "bytes": 664,
+      "timing": {
+        "frontMs": 0.9,
+        "stateMs": 2,
+        "snapshotMs": 12.5,
+        "responseSerializationMs": 1,
+        "mcpMs": 26.5,
+        "queueMs": 0.005454999998619314,
+        "readyMs": 0.6250099999961094,
+        "mcpRoundTripMs": 26.876413999998476,
+        "companionMs": 27.502222999995865,
+        "companionTotalMs": 27.59035999999469,
+        "serverRoundTripMs": 27.987866999996186,
+        "responseBytes": 605
+      }
+    },
+    {
+      "action": "fill_form",
+      "state": "warm",
+      "ms": 37.4,
+      "bytes": 654,
+      "timing": {
+        "frontMs": 1,
+        "stateMs": 0.9,
+        "snapshotMs": 11.9,
+        "responseSerializationMs": 1.5,
+        "mcpMs": 35.3,
+        "queueMs": 0.003970999998273328,
+        "readyMs": 0.6078879999986384,
+        "mcpRoundTripMs": 35.72408500000165,
+        "companionMs": 36.33269999999902,
+        "companionTotalMs": 36.41342299999815,
+        "serverRoundTripMs": 36.74238400000468,
+        "responseBytes": 596
+      }
+    },
+    {
+      "action": "snapshot",
+      "state": "warm",
+      "ms": 26.2,
+      "bytes": 31479,
+      "timing": {
+        "frontMs": 8.3,
+        "stateMs": 0.9,
+        "snapshotMs": 13.4,
+        "responseSerializationMs": 14.6,
+        "mcpMs": 23.8,
+        "queueMs": 0.004249000005074777,
+        "readyMs": 0.5690010000034817,
+        "mcpRoundTripMs": 24.255835999996634,
+        "companionMs": 24.825512000003073,
+        "companionTotalMs": 24.899829000001773,
+        "serverRoundTripMs": 25.449917999998434,
+        "responseBytes": 31418
+      }
+    },
+    {
+      "action": "browser_screenshot",
+      "state": "warm",
+      "ms": 67.1,
+      "bytes": 287599,
+      "timing": {
+        "frontMs": 0.7,
+        "snapshotMs": 0,
+        "responseSerializationMs": 1.7,
+        "mcpMs": 60.4,
+        "queueMs": 0.0036810000019613653,
+        "readyMs": 0.49741300000459887,
+        "mcpRoundTripMs": 62.90653100000054,
+        "companionMs": 63.40476900000067,
+        "companionTotalMs": 63.49471600000106,
+        "serverRoundTripMs": 65.82099500000186,
+        "responseBytes": 287538
+      }
+    },
+    {
+      "action": "computer_screenshot",
+      "state": "warm",
+      "ms": 36.1,
+      "bytes": 216734,
+      "timing": null
+    },
+    {
+      "action": "navigate-heavy",
+      "state": "warm",
+      "ms": 67.1,
+      "bytes": 13134,
+      "timing": {
+        "frontMs": 1.4,
+        "navigationMs": 12.1,
+        "stateMs": 6.3,
+        "snapshotMs": 43.2,
+        "responseSerializationMs": 1.3,
+        "mcpMs": 64.5,
+        "queueMs": 0.004992000001948327,
+        "readyMs": 0.727867999994487,
+        "mcpRoundTripMs": 65.08372799999779,
+        "companionMs": 65.81248899999628,
+        "companionTotalMs": 65.91785399999935,
+        "serverRoundTripMs": 66.37054699999862,
+        "responseBytes": 13074
+      }
+    },
+    {
+      "action": "navigate-blocking",
+      "state": "warm",
+      "ms": 3065.8,
+      "bytes": 13144,
+      "timing": {
+        "frontMs": 11.9,
+        "navigationMs": 3002.7,
+        "stateMs": 3.7,
+        "snapshotMs": 43.8,
+        "responseSerializationMs": 1.1,
+        "mcpMs": 3063.5,
+        "queueMs": 0.005773999997472856,
+        "readyMs": 0.6489479999945615,
+        "mcpRoundTripMs": 3063.921224000005,
+        "companionMs": 3064.570977999996,
+        "companionTotalMs": 3064.6742369999993,
+        "serverRoundTripMs": 3065.1202300000004,
+        "responseBytes": 13083
+      }
+    },
+    {
+      "action": "navigate",
+      "state": "warm",
+      "ms": 65.7,
+      "bytes": 13035,
+      "timing": {
+        "frontMs": 0.9,
+        "navigationMs": 12.3,
+        "stateMs": 5.1,
+        "snapshotMs": 42.9,
+        "responseSerializationMs": 1.7,
+        "mcpMs": 63.1,
+        "queueMs": 0.005471000004035886,
+        "readyMs": 0.7769999999945867,
+        "mcpRoundTripMs": 63.62864100000297,
+        "companionMs": 64.40643699999782,
+        "companionTotalMs": 64.50518000000011,
+        "serverRoundTripMs": 64.95048300000053,
+        "responseBytes": 12975
+      }
+    },
+    {
+      "action": "click",
+      "state": "warm",
+      "ms": 205,
+      "bytes": 886,
+      "timing": {
+        "frontMs": 1,
+        "actionMs": 28.3,
+        "settleMs": 150.4,
+        "stateMs": 1.6,
+        "snapshotMs": 15,
+        "responseSerializationMs": 1.3,
+        "mcpMs": 202.7,
+        "queueMs": 0.005275999996229075,
+        "readyMs": 0.6333419999937178,
+        "mcpRoundTripMs": 203.16646900000342,
+        "companionMs": 203.80110199999763,
+        "companionTotalMs": 203.90627400000085,
+        "serverRoundTripMs": 204.30752599999687,
+        "responseBytes": 827
+      }
+    },
+    {
+      "action": "type",
+      "state": "warm",
+      "ms": 29.7,
+      "bytes": 669,
+      "timing": {
+        "frontMs": 0.9,
+        "stateMs": 1.3,
+        "snapshotMs": 13.2,
+        "responseSerializationMs": 1.3,
+        "mcpMs": 27.4,
+        "queueMs": 0.0053520000001299195,
+        "readyMs": 0.7132340000025579,
+        "mcpRoundTripMs": 27.795936000002257,
+        "companionMs": 28.509969000006095,
+        "companionTotalMs": 28.602356000003056,
+        "serverRoundTripMs": 28.97495099999651,
+        "responseBytes": 611
+      }
+    },
+    {
+      "action": "fill_form",
+      "state": "warm",
+      "ms": 39,
+      "bytes": 653,
+      "timing": {
+        "frontMs": 0.8,
+        "stateMs": 1,
+        "snapshotMs": 12.4,
+        "responseSerializationMs": 1,
+        "mcpMs": 36.6,
+        "queueMs": 0.004823000002943445,
+        "readyMs": 0.7022399999987101,
+        "mcpRoundTripMs": 37.18371499999921,
+        "companionMs": 37.88667700000224,
+        "companionTotalMs": 37.97293699999864,
+        "serverRoundTripMs": 38.329682999996294,
+        "responseBytes": 594
+      }
+    },
+    {
+      "action": "snapshot",
+      "state": "warm",
+      "ms": 22.6,
+      "bytes": 31475,
+      "timing": {
+        "frontMs": 5.4,
+        "stateMs": 0.9,
+        "snapshotMs": 12.7,
+        "responseSerializationMs": 13.7,
+        "mcpMs": 20.2,
+        "queueMs": 0.00451700000121491,
+        "readyMs": 0.567127000002074,
+        "mcpRoundTripMs": 20.67475900000136,
+        "companionMs": 21.242528000002494,
+        "companionTotalMs": 21.324132000001555,
+        "serverRoundTripMs": 21.84360100000049,
+        "responseBytes": 31415
+      }
+    },
+    {
+      "action": "browser_screenshot",
+      "state": "warm",
+      "ms": 67.1,
+      "bytes": 287637,
+      "timing": {
+        "frontMs": 0.8,
+        "snapshotMs": 0,
+        "responseSerializationMs": 1.6,
+        "mcpMs": 59.9,
+        "queueMs": 0.0045780000000377186,
+        "readyMs": 0.550639000000956,
+        "mcpRoundTripMs": 62.63991099999839,
+        "companionMs": 63.191297999997914,
+        "companionTotalMs": 63.28538999999728,
+        "serverRoundTripMs": 65.8133119999984,
+        "responseBytes": 287577
+      }
+    },
+    {
+      "action": "computer_screenshot",
+      "state": "warm",
+      "ms": 39.5,
+      "bytes": 216782,
+      "timing": null
+    },
+    {
+      "action": "navigate-heavy",
+      "state": "warm",
+      "ms": 72.2,
+      "bytes": 13135,
+      "timing": {
+        "frontMs": 2.3,
+        "navigationMs": 12.8,
+        "stateMs": 6.7,
+        "snapshotMs": 45.3,
+        "responseSerializationMs": 1.1,
+        "mcpMs": 68.4,
+        "queueMs": 0.005065999997896142,
+        "readyMs": 1.1258379999999306,
+        "mcpRoundTripMs": 69.79798000000301,
+        "companionMs": 70.92474999999831,
+        "companionTotalMs": 71.02993499999866,
+        "serverRoundTripMs": 71.50114400000166,
+        "responseBytes": 13075
+      }
+    },
+    {
+      "action": "navigate-blocking",
+      "state": "warm",
+      "ms": 3056.6,
+      "bytes": 13128,
+      "timing": {
+        "frontMs": 0.8,
+        "navigationMs": 3002.8,
+        "stateMs": 3.9,
+        "snapshotMs": 45.4,
+        "responseSerializationMs": 1.2,
+        "mcpMs": 3054.2,
+        "queueMs": 0.004893999997875653,
+        "readyMs": 0.6369560000021011,
+        "mcpRoundTripMs": 3054.693736000001,
+        "companionMs": 3055.331533000004,
+        "companionTotalMs": 3055.43462,
+        "serverRoundTripMs": 3055.889293,
+        "responseBytes": 13074
+      }
+    },
+    {
+      "action": "navigate",
+      "state": "warm",
+      "ms": 78.5,
+      "bytes": 13034,
+      "timing": {
+        "frontMs": 13.3,
+        "navigationMs": 11.9,
+        "stateMs": 5.9,
+        "snapshotMs": 43.4,
+        "responseSerializationMs": 1.3,
+        "mcpMs": 76,
+        "queueMs": 0.0048250000036205165,
+        "readyMs": 0.6515270000018063,
+        "mcpRoundTripMs": 76.58728200000041,
+        "companionMs": 77.23964900000283,
+        "companionTotalMs": 77.33786200000031,
+        "serverRoundTripMs": 77.7906509999957,
+        "responseBytes": 12975
+      }
+    },
+    {
+      "action": "click",
+      "state": "warm",
+      "ms": 227.8,
+      "bytes": 890,
+      "timing": {
+        "frontMs": 17.2,
+        "actionMs": 34.5,
+        "settleMs": 150.4,
+        "stateMs": 1.5,
+        "snapshotMs": 16.3,
+        "responseSerializationMs": 1.2,
+        "mcpMs": 225.4,
+        "queueMs": 0.005069999999250285,
+        "readyMs": 0.6963299999988521,
+        "mcpRoundTripMs": 225.89588699999877,
+        "companionMs": 226.59312099999806,
+        "companionTotalMs": 226.6952059999967,
+        "serverRoundTripMs": 227.08033000000432,
+        "responseBytes": 831
+      }
+    },
+    {
+      "action": "type",
+      "state": "warm",
+      "ms": 29.2,
+      "bytes": 667,
+      "timing": {
+        "frontMs": 0.9,
+        "stateMs": 0.9,
+        "snapshotMs": 13.2,
+        "responseSerializationMs": 1.1,
+        "mcpMs": 26.9,
+        "queueMs": 0.005498999998962972,
+        "readyMs": 0.6870469999994384,
+        "mcpRoundTripMs": 27.30149099999835,
+        "companionMs": 27.989360999999917,
+        "companionTotalMs": 28.09138499999972,
+        "serverRoundTripMs": 28.536965999999666,
+        "responseBytes": 608
+      }
+    },
+    {
+      "action": "fill_form",
+      "state": "warm",
+      "ms": 48.6,
+      "bytes": 655,
+      "timing": {
+        "frontMs": 10.1,
+        "stateMs": 1.9,
+        "snapshotMs": 13.1,
+        "responseSerializationMs": 1,
+        "mcpMs": 46.3,
+        "queueMs": 0.0054899999959161505,
+        "readyMs": 0.6661470000035479,
+        "mcpRoundTripMs": 46.71606900000188,
+        "companionMs": 47.38316699999996,
+        "companionTotalMs": 47.48689500000182,
+        "serverRoundTripMs": 47.8773979999969,
+        "responseBytes": 598
+      }
+    },
+    {
+      "action": "snapshot",
+      "state": "warm",
+      "ms": 20,
+      "bytes": 31472,
+      "timing": {
+        "frontMs": 1,
+        "stateMs": 0.9,
+        "snapshotMs": 13,
+        "responseSerializationMs": 14.1,
+        "mcpMs": 16.1,
+        "queueMs": 0.004859000000578817,
+        "readyMs": 0.6317280000002938,
+        "mcpRoundTripMs": 18.00574699999561,
+        "companionMs": 18.638433000000077,
+        "companionTotalMs": 18.73297900000034,
+        "serverRoundTripMs": 19.26947199999995,
+        "responseBytes": 31412
+      }
+    },
+    {
+      "action": "browser_screenshot",
+      "state": "warm",
+      "ms": 75.4,
+      "bytes": 287592,
+      "timing": {
+        "frontMs": 2,
+        "snapshotMs": 0,
+        "responseSerializationMs": 1.3,
+        "mcpMs": 68.2,
+        "queueMs": 0.0043080000032205135,
+        "readyMs": 0.6874099999986356,
+        "mcpRoundTripMs": 70.82513199999812,
+        "companionMs": 71.51344800000516,
+        "companionTotalMs": 71.60770299999422,
+        "serverRoundTripMs": 74.07182299999113,
+        "responseBytes": 287531
+      }
+    },
+    {
+      "action": "computer_screenshot",
+      "state": "warm",
+      "ms": 43.1,
+      "bytes": 216718,
+      "timing": null
+    },
+    {
+      "action": "navigate-heavy",
+      "state": "warm",
+      "ms": 71.7,
+      "bytes": 13134,
+      "timing": {
+        "frontMs": 5.2,
+        "navigationMs": 12.5,
+        "stateMs": 6.8,
+        "snapshotMs": 43.2,
+        "responseSerializationMs": 1.4,
+        "mcpMs": 69.2,
+        "queueMs": 0.0049989999970421195,
+        "readyMs": 0.6536919999998645,
+        "mcpRoundTripMs": 69.7819079999972,
+        "companionMs": 70.4365070000058,
+        "companionTotalMs": 70.54292200000054,
+        "serverRoundTripMs": 71.01295899999968,
+        "responseBytes": 13074
+      }
+    },
+    {
+      "action": "navigate-blocking",
+      "state": "warm",
+      "ms": 3076.5,
+      "bytes": 13142,
+      "timing": {
+        "frontMs": 17.1,
+        "navigationMs": 3002.4,
+        "stateMs": 3.5,
+        "snapshotMs": 48.1,
+        "responseSerializationMs": 2.6,
+        "mcpMs": 3073.9,
+        "queueMs": 0.0051099999982398,
+        "readyMs": 0.6794989999980316,
+        "mcpRoundTripMs": 3074.4879290000026,
+        "companionMs": 3075.168211000004,
+        "companionTotalMs": 3075.279708999995,
+        "serverRoundTripMs": 3075.7636800000037,
+        "responseBytes": 13081
+      }
+    },
+    {
+      "action": "navigate",
+      "state": "warm",
+      "ms": 78.6,
+      "bytes": 13033,
+      "timing": {
+        "frontMs": 8.7,
+        "navigationMs": 13.3,
+        "stateMs": 5.3,
+        "snapshotMs": 47.3,
+        "responseSerializationMs": 1.2,
+        "mcpMs": 76,
+        "queueMs": 0.005160000000614673,
+        "readyMs": 0.7320089999993797,
+        "mcpRoundTripMs": 76.67491500001051,
+        "companionMs": 77.40781499999866,
+        "companionTotalMs": 77.50656999999774,
+        "serverRoundTripMs": 77.93360400000529,
+        "responseBytes": 12973
+      }
+    },
+    {
+      "action": "click",
+      "state": "warm",
+      "ms": 224.8,
+      "bytes": 884,
+      "timing": {
+        "frontMs": 11.3,
+        "actionMs": 35,
+        "settleMs": 150.5,
+        "stateMs": 2.5,
+        "snapshotMs": 17.3,
+        "responseSerializationMs": 1.2,
+        "mcpMs": 222.6,
+        "queueMs": 0.004894999990938231,
+        "readyMs": 0.665592999997898,
+        "mcpRoundTripMs": 222.990466999996,
+        "companionMs": 223.65686799999094,
+        "companionTotalMs": 223.7672889999958,
+        "serverRoundTripMs": 224.1348960000032,
+        "responseBytes": 826
+      }
+    },
+    {
+      "action": "type",
+      "state": "warm",
+      "ms": 31.1,
+      "bytes": 662,
+      "timing": {
+        "frontMs": 1,
+        "stateMs": 1,
+        "snapshotMs": 14.1,
+        "responseSerializationMs": 1.1,
+        "mcpMs": 28.8,
+        "queueMs": 0.004568000003928319,
+        "readyMs": 0.7343450000043958,
+        "mcpRoundTripMs": 29.207362000001012,
+        "companionMs": 29.94244400000025,
+        "companionTotalMs": 30.02294000000984,
+        "serverRoundTripMs": 30.36095600000408,
+        "responseBytes": 604
+      }
+    },
+    {
+      "action": "fill_form",
+      "state": "warm",
+      "ms": 44.8,
+      "bytes": 655,
+      "timing": {
+        "frontMs": 6.3,
+        "stateMs": 1,
+        "snapshotMs": 12.7,
+        "responseSerializationMs": 1.1,
+        "mcpMs": 42.8,
+        "queueMs": 0.004864000002271496,
+        "readyMs": 0.5628280000091763,
+        "mcpRoundTripMs": 43.160450000010314,
+        "companionMs": 43.72412700000859,
+        "companionTotalMs": 43.80729599999904,
+        "serverRoundTripMs": 44.14933200000087,
+        "responseBytes": 597
+      }
+    },
+    {
+      "action": "snapshot",
+      "state": "warm",
+      "ms": 29.3,
+      "bytes": 31474,
+      "timing": {
+        "frontMs": 11,
+        "stateMs": 0.9,
+        "snapshotMs": 13.9,
+        "responseSerializationMs": 15,
+        "mcpMs": 27,
+        "queueMs": 0.0041009999986272305,
+        "readyMs": 0.6325159999978496,
+        "mcpRoundTripMs": 27.412865000005695,
+        "companionMs": 28.046040999994148,
+        "companionTotalMs": 28.12283799999568,
+        "serverRoundTripMs": 28.629017999992357,
+        "responseBytes": 31413
+      }
+    },
+    {
+      "action": "browser_screenshot",
+      "state": "warm",
+      "ms": 67,
+      "bytes": 287613,
+      "timing": {
+        "frontMs": 0.8,
+        "snapshotMs": 0,
+        "responseSerializationMs": 1.3,
+        "mcpMs": 60,
+        "queueMs": 0.003979000000981614,
+        "readyMs": 0.5673150000075111,
+        "mcpRoundTripMs": 62.629667000001064,
+        "companionMs": 63.197976000010385,
+        "companionTotalMs": 63.28544399999373,
+        "serverRoundTripMs": 65.76983799999289,
+        "responseBytes": 287552
+      }
+    },
+    {
+      "action": "computer_screenshot",
+      "state": "warm",
+      "ms": 39.8,
+      "bytes": 216750,
+      "timing": null
+    },
+    {
+      "action": "navigate-heavy",
+      "state": "warm",
+      "ms": 73.8,
+      "bytes": 13133,
+      "timing": {
+        "frontMs": 7.7,
+        "navigationMs": 12,
+        "stateMs": 6.6,
+        "snapshotMs": 43.8,
+        "responseSerializationMs": 1.3,
+        "mcpMs": 71.5,
+        "queueMs": 0.005011999994167127,
+        "readyMs": 0.6892400000069756,
+        "mcpRoundTripMs": 71.98240800001076,
+        "companionMs": 72.67240800001309,
+        "companionTotalMs": 72.77941499999724,
+        "serverRoundTripMs": 73.18492600000172,
+        "responseBytes": 13073
+      }
+    },
+    {
+      "action": "navigate-blocking",
+      "state": "warm",
+      "ms": 3071.4,
+      "bytes": 13140,
+      "timing": {
+        "frontMs": 16.3,
+        "navigationMs": 3002.4,
+        "stateMs": 3.9,
+        "snapshotMs": 45,
+        "responseSerializationMs": 1.1,
+        "mcpMs": 3068.9,
+        "queueMs": 0.005187999995541759,
+        "readyMs": 0.7228759999998147,
+        "mcpRoundTripMs": 3069.36544899999,
+        "companionMs": 3070.089467999991,
+        "companionTotalMs": 3070.193450999999,
+        "serverRoundTripMs": 3070.6398090000002,
+        "responseBytes": 13079
+      }
+    },
+    {
+      "action": "navigate",
+      "state": "warm",
+      "ms": 78.6,
+      "bytes": 13034,
+      "timing": {
+        "frontMs": 11.2,
+        "navigationMs": 12.4,
+        "stateMs": 6.1,
+        "snapshotMs": 45.1,
+        "responseSerializationMs": 1.3,
+        "mcpMs": 76.2,
+        "queueMs": 0.005595000009634532,
+        "readyMs": 0.6733180000010179,
+        "mcpRoundTripMs": 76.66363799999817,
+        "companionMs": 77.33768399999826,
+        "companionTotalMs": 77.4391229999892,
+        "serverRoundTripMs": 77.8803920000064,
+        "responseBytes": 12975
+      }
+    },
+    {
+      "action": "click",
+      "state": "warm",
+      "ms": 225.5,
+      "bytes": 890,
+      "timing": {
+        "frontMs": 16.2,
+        "actionMs": 33.2,
+        "settleMs": 150.5,
+        "stateMs": 1.7,
+        "snapshotMs": 15.3,
+        "responseSerializationMs": 1.3,
+        "mcpMs": 223.2,
+        "queueMs": 0.0057930000039050356,
+        "readyMs": 0.683164999994915,
+        "mcpRoundTripMs": 223.65683000000718,
+        "companionMs": 224.34064399999625,
+        "companionTotalMs": 224.4488710000005,
+        "serverRoundTripMs": 224.86469599998964,
+        "responseBytes": 831
+      }
+    },
+    {
+      "action": "type",
+      "state": "warm",
+      "ms": 30.4,
+      "bytes": 663,
+      "timing": {
+        "frontMs": 0.9,
+        "stateMs": 1.5,
+        "snapshotMs": 13,
+        "responseSerializationMs": 1,
+        "mcpMs": 27.9,
+        "queueMs": 0.005751999997301027,
+        "readyMs": 0.6920099999988452,
+        "mcpRoundTripMs": 28.323518000004697,
+        "companionMs": 29.01637299999129,
+        "companionTotalMs": 29.105862999989768,
+        "serverRoundTripMs": 29.73254799999995,
+        "responseBytes": 605
+      }
+    },
+    {
+      "action": "fill_form",
+      "state": "warm",
+      "ms": 38,
+      "bytes": 654,
+      "timing": {
+        "frontMs": 0.8,
+        "stateMs": 0.9,
+        "snapshotMs": 12.2,
+        "responseSerializationMs": 1,
+        "mcpMs": 35.8,
+        "queueMs": 0.005229999995208345,
+        "readyMs": 0.6240759999927832,
+        "mcpRoundTripMs": 36.28255699999863,
+        "companionMs": 36.9073320000025,
+        "companionTotalMs": 37.002324000000954,
+        "serverRoundTripMs": 37.37091599999985,
+        "responseBytes": 596
+      }
+    },
+    {
+      "action": "snapshot",
+      "state": "warm",
+      "ms": 22.6,
+      "bytes": 31479,
+      "timing": {
+        "frontMs": 5.7,
+        "stateMs": 0.9,
+        "snapshotMs": 12.6,
+        "responseSerializationMs": 13.6,
+        "mcpMs": 20.1,
+        "queueMs": 0.004646999994292855,
+        "readyMs": 0.5942809999978635,
+        "mcpRoundTripMs": 20.615858000004664,
+        "companionMs": 21.210803000009037,
+        "companionTotalMs": 21.295687999998336,
+        "serverRoundTripMs": 21.814904999991995,
+        "responseBytes": 31418
+      }
+    },
+    {
+      "action": "browser_screenshot",
+      "state": "warm",
+      "ms": 67.1,
+      "bytes": 287593,
+      "timing": {
+        "frontMs": 0.7,
+        "snapshotMs": 0,
+        "responseSerializationMs": 1.3,
+        "mcpMs": 60.3,
+        "queueMs": 0.004151000001002103,
+        "readyMs": 0.6119529999996303,
+        "mcpRoundTripMs": 62.78975799999898,
+        "companionMs": 63.40261000000464,
+        "companionTotalMs": 63.50113199999032,
+        "serverRoundTripMs": 65.84355599999253,
+        "responseBytes": 287532
+      }
+    },
+    {
+      "action": "computer_screenshot",
+      "state": "warm",
+      "ms": 43.2,
+      "bytes": 216774,
+      "timing": null
+    },
+    {
+      "action": "navigate-heavy",
+      "state": "warm",
+      "ms": 73.2,
+      "bytes": 13134,
+      "timing": {
+        "frontMs": 1.4,
+        "navigationMs": 15.1,
+        "stateMs": 7.7,
+        "snapshotMs": 44.9,
+        "responseSerializationMs": 1.2,
+        "mcpMs": 70.5,
+        "queueMs": 0.005172000004677102,
+        "readyMs": 0.6997689999989234,
+        "mcpRoundTripMs": 70.99487899999076,
+        "companionMs": 71.6955869999947,
+        "companionTotalMs": 71.80610899999738,
+        "serverRoundTripMs": 72.46613500000967,
+        "responseBytes": 13074
+      }
+    },
+    {
+      "action": "navigate-blocking",
+      "state": "warm",
+      "ms": 3069.2,
+      "bytes": 13144,
+      "timing": {
+        "frontMs": 14.1,
+        "navigationMs": 3001.6,
+        "stateMs": 3.4,
+        "snapshotMs": 45.2,
+        "responseSerializationMs": 1.2,
+        "mcpMs": 3065.7,
+        "queueMs": 0.01433599999290891,
+        "readyMs": 0.9057859999884386,
+        "mcpRoundTripMs": 3066.1900339999993,
+        "companionMs": 3067.0969939999923,
+        "companionTotalMs": 3067.256849000012,
+        "serverRoundTripMs": 3068.0937219999905,
+        "responseBytes": 13083
+      }
+    },
+    {
+      "action": "navigate",
+      "state": "warm",
+      "ms": 81.7,
+      "bytes": 13034,
+      "timing": {
+        "frontMs": 11.2,
+        "navigationMs": 12.7,
+        "stateMs": 5.6,
+        "snapshotMs": 47.6,
+        "responseSerializationMs": 1.2,
+        "mcpMs": 78.5,
+        "queueMs": 0.004844000010052696,
+        "readyMs": 0.641113999998197,
+        "mcpRoundTripMs": 79.0279290000035,
+        "companionMs": 79.66965799999889,
+        "companionTotalMs": 79.77018099999987,
+        "serverRoundTripMs": 80.31934400000318,
+        "responseBytes": 12974
+      }
+    },
+    {
+      "action": "click",
+      "state": "warm",
+      "ms": 226.5,
+      "bytes": 891,
+      "timing": {
+        "frontMs": 14.8,
+        "actionMs": 32.8,
+        "settleMs": 150.5,
+        "stateMs": 1.9,
+        "snapshotMs": 17.5,
+        "responseSerializationMs": 1.2,
+        "mcpMs": 224.2,
+        "queueMs": 0.0050500000070314854,
+        "readyMs": 0.5925550000101794,
+        "mcpRoundTripMs": 224.58277000000817,
+        "companionMs": 225.17625800000678,
+        "companionTotalMs": 225.27912800000922,
+        "serverRoundTripMs": 225.7309180000011,
+        "responseBytes": 833
+      }
+    },
+    {
+      "action": "type",
+      "state": "warm",
+      "ms": 31.3,
+      "bytes": 665,
+      "timing": {
+        "frontMs": 0.9,
+        "stateMs": 0.9,
+        "snapshotMs": 14.4,
+        "responseSerializationMs": 1,
+        "mcpMs": 29.1,
+        "queueMs": 0.005113000006531365,
+        "readyMs": 0.6315629999880912,
+        "mcpRoundTripMs": 29.486252999995486,
+        "companionMs": 30.118619000000763,
+        "companionTotalMs": 30.20309399999678,
+        "serverRoundTripMs": 30.56050900000264,
+        "responseBytes": 607
+      }
+    },
+    {
+      "action": "fill_form",
+      "state": "warm",
+      "ms": 46.1,
+      "bytes": 656,
+      "timing": {
+        "frontMs": 6.9,
+        "stateMs": 1,
+        "snapshotMs": 12.5,
+        "responseSerializationMs": 1.7,
+        "mcpMs": 44,
+        "queueMs": 0.0036429999890970066,
+        "readyMs": 0.5859979999950156,
+        "mcpRoundTripMs": 44.360889000003226,
+        "companionMs": 44.94753199999104,
+        "companionTotalMs": 45.038601000007475,
+        "serverRoundTripMs": 45.388739000001806,
+        "responseBytes": 597
+      }
+    },
+    {
+      "action": "snapshot",
+      "state": "warm",
+      "ms": 28.1,
+      "bytes": 31480,
+      "timing": {
+        "frontMs": 10.2,
+        "stateMs": 0.9,
+        "snapshotMs": 12.8,
+        "responseSerializationMs": 14.6,
+        "mcpMs": 25.7,
+        "queueMs": 0.004346000001532957,
+        "readyMs": 0.5791380000009667,
+        "mcpRoundTripMs": 26.184064000000944,
+        "companionMs": 26.763911000001826,
+        "companionTotalMs": 26.843436999988626,
+        "serverRoundTripMs": 27.380682000002707,
+        "responseBytes": 31419
+      }
+    },
+    {
+      "action": "browser_screenshot",
+      "state": "warm",
+      "ms": 65.3,
+      "bytes": 287555,
+      "timing": {
+        "frontMs": 1.9,
+        "snapshotMs": 0,
+        "responseSerializationMs": 1.3,
+        "mcpMs": 58.4,
+        "queueMs": 0.004498999987845309,
+        "readyMs": 0.8390460000082385,
+        "mcpRoundTripMs": 60.893539999990026,
+        "companionMs": 61.73338700000022,
+        "companionTotalMs": 61.830529999991995,
+        "serverRoundTripMs": 64.03147299999546,
+        "responseBytes": 287494
+      }
+    },
+    {
+      "action": "computer_screenshot",
+      "state": "warm",
+      "ms": 37.3,
+      "bytes": 216734,
+      "timing": null
+    },
+    {
+      "action": "navigate-heavy",
+      "state": "warm",
+      "ms": 73.2,
+      "bytes": 13134,
+      "timing": {
+        "frontMs": 1.6,
+        "navigationMs": 12.6,
+        "stateMs": 8.1,
+        "snapshotMs": 46.7,
+        "responseSerializationMs": 1.4,
+        "mcpMs": 70.6,
+        "queueMs": 0.013741000002482906,
+        "readyMs": 0.793495999998413,
+        "mcpRoundTripMs": 71.13691600000311,
+        "companionMs": 71.93302499999118,
+        "companionTotalMs": 72.05851100001018,
+        "serverRoundTripMs": 72.50228600000264,
+        "responseBytes": 13074
+      }
+    },
+    {
+      "action": "navigate-blocking",
+      "state": "warm",
+      "ms": 3062.8,
+      "bytes": 13142,
+      "timing": {
+        "frontMs": 0.8,
+        "navigationMs": 3003.3,
+        "stateMs": 3.7,
+        "snapshotMs": 50.4,
+        "responseSerializationMs": 1.8,
+        "mcpMs": 3060.2,
+        "queueMs": 0.0056610000028740615,
+        "readyMs": 0.6893770000024233,
+        "mcpRoundTripMs": 3060.705210999993,
+        "companionMs": 3061.395252999995,
+        "companionTotalMs": 3061.496336000011,
+        "serverRoundTripMs": 3061.949206999998,
+        "responseBytes": 13082
+      }
+    },
+    {
+      "action": "navigate",
+      "state": "warm",
+      "ms": 77.4,
+      "bytes": 13030,
+      "timing": {
+        "frontMs": 8.2,
+        "navigationMs": 12.7,
+        "stateMs": 7.3,
+        "snapshotMs": 44.9,
+        "responseSerializationMs": 1.7,
+        "mcpMs": 75,
+        "queueMs": 0.005345999990822747,
+        "readyMs": 0.670310999994399,
+        "mcpRoundTripMs": 75.4396310000011,
+        "companionMs": 76.11091799999122,
+        "companionTotalMs": 76.21442400000524,
+        "serverRoundTripMs": 76.6510430000053,
+        "responseBytes": 12971
+      }
+    },
+    {
+      "action": "click",
+      "state": "warm",
+      "ms": 225.4,
+      "bytes": 889,
+      "timing": {
+        "frontMs": 14.1,
+        "actionMs": 34.3,
+        "settleMs": 150.5,
+        "stateMs": 1.7,
+        "snapshotMs": 16.4,
+        "responseSerializationMs": 1.3,
+        "mcpMs": 222.5,
+        "queueMs": 0.0075369999976828694,
+        "readyMs": 0.7262319999863394,
+        "mcpRoundTripMs": 223.270571999994,
+        "companionMs": 224.00517199999013,
+        "companionTotalMs": 224.2109439999913,
+        "serverRoundTripMs": 224.68796300000395,
+        "responseBytes": 830
+      }
+    },
+    {
+      "action": "type",
+      "state": "warm",
+      "ms": 29.4,
+      "bytes": 667,
+      "timing": {
+        "frontMs": 1.1,
+        "stateMs": 0.9,
+        "snapshotMs": 13.3,
+        "responseSerializationMs": 1.1,
+        "mcpMs": 27.2,
+        "queueMs": 0.006915999998454936,
+        "readyMs": 0.6429800000041723,
+        "mcpRoundTripMs": 27.59932600001048,
+        "companionMs": 28.244049999993877,
+        "companionTotalMs": 28.335181000002194,
+        "serverRoundTripMs": 28.69097100000363,
+        "responseBytes": 609
+      }
+    },
+    {
+      "action": "fill_form",
+      "state": "warm",
+      "ms": 48.5,
+      "bytes": 658,
+      "timing": {
+        "frontMs": 9.3,
+        "stateMs": 0.9,
+        "snapshotMs": 12.5,
+        "responseSerializationMs": 1.1,
+        "mcpMs": 46.2,
+        "queueMs": 0.004275999992387369,
+        "readyMs": 0.6896169999963604,
+        "mcpRoundTripMs": 46.629019999993034,
+        "companionMs": 47.31937800000014,
+        "companionTotalMs": 47.406563999989885,
+        "serverRoundTripMs": 47.76224799999909,
+        "responseBytes": 600
+      }
+    },
+    {
+      "action": "snapshot",
+      "state": "warm",
+      "ms": 30,
+      "bytes": 31478,
+      "timing": {
+        "frontMs": 10.7,
+        "stateMs": 0.9,
+        "snapshotMs": 14.7,
+        "responseSerializationMs": 15.7,
+        "mcpMs": 27.4,
+        "queueMs": 0.005183000001125038,
+        "readyMs": 0.7063760000019101,
+        "mcpRoundTripMs": 27.860300999993342,
+        "companionMs": 28.56738100000075,
+        "companionTotalMs": 28.64271000000008,
+        "serverRoundTripMs": 29.183747000002768,
+        "responseBytes": 31417
+      }
+    },
+    {
+      "action": "browser_screenshot",
+      "state": "warm",
+      "ms": 82.9,
+      "bytes": 287626,
+      "timing": {
+        "frontMs": 14.7,
+        "snapshotMs": 0,
+        "responseSerializationMs": 1.3,
+        "mcpMs": 76.7,
+        "queueMs": 0.0037290000036591664,
+        "readyMs": 0.5513260000006994,
+        "mcpRoundTripMs": 78.66940699999395,
+        "companionMs": 79.22177299999748,
+        "companionTotalMs": 79.3057400000107,
+        "serverRoundTripMs": 81.68612899999425,
+        "responseBytes": 287565
+      }
+    },
+    {
+      "action": "computer_screenshot",
+      "state": "warm",
+      "ms": 37.5,
+      "bytes": 216770,
+      "timing": null
+    },
+    {
+      "action": "navigate-heavy",
+      "state": "warm",
+      "ms": 76.9,
+      "bytes": 13133,
+      "timing": {
+        "frontMs": 9.2,
+        "navigationMs": 12.5,
+        "stateMs": 6.5,
+        "snapshotMs": 45,
+        "responseSerializationMs": 1.2,
+        "mcpMs": 74.5,
+        "queueMs": 0.004439999989699572,
+        "readyMs": 0.6679009999934351,
+        "mcpRoundTripMs": 75.05725099999108,
+        "companionMs": 75.72596699999121,
+        "companionTotalMs": 75.82937099999981,
+        "serverRoundTripMs": 76.25529200000165,
+        "responseBytes": 13073
+      }
+    },
+    {
+      "action": "navigate-blocking",
+      "state": "warm",
+      "ms": 3071.4,
+      "bytes": 13144,
+      "timing": {
+        "frontMs": 15.5,
+        "navigationMs": 3002.9,
+        "stateMs": 3.6,
+        "snapshotMs": 45.6,
+        "responseSerializationMs": 1.2,
+        "mcpMs": 3068.9,
+        "queueMs": 0.005997999993269332,
+        "readyMs": 0.6439350000000559,
+        "mcpRoundTripMs": 3069.420318000004,
+        "companionMs": 3070.0651649999927,
+        "companionTotalMs": 3070.167699999991,
+        "serverRoundTripMs": 3070.6327380000002,
+        "responseBytes": 13083
+      }
+    },
+    {
+      "action": "navigate",
+      "state": "warm",
+      "ms": 70,
+      "bytes": 13035,
+      "timing": {
+        "frontMs": 0.8,
+        "navigationMs": 14.5,
+        "stateMs": 4.1,
+        "snapshotMs": 46.5,
+        "responseSerializationMs": 1.4,
+        "mcpMs": 67.5,
+        "queueMs": 0.005471000011311844,
+        "readyMs": 0.6860219999944093,
+        "mcpRoundTripMs": 68.01739800001087,
+        "companionMs": 68.70420799999556,
+        "companionTotalMs": 68.80514399999811,
+        "serverRoundTripMs": 69.27090200000384,
+        "responseBytes": 12975
+      }
+    },
+    {
+      "action": "click",
+      "state": "warm",
+      "ms": 233,
+      "bytes": 887,
+      "timing": {
+        "frontMs": 0.9,
+        "actionMs": 55.5,
+        "settleMs": 150.3,
+        "stateMs": 1.6,
+        "snapshotMs": 15.7,
+        "responseSerializationMs": 1.1,
+        "mcpMs": 230.5,
+        "queueMs": 0.006670000002486631,
+        "readyMs": 0.7167669999907957,
+        "mcpRoundTripMs": 230.9824579999986,
+        "companionMs": 231.70039600000018,
+        "companionTotalMs": 231.8067080000037,
+        "serverRoundTripMs": 232.2270290000015,
+        "responseBytes": 829
+      }
+    },
+    {
+      "action": "type",
+      "state": "warm",
+      "ms": 29.1,
+      "bytes": 667,
+      "timing": {
+        "frontMs": 0.9,
+        "stateMs": 1.7,
+        "snapshotMs": 12.8,
+        "responseSerializationMs": 1.3,
+        "mcpMs": 26.9,
+        "queueMs": 0.005544999992707744,
+        "readyMs": 0.6406380000116769,
+        "mcpRoundTripMs": 27.29067900001246,
+        "companionMs": 27.932030000010855,
+        "companionTotalMs": 28.020344000004116,
+        "serverRoundTripMs": 28.36055500000657,
+        "responseBytes": 609
+      }
+    },
+    {
+      "action": "fill_form",
+      "state": "warm",
+      "ms": 38.5,
+      "bytes": 653,
+      "timing": {
+        "frontMs": 0.8,
+        "stateMs": 1,
+        "snapshotMs": 12.2,
+        "responseSerializationMs": 1.4,
+        "mcpMs": 36,
+        "queueMs": 0.00428999999712687,
+        "readyMs": 1.025366000001668,
+        "mcpRoundTripMs": 36.312848000001395,
+        "companionMs": 37.33901899999182,
+        "companionTotalMs": 37.426121000011335,
+        "serverRoundTripMs": 37.773832999999286,
+        "responseBytes": 594
+      }
+    },
+    {
+      "action": "snapshot",
+      "state": "warm",
+      "ms": 23.9,
+      "bytes": 31475,
+      "timing": {
+        "frontMs": 6.9,
+        "stateMs": 0.9,
+        "snapshotMs": 12.5,
+        "responseSerializationMs": 13.7,
+        "mcpMs": 21.5,
+        "queueMs": 0.004562000001897104,
+        "readyMs": 0.5895929999969667,
+        "mcpRoundTripMs": 21.950634000007994,
+        "companionMs": 22.54091399999743,
+        "companionTotalMs": 22.61648100000457,
+        "serverRoundTripMs": 23.1526959999901,
+        "responseBytes": 31416
+      }
+    },
+    {
+      "action": "browser_screenshot",
+      "state": "warm",
+      "ms": 65.7,
+      "bytes": 287582,
+      "timing": {
+        "frontMs": 0.8,
+        "snapshotMs": 0,
+        "responseSerializationMs": 1.3,
+        "mcpMs": 58.7,
+        "queueMs": 0.004131000008783303,
+        "readyMs": 0.5877540000074077,
+        "mcpRoundTripMs": 61.28758899999957,
+        "companionMs": 61.87612200000149,
+        "companionTotalMs": 61.960516000006464,
+        "serverRoundTripMs": 64.13979000000108,
+        "responseBytes": 287521
+      }
+    },
+    {
+      "action": "computer_screenshot",
+      "state": "warm",
+      "ms": 36.4,
+      "bytes": 216766,
+      "timing": null
+    },
+    {
+      "action": "navigate-heavy",
+      "state": "warm",
+      "ms": 68.7,
+      "bytes": 13134,
+      "timing": {
+        "frontMs": 1.2,
+        "navigationMs": 12.2,
+        "stateMs": 6.5,
+        "snapshotMs": 45.1,
+        "responseSerializationMs": 1.2,
+        "mcpMs": 66.3,
+        "queueMs": 0.006978999997954816,
+        "readyMs": 0.6343049999995856,
+        "mcpRoundTripMs": 66.87223400000948,
+        "companionMs": 67.5075680000009,
+        "companionTotalMs": 67.61110599999665,
+        "serverRoundTripMs": 68.03579799999716,
+        "responseBytes": 13074
+      }
+    },
+    {
+      "action": "navigate-blocking",
+      "state": "warm",
+      "ms": 3067.3,
+      "bytes": 13144,
+      "timing": {
+        "frontMs": 11.3,
+        "navigationMs": 3001.9,
+        "stateMs": 3.7,
+        "snapshotMs": 46.4,
+        "responseSerializationMs": 1.5,
+        "mcpMs": 3064.9,
+        "queueMs": 0.005403000002843328,
+        "readyMs": 0.6397029999934603,
+        "mcpRoundTripMs": 3065.3433340000047,
+        "companionMs": 3065.9845110000024,
+        "companionTotalMs": 3066.086997000006,
+        "serverRoundTripMs": 3066.536764999997,
+        "responseBytes": 13084
+      }
+    }
+  ],
+  "mode": "isolated",
+  "revision": "4630b7aa62a9162b513a4ed65231a76d6db01ba9",
   "environment": {
     "node": "v24.22.1",
     "platform": "linux",
@@ -9,582 +4258,6 @@
     "trackerMs": 12000,
     "chrome": "Google Chrome 157.0.8103.38"
   },
-  "companionSha256": "0f620af11e8dfa27dd06071b7be8270f6f69ff115c960b2296336b3a814dad15",
-  "adapterSha256": "3d214f053e85d9754a638b7006a4275f834a023ee7f19dd5415f7406e18e6bfb",
-  "implementation": "cb-browser-fix2 (fix round 1) on origin/main d7aff092, identified by companionSha256 and adapterSha256. Local fixture only, not production.",
-  "groups": [
-    {
-      "state": "cold-browser",
-      "action": "navigate",
-      "n": 5,
-      "p50_ms": 942,
-      "p95_ms": 962.4,
-      "p50_bytes": 13084,
-      "phases": {
-        "navigationMs": {
-          "p50": 23,
-          "p95": 27.3
-        },
-        "stateMs": {
-          "p50": 13,
-          "p95": 17.5
-        },
-        "snapshotMs": {
-          "p50": 61.5,
-          "p95": 66.8
-        },
-        "responseSerializationMs": {
-          "p50": 3.2,
-          "p95": 4
-        },
-        "mcpMs": {
-          "p50": 104.8,
-          "p95": 113.2
-        },
-        "queueMs": {
-          "p50": 723.804255,
-          "p95": 731.417488
-        },
-        "readyMs": {
-          "p50": 1.014263999999912,
-          "p95": 1.7303440000000592
-        },
-        "mcpRoundTripMs": {
-          "p50": 105.76906600000075,
-          "p95": 114.24974899999961
-        },
-        "companionMs": {
-          "p50": 106.6247829999993,
-          "p95": 115.31291400000009
-        },
-        "companionTotalMs": {
-          "p50": 940.2129520000003,
-          "p95": 960.448791
-        },
-        "serverRoundTripMs": {
-          "p50": 941.0653650000004,
-          "p95": 961.3895130000001
-        },
-        "responseBytes": {
-          "p50": 13024,
-          "p95": 13026
-        }
-      }
-    },
-    {
-      "state": "local-suspended-processes",
-      "action": "navigate",
-      "n": 5,
-      "p50_ms": 1093.8,
-      "p95_ms": 1099.5,
-      "p50_bytes": 12986,
-      "phases": {
-        "navigationMs": {
-          "p50": 20,
-          "p95": 22.3
-        },
-        "stateMs": {
-          "p50": 6.5,
-          "p95": 8.5
-        },
-        "snapshotMs": {
-          "p50": 54.4,
-          "p95": 57.9
-        },
-        "responseSerializationMs": {
-          "p50": 2.8,
-          "p95": 3.2
-        },
-        "mcpMs": {
-          "p50": 85.7,
-          "p95": 89.5
-        },
-        "queueMs": {
-          "p50": 0.008293000000776374,
-          "p95": 0.011038999999072985
-        },
-        "readyMs": {
-          "p50": 0.8218510000006063,
-          "p95": 0.9640719999988505
-        },
-        "mcpRoundTripMs": {
-          "p50": 86.73028499999964,
-          "p95": 90.58328800000072
-        },
-        "companionMs": {
-          "p50": 87.51155599999947,
-          "p95": 91.28896700000041
-        },
-        "companionTotalMs": {
-          "p50": 87.65161500000067,
-          "p95": 91.43561399999999
-        },
-        "serverRoundTripMs": {
-          "p50": 88.2029480000001,
-          "p95": 92.10403299999962
-        },
-        "responseBytes": {
-          "p50": 12927,
-          "p95": 12928
-        }
-      }
-    },
-    {
-      "state": "warm",
-      "action": "navigate",
-      "n": 20,
-      "p50_ms": 81.9,
-      "p95_ms": 99.5,
-      "p50_bytes": 13019,
-      "phases": {
-        "navigationMs": {
-          "p50": 17.5,
-          "p95": 21
-        },
-        "stateMs": {
-          "p50": 6.6,
-          "p95": 9.3
-        },
-        "snapshotMs": {
-          "p50": 52.2,
-          "p95": 65.1
-        },
-        "responseSerializationMs": {
-          "p50": 1.9,
-          "p95": 3.1
-        },
-        "mcpMs": {
-          "p50": 79,
-          "p95": 96
-        },
-        "queueMs": {
-          "p50": 0.005843000006279908,
-          "p95": 0.0075539999997999985
-        },
-        "readyMs": {
-          "p50": 0.6775999999990745,
-          "p95": 0.9348230000032345
-        },
-        "mcpRoundTripMs": {
-          "p50": 79.62790900000255,
-          "p95": 96.85898199999974
-        },
-        "companionMs": {
-          "p50": 80.26169400000072,
-          "p95": 97.53777199999968
-        },
-        "companionTotalMs": {
-          "p50": 80.365049,
-          "p95": 97.668635
-        },
-        "serverRoundTripMs": {
-          "p50": 80.88105299999006,
-          "p95": 98.34272799999962
-        },
-        "responseBytes": {
-          "p50": 12959,
-          "p95": 12962
-        }
-      }
-    },
-    {
-      "state": "warm",
-      "action": "click",
-      "n": 20,
-      "p50_ms": 226.8,
-      "p95_ms": 242.9,
-      "p50_bytes": 874,
-      "phases": {
-        "actionMs": {
-          "p50": 42.1,
-          "p95": 49.1
-        },
-        "settleMs": {
-          "p50": 150.5,
-          "p95": 150.7
-        },
-        "stateMs": {
-          "p50": 2.3,
-          "p95": 2.9
-        },
-        "snapshotMs": {
-          "p50": 20.3,
-          "p95": 27.7
-        },
-        "responseSerializationMs": {
-          "p50": 2.1,
-          "p95": 2.8
-        },
-        "mcpMs": {
-          "p50": 224.2,
-          "p95": 240
-        },
-        "queueMs": {
-          "p50": 0.005700000001525041,
-          "p95": 0.008122999999613967
-        },
-        "readyMs": {
-          "p50": 0.653055000002496,
-          "p95": 0.9111610000036308
-        },
-        "mcpRoundTripMs": {
-          "p50": 224.7200129999983,
-          "p95": 240.6896540000016
-        },
-        "companionMs": {
-          "p50": 225.34268599998904,
-          "p95": 241.51105599999573
-        },
-        "companionTotalMs": {
-          "p50": 225.47584199999983,
-          "p95": 241.63144200000534
-        },
-        "serverRoundTripMs": {
-          "p50": 225.9498089999979,
-          "p95": 242.1568780000016
-        },
-        "responseBytes": {
-          "p50": 815,
-          "p95": 817
-        }
-      }
-    },
-    {
-      "state": "warm",
-      "action": "type",
-      "n": 20,
-      "p50_ms": 39.8,
-      "p95_ms": 48.3,
-      "p50_bytes": 650,
-      "phases": {
-        "stateMs": {
-          "p50": 1.6,
-          "p95": 3
-        },
-        "snapshotMs": {
-          "p50": 16.2,
-          "p95": 22.6
-        },
-        "responseSerializationMs": {
-          "p50": 1.7,
-          "p95": 2.3
-        },
-        "mcpMs": {
-          "p50": 37.1,
-          "p95": 45.4
-        },
-        "queueMs": {
-          "p50": 0.005853000002389308,
-          "p95": 0.008309000000735978
-        },
-        "readyMs": {
-          "p50": 0.6988369999999122,
-          "p95": 1.0061490000007325
-        },
-        "mcpRoundTripMs": {
-          "p50": 37.53963900000235,
-          "p95": 46.08954700000322
-        },
-        "companionMs": {
-          "p50": 38.22710599999846,
-          "p95": 46.869517999999516
-        },
-        "companionTotalMs": {
-          "p50": 38.34849100000429,
-          "p95": 47.01757799999905
-        },
-        "serverRoundTripMs": {
-          "p50": 38.87267199999769,
-          "p95": 47.498359999997774
-        },
-        "responseBytes": {
-          "p50": 592,
-          "p95": 594
-        }
-      }
-    },
-    {
-      "state": "warm",
-      "action": "fill_form",
-      "n": 20,
-      "p50_ms": 57.5,
-      "p95_ms": 67.2,
-      "p50_bytes": 641,
-      "phases": {
-        "stateMs": {
-          "p50": 1.5,
-          "p95": 2.1
-        },
-        "snapshotMs": {
-          "p50": 16.8,
-          "p95": 23.8
-        },
-        "responseSerializationMs": {
-          "p50": 1.9,
-          "p95": 2.3
-        },
-        "mcpMs": {
-          "p50": 54.5,
-          "p95": 64.4
-        },
-        "queueMs": {
-          "p50": 0.005774999997811392,
-          "p95": 0.00828600001113955
-        },
-        "readyMs": {
-          "p50": 0.7010169999994105,
-          "p95": 0.8772329999992508
-        },
-        "mcpRoundTripMs": {
-          "p50": 55.15477400000964,
-          "p95": 64.95831299999554
-        },
-        "companionMs": {
-          "p50": 55.92351999999664,
-          "p95": 65.66053100000136
-        },
-        "companionTotalMs": {
-          "p50": 56.05729899999278,
-          "p95": 65.80644899999606
-        },
-        "serverRoundTripMs": {
-          "p50": 56.52717399998801,
-          "p95": 66.34354899999744
-        },
-        "responseBytes": {
-          "p50": 583,
-          "p95": 585
-        }
-      }
-    },
-    {
-      "state": "warm",
-      "action": "snapshot",
-      "n": 20,
-      "p50_ms": 25.2,
-      "p95_ms": 28.6,
-      "p50_bytes": 31463,
-      "phases": {
-        "stateMs": {
-          "p50": 1.8,
-          "p95": 2.1
-        },
-        "snapshotMs": {
-          "p50": 17.6,
-          "p95": 21.5
-        },
-        "responseSerializationMs": {
-          "p50": 19.7,
-          "p95": 23.3
-        },
-        "mcpMs": {
-          "p50": 21.9,
-          "p95": 25.2
-        },
-        "queueMs": {
-          "p50": 0.005972000006295275,
-          "p95": 0.007530999995651655
-        },
-        "readyMs": {
-          "p50": 0.724685999999565,
-          "p95": 0.8465469999937341
-        },
-        "mcpRoundTripMs": {
-          "p50": 22.67997699999978,
-          "p95": 25.870521999997436
-        },
-        "companionMs": {
-          "p50": 23.36838500000158,
-          "p95": 26.653386999998474
-        },
-        "companionTotalMs": {
-          "p50": 23.508324999998877,
-          "p95": 26.79354400000011
-        },
-        "serverRoundTripMs": {
-          "p50": 24.25810000000274,
-          "p95": 27.68587000000116
-        },
-        "responseBytes": {
-          "p50": 31402,
-          "p95": 31404
-        }
-      }
-    },
-    {
-      "state": "warm",
-      "action": "browser_screenshot",
-      "n": 20,
-      "p50_ms": 70.2,
-      "p95_ms": 80.8,
-      "p50_bytes": 287502,
-      "phases": {
-        "snapshotMs": {
-          "p50": 0,
-          "p95": 0
-        },
-        "responseSerializationMs": {
-          "p50": 1.8,
-          "p95": 2.7
-        },
-        "mcpMs": {
-          "p50": 61.4,
-          "p95": 72.4
-        },
-        "queueMs": {
-          "p50": 0.006238999998458894,
-          "p95": 0.008791000000201166
-        },
-        "readyMs": {
-          "p50": 0.7286509999976261,
-          "p95": 1.3094449999989592
-        },
-        "mcpRoundTripMs": {
-          "p50": 64.685599000004,
-          "p95": 75.95151500000065
-        },
-        "companionMs": {
-          "p50": 65.3590120000008,
-          "p95": 76.5527710000024
-        },
-        "companionTotalMs": {
-          "p50": 65.50187300000107,
-          "p95": 76.66759599999932
-        },
-        "serverRoundTripMs": {
-          "p50": 68.3751190000039,
-          "p95": 79.26142699999764
-        },
-        "responseBytes": {
-          "p50": 287441,
-          "p95": 287551
-        }
-      }
-    },
-    {
-      "state": "warm",
-      "action": "computer_screenshot",
-      "n": 20,
-      "p50_ms": 43.1,
-      "p95_ms": 54,
-      "p50_bytes": 216726,
-      "phases": {}
-    },
-    {
-      "state": "warm",
-      "action": "navigate-heavy",
-      "n": 20,
-      "p50_ms": 82.4,
-      "p95_ms": 97.9,
-      "p50_bytes": 13120,
-      "phases": {
-        "navigationMs": {
-          "p50": 17.2,
-          "p95": 20.7
-        },
-        "stateMs": {
-          "p50": 7.4,
-          "p95": 9.6
-        },
-        "snapshotMs": {
-          "p50": 52.3,
-          "p95": 62.2
-        },
-        "responseSerializationMs": {
-          "p50": 2,
-          "p95": 2.5
-        },
-        "mcpMs": {
-          "p50": 79.3,
-          "p95": 94.3
-        },
-        "queueMs": {
-          "p50": 0.007275000010849908,
-          "p95": 0.009968999998818617
-        },
-        "readyMs": {
-          "p50": 0.809027999996033,
-          "p95": 1.494286999994074
-        },
-        "mcpRoundTripMs": {
-          "p50": 79.94266400000197,
-          "p95": 95.0708680000098
-        },
-        "companionMs": {
-          "p50": 80.71214599999075,
-          "p95": 95.88685700000497
-        },
-        "companionTotalMs": {
-          "p50": 80.87318500000401,
-          "p95": 96.04166299999633
-        },
-        "serverRoundTripMs": {
-          "p50": 81.50986299999931,
-          "p95": 96.79708999999275
-        },
-        "responseBytes": {
-          "p50": 13060,
-          "p95": 13061
-        }
-      }
-    },
-    {
-      "state": "warm",
-      "action": "navigate-blocking",
-      "n": 20,
-      "p50_ms": 3066.2,
-      "p95_ms": 3079.3,
-      "p50_bytes": 13126,
-      "phases": {
-        "navigationMs": {
-          "p50": 3002.3,
-          "p95": 3003.3
-        },
-        "stateMs": {
-          "p50": 4.7,
-          "p95": 5.7
-        },
-        "snapshotMs": {
-          "p50": 54.8,
-          "p95": 66.7
-        },
-        "responseSerializationMs": {
-          "p50": 2,
-          "p95": 2.9
-        },
-        "mcpMs": {
-          "p50": 3063,
-          "p95": 3076.6
-        },
-        "queueMs": {
-          "p50": 0.006108999994467013,
-          "p95": 0.008161999998264946
-        },
-        "readyMs": {
-          "p50": 0.6905719999995199,
-          "p95": 0.7783280000003288
-        },
-        "mcpRoundTripMs": {
-          "p50": 3063.6054730000033,
-          "p95": 3077.19442
-        },
-        "companionMs": {
-          "p50": 3064.3597850000006,
-          "p95": 3077.8859070000035
-        },
-        "companionTotalMs": {
-          "p50": 3064.494463999996,
-          "p95": 3078.012128000002
-        },
-        "serverRoundTripMs": {
-          "p50": 3065.2324200000003,
-          "p95": 3078.5650339999993
-        },
-        "responseBytes": {
-          "p50": 13066,
-          "p95": 13069
-        }
-      }
-    }
-  ]
+  "companionSha256": "1df829ad4569339785c3249f170538168ced51544bbb6b5be14dd20983b126f9",
+  "adapterSha256": "a13b616490540a8c6e2af4ceb20d4d80c078d9d424c2323f6c83f797f7e50950"
 }

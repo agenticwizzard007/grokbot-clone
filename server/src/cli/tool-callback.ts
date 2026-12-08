@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { NativeToolCall, NativeToolHandler, NativeToolResult } from './native-tools.js';
 import { cliDiagnostic, cliErrorClass, safeToolName } from './diagnostics.js';
 
@@ -21,6 +22,10 @@ export class ToolCallbacks {
   private names: Set<string>;
   private cancel!: (error: Error) => void;
   private cancelled = new Promise<never>((_resolve, reject) => { this.cancel = reject; });
+
+  // The turn that requested the generation. Callbacks arrive on a socket or runner handler outside it, so they
+  // run here instead: tools then see the turn's job (for example computer use that keeps a cloud VM awake).
+  private inCaller = AsyncLocalStorage.snapshot();
 
   constructor(params: unknown, private handler?: NativeToolHandler) {
     this.names = new Set(hasNativeTools(params) ? (params as any).nativeTools.map((tool: any) => tool?.name).filter((name: unknown) => typeof name === 'string') : []);
@@ -69,7 +74,7 @@ export class ToolCallbacks {
     // Defer invocation until the ID has been reserved, even for synchronous handlers.
     const result = Promise.race([this.cancelled, this.tail.then(() => {
       if (!this.active || this.stopped) throw new Error('Native CLI generation has stopped.');
-      return this.handler!(call);
+      return this.inCaller(() => this.handler!(call));
     })]).then(value => {
       if (!value || typeof value !== 'object' || !Object.hasOwn(value, 'output') ||
         (value.stop !== undefined && typeof value.stop !== 'boolean') || (value.isError !== undefined && typeof value.isError !== 'boolean')) throw new Error('Invalid native CLI tool result.');
