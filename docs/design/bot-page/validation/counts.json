@@ -1,76 +1,108 @@
 {
+  "round": 3,
   "baseSha": "9d4b2ad6f357bd6f6e9312c3b14b2fd433f2cc48",
-  "testedCommit": "9882b456ca3702a0a1adeb95b5a6601b0611aa6f",
+  "testedCommit": "aecdd58969728629890c8a5928227f833a43caab",
+  "includedMainSha": "5a324ef00fe74c0a6798a5f0c5884183dd90bdf1",
   "head": {
-    "layout-alignment-final": {
-      "passRecords": 330,
-      "failRecords": 177,
-      "logSha256": "4a3c75f943326135603ea0ddb707a6038cabe5b1b8329b968f0b3d229cc80643"
+    "bot-page-layout": {
+      "passed": 1066,
+      "failed": 0,
+      "total": 1066
+    },
+    "accessibility": {
+      "passed": 180,
+      "failed": 0,
+      "total": 180
+    },
+    "geometry": {
+      "passed": 1,
+      "total": 1,
+      "issues": []
+    },
+    "layout-alignment": {
+      "passed": 330,
+      "failed": 86,
+      "total": 416,
+      "newFailedViews": []
     },
     "navigation": {
       "passRecords": 981,
       "failRecords": 0,
-      "logSha256": "473abde4e434681dd1cd71b08fb11cd6e9f27f8df7bb4744834ef7fa6df19042",
       "completedCases": 960
     },
     "paper-bots": {
       "passRecords": 6,
-      "failRecords": 0,
-      "logSha256": "7685f52924af037bd1e6e2ef69ed5e74f291d26a702893beed126b68c94b2933"
-    },
-    "paper-bots-actions": {
-      "passRecords": 0,
-      "failRecords": 0,
-      "logSha256": "208cb41d958f4fb27fb2f635b83a24c7c01d90ee3d3e099223cbf8399756d2e8"
+      "failRecords": 0
     },
     "layout-shift": {
       "passRecords": 68,
       "failRecords": 5,
-      "logSha256": "b0853b585e8621cd32517f559026ec2ad6742ca0fe10477df531706ed42378a9",
       "clsPassed": 60,
       "clsTotal": 64,
       "unitPassed": 4,
       "unitTotal": 4,
       "typingPassed": 7,
       "typingTotal": 8,
-      "staticPassed": 1,
       "browserPassed": 68,
       "browserTotal": 73
-    },
-    "client-defaults-reviewed": {
-      "passRecords": 0,
-      "failRecords": 0,
-      "logSha256": "da31f6ebdd6f9f9cfcc3880885813fa315ef78cf09226c57732e27b381eaf42f"
-    },
-    "typecheck": {
-      "passRecords": 0,
-      "failRecords": 0,
-      "logSha256": "bcd5501c5272533a4c883ea4c3bddd93447236e67f375d157b12a27d073d106a"
-    },
-    "build": {
-      "passRecords": 0,
-      "failRecords": 0,
-      "logSha256": "6212a22e1de1d4af07f6a442a9e9cfe57ee1d8ea900d5d3840fde205bff1050e"
-    },
-    "bot-page-layout": {
-      "passed": 1066,
-      "failed": 0,
-      "total": 1066
-    },
-    "layout-alignment": {
-      "passed": 330,
-      "failed": 86,
-      "total": 416,
-      "newFailedViews": [],
-      "resolvedViews": []
     },
     "client-defaults": {
       "passed": 60,
       "failed": 0,
       "total": 60
+    },
+    "typecheck": {
+      "passRecords": 0,
+      "failRecords": 0
+    },
+    "build": {
+      "passRecords": 0,
+      "failRecords": 0
+    },
+    "headings": {
+      "passed": 16,
+      "failed": 0,
+      "total": 16
+    },
+    "axe": {
+      "passed": 160,
+      "total": 160
+    },
+    "keyboard/setup": {
+      "passed": 10,
+      "total": 10
+    },
+    "keyboard/settings": {
+      "passed": 10,
+      "total": 10
     }
   },
   "base": {
+    "bot-page-layout": {
+      "passed": 0,
+      "failed": 1066,
+      "total": 1066
+    },
+    "accessibility": {
+      "passed": 160,
+      "failed": 20,
+      "total": 180
+    },
+    "geometry": {
+      "passed": 0,
+      "total": 1,
+      "issues": [
+        "Shared left edge: header 425.953125, tabs 272, cards 328",
+        "Content width 640 equals header 566.046875",
+        "Intrinsic tab Chat: 93.703125 vs 65.515625",
+        "Intrinsic tab Flow: 93.71875 vs 65.828125",
+        "Intrinsic tab Activity: 93.71875 vs 84.734375",
+        "Intrinsic tab Tasks: 93.703125 vs 73.046875",
+        "Intrinsic tab Artifacts: 93.71875 vs 91.046875",
+        "Intrinsic tab Setup: 93.71875 vs 73.28125",
+        "Intrinsic tab Settings: 93.71875 vs 89.0625"
+      ]
+    },
     "layout-alignment": {
       "passed": 330,
       "failed": 86,
@@ -79,69 +111,67 @@
     "navigation": {
       "passRecords": 100,
       "failRecords": 10,
-      "logSha256": "c4a44d3a237caa3e8ec5d96f11016afd896412095f8caf518fef936670b3b31c",
       "completedCases": 100
     },
     "paper-bots": {
       "passRecords": 4,
-      "failRecords": 0,
-      "logSha256": "b1834766a294fcec91c6c9f916ddf8259eeb506207313217c8faa15186512bb2"
-    },
-    "paper-bots-actions": {
-      "passRecords": 0,
-      "failRecords": 0,
-      "logSha256": "9179d32bbe51ad7bf5de7c71bec5c6ae3b026430300e2d9abaab8bd4f074ff3f"
+      "failRecords": 0
     },
     "layout-shift": {
-      "passRecords": 67,
-      "failRecords": 6,
-      "logSha256": "cea11ed4f6391c3298e0fedc17cca9e91e12fc5c9bd0adac2586e1b77d66e146",
+      "passRecords": 66,
+      "failRecords": 7,
       "clsPassed": 58,
       "clsTotal": 64,
       "unitPassed": 4,
       "unitTotal": 4,
-      "typingPassed": 8,
+      "typingPassed": 7,
       "typingTotal": 8,
-      "staticPassed": 1,
-      "browserPassed": 67,
+      "browserPassed": 66,
       "browserTotal": 73
-    },
-    "client-defaults-reviewed": {
-      "passRecords": 28,
-      "failRecords": 32,
-      "logSha256": "51d377f3955aeff212272a0d82b43d8db10f921d37a1d1944382c8e4828e2754"
-    },
-    "typecheck": {
-      "passRecords": 0,
-      "failRecords": 0,
-      "logSha256": "bcd5501c5272533a4c883ea4c3bddd93447236e67f375d157b12a27d073d106a"
-    },
-    "build": {
-      "passRecords": 0,
-      "failRecords": 0,
-      "logSha256": "6837b8bcefcd0ef57ff71cf63c02f92565bde13eeb8b46f579a5cb46efcfb803"
-    },
-    "paper-bots-compatible": {
-      "passRecords": 5,
-      "failRecords": 1,
-      "logSha256": "a1c5edd2667477a3cd79ece7e266f3acaa25656999470389b9e62a8c4a63c45c"
-    },
-    "layout-shift-focused": {
-      "passRecords": 10,
-      "failRecords": 1,
-      "logSha256": "bace3969e78cac1895729db0e8c20db28c2d6259df18a6c7697641dba4e169ae"
-    },
-    "bot-page-layout": {
-      "passed": 0,
-      "failed": 1066,
-      "total": 1066
     },
     "client-defaults": {
       "passed": 28,
       "failed": 32,
       "total": 60
+    },
+    "typecheck": {
+      "passRecords": 0,
+      "failRecords": 0
+    },
+    "build": {
+      "passRecords": 0,
+      "failRecords": 0
+    },
+    "headings": {
+      "passed": 12,
+      "failed": 4,
+      "total": 16
+    },
+    "axe": {
+      "passed": 150,
+      "total": 160
+    },
+    "keyboard/setup": {
+      "passed": 10,
+      "total": 10
+    },
+    "keyboard/settings": {
+      "passed": 0,
+      "total": 10
     }
   },
   "alignmentScriptSha256": "567d16ff7d764a48a77c5f5ac264ff91b3c4ebb122ac35e5d68fdc1f1391b1a7",
-  "sourceSha256": "32a4a3e54cea4d3be15c91314a9191e1570783480505fe39460dd38768ec464d"
+  "sourceSha256": "aaaa598bba1433a27f50e4c15b29c1a07ec21b9ce763d23c0cc3f6e1bc68837e",
+  "baseWebTree": "62e34b224676d2537a6e224f94882abd2496930b",
+  "includedMainWebTree": "62e34b224676d2537a6e224f94882abd2496930b",
+  "originalUiSourcesUnchangedSinceBase": [
+    "tests/layout-fixture.mjs",
+    "tests/layout-alignment-ui.mjs",
+    "tests/navigation-every-route-ui.mjs",
+    "tests/paper-bots-ui.mjs",
+    "tests/layout-shift-ui.mjs",
+    "tests/ui-custom/unit/client-defaults-ui.mjs",
+    "package.json",
+    "package-lock.json"
+  ]
 }

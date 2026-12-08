@@ -1,0 +1,132 @@
+{
+  "commit": "aecdd58969728629890c8a5928227f833a43caab",
+  "results": [
+    {
+      "name": "release-navigation",
+      "exitCode": 0,
+      "command": [
+        "node",
+        "--import",
+        "tsx",
+        "tests/navigation-every-route-ui.mjs"
+      ],
+      "env": {
+        "NAV_WORKERS": "4"
+      }
+    },
+    {
+      "name": "release-paper-bots",
+      "exitCode": 1,
+      "command": [
+        "node",
+        "tests/paper-bots-ui.mjs"
+      ],
+      "env": {}
+    },
+    {
+      "name": "release-layout-shift",
+      "exitCode": 1,
+      "command": [
+        "npm",
+        "run",
+        "test:layout-shift"
+      ],
+      "env": {
+        "LS_OUTPUT": ".context/bpl/r3-head/release-layout-shift"
+      }
+    },
+    {
+      "name": "release-layout-alignment",
+      "exitCode": 1,
+      "command": [
+        "node",
+        "/dev/shm/bpl-r3-base/tests/layout-alignment-ui.mjs"
+      ],
+      "env": {
+        "LAYOUT_ROOT": "/home/vercel-sandbox/grokbot-clone"
+      }
+    },
+    {
+      "name": "release-bot-page-layout",
+      "exitCode": 0,
+      "command": [
+        "npm",
+        "run",
+        "test:bot-page-layout"
+      ],
+      "env": {
+        "BOT_PAGE_REPORT": ".context/bpl/r3-head/release-bot-page-layout.json",
+        "BOT_PAGE_WORKERS": "2"
+      }
+    },
+    {
+      "name": "release-accessibility",
+      "exitCode": 0,
+      "command": [
+        "npm",
+        "run",
+        "test:bot-page-accessibility"
+      ],
+      "env": {
+        "A11Y_REPORT": ".context/bpl/r3-head/release-accessibility.json"
+      }
+    },
+    {
+      "name": "typecheck",
+      "exitCode": 0,
+      "command": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "env": {}
+    },
+    {
+      "name": "build",
+      "exitCode": 0,
+      "command": [
+        "npm",
+        "run",
+        "build"
+      ],
+      "env": {}
+    },
+    {
+      "name": "geometry",
+      "exitCode": 0,
+      "command": [
+        "npm",
+        "run",
+        "test:bot-page-geometry"
+      ],
+      "env": {
+        "GEOMETRY_REPORT": ".context/bpl/r3-head/geometry.json"
+      }
+    },
+    {
+      "name": "headings",
+      "exitCode": 0,
+      "command": [
+        "node",
+        "tests/bot-page-heading-ui.mjs"
+      ],
+      "env": {
+        "HEADING_REPORT": ".context/bpl/r3-head/headings.json"
+      }
+    },
+    {
+      "name": "release-client-defaults",
+      "exitCode": 0,
+      "command": [
+        "npm",
+        "run",
+        "test:client-defaults-ui"
+      ],
+      "env": {
+        "CLIENT_BASELINE_SPEC": ".context/bpl/r2-targeted-spec.json",
+        "CLIENT_ROUTES": "bot-activity,bot-tasks,bot-files,bot-files/reports,bot-setup,bot-setup/responsibilities,bot-setup/harness,bot-setup/files,bot-setup/history,bot-settings-general,bot-settings-skills,bot-settings-memories,bot-settings-routines,bot-settings-learning,bot-settings-analytics",
+        "CLIENT_OUTPUT": ".context/bpl/r2-snapshots"
+      }
+    }
+  ]
+}

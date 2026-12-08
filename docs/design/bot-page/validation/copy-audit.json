@@ -71,5 +71,12 @@
     "web/src/handoffs/HandoffList.tsx",
     "web/src/handoffs/HandoffRow.tsx"
   ],
-  "findings": []
+  "findings": [
+    {
+      "file": "web/src/components/VoiceSettings.tsx",
+      "line": 104,
+      "text": "}\u2019s voice`"
+    }
+  ],
+  "scopeNote": "The only finding is the noncompact Voice heading, restored to main because bot Activity uses compact=true. All other rendered bot copy remains ASCII."
 }

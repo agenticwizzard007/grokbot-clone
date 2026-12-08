@@ -1,0 +1,53 @@
+{
+  "header": {
+    "left": 304,
+    "right": 992
+  },
+  "content": {
+    "left": 304,
+    "right": 992
+  },
+  "tabs": {
+    "left": 304,
+    "width": 688
+  },
+  "widths": [
+    {
+      "label": "Chat",
+      "actual": 61.96875,
+      "intrinsic": 61.96875
+    },
+    {
+      "label": "Flow",
+      "actual": 68.171875,
+      "intrinsic": 68.171875
+    },
+    {
+      "label": "Activity",
+      "actual": 88,
+      "intrinsic": 88
+    },
+    {
+      "label": "Tasks",
+      "actual": 75.671875,
+      "intrinsic": 75.671875
+    },
+    {
+      "label": "Artifacts",
+      "actual": 94.421875,
+      "intrinsic": 94.421875
+    },
+    {
+      "label": "Setup",
+      "actual": 75.8125,
+      "intrinsic": 75.8125
+    },
+    {
+      "label": "Settings",
+      "actual": 92.046875,
+      "intrinsic": 92.046875
+    }
+  ],
+  "sidebar": 272,
+  "issues": []
+}

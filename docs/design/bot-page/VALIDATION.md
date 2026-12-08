@@ -1,55 +1,51 @@
 # Bot page validation
 
-Round 2 uses disposable local fixtures and local Playwright. Base is `9d4b2ad6f357bd6f6e9312c3b14b2fd433f2cc48`. The branch was rebased onto this main commit before the final rerun. The merge changes server citation handling; its frontend tree and these UI test scripts are identical to the prior base. No live account is used.
+Round 3 uses only disposable local fixtures, DEV_LOGIN and local Playwright. Base is `9d4b2ad6f357bd6f6e9312c3b14b2fd433f2cc48`. The branch includes latest main `5a324ef00fe74c0a6798a5f0c5884183dd90bdf1`. Its frontend and original UI test sources are unchanged from the comparison base. Application/test source is `aecdd58969728629890c8a5928227f833a43caab`; the final commit adds validation documentation only. No live account is used.
 
 ## Results
-
-The final counts are recorded in [counts.json](validation/counts.json). Full command logs and case records are gzip compressed in [validation/head](validation/head) and [validation/base](validation/base). The source fingerprint covers the changed application and test files listed in [source-files.json](validation/source-files.json).
 
 | Command | Head | Base |
 | --- | --- | --- |
 | `npm run test:bot-page-layout` | 1066/1066 | 0/1066 |
-| Base original `tests/layout-alignment-ui.mjs` | 330/416 | 330/416 |
-| `node --import tsx tests/navigation-every-route-ui.mjs` | 960/960 | 100 completed, 10 contexts fail |
-| `node tests/paper-bots-ui.mjs` | 6 passed before Saved reports assertion | 4 passed before obsolete tab assertion |
-| Base paper test with only its obsolete tab inventory corrected | Same failure comparison | 6 completed: 5 passed, 1 existing split label; then Saved reports assertion |
-| `node tests/paper-bots-actions-ui.mjs` | 0 completed, Learning checkbox intercepted | 0 completed, Learning checkbox intercepted |
-| `npm run test:layout-shift` | Units 4/4, browser 68/73 | Units 4/4, browser 67/73 |
-| `npm run test:client-defaults-ui`, selected bot views | 60/60 | 28/60 against the original pin and reviews |
+| `npm run test:bot-page-geometry` | 1/1 | 0/1; nine geometry failures |
+| `npm run test:bot-page-accessibility, axe` | 160/160 | 150/160 |
+| `Setup keyboard cases` | 10/10 | 10/10 |
+| `Settings keyboard cases` | 10/10 | 0/10 |
+| `node tests/bot-page-heading-ui.mjs` | 16/16 | 12/16 |
+| `Base original tests/layout-alignment-ui.mjs` | 330/416 | 330/416; same 86 failed views |
+| `node --import tsx tests/navigation-every-route-ui.mjs` | 960/960 | 100 completed; 10 context failures |
+| `node tests/paper-bots-ui.mjs` | 6 passed, then Saved reports assertion | 4 passed, then obsolete tab inventory |
+| `npm run test:layout-shift` | Units 4/4; browser 68/73 | Units 4/4; browser 66/73 |
+| `npm run test:client-defaults-ui, bot views` | 60/60 | 28/60 |
 | `npm run typecheck` | Pass | Pass |
 | `npm run build` | Pass | Pass |
 
-## Contracts
+Full command logs and case records are compressed in `validation/head/` and `validation/base/`. [counts.json](validation/counts.json) records exact counts and source fingerprints. The complete accessibility command has 180 cases: 160 axe views and 20 keyboard cases, across 320, 390, 768, 1024 and 1280 in both themes. Axe scans the bot header and details/settings surfaces, closed and open overflow menus. The layout matrix retains all 1066 cases across five real status profiles and seven widths.
 
-The bot matrix covers primary, setup and room bots plus Working and Needs you live states, at 320, 390, 768, 900, 979, 1024 and 1280 in both themes. Geometry is required, with explicit failures for absent elements. It checks the shared grid, intrinsic tab widths, the first icon edge, one row, exact overflow inventory, active visibility, every visible label and menu item, keyboard movement and focus return, control sizes, single h1, cards, resize and sidebar toggles. It opens Settings disclosures and selects the library collection and view controls. At 390 and 1024 it compares computed normal and selected styles across all secondary navigation families.
+## Comparisons and existing failures
 
-The alignment script is byte identical to main. Its original Outside viewport and equal segmented width assertions remain unchanged. PriorityNav owns a row wrapper, an anchored menu and a clipped zero-scale measuring row. The original viewport assertions pass for all actual tab controls; the dedicated matrix checks that the inner controls have intrinsic widths. The 86 failing views match base exactly, with no added or removed failures. See [alignment-failed-views.json](validation/alignment-failed-views.json).
-
-## Existing failures
-
-- Alignment: the same 86 route views fail on base and head. These include sidebar usage-card geometry and existing Tasks waiting-banner checks. No exemptions were added.
-- Base navigation reaches 100 cases before the ten width/theme contexts stop on bot details. The fixture returns an invalid runs payload, causing `Cannot read properties of undefined (reading 'length')`. The PR supplies valid fixture arrays and guards the runs response. The head suite exercises all details and settings routes.
-- Paper bots: the original base test expects obsolete tab labels. The head test checks the visible row plus all More items. To compare the next assertion, a temporary base test changes only the old tab inventory to the existing base labels. Both then reach the obsolete `Saved reports` expectation, while the app already labels this entry `Artifact library` on main. The compatible base run also records a split `Received` label on Activity; head fixes that label.
-- Paper actions: the existing Learning label intercepts the checkbox action. The head and base logs identify the same control.
-- Layout shift: head passes 60/64 CLS screens, base passes 58/64. Both fail the four global Settings cases at 1280 with CLS 0.0266. Base also fails both phone Setup cold loads at 0.011; head resolves those. Typing is 7/8 on head and 8/8 in the full base run; static checks pass on both. A focused rerun on the same base reproduces the phone instructions typing failure at 7/8: two `data-scrolling` attribute changes, without a layout shift or moved control. Head records those mutations on `.shell-content`, base on `.pb-bot-settings__body`, consistent with the page scroll container change. The failure is timing dependent. See `validation/base/layout-shift-focused.log.gz`.
-- Base bot snapshots: 32 of the 60 selected views differ from its older pinned commit. The PR reviews exactly 60 bot views, with 56 added entries and four replacements. All other baseline bytes, tokens, tolerances and the pinned commit remain unchanged. [reviewed-views.json](validation/reviewed-views.json) lists the exact keys.
+- Alignment: the original script is byte identical to main. Its 86 failed route views match base exactly. No assertions or exemptions changed. The semantic tablist has no independent layout box; the outer visual row owns the controls and spacing. The dedicated matrix measures every actual tab control. Chrome's accessibility tree independently confirms the tablist and its tab children.
+- Base geometry: the common selectors measure header identity left 425.95, tabs left 272 and cards left 328 at 1024 with the sidebar. Content spans 640 px while the identity/actions span 566.05 px, and all seven tabs stretch beyond their intrinsic widths. Head shares left 304 and width 688, with intrinsic tabs. No redesigned-header selector is used in this check.
+- Base axe: ten artifact-library views have an accessible name that omits the preview's visible type labels. The PR includes those labels in the accessible name. Head has zero critical or serious violations, including open More menus.
+- Keyboard: Setup passes 10/10 on both versions. Main's Settings route navigation has six Tab stops and no arrow activation. Head keeps its navigation/button semantics and supplies the requested single selected Tab stop and automatic arrow activation. Main navigation retains its existing semantics.
+- Heading scope: 16/16 focused cases verify bot Tasks uses h2/h3, global Tasks retains h3/h4, and Setup keeps its 404/500 fallback without inactive tabs. Base passes 12/16 and fails the four bot Tasks h2 cases.
+- Base navigation: the invalid runs fixture crashes on details with an undefined length. The branch's existing fixture/response guards let all 960 cases complete.
+- Paper bots: base's inventory still expects old tab names. A temporary base copy changes only that expected inventory and reaches the same obsolete Saved reports assertion as head. The compatible script, patch and logs are retained. Head additionally checks visible row order and the remaining menu order.
+- Layout shift: head CLS is 60/64, base 58/64. The four global Settings cases at 1280 remain at 0.0266; base also fails the two phone Setup cold loads. Typing is 7/8 on head and 7/8 on base. The phone instructions check observes two scrolling-attribute mutations with zero layout shifts when it fails. This timing-dependent behavior is also reproduced in the retained focused base log on the same main commit.
+- Base snapshots: 32 of 60 selected bot views differ from its older pin. The branch reviews exactly 60 bot views, with 56 additions and four replacements relative to main. This round refreshes 24 existing Tasks/Setup reviews. Other baseline values and formatting are preserved.
 
 ## Reproduction
 
-Use `TMPDIR=/dev/shm` for scratch. The base matrix runs the same test with `BOT_PAGE_ROOT=/dev/shm/bpl-r2-base`; `BOT_PAGE_WORKERS=3` only changes scheduling. The head uses the default two workers. The original alignment command is:
+Use `TMPDIR=/dev/shm` for scratch. `BOT_PAGE_ROOT=/dev/shm/bpl-r3-base` runs the same layout, geometry and accessibility tests on base. `BOT_PAGE_WORKERS=3` only changes matrix scheduling; head uses two workers. `A11Y_MODE=keyboard` or `A11Y_MODE=axe` selects those checks separately. Both modes run by default.
 
-```sh
-LAYOUT_ROOT=/home/vercel-sandbox/grokbot-clone node /dev/shm/bpl-r2-base/tests/layout-alignment-ui.mjs
-```
+The original alignment command is `LAYOUT_ROOT=/home/vercel-sandbox/grokbot-clone node /dev/shm/bpl-r3-base/tests/layout-alignment-ui.mjs`. LAYOUT_ROOT selects the app checkout and bypasses the pre-existing dashboard fixture bootstrap error recorded in Round 1; all 416 route views still run. Navigation uses `NAV_WORKERS=4` on head; base keeps its original scheduling.
 
-`LAYOUT_ROOT` selects the app checkout and bypasses the separate dashboard fixture bootstrap, whose pre-existing initialization error was already recorded in Round 1. This still runs all 416 route views. Navigation uses `NAV_WORKERS=6` on head; base retains its original scheduling.
+Snapshot validation uses a temporary CLIENT_BASELINE_SPEC selecting 60 route views and CLIENT_ROUTES selecting the 15 bot routes listed in the PR. The committed 208-view spec and `629f0abd7c354dff241234635f911e1bfed62384` pin remain unchanged. [round3-reviewed-views.json](validation/round3-reviewed-views.json) records the 24 refreshed reviews.
 
-Snapshot validation uses a temporary `CLIENT_BASELINE_SPEC` with `routeViews: 60`, `CLIENT_OUTPUT=.context/bpl/r2-snapshots` and `CLIENT_ROUTES` selecting the 15 bot routes. It preserves the committed 208-view specification and the `629f0abd7c354dff241234635f911e1bfed62384` pin. The base comparison uses its original review specification and `CLIENT_ROOT=/dev/shm/bpl-r2-base`.
+## Scope and evidence
 
-The focused base timing check uses `LS_VIEWS=390-light LS_SCREENS=settings node tests/layout-shift-ui.mjs`; it still runs all eight typing cases. Its results supplement, rather than replace, the full base counts. The compatible Paper script patch is retained in `validation/base/paper-bots-compatible.patch.gz`.
+The copy audit follows 70 rendered component modules. Its sole punctuation finding is the noncompact Voice heading, restored to main because Activity passes compact=true. Voice settings, artifact dialogs, suggested integrations and the knowledge paragraphs do render on bot page routes, so their relevant copy changes remain. See [copy-audit.json](validation/copy-audit.json).
 
-The copy audit follows 70 rendered component modules and finds no requested typographic punctuation in UI string nodes. Its file inventory is in [copy-audit.json](validation/copy-audit.json).
+Only Setup frames and comparisons changed this round: four HTML/PNG frames and five comparisons. There are 26 artboards/frames and 19 comparisons overall. The design folder stays below 4,000,000 bytes. Full after captures live in `.context/bpl/evidence/after/`; original before captures remain in `.context/bpl/evidence/before/`.
 
-## Evidence
-
-There are 26 self contained HTML artboards and matching compressed PNG frames, including open More menus at 768 and 390 in both themes. The 19 retained comparisons contain before, design where available, and after: Artifacts at 390/1024/1280 and every other route at 1024. All 51 standalone after captures remain in ignored `.context/bpl/evidence/after`; original before captures remain in `.context/bpl/evidence/before`. The committed folder contains no duplicate before/after PNGs and stays below 4,000,000 bytes.
+Round 1 and Round 2 count summaries remain compressed alongside the current proof. The previously documented Paper actions checkbox interception logs are retained; that check was not requested again in Round 3.

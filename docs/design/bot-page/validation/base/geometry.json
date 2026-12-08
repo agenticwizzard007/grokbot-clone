@@ -1,0 +1,63 @@
+{
+  "header": {
+    "left": 425.953125,
+    "right": 992
+  },
+  "content": {
+    "left": 328,
+    "right": 968
+  },
+  "tabs": {
+    "left": 272,
+    "width": 752
+  },
+  "widths": [
+    {
+      "label": "Chat",
+      "actual": 93.703125,
+      "intrinsic": 65.515625
+    },
+    {
+      "label": "Flow",
+      "actual": 93.71875,
+      "intrinsic": 65.828125
+    },
+    {
+      "label": "Activity",
+      "actual": 93.71875,
+      "intrinsic": 84.734375
+    },
+    {
+      "label": "Tasks",
+      "actual": 93.703125,
+      "intrinsic": 73.046875
+    },
+    {
+      "label": "Artifacts",
+      "actual": 93.71875,
+      "intrinsic": 91.046875
+    },
+    {
+      "label": "Setup",
+      "actual": 93.71875,
+      "intrinsic": 73.28125
+    },
+    {
+      "label": "Settings",
+      "actual": 93.71875,
+      "intrinsic": 89.0625
+    }
+  ],
+  "sidebar": 272,
+  "issues": [
+    "Shared left edge: header 425.953125, tabs 272, cards 328",
+    "Content width 640 equals header 566.046875",
+    "Intrinsic tab Chat: 93.703125 vs 65.515625",
+    "Intrinsic tab Flow: 93.71875 vs 65.828125",
+    "Intrinsic tab Activity: 93.71875 vs 84.734375",
+    "Intrinsic tab Tasks: 93.703125 vs 73.046875",
+    "Intrinsic tab Artifacts: 93.71875 vs 91.046875",
+    "Intrinsic tab Setup: 93.71875 vs 73.28125",
+    "Intrinsic tab Settings: 93.71875 vs 89.0625"
+  ]
+}
