@@ -85,6 +85,8 @@ test('slow form submits: click, type submit and press Enter each POST once and s
     for (const timer of timers) clearTimeout(timer);
     server.closeAllConnections?.();
     await new Promise(r => server.close(r));
+    // Which screens this run used (display and Xvfb pid), so a run's evidence shows them.
+    if (process.env.SWARM_TEST_VERBOSE) console.log(probe.screenLines().join('\n'));
     await probe.close();
   });
   const browser = probe.browser;

@@ -187,6 +187,7 @@ export async function startProbe({ companion = fileURLToPath(new URL('../compani
   const host = remote?.host ? `[${remote.host}]` : '127.0.0.1';
   const url = `http://${host}:${server.address().port}`;
   let child, stopRemote, logs = '';
+  const screenLines = [];
   const screens = new Map();
   let closing;
   const close = () => closing ??= (async () => {
@@ -225,6 +226,8 @@ export async function startProbe({ companion = fileURLToPath(new URL('../compani
       for (const line of lines) {
         // A new screen (no Chrome yet), then each Chrome start on it with the DevTools port that Chrome chose.
         const screen = line.match(/Screen (:\d+) ready for Bot (\S+)/);
+        // Every screen opened or lost, kept whole (the log tail above is bounded).
+        if (/Screen :\d+ (ready for|of) Bot /.test(line)) screenLines.push(line);
         if (screen) screens.set(screen[2], {display:screen[1], port:null});
         const chrome = line.match(/Chrome for (\S+) ready in \d+ ms.*\(DevTools port (\d+)\)/);
         if (chrome && screens.has(chrome[1])) screens.get(chrome[1]).port = Number(chrome[2]);
@@ -261,7 +264,7 @@ export async function startProbe({ companion = fileURLToPath(new URL('../compani
       return {result:r,ms:performance.now()-start};
     } finally { signal('SIGCONT'); }
   } : undefined;
-  return {url, rpc, close, suspendedNavigation, logs:() => logs, screen:(botId='latency-probe') => screens.get(botId) ?? null, browser: async (tool,args={},botId) => {
+  return {url, rpc, close, suspendedNavigation, logs:() => logs, screenLines:() => [...screenLines], screen:(botId='latency-probe') => screens.get(botId) ?? null, browser: async (tool,args={},botId) => {
     const r = await rpc('browser',{tool,args},botId);
     assert.equal(!!r.isError, false, resultText(r)); return r;
   }};

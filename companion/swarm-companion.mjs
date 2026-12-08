@@ -2832,7 +2832,7 @@ async function createScreen(botId) {
     };
     const d = new Desktop(makeLinuxBackend({ display, open: openUrl }), { cwd: botDir, env, user: RUN_AS || undefined });
     await d.init();
-    log(`Screen ${display} ready for Bot ${botId}${PLAYWRIGHT_MCP ? '' : ' (Playwright not found: browser tools unavailable)'}`);
+    log(`Screen ${display} ready for Bot ${botId} (Xvfb pid ${xvfb.pid})${PLAYWRIGHT_MCP ? '' : ' (Playwright not found: browser tools unavailable)'}`);
     return { botId, n, display, profile, procs, life, desktop: d, browser, detectCaptcha, warm, closeBrowser: () => { if (mcp) { mcp.closedHere = true; mcp.close(); } } };
   } catch (e) {
     life.closing = true;
