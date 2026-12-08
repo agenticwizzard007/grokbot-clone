@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import net from 'node:net';
+import http from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
@@ -25,7 +25,8 @@ try { await nav(); say({ ready: true, display: display() }); }
 catch (e) { say({ ready: false, error: e.message }); }
 for await (const line of readline.createInterface({ input: process.stdin })) {
   if (line === 'nav') { try { say({ nav: /Restaurant booking fixture/.test(await nav()), display: display() }); } catch (e) { say({ nav: false, error: e.message }); } }
-  if (line === 'killchrome') { const chrome = await probeChrome(probe); if (chrome?.pid) process.kill(chrome.pid, 'SIGKILL'); say({ killed: chrome?.pid ?? 0 }); }
+  if (line === 'killchrome') { const chrome = await probeChrome(probe); if (chrome?.pid) process.kill(chrome.pid, 'SIGKILL'); say({ killed: chrome?.pid ?? 0, port: chrome?.port ?? 0 }); }
+  if (line === 'port') say({ port: probe.screen()?.port ?? 0 });
   if (line === 'close') { await probe.close(); say({ closed: true }); process.exit(0); }
 }`;
 
@@ -87,21 +88,37 @@ test('two companions started together get separate screens, and closing one leav
   assert.equal(xvfbOn(rb.display), '');
 });
 
-test('a display whose DevTools port is already in use is skipped', { timeout: 120000 }, async t => {
-  // Something else (an orphaned Chrome) answers on the DevTools port of the display the companion would pick next
-  // (9200 + display, the companion's rule). A port another program already holds is skipped by the companion too.
-  let n = freeNumber(), squatter;
-  for (;; n = freeNumber(n + 1)) {
-    squatter = net.createServer(sock => sock.destroy());
-    const outcome = await new Promise(resolve => { squatter.once('listening', () => resolve('ok')); squatter.once('error', e => resolve(e.code)); squatter.listen(9200 + n, '127.0.0.1'); });
-    if (outcome === 'ok') break;
-    assert.equal(outcome, 'EADDRINUSE');
-  }
+test('a program that takes Chrome\'s DevTools port after Chrome dies is never driven', { timeout: 120000 }, async t => {
+  // Chrome chooses its own free DevTools port, and the companion only trusts the browser that printed it. Here
+  // Chrome dies and another program (a stray Chrome, another test's fixture) takes its port at once, answering
+  // like Chrome. A companion that trusted "whatever answers on the port" would drive that program instead.
   const c = startRunner();
-  t.after(() => { c.kill(); squatter.close(); });
+  let fake = null;
+  const upgrades = [];
+  t.after(() => { c.kill(); fake?.close(); });
   const ready = await c.next();
   assert.equal(ready.ready, true, ready.error);
-  assert.notEqual(ready.display, `:${n}`);
+  c.send('killchrome');
+  const { killed, port } = await c.next();
+  assert.ok(killed > 0 && port > 0, `Chrome was killed (${JSON.stringify({ killed, port })})`);
+  for (let i = 0; i < 50 && !fake; i++) {
+    const server = http.createServer((req, res) => {
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify({ Browser: 'Chrome/1.0 (impostor)', webSocketDebuggerUrl: `ws://127.0.0.1:${port}/devtools/browser/impostor` }));
+    });
+    server.on('upgrade', (req, sock) => { upgrades.push(req.url); sock.destroy(); });
+    const outcome = await new Promise(resolve => { server.once('listening', () => resolve('ok')); server.once('error', e => resolve(e.code)); server.listen(port, '127.0.0.1'); });
+    if (outcome === 'ok') fake = server;
+    else { assert.equal(outcome, 'EADDRINUSE'); await new Promise(r => setTimeout(r, 20)); }
+  }
+  assert.ok(fake, `took the dead Chrome's DevTools port ${port}`);
+  c.send('nav');
+  const after = await c.next();
+  assert.equal(after.nav, true, `the next call works on a new Chrome of its own: ${after.error ?? ''}`);
+  assert.deepEqual(upgrades, [], 'Playwright never connected to the program on the old port');
+  c.send('port');
+  const now = (await c.next()).port;
+  assert.ok(now > 0 && now !== port, `the new Chrome has its own DevTools port (${now}, old ${port})`);
   c.send('close');
   assert.deepEqual(await c.next(), { closed: true });
 });

@@ -223,8 +223,11 @@ export async function startProbe({ companion = fileURLToPath(new URL('../compani
       logs = (logs + d).slice(-8000);
       const lines = (pending + d).split('\n'); pending = lines.pop();
       for (const line of lines) {
-        const m = line.match(/Screen (:\d+) ready for Bot (\S+) \(DevTools port (\d+)\)/);
-        if (m) screens.set(m[2], {display:m[1], port:Number(m[3])});
+        // A new screen (no Chrome yet), then each Chrome start on it with the DevTools port that Chrome chose.
+        const screen = line.match(/Screen (:\d+) ready for Bot (\S+)/);
+        if (screen) screens.set(screen[2], {display:screen[1], port:null});
+        const chrome = line.match(/Chrome for (\S+) ready in \d+ ms.*\(DevTools port (\d+)\)/);
+        if (chrome && screens.has(chrome[1])) screens.get(chrome[1]).port = Number(chrome[2]);
       }
     });
     child?.stderr.on('data', d => { logs = (logs + d).slice(-8000); });

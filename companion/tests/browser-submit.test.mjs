@@ -71,11 +71,13 @@ test('slow form submits: click, type submit and press Enter each POST once and s
     assert.ok(Number.isInteger(port), 'the companion reported this Bot\'s DevTools port');
     return port;
   };
+  // What the companion said about this Bot's screen and Chrome (starts, restarts, exits, a lost X server).
+  const companionLog = () => `\n--- companion log ---\n${probe.logs().split('\n').filter(line => /Chrome for|Screen :|screen|Playwright/.test(line)).slice(-15).join('\n')}`;
   // When a wait fails, say what the browser looked like: which tabs, and whether the current one was drawing.
   const diagnose = async error => {
     const tabs = await probe.rpc('browser', { tool: 'browser_tabs', args: { action: 'list' } }).then(resultText, e => e.message);
     const drawing = await probe.rpc('browser', { tool: 'browser_evaluate', args: { function: 'async () => JSON.stringify({visibility: document.visibilityState, frame: await Promise.race([new Promise(r => requestAnimationFrame(() => r("drawn"))), new Promise(r => setTimeout(r, 1000, "no frame in 1 s"))])})' } }).then(resultText, e => e.message);
-    error.message += `\n--- browser state ---\n${tabs}\n${drawing}\nDevTools: ${JSON.stringify(await probeChrome(probe))}`;
+    error.message += `\n--- browser state ---\n${tabs}\n${drawing}\nDevTools: ${JSON.stringify(await probeChrome(probe))}${companionLog()}`;
     throw error;
   };
   const waitFor = (text, time = 10) => browser('browser_wait_for', { text, time }).catch(diagnose);
@@ -111,7 +113,7 @@ test('slow form submits: click, type submit and press Enter each POST once and s
       const started = performance.now();
       const r = await browser('browser_click', { target });
       const text = resultText(r);
-      assert.equal(r.isError, false, text);
+      assert.equal(r.isError, false, text + companionLog());
       assert.equal(posts.length, 1);
       assert.doesNotMatch(text, /still loading|Loading URL/);
       assert.ok(performance.now() - started < 3000, `${target} returned without waiting for a commit`);
@@ -130,7 +132,7 @@ test('slow form submits: click, type submit and press Enter each POST once and s
       posts.length = 0;
       const r = await submit();
       const text = resultText(r);
-      assert.equal(r.isError, false, text);
+      assert.equal(r.isError, false, text + companionLog());
       assert.doesNotMatch(text, /TimeoutError|Timeout \d+ms exceeded/);
       assert.equal(posts.length, 1, `${how}: the form was submitted exactly once`);
       assert.match(text, /Order received|performed and the page is still loading/);
@@ -141,8 +143,8 @@ test('slow form submits: click, type submit and press Enter each POST once and s
   });
   for (const [mode, query] of [['response closes its popup', ''], ['tab is closed while it is in flight', '&kill=1']]) await t.test(`a submit whose ${mode} reports the submit, never an error`, async () => {
     for (const [how, submit] of Object.entries(submits)) {
-      await browser('browser_navigate', { url: `${base}/opener?ms=1000${query}` });
-      await browser('browser_click', { target: '#open' });
+      await browser('browser_navigate', { url: `${base}/opener?ms=1000${query}` }).catch(diagnose);
+      await browser('browser_click', { target: '#open' }).catch(diagnose);
       // Select the popup by its URL: a stray startup about:blank tab can also be open.
       const listed = resultText(await browser('browser_tabs', { action: 'list' }));
       const index = listed.match(/^- (\d+): .*\/form\?ms=/m)?.[1];
@@ -152,7 +154,7 @@ test('slow form submits: click, type submit and press Enter each POST once and s
       const r = await submit();
       const text = resultText(r);
       if (process.env.SWARM_TEST_VERBOSE) console.log(mode, how, JSON.stringify(text.slice(0, 400)));
-      assert.equal(r.isError, false, text);
+      assert.equal(r.isError, false, text + companionLog());
       assert.doesNotMatch(text, /Target page, context or browser has been closed|Target closed|### Error/);
       assert.equal(posts.length, 1, `${how}: the form was submitted exactly once`);
       assert.match(text, /The action was performed/);
@@ -176,8 +178,10 @@ test('slow form submits: click, type submit and press Enter each POST once and s
       // The POST reached the server before the browser died, so the submit was sent: never an error or an empty
       // result. The browser may die before the result is read (the submit message) or just after (the new page).
       assert.ok(text.trim(), `${how}: the result is not empty`);
-      assert.equal(r.isError, false, text);
+      assert.equal(r.isError, false, text + companionLog());
       assert.match(text, /The action was performed|Order received/);
+      // With no page left, the result still names the page the form was sent to.
+      if (/No page is open now/.test(text)) assert.match(text, /Loading URL: http:\/\/127\.0\.0\.1:\d+\/submit\?ms=/, text);
       // The next call starts the browser again.
       const next = await browser('browser_navigate', { url: `${base}/links` });
       assert.match(resultText(next), /Links fixture/);
@@ -190,7 +194,7 @@ test('slow form submits: click, type submit and press Enter each POST once and s
       const r = await submit();
       const text = resultText(r);
       if (process.env.SWARM_TEST_VERBOSE) console.log('hop', how, JSON.stringify(text.slice(0, 400)));
-      assert.equal(r.isError, false, text);
+      assert.equal(r.isError, false, text + companionLog());
       assert.doesNotMatch(text, /Execution context was destroyed|Target closed|### Error/);
       assert.equal(posts.length, 1, `${how}: the form was submitted exactly once`);
       await waitFor('Order received');
@@ -206,14 +210,14 @@ test('slow form submits: click, type submit and press Enter each POST once and s
         const took = performance.now() - started;
         const text = resultText(r);
         if (process.env.SWARM_TEST_VERBOSE) console.log(how, ms, Math.round(took), JSON.stringify(text.slice(0, 400)));
-        assert.equal(r.isError, false, text);
+        assert.equal(r.isError, false, text + companionLog());
         assert.doesNotMatch(text, /TimeoutError|Timeout \d+ms exceeded|Execution context was destroyed|### Error/);
         assert.equal(posts.length, 1, 'the form was submitted exactly once');
         if (ms > 5000) assert.ok(took < ms - 500, `returns before the slow page arrives (${Math.round(took)} ms)`);
         if (!/Order received/.test(text)) {
           assert.match(text, /performed and the page is still loading/);
           assert.match(text, /Do not repeat it/);
-          assert.match(text, /(Loading|Page) URL: http:\/\/127\.0\.0\.1:\d+\/submit\?ms=/, `the result names the submitted page:\n${text}`);
+          assert.match(text, /(Loading|Page) URL: http:\/\/127\.0\.0\.1:\d+\/submit\?ms=/, `the result names the submitted page:\n${text}${companionLog()}`);
         }
         await waitFor('Order received');
         assert.match(resultText(await browser('browser_snapshot')), /Order received/);
