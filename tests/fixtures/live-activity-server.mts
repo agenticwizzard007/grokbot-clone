@@ -71,6 +71,8 @@ function script(text: string): Step[] {
     { say: 'I could not open a browser because no computer is connected, so I read the page and downloaded the logo from the server instead. brand-logo.svg is in Artifacts, ready for the animated banner.' },
   ];
   // A run whose model stops answering after a failed step (the 30 minute hang).
+  // The checkpoint is a continuation of that script, not a fresh request for its first tool.
+  if (text.startsWith('You were paused by an app update after step ') && /Original request:.*stall/i.test(text)) return [{ hang: true }];
   if (/stall/i.test(text)) return [{ tool: 'open_browser', args: { url: `${BRAND}/` } }, { hang: true }];
   if (/what can the qa bot do/i.test(text)) return [{ say: 'QA Test Bot reviews each release candidate. It runs the regression checklist, files an issue for each failure and posts a pass or fail summary here.' }];
   if (/check first/i.test(text)) return [{ say: 'Start with sign in and checkout. Those two flows changed most in the last release.' }];

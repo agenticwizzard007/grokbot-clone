@@ -853,7 +853,8 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
       if ('event' in planLimit) appendRow(botId, 'event', { type: 'event', event: 'limit', text: planLimit.event, ...audience });
       else appendRow(botId, 'notice', { type: 'notice', text: planLimit.notice.text, tone: 'warn', terminal: true, limit: planLimit.notice.limit, ...audience });
     } else if (getBotRow(botId)?.generation === bot.generation) appendRow(botId, 'notice', { type: 'notice', text: chatRetryFailureText(rateLimitText ?? msg, retryState), tone: userStopped ? 'info' : needsAccess ? 'warn' : 'error', terminal: true, ...(credits ? { credits } : {}), ...stalled,
-      ...(retryState?.safe === false ? { recovery: retryState.recovery } : {}),
+      // A resumed stall still owns the steps from before the restart, including safe/failed ones.
+      ...(retryState?.recovery && (retryState.safe === false || ctrl.signal.reason instanceof RunStalled) ? { recovery: retryState.recovery } : {}),
       ...(needsAccess ? { code: NEEDS_MODEL_ACCESS } : overflowEnd ? { code: CONTEXT_OVERFLOW } : {}),
       ...(!userStopped && !needsAccess && !overflowEnd && retryState?.safe !== false && trigger.type === 'user' ? { retry: { text: trigger.text } } : {}), ...audience });
     if (resuming && !userStopped) {
