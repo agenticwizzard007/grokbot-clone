@@ -110,9 +110,7 @@ for (const provider of ['codex', 'claude']) test(`${provider}: native search res
 });
 
 test('search result validation bounds payloads and redacts structured secrets before storage truncation', () => {
-  for (const result of [{ text: 'wrong transport type' }, 'x'.repeat(1024 * 1024 + 1)]) {
-    assert.equal(validateNativeSearch({ id: 's', status: 'completed', result }), undefined);
-  }
+  assert.equal(validateNativeSearch({ id: 's', status: 'completed', result: { text: 'wrong transport type' } }), undefined);
   const bot = createBot('search_fixture', { name: 'Failed search result' });
   const result = JSON.stringify({ password: 'synthetic secret with spaces', text: 'Search unavailable. '.repeat(2000) });
   nativeSearchLog(bot.id, { audience: 'user' }).observe({ id: 'failure', status: 'failed', result });
@@ -122,6 +120,39 @@ test('search result validation bounds payloads and redacts structured secrets be
   assert.match(event.result ?? '', /Search unavailable/);
   assert.match(event.result ?? '', /\[redacted\]/);
   assert.doesNotMatch(event.result ?? '', /synthetic secret/);
+});
+
+test('oversized search updates retain terminal status and bounded, redacted results', () => {
+  for (const status of ['completed', 'failed']) {
+    const bot = createBot('search_fixture', { name: `Oversized ${status}` });
+    const log = nativeSearchLog(bot.id, { audience: 'user' });
+    log.observe({ id: 'large', status: 'in_progress', query: 'reference' });
+    const result = JSON.stringify({ password: 'synthetic secret with spaces', text: 'Reference '.repeat(150_000) });
+    const update = validateNativeSearch({ id: 'large', status, result });
+    assert.equal(update?.status, status);
+    assert.ok(update!.result!.length <= 16_000);
+    assert.equal(update!.resultTruncated, true);
+    log.observe(update); log.close();
+    const event = botActivity('search_fixture', bot.id)[0];
+    assert.equal(event.status, status === 'completed' ? 'done' : 'error');
+    assert.equal(event.resultTruncated, true);
+    assert.match(event.result!, /Reference/);
+    assert.doesNotMatch(event.result!, /synthetic secret/);
+  }
+});
+
+test('the bridge caps every search result near the stored size and preserves structured redaction', () => {
+  let count = 0;
+  const observe = nativeSearchObserver('codex', search => {
+    count++;
+    assert.ok(search.result.length <= 16_000);
+    assert.equal(search.resultTruncated, true);
+    assert.doesNotThrow(() => JSON.parse(search.result), 'truncation keeps JSON fields intact for the existing redactor');
+    assert.doesNotMatch(validateNativeSearch(search)!.result!, /synthetic secret/);
+  });
+  const results = [{ password: 'synthetic secret '.repeat(2000), text: 'Reference '.repeat(2000) }];
+  for (let n = 0; n < 600; n++) observe({ type: 'item.completed', item: { type: 'web_search', id: `bounded_${n}`, results } });
+  assert.equal(count, 512);
 });
 
 test('native search with no provider payload explicitly reports unavailable results', () => {

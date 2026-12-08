@@ -16,10 +16,14 @@ try {
   const model = (id, name) => ({ id, name, short: name, author: id.startsWith('codex/') ? 'openai' : 'anthropic', vision: true, efforts: ['low', 'high'], defaultEffort: 'low', billing: 'plan' });
   const opus = model('claude/opus', 'Opus'), sol = model('codex/gpt-6.1-sol', 'GPT-6.1-Sol');
   let effective = { provider: 'codex-cli', id: sol.id, name: sol.name };
+  let draftRouting = false;
   await page.route('**/api/models', route => route.fulfill({ json: { provider: 'claude-cli', billing: 'plan', access: 'ready', models: [opus], defaultModel: opus.id, favourites: [opus.id], plans: [{ provider: 'codex', models: [sol], defaultModel: sol.id }], canFast: false } }));
   await page.route(/\/api\/cli(?:\?.*)?$/,  route => route.fulfill({ json: { selected: effective.provider === 'openrouter' ? null : 'claude', runtime: 'server', serverLoginAvailable: true, connected: true, providers: { claude: { installed: true, authenticated: true, subscription: true }, codex: { installed: true, authenticated: true, subscription: true } } } }));
   await page.route('**/api/providers/openrouter', route => route.fulfill({ json: { active: true, model: 'openai/gpt-5.5', defaultModel: 'openai/gpt-5.5' } }));
-  await page.route('**/api/bots/*/model-default', route => route.fulfill({ json: effective }));
+  await page.route(/\/api\/bots\/[^/]+\/model-default(?:\?.*)?$/, route => {
+    const draft = new URL(route.request().url()).searchParams.get('model');
+    return route.fulfill({ json: draftRouting && draft !== null && !draft.startsWith('codex/') ? { provider: 'claude-cli', id: opus.id, name: opus.name } : effective });
+  });
   await page.route('**/api/bots/*/binding', route => route.fulfill({ json: { enabled: false } }));
   for (const [provider, id, name, expected] of [
     ['codex-cli', sol.id, sol.name, 'Default · GPT-6.1-Sol'],
@@ -36,6 +40,51 @@ try {
     await picker.click();
     const defaultRow = page.getByRole('option', { name: /^Default/ });
     assert.match((await defaultRow.innerText()).replace(/\s+/g, ' '), new RegExp(expected.split(' · ')[1].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  });
+  await check('unsaved Opus pick replaces a saved Codex model and stays selected', async () => {
+    draftRouting = true;
+    effective = { provider: 'codex-cli', id: sol.id, name: sol.name };
+    // The saved bot runs on the other connected plan; changing the draft must use the account's Claude plan.
+    await page.route('**/api/bots', async route => {
+      const response = await route.fetch(); const body = await response.json();
+      body.bots = body.bots.map(bot => bot.id === server.fixture.bot.id ? { ...bot, model: sol.id } : bot);
+      await route.fulfill({ json: body });
+    });
+    await page.goto('about:blank');
+    await page.goto(`${server.base}/#bot/${server.fixture.bot.id}/settings/general`);
+    const picker = page.getByRole('button', { name: /^Bot model:/ });
+    await picker.locator('.model-picker__current').waitFor();
+    assert.match(await picker.innerText(), /GPT-6.1-Sol/);
+    await picker.click();
+    await page.getByRole('option', { name: /^Opus/ }).click();
+    await picker.locator('.model-picker__current').waitFor();
+    assert.equal((await picker.locator('.model-picker__current').innerText()).trim(), 'Opus');
+    await picker.click();
+    assert.equal(await page.getByRole('option', { name: /^Opus/ }).getAttribute('aria-selected'), 'true');
+    await page.getByRole('option', { name: /^Default/ }).click();
+    await picker.locator('.model-picker__current').waitFor();
+    assert.equal((await picker.locator('.model-picker__current').innerText()).replace(/\s+/g, ' ').trim(), 'Default · Opus');
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    draftRouting = false;
+  });
+  await check('pinned Codex and API bindings retain their effective defaults for cross-plan drafts', async () => {
+    const picker = page.getByRole('button', { name: /^Bot model:/ });
+    effective = { provider: 'codex-cli', id: sol.id, name: sol.name };
+    await page.goto('about:blank');
+    await page.goto(`${server.base}/#bot/${server.fixture.bot.id}/settings/general`);
+    await picker.locator('.model-picker__current').waitFor(); await picker.click();
+    await page.getByRole('option', { name: /^Opus/ }).click();
+    await picker.locator('.model-picker__current').waitFor();
+    assert.equal((await picker.locator('.model-picker__current').innerText()).replace(/\s+/g, ' ').trim(), 'Default · GPT-6.1-Sol');
+    await picker.click();
+    assert.equal(await page.getByRole('option', { name: /^Default/ }).getAttribute('aria-selected'), 'true');
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    effective = { provider: 'openrouter', id: 'openai/gpt-5.5', name: 'openai/gpt-5.5' };
+    await page.goto('about:blank');
+    await page.goto(`${server.base}/#bot/${server.fixture.bot.id}/settings/general`);
+    await picker.locator('.model-picker__current').waitFor();
+    assert.equal((await picker.locator('.model-picker__current').innerText()).replace(/\s+/g, ' ').trim(), 'Default · GPT 5.5');
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   });
   await check('native search and read-page results render and copy redacted after reload', async () => {
     await context.request.patch(`${server.base}/api/account/preferences`, { data: { showFullToolDetails: true } });

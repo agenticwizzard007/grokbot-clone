@@ -10,7 +10,7 @@ import { Hono } from 'hono';
 import { db } from './db.js';
 import { env } from './env.js';
 import { requireUser, type AuthVars } from './lib/auth.js';
-import { defaultModel, hasModelAccess, modelAccessByBot, llmProvider, modelInfo, openrouterModels, type ModelInfo } from './lib/llm.js';
+import { defaultModel, hasModelAccess, modelAccessByBot, llmProvider, openrouterModels, type ModelInfo } from './lib/llm.js';
 import { withUsage } from './usage-context.js';
 import { verifyDirectKey } from './settings.js';
 import { getBotRow } from './store.js';
@@ -118,10 +118,12 @@ modelsApi.put('/models/favourites', async (c) => {
   return c.json({ favourites: ids });
 });
 
-async function modelDefaultView() {
-  const id = defaultModel();
-  const provider = llmProvider();
-  const info = provider.endsWith('-cli') ? await modelInfo(id, true, AbortSignal.timeout(3_000)) : undefined;
+async function modelDefaultView(userId: string, plan: CliProvider | null) {
+  const id = plan ? `${plan}/default` : apiModelFor(userId, null);
+  const provider = plan ? `${plan}-cli` : apiProviderFor(userId);
+  // Display metadata may use the last known catalog. A cold bundled Codex read can take over 3s.
+  const catalog = plan ? await cliModelCatalog(userId, plan, AbortSignal.timeout(30_000)).catch(() => cachedCliCatalog(userId, plan)) : null;
+  const info = catalog?.models.find(model => model.id === catalog.defaultModel);
   const name = info?.name ?? (id === 'codex/default' ? 'Codex CLI default' : id === 'claude/default' ? 'Claude Code default' : id);
   return { provider, id: info?.id ?? id, name };
 }
@@ -129,7 +131,9 @@ async function modelDefaultView() {
 // A new Bot has no binding yet and starts on the account default.
 modelsApi.get('/models/default', async (c) => {
   c.header('Cache-Control', 'no-store');
-  return c.json(await withUsage({ userId: c.get('user').id }, modelDefaultView));
+  const userId = c.get('user').id, draft = c.req.query('model');
+  if (draft !== undefined && draft.length > 120) return c.json({ error: 'model is too long' }, 400);
+  return c.json(await withUsage({ userId }, () => modelDefaultView(userId, agentCli(userId, null, draft === undefined ? undefined : draft || null))));
 });
 
 /** Read-only default for this Bot, using the same provider scope and catalog as a new run. */
@@ -138,7 +142,9 @@ modelsApi.get('/bots/:id/model-default', async (c) => {
   const bot = getBotRow(c.req.param('id'));
   if (!bot || bot.user_id !== userId) return c.json({ error: 'not found' }, 404);
   c.header('Cache-Control', 'no-store');
-  return c.json(await withUsage({ userId, botId: bot.id }, modelDefaultView));
+  const draft = c.req.query('model');
+  if (draft !== undefined && draft.length > 120) return c.json({ error: 'model is too long' }, 400);
+  return c.json(await withUsage({ userId, botId: bot.id }, () => modelDefaultView(userId, agentCli(userId, bot.id, draft === undefined ? undefined : draft || null))));
 });
 
 // ---------- provider icons: OpenRouter's, fetched once and served from here ----------

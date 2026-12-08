@@ -22,7 +22,7 @@ export function nativeSearchLog(botId: string, audience: { audience?: 'user' | '
       if (row && search.status !== 'in_progress') {
         const userId = getBotRow(botId)?.user_id;
         if (userId) recordToolResult(userId, botId, row.generation, row.seq, search.result?.trim()
-          ? search.result : `${search.status === 'failed' ? 'Search failed.' : 'Search completed.'} The provider did not return search results.`);
+          ? search.result : `${search.status === 'failed' ? 'Search failed.' : 'Search completed.'} The provider did not return search results.`, undefined, search.resultTruncated);
       }
     },
     close() {

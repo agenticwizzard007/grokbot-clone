@@ -104,7 +104,7 @@ export function recordToolRow(userId: string, row: Row) {
 }
 
 /** Attaches the tool output once the loop has it (already scrubbed of vault values). */
-export function recordToolResult(userId: string, botId: string, generation: number, seq: number, output: unknown, saved?: SavedFile) {
+export function recordToolResult(userId: string, botId: string, generation: number, seq: number, output: unknown, saved?: SavedFile, outputTruncated = false) {
   try {
     const before = prior(botId, generation, seq);
     if (!before) return;
@@ -112,8 +112,9 @@ export function recordToolResult(userId: string, botId: string, generation: numb
     const image = saved?.artifactId && saved.mimeType?.startsWith('image/')
       ? { artifactId: saved.artifactId, filename: saved.filename, mimeType: saved.mimeType, ...(saved.width && saved.height ? { width: saved.width, height: saved.height } : {}) } : null;
     const { text, truncated } = resultText(output, undefined, image ? '[Screenshot: shown above]' : undefined);
-    if (text === before.result && (before.image?.artifactId ?? null) === (image?.artifactId ?? null)) return;
-    const event = save(userId, { ...before, actions: computerActions(before.tool, before.argsDetail, output), result: text, resultTruncated: truncated, ...(image ? { image } : {}), updatedAt: now() });
+    const resultTruncated = truncated || outputTruncated;
+    if (text === before.result && resultTruncated === before.resultTruncated && (before.image?.artifactId ?? null) === (image?.artifactId ?? null)) return;
+    const event = save(userId, { ...before, actions: computerActions(before.tool, before.argsDetail, output), result: text, resultTruncated, ...(image ? { image } : {}), updatedAt: now() });
     hub.emit(userId, { type: 'activity', event });
   } catch (error) {
     console.warn('[activity] could not record a tool result', (error as Error).message);

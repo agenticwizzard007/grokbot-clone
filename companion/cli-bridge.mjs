@@ -1187,6 +1187,41 @@ export function claudeReplyPreview(onText) {
   };
 }
 
+const SEARCH_RESULT_CHARS = 16_000;
+
+/** Keep structured results valid JSON so the server can still redact by key after truncation. */
+function boundedSearchJson(value, limit, depth = 0) {
+  const full = JSON.stringify(value);
+  if (full.length <= limit) return full;
+  if (typeof value === 'string') {
+    let low = 0, high = Math.min(value.length, limit - 2);
+    while (low < high) {
+      const mid = Math.ceil((low + high) / 2);
+      if (JSON.stringify(value.slice(0, mid)).length <= limit) low = mid; else high = mid - 1;
+    }
+    return JSON.stringify(value.slice(0, low));
+  }
+  if (depth >= 12 || !value || typeof value !== 'object') return 'null';
+  const array = Array.isArray(value), parts = [];
+  let size = 2;
+  for (const [key, item] of Object.entries(value)) {
+    const prefix = array ? '' : `${JSON.stringify(key)}:`;
+    const room = limit - size - (parts.length ? 1 : 0) - prefix.length;
+    if (room < 4) break;
+    const part = prefix + boundedSearchJson(item, room, depth + 1);
+    size += part.length + (parts.length ? 1 : 0); parts.push(part);
+  }
+  return (array ? '[' : '{') + parts.join(',') + (array ? ']' : '}');
+}
+
+function searchResultPayload(result) {
+  const text = typeof result === 'string' ? result : JSON.stringify(result);
+  if (text.length <= SEARCH_RESULT_CHARS) return { result: text };
+  let value = result;
+  if (typeof value === 'string') { try { value = JSON.parse(value); } catch { /* Plain provider text. */ } }
+  return { result: value && typeof value === 'object' ? boundedSearchJson(value, SEARCH_RESULT_CHARS) : text.slice(0, SEARCH_RESULT_CHARS), resultTruncated: true };
+}
+
 /** Native search is reporting only; Swarm action execution still goes through MCP. */
 export function nativeSearchObserver(provider, onSearch, onProgress) {
   const searches = new Map();
@@ -1196,14 +1231,11 @@ export function nativeSearchObserver(provider, onSearch, onProgress) {
     if (!previous && searches.size >= 512) return;
     if (previous && previous.status !== 'in_progress') return;
     const search = { id, status, ...(typeof query === 'string' ? { query: query.slice(0, 2000) } : previous?.query !== undefined ? { query: previous.query } : {}) };
-    if (status !== 'in_progress' && result != null) {
-      const text = typeof result === 'string' ? result : JSON.stringify(result);
-      search.result = text.length <= 1024 * 1024 ? text : 'Search result exceeded the display limit.';
-    }
     if (JSON.stringify(search) === JSON.stringify(previous)) return;
+    // Retain at most 512 small metadata records, never completed result bodies.
     searches.set(id, search);
     if (!previous) onProgress?.('searching');
-    onSearch?.(search);
+    onSearch?.({ ...search, ...(status !== 'in_progress' && result != null ? searchResultPayload(result) : {}) });
   };
   return event => {
     if (provider === 'codex') {
