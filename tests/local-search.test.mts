@@ -14,6 +14,63 @@ const fixture = JSON.parse(fs.readFileSync(new URL('fixtures/research/local-phar
 const args = { query: 'pharmacies', near: fixture.near, limit: 3, radius_m: 1500, open_now: true };
 const response = (url: string, body: unknown): FetchedResource => ({ url, status: 200, contentType: 'application/json', body: Buffer.from(JSON.stringify(body)), truncated: false });
 
+test('city-scale sushi search retains five candidates outside 1.5 km by default', async () => {
+  const client = createResearchClient({ config: () => ({}), fetch: async (url, options) => {
+    if (url.includes('nominatim')) return response(url, [{ lat: '35.6762', lon: '139.6503' }]);
+    const query = new URLSearchParams(options.body).get('data')!;
+    // Synthetic city candidates, 2.2 to 6.7 km from the centre.
+    const elements = Array.from({ length: 5 }, (_, i) => ({ type: 'node', id: 100 + i,
+      lat: 35.6962 + i * 0.01, lon: 139.6503, tags: { name: `Fixture Tokyo Sushi ${i}`, amenity: 'restaurant', cuisine: 'sushi' } }));
+    return response(url, { elements: query.includes('around:10000,') ? elements : [] });
+  } });
+  const found = await client.findPlaces({ query: 'sushi', near: 'Tokyo', limit: 5 });
+  assert.equal(found.places.length, 5);
+  assert.equal(found.radius_m, 10000);
+  assert.ok(found.places.every(p => p.distance_m > 1500 && p.distance_m < 10000));
+});
+
+test('no-key nearby request returns only nearby candidates and named enrichment queries for one search round', async () => {
+  const client = createResearchClient({ config: () => ({}), fetch: async url => url.includes('nominatim')
+    ? response(url, [{ lat: '25.1972', lon: '55.2796' }])
+    : response(url, { elements: fixture.places.map((p: any, i: number) => ({ type: 'node', id: i + 1,
+      lat: p.location.latitude, lon: p.location.longitude, tags: { name: p.displayName.text, amenity: 'pharmacy' } })) }) });
+  const request = { query: 'pharmacies', near: fixture.near, scope: 'nearby' as const, open_now: true, limit: 3 };
+  const found = await client.findPlaces(request);
+  assert.equal(found.radius_m, 1500);
+  assert.equal(found.unverified_places!.length, 3);
+  assert.ok(found.unverified_places!.every(p => p.distance_m <= 1500));
+  const enrichment = (found as any).enrichment;
+  assert.equal(enrichment.queries.length, 3);
+  for (const [i, query] of enrichment.queries.entries()) {
+    assert.ok(query.includes(found.unverified_places![i].name));
+    assert.ok(query.includes(fixture.near));
+    assert.match(query, /ratings.*opening hours/);
+  }
+  assert.match(found.note!, /one.*web.search.*step/i);
+  assert.doesNotMatch(found.note!, /do not repeat searches/);
+});
+
+test('common amenity categories and pharmacy aliases use OSM tags without losing named business searches', async () => {
+  let filter = '';
+  const client = createResearchClient({ config: () => ({}), fetch: async (url, options) => {
+    if (url.includes('nominatim')) return response(url, [{ lat: '25.1972', lon: '55.2796' }]);
+    filter = new URLSearchParams(options.body).get('data')!;
+    return response(url, { elements: [{ type: 'node', id: 1, lat: 25.1972, lon: 55.2796, tags: { name: 'Fixture' } }] });
+  } });
+  for (const [query, tag] of [
+    ['chemist', 'amenity=pharmacy'], ['chemists', 'amenity=pharmacy'], ['24 hour pharmacy', 'amenity=pharmacy'],
+    ['24-hour pharmacies', 'amenity=pharmacy'], ['pharmacies open now', 'amenity=pharmacy'], ['drugstore', 'amenity=pharmacy'],
+    ['hospital', 'amenity=hospital'], ['clinics', 'amenity=clinic'], ['atm', 'amenity=atm'], ['cafes', 'amenity=cafe'],
+    ['restaurant', 'amenity=restaurant'], ['supermarkets', 'shop=supermarket'], ['fuel', 'amenity=fuel'],
+  ]) {
+    await client.findPlaces({ query, near: fixture.near });
+    const [key, value] = tag.split('=');
+    assert.ok(filter.includes(`["${key}"="${value}"]`), `${query}: ${filter}`);
+  }
+  await client.findPlaces({ query: 'Fixture Life Pharmacy', near: fixture.near });
+  assert.match(filter, /\["name"~/);
+});
+
 test('near Dubai Mall excludes Business Bay, closed and unknown hours before applying the requested limit', async () => {
   const client = createResearchClient({ config: () => ({ googlePlacesKey: 'fixture' }), fetch: async (url, options) => {
     const body = JSON.parse(options.body!);
@@ -54,7 +111,8 @@ test('local search schema and routing request radius, live opening status and on
   const tool = RESEARCH_TOOLS.find(t => t.name === 'find_places')!;
   const properties = tool.parameters.properties as Record<string, any>;
   assert.equal(properties.open_now?.type, 'boolean');
-  assert.equal(properties.radius_m?.default, 1500);
+  assert.equal(properties.scope.default, 'area');
+  assert.equal(properties.radius_m.default, undefined, 'radius depends on scope, never a global tight default');
   const prompt = fs.readFileSync(new URL('../server/src/agent/prompt.ts', import.meta.url), 'utf8');
   assert.match(prompt, /For places .*pharmacies.*start with.*find_places/);
   assert.match(prompt, /distance_m/);
@@ -82,6 +140,7 @@ test('Google uses two bounded serial requests cold, one warm, with no detail rea
     assert.equal(options.timeoutMs, 6000);
     assert.equal(body.textQuery, `pharmacies near ${fixture.near}`);
     assert.deepEqual(body.locationBias.circle, { center: fixture.center, radius: 1500 });
+    assert.equal(body.rankPreference, 'DISTANCE');
     assert.equal(body.openNow, true);
     assert.equal(body.pageSize, 10, 'filter the candidate pool before taking the requested three');
     assert.match(options.headers!['x-goog-fieldmask'], /places.currentOpeningHours.openNow/);
@@ -115,7 +174,25 @@ test('OSM uses the explicit radius and never presents raw weekly hours as verifi
     assert.equal(p.open_now, null);
     assert.equal(p.rating, null);
   }
-  assert.match(found.note!, /Report missing ratings and opening status/);
+  assert.match(found.note!, /one web-search enrichment step/);
+  assert.match(found.note!, /label missing or uncertain evidence explicitly/);
+});
+
+test('Google known coordinates skip the paid anchor lookup and rank candidates by distance', async () => {
+  let calls = 0;
+  const client = createResearchClient({ config: () => ({ googlePlacesKey: 'fixture' }), fetch: async (url, options) => {
+    calls++;
+    const body = JSON.parse(options.body!);
+    assert.equal(body.textQuery, `pharmacies near ${fixture.near}`);
+    assert.equal(body.rankPreference, 'DISTANCE');
+    assert.deepEqual(body.locationBias.circle.center, fixture.center);
+    return response(url, { places: fixture.places });
+  } });
+  const found = await client.findPlaces({ ...args, center: { lat: fixture.center.latitude, lon: fixture.center.longitude } });
+  assert.equal(calls, 1);
+  assert.equal(found.places.length, 3);
+  await assert.rejects(client.findPlaces({ ...args, center: { lat: 91, lon: 55 } }), /Invalid anchor/);
+  assert.equal(calls, 1);
 });
 
 test('fallback candidates outside the circle are removed and an empty result never widens the area', async () => {

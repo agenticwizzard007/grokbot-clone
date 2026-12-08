@@ -138,9 +138,11 @@ test('CLI native-search prompt routes local places through one distance-checked 
     assert.match(request.prompt, /For local places.*one Swarm find_places call/);
     assert.match(request.prompt, /open_now=true/);
     assert.match(request.prompt, /distance_m/);
-    assert.match(request.prompt, /Do not start native web search for local recommendations/);
+    assert.match(request.prompt, /Do not start native web search before find_places for local recommendations/);
+    assert.match(request.prompt, /one web-search enrichment step/);
+    assert.match(request.prompt, /scope=area/);
     const schema = request.nativeTools.find((t: any) => t.name === 'find_places').parameters;
-    assert.equal(schema.properties.radius_m.default, 1500);
+    assert.equal(schema.properties.scope.default, 'area');
     assert.equal(schema.properties.open_now.type, 'boolean');
   }
 });
