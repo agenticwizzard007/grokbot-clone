@@ -39,13 +39,13 @@ test('live probe uses the existing server WebSocket, fixed read-only actions and
   t.after(async()=>{await bridge.close();ws.terminate();await new Promise<void>(r=>server.close(()=>r()));db.close();fs.rmSync(root,{recursive:true,force:true});});
   assert.equal(fs.statSync(bridge.socketPath).mode & 0o777,0o600);
   const runId=randomUUID(),file=path.join(root,'browser-latency-probes/probe-user.json');
-  const lease={runId,mode:'live',expiresAt:Date.now()+60_000};
+  const lease={runId,mode:'live',startedAt:Date.now(),expiresAt:Date.now()+60_000};
   const auth={userId:'probe-user',runId};
   const send=(extra:any)=>liveProbeRequest(bridge.socketPath,{...auth,...extra});
   await assert.rejects(send({action:'ready'}),/lease/);
   fs.writeFileSync(file,JSON.stringify(lease),{mode:0o600});
   fs.chmodSync(file,0o644);
-  await assert.rejects(send({action:'ready'}),/capability/);
+  await assert.rejects(send({action:'ready'}),/lease/,'a lease readable by others is not a lease');
   fs.chmodSync(file,0o600);
   await assert.rejects(send({action:'ready',runId:randomUUID()}),/capability/);
   await assert.rejects(send({action:'ready',userId:'another-user'}),/lease/);

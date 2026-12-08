@@ -116,6 +116,11 @@ interface Companion {
 
 const companions = new Map<string, Companion>();
 const companionWaiters = new Map<string, Set<() => void>>();
+/** Why each companion connection ended (the last few per user), for logs and test diagnostics. */
+interface CompanionClose { at: number; code: number; reason: string; by: string }
+const companionCloses = new Map<string, CompanionClose[]>();
+/** Who is ending a socket on this side, set just before the server closes or drops it. */
+const closeCauses = new WeakMap<WebSocket, string>();
 
 const safeBotId = (id: string) => /^[A-Za-z0-9_-]{1,64}$/.test(id);
 /** The whole Mac screen for a phone controller; not a Bot, so never listed as a Bot's screen. */
@@ -196,6 +201,7 @@ function dropCompanion(userId: string, reason = 'computer stopped') {
   const c = companions.get(userId);
   if (c) {
     console.log(`[local] dropping companion user=${userId}: ${reason}`);
+    closeCauses.set(c.ws, `server dropped it (${reason})`);
     forget(c);
     c.ws.terminate();
   }
@@ -315,7 +321,7 @@ function onCompanion(ws: WebSocket) {
   let alive = true;
   const helloTimer = setTimeout(() => ws.close(4400, 'expected hello'), 10_000);
   const ping = setInterval(() => {
-    if (!alive) return ws.terminate();
+    if (!alive) { closeCauses.set(ws, 'server ended it: no pong or message for 25 s'); return ws.terminate(); }
     alive = false;
     try { ws.ping(); } catch { /* closing */ }
   }, 25_000);
@@ -353,7 +359,7 @@ function onCompanion(ws: WebSocket) {
       db.prepare('UPDATE companion_tokens SET last_seen_at=?, expires_at=NULL WHERE token_hash=?').run(now(), hash);
       // One PC per user: a new connection replaces the old one.
       const old = companions.get(row.user_id);
-      if (old) { forget(old); old.ws.close(4409, 'replaced by a newer connection'); }
+      if (old) { closeCauses.set(old.ws, 'server replaced it with a newer connection'); forget(old); old.ws.close(4409, 'replaced by a newer connection'); }
       comp = {
         ws,
         userId: row.user_id,
@@ -398,6 +404,11 @@ function onCompanion(ws: WebSocket) {
       return;
     }
     if (companions.get(comp.userId) !== comp) return;
+    // A companion that just woke from a pause (or saw its timers run late) asks whether this connection still works.
+    if (msg.type === 'ping') {
+      try { ws.send(JSON.stringify({ type: 'pong', id: typeof msg.id === 'number' ? msg.id : null })); } catch { /* closing */ }
+      return;
+    }
     if (DEVICE && msg.type === 'remote-control' && typeof msg.allowed === 'boolean') {
       comp.remoteControl = msg.allowed;
       hooks.event?.(comp.userId, { event: 'remote-control', allowed: msg.allowed });
@@ -430,10 +441,16 @@ function onCompanion(ws: WebSocket) {
     }
   });
 
-  ws.on('close', () => {
+  ws.on('close', (code, reasonBuffer) => {
     clearTimeout(helloTimer);
     clearInterval(ping);
     if (!comp) return;
+    const reason = String(reasonBuffer ?? '').slice(0, 120);
+    const by = closeCauses.get(ws) ?? (code >= 4000 ? 'the server closed it' : code === 1006 ? 'connection lost without a close frame (the companion process ended or the network dropped)' : 'the companion closed it');
+    const closes = companionCloses.get(comp.userId) ?? [];
+    closes.push({ at: Date.now(), code, reason, by });
+    companionCloses.set(comp.userId, closes.slice(-10));
+    console.log(`[local] companion disconnected user=${comp.userId} code=${code}${reason ? ` reason="${reason}"` : ''}: ${by}`);
     const wasCurrent = companions.get(comp.userId) === comp;
     forget(comp);
     if (wasCurrent) { emitState(comp.userId); if (DEVICE) hooks.closed?.(comp.userId); }
@@ -901,6 +918,8 @@ return { keepCloudBrowsersWarm: (userId: string, botIds: string[]) => {
     const c = companions.get(userId);
     if (!DEVICE && c?.multi) notify(userId, 'browser.keepalive', { botIds });
   }, localProvider, setComputerStateSource, companionConnected, tenantCompanionReady, waitForCompanion, dropCompanion,
+  /** How this user's last companion connections ended (code, reason, who), oldest first. */
+  companionCloses: (userId: string) => [...(companionCloses.get(userId) ?? [])],
   createPairing, revokeVmTokens, revokePairings, pairingInfo, attachCompanionSocket, localFilePath,
   browserAvailable: (userId: string) => companions.get(userId)?.device.browser ?? false,
   // ---- phone control of the native Mac (server/src/mac-control) ----
@@ -932,5 +951,5 @@ return { keepCloudBrowsersWarm: (userId: string, botIds: string[]) => {
 const defaultBackend = createLocalBackend(false);
 const deviceBackend = createLocalBackend(true);
 export const { keepCloudBrowsersWarm, localProvider, setComputerStateSource, companionConnected, tenantCompanionReady, waitForCompanion, dropCompanion,
-  createPairing, revokeVmTokens, revokePairings, pairingInfo, attachCompanionSocket, localFilePath } = defaultBackend;
+  companionCloses, createPairing, revokeVmTokens, revokePairings, pairingInfo, attachCompanionSocket, localFilePath } = defaultBackend;
 export const nativeLocal = deviceBackend;

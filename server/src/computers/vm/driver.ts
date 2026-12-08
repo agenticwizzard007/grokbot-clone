@@ -5,7 +5,8 @@
  * Firecracker can be added later as another driver.
  */
 
-export type VmState = 'creating' | 'starting' | 'started' | 'stopping' | 'stopped' | 'suspending' | 'suspended' | 'destroying' | 'destroyed' | 'unknown';
+/** 'updating': the provider is replacing the machine (an image or config update); it cannot start until that ends. */
+export type VmState = 'creating' | 'starting' | 'started' | 'stopping' | 'stopped' | 'suspending' | 'suspended' | 'updating' | 'destroying' | 'destroyed' | 'unknown';
 
 export interface VmSpec {
   /** Our VM id (stored in the provider's metadata, for reconciling). */
@@ -54,6 +55,8 @@ export interface VmDriver {
   list(): Promise<VmInfo[]>;
   /** Change memory/CPUs (applied on the next boot; a running VM restarts). */
   resize(id: string, memoryMb: number, cpus: number): Promise<void>;
-  /** Move a stopped VM to another image (applied on its next boot; its disk is kept). */
+  /** Move a stopped VM to another image (applied on its next boot; its disk is kept). Resolves once the VM can start. */
   setImage(id: string, image: string): Promise<void>;
+  /** Wait (bounded) until the VM leaves transitional states such as 'updating'; null if it no longer exists. */
+  settle?(id: string): Promise<VmInfo | null>;
 }

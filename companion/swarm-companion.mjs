@@ -270,12 +270,13 @@ export class AgentActivity {
 }
 
 /** Notice a clock jump (the computer slept, or the VM was frozen) and call onWake. Returns a stop function. */
-export function watchForWake(onWake, { tickMs = 1_000, jumpMs = 5_000, now = Date.now, setIntervalFn = setInterval, clearIntervalFn = clearInterval } = {}) {
-  let tick = now();
+export function watchForWake(onWake, { tickMs = 1_000, jumpMs = 5_000, now = Date.now, monotonic = () => performance.now(), setIntervalFn = setInterval, clearIntervalFn = clearInterval } = {}) {
+  let tick = now(), mono = monotonic();
   const timer = setIntervalFn(() => {
-    const t = now();
-    if (t - tick > jumpMs) onWake(t - tick);
-    tick = t;
+    const t = now(), m = monotonic();
+    // The monotonic gap tells a stalled process (both gaps long) from a wall clock that was stepped (monotonic ~1 s).
+    if (t - tick > jumpMs) onWake(t - tick, m - mono);
+    tick = t; mono = m;
   }, tickMs);
   timer?.unref?.();
   return () => clearIntervalFn(timer);
@@ -1740,6 +1741,8 @@ export function cloudMcpBootstrap(cli, captchaDetector) {
   const { AsyncLocalStorage } = require('node:async_hooks');
   const calls = new AsyncLocalStorage();
   const elapsed = start => Math.round((performance.now() - start) * 10) / 10;
+  // The page an action submitted replaced or closed the document being read: never an action failure.
+  const replaced = e => /Execution context was destroyed|Target page, context or browser has been closed|Target closed|Frame was detached|Navigating frame was detached/i.test(String(e?.message ?? e));
   const record = (name, ms) => { const c = calls.getStore(); if (c) c.timing[name] = (c.timing[name] ?? 0) + ms; };
   const tabProto = tools.Tab.prototype;
   const load = tabProto.waitForLoadState;
@@ -1765,24 +1768,62 @@ export function cloudMcpBootstrap(cli, captchaDetector) {
     await this.waitForInitialized();
     await this._raceAgainstModalStates(async () => {
       const start = performance.now();
+      const budget = Number(this.context.config.timeouts?.action ?? 5000);
       const pending = new Set();
-      const requested = request => pending.add(request);
-      const finished = request => pending.delete(request);
-      this.page.on('request', requested).on('requestfinished', finished).on('requestfailed', finished);
+      const main = this.page.mainFrame();
+      // A form the action submitted: its main-frame navigation request, and whether that navigation committed.
+      let navigation = null, committed = false, onCommit = null;
+      // Read here: page events run outside this call's async context.
+      const c = calls.getStore();
+      const requested = request => {
+        pending.add(request);
+        try {
+          if (!navigation && request.isNavigationRequest() && request.frame() === main) {
+            navigation = request;
+            // The form left the browser: from now on this action is reported as sent, whatever happens to the page.
+            if (c) c.navigationRequested = request.url();
+          }
+        } catch { /* worker request */ }
+      };
+      // A navigation request that finishes without committing (a download, a 204) is not a page still loading.
+      let ended = false;
+      const finished = request => { pending.delete(request); if (request === navigation && !committed) { ended = true; onCommit?.(); } };
+      const navigated = frame => { if (frame === main && navigation) { committed = true; onCommit?.(); } };
+      this.page.on('request', requested).on('requestfinished', finished).on('requestfailed', finished).on('framenavigated', navigated);
       try {
         try { await callback(); } // Playwright's normal actionability and navigation-commit checks still apply.
         catch (e) {
-          // The input was delivered (Playwright logged "<action> action done") but its navigation did not commit in
-          // time, for example a slow form POST. Reporting a timeout would invite a retry and a second submit.
-          if (e?.name !== 'TimeoutError' || !/ action done/.test(String(e.message))) throw e;
-          const c = calls.getStore(); if (c) { c.loading = true; c.submitted = true; }
+          // The input was delivered but its navigation did not commit in time, for example a slow form POST: Playwright
+          // logged "<action> action done" (click), or the action already sent the main-frame navigation request
+          // (Enter on a field). Reporting a timeout would invite a retry and a second submit.
+          // A submit whose response replaces or closes the page (a popup that closes itself) was delivered too.
+          const sent = e?.name === 'TimeoutError' ? / action done/.test(String(e.message)) || (navigation && !committed) : navigation && replaced(e);
+          if (!sent) throw e;
+          if (c) { c.loading = true; c.submitted = true; }
         }
         record('actionMs', elapsed(start));
         const settle = performance.now();
-        await this.waitForTimeout(this.context.config.timeouts?.settle ?? 150);
+        try {
+          await this.waitForTimeout(this.context.config.timeouts?.settle ?? 150);
+          // Keyboard submits (Enter) return before their navigation commits. Give it the rest of the action budget,
+          // as a click gets; reading the old page meanwhile blocks and then fails when the new document replaces it.
+          if (navigation && !committed && !ended) {
+            const left = budget - (performance.now() - start);
+            if (left > 0) await new Promise(resolve => { onCommit = resolve; setTimeout(resolve, left); });
+          }
+          if (navigation && !committed && !ended) {
+            if (c) { c.loading = true; c.submitted = true; c.navigationUrl = navigation.url(); }
+          } else if (committed) await this.page.waitForLoadState('domcontentloaded', { timeout: 750 }).catch(() => {});
+        } catch (e) {
+          if (!navigation || !replaced(e)) throw e;
+          if (c) { c.loading = true; c.submitted = true; }
+        }
+        // Read after the settle: a keyboard submit's navigation request arrives after the key press returns.
+        if (c && navigation) c.navigationStarted = navigation.url();
+        if (c && navigation && this.page.isClosed()) { c.submitted = c.loading = true; c.closed = true; c.navigationUrl = null; }
         record('settleMs', elapsed(settle));
-        const c = calls.getStore(); if (c) c.pendingRequests = pending.size;
-      } finally { this.page.off('request', requested).off('requestfinished', finished).off('requestfailed', finished); }
+        if (c) c.pendingRequests = pending.size;
+      } finally { this.page.off('request', requested).off('requestfinished', finished).off('requestfailed', finished).off('framenavigated', navigated); }
     });
   };
   const capture = tabProto.captureSnapshot;
@@ -1834,31 +1875,101 @@ export function cloudMcpBootstrap(cli, captchaDetector) {
       };
       const automatic = changing.has(name) && !(name === 'browser_tabs' && params.action === 'list');
       if (automatic) response.setIncludeSnapshot = () => {}; // explicit browser_snapshot stays complete
-      await handle(context, params, response, signal);
-      const tab = context.currentTab();
-      if (!tab || tab.modalStates().length || response._errors.length) return;
-      if (!automatic && name !== 'browser_snapshot') return;
+      // Playwright MCP keeps acting on its current tab when Chrome shows another one: a popup the page opened, or
+      // the startup about:blank tab a slow Chrome opens after Playwright made its own page (Playwright may not have
+      // seen that tab yet). A background tab gets no animation frames, so a click waits for "visible, enabled and
+      // stable" until it times out, and gets no key presses, so Enter submits nothing. Show the current tab first.
+      const front = context.currentTab();
+      if (!['browser_tabs', 'browser_close', 'browser_install'].includes(name) && front && !front.page.isClosed()) {
+        const start = performance.now();
+        // Hidden, or not drawing animation frames (Playwright's "stable" check and its waits need them): show the tab.
+        const drawing = () => Promise.race([
+          front.page.evaluate(`document.visibilityState === 'hidden' ? false : new Promise(r => requestAnimationFrame(() => r(true)))`).catch(() => null),
+          new Promise(r => setTimeout(r, 500, false)),
+        ]);
+        if (await drawing() === false) {
+          await front.page.bringToFront().catch(() => {});
+          await drawing();
+        }
+        record('frontMs', elapsed(start));
+      }
       const c = calls.getStore();
-      if (c?.submitted) response.addTextResult('The action was performed and the page is still loading its response. Do not repeat it: use browser_wait_for or browser_snapshot to see the result.');
+      // An action that sent its form succeeded even if its page, or the whole browser, is gone afterwards: report
+      // the submit (below), never an error that invites sending it again.
+      const lost = e => replaced(e) || /No open pages available|Browser has been closed|browser has disconnected/i.test(String(e?.message ?? e));
+      const sentForm = () => !!(c?.submitted || c?.navigationStarted || c?.navigationRequested);
+      try { await handle(context, params, response, signal); }
+      catch (e) { if (!sentForm() || !lost(e)) throw e; }
+      if (sentForm() && response._errors.length && response._errors.every(lost)) response._errors.length = 0;
+      let tab = context.currentTab();
+      if (response._errors.length || (tab && tab.modalStates().length)) return;
+      if (!automatic && name !== 'browser_snapshot') return;
+      let reported = false;
+      const slow = () => {
+        if (reported) return;
+        reported = true;
+        if (c) { c.submitted = c.loading = true; }
+        response.addTextResult('The action was performed and the page is still loading its response. Do not repeat it: use browser_wait_for or browser_snapshot to see the result.');
+      };
+      // The page closed or its document was replaced while it was read after an action that completed: report the
+      // action, never an error that invites repeating it, and never an empty result.
+      const gone = () => {
+        if (sentForm()) return slow();
+        if (reported) return;
+        reported = true;
+        response.addTextResult(name === 'browser_snapshot' ? 'The page changed while it was being read. Call browser_snapshot again.'
+          : 'The action was performed. The page closed or changed while it was being read: call browser_snapshot to see it. Do not repeat the action.');
+      };
+      if (!tab) {
+        // No page is left (the action's page closed, or the browser did). The result still names the page the form
+        // was sent to, so the Bot can open it rather than send the form again.
+        gone();
+        const sent = c?.navigationStarted ?? c?.navigationRequested;
+        response.addTextResult(`### Page\n${sent ? `- Loading URL: ${sent}\n` : ''}No page is open now: ${sent ? 'the tab the form was sent from closed, or the browser did, before the response arrived' : 'the tab closed, or the browser did'}. Call browser_navigate to open one.`);
+        return;
+      }
+      // The active page now, if the one the action ran on was replaced or closed.
+      const liveTab = () => { const now = context.currentTab(); return now && !now.page.isClosed() ? now : null; };
+      if (c?.submitted) slow();
+      const closed = () => { if (c) c.closed = true; response.addTextResult(`The page the action ran on closed${c?.navigationStarted ? ` after it sent the form to ${c.navigationStarted}` : ''}. The current tab is shown.`); };
+      if (c?.closed) closed();
       // A dialog can open after the action settled (for example an alert 200 ms after a click). Page reads block
       // while it is open, so race them against modal states; the response then reports the dialog to handle.
       const results = [];
       let abandoned = false;
       const observe = async () => {
-        const stateStart = performance.now();
-        let state;
-        try {
-          // Combine readiness and the existing CAPTCHA check in one cheap page evaluation.
-          state = await tab.page.evaluate(`(() => ({url:location.href,title:document.title,readyState:document.readyState,captcha:(${captchaDetector})()}))()`);
-        } catch (e) {
-          if (!c?.submitted) throw e;
-          state = {url:tab.page.url(), title:'', readyState:'loading', captcha:null}; // the document is being replaced
+        if (c?.navigationUrl) {
+          // The submitted page has not arrived yet. Reading the old document would block until the new one replaces it.
+          results.push(`### Page\n- Page URL: ${tab.page.url()}\n- Loading URL: ${c.navigationUrl}\nReady state: loading\nPage is still loading. Use browser_find or browser_wait_for for the content you need.`);
+          return;
         }
+        const stateStart = performance.now();
+        // Combine readiness and the existing CAPTCHA check in one cheap page evaluation.
+        const read = t => t.page.evaluate(`(() => ({url:location.href,title:document.title,readyState:document.readyState,captcha:(${captchaDetector})()}))()`);
+        let state;
+        try { state = await read(tab); }
+        catch (e) {
+          if (!c?.submitted && !replaced(e)) throw e;
+          // The document is being replaced, or the action's navigation closed the page: report the submit, never an error.
+          gone();
+          if (tab.page.isClosed()) {
+            if (!c?.closed) closed();
+            const now = liveTab();
+            if (now) { tab = now; state = await read(now).catch(() => null); }
+          } else {
+            // The submitted page replaced the document mid-read: read the new document once it has parsed.
+            await tab.page.waitForLoadState('domcontentloaded', { timeout: 750 }).catch(() => {});
+            state = await read(tab).catch(() => null);
+          }
+          state ??= {url:tab.page.isClosed() ? c?.navigationStarted ?? '' : tab.page.url(), title:'', readyState:'loading', captcha:null};
+        }
+        // After a submit the result always names the submitted page, even when the page read is the old document.
+        const loadingUrl = c?.submitted && c.navigationStarted && !c.closed && state.url !== c.navigationStarted && state.readyState !== 'complete' ? c.navigationStarted : null;
         record('stateMs', elapsed(stateStart));
         if (abandoned) return;
         if (c) c.captcha = state.captcha?.kind ? state.captcha : null;
-        results.push(`### Page\n- Page URL: ${state.url}\n- Page Title: ${state.title}\nReady state: ${state.readyState}${state.readyState !== 'complete' || c?.loading ? '\nPage is still loading. Use browser_find or browser_wait_for for the content you need.' : ''}`);
-        if (c?.pendingRequests) results.push('Page has pending requests; content may still change. Wait for the specific text you need before relying on it.');
+        results.push(`### Page\n- Page URL: ${state.url}${loadingUrl ? `\n- Loading URL: ${loadingUrl}` : ''}\n- Page Title: ${state.title}\nReady state: ${state.readyState}${state.readyState !== 'complete' || (c?.loading && !c?.closed) ? '\nPage is still loading. Use browser_find or browser_wait_for for the content you need.' : ''}`);
+        if (c?.pendingRequests && !c?.closed) results.push('Page has pending requests; content may still change. Wait for the specific text you need before relying on it.');
         if (!automatic) return;
         const fields = name === 'browser_fill_form' ? params.fields : name === 'browser_type' || name === 'browser_select_option' ? [params] : [];
         // A field edit shows only its form or parent. The capture still covers the whole page: a region-only
@@ -1875,7 +1986,7 @@ export function cloudMcpBootstrap(cli, captchaDetector) {
         }
         let snap;
         try { snap = await tab.captureSnapshot(undefined, undefined, false, undefined, 'text', false); }
-        catch (e) { if (!c?.submitted) throw e; return; }
+        catch (e) { if (!c?.submitted && !replaced(e)) throw e; gone(); return; }
         if (abandoned || snap.modalStates?.length) return;
         const full = compact(snap.ariaSnapshot);
         const region = ref ? fieldRegion(snap.ariaSnapshot, ref) : null;
@@ -2207,7 +2318,68 @@ const jobRunner = createJobRunner({ home: AGENT_HOME, asAgent, heartbeatSec: Num
 
 /** Bot id -> its screen: an X display with its own desktop, Chrome profile and shell folder. */
 const screens = new Map();
+/** Bots whose screen lost its X server (it crashed or was killed): the next call opens a new screen. */
+const lostScreens = new Set();
 const usedDisplays = new Set();
+/**
+ * After Chrome restarted: the tab to act on, from Playwright's tab list ("- 0: (current) [title](url)"), or null to
+ * keep the current one. Only when the current tab is a blank startup tab and Chrome restored others: the tab with
+ * the Bot's last page (same URL, else same origin and path), else the last restored tab.
+ */
+export function restoredTab(listText, lastUrl) {
+  const tabs = [...String(listText).matchAll(/^- (\d+): (\(current\) )?\[(.*?)\]\((.*)\)$/gm)].map((m) => ({ index: Number(m[1]), current: !!m[2], url: m[4] }));
+  const blank = (u) => !u || u === 'about:blank' || u.startsWith('chrome://newtab');
+  const samePage = (u) => { try { const a = new URL(u), b = new URL(lastUrl); return a.origin === b.origin && a.pathname === b.pathname; } catch { return false; } };
+  const current = tabs.find((t) => t.current);
+  const restored = tabs.filter((t) => !blank(t.url));
+  if (!current || !blank(current.url) || !restored.length) return null;
+  const pick = restored.find((t) => t.url === lastUrl) ?? restored.find((t) => samePage(t.url)) ?? restored.at(-1);
+  return { index: pick.index, url: pick.url };
+}
+/** botId -> the Chrome (pid) that served its last browser call, and the page that call reported. */
+const lastBrowser = new Map();
+
+/** Every X server on this machine (Xvfb or Xorg, any user): pid -> display, from /proc. */
+function hostXServers() {
+  const found = new Map();
+  let pids = [];
+  try { pids = fs.readdirSync('/proc').filter((p) => /^\d+$/.test(p)); } catch { return found; }
+  for (const pid of pids) {
+    try {
+      if (!/^(Xvfb|Xorg)$/.test(fs.readFileSync(`/proc/${pid}/comm`, 'utf8').trim())) continue;
+      found.set(Number(pid), fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0').find((a) => /^:\d+$/.test(a)) ?? '?');
+    } catch { /* gone */ }
+  }
+  return found;
+}
+/** The machine's X servers a few seconds ago, so a lost screen can say whether others stopped with it. */
+let xServersBefore = new Map();
+let xServersWatch = null;
+const watchXServers = () => {
+  xServersBefore = hostXServers();
+  xServersWatch ??= setInterval(() => { if (screens.size) xServersBefore = hostXServers(); }, 5_000).unref();
+};
+/**
+ * Why a screen's X server stopped when this companion did not close it. Xvfb exits with code 0 on SIGTERM or
+ * SIGINT, so code 0 means another process stopped it. Whether the machine's other X servers stopped in the same
+ * moment tells a machine-wide cleanup (pkill Xvfb) from one aimed at this display; a kill command still running
+ * may name the sender.
+ */
+function xServerLoss(pid, code, signal) {
+  const how = signal ? `signal ${signal}` : code === 0 ? 'code 0: a SIGTERM or SIGINT from another process; this companion did not stop it' : `code ${code}`;
+  const now = hostXServers();
+  const others = [...xServersBefore].filter(([p]) => p !== pid && !now.has(p)).map(([p, d]) => `${d} (pid ${p})`);
+  const killers = [];
+  try {
+    for (const p of fs.readdirSync('/proc').filter((x) => /^\d+$/.test(x))) {
+      try {
+        const args = fs.readFileSync(`/proc/${p}/cmdline`, 'utf8').split('\0').filter(Boolean);
+        if (args.length && /^(pkill|killall|kill)$/.test(path.basename(args[0]))) killers.push(`${p}: ${args.join(' ').slice(0, 160)}`);
+      } catch { /* gone */ }
+    }
+  } catch { /* no /proc */ }
+  return `Xvfb pid ${pid} exited, ${how}. Other X servers that stopped in the last 5 s: ${others.join(', ') || 'none'} (of ${xServersBefore.size - (xServersBefore.has(pid) ? 1 : 0)} running).${killers.length ? ` Kill commands running now: ${killers.slice(0, 5).join('; ')}.` : ''}`;
+}
 
 /** pkill/pgrep pattern for the Chrome processes of exactly this profile (never a Bot whose id starts the same). */
 const profilePattern = (profile) => `--user-data-dir=${profile.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}( |$)`;
@@ -2240,14 +2412,21 @@ export function redactChromeOutput(text) {
 
 /**
  * Starts (or keeps waiting on) one screen's Chrome until its DevTools endpoint answers.
+ * - Chrome picks its own free DevTools port (--remote-debugging-port=0) and prints it ("DevTools listening on
+ *   ws://127.0.0.1:<port>/devtools/browser/<id>"). Only that port, read from this Chrome's own output, is used,
+ *   and cdpUp(run) checks the answer comes from that browser id: a fixed port per display could be held by
+ *   another program on a shared machine, and Playwright would drive that program's Chrome (and lose it).
  * - A Chrome this screen launched that is still alive inside its startup window is waited on, never stopped:
  *   a slow cold start (first boot of a VM on a shared CPU) is not a failure.
+ * - A Chrome that answered before and is still running but does not answer now is busy (a loaded machine), not
+ *   dead: it is waited on for a full window before it is restarted. Restarting it would close every tab.
+ * - The Chrome being replaced is stopped by its own pid, and stop() then clears anything else holding the
+ *   profile, so two Chromes never share one profile.
  * - An early exit fails at once with the exit code or signal and the last line Chrome printed.
  * - The wait adapts: a cold first start gets up to coldMs (45 s); later starts get twice the last observed
  *   start time, at least warmMs (20 s) and at most coldMs.
- * Every outcome is logged with how long CDP took, so a failure carries its reason.
  */
-export function chromeStarter({ label, cdpUp, launch, stop, log = () => {}, sleep: wait = sleep, clock = Date.now, coldMs = 45_000, warmMs = 20_000, pollMs = 250 }) {
+export function chromeStarter({ label, cdpUp, launch, stop, log = () => {}, sleep: wait = sleep, clock = Date.now, coldMs = 45_000, warmMs = 20_000, pollMs = 250, stopMs = 10_000, closing = () => false }) {
   let current = null;
   let lastReadyMs = 0;
   let everUp = false;
@@ -2256,31 +2435,81 @@ export function chromeStarter({ label, cdpUp, launch, stop, log = () => {}, slee
   const lastLine = (run) => run.output.split('\n').map((l) => l.trim()).filter(Boolean).at(-1)?.slice(0, 300) ?? '';
   const tail = (run) => run.output.split('\n').filter(Boolean).slice(-6).join(' | ').slice(-1200);
   const exitText = (exit) => (exit.signal ? `signal ${exit.signal}` : `code ${exit.code}`);
+  const secs = (ms) => Math.round(ms / 1000);
+  // When a running Chrome must answer by: its startup window, or a full window from when it stopped answering.
+  const deadline = (run) => (run.up ? run.stalledAt + run.stallWindow : run.startedAt + run.window);
+  /** Stop a Chrome this screen launched, by its pid (SIGTERM, so it saves its session; SIGKILL if it hangs). */
+  const end = async (run) => {
+    if (!run || run.exit) return;
+    run.stopping = true;
+    try { run.proc.kill('SIGTERM'); } catch { /* gone */ }
+    for (let waited = 0; !run.exit && waited < stopMs; waited += pollMs) await wait(pollMs);
+    if (run.exit) return;
+    try { run.proc.kill('SIGKILL'); } catch { /* gone */ }
+    for (let waited = 0; !run.exit && waited < 2_000; waited += pollMs) await wait(pollMs);
+  };
   const begin = async () => {
-    if (current && !current.exit) log(`Chrome for ${label} did not answer within ${Math.round((clock() - current.startedAt) / 1000)} s; restarting it.`);
+    await end(current);
     await stop();
-    const run = { startedAt: clock(), cold: !everUp, window: windowMs(), exit: null, output: '' };
+    const run = { startedAt: clock(), cold: !everUp, window: windowMs(), exit: null, output: '', head: '', port: null, browserPath: null, up: false, stalledAt: null, stallWindow: 0, stopping: false };
     const proc = launch();
+    run.proc = proc;
     run.pid = proc.pid;
-    const keep = (chunk) => { run.output = (run.output + redactChromeOutput(chunk)).slice(-8192); };
+    const keep = (chunk) => {
+      // The DevTools port Chrome chose, from its first lines (unredacted, before the bounded diagnostics copy).
+      if (!run.port && run.head.length < 16_384) {
+        run.head += String(chunk);
+        const m = run.head.match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)(\/devtools\/browser\/[\w-]+)/);
+        if (m && Number(m[1]) > 0 && Number(m[1]) < 65536) { run.port = Number(m[1]); run.browserPath = m[2]; }
+      }
+      run.output = (run.output + redactChromeOutput(chunk)).slice(-8192);
+    };
     proc.stderr?.on('data', keep);
     proc.stdout?.on('data', keep);
     proc.on('error', (e) => { run.exit ??= { code: null, signal: null, error: e.message }; });
-    proc.on('exit', (code, signal) => { run.exit ??= { code, signal }; });
+    proc.on('exit', (code, signal) => {
+      run.exit ??= { code, signal };
+      // A Chrome that was working and that nobody here stopped: say so now, with what it printed last.
+      if (run.up && !run.stopping && !closing()) log(`Chrome for ${label} exited (${exitText(run.exit)}) while running (pid ${run.pid}). Output: ${tail(run) || '(none)'}`);
+    });
     current = run;
     return run;
   };
+  const answered = (run) => {
+    if (run.up) {
+      if (run.stalledAt !== null) log(`Chrome for ${label} answers again after ${clock() - run.stalledAt} ms.`);
+    } else {
+      lastReadyMs = clock() - run.startedAt;
+      log(`Chrome for ${label} ready in ${lastReadyMs} ms${run.cold ? ' (cold start)' : ''}${run.port ? ` (DevTools port ${run.port})` : ''}.`);
+    }
+    run.up = true;
+    run.stalledAt = null;
+    everUp = true;
+  };
   const attempt = async () => {
-    if (await cdpUp()) { everUp = true; return; }
-    const live = current && !current.exit && clock() - current.startedAt < current.window;
-    const run = live ? current : await begin();
-    if (live) log(`Chrome for ${label} is still starting (${Math.round((clock() - run.startedAt) / 1000)} s); waiting for it instead of restarting it.`);
+    if (current && !current.exit && await cdpUp(current)) { answered(current); return; }
+    if (current && !current.exit && current.up && current.stalledAt === null) {
+      current.stalledAt = clock();
+      current.stallWindow = windowMs();
+    }
+    const live = current && !current.exit && clock() < deadline(current);
+    if (current && !current.exit && !live) log(`Chrome for ${label} did not answer within ${secs(current.up ? current.stallWindow : current.window)} s; restarting it.`);
+    let run = live ? current : await begin();
+    // A Chrome an earlier call started may already be dead with its exit not yet reported (it crashed or was
+    // killed), or stay unreachable for its whole window: that is not this call's failure. Start a fresh one, once.
+    let mine = !live;
+    if (live) {
+      log(run.up ? `Chrome for ${label} is running but not answering (busy?); waiting up to ${secs(deadline(run) - clock())} s for it instead of restarting it.`
+        : `Chrome for ${label} is still starting (${secs(clock() - run.startedAt)} s); waiting for it instead of restarting it.`);
+    }
     for (;;) {
-      if (await cdpUp()) {
-        lastReadyMs = clock() - run.startedAt;
-        everUp = true;
-        log(`Chrome for ${label} ready in ${lastReadyMs} ms${run.cold ? ' (cold start)' : ''}.`);
-        return;
+      if (!run.exit && await cdpUp(run)) { answered(run); return; }
+      // Checked after the DevTools poll: the exit may be reported while it runs.
+      if (run.exit && !mine) {
+        log(`Chrome for ${label} exited (${exitText(run.exit)}) before this call; starting it again.`);
+        run = await begin();
+        mine = true;
+        continue;
       }
       if (run.exit) {
         const reason = run.exit.error ? `could not run (${run.exit.error})` : `exited (${exitText(run.exit)})`;
@@ -2288,10 +2517,16 @@ export function chromeStarter({ label, cdpUp, launch, stop, log = () => {}, slee
         const line = lastLine(run);
         throw new Error(`Chrome ${reason}${line ? `: ${line}` : ''}.`);
       }
-      if (clock() - run.startedAt >= run.window) {
-        log(`Chrome for ${label} is running but DevTools did not answer within ${Math.round(run.window / 1000)} s (pid ${run.pid}). Output: ${tail(run) || '(none)'}`);
+      if (clock() >= deadline(run)) {
+        if (!mine) {
+          log(`Chrome for ${label} did not answer within ${secs(run.up ? run.stallWindow : run.window)} s; restarting it.`);
+          run = await begin();
+          mine = true;
+          continue;
+        }
+        log(`Chrome for ${label} is running but DevTools did not answer within ${secs(run.window)} s (pid ${run.pid}). Output: ${tail(run) || '(none)'}`);
         const line = lastLine(run);
-        throw new Error(`Chrome did not start within ${Math.round(run.window / 1000)} s${line ? `. Last output: ${line}` : ''}.`);
+        throw new Error(`Chrome did not start within ${secs(run.window)} s${line ? `. Last output: ${line}` : ''}.`);
       }
       await wait(pollMs);
     }
@@ -2299,6 +2534,8 @@ export function chromeStarter({ label, cdpUp, launch, stop, log = () => {}, slee
   return {
     ensure: () => (starting ??= attempt().finally(() => { starting = null; })),
     get current() { return current; },
+    /** The DevTools port of the running Chrome this screen launched, or null. */
+    get port() { return current && !current.exit ? current.port : null; },
   };
 }
 
@@ -2307,37 +2544,144 @@ function smallDevShm() {
   try { const s = fs.statfsSync('/dev/shm'); return s.blocks * s.bsize < 512 * 1024 * 1024; } catch { return true; }
 }
 
-function freeDisplay() {
-  for (let n = 10; n < 300; n++) {
-    if (!usedDisplays.has(n) && !fs.existsSync(`/tmp/.X11-unix/X${n}`) && !fs.existsSync(`/tmp/.X${n}-lock`)) return n;
+/**
+ * The inodes of listening Unix sockets with this path in /proc/net/unix (abstract names start with "@"), or null
+ * if unknown. X servers also listen on the abstract name "@/tmp/.X11-unix/X<n>", which every process sharing the
+ * network namespace sees even when its /tmp (and so its lock file and socket file) is private, for example an X
+ * server in a container on the same host. X clients, Chrome included, try that abstract name first.
+ */
+function unixListeners(name) {
+  try {
+    return fs.readFileSync('/proc/net/unix', 'utf8').split('\n').slice(1).map((line) => line.trim().split(/\s+/))
+      .filter((f) => f[7] === name && f[3] === '00010000').map((f) => f[6]);
+  } catch { return null; }
+}
+
+/** The socket inodes a process holds open, or null if unknown. */
+function socketInodes(pid) {
+  try {
+    const dir = `/proc/${pid}/fd`;
+    return new Set(fs.readdirSync(dir).map((fd) => { try { return fs.readlinkSync(`${dir}/${fd}`).match(/^socket:\[(\d+)\]$/)?.[1]; } catch { return null; } }).filter(Boolean));
+  } catch { return null; }
+}
+
+/**
+ * Display numbers for Bot screens: 100 to 299 by default. Low numbers belong to the machine's own desktops and
+ * seats (a shared host's session manager reclaims :10 to :20 for its seats, ending any X server found there).
+ * SWARM_DISPLAYS=from-to narrows the range (tests aim a foreign X server at the number the companion would take).
+ */
+export const DISPLAY_RANGE = (() => {
+  const m = String(process.env.SWARM_DISPLAYS ?? '').match(/^(\d+)-(\d+)$/);
+  const from = m ? Number(m[1]) : 100, to = m ? Number(m[2]) : 299;
+  return from >= 1 && to >= from && to < 10_000 ? { from, to } : { from: 100, to: 299 };
+})();
+
+/**
+ * A display number in [from, to] that isTaken(n) does not reject, starting at a random number and wrapping around,
+ * so companions started at the same moment rarely ask for the same one. Null when every number is taken.
+ */
+export function pickDisplay({ from = DISPLAY_RANGE.from, to = DISPLAY_RANGE.to, random = Math.random, isTaken }) {
+  const size = to - from + 1;
+  const start = Math.min(size - 1, Math.floor(random() * size));
+  for (let i = 0; i < size; i++) {
+    const n = from + ((start + i) % size);
+    if (!isTaken(n)) return n;
+  }
+  return null;
+}
+
+function freeDisplay(skip = new Set()) {
+  const n = pickDisplay({
+    isTaken: (n) => usedDisplays.has(n) || skip.has(n) || fs.existsSync(`/tmp/.X11-unix/X${n}`) || fs.existsSync(`/tmp/.X${n}-lock`)
+      // An X server whose lock file this process cannot see (its /tmp is private) still holds the abstract socket.
+      || !!unixListeners(`@/tmp/.X11-unix/X${n}`)?.length,
+  });
+  if (n === null) throw new Error('No free display number.');
+  return n;
+}
+
+
+/** The pid in an X server's lock file, or null. */
+function displayLockPid(n) {
+  try { return Number(fs.readFileSync(`/tmp/.X${n}-lock`, 'utf8').trim()) || null; } catch { return null; }
+}
+
+/**
+ * Start Xvfb on a display no one else holds. Another companion on the same machine (a second Bot computer, or tests
+ * running side by side) can pick the same free number at the same moment. The X lock file decides: only the Xvfb whose
+ * pid it names owns the display, and the loser exits. (Chrome's DevTools port is chosen by Chrome, not by the display
+ * number: see chromeStarter.)
+ */
+async function claimDisplay(startXvfb) {
+  const taken = new Set();
+  let failed = 0;
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const n = freeDisplay(taken);
+    taken.add(n);
+    usedDisplays.add(n);
+    const xvfb = startXvfb(`:${n}`);
+    let exited = false;
+    xvfb.once('exit', () => { exited = true; });
+    const ready = () => !exited && displayLockPid(n) === xvfb.pid && fs.existsSync(`/tmp/.X11-unix/X${n}`);
+    for (let i = 0; i < 50 && !exited && !ready(); i++) await sleep(100);
+    // Every listener on the display's abstract name must be our own Xvfb's, or X clients would reach another server.
+    const ours = () => {
+      const listeners = unixListeners(`@/tmp/.X11-unix/X${n}`), held = socketInodes(xvfb.pid);
+      return !listeners || !held || listeners.every((inode) => held.has(inode));
+    };
+    if (ready() && ours()) return { n, xvfb };
+    usedDisplays.delete(n);
+    const lockedByOther = displayLockPid(n) !== null && displayLockPid(n) !== xvfb.pid;
+    try { xvfb.kill('SIGKILL'); } catch { /* gone */ }
+    // Another X server holds the display (its lock, or its sockets with -nopn): try another number, at most 20.
+    // Xvfb failing with no other server in sight three times means it cannot start at all.
+    if (!lockedByOther && !unixListeners(`@/tmp/.X11-unix/X${n}`)?.length && ++failed >= 3) throw new Error('The virtual screen (Xvfb) did not start.');
   }
   throw new Error('No free display number.');
 }
 
 async function createScreen(botId) {
-  const n = freeDisplay();
-  usedDisplays.add(n);
+  const procs = [];
+  // -ac: the Bots' user (a different Unix user) may draw on this display; -nolisten tcp keeps it local.
+  const { n, xvfb } = await claimDisplay((display) => {
+    // -nopn: exit unless every local socket for the display is ours, rather than run half-reachable.
+    const p = spawn('Xvfb', [display, '-screen', '0', `${SCREEN_W}x${SCREEN_H}x24`, '-nolisten', 'tcp', '-nopn', '-ac'], { stdio: 'ignore' });
+    p.on('error', () => {});
+    return p;
+  });
+  procs.push(xvfb);
+  // A screen whose X server died cannot start Chrome again ("The platform failed to initialize"). Replace it on the
+  // next call instead of failing every call after it.
+  const life = { closing: false };
+  watchXServers();
+  xvfb.once('exit', (code, signal) => { if (!life.closing) { log(`Screen :${n} of Bot ${botId} lost its X server; it reopens on the next call. ${xServerLoss(xvfb.pid, code, signal)}`); lostScreens.add(botId); } });
+  // Is this screen's X server still running? (Its exit event can arrive after Chrome already failed on it.)
+  const xAlive = () => {
+    if (xvfb.exitCode !== null || xvfb.signalCode !== null) return false;
+    try { return !/^\d+ \(.*\) Z /.test(fs.readFileSync(`/proc/${xvfb.pid}/stat`, 'utf8')); } catch { return false; }
+  };
   const display = `:${n}`;
   const env = { ...process.env, DISPLAY: display };
-  const procs = [];
   const start = (cmd, args, e = env) => { const p = spawn(cmd, args, { env: e, stdio: 'ignore' }); p.on('error', () => {}); procs.push(p); return p; };
   try {
-    // -ac: the Bots' user (a different Unix user) may draw on this display; -nolisten tcp keeps it local.
-    start('Xvfb', [display, '-screen', '0', `${SCREEN_W}x${SCREEN_H}x24`, '-nolisten', 'tcp', '-ac']);
-    for (let i = 0; i < 50 && !fs.existsSync(`/tmp/.X11-unix/X${n}`); i++) await sleep(100);
-    if (!fs.existsSync(`/tmp/.X11-unix/X${n}`)) throw new Error('The virtual screen (Xvfb) did not start.');
     if (have('xfwm4')) start('xfwm4', ['--compositor=off']);
     if (have('xfdesktop')) start('dbus-run-session', ['--', 'xfdesktop', '--disable-wm-check']);
     const botDir = path.join(AGENT_HOME, 'bots', botId);
     const profile = path.join(AGENT_HOME, 'profiles', botId);
     const [mc, ma] = asAgent('mkdir', ['-p', botDir, profile]);
     await exec(mc, ma);
-    // Chrome's DevTools port for Playwright: on loopback only, one per screen.
-    const cdpPort = 9200 + n;
-    const cdpUp = () => fetch(`http://127.0.0.1:${cdpPort}/json/version`, { signal: AbortSignal.timeout(1500) }).then((r) => r.ok, () => false);
+    // Chrome's DevTools endpoint for Playwright: on loopback only, on the port this screen's own Chrome chose, and
+    // answered by that same Chrome (its browser id), never by whatever else holds the port after it exited.
+    const cdpUp = async (run) => {
+      if (!run?.port) return false;
+      try {
+        const r = await fetch(`http://127.0.0.1:${run.port}/json/version`, { signal: AbortSignal.timeout(1500) });
+        return r.ok && String((await r.json())?.webSocketDebuggerUrl ?? '').endsWith(run.browserPath);
+      } catch { return false; }
+    };
     const smallShm = smallDevShm();
     const chrome = chromeStarter({
-      label: botId, cdpUp, log,
+      label: botId, cdpUp, log, closing: () => life.closing,
       // A Chrome left behind by an earlier companion (crash or restart) may still hold this profile on another
       // display, and a profile restored on a new machine (an archived VM) keeps a lock naming the old host.
       // Either makes a new Chrome hand off to it or refuse the profile. This profile belongs to this Bot alone.
@@ -2347,16 +2691,25 @@ async function createScreen(botId) {
         await exec(rc, ra).catch(() => {});
       },
       launch: () => {
-        const [c, a] = asAgent('env', [`DISPLAY=${display}`, CHROME, `--user-data-dir=${profile}`, `--remote-debugging-port=${cdpPort}`, '--remote-debugging-address=127.0.0.1',
+        const [c, a] = asAgent('env', [`DISPLAY=${display}`, CHROME, `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1',
           '--no-first-run', '--no-default-browser-check', '--password-store=basic', '--disable-features=Translate,MediaRouter', '--hide-crash-restore-bubble',
           '--window-position=0,0', `--window-size=${SCREEN_W},${SCREEN_H}`, '--start-maximized', ...(smallShm ? ['--disable-dev-shm-usage'] : []), ...(NO_SANDBOX ? ['--no-sandbox'] : []), 'about:blank']);
         // stderr is kept (bounded, redacted) so a failed start logs why; stdout carries nothing useful.
         return spawn(c, a, { env, stdio: ['ignore', 'ignore', 'pipe'] });
       },
     });
+    // Chrome cannot run on a display whose X server is gone. Nothing ran on the page yet, so the call moves to a
+    // new screen (screenFor reopens it) instead of failing.
+    const screenLost = () => Object.assign(new Error(`The virtual screen ${display} stopped.`), { screenLost: true });
     const ensureChrome = async () => {
-      if (await cdpUp()) return;
-      await chrome.ensure();
+      if (!xAlive()) throw screenLost();
+      if (chrome.port && await cdpUp(chrome.current)) return;
+      try { await chrome.ensure(); }
+      catch (e) {
+        for (let i = 0; i < 5 && xAlive(); i++) await sleep(100);
+        if (!xAlive()) throw screenLost();
+        throw e;
+      }
       // Give Chrome the keyboard too: a window manager on a virtual screen doesn't always focus new windows.
       const ids = (await exec('xdotool', ['search', '--onlyvisible', '--class', '[Cc]hrome'], { env }).catch(() => Buffer.from(''))).toString().trim().split('\n').filter(Boolean);
       if (ids.length) await exec('xdotool', ['windowactivate', ids.at(-1)], { env }).catch(() => {});
@@ -2364,30 +2717,59 @@ async function createScreen(botId) {
     let mcp = null;
     let mcpStarting = null;
     // One Playwright per Bot, even when the warm-up and the first task ask at the same moment.
+    // Playwright attaches to the DevTools port of the Chrome running now; a restarted Chrome has a new port.
     const getMcp = async () => {
-      if (mcp && !mcp.dead) return mcp;
+      const endpoint = `http://127.0.0.1:${chrome.port}`;
+      if (mcp && !mcp.dead && mcp.endpoint === endpoint) return mcp;
       return (mcpStarting ??= (async () => {
+        if (mcp && !mcp.dead) {
+          log(`Playwright for ${botId} restarts: Chrome's DevTools endpoint changed (${mcp.endpoint} -> ${endpoint}, Chrome restarted).`);
+          mcp.closedHere = true;
+          mcp.close();
+        }
         const out = path.join(DATA_DIR, 'playwright', botId);
         fs.mkdirSync(out, { recursive: true });
-        mcp = await new McpProcess(PLAYWRIGHT_MCP, ['--cdp-endpoint', `http://127.0.0.1:${cdpPort}`, '--output-dir', out, '--image-responses', 'allow',
+        mcp = await new McpProcess(PLAYWRIGHT_MCP, ['--cdp-endpoint', endpoint, '--output-dir', out, '--image-responses', 'allow',
           '--timeout-settle', String(bounded(process.env.SWARM_BROWSER_SETTLE_MS ?? '150', 150, 0, 2000)),
           ...(process.env.SWARM_BROWSER_FAST !== '0' ? CLOUD_MCP_ARGS : [])], out).init();
+        mcp.endpoint = endpoint;
+        const started = mcp;
+        started.proc.on('exit', (code, signal) => { if (!started.closedHere) log(`Playwright for ${botId} stopped (${signal ? `signal ${signal}` : `code ${code}`}); it restarts on the next call.`); });
         return mcp;
       })().finally(() => { mcpStarting = null; }));
     };
     let browserQueue = Promise.resolve();
-    const browser = (tool, args = {}) => {
+    const browser = (tool, args = {}, opts = {}) => {
       const queued = performance.now();
-      const p = serialCommand(browserQueue, () => browserCall(tool, args, performance.now() - queued));
+      const p = serialCommand(browserQueue, () => browserCall(tool, args, performance.now() - queued, opts));
       browserQueue = p.catch(() => {});
       return p;
     };
-    const browserCall = async (tool, args = {}, queueMs = 0) => {
+    /**
+     * The first call on a Chrome that replaced the one this Bot used last (Chrome or its screen stopped): pages open
+     * then are gone. If Chrome restored tabs and the current one is its blank startup tab, select the restored tab
+     * holding the Bot's last page, so the call acts there. The returned note tells the Bot what happened.
+     */
+    const afterRestart = async (mcp, lastUrl) => {
+      let picked = null;
+      try {
+        const listed = await mcp.request('tools/call', { name: 'browser_tabs', arguments: { action: 'list' } }, 20_000);
+        picked = restoredTab((listed?.content ?? []).filter((c) => c.type === 'text').map((c) => c.text).join('\n'), lastUrl);
+        if (picked) await mcp.request('tools/call', { name: 'browser_tabs', arguments: { action: 'select', index: picked.index } }, 20_000);
+      } catch { /* the call itself reports the browser's state */ }
+      log(`Browser of Bot ${botId} restarted since its last call${picked ? `; selected the restored tab ${picked.url}` : ''}.`);
+      return `Note: the browser restarted since the last browser action (it was closed, or Chrome or its screen stopped), so pages open then were closed${picked ? `; the restored tab ${picked.url} is now current` : ''}. A form sent just before may not have completed: check the page before sending it again.`;
+    };
+    const browserCall = async (tool, args = {}, queueMs = 0, { warm = false } = {}) => {
       if (!BROWSER_TOOLS.has(tool)) throw new Error(`Unknown browser tool ${tool}.`);
       if (!PLAYWRIGHT_MCP) throw new Error('The browser tools are not installed on this computer yet (it updates on its next restart). For now, use open_browser and the computer_* tools.');
       const started = performance.now();
       await ensureChrome();
       const mcp = await getMcp();
+      const runPid = chrome.current?.pid;
+      const before = lastBrowser.get(botId);
+      // The warm-up call leaves this to the Bot's own first call, which gets the note.
+      const restartNote = !warm && before?.pid && before.pid !== runPid ? await afterRestart(mcp, before.url) : '';
       const readyMs = performance.now() - started;
       const sent = performance.now();
       const r = await mcp.request('tools/call', { name: tool, arguments: args }, 150_000);
@@ -2422,6 +2804,12 @@ async function createScreen(botId) {
       const captcha = r?._meta?.swarm ? r._meta.swarm.captcha ?? null : !r?.isError && (PAGE_CHANGING.has(tool) || tool === 'browser_snapshot') ? await detectCaptcha().catch(() => null) : null;
       // The generated Playwright code is noise for the Bot (and costs tokens): keep the result and the page.
       content = content.map((c) => (c.type === 'text' ? { ...c, text: c.text.replace(/### Ran Playwright code\n```js\n[\s\S]*?\n```\n?/g, '').trim() } : c)).filter((c) => c.type !== 'text' || c.text);
+      if (!warm) {
+        const texts = content.filter((c) => c.type === 'text').map((c) => c.text).join('\n');
+        const url = texts.match(/^- Loading URL: (\S+)/m)?.[1] ?? texts.match(/^- Page URL: (\S+)/m)?.[1] ?? before?.url ?? null;
+        lastBrowser.set(botId, { pid: runPid, url });
+      }
+      if (restartNote) content.unshift({ type: 'text', text: restartNote });
       return { content, isError: !!r?.isError, captcha, timing: { ...r?._meta?.swarm?.timing, queueMs, readyMs, mcpRoundTripMs: performance.now() - sent, companionMs: performance.now() - started } };
     };
     /** The CAPTCHA (kind, url, title) on the Bot's current page, or null. */
@@ -2435,19 +2823,20 @@ async function createScreen(botId) {
       return found?.kind ? found : null;
     };
     // Warm start: Chrome and Playwright come up in the background, so the first browser action is quick.
-    const warm = () => { if (PLAYWRIGHT_MCP) browser('browser_tabs', { action: 'list' }).catch((e) => log(`Browser warm-up for ${botId}: ${e.message}`)); };
+    const warm = () => { if (PLAYWRIGHT_MCP) browser('browser_tabs', { action: 'list' }, { warm: true }).catch((e) => log(`Browser warm-up for ${botId}: ${e.message}`)); };
     const openUrl = async (url) => {
       if (PLAYWRIGHT_MCP) return void (await browser('browser_navigate', { url }));
       // An older VM image without Playwright: open the page in the Bot's Chrome directly.
       await ensureChrome();
-      const [c, a] = asAgent('env', [`DISPLAY=${display}`, CHROME, `--user-data-dir=${profile}`, `--remote-debugging-port=${cdpPort}`, ...(NO_SANDBOX ? ['--no-sandbox'] : []), url]);
+      const [c, a] = asAgent('env', [`DISPLAY=${display}`, CHROME, `--user-data-dir=${profile}`, ...(NO_SANDBOX ? ['--no-sandbox'] : []), url]);
       spawn(c, a, { env, stdio: 'ignore' }).on('error', () => {});
     };
     const d = new Desktop(makeLinuxBackend({ display, open: openUrl }), { cwd: botDir, env, user: RUN_AS || undefined });
     await d.init();
-    log(`Screen ${display} ready for Bot ${botId}${PLAYWRIGHT_MCP ? '' : ' (Playwright not found: browser tools unavailable)'}`);
-    return { botId, n, display, profile, procs, desktop: d, browser, detectCaptcha, warm, closeBrowser: () => mcp?.close() };
+    log(`Screen ${display} ready for Bot ${botId} (Xvfb pid ${xvfb.pid})${PLAYWRIGHT_MCP ? '' : ' (Playwright not found: browser tools unavailable)'}`);
+    return { botId, n, display, profile, procs, life, desktop: d, browser, detectCaptcha, warm, closeBrowser: () => { if (mcp) { mcp.closedHere = true; mcp.close(); } } };
   } catch (e) {
+    life.closing = true;
     for (const p of procs.reverse()) { try { p.kill('SIGKILL'); } catch { /* gone */ } }
     usedDisplays.delete(n);
     throw e;
@@ -2459,6 +2848,7 @@ function screenFor(botId) {
   // A screen still shutting down holds this Bot's profile: reopen only after it is gone.
   const shutting = closingScreens.get(botId);
   if (shutting) return shutting.then(() => screenFor(botId));
+  if (lostScreens.delete(botId) && screens.has(botId)) return closeScreen(botId).then(() => screenFor(botId));
   let p = screens.get(botId);
   if (!p) {
     // Low on memory: first close the least recently used idle browser of another Bot.
@@ -2485,6 +2875,7 @@ async function shutScreen(botId, p) {
   const s = await p.catch(() => null);
   screenLeases.delete(botId);
   if (!s) return;
+  if (s.life) s.life.closing = true;
   s.desktop.stopScreencasts();
   s.closeBrowser?.();
   // Let Chrome shut down in order (cookies and session written) before its display goes away.
@@ -2717,7 +3108,14 @@ async function handleDesktop(msg) {
       } else if (method === 'captcha') result = { captcha: await (await screenFor(params.botId)).detectCaptcha() };
       else if (method === 'browser') {
         const tool = String(params.tool ?? '');
-        result = await (await screenFor(params.botId)).browser(tool, params.args && typeof params.args === 'object' ? params.args : {});
+        const args = params.args && typeof params.args === 'object' ? params.args : {};
+        // A screen whose X server died fails before the tool runs: reopen the screen and run the call there, once.
+        result = await (await screenFor(params.botId)).browser(tool, args).catch(async (e) => {
+          if (!e?.screenLost) throw e;
+          log(`${e.message} Reopening the screen of Bot ${params.botId} for this call.`);
+          lostScreens.add(params.botId);
+          return (await screenFor(params.botId)).browser(tool, args);
+        });
         log(`${params.botId} ${tool}`);
       }
       else if (method === 'screencast.stop' && !screens.has(params.botId)) result = {};
@@ -2869,6 +3267,10 @@ if (IS_MAIN && NATIVE_COMMANDS) {
   process.stdin.on('end', () => { if (!stopping) void shutdown(0); });
 }
 let backoff = 1000;
+/** After timers ran late: the ping waiting for Swarm's answer on the current connection, if any. */
+let wakeCheck = null;
+let wakePings = 0;
+const WAKE_ANSWER_MS = 3_000;
 
 function connect() {
   if (stopping) return;
@@ -2886,6 +3288,14 @@ function connect() {
   ws.onmessage = (ev) => {
     let msg;
     try { msg = JSON.parse(typeof ev.data === 'string' ? ev.data : Buffer.from(ev.data).toString()); } catch { return; }
+    if (msg.type === 'pong') {
+      if (wakeCheck && wakeCheck.ws === ws && msg.id === wakeCheck.id) {
+        clearTimeout(wakeCheck.timer);
+        log(`Timers ran ${wakeCheck.late} (this process was paused or starved, or the clock was set); Swarm still answers on this connection, so it stays open.`);
+        wakeCheck = null;
+      }
+      return;
+    }
     if (msg.type === 'welcome') {
       binaryFrames = msg.binaryFrames === true;
       backoff = 1000;
@@ -2959,6 +3369,7 @@ function connect() {
     }
   };
   ws.onclose = (ev) => {
+    if (wakeCheck?.ws === ws) { clearTimeout(wakeCheck.timer); wakeCheck = null; }
     controller?.abort(new Error('Local desktop control disconnected'));
     const cleanup = localBrowser?.closeAll();
     if (desktop) desktop.pendingInput.length = 0;
@@ -2985,12 +3396,33 @@ function connect() {
 // A cloud VM that was suspended, or a Mac that slept, wakes with a dead connection: notice the clock
 // jump and reconnect now instead of waiting for the server's ping to time out.
 if (IS_MAIN && reconnectsOnWake({ multi: MULTI, localDevice: LOCAL_DEVICE })) {
-  watchForWake(() => {
-    if (!socket || stopping) return;
-    log('Woke up after a pause; reconnecting.');
-    backoff = 1000;
-    agentActivity?.setConnected(false);
-    try { socket.close(); } catch { /* */ }
+  // Timers that ran late mean a wake from sleep or suspend (the connection is likely dead), or only that this process
+  // was paused or starved for a while (the connection is fine, and closing it would fail every action in flight).
+  // A cloud VM companion asks Swarm over the same connection first and reconnects only if it does not answer in
+  // time. The native Mac reconnects at once, as before.
+  watchForWake((gap, monotonicGap) => {
+    if (!socket || stopping || wakeCheck) return;
+    if (!MULTI) {
+      log('Woke up after a pause; reconnecting.');
+      backoff = 1000;
+      agentActivity?.setConnected(false);
+      try { socket.close(); } catch { /* */ }
+      return;
+    }
+    const ws = socket;
+    const late = `${(gap / 1000).toFixed(1)} s apart (monotonic clock: ${(monotonicGap / 1000).toFixed(1)} s)`;
+    const id = ++wakePings;
+    const reconnect = (why) => {
+      if (wakeCheck?.id === id) { clearTimeout(wakeCheck.timer); wakeCheck = null; }
+      if (socket !== ws || stopping) return;
+      log(`Woke up after a pause (a 1 s timer ran ${late}) and ${why}; reconnecting.`);
+      backoff = 1000;
+      agentActivity?.setConnected(false);
+      try { ws.close(); } catch { /* */ }
+    };
+    if (ws.readyState !== WebSocket.OPEN) return reconnect('the connection was not open');
+    wakeCheck = { id, ws, late, timer: setTimeout(() => reconnect(`Swarm did not answer within ${WAKE_ANSWER_MS / 1000} s`), WAKE_ANSWER_MS) };
+    try { ws.send(JSON.stringify({ type: 'ping', id })); } catch { reconnect('the connection could not send'); }
   });
 }
 

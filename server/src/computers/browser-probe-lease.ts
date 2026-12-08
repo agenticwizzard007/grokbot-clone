@@ -6,16 +6,34 @@ import { randomUUID } from 'node:crypto';
 /** A short-lived, host-local lease made only by the explicit test-account probe.
  * It prevents the normal idle sweeper from suspending a VM halfway through a no-model benchmark.
  * No HTTP route creates these files and no production database rows are changed.
+ * Only a well-formed lease counts: a known mode, a UUID run, a private regular file owned by this process,
+ * an expiry at most PROBE_LEASE_MS ahead (the probe renews it every minute), and a fixed start time, so
+ * renewals can keep a VM awake for at most PROBE_MAX_MS in total.
  */
-export function browserProbeActive(databasePath: string, userId: string, at = Date.now()): boolean {
-  if (!/^[A-Za-z0-9_-]{1,128}$/.test(userId)) return false;
+export const PROBE_LEASE_MS = 20 * 60_000;
+export const PROBE_MAX_MS = 60 * 60_000;
+const SKEW_MS = 60_000;
+export type ProbeLeaseMode = 'live' | 'isolated';
+export interface ProbeLease { runId: string; mode: ProbeLeaseMode; startedAt: number; expiresAt: number }
+
+export function probeLease(databasePath: string, userId: string, at = Date.now()): ProbeLease | null {
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(userId)) return null;
   try {
     const file = path.join(path.dirname(databasePath), 'browser-latency-probes', `${userId}.json`);
-    if (fs.statSync(file).size > 1024) return false;
+    const stat = fs.lstatSync(file);
+    if (!stat.isFile() || stat.size > 1024 || (stat.mode & 0o077) || (process.getuid && stat.uid !== process.getuid())) return null;
     const lease = JSON.parse(fs.readFileSync(file, 'utf8'));
-    return typeof lease.runId === 'string' && Number.isFinite(lease.expiresAt)
-      && lease.expiresAt > at && lease.expiresAt <= at + 30 * 60_000;
-  } catch { return false; }
+    if (typeof lease?.runId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(lease.runId)) return null;
+    if (lease.mode !== 'live' && lease.mode !== 'isolated') return null;
+    if (!Number.isFinite(lease.expiresAt) || lease.expiresAt <= at || lease.expiresAt > at + PROBE_LEASE_MS + SKEW_MS) return null;
+    if (!Number.isFinite(lease.startedAt) || lease.startedAt > at + SKEW_MS || at - lease.startedAt > PROBE_MAX_MS) return null;
+    return { runId: lease.runId, mode: lease.mode, startedAt: lease.startedAt, expiresAt: lease.expiresAt };
+  } catch { return null; }
+}
+
+export function browserProbeActive(databasePath: string, userId: string, at = Date.now(), mode?: ProbeLeaseMode): boolean {
+  const lease = probeLease(databasePath, userId, at);
+  return !!lease && (!mode || lease.mode === mode);
 }
 
 // A host-local control channel to the process that owns the production companion WebSocket.
@@ -60,11 +78,9 @@ export async function startBrowserProbeBridge(databasePath: string, dispatch: Di
       if (Object.keys(extra).length || typeof userId !== 'string' || typeof runId !== 'string' || typeof slot !== 'string' || typeof action !== 'string'
           || !/^[A-Za-z0-9_-]{1,128}$/.test(userId) || !/^[a-f0-9-]{36}$/.test(runId ?? '')
           || !actions.has(action as ProbeAction) || !/^(warm|cold-\d{1,2})$/.test(slot)) return reply(400,{error:'Unsupported probe action.'});
-      const file = path.join(dir,`${userId}.json`);
-      if (!browserProbeActive(databasePath,userId)) return reply(403,{error:'A live test-account probe lease is required.'});
-      const stat = fs.statSync(file);
-      const lease = JSON.parse(fs.readFileSync(file,'utf8'));
-      if ((stat.mode & 0o077) || stat.uid !== process.getuid?.() || lease.runId !== runId || lease.mode !== 'live') return reply(403,{error:'Invalid live probe capability.'});
+      const lease = probeLease(databasePath,userId);
+      if (!lease) return reply(403,{error:'A live test-account probe lease is required.'});
+      if (lease.runId !== runId || lease.mode !== 'live') return reply(403,{error:'Invalid live probe capability.'});
       const key = `${userId}/${runId}`;
       if (busy.has(key)) return reply(409,{error:'A probe action is already in flight.'});
       const botId = `probe_${runId}_${slot}`;
@@ -87,8 +103,7 @@ export async function startBrowserProbeBridge(databasePath: string, dispatch: Di
   // A crashed client cannot hold browsers indefinitely. Idle-close is also retained on the VM.
   const sweep = setInterval(() => {
     for (const [id,entry] of opened) {
-      let current = false;
-      try { current = browserProbeActive(databasePath,entry.userId) && JSON.parse(fs.readFileSync(path.join(dir,`${entry.userId}.json`),'utf8')).runId === entry.runId; } catch {}
+      const current = probeLease(databasePath,entry.userId)?.runId === entry.runId;
       if (!current && !busy.has(`${entry.userId}/${entry.runId}`)) {
         opened.delete(id); void dispatch(entry.userId,entry.botId,'close').catch(() => {});
       }
