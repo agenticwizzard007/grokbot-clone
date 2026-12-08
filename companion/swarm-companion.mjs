@@ -270,12 +270,13 @@ export class AgentActivity {
 }
 
 /** Notice a clock jump (the computer slept, or the VM was frozen) and call onWake. Returns a stop function. */
-export function watchForWake(onWake, { tickMs = 1_000, jumpMs = 5_000, now = Date.now, setIntervalFn = setInterval, clearIntervalFn = clearInterval } = {}) {
-  let tick = now();
+export function watchForWake(onWake, { tickMs = 1_000, jumpMs = 5_000, now = Date.now, monotonic = () => performance.now(), setIntervalFn = setInterval, clearIntervalFn = clearInterval } = {}) {
+  let tick = now(), mono = monotonic();
   const timer = setIntervalFn(() => {
-    const t = now();
-    if (t - tick > jumpMs) onWake(t - tick);
-    tick = t;
+    const t = now(), m = monotonic();
+    // The monotonic gap tells a stalled process (both gaps long) from a wall clock that was stepped (monotonic ~1 s).
+    if (t - tick > jumpMs) onWake(t - tick, m - mono);
+    tick = t; mono = m;
   }, tickMs);
   timer?.unref?.();
   return () => clearIntervalFn(timer);
@@ -3266,6 +3267,10 @@ if (IS_MAIN && NATIVE_COMMANDS) {
   process.stdin.on('end', () => { if (!stopping) void shutdown(0); });
 }
 let backoff = 1000;
+/** After timers ran late: the ping waiting for Swarm's answer on the current connection, if any. */
+let wakeCheck = null;
+let wakePings = 0;
+const WAKE_ANSWER_MS = 3_000;
 
 function connect() {
   if (stopping) return;
@@ -3283,6 +3288,14 @@ function connect() {
   ws.onmessage = (ev) => {
     let msg;
     try { msg = JSON.parse(typeof ev.data === 'string' ? ev.data : Buffer.from(ev.data).toString()); } catch { return; }
+    if (msg.type === 'pong') {
+      if (wakeCheck && wakeCheck.ws === ws && msg.id === wakeCheck.id) {
+        clearTimeout(wakeCheck.timer);
+        log(`Timers ran ${wakeCheck.late} (this process was paused or starved, or the clock was set); Swarm still answers on this connection, so it stays open.`);
+        wakeCheck = null;
+      }
+      return;
+    }
     if (msg.type === 'welcome') {
       binaryFrames = msg.binaryFrames === true;
       backoff = 1000;
@@ -3356,6 +3369,7 @@ function connect() {
     }
   };
   ws.onclose = (ev) => {
+    if (wakeCheck?.ws === ws) { clearTimeout(wakeCheck.timer); wakeCheck = null; }
     controller?.abort(new Error('Local desktop control disconnected'));
     const cleanup = localBrowser?.closeAll();
     if (desktop) desktop.pendingInput.length = 0;
@@ -3382,12 +3396,33 @@ function connect() {
 // A cloud VM that was suspended, or a Mac that slept, wakes with a dead connection: notice the clock
 // jump and reconnect now instead of waiting for the server's ping to time out.
 if (IS_MAIN && reconnectsOnWake({ multi: MULTI, localDevice: LOCAL_DEVICE })) {
-  watchForWake(() => {
-    if (!socket || stopping) return;
-    log('Woke up after a pause; reconnecting.');
-    backoff = 1000;
-    agentActivity?.setConnected(false);
-    try { socket.close(); } catch { /* */ }
+  // Timers that ran late mean a wake from sleep or suspend (the connection is likely dead), or only that this process
+  // was paused or starved for a while (the connection is fine, and closing it would fail every action in flight).
+  // A cloud VM companion asks Swarm over the same connection first and reconnects only if it does not answer in
+  // time. The native Mac reconnects at once, as before.
+  watchForWake((gap, monotonicGap) => {
+    if (!socket || stopping || wakeCheck) return;
+    if (!MULTI) {
+      log('Woke up after a pause; reconnecting.');
+      backoff = 1000;
+      agentActivity?.setConnected(false);
+      try { socket.close(); } catch { /* */ }
+      return;
+    }
+    const ws = socket;
+    const late = `${(gap / 1000).toFixed(1)} s apart (monotonic clock: ${(monotonicGap / 1000).toFixed(1)} s)`;
+    const id = ++wakePings;
+    const reconnect = (why) => {
+      if (wakeCheck?.id === id) { clearTimeout(wakeCheck.timer); wakeCheck = null; }
+      if (socket !== ws || stopping) return;
+      log(`Woke up after a pause (a 1 s timer ran ${late}) and ${why}; reconnecting.`);
+      backoff = 1000;
+      agentActivity?.setConnected(false);
+      try { ws.close(); } catch { /* */ }
+    };
+    if (ws.readyState !== WebSocket.OPEN) return reconnect('the connection was not open');
+    wakeCheck = { id, ws, late, timer: setTimeout(() => reconnect(`Swarm did not answer within ${WAKE_ANSWER_MS / 1000} s`), WAKE_ANSWER_MS) };
+    try { ws.send(JSON.stringify({ type: 'ping', id })); } catch { reconnect('the connection could not send'); }
   });
 }
 

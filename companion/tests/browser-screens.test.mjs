@@ -16,7 +16,7 @@ const probeModule = fileURLToPath(new URL('../../scripts/browser-latency-probe.m
 // Each probe runs in its own process: it owns an isolated server database and companion.
 const runner = `
 import readline from 'node:readline';
-import { startProbe, resultText, probeChrome } from ${JSON.stringify(probeModule)};
+import { startProbe, resultText, probeChrome, processTree } from ${JSON.stringify(probeModule)};
 const say = o => console.log('@@' + JSON.stringify(o));
 const probe = await startProbe();
 const nav = async () => resultText(await probe.browser('browser_navigate', { url: probe.url }));
@@ -28,6 +28,35 @@ for await (const line of readline.createInterface({ input: process.stdin })) {
   if (line === 'logs') say({ logs: probe.logs() });
   if (line === 'killchrome') { const chrome = await probeChrome(probe); if (chrome?.pid) process.kill(chrome.pid, 'SIGKILL'); say({ killed: chrome?.pid ?? 0, port: chrome?.port ?? 0 }); }
   if (line === 'port') say({ port: probe.screen()?.port ?? 0 });
+  if (line === 'ended') say({ ended: probe.connectionsEnded() });
+  // A call that would take 30 s is in flight when the companion and everything it started are killed.
+  if (line === 'lose') {
+    const started = Date.now();
+    const call = probe.browser('browser_wait_for', { text: 'text that never appears', time: 30 });
+    await new Promise(r => setTimeout(r, 1500));
+    const tree = processTree(probe.companionPid());
+    for (const pid of tree) { try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } }
+    const killedAt = Date.now();
+    try { await call; say({ lost: false }); }
+    catch (e) {
+      const failedIn = Date.now() - killedAt;
+      // The next call fails at once too, saying the computer is not running.
+      const next = await probe.browser('browser_snapshot').then(() => '', e2 => e2.message);
+      say({ lost: true, failedIn, total: Date.now() - started, error: e.message, next });
+    }
+  }
+  // Pause the companion process alone (as a starved or stopped process would be) for longer than its 5 s wake
+  // threshold. "deaf": this server then does not answer for 5 s, as after a real suspend the old connection would not.
+  if (line.startsWith('freeze ')) {
+    const [, ms, deaf] = line.split(' ');
+    const pid = probe.companionPid();
+    process.kill(pid, 'SIGSTOP');
+    await new Promise(r => setTimeout(r, Number(ms)));
+    process.kill(pid, 'SIGCONT');
+    if (deaf) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5000);
+    await new Promise(r => setTimeout(r, deaf ? 4000 : 5000));
+    say({ frozen: true });
+  }
   if (line === 'close') { await probe.close(); say({ closed: true }); process.exit(0); }
 }`;
 
@@ -183,6 +212,71 @@ exec ${JSON.stringify(realXvfb)} "$@"
   assert.notEqual(ready.display, foreign, 'the companion moved on to a display of its own');
   c.send('nav');
   assert.equal((await c.next()).nav, true);
+  c.send('close');
+  assert.deepEqual(await c.next(), { closed: true });
+});
+
+test('a companion whose timers ran late keeps a connection Swarm still answers on, so actions in flight are not lost', { timeout: 120000 }, async t => {
+  // A process paused or starved for over 5 s sees its 1 s timer run late, which also happens on a wake from sleep or
+  // suspend. Closing the connection then failed the action in flight ("Your computer disconnected") and every call
+  // in the next second ("isn't running yet"). The companion now asks Swarm first, and keeps a connection that answers.
+  const c = startRunner();
+  t.after(() => c.kill());
+  const ready = await c.next();
+  assert.equal(ready.ready, true, ready.error);
+  c.send('freeze 6500');
+  assert.deepEqual(await c.next(), { frozen: true });
+  c.send('nav');
+  const after = await c.next();
+  assert.equal(after.nav, true, `the next call works: ${after.error ?? ''}`);
+  assert.equal(after.restarted, false, 'the browser kept running');
+  c.send('logs');
+  const { logs } = await c.next();
+  assert.match(logs, /Timers ran (\d+\.\d) s apart \(monotonic clock: (\d+\.\d) s\) \(this process was paused or starved, or the clock was set\); Swarm still answers on this connection, so it stays open\./, logs.slice(-3000));
+  // Paused, not a clock change: the monotonic clock saw the pause too.
+  assert.ok(Number(logs.match(/monotonic clock: (\d+\.\d) s/)[1]) > 5, logs.slice(-3000));
+  assert.doesNotMatch(logs, /Woke up after a pause/);
+  c.send('ended');
+  assert.deepEqual((await c.next()).ended, [], 'the connection never ended');
+  c.send('close');
+  assert.deepEqual(await c.next(), { closed: true });
+});
+
+test('a companion whose timers ran late reconnects when Swarm does not answer on the old connection', { timeout: 120000 }, async t => {
+  // After a real wake the old connection is usually dead: no answer within 3 s means reconnect, as before.
+  const c = startRunner();
+  t.after(() => c.kill());
+  const ready = await c.next();
+  assert.equal(ready.ready, true, ready.error);
+  c.send('freeze 6500 deaf');
+  assert.deepEqual(await c.next(), { frozen: true });
+  c.send('logs');
+  const { logs } = await c.next();
+  assert.match(logs, /Woke up after a pause \(a 1 s timer ran \d+\.\d s apart \(monotonic clock: \d+\.\d s\)\) and Swarm did not answer within 3 s; reconnecting\./, logs.slice(-3000));
+  c.send('ended');
+  const { ended } = await c.next();
+  assert.equal(ended.length, 1, JSON.stringify(ended));
+  assert.match(ended[0].by, /the companion closed it/);
+  c.send('nav');
+  const after = await c.next();
+  assert.equal(after.nav, true, `a call after the reconnect works: ${after.error ?? ''}`);
+  c.send('close');
+  assert.deepEqual(await c.next(), { closed: true });
+});
+
+test('a call in flight when the companion dies fails within seconds, with the companion\'s whole output and how it ended', { timeout: 120000 }, async t => {
+  const c = startRunner();
+  t.after(() => c.kill());
+  const ready = await c.next();
+  assert.equal(ready.ready, true, ready.error);
+  c.send('lose');
+  const r = await c.next();
+  assert.equal(r.lost, true, 'the call failed');
+  assert.ok(r.failedIn < 3000, `it failed ${r.failedIn} ms after the companion died, not at a timeout`);
+  assert.match(r.error, /Your computer disconnected or access was revoked\.|The companion exited during this browser call|The connection to the companion closed during this browser call/);
+  assert.match(r.error, /--- server: companion connections that ended ---\n\S+ code 1006: connection lost without a close frame/);
+  assert.match(r.error, /--- full companion output \(\d+ characters\) ---\n[^]*Swarm companion [^]*Screen :\d+ ready for Bot latency-probe/);
+  assert.match(r.next, /isn't running yet[^]*--- companion process: exited \(signal SIGKILL\)/);
   c.send('close');
   assert.deepEqual(await c.next(), { closed: true });
 });

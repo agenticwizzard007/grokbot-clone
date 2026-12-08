@@ -179,7 +179,7 @@ export async function startProbe({ companion = fileURLToPath(new URL('../compani
   const extension = source === 'src' ? 'ts' : 'js';
   const load = name => import(pathToFileURL(path.join(rootSource,`server/${source}/${name}.${extension}`)).href);
   const {db} = await load('db');
-  const {localProvider,createPairing,attachCompanionSocket,waitForCompanion,dropCompanion} = await load('computers/local');
+  const {localProvider,createPairing,attachCompanionSocket,waitForCompanion,dropCompanion,companionCloses} = await load('computers/local');
   db.prepare('INSERT INTO users(id,email,name,created_at) VALUES (?,?,?,?)').run('latency-fixture','probe@example.invalid','Fixture',Date.now());
   const pairing = createPairing('latency-fixture');
   attachCompanionSocket(server);
@@ -188,6 +188,9 @@ export async function startProbe({ companion = fileURLToPath(new URL('../compani
   const url = `http://${host}:${server.address().port}`;
   let child, stopRemote, logs = '';
   const screenLines = [];
+  // The companion's whole output (up to 4 MB, then its last 4 MB) and how its process ended, for failure reports.
+  let output = '', exited = null;
+  const keep = d => { output += d; if (output.length > 4_000_000) output = output.slice(-4_000_000); };
   const screens = new Map();
   let closing;
   const close = () => closing ??= (async () => {
@@ -220,7 +223,9 @@ export async function startProbe({ companion = fileURLToPath(new URL('../compani
     }
     // Each Bot's current screen, from the companion's own launch log (kept apart from the bounded log tail).
     let pending = '';
+    child?.on('exit', (code, signal) => { exited = {code, signal, at:new Date().toISOString()}; });
     child?.stdout.on('data', d => {
+      keep(d);
       logs = (logs + d).slice(-8000);
       const lines = (pending + d).split('\n'); pending = lines.pop();
       for (const line of lines) {
@@ -233,13 +238,42 @@ export async function startProbe({ companion = fileURLToPath(new URL('../compani
         if (chrome && screens.has(chrome[1])) screens.get(chrome[1]).port = Number(chrome[2]);
       }
     });
-    child?.stderr.on('data', d => { logs = (logs + d).slice(-8000); });
+    child?.stderr.on('data', d => { keep(d); logs = (logs + d).slice(-8000); });
     if (!await waitForCompanion('latency-fixture',connectTimeoutMs ?? 15000)) {
       const detail = remote ? await stopRemote?.diagnostics?.() : probeDiagnostics(logs,[pairing]);
       throw new Error(`Companion did not connect. Companion stderr: ${detail || '(empty)'}${remote ? '\nVM egress rejects new connections to Fly private IPv6 (fdaa::/16), including this fixture port. Use --live to measure through the production companion WebSocket without changing the firewall.' : ''}`);
     }
   } catch(e) { try { await close(); } catch(cleanupError) { throw new AggregateError([e,cleanupError],`${e.message}; cleanup: ${cleanupError.message}`); } throw e; }
+  const closes = () => companionCloses?.('latency-fixture') ?? [];
+  const processState = () => !child ? 'remote companion' : exited ? `exited (${exited.signal ? `signal ${exited.signal}` : `code ${exited.code}`}) at ${exited.at}` : `running (pid ${child.pid})`;
+  // Everything known about the companion: its process, how the server saw its connections end, and its whole output.
+  const report = () => `\n--- companion process: ${processState()} ---\n--- server: companion connections that ended ---\n${closes().map(c => `${new Date(c.at).toISOString()} code ${c.code}${c.reason ? ` "${c.reason}"` : ''}: ${c.by}`).join('\n') || 'none'}\n--- full companion output (${output.length} characters) ---\n${probeDiagnostics(output,[pairing])}`;
+  // A companion that died is reported with its exit code or signal: wait briefly for Node to collect it (a process
+  // that is still running, rather than dead and not yet collected, adds no wait).
+  const settleExit = async (ms = 2000) => {
+    for (const end = Date.now() + ms; child && !exited && Date.now() < end; await sleep(50)) {
+      let state = 'gone';
+      try { state = fs.readFileSync(`/proc/${child.pid}/stat`, 'utf8').match(/\) (\S)/)?.[1] ?? 'gone'; } catch { /* gone */ }
+      if (state !== 'Z' && state !== 'gone') return;
+    }
+  };
+  const lostConnection = /disconnected|isn't running|isn't connected|didn't respond in time|connection changed|companion exited|connection to the companion closed/i;
   const rpc = async (method, params = {}, botId = 'latency-probe') => {
+    // A call fails at once, with the full report, if the companion exits or its connection closes meanwhile; it
+    // never waits for a timeout on a companion that is gone.
+    const closedBefore = closes().length;
+    const work = rpcOnce(method, params, botId);
+    work.catch(() => {});
+    let watch;
+    const gone = new Promise((_, reject) => { watch = setInterval(() => {
+      if (exited) reject(new Error(`The companion exited during this ${method} call: ${processState()}.`));
+      else if (closes().length > closedBefore) { const c = closes().at(-1); reject(new Error(`The connection to the companion closed during this ${method} call (code ${c.code}: ${c.by}).`)); }
+    }, 200); });
+    try { return await Promise.race([work, gone]); }
+    catch (e) { if (lostConnection.test(String(e?.message))) { await settleExit(); e.message += report(); } throw e; }
+    finally { clearInterval(watch); }
+  };
+  const rpcOnce = async (method, params, botId) => {
     db.prepare('INSERT OR IGNORE INTO bots(id,user_id,name,created_at,updated_at) VALUES (?,?,?,?,?)').run(botId,'latency-fixture','Fixture',Date.now(),Date.now());
     if (method === 'close') return localProvider.resetScreen('latency-fixture',botId);
     const screen = await localProvider.screen('latency-fixture',botId);
@@ -264,7 +298,7 @@ export async function startProbe({ companion = fileURLToPath(new URL('../compani
       return {result:r,ms:performance.now()-start};
     } finally { signal('SIGCONT'); }
   } : undefined;
-  return {url, rpc, close, suspendedNavigation, logs:() => logs, screenLines:() => [...screenLines], screen:(botId='latency-probe') => screens.get(botId) ?? null, browser: async (tool,args={},botId) => {
+  return {url, rpc, close, suspendedNavigation, logs:() => logs, report, lostConnection:() => !!exited || closes().length > 0, connectionsEnded:closes, companionPid:() => child?.pid ?? null, screenLines:() => [...screenLines], screen:(botId='latency-probe') => screens.get(botId) ?? null, browser: async (tool,args={},botId) => {
     const r = await rpc('browser',{tool,args},botId);
     assert.equal(!!r.isError, false, resultText(r)); return r;
   }};

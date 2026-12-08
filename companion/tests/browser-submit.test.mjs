@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import http from 'node:http';
+import fs from 'node:fs';
 import { once } from 'node:events';
 import { startProbe, resultText, probeChrome } from '../../scripts/browser-latency-probe.mjs';
 
@@ -32,7 +33,12 @@ test('slow form submits: click, type submit and press Enter each POST once and s
           timers.delete(timer);
           // The Chrome the companion launched for this Bot, by the pid Chrome reports for itself.
           const chrome = await probeChrome(probe);
-          if (chrome?.pid) { process.kill(chrome.pid, 'SIGKILL'); killed.push(chrome.pid); } else killed.push(0);
+          // Only that Chrome: its command line names this probe's profile and DevTools port 0. A pid that is not it
+          // (late, or reused) is never signalled; it is recorded as 0 and the test fails saying so.
+          let args = '';
+          try { args = fs.readFileSync(`/proc/${chrome?.pid}/cmdline`, 'utf8'); } catch { /* gone */ }
+          const ours = chrome?.pid && /--user-data-dir=[^\0]*swarm-browser-probe-/.test(args) && args.includes('--remote-debugging-port=0');
+          if (ours) { process.kill(chrome.pid, 'SIGKILL'); killed.push(chrome.pid); } else killed.push(0);
         }, after ? 60 : 300);
         timers.add(timer);
         return;
@@ -72,7 +78,9 @@ test('slow form submits: click, type submit and press Enter each POST once and s
     return port;
   };
   // What the companion said about this Bot's screen and Chrome (starts, restarts, exits, a lost X server).
-  const companionLog = () => `\n--- companion log ---\n${probe.logs().split('\n').filter(line => /Chrome for|Screen :|screen|Playwright/.test(line)).slice(-15).join('\n')}`;
+  // Once the companion exited or its connection closed, everything: its process, how the server saw the connection
+  // end, and its whole output.
+  const companionLog = () => probe.lostConnection() ? probe.report() : `\n--- companion log ---\n${probe.logs().split('\n').filter(line => /Chrome for|Screen :|screen|Playwright/.test(line)).slice(-15).join('\n')}`;
   // When a wait fails, say what the browser looked like: which tabs, and whether the current one was drawing.
   const diagnose = async error => {
     const tabs = await probe.rpc('browser', { tool: 'browser_tabs', args: { action: 'list' } }).then(resultText, e => e.message);
