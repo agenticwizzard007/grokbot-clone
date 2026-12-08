@@ -29,9 +29,10 @@ after(async () => {
 
 const BOT = 'coordinator';
 const frame = page => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-async function open(t, { touch = false, running = false } = {}) {
+async function open(t, { touch = false, running = false, steerEnabled = running } = {}) {
   const { page, fixture, errors } = await fixturePage(browser, { width: touch ? 390 : 1280, height: 900 }, touch ? { isMobile: true, hasTouch: true } : {});
   const requests = [];
+  const rows = [], receipts = new Map(), claimedUploads = new Set();
   t.after(async () => {
     requests.forEach(r => r.release());
     await page.context().close();
@@ -40,7 +41,8 @@ async function open(t, { touch = false, running = false } = {}) {
   for (const bot of fixture.bots) bot.onboarding = { status: 'active', revision: 1 };
   fixture.respond = async ({ path, method, request }) => {
     if (path === '/api/bots' && method === 'GET') return { json: { bots: fixture.bots, live: [],
-      ...(running ? { composer: { turnSteer: 'on', enterSteers: 'on' } } : {}) } };
+      ...(steerEnabled ? { composer: { turnSteer: 'on', enterSteers: 'on' } } : {}) } };
+    if (path === `/api/bots/${BOT}/rows`) return { json: { generation: 1, rows } };
     if (path === `/api/bots/${BOT}/messages` && method === 'POST') {
       const body = request.postDataJSON();
       let release;
@@ -50,10 +52,15 @@ async function open(t, { touch = false, running = false } = {}) {
       const seq = requests.length;
       const response = await wait;
       if (response) return response;
+      if (receipts.has(body.submissionId)) return { json: receipts.get(body.submissionId) };
+      if ((body.attachments ?? []).some(id => claimedUploads.has(id))) return { status: 409, json: { error: 'An attachment was already sent' } };
+      (body.attachments ?? []).forEach(id => claimedUploads.add(id));
       const steerId = body.mode === 'steer' ? `steer-${seq}` : undefined;
-      return { json: { submissionId: body.submissionId, jobIds: steerId ? [] : [`job-${seq}`], steerId,
+      const receipt = { submissionId: body.submissionId, jobIds: steerId ? [] : [`job-${seq}`], steerId,
         row: { botId: BOT, generation: 1, seq, updatedSeq: seq, kind: 'message', createdAt: Date.now(),
-          body: { type: 'message', role: 'user', text: body.text, ...(steerId ? { steerId } : {}) } } } };
+          body: { type: 'message', role: 'user', text: body.text, ...(steerId ? { steerId } : {}) } } };
+      receipts.set(body.submissionId, receipt); rows.push(receipt.row);
+      return { json: receipt };
     }
     if (method === 'POST' && (path.endsWith('/read') || path === '/api/usage/connections/refresh')) return { json: { ok: true } };
     return null;
@@ -63,11 +70,12 @@ async function open(t, { touch = false, running = false } = {}) {
   await input.waitFor();
   await page.locator('.model-pill[aria-busy="false"]').waitFor();
   await page.evaluate(() => document.fonts.ready);
-  if (running) {
-    await page.evaluate(botId => window.__store.setState(state => ({ live: { ...state.live,
-      [botId]: { botId, isRunning: true, startedAt: Date.now(), activity: null, awaiting: null } } })), BOT);
-    await page.locator('.composer.is-steering').waitFor();
-  }
+  const setRunning = async isRunning => {
+    await page.evaluate(({ botId, isRunning }) => window.__store.setState(state => ({ live: { ...state.live,
+      [botId]: { botId, isRunning, startedAt: isRunning ? Date.now() : null, activity: null, awaiting: null } } })), { botId: BOT, isRunning });
+    await frame(page);
+  };
+  if (running) await setRunning(true);
   const received = async count => {
     const deadline = Date.now() + 3000;
     while (requests.length < count && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
@@ -88,11 +96,13 @@ async function open(t, { touch = false, running = false } = {}) {
     }
   };
   const accepted = async index => {
+    const response = page.waitForResponse(r => r.url().endsWith(`/api/bots/${BOT}/messages`) && r.request().postDataJSON()?.submissionId === requests[index].body.submissionId);
     requests[index].release();
-    await page.locator('.bubble.is-user', { hasText: requests[index].body.text }).waitFor();
+    await response;
+    await page.locator('.bubble.is-user', { hasText: requests[index].body.text }).first().waitFor();
     await frame(page);
   };
-  return { page, input, requests, received, type, submit, accepted };
+  return { page, input, requests, received, type, submit, accepted, setRunning, rows };
 }
 
 for (const [name, options, action, mode] of [
@@ -215,4 +225,95 @@ test('an account change cancels queued submissions', async t => {
   const response = c.page.waitForResponse(r => r.url().endsWith(`/api/bots/${BOT}/messages`));
   c.requests[0].release(); await response; await frame(c.page);
   assert.equal(c.requests.length, 1, 'the old account must not send B');
+});
+
+test('photo A reserves its attachment so quick text B can steer without reusing it', async t => {
+  const c = await open(t, { running: true });
+  await c.page.route('**/api/uploads', route => route.fulfill({ json: { upload: {
+    id: 'upload-photo', botId: BOT, filename: 'photo.png', mimeType: 'image/png', kind: 'image', size: 68,
+  } } }));
+  await c.page.locator('input[type=file]').setInputFiles({ name: 'photo.png', mimeType: 'image/png',
+    buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64') });
+  await c.page.locator('.attach-chip.is-ready').waitFor();
+  await c.type('Caption A'); await c.submit('Enter'); await c.received(1);
+  await c.submit('Enter'); // The original photo plus caption must not submit twice.
+  await c.type('Text B'); await c.submit('Enter');
+  await c.accepted(0); await c.received(2);
+  assert.deepEqual(c.requests[0].body.attachments, ['upload-photo']);
+  assert.deepEqual(c.requests[1].body.attachments ?? [], [], 'B must not claim A\'s upload');
+  assert.equal(c.requests[1].body.mode, 'steer', 'A\'s file does not force text B to queue');
+  await c.accepted(1);
+  assert.deepEqual(c.requests.map(r => r.body.text), ['Caption A', 'Text B']);
+  assert.equal(await c.input.inputValue(), '');
+});
+
+for (const failing of ['A', 'B']) test(`failed ${failing} preserves every unsent message with C queued`, async t => {
+  const c = await open(t);
+  await c.type('Message A'); await c.submit('Enter'); await c.received(1);
+  await c.type('Message B'); await c.submit('Enter');
+  await c.type('Message C'); await c.submit('Enter');
+  if (failing === 'B') { await c.accepted(0); await c.received(2); }
+  const index = failing === 'A' ? 0 : 1;
+  c.requests[index].release({ status: 503, json: { error: 'Test send failed' } });
+  await c.page.locator('.composer__error').waitFor();
+  const recovery = c.page.getByRole('region', { name: 'Messages to retry' });
+  await recovery.waitFor({ timeout: 3000 });
+  assert.deepEqual(await recovery.locator('li p').allTextContents(), failing === 'A' ? ['Message A', 'Message B', 'Message C'] : ['Message B', 'Message C']);
+  assert.equal(await c.input.inputValue(), 'Message C');
+  assert.equal(c.requests.length, index + 1, 'failure stops automatic sends');
+  await recovery.getByRole('button', { name: 'Retry messages' }).click();
+  await c.received(index + 2);
+  assert.equal(c.requests[index + 1].body.submissionId, c.requests[index].body.submissionId, 'retry the uncertain request with its original ID');
+  for (let retry = index + 1; retry < 4; retry++) {
+    await c.received(retry + 1); await c.accepted(retry);
+  }
+  assert.deepEqual(c.requests.slice(index + 1).map(r => r.body.text), failing === 'A' ? ['Message A', 'Message B', 'Message C'] : ['Message B', 'Message C']);
+  assert.equal(await recovery.count(), 0);
+  assert.equal(await c.input.inputValue(), '');
+});
+
+test('acknowledged text can be submitted again while a later send is pending', async t => {
+  const c = await open(t);
+  await c.type('Message A'); await c.submit('Enter'); await c.received(1);
+  await c.type('Message B'); await c.submit('Enter');
+  await c.accepted(0); await c.received(2);
+  await c.type('Message A'); await c.submit('Enter'); await c.submit('Enter');
+  await c.accepted(1); await c.received(3); await c.accepted(2);
+  assert.deepEqual(c.requests.map(r => r.body.text), ['Message A', 'Message B', 'Message A']);
+  assert.notEqual(c.requests[0].body.submissionId, c.requests[2].body.submissionId);
+});
+
+test('reload restores queued drafts and requires an explicit retry without duplicating A', async t => {
+  const c = await open(t);
+  await c.type('Message A'); await c.submit('Enter'); await c.received(1);
+  await c.type('Message B'); await c.submit('Enter');
+  await c.type('Message C'); await c.submit('Enter');
+  await c.page.reload(); await c.input.waitFor(); await frame(c.page);
+  await c.page.locator('.model-pill[aria-busy="false"]').waitFor();
+  assert.equal(await c.input.inputValue(), 'Message C', 'restore the editable draft');
+  const recovery = c.page.getByRole('region', { name: 'Messages to retry' });
+  assert.deepEqual(await recovery.locator('li p').allTextContents(), ['Message A', 'Message B', 'Message C']);
+  assert.equal(c.requests.length, 1, 'reload must not submit anything');
+  // A reached the server, but its old page never received the acknowledgement.
+  c.requests[0].release();
+  await recovery.getByRole('button', { name: 'Retry messages' }).click();
+  await c.received(2);
+  assert.equal(c.requests[1].body.submissionId, c.requests[0].body.submissionId);
+  for (let i = 1; i < 4; i++) { await c.received(i + 1); await c.accepted(i); }
+  assert.deepEqual(c.rows.map(r => r.body.text), ['Message A', 'Message B', 'Message C'], 'exactly one durable receipt per message');
+  await c.page.reload(); await c.input.waitFor();
+  await c.page.locator('.model-pill[aria-busy="false"]').waitFor();
+  assert.equal(await c.input.inputValue(), '');
+  assert.equal(await recovery.count(), 0);
+});
+
+for (const action of ['Enter', 'Control+Enter']) test(`queued ${action} uses the run state when actually sent`, async t => {
+  const c = await open(t, { steerEnabled: true });
+  await c.type('Message A'); await c.submit('Enter'); await c.received(1);
+  await c.type('Message B'); await c.submit(action);
+  await c.setRunning(true);
+  await c.accepted(0); await c.received(2);
+  assert.equal(c.requests[0].body.mode, undefined);
+  assert.equal(c.requests[1].body.mode, action === 'Enter' ? 'steer' : 'queue');
+  await c.accepted(1);
 });

@@ -24,3 +24,12 @@
 
 /* B12.2 bubble tags on the person's messages. */
 .bubble__steer-tag { display: block; margin-top: 2px; font-size: 12px; line-height: 16px; font-weight: 500; opacity: 0.8; }
+
+.composer__recovery {
+  max-width: var(--content-width, 960px); margin: 0 auto 8px; padding: 10px 12px; border-radius: 12px;
+  background: var(--color-bg-tertiary); color: var(--color-text-primary); font-size: 13px; line-height: 18px;
+}
+.composer__recovery ol { max-height: 20vh; overflow: auto; padding-left: 20px; margin: 0 0 8px; }
+.composer__recovery li { margin-bottom: 6px; overflow-wrap: anywhere; }
+.composer__recovery p { margin: 0; white-space: pre-wrap; }
+.composer__recovery .link-btn { min-height: 44px; }

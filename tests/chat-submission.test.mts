@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { acknowledgeSubmission, beginSubmission, pendingSubmission } from '../web/src/lib/chatSubmission.js';
+import { composerSendMode, readComposerQueue, writeComposerQueue, type ComposerSend } from '../web/src/lib/composerQueue.js';
 
 const original = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
 afterEach(() => {
@@ -67,4 +68,51 @@ test('only matching durable steer or queue receipts acknowledge a draft', async 
     { ...queued, row: { ...queued.row, botId: 'another-bot' } }, { ...steer, status: 'dropped' }, { ...steer, steerId: 'another-steer' }]) {
     assert.throws(() => requireSubmissionReceipt(bad, sent), /text is still here/);
   }
+});
+
+const queued = (id: string, originalText: string): ComposerSend => ({ id, originalText, attachmentIds: [], attachmentNames: [],
+  intent: { enter: true, mod: false, coarse: false } });
+
+test('queued snapshots retain their order, attachments and draft without crossing accounts, bots or tabs', () => {
+  storage();
+  const a = { ...queued('send-a', 'Caption A'), attachmentIds: ['photo-a'], attachmentNames: ['photo.png'] };
+  const b = queued('send-b', 'Message B');
+  writeComposerQueue('account:bot', [a, b], 'Unsubmitted edit');
+  assert.deepEqual(readComposerQueue('account:bot'), { messages: [a, b], draft: 'Unsubmitted edit' });
+  assert.equal(readComposerQueue('other:bot').messages.length, 0);
+  assert.equal(readComposerQueue('account:other-bot').messages.length, 0);
+  assert.equal(pendingSubmission('account:bot'), null, 'restoring a queue does not begin submission');
+  writeComposerQueue('account:bot', [b], 'Message B');
+  assert.deepEqual(readComposerQueue('account:bot').messages, [b], 'acknowledged snapshots leave recovery storage');
+  storage();
+  assert.equal(readComposerQueue('account:bot').messages.length, 0);
+});
+
+test('queue storage failures keep the previous snapshots intact', () => {
+  const fixture = storage();
+  const a = queued('send-a', 'Message A'), b = queued('send-b', 'Message B');
+  writeComposerQueue('account:bot', [a], a.originalText);
+  fixture.setItem = () => { throw new Error('Storage full'); };
+  assert.throws(() => writeComposerQueue('account:bot', [a, b], b.originalText), /Unable to save these messages/);
+  assert.deepEqual(readComposerQueue('account:bot').messages, [a]);
+});
+
+test('retrying a saved snapshot reuses its ID even after another submission used the retry slot', () => {
+  storage();
+  const a = beginSubmission('account:bot', 'Caption A', ['photo-a']);
+  const b = beginSubmission('account:bot', 'Message B');
+  assert.notEqual(a.id, b.id);
+  assert.deepEqual(beginSubmission('account:bot', a.text, a.attachments, a.id), a);
+  assert.deepEqual(pendingSubmission('account:bot'), a);
+});
+
+test('deferred keyboard sends resolve current run state and flags, and only their own files force queueing', () => {
+  const b = queued('send-b', 'Message B');
+  const on = { turnSteer: 'on', enterSteers: 'on' } as const;
+  assert.equal(composerSendMode(b, on, false), undefined);
+  assert.equal(composerSendMode(b, on, true), 'steer');
+  assert.equal(composerSendMode(b, { ...on, enterSteers: 'off' }, true), 'queue');
+  assert.equal(composerSendMode(b, { ...on, turnSteer: 'off' }, true), undefined);
+  assert.equal(composerSendMode({ ...b, attachmentIds: ['photo-b'] }, on, true), 'queue');
+  assert.equal(composerSendMode({ ...b, intent: 'queue' }, on, true), 'queue');
 });
