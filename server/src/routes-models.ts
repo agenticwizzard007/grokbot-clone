@@ -10,7 +10,8 @@ import { Hono } from 'hono';
 import { db } from './db.js';
 import { env } from './env.js';
 import { requireUser, type AuthVars } from './lib/auth.js';
-import { defaultModel, hasModelAccess, modelAccessByBot, llmProvider, openrouterModels, type ModelInfo } from './lib/llm.js';
+import { defaultModel, hasModelAccess, modelAccessByBot, llmProvider, modelInfo, openrouterModels, type ModelInfo } from './lib/llm.js';
+import { withUsage } from './usage-context.js';
 import { verifyDirectKey } from './settings.js';
 import { getBotRow } from './store.js';
 import { ANALYTICS_RANGES, botAnalytics, type AnalyticsRange } from './analytics.js';
@@ -115,6 +116,29 @@ modelsApi.put('/models/favourites', async (c) => {
   if (!ids) return c.json({ error: 'ids must be a list of model ids' }, 400);
   db.prepare('UPDATE users SET favorite_models=? WHERE id=?').run(JSON.stringify(ids), c.get('user').id);
   return c.json({ favourites: ids });
+});
+
+async function modelDefaultView() {
+  const id = defaultModel();
+  const provider = llmProvider();
+  const info = provider.endsWith('-cli') ? await modelInfo(id, true, AbortSignal.timeout(3_000)) : undefined;
+  const name = info?.name ?? (id === 'codex/default' ? 'Codex CLI default' : id === 'claude/default' ? 'Claude Code default' : id);
+  return { provider, id: info?.id ?? id, name };
+}
+
+// A new Bot has no binding yet and starts on the account default.
+modelsApi.get('/models/default', async (c) => {
+  c.header('Cache-Control', 'no-store');
+  return c.json(await withUsage({ userId: c.get('user').id }, modelDefaultView));
+});
+
+/** Read-only default for this Bot, using the same provider scope and catalog as a new run. */
+modelsApi.get('/bots/:id/model-default', async (c) => {
+  const userId = c.get('user').id;
+  const bot = getBotRow(c.req.param('id'));
+  if (!bot || bot.user_id !== userId) return c.json({ error: 'not found' }, 404);
+  c.header('Cache-Control', 'no-store');
+  return c.json(await withUsage({ userId, botId: bot.id }, modelDefaultView));
 });
 
 // ---------- provider icons: OpenRouter's, fetched once and served from here ----------

@@ -1,0 +1,26 @@
+import fs from 'node:fs';
+import { db } from '../../server/src/db.js';
+import { createBot } from '../../server/src/bots.js';
+import { appendRow } from '../../server/src/store.js';
+import { nativeSearchLog } from '../../server/src/agent/native-search.js';
+import { nativeSearchObserver } from '../../companion/cli-bridge.mjs';
+import { recordToolResult } from '../../server/src/activity/events.js';
+import '../../server/src/accounts.js';
+const now = Date.now(), userId = 'layout-owner', jobId = 'search-result-fixture';
+db.prepare('INSERT INTO users(id,email,name,created_at) VALUES(?,?,?,?)').run(userId, 'search-details@example.test', 'Search details fixture', now);
+db.prepare('INSERT INTO auth_sessions(token,user_id,created_at,expires_at) VALUES(session_hash(?),?,?,?)').run('layout-test-token', userId, now, now + 3600_000);
+const bot = createBot(userId, { name: 'Quinn', isPrimary: true });
+appendRow(bot.id, 'message', { type: 'message', role: 'user', text: 'Find the reference.', jobId });
+const log = nativeSearchLog(bot.id, { audience: 'user', jobId });
+const observe = nativeSearchObserver('claude', search => log.observe(search));
+observe({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'WebSearch', id: 'search', input: { query: 'reference' } }] } });
+observe({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'search', content: [{ type: 'text', text: 'Found reference https://example.test/source?token=synthetic-secret' }] }] } });
+// Codex exec 0.167.1 exposes the optional plural `results` field on WebSearchItem.
+const codex = nativeSearchObserver('codex', search => log.observe(search));
+codex({ type: 'item.completed', item: { type: 'web_search', id: 'codex-search', query: 'codex reference', action: { type: 'search', query: 'codex reference' }, results: [{ title: 'Codex reference', url: 'https://example.test/codex?token=synthetic-secret' }] } });
+log.observe({ id: 'no-payload', query: 'no provider payload', status: 'completed' });
+const read = appendRow(bot.id, 'tool-call', { type: 'tool-call', name: 'fetch_url', callId: 'read', label: 'Read reference', status: 'done', args: { url: 'https://example.test/source' }, jobId });
+recordToolResult(userId, bot.id, read.generation, read.seq, 'Reference page content. password=synthetic-secret');
+appendRow(bot.id, 'message', { type: 'message', role: 'assistant', text: 'Reference checked.', jobId });
+fs.writeFileSync(process.env.PHONE_QA_FIXTURE_FILE!, JSON.stringify({ userId, bot }));
+db.close();

@@ -222,7 +222,7 @@ function GeneralTab({ bot, onClose, draft: generalDraft, setDraft }: { bot: Bot;
   return <form id="pb-general-form" className="cfg-page pb-general" onSubmit={event => { event.preventDefault(); if (!saving) void save(); }}>
     <Field label="Name" htmlFor="cfg-name"><input id="cfg-name" className="text-input" value={draft.name} maxLength={60} onChange={e => put('name', e.target.value)} aria-invalid={!nameOk} /></Field>
     <Field label="Role" htmlFor="cfg-label"><input id="cfg-label" className="text-input" value={draft.label} maxLength={40} onChange={e => put('label', e.target.value)} /></Field>
-    <Field label="Model"><BotModelField value={draft.model} onChange={chooseModel} detail={supportedEfforts.length && selectedEffort ? effortLabel(selectedEffort, modelInfo) : ''} /></Field>
+    <Field label="Model"><BotModelField key={`model:${billingRevision}:${bot.model}`} botId={bot.id} value={draft.model} onChange={chooseModel} detail={supportedEfforts.length && selectedEffort ? effortLabel(selectedEffort, modelInfo) : ''} /></Field>
     <BotRunsOn bot={bot} onChange={() => setBillingRevision(n => n + 1)} />
     <BotPlanAccount key={`account:${billingRevision}`} bot={bot} />
     <BotBackupPlan key={`backup:${billingRevision}`} bot={bot} />

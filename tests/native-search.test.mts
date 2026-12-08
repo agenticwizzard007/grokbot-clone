@@ -13,6 +13,7 @@ const { createBot } = await import('../server/src/bots.js');
 const { nativeSearchLog } = await import('../server/src/agent/native-search.js');
 const { listRows } = await import('../server/src/store.js');
 const { botActivity } = await import('../server/src/activity/events.js');
+const { hub } = await import('../server/src/lib/hub.js');
 db.prepare('INSERT INTO users(id,email,name,created_at) VALUES (?,?,?,?)').run('search_fixture', 'search@example.test', 'Search fixture', Date.now());
 after(() => { db.close(); fs.rmSync(temp, { recursive: true, force: true }); });
 
@@ -76,6 +77,57 @@ test('native searches appear once in tool and activity logs and unfinished searc
   another.observe({ ...first, status: 'completed' });
   const calls = listRows(bot.id).filter(row => row.body.type === 'tool-call').map(row => (row.body as any).callId);
   assert.equal(new Set(calls).size, 3);
+});
+
+for (const provider of ['codex', 'claude']) test(`${provider}: native search results survive the runner, transport and persisted activity`, () => {
+  const bot = createBot('search_fixture', { name: `${provider} result fixture` });
+  const log = nativeSearchLog(bot.id, { audience: 'user' });
+  const seen: any[] = [];
+  const streamed: any[] = [];
+  const off = hub.subscribe('search_fixture', event => { if (event.type === 'activity' && event.event.botId === bot.id) streamed.push(event.event); });
+  const observe = nativeSearchObserver(provider, search => {
+    const validated = validateNativeSearch(search);
+    seen.push(validated); log.observe(validated);
+  });
+  const result = [{ type: 'text', text: 'Reference https://example.test/source?token=synthetic-secret' }];
+  if (provider === 'codex') {
+    observe({ type: 'item.started', item: { type: 'web_search', id: 'result', query: 'reference' } });
+    observe({ type: 'item.completed', item: { type: 'web_search', id: 'result', results: result } });
+  } else {
+    observe({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'WebSearch', id: 'result', input: { query: 'reference' } }] } });
+    observe({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'result', content: result }] } });
+  }
+  assert.match(seen.at(-1)?.result ?? '', /example.test\/source/);
+  assert.doesNotMatch(JSON.stringify(seen), /synthetic-secret/);
+  const activity = botActivity('search_fixture', bot.id);
+  assert.equal(activity.length, 1);
+  assert.match(activity[0].result ?? '', /example.test\/source/);
+  assert.match(activity[0].result ?? '', /\[redacted\]/);
+  assert.equal(activity[0].status, 'done');
+  off();
+  assert.equal(streamed.at(-1)?.result, activity[0].result);
+  assert.doesNotMatch(JSON.stringify(streamed), /synthetic-secret/);
+});
+
+test('search result validation bounds payloads and redacts structured secrets before storage truncation', () => {
+  for (const result of [{ text: 'wrong transport type' }, 'x'.repeat(1024 * 1024 + 1)]) {
+    assert.equal(validateNativeSearch({ id: 's', status: 'completed', result }), undefined);
+  }
+  const bot = createBot('search_fixture', { name: 'Failed search result' });
+  const result = JSON.stringify({ password: 'synthetic secret with spaces', text: 'Search unavailable. '.repeat(2000) });
+  nativeSearchLog(bot.id, { audience: 'user' }).observe({ id: 'failure', status: 'failed', result });
+  const event = botActivity('search_fixture', bot.id)[0];
+  assert.equal(event.status, 'error');
+  assert.equal(event.resultTruncated, true);
+  assert.match(event.result ?? '', /Search unavailable/);
+  assert.match(event.result ?? '', /\[redacted\]/);
+  assert.doesNotMatch(event.result ?? '', /synthetic secret/);
+});
+
+test('native search with no provider payload explicitly reports unavailable results', () => {
+  const bot = createBot('search_fixture', { name: 'No search payload' });
+  nativeSearchLog(bot.id, { audience: 'user' }).observe({ id: 'empty', status: 'completed', query: 'reference' });
+  assert.match(botActivity('search_fixture', bot.id)[0].result ?? '', /provider did not return search results/i);
 });
 
 

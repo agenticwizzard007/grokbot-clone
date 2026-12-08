@@ -1190,12 +1190,16 @@ export function claudeReplyPreview(onText) {
 /** Native search is reporting only; Swarm action execution still goes through MCP. */
 export function nativeSearchObserver(provider, onSearch, onProgress) {
   const searches = new Map();
-  const report = (id, status, query) => {
+  const report = (id, status, query, result) => {
     if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,256}$/.test(id)) return;
     const previous = searches.get(id);
     if (!previous && searches.size >= 512) return;
     if (previous && previous.status !== 'in_progress') return;
     const search = { id, status, ...(typeof query === 'string' ? { query: query.slice(0, 2000) } : previous?.query !== undefined ? { query: previous.query } : {}) };
+    if (status !== 'in_progress' && result != null) {
+      const text = typeof result === 'string' ? result : JSON.stringify(result);
+      search.result = text.length <= 1024 * 1024 ? text : 'Search result exceeded the display limit.';
+    }
     if (JSON.stringify(search) === JSON.stringify(previous)) return;
     searches.set(id, search);
     if (!previous) onProgress?.('searching');
@@ -1205,7 +1209,7 @@ export function nativeSearchObserver(provider, onSearch, onProgress) {
     if (provider === 'codex') {
       if (!['item.started', 'item.updated', 'item.completed'].includes(event?.type) || event.item?.type !== 'web_search') return;
       const item = event.item;
-      report(item.id, event.type === 'item.completed' ? (item.status === 'failed' ? 'failed' : 'completed') : 'in_progress', item.query ?? item.action?.query ?? item.action?.queries?.join('; '));
+      report(item.id, event.type === 'item.completed' ? (item.status === 'failed' ? 'failed' : 'completed') : 'in_progress', item.query ?? item.action?.query ?? item.action?.queries?.join('; '), item.results);
       return;
     }
     const partial = event?.type === 'stream_event' ? event.event : undefined;
@@ -1213,7 +1217,7 @@ export function nativeSearchObserver(provider, onSearch, onProgress) {
     if (!Array.isArray(event?.message?.content)) return;
     for (const block of event.message.content) {
       if (event.type === 'assistant' && block?.type === 'tool_use' && block.name === 'WebSearch') report(block.id, 'in_progress', block.input?.query);
-      if (event.type === 'user' && block?.type === 'tool_result' && searches.has(block.tool_use_id)) report(block.tool_use_id, block.is_error ? 'failed' : 'completed');
+      if (event.type === 'user' && block?.type === 'tool_result' && searches.has(block.tool_use_id)) report(block.tool_use_id, block.is_error ? 'failed' : 'completed', undefined, block.content);
     }
   };
 }
