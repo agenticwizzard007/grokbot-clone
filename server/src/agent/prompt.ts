@@ -23,19 +23,22 @@ import { uiAdaptEnabled } from '../ui/flags.js';
 import { uiToolsOffered } from './ui-runtime.js';
 import { handoffPrompt } from './handoff-prompt.js';
 import { enabled as handoffsEnabled } from '../handoffs/db.js';
+import { functionSchemas } from './tools.js';
 
-const QUESTION_CARD_INSTRUCTIONS = `Question cards (when ask_user is available):
+const questionCardInstructions = (configuring: boolean) => `Question cards:
 - When the user explicitly asks you to ask a question, or you need their decision before continuing, call ask_user to show a question card. A plain-text question does not create a card or appear in Waiting on you.
-- For a yes/no question, set options to ["Yes", "No"]. For multiple choice, supply the concrete choices. If the user says "before doing anything", make ask_user your first action. After calling it, end your turn and wait for their answer; continue the task when the answer arrives.
+- For a yes/no question, set options to ["Yes", "No"]. For multiple choice, supply the concrete choices. ${configuring ? 'For an initial interview request to ask a question "before doing anything", make ask_user your first action. After a substantive answer or correction, call save_agent_setup to persist the revised specification before asking the next question.' : 'If the user says "before doing anything", make ask_user your first action.'} After calling ask_user, end your turn and wait for their answer; continue the task when the answer arrives.
 - Keep rhetorical questions, quoted questions and questions in text the user asked you to draft in ordinary prose. Do not create cards for them or invent decisions to block otherwise clear work.`;
 
-export async function systemPrompt(userId: string, botId: string, jobId?:string): Promise<string> {
+export async function systemPrompt(userId: string, botId: string, jobId?:string, offeredTools?: readonly { name?: string }[]): Promise<string> {
   const bot = getBotRow(botId);
   const user = db.prepare('SELECT * FROM users WHERE id=?').get(userId) as any;
   const setup = getSetup(botId);
   const currentSource = currentUserMessageRef(userId, botId, jobId);
   const appearance = uiPromptSection({ offered: uiToolsOffered({ userId, botId, jobId }) }) + (uiAdaptEnabled(db, userId) && uiToolsOffered({ userId, botId, jobId }) ? DASHBOARD_SUGGESTION_PROMPT : '');
-  const nativeState = [QUESTION_CARD_INSTRUCTIONS, asksBeforeEveryAction(userId) ? MAX_APPROVAL_INSTRUCTIONS : '', platformContext(userId, botId),coordinationPrompt(userId,botId,jobId),
+  const tools = offeredTools ?? functionSchemas(botId, { userId, jobId, depth: 0 });
+  const questionCards = tools.some(tool => tool.name === 'ask_user') ? questionCardInstructions(!!setup && setup.onboarding.status !== 'active') : '';
+  const nativeState = [questionCards, asksBeforeEveryAction(userId) ? MAX_APPROVAL_INSTRUCTIONS : '', platformContext(userId, botId),coordinationPrompt(userId,botId,jobId),
     setup && setup.onboarding.status !== 'active' ? '' : learningContext(userId,botId,jobId),
     handoffPrompt(bot.kind !== 'room' && (!setup || setup.onboarding.status === 'active') && handoffsEnabled(userId))].filter(Boolean).join('\n\n');
   if (setup && setup.onboarding.status !== 'active') {

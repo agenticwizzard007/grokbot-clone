@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Hono } from 'hono';
-import { mockCliProvider, modelTools, usesCodeMode, codeModeAction } from './fixtures/real-cli-provider.mjs';
+import { mockCliProvider, modelTools, usesCodeMode, codeModeAction, offeredTools as cliOfferedTools } from './fixtures/real-cli-provider.mjs';
 
 // Isolated accounts and database. Official CLI binaries use an offline model
 // fixture; these tests verify routing and persistence, not live model behavior.
@@ -15,21 +15,28 @@ Object.assign(process.env, {
   SESSION_SECRET: 'question-fixture', COMPUTER_PROVIDER: 'local', INKBOX_TUNNEL: '0',
   COMPOSIO_API_KEY: 'fixture', DIRECT_API_KEY: 'fixture', OPENROUTER_API_KEY: '', LLM_PROVIDER: 'direct',
 });
-const { db, planAction, offeredTools } = await import('./fixtures/api-approval-backends.mjs');
+const { db, planAction, offeredTools, modelInputs } = await import('./fixtures/api-approval-backends.mjs');
 const { createBot } = await import('../server/src/bots.js');
 const { selectCli } = await import('../server/src/cli/store.js');
+const { setCodexModelReader } = await import('../server/src/cli/codex-models.js');
+// The current catalog no longer lists gpt-5.4. Supply test account metadata so
+// Swarm does not replace that explicit legacy model before the official CLI runs.
+setCodexModelReader(async () => ({ models: ['gpt-6.1-sol', 'gpt-5.4'].map(slug => ({
+  slug, visibility: 'list', supported_reasoning_levels: [{ effort: 'medium' }], default_reasoning_level: 'medium',
+})) }));
 const { prepareCliRequest } = await import('../server/src/cli/responses.js');
 const { systemPrompt } = await import('../server/src/agent/prompt.js');
-const { functionSchemas, toolMap } = await import('../server/src/agent/tools.js');
+const { functionSchemas, toolMap, allowedInGroupTurn } = await import('../server/src/agent/tools.js');
 const { assembleToolCatalog } = await import('../server/src/agent/tool-catalog.js');
-const { runInBotQueue, settleAgentJobs } = await import('../server/src/agent/loop.js');
+const { enqueue, runInBotQueue, settleAgentJobs } = await import('../server/src/agent/loop.js');
 const { getRow, listRows } = await import('../server/src/store.js');
 const { patchLearningSettings } = await import('../server/src/knowledge/settings.js');
 const { api } = await import('../server/src/routes.js');
 const { attentionApi } = await import('../server/src/routes-attention.js');
+const { createRoom } = await import('../server/src/agent/rooms.js');
 const { hub } = await import('../server/src/lib/hub.js');
 const app = new Hono().route('/api', attentionApi).route('/api', api);
-after(async () => { await settleAgentJobs(); mock.restoreAll(); db.close(); fs.rmSync(root, { recursive: true, force: true }); });
+after(async () => { await settleAgentJobs(); setCodexModelReader(null); mock.restoreAll(); db.close(); fs.rmSync(root, { recursive: true, force: true }); });
 
 let serial = 0;
 function account(provider: 'api' | 'codex' | 'claude', onboardingStatus: 'active' | 'interviewing' = 'active') {
@@ -98,10 +105,11 @@ test('ask_user description includes explicit requests, Yes/No options and the st
   assert.match(tool.description, /Ends your turn/);
 });
 
-for (const provider of ['api', 'codex', 'claude'] as const) {
+for (const [provider, model] of [['api', null], ['codex', 'gpt-6.1-sol'], ['codex', 'gpt-5.4'], ['claude', null]] as const) {
   for (const options of [['Yes', 'No'], ['Short summary', 'Detailed report', 'Both']]) {
-    test(`${provider}: ${options.length === 2 ? 'yes/no' : 'multiple-choice'} card ends the turn, enters needs-you and resumes on answer`, { timeout: 180000 }, async t => {
+    test(`${provider}${model ? `/${model}` : ''}: ${options.length === 2 ? 'yes/no' : 'multiple-choice'} card ends the turn, enters needs-you and resumes on answer`, { timeout: 180000 }, async t => {
       const a = account(provider);
+      if (model) db.prepare('UPDATE bots SET model=? WHERE id=?').run(`${provider}/${model}`, a.bot.id);
       const question = options.length === 2 ? 'Should I prepare a short summary?' : 'Which format should I prepare?';
       const action = { name: 'ask_user', args: { question, options } };
       let calls = 0;
@@ -119,7 +127,7 @@ for (const provider of ['api', 'codex', 'claude'] as const) {
           }
           return usesCodeMode(body) ? codeModeAction(action) : action;
         });
-        process.env[provider === 'codex' ? 'SWARM_CLI_CODEX_PATH' : 'SWARM_CLI_CLAUDE_PATH'] = fixture.install(provider, { codexModel: null });
+        process.env[provider === 'codex' ? 'SWARM_CLI_CODEX_PATH' : 'SWARM_CLI_CLAUDE_PATH'] = fixture.install(provider, { codexModel: model });
         t.after(async () => { await settleAgentJobs(); await fixture!.close(); assert.deepEqual(fixture!.errors, []); });
       }
       const events: any[] = [];
@@ -139,7 +147,30 @@ for (const provider of ['api', 'codex', 'claude'] as const) {
       assert.equal(listRows(a.bot.id).filter(row => row.body.type === 'message' && row.body.role === 'assistant').length, 0, 'no continuation before the answer');
       if (provider === 'api') assert.equal(offeredTools.length - before, 1, 'API loop stops after ask_user');
       assert.deepEqual(listRows(a.bot.id).filter(row => row.body.type === 'tool-call').map(row => row.body.name), ['ask_user'], 'only the question action executes before the answer');
-      if (fixture) assert.ok(fixture.args(provider).length, 'official CLI binary ran');
+      if (fixture) {
+        assert.ok(fixture.args(provider).length, 'official CLI binary ran');
+        const first = fixture.requests.find(({ provider: p, body }: any) => p === provider && (modelTools(p, body).length || usesCodeMode(body)))?.body;
+        assert.ok(first, 'capture the official binary model request');
+        if (model) assert.equal(first.model, model, 'the requested model actually ran');
+        if (model === 'gpt-6.1-sol') {
+          assert.equal(usesCodeMode(first), true, 'exercise deferred MCP through exec');
+          assert.equal(modelTools(provider, first).length, 0, 'MCP tool descriptions are not in the upfront tool list');
+          assert.match(JSON.stringify(first.input), /Deferred tool namespaces.*mcp__swarm/);
+        }
+        if (model === 'gpt-5.4') assert.ok(modelTools(provider, first).some((tool: any) => tool.name === 'ask_user'), 'exercise the directly listed MCP tool');
+        const strings = (value: any): string[] => typeof value === 'string' ? [value] : value && typeof value === 'object' ? Object.values(value).flatMap(strings) : [];
+        const supplied = strings(first.input ?? first.messages).find(text => text.startsWith('You are the reasoning engine for Swarm.'));
+        assert.ok(supplied, 'Swarm instruction survives the official CLI request');
+        const instruction = supplied.split('Conversation:\n')[0];
+        assert.match(instruction, /text\(await tools\.mcp__swarm__ask_user\(/, 'code-mode call is explained before conversation data');
+        assert.match(instruction, /mcp__swarm__ask_user/, 'direct Claude MCP spelling is explained');
+        assert.match(instruction, /Do not put the question in.*text/);
+        assert.match(instruction, /save_agent_setup.*before.*next question/);
+        const tools = cliOfferedTools(first).flatMap((tool: any) => tool.tools ?? [tool]);
+        for (const name of ['request_user_input', 'request_user_input_async', 'AskUserQuestion']) {
+          assert.ok(!tools.some((tool: any) => tool.name === name), `${name} must not compete with Swarm question cards`);
+        }
+      }
       const waiting = await a.request('/needs-you');
       assert.equal(waiting.count, 1);
       assert.deepEqual(waiting.items.map(({ type, botId, seq, title }: any) => ({ type, botId, seq, title })), [
@@ -161,3 +192,50 @@ for (const provider of ['api', 'codex', 'claude'] as const) {
     });
   }
 }
+
+// Use the actual offered list, including the group-turn filter, rather than a
+// prompt-only assumption that every call to systemPrompt is an ordinary chat.
+test('question guidance follows the offered tools for group and tool-free turns', async () => {
+  const a = account('api');
+  const all = functionSchemas(a.bot.id, { userId: a.userId, depth: 0 });
+  for (const tools of [[], all.filter(tool => allowedInGroupTurn(tool.name)), all.filter(tool => tool.name !== 'ask_user')]) {
+    assert.ok(!tools.some(tool => tool.name === 'ask_user'));
+    assert.doesNotMatch(await systemPrompt(a.userId, a.bot.id, undefined, tools), /Question cards|make ask_user your first action/);
+    const cli = prepareCliRequest({ input: [], tools }, true, a.userId, a.bot.id);
+    assert.doesNotMatch(cli.prompt, /tools\.mcp__swarm__ask_user|mcp__swarm__ask_user/);
+  }
+});
+
+test('setup question guidance preserves saving substantive answers before the next question', async () => {
+  const a = account('api', 'interviewing');
+  const prompt = await systemPrompt(a.userId, a.bot.id);
+  const questionSection = prompt.slice(prompt.indexOf('Question cards'), prompt.indexOf('Native Swarm account state'));
+  assert.match(questionSection, /initial interview request[\s\S]*before doing anything[\s\S]*first action/);
+  assert.match(questionSection, /substantive answer or correction[\s\S]*save_agent_setup[\s\S]*before asking the next question/);
+});
+
+test('CLI JSON-action fallback explains question cards without native tool calls', () => {
+  const a = account('codex');
+  const tools = functionSchemas(a.bot.id);
+  const request = prepareCliRequest({ input: [], tools }, false, a.userId, a.bot.id);
+  assert.match(request.prompt, /ask_user.*tool_calls/);
+  assert.match(request.prompt, /Do not put the question in.*text/);
+  assert.doesNotMatch(request.prompt, /tools\.mcp__swarm__ask_user/);
+  for (const body of [{ input: [], tools, text: { format: { schema: { type: 'object' } } } }, { input: [], tools, swarm_management_review: true }]) {
+    const request = prepareCliRequest(body, true, a.userId, a.bot.id);
+    assert.doesNotMatch(request.prompt.split('Available Swarm tools:')[0], /tools\.mcp__swarm__ask_user|Show a Swarm question card/);
+  }
+});
+
+
+test('a real group turn omits question-card guidance from the model request', async () => {
+  const a = account('api');
+  const room = createRoom(a.userId, 'Question test group', [a.bot.id]);
+  const before = modelInputs.length;
+  enqueue(a.bot.id, { type: 'user', text: 'Summarize this group discussion.', roomId: room });
+  await runInBotQueue(a.bot.id, async () => {});
+  const input = modelInputs[before];
+  assert.ok(input, 'group turn reached the model');
+  assert.doesNotMatch(input.find((item: any) => item.role === 'system').content, /Question cards:|make ask_user your first action/);
+  assert.ok(!offeredTools[before].some(tool => tool.name === 'ask_user'));
+});
