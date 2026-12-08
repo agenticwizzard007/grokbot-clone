@@ -1,0 +1,62 @@
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+locator.setChecked: Timeout 30000ms exceeded.
+Call log:
+  - waiting for getByLabel('Learning enabled', { exact: true })
+    - locator resolved to <input checked type="checkbox" id="learning-enabled"/>
+  - attempting click action
+    2 × waiting for element to be visible, enabled and stable
+      - element is visible, enabled and stable
+      - scrolling into view if needed
+      - done scrolling
+      - <label for="learning-enabled">Learning enabled</label> from <div class="layout-row__text">…</div> subtree intercepts pointer events
+    - retrying click action
+    - waiting 20ms
+    2 × waiting for element to be visible, enabled and stable
+      - element is visible, enabled and stable
+      - scrolling into view if needed
+      - done scrolling
+      - <label for="learning-enabled">Learning enabled</label> from <div class="layout-row__text">…</div> subtree intercepts pointer events
+    - retrying click action
+      - waiting 100ms
+    58 × waiting for element to be visible, enabled and stable
+       - element is visible, enabled and stable
+       - scrolling into view if needed
+       - done scrolling
+       - <label for="learning-enabled">Learning enabled</label> from <div class="layout-row__text">…</div> subtree intercepts pointer events
+     - retrying click action
+       - waiting 500ms
+
+    at /dev/shm/bpl-base/tests/paper-bots-actions-ui.mjs:55:18 {
+  log: [
+    "  - waiting for getByLabel('Learning enabled', { exact: true })",
+    '    - locator resolved to <input checked type="checkbox" id="learning-enabled"/>',
+    '  - attempting click action',
+    '    2 × waiting for element to be visible, enabled and stable',
+    '      - element is visible, enabled and stable',
+    '      - scrolling into view if needed',
+    '      - done scrolling',
+    '      - <label for="learning-enabled">Learning enabled</label> from <div class="layout-row__text">…</div> subtree intercepts pointer events',
+    '    - retrying click action',
+    '    - waiting 20ms',
+    '    2 × waiting for element to be visible, enabled and stable',
+    '      - element is visible, enabled and stable',
+    '      - scrolling into view if needed',
+    '      - done scrolling',
+    '      - <label for="learning-enabled">Learning enabled</label> from <div class="layout-row__text">…</div> subtree intercepts pointer events',
+    '    - retrying click action',
+    '      - waiting 100ms',
+    '    58 × waiting for element to be visible, enabled and stable',
+    '       - element is visible, enabled and stable',
+    '       - scrolling into view if needed',
+    '       - done scrolling',
+    '       - <label for="learning-enabled">Learning enabled</label> from <div class="layout-row__text">…</div> subtree intercepts pointer events',
+    '     - retrying click action',
+    '       - waiting 500ms'
+  ],
+  name: 'TimeoutError'
+}
+
+Node.js v24.22.1

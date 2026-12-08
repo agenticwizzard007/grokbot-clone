@@ -1,0 +1,1982 @@
+[
+  {
+    "tab": "flow",
+    "width": 320,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "activity",
+    "width": 320,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "tasks",
+    "width": 320,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "artifacts",
+    "width": 320,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "artifact-library",
+    "width": 320,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "setup",
+    "width": 320,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "setup-responsibilities",
+    "width": 320,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "setup-harness",
+    "width": 320,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "setup-files",
+    "width": 320,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "setup-history",
+    "width": 320,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "settings",
+    "width": 320,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "settings-skills",
+    "width": 320,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "settings-memories",
+    "width": 320,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "settings-routines",
+    "width": 320,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "settings-learning",
+    "width": 320,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "settings-analytics",
+    "width": 320,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "chat-links",
+    "width": 320,
+    "theme": "light",
+    "issues": [
+      "locator.textContent: Timeout 10000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('.bot-page-header .bot-model-label')\u001b[22m\n"
+    ]
+  },
+  {
+    "tab": "settings-navigation",
+    "width": 320,
+    "theme": "light",
+    "issues": [
+      "locator.click: Timeout 10000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByRole('navigation', { name: 'Conversation details sections' }).getByRole('button', { name: 'Bot settings', exact: true })\u001b[22m\n"
+    ]
+  },
+  {
+    "tab": "flow",
+    "width": 320,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "activity",
+    "width": 320,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "tasks",
+    "width": 320,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "artifacts",
+    "width": 320,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "artifact-library",
+    "width": 320,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "setup",
+    "width": 320,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "setup-responsibilities",
+    "width": 320,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "setup-harness",
+    "width": 320,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "setup-files",
+    "width": 320,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "setup-history",
+    "width": 320,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "settings",
+    "width": 320,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "settings-skills",
+    "width": 320,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "settings-memories",
+    "width": 320,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "settings-routines",
+    "width": 320,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "settings-learning",
+    "width": 320,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "settings-analytics",
+    "width": 320,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "chat-links",
+    "width": 320,
+    "theme": "dark",
+    "issues": [
+      "locator.textContent: Timeout 10000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('.bot-page-header .bot-model-label')\u001b[22m\n"
+    ]
+  },
+  {
+    "tab": "settings-navigation",
+    "width": 320,
+    "theme": "dark",
+    "issues": [
+      "locator.click: Timeout 10000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByRole('navigation', { name: 'Conversation details sections' }).getByRole('button', { name: 'Bot settings', exact: true })\u001b[22m\n"
+    ]
+  },
+  {
+    "tab": "flow",
+    "width": 390,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "activity",
+    "width": 390,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "tasks",
+    "width": 390,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "artifacts",
+    "width": 390,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "artifact-library",
+    "width": 390,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "setup",
+    "width": 390,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "setup-responsibilities",
+    "width": 390,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "setup-harness",
+    "width": 390,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "setup-files",
+    "width": 390,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "setup-history",
+    "width": 390,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "settings",
+    "width": 390,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "settings-skills",
+    "width": 390,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "settings-memories",
+    "width": 390,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "settings-routines",
+    "width": 390,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "settings-learning",
+    "width": 390,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "settings-analytics",
+    "width": 390,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "chat-links",
+    "width": 390,
+    "theme": "light",
+    "issues": [
+      "locator.textContent: Timeout 10000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('.bot-page-header .bot-model-label')\u001b[22m\n"
+    ]
+  },
+  {
+    "tab": "settings-navigation",
+    "width": 390,
+    "theme": "light",
+    "issues": [
+      "locator.click: Timeout 10000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByRole('navigation', { name: 'Conversation details sections' }).getByRole('button', { name: 'Bot settings', exact: true })\u001b[22m\n"
+    ]
+  },
+  {
+    "tab": "flow",
+    "width": 390,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "activity",
+    "width": 390,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "tasks",
+    "width": 390,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "artifacts",
+    "width": 390,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "artifact-library",
+    "width": 390,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "setup",
+    "width": 390,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "setup-responsibilities",
+    "width": 390,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "setup-harness",
+    "width": 390,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "setup-files",
+    "width": 390,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "setup-history",
+    "width": 390,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "settings",
+    "width": 390,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "settings-skills",
+    "width": 390,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "settings-memories",
+    "width": 390,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "settings-routines",
+    "width": 390,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "settings-learning",
+    "width": 390,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "settings-analytics",
+    "width": 390,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 40 px"
+    ]
+  },
+  {
+    "tab": "chat-links",
+    "width": 390,
+    "theme": "dark",
+    "issues": [
+      "locator.textContent: Timeout 10000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('.bot-page-header .bot-model-label')\u001b[22m\n"
+    ]
+  },
+  {
+    "tab": "settings-navigation",
+    "width": 390,
+    "theme": "dark",
+    "issues": [
+      "locator.click: Timeout 10000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByRole('navigation', { name: 'Conversation details sections' }).getByRole('button', { name: 'Bot settings', exact: true })\u001b[22m\n"
+    ]
+  },
+  {
+    "tab": "flow",
+    "width": 768,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "activity",
+    "width": 768,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "tasks",
+    "width": 768,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "artifacts",
+    "width": 768,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "artifact-library",
+    "width": 768,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "setup",
+    "width": 768,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "setup-responsibilities",
+    "width": 768,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "setup-harness",
+    "width": 768,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "setup-files",
+    "width": 768,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "setup-history",
+    "width": 768,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "settings",
+    "width": 768,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "settings-skills",
+    "width": 768,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "settings-memories",
+    "width": 768,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "settings-routines",
+    "width": 768,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "settings-learning",
+    "width": 768,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "settings-analytics",
+    "width": 768,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "chat-links",
+    "width": 768,
+    "theme": "light",
+    "issues": [
+      "locator.textContent: Timeout 10000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('.bot-page-header .bot-model-label')\u001b[22m\n"
+    ]
+  },
+  {
+    "tab": "settings-navigation",
+    "width": 768,
+    "theme": "light",
+    "issues": [
+      "locator.click: Timeout 10000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByRole('navigation', { name: 'Conversation details sections' }).getByRole('button', { name: 'Setup', exact: true })\u001b[22m\n"
+    ]
+  },
+  {
+    "tab": "flow",
+    "width": 768,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "activity",
+    "width": 768,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "tasks",
+    "width": 768,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "artifacts",
+    "width": 768,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "artifact-library",
+    "width": 768,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "setup",
+    "width": 768,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "setup-responsibilities",
+    "width": 768,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "setup-harness",
+    "width": 768,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "setup-files",
+    "width": 768,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "setup-history",
+    "width": 768,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "settings",
+    "width": 768,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "settings-skills",
+    "width": 768,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "settings-memories",
+    "width": 768,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "settings-routines",
+    "width": 768,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "settings-learning",
+    "width": 768,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "settings-analytics",
+    "width": 768,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "chat-links",
+    "width": 768,
+    "theme": "dark",
+    "issues": [
+      "locator.textContent: Timeout 10000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('.bot-page-header .bot-model-label')\u001b[22m\n"
+    ]
+  },
+  {
+    "tab": "settings-navigation",
+    "width": 768,
+    "theme": "dark",
+    "issues": [
+      "locator.click: Timeout 10000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByRole('navigation', { name: 'Conversation details sections' }).getByRole('button', { name: 'Setup', exact: true })\u001b[22m\n"
+    ]
+  },
+  {
+    "tab": "flow",
+    "width": 1024,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "activity",
+    "width": 1024,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "tasks",
+    "width": 1024,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "artifacts",
+    "width": 1024,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "artifact-library",
+    "width": 1024,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "setup",
+    "width": 1024,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "setup-responsibilities",
+    "width": 1024,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "setup-harness",
+    "width": 1024,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "setup-files",
+    "width": 1024,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "setup-history",
+    "width": 1024,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "settings",
+    "width": 1024,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "settings-skills",
+    "width": 1024,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "settings-memories",
+    "width": 1024,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "settings-routines",
+    "width": 1024,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "settings-learning",
+    "width": 1024,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "settings-analytics",
+    "width": 1024,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "chat-links",
+    "width": 1024,
+    "theme": "light",
+    "issues": [
+      "locator.textContent: Timeout 10000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('.bot-page-header .bot-model-label')\u001b[22m\n"
+    ]
+  },
+  {
+    "tab": "settings-navigation",
+    "width": 1024,
+    "theme": "light",
+    "issues": [
+      "locator.click: Timeout 10000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByRole('navigation', { name: 'Conversation details sections' }).getByRole('button', { name: 'Setup', exact: true })\u001b[22m\n"
+    ]
+  },
+  {
+    "tab": "flow",
+    "width": 1024,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "activity",
+    "width": 1024,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "tasks",
+    "width": 1024,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "artifacts",
+    "width": 1024,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "artifact-library",
+    "width": 1024,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "setup",
+    "width": 1024,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "setup-responsibilities",
+    "width": 1024,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "setup-harness",
+    "width": 1024,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "setup-files",
+    "width": 1024,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "setup-history",
+    "width": 1024,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "settings",
+    "width": 1024,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "settings-skills",
+    "width": 1024,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "settings-memories",
+    "width": 1024,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "settings-routines",
+    "width": 1024,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "settings-learning",
+    "width": 1024,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "settings-analytics",
+    "width": 1024,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "chat-links",
+    "width": 1024,
+    "theme": "dark",
+    "issues": [
+      "locator.textContent: Timeout 10000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('.bot-page-header .bot-model-label')\u001b[22m\n"
+    ]
+  },
+  {
+    "tab": "settings-navigation",
+    "width": 1024,
+    "theme": "dark",
+    "issues": [
+      "locator.click: Timeout 10000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByRole('navigation', { name: 'Conversation details sections' }).getByRole('button', { name: 'Setup', exact: true })\u001b[22m\n"
+    ]
+  },
+  {
+    "tab": "flow",
+    "width": 1280,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "activity",
+    "width": 1280,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "tasks",
+    "width": 1280,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "artifacts",
+    "width": 1280,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "artifact-library",
+    "width": 1280,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "setup",
+    "width": 1280,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "setup-responsibilities",
+    "width": 1280,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "setup-harness",
+    "width": 1280,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "setup-files",
+    "width": 1280,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "setup-history",
+    "width": 1280,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "settings",
+    "width": 1280,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "settings-skills",
+    "width": 1280,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "settings-memories",
+    "width": 1280,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "settings-routines",
+    "width": 1280,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "settings-learning",
+    "width": 1280,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "settings-analytics",
+    "width": 1280,
+    "theme": "light",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "chat-links",
+    "width": 1280,
+    "theme": "light",
+    "issues": [
+      "locator.textContent: Timeout 10000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('.bot-page-header .bot-model-label')\u001b[22m\n"
+    ]
+  },
+  {
+    "tab": "settings-navigation",
+    "width": 1280,
+    "theme": "light",
+    "issues": [
+      "locator.click: Timeout 10000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByRole('navigation', { name: 'Conversation details sections' }).getByRole('button', { name: 'Setup', exact: true })\u001b[22m\n"
+    ]
+  },
+  {
+    "tab": "flow",
+    "width": 1280,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "activity",
+    "width": 1280,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "tasks",
+    "width": 1280,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "artifacts",
+    "width": 1280,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "artifact-library",
+    "width": 1280,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "setup",
+    "width": 1280,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "setup-responsibilities",
+    "width": 1280,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "setup-harness",
+    "width": 1280,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "setup-files",
+    "width": 1280,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "setup-history",
+    "width": 1280,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "settings",
+    "width": 1280,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "settings-skills",
+    "width": 1280,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "settings-memories",
+    "width": 1280,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "settings-routines",
+    "width": 1280,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "settings-learning",
+    "width": 1280,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "settings-analytics",
+    "width": 1280,
+    "theme": "dark",
+    "issues": [
+      "Shared bot header is present",
+      "Shared tab content is present",
+      "Main tabs are present",
+      "Bot name is the page heading",
+      "Avatar is 48 px"
+    ]
+  },
+  {
+    "tab": "chat-links",
+    "width": 1280,
+    "theme": "dark",
+    "issues": [
+      "locator.textContent: Timeout 10000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('.bot-page-header .bot-model-label')\u001b[22m\n"
+    ]
+  },
+  {
+    "tab": "settings-navigation",
+    "width": 1280,
+    "theme": "dark",
+    "issues": [
+      "locator.click: Timeout 10000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByRole('navigation', { name: 'Conversation details sections' }).getByRole('button', { name: 'Setup', exact: true })\u001b[22m\n"
+    ]
+  }
+]

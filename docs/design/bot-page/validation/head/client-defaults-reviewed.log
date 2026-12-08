@@ -1,0 +1,124 @@
+Preparing worktree (detached HEAD 629f0abd)
+HEAD is now at 629f0abd LR-MAC: protect releases, repair Sparkle signing and improve first launch (#410)
+PASS default geometry 390-light-bot-activity
+PASS default geometry 390-light-bot-tasks
+PASS default geometry 390-light-bot-files
+PASS default geometry 390-light-bot-files-reports
+PASS default geometry 390-light-bot-setup
+PASS default geometry 390-light-bot-setup-responsibilities
+PASS default geometry 390-light-bot-setup-harness
+PASS default geometry 390-light-bot-setup-files
+PASS default geometry 390-light-bot-setup-history
+PASS default geometry 390-light-bot-settings-general
+PASS default geometry 390-light-bot-settings-skills
+PASS default geometry 390-light-bot-settings-memories
+PASS default geometry 390-light-bot-settings-routines
+PASS default geometry 390-light-bot-settings-analytics
+PASS default geometry 390-light-bot-settings-learning
+PASS default geometry 390-dark-bot-activity
+PASS default geometry 390-dark-bot-tasks
+PASS default geometry 390-dark-bot-files
+PASS default geometry 390-dark-bot-files-reports
+PASS default geometry 390-dark-bot-setup
+PASS default geometry 390-dark-bot-setup-responsibilities
+PASS default geometry 390-dark-bot-setup-harness
+PASS default geometry 390-dark-bot-setup-files
+PASS default geometry 390-dark-bot-setup-history
+PASS default geometry 390-dark-bot-settings-general
+PASS default geometry 390-dark-bot-settings-skills
+PASS default geometry 390-dark-bot-settings-memories
+PASS default geometry 390-dark-bot-settings-routines
+PASS default geometry 390-dark-bot-settings-analytics
+PASS default geometry 390-dark-bot-settings-learning
+PASS default geometry 1280-light-bot-activity
+PASS default geometry 1280-light-bot-tasks
+PASS default geometry 1280-light-bot-files
+PASS default geometry 1280-light-bot-files-reports
+PASS default geometry 1280-light-bot-setup
+PASS default geometry 1280-light-bot-setup-responsibilities
+PASS default geometry 1280-light-bot-setup-harness
+PASS default geometry 1280-light-bot-setup-files
+PASS default geometry 1280-light-bot-setup-history
+PASS default geometry 1280-light-bot-settings-general
+PASS default geometry 1280-light-bot-settings-skills
+PASS default geometry 1280-light-bot-settings-memories
+PASS default geometry 1280-light-bot-settings-routines
+PASS default geometry 1280-light-bot-settings-analytics
+PASS default geometry 1280-light-bot-settings-learning
+PASS default geometry 1280-dark-bot-activity
+PASS default geometry 1280-dark-bot-tasks
+PASS default geometry 1280-dark-bot-files
+PASS default geometry 1280-dark-bot-files-reports
+PASS default geometry 1280-dark-bot-setup
+PASS default geometry 1280-dark-bot-setup-responsibilities
+PASS default geometry 1280-dark-bot-setup-harness
+PASS default geometry 1280-dark-bot-setup-files
+PASS default geometry 1280-dark-bot-setup-history
+PASS default geometry 1280-dark-bot-settings-general
+PASS default geometry 1280-dark-bot-settings-skills
+PASS default geometry 1280-dark-bot-settings-memories
+PASS default geometry 1280-dark-bot-settings-routines
+PASS default geometry 1280-dark-bot-settings-analytics
+PASS default geometry 1280-dark-bot-settings-learning
+Default snapshots: 60/60 passed (main recorded); 0 failed
+REVIEWED default geometry 390-light-bot-activity: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 390-light-bot-tasks: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 390-light-bot-files: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 390-light-bot-files-reports: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 390-light-bot-setup: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 390-light-bot-setup-responsibilities: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 390-light-bot-setup-harness: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 390-light-bot-setup-files: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 390-light-bot-setup-history: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 390-light-bot-settings-general: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 390-light-bot-settings-skills: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 390-light-bot-settings-memories: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 390-light-bot-settings-routines: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 390-light-bot-settings-analytics: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 390-light-bot-settings-learning: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 390-dark-bot-activity: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 390-dark-bot-tasks: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 390-dark-bot-files: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 390-dark-bot-files-reports: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 390-dark-bot-setup: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 390-dark-bot-setup-responsibilities: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 390-dark-bot-setup-harness: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 390-dark-bot-setup-files: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 390-dark-bot-setup-history: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 390-dark-bot-settings-general: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 390-dark-bot-settings-skills: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 390-dark-bot-settings-memories: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 390-dark-bot-settings-routines: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 390-dark-bot-settings-analytics: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 390-dark-bot-settings-learning: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 1280-light-bot-activity: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 1280-light-bot-tasks: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 1280-light-bot-files: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 1280-light-bot-files-reports: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 1280-light-bot-setup: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 1280-light-bot-setup-responsibilities: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 1280-light-bot-setup-harness: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 1280-light-bot-setup-files: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 1280-light-bot-setup-history: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 1280-light-bot-settings-general: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 1280-light-bot-settings-skills: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 1280-light-bot-settings-memories: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 1280-light-bot-settings-routines: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 1280-light-bot-settings-analytics: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 1280-light-bot-settings-learning: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 1280-dark-bot-activity: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 1280-dark-bot-tasks: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 1280-dark-bot-files: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 1280-dark-bot-files-reports: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 1280-dark-bot-setup: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 1280-dark-bot-setup-responsibilities: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 1280-dark-bot-setup-harness: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 1280-dark-bot-setup-files: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 1280-dark-bot-setup-history: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 1280-dark-bot-settings-general: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 1280-dark-bot-settings-skills: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 1280-dark-bot-settings-memories: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 1280-dark-bot-settings-routines: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 1280-dark-bot-settings-analytics: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+REVIEWED default geometry 1280-dark-bot-settings-learning: Shared 960 px bot page column, 48/40 px identity, intrinsic tabs and aligned cards.
+Default snapshots: 60/60 passed (0 matched, 60 reviewed); 0 failed

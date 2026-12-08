@@ -1,0 +1,31 @@
+PASS bots 320 light: []
+PASS room 320 light: []
+PASS create-bot 320 light: []
+PASS create-bot/group 320 light: []
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
++ actual - expected
+
+  [
+    'Chat',
++   'Flow',
+    'Activity',
+    'Tasks',
++   'Artifacts',
+-   'Files',
+    'Setup'
+  ]
+
+    at file:///dev/shm/bpl-base/tests/paper-bots-ui.mjs:79:16 {
+  generatedMessage: true,
+  code: 'ERR_ASSERTION',
+  actual: [ 'Chat', 'Flow', 'Activity', 'Tasks', 'Artifacts', 'Setup' ],
+  expected: [ 'Chat', 'Activity', 'Tasks', 'Files', 'Setup' ],
+  operator: 'deepStrictEqual',
+  diff: 'simple'
+}
+
+Node.js v24.22.1

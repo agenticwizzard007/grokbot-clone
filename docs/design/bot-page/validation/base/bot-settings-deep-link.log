@@ -1,0 +1,52 @@
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: Bot settings deep links must replace app Settings at every viewport
++ actual - expected
+
++ [
++   '1440px: locator.waitFor: Timeout 10000ms exceeded.\n' +
++     'Call log:\n' +
++     "\x1B[2m  - waiting for locator('.bot-settings-page').getByRole('heading', { name: 'Fixture Bot', exact: true }) to be visible\x1B[22m\n",
++   '1280px: locator.waitFor: Timeout 10000ms exceeded.\n' +
++     'Call log:\n' +
++     "\x1B[2m  - waiting for locator('.bot-settings-page').getByRole('heading', { name: 'Fixture Bot', exact: true }) to be visible\x1B[22m\n",
++   '1024px: locator.waitFor: Timeout 10000ms exceeded.\n' +
++     'Call log:\n' +
++     "\x1B[2m  - waiting for locator('.bot-settings-page').getByRole('heading', { name: 'Fixture Bot', exact: true }) to be visible\x1B[22m\n",
++   '768px: locator.waitFor: Timeout 10000ms exceeded.\n' +
++     'Call log:\n' +
++     "\x1B[2m  - waiting for locator('.bot-settings-page').getByRole('heading', { name: 'Fixture Bot', exact: true }) to be visible\x1B[22m\n",
++   '390px: locator.waitFor: Timeout 10000ms exceeded.\n' +
++     'Call log:\n' +
++     "\x1B[2m  - waiting for locator('.bot-settings-page').getByRole('heading', { name: 'Fixture Bot', exact: true }) to be visible\x1B[22m\n"
++ ]
+- []
+
+    at file:///dev/shm/bpl-base/tests/bot-settings-deep-link-ui.mjs:351:10 {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: [
+    '1440px: locator.waitFor: Timeout 10000ms exceeded.\n' +
+      'Call log:\n' +
+      "\x1B[2m  - waiting for locator('.bot-settings-page').getByRole('heading', { name: 'Fixture Bot', exact: true }) to be visible\x1B[22m\n",
+    '1280px: locator.waitFor: Timeout 10000ms exceeded.\n' +
+      'Call log:\n' +
+      "\x1B[2m  - waiting for locator('.bot-settings-page').getByRole('heading', { name: 'Fixture Bot', exact: true }) to be visible\x1B[22m\n",
+    '1024px: locator.waitFor: Timeout 10000ms exceeded.\n' +
+      'Call log:\n' +
+      "\x1B[2m  - waiting for locator('.bot-settings-page').getByRole('heading', { name: 'Fixture Bot', exact: true }) to be visible\x1B[22m\n",
+    '768px: locator.waitFor: Timeout 10000ms exceeded.\n' +
+      'Call log:\n' +
+      "\x1B[2m  - waiting for locator('.bot-settings-page').getByRole('heading', { name: 'Fixture Bot', exact: true }) to be visible\x1B[22m\n",
+    '390px: locator.waitFor: Timeout 10000ms exceeded.\n' +
+      'Call log:\n' +
+      "\x1B[2m  - waiting for locator('.bot-settings-page').getByRole('heading', { name: 'Fixture Bot', exact: true }) to be visible\x1B[22m\n"
+  ],
+  expected: [],
+  operator: 'deepStrictEqual',
+  diff: 'simple'
+}
+
+Node.js v24.22.1

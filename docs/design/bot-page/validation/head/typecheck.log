@@ -1,0 +1,12 @@
+
+> typecheck
+> npm run typecheck -w server && npm run typecheck -w web
+
+
+> typecheck
+> tsc -p tsconfig.json --noEmit
+
+
+> typecheck
+> tsc -p tsconfig.json --noEmit
+

@@ -1,0 +1,1082 @@
+[
+  {
+    "tab": "flow",
+    "width": 320,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "activity",
+    "width": 320,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "tasks",
+    "width": 320,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "artifacts",
+    "width": 320,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "artifact-library",
+    "width": 320,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "setup",
+    "width": 320,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "setup-responsibilities",
+    "width": 320,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "setup-harness",
+    "width": 320,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "setup-files",
+    "width": 320,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "setup-history",
+    "width": 320,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "settings",
+    "width": 320,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "settings-skills",
+    "width": 320,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "settings-memories",
+    "width": 320,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "settings-routines",
+    "width": 320,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "settings-learning",
+    "width": 320,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "settings-analytics",
+    "width": 320,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "chat-links",
+    "width": 320,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "settings-navigation",
+    "width": 320,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "flow",
+    "width": 320,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "activity",
+    "width": 320,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "tasks",
+    "width": 320,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "artifacts",
+    "width": 320,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "artifact-library",
+    "width": 320,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "setup",
+    "width": 320,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "setup-responsibilities",
+    "width": 320,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "setup-harness",
+    "width": 320,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "setup-files",
+    "width": 320,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "setup-history",
+    "width": 320,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "settings",
+    "width": 320,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "settings-skills",
+    "width": 320,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "settings-memories",
+    "width": 320,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "settings-routines",
+    "width": 320,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "settings-learning",
+    "width": 320,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "settings-analytics",
+    "width": 320,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "chat-links",
+    "width": 320,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "settings-navigation",
+    "width": 320,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "flow",
+    "width": 390,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "activity",
+    "width": 390,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "tasks",
+    "width": 390,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "artifacts",
+    "width": 390,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "artifact-library",
+    "width": 390,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "setup",
+    "width": 390,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "setup-responsibilities",
+    "width": 390,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "setup-harness",
+    "width": 390,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "setup-files",
+    "width": 390,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "setup-history",
+    "width": 390,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "settings",
+    "width": 390,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "settings-skills",
+    "width": 390,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "settings-memories",
+    "width": 390,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "settings-routines",
+    "width": 390,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "settings-learning",
+    "width": 390,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "settings-analytics",
+    "width": 390,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "chat-links",
+    "width": 390,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "settings-navigation",
+    "width": 390,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "flow",
+    "width": 390,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "activity",
+    "width": 390,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "tasks",
+    "width": 390,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "artifacts",
+    "width": 390,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "artifact-library",
+    "width": 390,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "setup",
+    "width": 390,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "setup-responsibilities",
+    "width": 390,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "setup-harness",
+    "width": 390,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "setup-files",
+    "width": 390,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "setup-history",
+    "width": 390,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "settings",
+    "width": 390,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "settings-skills",
+    "width": 390,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "settings-memories",
+    "width": 390,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "settings-routines",
+    "width": 390,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "settings-learning",
+    "width": 390,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "settings-analytics",
+    "width": 390,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "chat-links",
+    "width": 390,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "settings-navigation",
+    "width": 390,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "flow",
+    "width": 768,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "activity",
+    "width": 768,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "tasks",
+    "width": 768,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "artifacts",
+    "width": 768,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "artifact-library",
+    "width": 768,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "setup",
+    "width": 768,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "setup-responsibilities",
+    "width": 768,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "setup-harness",
+    "width": 768,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "setup-files",
+    "width": 768,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "setup-history",
+    "width": 768,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "settings",
+    "width": 768,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "settings-skills",
+    "width": 768,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "settings-memories",
+    "width": 768,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "settings-routines",
+    "width": 768,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "settings-learning",
+    "width": 768,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "settings-analytics",
+    "width": 768,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "chat-links",
+    "width": 768,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "settings-navigation",
+    "width": 768,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "flow",
+    "width": 768,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "activity",
+    "width": 768,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "tasks",
+    "width": 768,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "artifacts",
+    "width": 768,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "artifact-library",
+    "width": 768,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "setup",
+    "width": 768,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "setup-responsibilities",
+    "width": 768,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "setup-harness",
+    "width": 768,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "setup-files",
+    "width": 768,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "setup-history",
+    "width": 768,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "settings",
+    "width": 768,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "settings-skills",
+    "width": 768,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "settings-memories",
+    "width": 768,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "settings-routines",
+    "width": 768,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "settings-learning",
+    "width": 768,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "settings-analytics",
+    "width": 768,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "chat-links",
+    "width": 768,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "settings-navigation",
+    "width": 768,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "flow",
+    "width": 1024,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "activity",
+    "width": 1024,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "tasks",
+    "width": 1024,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "artifacts",
+    "width": 1024,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "artifact-library",
+    "width": 1024,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "setup",
+    "width": 1024,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "setup-responsibilities",
+    "width": 1024,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "setup-harness",
+    "width": 1024,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "setup-files",
+    "width": 1024,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "setup-history",
+    "width": 1024,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "settings",
+    "width": 1024,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "settings-skills",
+    "width": 1024,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "settings-memories",
+    "width": 1024,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "settings-routines",
+    "width": 1024,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "settings-learning",
+    "width": 1024,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "settings-analytics",
+    "width": 1024,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "chat-links",
+    "width": 1024,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "settings-navigation",
+    "width": 1024,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "flow",
+    "width": 1024,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "activity",
+    "width": 1024,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "tasks",
+    "width": 1024,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "artifacts",
+    "width": 1024,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "artifact-library",
+    "width": 1024,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "setup",
+    "width": 1024,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "setup-responsibilities",
+    "width": 1024,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "setup-harness",
+    "width": 1024,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "setup-files",
+    "width": 1024,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "setup-history",
+    "width": 1024,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "settings",
+    "width": 1024,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "settings-skills",
+    "width": 1024,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "settings-memories",
+    "width": 1024,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "settings-routines",
+    "width": 1024,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "settings-learning",
+    "width": 1024,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "settings-analytics",
+    "width": 1024,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "chat-links",
+    "width": 1024,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "settings-navigation",
+    "width": 1024,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "flow",
+    "width": 1280,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "activity",
+    "width": 1280,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "tasks",
+    "width": 1280,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "artifacts",
+    "width": 1280,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "artifact-library",
+    "width": 1280,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "setup",
+    "width": 1280,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "setup-responsibilities",
+    "width": 1280,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "setup-harness",
+    "width": 1280,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "setup-files",
+    "width": 1280,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "setup-history",
+    "width": 1280,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "settings",
+    "width": 1280,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "settings-skills",
+    "width": 1280,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "settings-memories",
+    "width": 1280,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "settings-routines",
+    "width": 1280,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "settings-learning",
+    "width": 1280,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "settings-analytics",
+    "width": 1280,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "chat-links",
+    "width": 1280,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "settings-navigation",
+    "width": 1280,
+    "theme": "light",
+    "issues": []
+  },
+  {
+    "tab": "flow",
+    "width": 1280,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "activity",
+    "width": 1280,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "tasks",
+    "width": 1280,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "artifacts",
+    "width": 1280,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "artifact-library",
+    "width": 1280,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "setup",
+    "width": 1280,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "setup-responsibilities",
+    "width": 1280,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "setup-harness",
+    "width": 1280,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "setup-files",
+    "width": 1280,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "setup-history",
+    "width": 1280,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "settings",
+    "width": 1280,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "settings-skills",
+    "width": 1280,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "settings-memories",
+    "width": 1280,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "settings-routines",
+    "width": 1280,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "settings-learning",
+    "width": 1280,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "settings-analytics",
+    "width": 1280,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "chat-links",
+    "width": 1280,
+    "theme": "dark",
+    "issues": []
+  },
+  {
+    "tab": "settings-navigation",
+    "width": 1280,
+    "theme": "dark",
+    "issues": []
+  }
+]

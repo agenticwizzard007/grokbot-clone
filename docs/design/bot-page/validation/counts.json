@@ -1,0 +1,118 @@
+{
+  "base": {
+    "build": {
+      "passRecords": 0,
+      "failRecords": 0
+    },
+    "layout-alignment": {
+      "passed": 330,
+      "failed": 86,
+      "dashboardFixture": "Cannot access uiConfigService before initialization"
+    },
+    "bot-details": {
+      "passRecords": 0,
+      "failRecords": 0
+    },
+    "bot-identity-overflow": {
+      "passRecords": 0,
+      "failRecords": 0
+    },
+    "navigation": {
+      "passRecords": 100,
+      "failRecords": 10
+    },
+    "bot-settings-deep-link": {
+      "passRecords": 0,
+      "failRecords": 0
+    },
+    "paper-bots": {
+      "passRecords": 4,
+      "failRecords": 0
+    },
+    "paper-bots-actions": {
+      "passRecords": 0,
+      "failRecords": 0
+    },
+    "mobile-layout": {
+      "passRecords": 0,
+      "failRecords": 0
+    },
+    "layout-shift": {
+      "passRecords": 66,
+      "failRecords": 7
+    },
+    "typecheck": {
+      "passRecords": 0,
+      "failRecords": 0
+    },
+    "client-defaults": {
+      "passRecords": 204,
+      "failRecords": 4
+    },
+    "bot-page-layout": {
+      "passed": 0,
+      "failed": 180,
+      "total": 180
+    }
+  },
+  "head": {
+    "build": {
+      "passRecords": 0,
+      "failRecords": 0
+    },
+    "layout-alignment": {
+      "passed": 330,
+      "failed": 86,
+      "dashboardFixture": "Cannot access uiConfigService before initialization"
+    },
+    "bot-details": {
+      "passRecords": 0,
+      "failRecords": 0
+    },
+    "bot-identity-overflow": {
+      "passRecords": 0,
+      "failRecords": 0
+    },
+    "navigation": {
+      "passRecords": 100,
+      "failRecords": 10
+    },
+    "bot-settings-deep-link": {
+      "passRecords": 0,
+      "failRecords": 0
+    },
+    "paper-bots": {
+      "passRecords": 4,
+      "failRecords": 0
+    },
+    "paper-bots-actions": {
+      "passRecords": 0,
+      "failRecords": 0
+    },
+    "mobile-layout": {
+      "passRecords": 0,
+      "failRecords": 0
+    },
+    "layout-shift": {
+      "passRecords": 68,
+      "failRecords": 5
+    },
+    "typecheck": {
+      "passRecords": 0,
+      "failRecords": 0
+    },
+    "bot-page-layout": {
+      "passed": 180,
+      "failed": 0,
+      "total": 180
+    },
+    "client-defaults": {
+      "passRecords": 204,
+      "failRecords": 4
+    },
+    "client-defaults-reviewed": {
+      "passRecords": 60,
+      "failRecords": 0
+    }
+  }
+}
