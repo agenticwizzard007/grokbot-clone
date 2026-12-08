@@ -134,9 +134,9 @@ export function lastUsageCheck(connection: PlanUsageConnection, now = Date.now()
   const plan = connectionName(connection);
   if (connection.lastCheck) {
     const check = connection.lastCheck;
-    const detail = check.reason === 'not-shared' ? `${plan} hasn’t shared its plan limits with Swarm.`
+    const detail = check.reason === 'not-reported' ? `${plan} has not reported new usage yet.` : check.reason === 'not-shared' ? `${plan} hasn’t shared its plan limits with Swarm.`
       : check.reason === 'bridge-outdated' ? `Update the computer bridge to show ${plan} usage.` : `Couldn’t read ${plan} usage.`;
-    return { short: check.reason === 'bridge-outdated' ? 'Update needed' : check.reason === 'not-shared' ? 'Not shared' : 'Unavailable', detail: `${detail} Last checked ${ago(check.checkedAt, now)}` };
+    return { short: check.reason === 'not-reported' ? 'Awaiting update' : check.reason === 'bridge-outdated' ? 'Update needed' : check.reason === 'not-shared' ? 'Not shared' : 'Unavailable', detail: `${detail} Last checked ${ago(check.checkedAt, now)}` };
   }
 }
 

@@ -20,7 +20,9 @@ const { refreshCliUsage } = await import('../server/src/cli/catalog.js');
 const { planUsageSummary } = await import('../server/src/plan-usage.js');
 const app = new Hono().route('/api/usage', usageApi);
 
-test('manual refresh probes Claude again and reports the latest unreadable check without rewriting its last reading', async t => {
+test('manual refresh probes Claude again and reports unreported usage without rewriting its last reading', async t => {
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
   const user = createAccount({ email: 'walk-usage@example.test' }).id;
   const token = 'walk-fixture';
   db.prepare('INSERT INTO auth_sessions(token,user_id,created_at,expires_at) VALUES(session_hash(?),?,?,?)').run(token, user, Date.now(), Date.now() + 86_400_000);
@@ -50,9 +52,10 @@ test('manual refresh probes Claude again and reports the latest unreadable check
   assert.equal(probes, 2, 'explicit refresh bypasses the fresh catalog');
   const failed = row() as any;
   assert.equal(failed.checkedAt, old, 'never invent a fresh successful reading');
-  assert.equal(failed.lastCheck.reason, 'read-failed');
+  assert.equal(failed.lastCheck.reason, 'not-reported');
+  assert.deepEqual(failed.windows.map((window: any) => window.percentUsed), [30]);
   assert.ok(failed.lastCheck.checkedAt >= started);
-  readable = true; await refresh();
+  readable = true; now += 10_000; await refresh();
   assert.equal(probes, 3, 'explicit refresh bypasses not-reported backoff');
   assert.ok(row().checkedAt! >= started);
   assert.equal((row() as any).lastCheck, undefined, 'a successful reading clears the failure');

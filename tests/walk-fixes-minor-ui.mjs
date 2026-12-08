@@ -67,6 +67,41 @@ try {
     await page.clock.resume(); await page.unroute('**/api/usage/summary');
   });
   await page.clock.resume(); await page.unroute('**/api/usage/summary');
+  await check('an explicit empty usage report keeps percentages and shows its check time in both surfaces', async () => {
+    let checked = false, posts = 0, reads = 0;
+    const at = await page.evaluate(() => Date.now());
+    await page.route('**/api/usage/connections/refresh*', route => {
+      if (new URL(route.request().url()).searchParams.has('force')) { checked = true; posts++; }
+      return route.fulfill({ status: 202, json: { ok: true } });
+    });
+    await page.route('**/api/usage/summary', route => {
+      reads++;
+      const json = structuredClone(baseSummary);
+      json.connections = [{ id: 'claude-cli', provider: 'claude-cli', name: 'Claude plan', billing: 'plan', state: 'available',
+        checkedAt: at, freshUntil: at + 900_000, currentUntil: at + 86_400_000,
+        ...(checked ? { lastCheck: { checkedAt: at, reason: 'not-reported' } } : {}),
+        windows: [{ label: 'Weekly limit', percentUsed: 25, resetsAt: at + 86_400_000 }] }];
+      return route.fulfill({ json });
+    });
+    await page.goto(`${server.base}/#settings/usage`); await page.reload();
+    const settings = page.locator('.usage-page [data-connection="claude-cli"]');
+    await settings.getByText('75% left', { exact: true }).waitFor();
+    const button = page.locator('.usage-overview__intro').getByRole('button', { name: 'Refresh', exact: true });
+    await button.click();
+    await settings.getByText(/Claude Code has not reported new usage yet.*Last checked just now/).waitFor();
+    assert.equal(await settings.getByText('75% left', { exact: true }).count(), 1);
+    assert.equal(await settings.getByRole('progressbar').getAttribute('value'), '75');
+    const before = reads; await button.click();
+    await page.waitForFunction(() => document.querySelector('.usage-overview__intro button')?.textContent === 'Refresh');
+    assert.ok(reads > before, 'a cooldown 202 still re-fetches the summary'); assert.equal(posts, 2);
+    await page.goto(`${server.base}/#bot/${botId}`);
+    const sidebar = page.locator('.sidebar-usage');
+    await sidebar.getByText(/Claude Code has not reported new usage yet.*Last checked just now/).waitFor();
+    assert.equal(await sidebar.getByText('75% left', { exact: true }).count(), 1);
+    assert.equal(await sidebar.getByRole('progressbar').getAttribute('value'), '75');
+    assert.doesNotMatch(await sidebar.innerText(), /Couldn.t read/);
+  });
+  await page.unroute('**/api/usage/summary'); await page.unroute('**/api/usage/connections/refresh*');
   let count = 19;
   const artifacts = () => Array.from({ length: count }, (_, i) => ({ id: `fixture_${i}`, botId, botName: 'Quinn', filename: `report-${i}.md`, mimeType: 'text/markdown', size: 10, createdAt: Date.now(), role: 'owner', memberCount: 0, commentCount: 0 }));
   await page.route('**/api/deliverables/bots/*', route => route.fulfill({ json: { artifacts: artifacts().slice(0, 100) } }));
@@ -82,7 +117,7 @@ try {
     const label = total ? `${total} ${total === 1 ? 'artifact' : 'artifacts'} from this bot` : 'No artifacts from this bot yet';
     await details.getByText(label, { exact: true }).waitFor();
     await details.getByRole('button').filter({ hasText: label }).click();
-    await details.locator('.artifact-results-bar').getByText(`${total} ${total === 1 ? 'artifact' : 'artifacts'} in your library`, { exact: true }).waitFor();
+    await details.locator('.artifact-results-bar').getByText(`${total} ${total === 1 ? 'artifact' : 'artifacts'} from this bot`, { exact: true }).waitFor();
     assert.equal(await details.locator('.artifact-card').count(), total);
   });
   await check('saved setup has section context and the global library includes other bots', async () => {
@@ -124,10 +159,10 @@ try {
     }
     await page.screenshot({ path: `${evidence}/source-links.png` });
   });
-  await check('assistant markdown opens only safe source links in a new tab', async () => {
+  await check('assistant markdown preserves normal contact links and blocks dangerous schemes', async () => {
     await page.route('**/api/bots/*/rows*', async route => {
       const response = await route.fetch(); const json = await response.json();
-      for (const row of json.rows ?? []) if (row.body.type === 'message' && row.body.role === 'assistant') row.body.text = '[Bloomberg](https://example.test/markets) [Unsafe](javascript:alert) [FTP](ftp://example.test/file) [Mail](mailto:test@example.test) [File](file:///tmp/test) [Credentials](https://user:password@example.test/private)';
+      for (const row of json.rows ?? []) if (row.body.type === 'message' && row.body.role === 'assistant') row.body.text = '[Bloomberg](https://example.test/markets) [Unsafe](javascript:alert) [FTP](ftp://example.test/file) [Mail](mailto:test@example.test) [File](file:///tmp/test) [Credentials](https://user:password@example.test/private) [Telephone](tel:+15555550123) [Data](data:text/html,hello) [VB](vbscript:alert)';
       await route.fulfill({ json });
     });
     await page.reload();
@@ -135,7 +170,9 @@ try {
     const source = markdown.getByRole('link', { name: 'Bloomberg', exact: true }); await source.waitFor();
     assert.equal(await source.getAttribute('href'), 'https://example.test/markets');
     assert.equal(await source.getAttribute('target'), '_blank'); assert.match(await source.getAttribute('rel'), /noopener/);
-    assert.equal(await markdown.locator('a').count(), 1);
+    const mail = markdown.getByRole('link', { name: 'Mail', exact: true });
+    assert.equal(await mail.getAttribute('href'), 'mailto:test@example.test');
+    assert.equal(await markdown.locator('a').count(), 2, 'HTTP and mailto retain the base renderer behavior; tel was not allowed on base');
   });
 } finally { await browser.close(); await server.close(); }
 console.log(`${passed} passed, ${failures.length} failed`);

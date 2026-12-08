@@ -1325,27 +1325,133 @@ function searchResultPayload(result) {
   return { result: value && typeof value === 'object' ? boundedSearchJson(value, SEARCH_RESULT_CHARS) : text.slice(0, SEARCH_RESULT_CHARS), resultTruncated: true };
 }
 
+const citationHref = url => url.replace(/[()[\]\\]/g, char => '%' + char.charCodeAt(0).toString(16).toUpperCase());
+
+/** Compare destinations, not their Markdown spelling or section anchors. */
+function citationKey(raw) {
+  try {
+    const url = new URL(raw.replace(/\\([\\()[\]])/g, '$1'));
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return;
+    return `${url.protocol}//${url.host}${decodeURI(url.pathname).replace(/\/+$/, '')}${decodeURI(url.search)}`;
+  } catch { /* Invalid source URL. */ }
+}
+
+/** Keep balanced URL parentheses; sentence punctuation and unmatched closers stay outside. */
+function bareCitationUrl(text) {
+  let url = /^https?:\/\/[^\s<>"`]+/i.exec(text)?.[0] ?? '';
+  const pairs = { ')': '(', ']': '[', '}': '{' };
+  while (url) {
+    const last = url.at(-1);
+    if (/[.,;:!?]/.test(last)) { url = url.slice(0, -1); continue; }
+    const open = pairs[last];
+    if (open && url.split(last).length > url.split(open).length) { url = url.slice(0, -1); continue; }
+    break;
+  }
+  return url;
+}
+
+function citationPairEnd(text, start, open, close) {
+  let depth = 1;
+  for (let i = start + 1; i < text.length; i++) {
+    if (text[i] === '\\') { i++; continue; }
+    // Optional Markdown link titles can contain parentheses of their own.
+    if (open === '(' && /["']/.test(text[i]) && /\s/.test(text[i - 1])) {
+      const quote = text[i];
+      while (++i < text.length) { if (text[i] === '\\') i++; else if (text[i] === quote) break; }
+      continue;
+    }
+    if (text[i] === open) depth++;
+    else if (text[i] === close && --depth === 0) return i;
+  }
+  return -1;
+}
+
+/** Walk link destinations separately from labels and code. Existing markup stays intact. */
+function replyCitationLinks(text, visit, visitLabel) {
+  let out = '', cursor = 0;
+  const emit = (start, end, bare) => {
+    out += text.slice(cursor, start) + visit(text.slice(start, end), bare);
+    cursor = end;
+  };
+  for (let i = 0; i < text.length;) {
+    if (text[i] === '\\') { i += 2; continue; }
+    if (text[i] === '`') {
+      const ticks = /^`+/.exec(text.slice(i))[0], end = text.indexOf(ticks, i + ticks.length);
+      i = end < 0 ? text.length : end + ticks.length;
+      continue;
+    }
+    if (text[i] === '[') {
+      const labelEnd = citationPairEnd(text, i, '[', ']');
+      if (labelEnd >= 0 && text[labelEnd + 1] === '(') {
+        const end = citationPairEnd(text, labelEnd + 1, '(', ')');
+        if (end >= 0) {
+          if (visitLabel) {
+            out += text.slice(cursor, i + 1) + visitLabel(text.slice(i + 1, labelEnd));
+            cursor = labelEnd;
+          }
+          const inside = text.slice(labelEnd + 2, end), offset = /^\s*/.exec(inside)[0].length;
+          const start = labelEnd + 2 + offset;
+          const angle = text[start] === '<';
+          const urlEnd = angle ? text.indexOf('>', start + 1) : start + /^\S*/.exec(text.slice(start, end))[0].length;
+          if (urlEnd >= start && urlEnd <= end) emit(start + (angle ? 1 : 0), urlEnd, false);
+          i = end + 1; continue;
+        }
+      }
+    }
+    if (text[i] === '<') {
+      const link = /^<(https?:\/\/[^<>\s]+)>/i.exec(text.slice(i));
+      if (link) { emit(i + 1, i + link[0].length - 1, false); i += link[0].length; continue; }
+    }
+    if (!/[\w]/.test(text[i - 1] ?? '') && /^https?:\/\//i.test(text.slice(i, i + 8))) {
+      const url = bareCitationUrl(text.slice(i));
+      if (url) { emit(i, i + url.length, true); i += url.length; continue; }
+    }
+    i++;
+  }
+  return out + text.slice(cursor);
+}
+
+/** Existing clean links stay byte-for-byte intact. Secrets are redacted only in the destination. */
+function redactCitationUrl(raw) {
+  const marked = raw.replace(/%5bredacted%5d/gi, '[redacted]'), safe = redactText(marked);
+  return safe === marked ? raw : citationHref(safe);
+}
+
+function citationMention(text, phrase) {
+  if (!phrase) return false;
+  const haystack = text.toLowerCase(), needle = phrase.toLowerCase();
+  for (let at = haystack.indexOf(needle); at >= 0; at = haystack.indexOf(needle, at + 1)) {
+    if (!/[\p{L}\p{N}_]/u.test(haystack[at - 1] ?? '') && !/[\p{L}\p{N}_]/u.test(haystack[at + needle.length] ?? '')) return true;
+  }
+  return false;
+}
+
 /** Collect only supplied source URLs. This never guesses a publisher's address. */
 function searchCitations() {
   const sources = new Map();
-  const add = (raw, title) => {
+  const add = (raw, title, cited) => {
     if (typeof raw !== 'string' || raw.length > 2048 || !/^https?:\/\//i.test(raw) || /[\s<>]/.test(raw)) return;
-    try {
-      const url = new URL(raw);
-      if (url.username || url.password || sources.size >= 24) return;
-      const href = url.href.replace(/[()[\]\\]/g, char => '%' + char.charCodeAt(0).toString(16).toUpperCase());
-      if (!sources.has(href)) sources.set(href, typeof title === 'string' && title.trim() ? title : url.hostname);
-    } catch { /* Invalid provider URL. */ }
+    const key = citationKey(raw);
+    if (!key) return;
+    const existing = sources.get(key);
+    if (existing) { existing.cited ||= cited; return; }
+    if (sources.size >= 24) {
+      const unused = cited && [...sources].find(([, source]) => !source.cited);
+      if (!unused) return;
+      sources.delete(unused[0]);
+    }
+    const url = new URL(raw);
+    sources.set(key, { url: citationHref(url.href), title: typeof title === 'string' && title.trim() ? title : url.hostname, domain: url.hostname, cited });
   };
-  const collect = value => {
+  const collect = (value, cited = false) => {
     let visited = 0;
     const walk = (item, depth = 0) => {
-      if (++visited > 2048 || depth > 8 || sources.size >= 24) return;
+      if (++visited > 2048 || depth > 8 || (!cited && sources.size >= 24)) return;
       if (typeof item === 'string') {
-        for (const match of item.matchAll(/https?:\/\/[^\s<>"`]+/gi)) add(match[0].replace(/[.,;!?)]+$/, ''));
+        replyCitationLinks(item, raw => { add(raw, undefined, cited); return raw; });
       } else if (Array.isArray(item)) { for (const child of item) walk(child, depth + 1); }
       else if (item && typeof item === 'object') {
-        add(item.url, item.title ?? item.document_title);
+        add(item.url, item.title ?? item.document_title, cited);
         for (const [key, child] of Object.entries(item)) if (key !== 'url' && key !== 'title' && key !== 'document_title') walk(child, depth + 1);
       }
     };
@@ -1358,16 +1464,21 @@ function searchCitations() {
       try { body = JSON.parse(text); } catch { return text; }
       // Only the final chat envelope, never arbitrary output schemas or pending tool actions.
       if (typeof body?.text !== 'string' || !body.text.trim() || !Array.isArray(body.tool_calls) || body.tool_calls.length) return text;
-      // Redact URLs before Markdown punctuation is attached: the text redactor treats a closing
-      // parenthesis as part of a secret query value. Preserve that delimiter and encode the marker.
-      body.text = body.text.replace(/https?:\/\/[^\s<>"`]+/gi, value => {
-        const suffix = value.match(/[.,;!?)]+$/)?.[0] ?? '';
-        const url = suffix ? value.slice(0, -suffix.length) : value;
-        return redactText(url).replace(/[()[\]\\]/g, char => '%' + char.charCodeAt(0).toString(16).toUpperCase()) + suffix;
-      });
-      const missing = [...sources].filter(([url]) => !body.text.includes(url) && !body.text.includes(url.replace(/%5B/gi, '[').replace(/%5D/gi, ']').replace(/%28/gi, '(').replace(/%29/gi, ')')));
-      if (missing.length) body.text += '\n\nSources:\n' + missing.map(([url, title]) =>
-        `- [${title.replace(/[\r\n]+/g, ' ').slice(0, 120).replace(/[\\\[\]]/g, '\\$&')}](${url})`).join('\n');
+      const linked = new Set();
+      body.text = replyCitationLinks(body.text, (raw, bare) => {
+        const safe = redactCitationUrl(raw), key = citationKey(safe);
+        if (key) linked.add(key);
+        return bare && key ? `<${safe}>` : safe;
+      }, label => replyCitationLinks(label, raw => redactCitationUrl(raw)));
+      // A reply that already cites a supplied source needs no extra list of unused search hits.
+      if (![...sources.keys()].some(key => linked.has(key))) {
+        const all = [...sources.values()];
+        const mentioned = all.filter(source => source.cited || citationMention(body.text, source.title) || citationMention(body.text, source.domain))
+          .sort((a, b) => Number(b.cited) - Number(a.cited));
+        const selected = mentioned.length ? mentioned.slice(0, 8) : all.slice(0, 5);
+        if (selected.length) body.text += '\n\nSources:\n' + selected.map(({ url, title }) =>
+          `- [${title.replace(/[\r\n]+/g, ' ').slice(0, 120).replace(/[\\\[\]]/g, '\\$&')}](${url})`).join('\n');
+      }
       return JSON.stringify(body);
     },
   };
@@ -1392,7 +1503,7 @@ export function nativeSearchObserver(provider, onSearch, onProgress) {
   };
   const observe = event => {
     if (provider === 'codex') {
-      if (event?.type === 'item.completed' && event.item?.type === 'agent_message') citations.collect(event.item.annotations);
+      if (event?.type === 'item.completed' && event.item?.type === 'agent_message') citations.collect(event.item.annotations, true);
       if (!['item.started', 'item.updated', 'item.completed'].includes(event?.type) || event.item?.type !== 'web_search') return;
       const item = event.item;
       report(item.id, event.type === 'item.completed' ? (item.status === 'failed' ? 'failed' : 'completed') : 'in_progress', item.query ?? item.action?.query ?? item.action?.queries?.join('; '), item.results);
@@ -1402,7 +1513,7 @@ export function nativeSearchObserver(provider, onSearch, onProgress) {
     if (partial?.type === 'content_block_start' && partial.content_block?.type === 'tool_use' && partial.content_block.name === 'WebSearch') onProgress?.('searching');
     if (!Array.isArray(event?.message?.content)) return;
     for (const block of event.message.content) {
-      if (event.type === 'assistant' && block?.type === 'text') citations.collect(block.citations ?? block.annotations);
+      if (event.type === 'assistant' && block?.type === 'text') citations.collect(block.citations ?? block.annotations, true);
       if (event.type === 'assistant' && ((block?.type === 'tool_use' && block.name === 'WebSearch') || (block?.type === 'server_tool_use' && block.name === 'web_search'))) report(block.id, 'in_progress', block.input?.query);
       if (((event.type === 'user' && block?.type === 'tool_result') || (event.type === 'assistant' && block?.type === 'web_search_tool_result')) && searches.has(block.tool_use_id)) report(block.tool_use_id, block.is_error || block.content?.type === 'web_search_tool_result_error' ? 'failed' : 'completed', undefined, block.content);
     }

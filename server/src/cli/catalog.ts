@@ -33,7 +33,7 @@ const DEGRADED_TTL_MS = 3_000;
 const LOOKUP_REFRESH_MS = 15_000;
 const usageRetries = new Map<string, number>();
 /** The last usage read that found no windows, by account/runtime/provider. Cleared by a successful read. */
-const usageFailures = new Map<string, { at: number; reason: string }>();
+const usageFailures = new Map<string, { at: number; reason: string; explicit?: boolean }>();
 /** The outcome of the last usage read (not a turn's report): 'ok' or the bridge's reason code. Logs and backoff only. */
 const usageReadOutcomes = new Map<string, { at: number; reason: string }>();
 const runsFinished = new Map<string, number>();
@@ -273,7 +273,10 @@ export function cliUsageFailure(userId: string, provider: CliProvider): 'not-sha
 /** Latest failed attempt, separate from the timestamp of the last successful reading. */
 export function cliUsageLastCheck(userId: string, provider: CliProvider) {
   const failure = usageFailures.get(`${userId}:${cliRuntime(userId)}:${provider}`);
-  return failure ? { checkedAt: failure.at, reason: usageFailureState(failure.reason) ?? 'read-failed' as const } : undefined;
+  if (!failure || (!failure.explicit && cliUsageObservation(userId, provider))) return;
+  const reason = usageFailureState(failure.reason);
+  if (!reason && !failure.explicit) return;
+  return { checkedAt: failure.at, reason: reason ?? 'not-reported' as const };
 }
 
 /**
@@ -292,10 +295,17 @@ export function refreshCliUsage(userId: string, reportUpdated: () => void, force
     const key = `${userId}:${cliRuntime(userId)}:${provider}`;
     let refresh = usageRefreshes.get(key);
     if (!refresh) {
-      const current = readProviderUsage(userId, provider, reportUpdated, force).finally(() => { if (usageRefreshes.get(key) === current) usageRefreshes.delete(key); });
+      const current = readProviderUsage(userId, provider, force ? () => {} : reportUpdated, force).finally(() => { if (usageRefreshes.get(key) === current) usageRefreshes.delete(key); });
       usageRefreshes.set(key, refresh = current);
     }
-    return refresh;
+    return refresh.then(() => {
+      if (force) {
+        // A manual refresh can join an ordinary probe already in flight.
+        const failure = usageFailures.get(key);
+        if (failure) failure.explicit = true;
+        reportUpdated();
+      }
+    });
   })).then(() => {});
 }
 

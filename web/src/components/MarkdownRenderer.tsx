@@ -17,7 +17,9 @@ function linkLabel(children: React.ReactNode, href: string | undefined): React.R
 
 function MarkdownLink({ node: _n, children, ...props }: React.ComponentProps<'a'> & { node?: unknown }) {
   const local = inAppHash(props.href) || (props.href && /^\/(?!\/)[^\u0000-\u0020\\]*$/.test(props.href) ? props.href : undefined);
-  if (!local && !externalHref(props.href)) return <>{children}</>;
+  // Preserve the base ReactMarkdown contact/chat protocols. Its URL transform also rejects unsafe schemes.
+  const contact = /^(?:mailto|ircs?|xmpp):/i.test(props.href ?? '');
+  if (!local && !contact && !externalHref(props.href)) return <>{children}</>;
   // Hash navigation keeps the transcript and its Back history in this tab.
   return <a {...props} target={inAppHash(props.href) ? undefined : '_blank'} rel="noreferrer noopener">{linkLabel(children, props.href)}</a>;
 }
