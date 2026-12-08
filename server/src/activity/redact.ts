@@ -10,14 +10,15 @@
 export const REDACTED = '[redacted]';
 
 /** Key names that always hold a secret. Matched against the whole key, case insensitive. */
-const SECRET_KEY = new RegExp([
+const SECRET_KEY_PARTS = [
   String.raw`(?:x[_-]?)?api[_-]?key`, String.raw`apikey`, String.raw`(?:access|refresh|id|auth|bearer|session|csrf|xsrf|oauth|github|slack|bot|app|client|personal[_-]?access)?[_-]?token`,
   String.raw`tokens?`, String.raw`secret`, String.raw`[a-z_-]*[_-]secret`, String.raw`client[_-]?secret`, String.raw`pass(?:word|wd|phrase)?`, String.raw`[a-z_-]*[_-]password`, String.raw`pwd`,
   String.raw`authorization`, String.raw`proxy[_-]?authorization`, String.raw`auth`, String.raw`credentials?`, String.raw`(?:set[_-]?)?cookies?`, String.raw`session(?:[_-]?id)?`,
   String.raw`private[_-]?key`, String.raw`priv[_-]?key`, String.raw`ssh[_-]?key`, String.raw`signing[_-]?key`, String.raw`secret[_-]?key`, String.raw`access[_-]?key(?:[_-]?id)?`, String.raw`encryption[_-]?key`,
   String.raw`(?:auth(?:orization)?|verification|mfa|otp|2fa|one[_-]?time|sms|login|device|oauth)[_-]?code`, String.raw`otp`, String.raw`totp`, String.raw`pin`, String.raw`cvv`, String.raw`cvc`, String.raw`code[_-]?verifier`,
   String.raw`connection[_-]?string`, String.raw`conn[_-]?str`, String.raw`database[_-]?url`, String.raw`db[_-]?url`, String.raw`dsn`, String.raw`signature`, String.raw`sig`, String.raw`webhook[_-]?secret`,
-].join('|'), 'i');
+];
+const SECRET_KEY = new RegExp(SECRET_KEY_PARTS.join('|'), 'i');
 const isSecretKey = (key: string) => new RegExp(`^(?:${SECRET_KEY.source})$`, 'i').test(key.trim());
 
 /** Value patterns that are secrets wherever they appear. */
@@ -55,6 +56,67 @@ const QUERY_SECRET = /([?&#](?:access_token|refresh_token|id_token|token|api_key
 /** `key=value`, `key: value` and `"key": "value"` pairs in free text where the key names a secret. */
 const PAIR = new RegExp(String.raw`(["']?)\b(${SECRET_KEY.source})\1(\s*[:=]\s*)(["']?)([^\s"',;&}]+)\4`, 'gi');
 
+/** Locate possible keys once, rather than retrying a long hyphenated prefix at every word boundary. */
+function secretPairStarts(text: string): Uint8Array {
+  const starts = new Uint8Array(text.length);
+  const fixed = SECRET_KEY_PARTS.filter(part => !part.startsWith('[a-z_-]*')).join('|');
+  const candidates = new RegExp(String.raw`(?=(["']?)\b(?:${fixed})\1\s*[:=])`, 'gi');
+  for (const match of text.matchAll(candidates)) starts[match.index!] = 1;
+  for (const match of text.matchAll(/[a-z_-]+/gi)) {
+    if (!/[_-](?:secret|password)$/i.test(match[0])) continue;
+    const end = match.index! + match[0].length;
+    for (let i = match.index!; i < end; i++) {
+      if (/\w/.test(text[i]) === /\w/.test(text[i - 1] ?? '')) continue;
+      starts[i] = 1;
+      if (text[i - 1] === '"' || text[i - 1] === "'") starts[i - 1] = 1;
+      break;
+    }
+  }
+  return starts;
+}
+
+function redactPairs(text: string, quoted: boolean): string {
+  const starts = secretPairStarts(text);
+  const pattern = quoted
+    ? new RegExp(String.raw`(["']?)\b(${SECRET_KEY.source})\1(\s*[:=]\s*)(["'])((?:\\.|(?!\4)[^\\])*)\4`, 'iy')
+    : new RegExp(PAIR.source, 'iy');
+  const parts: string[] = [];
+  let cursor = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (!starts[i]) continue;
+    pattern.lastIndex = i;
+    const match = pattern.exec(text);
+    if (!match) continue;
+    const [full, q1, key, sep, q2, value] = match;
+    const end = pattern.lastIndex;
+    const replacement = !quoted && (value === REDACTED || value.startsWith('[redacted'))
+      ? full : `${q1}${key}${q1}${sep}${q2}${REDACTED}${q2}`;
+    parts.push(text.slice(cursor, i), replacement);
+    cursor = end; i = end - 1;
+  }
+  parts.push(text.slice(cursor));
+  return parts.join('');
+}
+
+function redactUrlCredentials(text: string): string {
+  const runs = /[a-z0-9+.-]+/gi, credential = new RegExp(URL_CREDENTIAL.source, 'iy');
+  const parts: string[] = [];
+  let cursor = 0;
+  for (let match; (match = runs.exec(text));) {
+    if (!text.startsWith('://', runs.lastIndex)) continue;
+    let start = match.index;
+    while (start < runs.lastIndex && (!/[a-z]/i.test(text[start]) || /\w/.test(text[start - 1] ?? ''))) start++;
+    if (start === runs.lastIndex) continue;
+    credential.lastIndex = start;
+    const found = credential.exec(text);
+    if (!found) continue;
+    parts.push(text.slice(cursor, start), `${found[1]}${found[2]}:${REDACTED}@`);
+    cursor = runs.lastIndex = credential.lastIndex;
+  }
+  parts.push(text.slice(cursor));
+  return parts.join('');
+}
+
 /** Redacts secrets in free text. */
 export function redactText(text: string): string {
   if (!text) return text;
@@ -67,13 +129,11 @@ export function redactText(text: string): string {
   for (const pattern of VALUE_PATTERNS) out = out.replace(pattern, REDACTED);
   out = out.replace(HEADER_LINE, (_m, name: string, sep: string, quote: string) => `${name}${sep}${quote}${REDACTED}${quote}`);
   out = out.replace(SCHEME_CREDENTIAL, (_m, scheme: string) => `${scheme} ${REDACTED}`);
-  out = out.replace(URL_CREDENTIAL, (_m, scheme: string, user: string) => `${scheme}${user}:${REDACTED}@`);
+  out = redactUrlCredentials(out);
   out = out.replace(QUERY_SECRET, (_m, prefix: string) => `${prefix}${REDACTED}`);
   // Quoted free-text secrets may contain whitespace or escaped quotes.
-  const quotedPair = new RegExp(String.raw`(["']?)\b(${SECRET_KEY.source})\1(\s*[:=]\s*)(["'])((?:\\.|(?!\4)[^\\])*)\4`, 'gi');
-  out = out.replace(quotedPair, (_m, q1: string, key: string, sep: string, q2: string) => `${q1}${key}${q1}${sep}${q2}${REDACTED}${q2}`);
-  out = out.replace(PAIR, (match, q1: string, key: string, sep: string, q2: string, value: string) =>
-    value === REDACTED || value.startsWith('[redacted') ? match : `${q1}${key}${q1}${sep}${q2}${REDACTED}${q2}`);
+  out = redactPairs(out, true);
+  out = redactPairs(out, false);
   return out;
 }
 
