@@ -1367,7 +1367,11 @@ export function webUrlTokens(text) {
             }
         }
         // Commas, apostrophes and Markdown punctuation are valid inside a URL, only trim its tail.
-        const url = text.slice(match.index, end).replace(/[.,;:!?'*_~]+$/, '');
+        // Walk backwards once; an unanchored suffix regex retries long interior runs in V8.
+        let urlEnd = end;
+        while (urlEnd > match.index && ".,;:!?'*_~".includes(text[urlEnd - 1]))
+            urlEnd--;
+        const url = text.slice(match.index, urlEnd);
         if (url.length > match[0].length)
             tokens.push({ index: match.index, url });
         starts.lastIndex = end;
