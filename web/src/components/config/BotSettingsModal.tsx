@@ -1,3 +1,4 @@
+import { PriorityNav } from '../PriorityNav';
 import { BotPageTabs } from '../BotPageTabs';
 import { ExportAgent } from './AgentFileTransfer';
 import { ProviderMark } from '../ProviderMark';
@@ -126,9 +127,9 @@ function BotSettingsPage({ bot, tab, inline, userId }: { bot: Bot; tab: BotSetti
   const content = <>
       <Page type="bot" className="bot-page-body"><BotPageTabs bot={bot} active="settings" /><div className="bot-page-content">
       <div className="pb-bot-settings__body" style={botVars(bot.avatarColor)}>
-        <nav className="pb-settings-tabs bot-secondary-nav" aria-label="Bot settings sections">
+        <PriorityNav className="pb-settings-tabs" label="Bot settings sections">
           {tabs.map(t => <button key={t.id} type="button" onClick={() => { setShowSources(false); setTab(t.id); }} aria-current={tab === t.id || undefined}>{t.label}</button>)}
-        </nav>
+        </PriorityNav>
         <div className="pb-bot-settings__form">
         {leaving && <div className="cfg-guard" role="alertdialog" aria-label="Discard unsaved changes?">
           <div className="cfg-row__text"><div className="cfg-row__title">Discard unsaved changes?</div><div className="cfg-row__sub">Your edits on {draftTabs(Object.values(drafts))} have not been saved.</div></div>
@@ -234,7 +235,7 @@ function GeneralTab({ bot, onClose, draft: generalDraft, setDraft }: { bot: Bot;
     <Row className="pb-approvals-row" title="Approvals" trailing={<button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => useConfigUI.getState().openAppSettings('permissions')}>Permissions</button>} />
     <ExportAgent botId={bot.id} />
     <details className="pb-disclosure"><summary>More</summary>
-      <Section title="Appearance"><Row leading={<BotAvatar shape={draft.avatarShape} color={draft.avatarColor} size={32} />} title="Character" trailing={<button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => setPicker(!picker)} aria-expanded={picker}>{picker ? 'Done' : 'Change look'}</button>} />
+      <Section title="Appearance"><Row className="pb-appearance-row" leading={<BotAvatar shape={draft.avatarShape} color={draft.avatarColor} size={32} />} title="Character" trailing={<button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => setPicker(!picker)} aria-expanded={picker}>{picker ? 'Done' : 'Change look'}</button>} />
         {picker && <LookPicker shape={draft.avatarShape} color={draft.avatarColor} onShape={v => put('avatarShape', v)} onColor={v => put('avatarColor', v)} />}
       </Section>
       <Field label="About" htmlFor="cfg-about"><textarea id="cfg-about" className="text-input cfg-textarea" rows={2} value={draft.description} maxLength={300} onChange={e => put('description', e.target.value)} /></Field>

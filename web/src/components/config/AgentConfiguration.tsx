@@ -1,3 +1,4 @@
+import { PriorityNav } from '../PriorityNav';
 import { Card } from '../layout';
 import { BotConnections } from '../../flow/BotConnections';
 import { useConfigUI } from '../../configStore';
@@ -189,12 +190,9 @@ function SetupConfiguration({ bot, navigation, userId }: { bot: Bot; navigation?
   const stale = review && (status !== 'review' || review.onboarding.revision !== data.onboarding.revision);
   return <>{header}<div className="details__sections agent-config">
     {error && <p className="cfg-error" role="alert">{error} <button type="button" className="link-btn" onClick={() => setRefresh((v) => v + 1)}>Retry</button></p>}
-    <div className="agent-config__tabs bot-secondary-nav" role="tablist" aria-label="Bot configuration sections">
-      {tabs.map((value, i) => <button type="button" key={value} role="tab" id={`config-${bot.id}-${value}`} aria-controls={`config-${bot.id}-${value}-panel`} aria-selected={tab === value} tabIndex={tab === value ? 0 : -1} onClick={() => setTab(value)} onKeyDown={(e) => {
-        const next = e.key === 'ArrowRight' ? (i + 1) % tabs.length : e.key === 'ArrowLeft' ? (i + tabs.length - 1) % tabs.length : e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : null;
-        if (next !== null) { e.preventDefault(); setTab(tabs[next]); document.getElementById(`config-${bot.id}-${tabs[next]}`)?.focus(); }
-      }}>{value === 'responsibilities' ? 'Responsibilities' : value === 'harness' ? 'Harness' : value === 'history' ? 'History' : 'Files'}</button>)}
-    </div>
+    <PriorityNav role="tablist" label="Bot configuration sections">
+      {tabs.map(value => <button type="button" key={value} role="tab" id={`config-${bot.id}-${value}`} aria-controls={`config-${bot.id}-${value}-panel`} aria-selected={tab === value} onClick={() => setTab(value)}>{value === 'responsibilities' ? 'Responsibilities' : value === 'harness' ? 'Harness' : value === 'history' ? 'History' : 'Files'}</button>)}
+    </PriorityNav>
     <div className="agent-config__content" role="tabpanel" id={`config-${bot.id}-responsibilities-panel`} aria-labelledby={`config-${bot.id}-responsibilities`} tabIndex={0} hidden={tab !== 'responsibilities'}>
       {status !== 'active' && <Card className="agent-config__review" role="region" aria-label="Setup status">
         <p>{status === 'review' ? 'Review the setup, then activate.' : 'Define the job in chat.'}</p>
@@ -245,7 +243,7 @@ function SetupConfiguration({ bot, navigation, userId }: { bot: Bot; navigation?
       </div>
       {file && <Card className="agent-config__file" ref={fileReader} tabIndex={-1} role="region" aria-label={`${file} contents`}>
         <h3>{file}</h3>
-        {!file.endsWith('.json') && <Markdown text={setupFileText(data.files[file])} />}
+        {!file.endsWith('.json') && <Markdown headingOffset={1} text={setupFileText(data.files[file])} />}
         <SetupConnectionHelp text={setupFileText(data.files[file])} />
         <details key={file}><summary>Technical details</summary><pre tabIndex={0}>{customerSetupText(data.files[file])}</pre></details>
         {downloadError && <p role="alert" className="cfg-error">{downloadError}</p>}

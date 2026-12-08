@@ -25,7 +25,7 @@ export function WorkflowPlans({ workflows, onRequest, requestLabel = 'Ask agent 
     {!workflow ? <div className="workflow-plans__empty"><p>The agent hasn't mapped this workflow yet.</p><p>Ask it to explain where information comes from, each action it takes, and where results go.</p>{onRequest && <button type="button" className="workflow-plans__request" onClick={onRequest}>{requestLabel}<ArrowRight size={16} aria-hidden="true" /></button>}</div> : <>
       {workflows.length > 1 ? <label className="workflow-plans__picker">Workflow<select aria-label="Workflow" value={currentIndex} onChange={event => setIndex(Number(event.target.value))}>{workflows.map((item, i) => <option key={i} value={i}>{clean(item.name)}</option>)}</select></label> : <h4 className="workflow-plans__name">{clean(workflow.name)}</h4>}
       <WorkflowDiagram key={JSON.stringify(workflow)} workflow={workflow} />
-      {!workflow.graph && <div className="workflow-plans__legacy"><p>Connected from the saved steps. Separate sources, destinations and decision branches haven’t been mapped yet.</p>{onRequest && <button type="button" className="workflow-plans__request" onClick={onRequest}>{requestLabel}<ArrowRight size={16} aria-hidden="true" /></button>}</div>}
+      {!workflow.graph && <div className="workflow-plans__legacy"><p>Connected from the saved steps. Separate sources, destinations and decision branches haven't been mapped yet.</p>{onRequest && <button type="button" className="workflow-plans__request" onClick={onRequest}>{requestLabel}<ArrowRight size={16} aria-hidden="true" /></button>}</div>}
     </>}
   </section>;
 }

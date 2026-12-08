@@ -71,13 +71,13 @@ function LearningSettingsForm({ botId, compactBot, footer }: { botId?: string; c
           <label><SettingIcon icon={Blocks} /><span>Auxiliary provider</span><input value={draft.auxiliaryProvider ?? ''} onChange={e => set('auxiliaryProvider', e.currentTarget.value || null)} /></label>
         </div>
         <p className="native-meta">Blank uses the originating model and provider. An auxiliary route requires a currently connected adapter.</p>
-        <p className="native-meta">Explicit source-backed corrections can update a preference in the same scope. Inferred replacements and removals wait for review. New knowledge stays private until you share it.</p>
+        <p className="native-meta">Explicit corrections with sources can update a preference in the same scope. Inferred replacements and removals wait for review. New knowledge stays private until you share it.</p>
       </details>
       <details className="learning-disclosure"><summary>Skill maintenance</summary><div className="learning-fields">
         <SettingRow icon={Blocks} title={<label htmlFor="learning-curator-enabled">Enable periodic maintenance</label>}><input id="learning-curator-enabled" type="checkbox" checked={draft.curatorEnabled} onChange={e => set('curatorEnabled', e.currentTarget.checked)} /></SettingRow>
         <div className="learning-grid">{numberField('curatorIntervalHours', 'Maintenance interval (hours)', 1)}{numberField('curatorMinIdleHours', 'Minimum idle time (hours)', 0)}{numberField('curatorStaleDays', 'Mark stale after (days)', 1)}{numberField('curatorArchiveDays', 'Archive after (days)', 1)}</div>
         <SettingRow icon={Blocks} title={<label htmlFor="learning-curator-consolidate">Propose consolidation for review (off by default)</label>}><input id="learning-curator-consolidate" type="checkbox" checked={draft.curatorConsolidate} onChange={e => set('curatorConsolidate', e.currentTarget.checked)} /></SettingRow>
-        <p className="native-meta">Pinned, locked and routine-referenced packages are protected. Archived packages retain recoverable history.</p>
+        <p className="native-meta">Packages pinned, locked or used by routines are protected. Archived packages retain recoverable history.</p>
         {botId && <SkillMaintenance botId={botId} settings={view.settings} />}
       </div></details>
       {!compactBot && <Row className="learning-disclosure learning-disclosure--row" leading={<SettingIcon icon={Clock3} />} title="History" trailing={<button className="cfg-btn cfg-btn--secondary" type="button" onClick={() => setShowReviews(true)}>View</button>} />}
@@ -127,7 +127,7 @@ function SkillMaintenance({ botId, settings }: { botId: string; settings?: Setti
   const openSkills = () => useConfigUI.getState().requestLeaveBotSettings(() => useConfigUI.getState().openBotSettings(botId, 'skills'));
   return <section className="knowledge-maintenance" aria-label="Protected skill maintenance">
     <h3>Protected skill maintenance</h3>
-    <p className="native-meta">Check eligible skills for staleness or archiving. Pinned, locked and routine-referenced skills stay protected. This is separate from Refine now.</p>
+    <p className="native-meta">Check eligible skills for staleness or archiving. Skills pinned, locked or used by routines stay protected. This is separate from Refine now.</p>
     <ButtonGroup stack ><button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => void run()} disabled={busy}>{busy ? 'Checking eligibility' : error ? 'Retry maintenance' : 'Run maintenance now'}</button><button type="button" className="cfg-btn cfg-btn--secondary" onClick={openSkills}>Review skills and archive</button></ButtonGroup>
     {error && <p className="cfg-error" role="alert">{error}</p>}
     {outcome && <p role="status">{outcome.result.deferred ? outcome.paused

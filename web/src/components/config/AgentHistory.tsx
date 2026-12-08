@@ -54,15 +54,15 @@ function AgentHistoryPage({ botId, userId }: { botId: string; userId?: string })
   },[botId,refresh,userId]);
   return <section className="agent-history" aria-label="Bot change history">
     <header><h3>History</h3></header>
-    <p>See updates to this Bot’s role, memories and skills, along with suggestions awaiting review.</p>
+    <p>See updates to this Bot's role, memories and skills, along with suggestions awaiting review.</p>
     <button type="button" className="cfg-btn cfg-btn--secondary agent-history__refresh" disabled={busy} onClick={()=>{requestRefresh();void load();}}>Refresh history</button>
     {data && <details><summary>Technical details</summary><p>{data.coverage}</p></details>}
-    {!data && busy && <p role="status">Loading recorded changes…</p>}
+    {!data && busy && <p role="status">Loading recorded changes...</p>}
     {latest!==null&&data&&latest>data.through&&<p role="status">New changes are available. Refresh history to include them.</p>}
     {error&&<p role="alert" className="cfg-error">{error}</p>}
     {data?.entries.length===0&&<p>No recorded changes yet.</p>}
     {data?.entries.map(entry=><HistoryEntry key={`${botId}:${entry.version}`} botId={botId} entry={entry}/>)}
-    {data?.nextBefore!=null&&<button type="button" className="cfg-btn cfg-btn--primary" disabled={busy} onClick={()=>void load(data)}>{busy?'Loading…':'Load older changes'}</button>}
+    {data?.nextBefore!=null&&<button type="button" className="cfg-btn cfg-btn--primary" disabled={busy} onClick={()=>void load(data)}>{busy?'Loading...':'Load older changes'}</button>}
   </section>;
 }
 function HistoryEntry({botId,entry}:{botId:string;entry:Entry}) {
@@ -82,7 +82,7 @@ function HistoryEntry({botId,entry}:{botId:string;entry:Entry}) {
     {entry.kind.endsWith('proposal')&&<p>A suggestion takes effect after approval. Approved changes appear as separate skill or memory entries.</p>}
     {entry.kind==='evaluation'&&<p>This records a skill check. The saved skill has not changed.</p>}
     {error&&<p role="alert">{error} <button type="button" onClick={()=>setAttempt(n=>n+1)}>Retry</button></p>}
-    {open&&!detail&&!error&&<p role="status">Loading change…</p>}
+    {open&&!detail&&!error&&<p role="status">Loading change...</p>}
     {!!detail?.evidence.length&&<SourceMessages sources={detail.evidence}/>}
     {detail && !detail.changes.length&&<p>No content difference recorded.</p>}
     <details><summary>Technical details</summary>

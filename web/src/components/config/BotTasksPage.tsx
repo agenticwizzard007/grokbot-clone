@@ -7,7 +7,7 @@ import { TaskActions, TaskHandoffProvider, openNeedsYou, type HandoffTask } from
 import { openConversation } from '../../configStore';
 import { prefillComposer } from '../Composer';
 import { feedTime } from '../../lib/time';
-import { Segmented } from './ui';
+import { PriorityNav } from '../PriorityNav';
 import { AgentWorkflowPanel } from '../../flow/AgentWorkflowPanel';
 
 export function BotTasksPage({ bot }: { bot: Bot }) {
@@ -31,7 +31,7 @@ function BotTasksContent({ bot }: { bot: Bot }) {
   return <Section className="pb-tasks">
     <AgentWorkflowPanel bots={[bot]} botId={bot.id} />
     <div className="pb-tasks__bar">
-      <Segmented className="pb-segmented pb-tasks__filter" label="Task filter" value={filter} options={[{ value: 'open', label: 'Open' }, { value: 'done', label: 'Done' }, { value: 'all', label: 'All' }]} onChange={setFilter} />
+      <PriorityNav role="group" label="Task filter">{['Open', 'Done', 'All'].map(label => <button key={label} type="button" aria-pressed={filter === label.toLowerCase()} onClick={() => setFilter(label.toLowerCase())}>{label}</button>)}</PriorityNav>
       {addTask('bar')}
     </div>
     {(tasks.error || attention.error) && <Row title="Could not refresh" trailing={<button className="cfg-btn cfg-btn--secondary" onClick={() => { tasks.retry(); attention.retry(); }}>Retry</button>} />}

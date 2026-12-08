@@ -32,7 +32,7 @@ function SourceMessageReader({ sources, userId }: { sources: MessageSource[]; us
   };
   return <div className="cfg-field__hint">
     {sources.map(source => <button type="button" className="cfg-btn cfg-btn--secondary knowledge-source__open" key={conversationSourcePath(source)} onClick={() => void read(source)}>{source.kind === 'tool' ? 'Open tool source' : 'Open conversation source'} {source.generation}:{source.seq}</button>)}
-    {busy && <span role="status">Loading sources…</span>}
+    {busy && <span role="status">Loading sources...</span>}
     {error && <div className="cfg-error" role="alert">{error}</div>}
     {messages && <div className="cfg-editor">
       <button className="cfg-btn cfg-btn--secondary" type="button" onClick={() => setMessages(null)}>Close sources</button>
@@ -75,7 +75,7 @@ export function SkillHistory({ skill, onChange }: { skill: KnowledgeSkill; onCha
         {r.resources && Object.entries(r.resources).map(([path, content]) => <details key={path}><summary>{path}</summary><pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{content}</pre></details>)}
         {(r.pinned || r.locked || r.scope) && <p className="cfg-field__hint">{r.pinned ? 'Pinned · ' : ''}{r.locked ? 'Locked · ' : ''}{r.scope ?? 'private'}</p>}
         <SourceMessages sources={r.evidence} />
-        {r.revision !== skill.revision && <button type="button" className="cfg-btn cfg-btn--secondary" disabled={busy} onClick={() => void restore(r.revision)}>{busy ? 'Restoring…' : `Restore revision ${r.revision}`}</button>}
+        {r.revision !== skill.revision && <button type="button" className="cfg-btn cfg-btn--secondary" disabled={busy} onClick={() => void restore(r.revision)}>{busy ? 'Restoring...' : `Restore revision ${r.revision}`}</button>}
       </details>)}
       <ProcedurePolicy skill={skill} onChange={onChange} />
     </div>}
@@ -136,14 +136,14 @@ export function SkillReview({ botId, version, onChange }: { botId: string; versi
     </div>}
     {proposal.status === 'pending' && <div className="cfg-editor__actions">
       <button type="button" className="cfg-btn cfg-btn--secondary" disabled={!!busy} onClick={() => void review(proposal, 'reject')}>Dismiss</button>
-      <button type="button" className="cfg-btn cfg-btn--primary" disabled={!!busy} onClick={() => void review(proposal, 'approve')}>{busy === proposal.id ? 'Updating…' : 'Approve'}</button>
+      <button type="button" className="cfg-btn cfg-btn--primary" disabled={!!busy} onClick={() => void review(proposal, 'approve')}>{busy === proposal.id ? 'Updating...' : 'Approve'}</button>
     </div>}
   </article>;
   return <div>
     {error && <div className="cfg-error" role="alert">{error} <button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => setRefresh(value => value + 1)}>Refresh skill changes</button></div>}
     <details className="knowledge-item">
       <summary className="knowledge-item__row"><span><strong>Learned skill changes</strong><small>{pending.length ? `${pending.length} pending review.` : proposals ? 'No pending proposals.' : 'Review proposed steps and sources.'}</small></span><span className="knowledge-item__action">Review changes</span></summary>
-      {!proposals && !error && <p role="status">Loading proposed changes…</p>}
+      {!proposals && !error && <p role="status">Loading proposed changes...</p>}
       {!!pending.length && <p className="native-meta">Review each proposal below. Approve applies the change. Dismiss moves it to earlier proposals without changing your skills.</p>}
       {pending.map(proposalRow)}
       {!!reviewed.length && <details className="knowledge-item__details"><summary>Earlier skill proposals ({reviewed.length})</summary>{reviewed.map(proposalRow)}</details>}
@@ -178,7 +178,7 @@ export function MemoryEvidence({ memory, onChange }: { memory: KnowledgeMemory; 
     {editing && <form className="cfg-editor" onSubmit={e => { e.preventDefault(); void correct(); }}>
       <textarea className="text-input cfg-textarea" value={text} maxLength={1000} onChange={e => setText(e.target.value)} aria-label="Corrected memory" />
       <div className="cfg-field__hint">The earlier fact stays in history and is excluded from future recall.</div>
-      <button type="submit" className="cfg-btn cfg-btn--primary" disabled={busy || !text.trim() || text.trim() === memory.text}>{busy ? 'Saving…' : 'Save correction'}</button>
+      <button type="submit" className="cfg-btn cfg-btn--primary" disabled={busy || !text.trim() || text.trim() === memory.text}>{busy ? 'Saving...' : 'Save correction'}</button>
     </form>}
     {error && <div className="cfg-error" role="alert">{error}</div>}
   </div>;
@@ -226,7 +226,7 @@ function ConversationSearchForm({ botId, userId, expanded }: { botId: string; us
       </div>
       <button type="submit" className="cfg-btn cfg-btn--primary">Search</button>
     </form>
-    {busy && <p role="status">{busy === 'more' ? 'Loading older sources…' : 'Searching conversation sources…'}</p>}
+    {busy && <p role="status">{busy === 'more' ? 'Loading older sources...' : 'Searching conversation sources...'}</p>}
     {error && <div className="cfg-error" role="alert">{error}</div>}
     {result?.messages.length === 0 && <p role="status">No messages match.</p>}
     {result?.messages.map(message => <article key={message.sourceKey} className="knowledge-source__result">
@@ -255,7 +255,7 @@ export function MemoryArchive({ botId, version }: { botId: string; version: stri
   return <div className="knowledge-item"><div className="knowledge-item__row"><div><strong>Earlier and forgotten memories</strong><p>See facts that are no longer used.</p></div><button className="cfg-btn cfg-btn--secondary" type="button" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide earlier facts' : 'Show earlier facts'}</button></div>
     {open && <div className="cfg-editor"><div className="cfg-field__hint">These facts are excluded from recall. Forgotten facts cannot be relearned from these sources.</div>
       {error && <div className="cfg-error" role="alert">{error} <button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => setAttempt(value => value + 1)}>Retry</button></div>}
-      {!memories && !error && <p role="status">Loading earlier facts…</p>}
+      {!memories && !error && <p role="status">Loading earlier facts...</p>}
       {memories?.length === 0 && <div>No earlier facts.</div>}
       {memories?.map(m => <div key={m.id}><span className="cfg-chip">{m.status}</span> {m.text}<SourceMessages sources={m.evidence} /></div>)}
     </div>}

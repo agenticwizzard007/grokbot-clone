@@ -75,8 +75,13 @@ try {
       }
       if (route.name === 'bot-files') assert.ok(await page.getByText('Saved reports', { exact: true }).isVisible());
       if (route.name === 'bot-activity') {
-        const tabs = await page.locator('.pb-bot-tabs button').evaluateAll(items => items.filter(el => el.checkVisibility()).map(el => el.innerText));
-        assert.deepEqual(tabs, width <= 760 ? ['Chat', 'Activity', 'Tasks', 'Files', 'Setup'] : ['Chat', 'Activity', 'Tasks', 'Files', 'Setup', 'Settings']);
+        const nav=page.getByRole('navigation',{name:'Conversation details sections',exact:true});
+        const visible=await nav.locator('.priority-nav__row [data-nav-index]').allTextContents();
+        const more=nav.getByRole('button',{name:'More',exact:true});
+        let hidden=[];
+        if(await more.count()){await more.click();hidden=await nav.getByRole('menuitem').allTextContents();await page.keyboard.press('Escape');}
+        assert.deepEqual([...visible,...hidden].sort(),['Chat','Flow','Activity','Tasks','Artifacts','Setup','Settings'].sort());
+
       }
       if (captureNames[route.name] && ([390, 1280].includes(width) || width === 320 && theme === 'light')) {
         await page.screenshot({ path: `${evidence}/${captureNames[route.name]}-${width}-${theme}.png` });

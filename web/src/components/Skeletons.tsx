@@ -44,7 +44,7 @@ export function DetailsSkeleton() {
 /** The Setup tab below its status row: section tabs and the first sections. */
 export function SetupSkeleton() {
   return <div className="skeleton-setup">
-    <p className="sr-only" role="status">Loading configuration…</p>
+    <p className="sr-only" role="status">Loading configuration...</p>
     <div className="skeleton-setup__tabs" aria-hidden>{Array.from({ length: 4 }, (_, index) => <Bar key={index} height={44} />)}</div>
     <div className="skeleton-stack" aria-hidden>
       <Lines widths={['32%', '100%', '86%', '64%']} />

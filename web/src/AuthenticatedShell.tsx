@@ -19,7 +19,7 @@ import { AppSettings } from './components/config/SettingsFrame';
 import { installVoiceShortcut } from './voice/shortcut';
 import { ToastPortal } from './lib/toast';
 import { ConfirmPortal } from './lib/confirmDialog';
-import { ChevronLeft, Menu, MessageSquare, Plus, Settings } from 'lucide-react';
+import { ChevronLeft, Menu, MessageSquare, Plus } from 'lucide-react';
 import { botRole } from './lib/botRole';
 import { backLabel, parentScreen, parseScreen, routeDashboard, screenTitle } from './lib/navigation';
 import { Modal } from './components/modals/Modal';
@@ -167,10 +167,8 @@ function Shell() {
         <header className="shell-header" tabIndex={-1} hidden={settingsOpen && !mobile}>
           {!botPage && hasBack && <button type="button" className="shell-back" aria-label={screen.kind === 'chat' ? backLabel(backTarget, bots) : mobile ? 'Back' : backText} onClick={back}><ChevronLeft size={mobile ? 20 : 16} aria-hidden /><span>{backText}</span></button>}
           <div id="shell-chat-header" hidden={!chatHeader} />
-          {botPage && headerBot ? <BotPageHeader bot={headerBot} back={<button type="button" className="shell-back" aria-label={mobile ? 'Back' : backText} onClick={back}><ChevronLeft size={mobile ? 20 : 16} aria-hidden /><span>{backText}</span></button>} actions={<>
+          {botPage && headerBot ? <BotPageHeader bot={headerBot} back={<button type="button" className="shell-back" aria-label={mobile ? 'Back' : backText} onClick={back}><ChevronLeft size={mobile ? 20 : 16} aria-hidden /><span>{backText}</span></button>} navigation={mobile && <button type="button" className="shell-menu" aria-label="Open navigation" aria-expanded={drawerOpen} onClick={() => setDrawerOpen(true)}><Menu size={22} aria-hidden /></button>} actions={<>
             <button type="button" className="btn btn--primary shell-header__open-chat" onClick={() => openConversation(headerBot.id)}><MessageSquare size={16} aria-hidden />Open chat</button>
-            {mobile && screen.kind === 'details' && <button type="button" className="shell-action" aria-label="Bot settings" onClick={() => useConfigUI.getState().openBotSettings(headerBot.id)}><Settings size={20} aria-hidden /></button>}
-            {mobile && <button type="button" className="shell-menu" aria-label="Open navigation" aria-expanded={drawerOpen} onClick={() => setDrawerOpen(true)}><Menu size={22} aria-hidden /></button>}
           </>} /> : <>
           {screen.kind === 'dash' ? <Suspense fallback={<strong className="shell-header__title">{headerTitle}</strong>}><DashboardSwitcher dashboardId={dashboard?.id ?? screen.dashboard} /></Suspense> : screen.kind === 'dashboards' ? <h1 className="shell-header__title">Dashboards</h1> : !chatHeader && (headerBot ? <><BotAvatarFor bot={headerBot} size={32} /><div className="shell-header__bot"><strong className="shell-header__title">{headerBotName}</strong><span className="shell-header__subtitle">{botSubtitle}</span></div></> : <strong className="shell-header__title" role={titledInHeader ? 'heading' : undefined} aria-level={titledInHeader ? 1 : undefined}>{headerTitle}</strong>)}
           {screen.kind === 'dash' && <div id="dashboard-header-actions" />}

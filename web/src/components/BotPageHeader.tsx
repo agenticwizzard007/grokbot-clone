@@ -9,13 +9,13 @@ import { BotModelLabel } from './BotModelLabel';
 import { Page } from './layout';
 import '../styles/bot-page.css';
 
-export function BotPageHeader({ bot, back, actions }: { bot: Bot; back: ReactNode; actions: ReactNode }) {
+export function BotPageHeader({ bot, back, navigation, actions }: { bot: Bot; back: ReactNode; navigation?: ReactNode; actions: ReactNode }) {
   const mobile = useStore(s => s.mobile);
   const live = useStore(s => s.live[bot.id]);
   const state = userFacingLive(live);
   const status = state?.awaiting ? 'Needs you' : state?.isRunning ? 'Working' : isInSetup(bot) ? 'Setup' : bot.kind === 'room' ? 'Room' : 'Ready';
   return <Page type="bot" className="bot-page-header">
-    <div className="bot-page-header__back">{back}</div>
+    <div className="bot-page-header__back">{back}{navigation}</div>
     <div className="bot-page-header__row">
       <BotAvatarFor bot={bot} size={mobile ? 40 : 48} />
       <div className="shell-header__bot">

@@ -34,7 +34,7 @@ const components: Components = {
 };
 
 /** Assistant message markdown: paragraphs, lists, blockquotes, inline code, code blocks (screen 02), tables. */
-export const Markdown = React.memo(function Markdown({ text, savedFileLinks }: { text: string; savedFileLinks?: string[] }) {
+export const Markdown = React.memo(function Markdown({ text, savedFileLinks, headingOffset = 0 }: { text: string; savedFileLinks?: string[]; headingOffset?: number }) {
   const renderedComponents = React.useMemo<Components>(() => savedFileLinks?.length ? {
     ...components,
     a: props => {
@@ -46,7 +46,7 @@ export const Markdown = React.memo(function Markdown({ text, savedFileLinks }: {
   } : components, [savedFileLinks]);
   return (
     <div className="md">
-      <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]} components={renderedComponents}>{text}</ReactMarkdown>
+      <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]} components={headingOffset ? { ...renderedComponents, ...Object.fromEntries([1, 2, 3, 4, 5, 6].map(level => [`h${level}`, ({ node: _n, ...props }: React.HTMLAttributes<HTMLHeadingElement> & { node?: unknown }) => React.createElement(`h${Math.min(6, level + headingOffset)}`, props)])) } : renderedComponents}>{text}</ReactMarkdown>
     </div>
   );
 });

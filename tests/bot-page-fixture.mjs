@@ -16,6 +16,8 @@ export async function botPageServer() {
     if (!bot) throw new Error(`Missing ${kind} fixture bot`);
     return { ...bot, model: 'openai/gpt-4.1', label: kind === 'room' ? 'Project discussion' : kind === 'primary' ? 'Project coordination' : 'Research and project planning', onboarding: { status: kind === 'setup' ? 'pending' : 'active', revision: 1 }, profile: kind };
   });
+  server.bots = server.profiles;
+  server.profiles = [...server.profiles, ...['working', 'needs-you'].map(profile => ({ ...server.bots[0], profile }))];
   return server;
 }
 export async function botPageContext(browser, server, width, theme = 'light', bot = server.profiles[0]) {
@@ -37,7 +39,7 @@ export async function botPageContext(browser, server, width, theme = 'light', bo
     const url = new URL(route.request().url());
     if (url.origin !== server.base) return route.abort();
     const p = url.pathname;
-    if (p === '/api/bots') return route.fulfill({ json: { bots: server.profiles, live: [] } });
+    if (p === '/api/bots') return route.fulfill({ json: { bots: server.bots, live: ['working', 'needs-you'].includes(bot.profile) ? [{ botId: bot.id, isRunning: true, awaiting: bot.profile === 'needs-you' ? { reason: 'Review the next step.', since: 1 } : null, audience: 'user', revision: 1, activity: null, startedAt: 1 }] : [] } });
     if (p.endsWith('/rows')) return route.fulfill({ json: { generation: 1, rows: [], hasMore: false } });
     if (p === '/api/models') return route.fulfill({ json: { models: [{ id: 'openai/gpt-4.1', name: 'GPT 4.1', short: 'GPT 4.1', author: 'openai', vision: true }], provider: 'openrouter', billing: 'api', defaultModel: 'openai/gpt-4.1', favourites: [] } });
     if (p.endsWith('/setup')) return route.fulfill({ json: setup });
@@ -49,9 +51,15 @@ export async function botPageContext(browser, server, width, theme = 'light', bo
   return context;
 }
 export async function openBotPage(page, server, suffix, bot = server.profiles[0]) {
-  await page.goto(`${server.base}/#bot/${bot.id}${suffix}`);
+  const hash = `#bot/${bot.id}${suffix}`;
+  if (page.url().startsWith(server.base + '/')) await page.evaluate(hash => { location.hash = hash; }, hash);
+  else await page.goto(`${server.base}/${hash}`);
   await page.locator('.shell-header').waitFor();
   await page.locator(suffix.startsWith('/settings') ? '.pb-bot-settings' : suffix ? '.pb-details .layout-page' : '.chat__header').waitFor();
+  // SPA navigation may reuse Setup while its route effect selects the new subtab.
+  // Wait for that selected state before sending keyboard input to an overflow menu.
+  const setupTab = suffix.match(/^\/details\/setup\/(responsibilities|harness|files|history)$/)?.[1];
+  if (setupTab && await page.locator('.priority-nav[role=tablist]').count()) await page.locator(`.priority-nav__row [role=tab][aria-selected=true][id$="-${setupTab}"]`).waitFor();
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(200);
 }

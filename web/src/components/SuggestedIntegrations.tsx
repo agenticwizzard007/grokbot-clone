@@ -56,7 +56,7 @@ function SuggestionCard({ app, refresh }: { app: SuggestedToolkit; refresh: () =
     </div>
     {app.noAuth ? <span className="suggested-integration__status">Built in</span> : status === 'waiting'
       ? <div className="suggested-integration__actions"><button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => { setStatus('idle'); refresh(); }}>Refresh status</button><button type="button" className="link-btn" onClick={() => setStatus('idle')}>Try again</button></div>
-      : <button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => void connect()} disabled={status === 'opening'} aria-label={`Connect ${app.name}`}>{status === 'opening' ? 'Opening…' : 'Connect'}</button>}
+      : <button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => void connect()} disabled={status === 'opening'} aria-label={`Connect ${app.name}`}>{status === 'opening' ? 'Opening...' : 'Connect'}</button>}
   </li>;
 }
 
@@ -138,7 +138,7 @@ export function SuggestedIntegrations({ botId, description, instructions, placem
   const refresh = () => { loadingDeadlines.delete(windowKey); setRetry(value => value + 1); };
   return <>{isAgent && placement === 'details' && <Suspense fallback={null}><FlowCompact botId={botId} /></Suspense>}<section ref={section} className="suggested-integrations bot-detail-section" style={reservedHeight ? { minBlockSize: reservedHeight } : undefined} aria-label="Suggested integrations" aria-busy={!current}>
     <h2>Suggested integrations</h2>
-    {!current ? loadingKey === key && <p className="suggested-integrations__note" role="status">Finding relevant apps…</p>
+    {!current ? loadingKey === key && <p className="suggested-integrations__note" role="status">Finding relevant apps...</p>
       : <>
       {current.error && !current.apps.length && <p className="suggested-integrations__note" role="status">{current.error} <button type="button" className="link-btn" onClick={refresh}>Retry</button></p>}
       {current.apps.length ? <><ul className="suggested-integrations__list">{current.apps.map(app => <SuggestionCard key={JSON.stringify([userId, botId, app.slug])} app={app} refresh={refresh} />)}</ul>

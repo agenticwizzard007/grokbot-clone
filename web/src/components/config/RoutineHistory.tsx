@@ -50,7 +50,7 @@ function RunHistory({ botId, routineId, user }: { botId: string; routineId?: str
   return <section className="work-ui routine-history" aria-label="Routine run history">
     <h2 className="work-title">Run history</h2>
     {error && <p role="alert" className="work-error">{runs ? 'Could not refresh. Showing the last loaded runs. ' : ''}{error}</p>}
-    {!runs && loading && <p role="status">Loading run history…</p>}
+    {!runs && loading && <p role="status">Loading run history...</p>}
     {runs?.length === 0 && <p className="work-meta">No recorded runs yet.</p>}
     {runs?.map(run => <article key={run.id} className="work-row">
       <div className="work-row__body"><div><h3>{run.routineName}</h3><p className="work-meta">{runText(run)} · <time dateTime={new Date(run.createdAt).toISOString()} title={new Date(run.createdAt).toLocaleString()}>{routineHistoryTime(run.createdAt)}</time> · {run.kind === 'manual' ? 'Run now' : run.kind === 'test' ? 'Test run' : run.kind}</p>{run.error && <p className="work-meta">{run.error}</p>}{run.note && <p className="work-meta">{run.note}</p>}</div>{!run.occurrence && <button type="button" className="work-button" aria-expanded={selected === run.id} onClick={() => setSelected(selected === run.id ? undefined : run.id)}>Run details</button>}</div>
@@ -76,7 +76,7 @@ function RunFiles({ botId, id }: { botId: string; id: string }) {
   }, [id, botId, revision]);
   return <div className="work-actions">{error && <p role="alert" className="work-error">{error} <button type="button" className="work-button" onClick={() => setRevision(count => count + 1)}>Retry run details</button></p>}
     {drafts && <TestRunDrafts drafts={drafts} />}
-    {!files && !error && <p role="status">Loading run artifacts…</p>}
+    {!files && !error && <p role="status">Loading run artifacts...</p>}
     {files?.length === 0 && <p className="work-meta">No artifacts saved for this run.</p>}
     {files?.map(file => <a key={file.id} href={artifactUrl(file.id)} className="work-button">{file.filename}</a>)}
   </div>;

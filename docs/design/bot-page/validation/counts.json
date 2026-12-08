@@ -1,224 +1,133 @@
 {
-  "base": {
-    "build": {
-      "passRecords": 0,
-      "failRecords": 0,
-      "exitCode": 0,
-      "command": "npm run build"
-    },
-    "layout-alignment": {
-      "passed": 330,
-      "failed": 86,
-      "total": 416,
-      "dashboardFixtureFailure": "Cannot access uiConfigService before initialization",
-      "exitCode": 1,
-      "command": "node tests/layout-alignment-ui.mjs"
-    },
-    "bot-details": {
-      "passRecords": 0,
-      "failRecords": 0,
-      "exitCode": 1,
-      "command": "node tests/bot-details-ui.mjs",
-      "aborted": true
-    },
-    "bot-identity-overflow": {
-      "passRecords": 0,
-      "failRecords": 0,
-      "exitCode": 1,
-      "command": "node tests/bot-identity-overflow-ui.mjs",
-      "aborted": true
-    },
-    "navigation": {
-      "passRecords": 100,
-      "failRecords": 10,
-      "exitCode": 1,
-      "command": "node --import tsx tests/navigation-every-route-ui.mjs",
-      "passedBeforeAbort": 100,
-      "abortedSizeThemeCases": 10
-    },
-    "bot-settings-deep-link": {
-      "passRecords": 0,
-      "failRecords": 0,
-      "exitCode": 1,
-      "command": "node tests/bot-settings-deep-link-ui.mjs",
-      "passed": 0,
-      "failed": 5
-    },
-    "paper-bots": {
-      "passRecords": 4,
-      "failRecords": 0,
-      "exitCode": 1,
-      "command": "node tests/paper-bots-ui.mjs",
-      "aborted": true
-    },
-    "paper-bots-actions": {
-      "passRecords": 0,
-      "failRecords": 0,
-      "exitCode": 1,
-      "command": "node tests/paper-bots-actions-ui.mjs",
-      "aborted": true
-    },
-    "mobile-layout": {
-      "passRecords": 0,
-      "failRecords": 0,
-      "exitCode": 1,
-      "command": "node tests/mobile-layout.mjs",
-      "aborted": true
-    },
-    "layout-shift": {
-      "passRecords": 65,
-      "failRecords": 8,
-      "clsPassed": 57,
-      "clsTotal": 64,
-      "unitPassed": 4,
-      "unitTotal": 4,
-      "exitCode": 1,
-      "command": "npm run test:layout-shift"
-    },
-    "client-defaults": {
-      "passRecords": 204,
-      "failRecords": 4,
-      "exitCode": 1,
-      "command": "npm run test:client-defaults-ui",
-      "phase": "unchanged pinned baseline bootstrap",
-      "passed": 204,
-      "failed": 4,
-      "total": 208
-    },
-    "typecheck": {
-      "passRecords": 0,
-      "failRecords": 0,
-      "exitCode": 0,
-      "command": "npm run typecheck"
-    },
-    "bot-page-layout": {
-      "passed": 0,
-      "failed": 616,
-      "total": 616
-    }
-  },
+  "baseSha": "bb9c81fcac7f0462928066fa4cf3bbe435ee0faa",
   "head": {
-    "build": {
-      "passRecords": 0,
-      "failRecords": 0,
-      "exitCode": 0,
-      "command": "npm run build"
-    },
-    "layout-alignment": {
-      "passed": 330,
-      "failed": 86,
-      "total": 416,
-      "dashboardFixtureFailure": "Cannot access uiConfigService before initialization",
-      "newFailedRoutes": [],
-      "resolvedRoutes": [],
-      "exitCode": 1,
-      "command": "node tests/layout-alignment-ui.mjs"
-    },
-    "bot-details": {
-      "passRecords": 0,
-      "failRecords": 0,
-      "exitCode": 1,
-      "command": "node tests/bot-details-ui.mjs",
-      "aborted": true
-    },
-    "bot-identity-overflow": {
-      "passRecords": 0,
-      "failRecords": 0,
-      "exitCode": 1,
-      "command": "node tests/bot-identity-overflow-ui.mjs",
-      "aborted": true
-    },
-    "layout-alignment-original": {
+    "layout-alignment-final": {
       "passRecords": 330,
-      "failRecords": 178,
-      "newFailedRoutes": [],
-      "resolvedRoutes": [],
-      "passed": 330,
-      "failed": 86,
-      "total": 416,
-      "exitCode": 1,
-      "command": "TMPDIR=/dev/shm LAYOUT_ROOT=/home/vercel-sandbox/grokbot-clone node /dev/shm/bpl-r1-base/tests/layout-alignment-ui.mjs"
-    },
-    "role-overflow": {
-      "passRecords": 14,
-      "failRecords": 0
-    },
-    "bot-settings-deep-link": {
-      "passRecords": 0,
-      "failRecords": 0,
-      "exitCode": 1,
-      "command": "node tests/bot-settings-deep-link-ui.mjs",
-      "passed": 0,
-      "failed": 5
-    },
-    "paper-bots": {
-      "passRecords": 4,
-      "failRecords": 0,
-      "exitCode": 1,
-      "command": "node tests/paper-bots-ui.mjs",
-      "aborted": true
-    },
-    "paper-bots-actions": {
-      "passRecords": 0,
-      "failRecords": 0,
-      "exitCode": 1,
-      "command": "node tests/paper-bots-actions-ui.mjs",
-      "aborted": true
-    },
-    "mobile-layout": {
-      "passRecords": 0,
-      "failRecords": 0,
-      "exitCode": 1,
-      "command": "node tests/mobile-layout.mjs",
-      "aborted": true
-    },
-    "layout-shift": {
-      "passRecords": 68,
-      "failRecords": 5,
-      "clsPassed": 60,
-      "clsTotal": 64,
-      "unitPassed": 4,
-      "unitTotal": 4,
-      "exitCode": 1,
-      "command": "npm run test:layout-shift"
+      "failRecords": 176,
+      "logSha256": "b8b96fea4e776a8f60102d66101060df1dfc9cf4fdea2c7677db09e84b39b960"
     },
     "navigation": {
       "passRecords": 981,
       "failRecords": 0,
-      "passed": 960,
-      "failed": 0,
-      "total": 960,
-      "exitCode": 0,
-      "command": "TMPDIR=/dev/shm NAV_WORKERS=6 node --import tsx tests/navigation-every-route-ui.mjs"
+      "logSha256": "44b64cb918fc6110159ed6c49f9dd3fe5188cbdb37f61521a69d9fe98dced8c0",
+      "completedCases": 960
     },
-    "client-defaults": {
-      "passRecords": 204,
-      "failRecords": 4,
-      "exitCode": 1,
-      "command": "npm run test:client-defaults-ui",
-      "phase": "unchanged pinned baseline bootstrap",
-      "passed": 204,
-      "failed": 4,
-      "total": 208
+    "paper-bots": {
+      "passRecords": 6,
+      "failRecords": 0,
+      "logSha256": "7685f52924af037bd1e6e2ef69ed5e74f291d26a702893beed126b68c94b2933"
+    },
+    "paper-bots-actions": {
+      "passRecords": 0,
+      "failRecords": 0,
+      "logSha256": "208cb41d958f4fb27fb2f635b83a24c7c01d90ee3d3e099223cbf8399756d2e8"
+    },
+    "layout-shift": {
+      "passRecords": 68,
+      "failRecords": 5,
+      "logSha256": "1f92d963bd2512000c24d9cd2edce8a9d4527f211d28f1075be240e55a0d0087",
+      "clsPassed": 60,
+      "clsTotal": 64,
+      "unitPassed": 4,
+      "unitTotal": 4,
+      "typingPassed": 7
+    },
+    "client-defaults-reviewed": {
+      "passRecords": 0,
+      "failRecords": 0,
+      "logSha256": "da31f6ebdd6f9f9cfcc3880885813fa315ef78cf09226c57732e27b381eaf42f"
     },
     "typecheck": {
       "passRecords": 0,
       "failRecords": 0,
-      "exitCode": 0,
-      "command": "npm run typecheck"
+      "logSha256": "bcd5501c5272533a4c883ea4c3bddd93447236e67f375d157b12a27d073d106a"
+    },
+    "build": {
+      "passRecords": 0,
+      "failRecords": 0,
+      "logSha256": "1e410f21e2a57d6e51f8981fdd04be1d94986ef833c4da8ae9dd14f4193e5406"
     },
     "bot-page-layout": {
-      "passed": 616,
+      "passed": 1066,
       "failed": 0,
-      "total": 616
+      "total": 1066
     },
-    "client-defaults-reviewed": {
+    "layout-alignment": {
+      "passed": 330,
+      "failed": 86,
+      "total": 416,
+      "newFailedViews": [],
+      "resolvedViews": []
+    },
+    "client-defaults": {
       "passed": 60,
       "failed": 0,
       "total": 60
     }
   },
+  "base": {
+    "layout-alignment": {
+      "passed": 330,
+      "failed": 86,
+      "total": 416
+    },
+    "navigation": {
+      "passRecords": 100,
+      "failRecords": 10,
+      "logSha256": "690460ba693c5c4de6673c5ba6ee5486cb981d1fb1c7a8e5c81fd7ce3aac463f",
+      "completedCases": 100
+    },
+    "paper-bots": {
+      "passRecords": 4,
+      "failRecords": 0,
+      "logSha256": "b1834766a294fcec91c6c9f916ddf8259eeb506207313217c8faa15186512bb2"
+    },
+    "paper-bots-actions": {
+      "passRecords": 0,
+      "failRecords": 0,
+      "logSha256": "7146bbd571933de26b169155dbd40b4a569d2eddb8052e2aa3250237b8a579b1"
+    },
+    "layout-shift": {
+      "passRecords": 66,
+      "failRecords": 7,
+      "logSha256": "146f649f75ee9f6281f15a4292293726e9800929ecc55350ba1894943a49cbb8",
+      "clsPassed": 58,
+      "clsTotal": 64,
+      "unitPassed": 4,
+      "unitTotal": 4,
+      "typingPassed": 7
+    },
+    "client-defaults-reviewed": {
+      "passRecords": 28,
+      "failRecords": 32,
+      "logSha256": "51d377f3955aeff212272a0d82b43d8db10f921d37a1d1944382c8e4828e2754"
+    },
+    "typecheck": {
+      "passRecords": 0,
+      "failRecords": 0,
+      "logSha256": "bcd5501c5272533a4c883ea4c3bddd93447236e67f375d157b12a27d073d106a"
+    },
+    "build": {
+      "passRecords": 0,
+      "failRecords": 0,
+      "logSha256": "b77c20d74b0219e64ddfc7a3490c25418d419cb741b341514e7ea5342dc28851"
+    },
+    "paper-bots-compatible": {
+      "passRecords": 6,
+      "failRecords": 0,
+      "logSha256": "54dae464d9984dd4be665a6154ca57ad0d63f9c5be9795005afba0fa8c33d946"
+    },
+    "bot-page-layout": {
+      "passed": 0,
+      "failed": 1066,
+      "total": 1066
+    },
+    "client-defaults": {
+      "passed": 28,
+      "failed": 32,
+      "total": 60
+    }
+  },
   "alignmentScriptSha256": "567d16ff7d764a48a77c5f5ac264ff91b3c4ebb122ac35e5d68fdc1f1391b1a7",
-  "baseSha": "bb9c81fcac7f0462928066fa4cf3bbe435ee0faa",
-  "sourceSha": "c07137aa0ed271720fd0492c3c4e8618073f7860"
+  "sourceSha256": "13c80a832d87f4db2f9a1437ba9c3aea40202023f8daee4479ef7c92a90c64ad"
 }

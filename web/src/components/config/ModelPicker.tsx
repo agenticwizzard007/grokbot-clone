@@ -120,7 +120,7 @@ export function ModelPicker({ value, onChange, defaultLabel, disabled, label = '
               </button>
             ))}
           </div>
-          <div className="model-picker__foot">Models marked “No images” cannot see screenshots, so browser work will not go well with them.</div>
+          <div className="model-picker__foot">Models marked "No images" cannot see screenshots, so browser work will not go well with them.</div>
         </div>
       )}
     </div>

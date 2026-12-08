@@ -131,7 +131,7 @@ function ReportList({ botId, artifactId, generation, userId, isPrimary, workspac
         </> : uncertain && <UnknownDelivery key={uncertain.id} filename={reviewFile.filename} delivery={uncertain} disabled={reviewDisabled} onBack={cancelVerification} onReconcile={(result, evidence, attemptId) => void execute({ key: crypto.randomUUID(), artifactId: reviewFile.id, createdAt: Date.now(), kind: 'reconcile', deliveryId: uncertain.id, body: { outcome: result, evidence, expectedAttemptId: attemptId } })} />}
       </div> : <>
       {!!pending.length && <Card className="work-row" role="status"><h3>Unresolved delivery requests</h3><p className="work-meta">Resuming reuses the approved destination, exact request and idempotency key.</p>{pending.map(request => <div className="work-row__body" key={request.key}><p className="work-meta">{request.kind} · {files?.find(file => file.id === request.artifactId)?.filename ?? 'Saved artifact'}</p><button type="button" className="work-button" disabled={busy !== null || !!storageError} onClick={() => void execute(request)}>Resume saved request</button></div>)}</Card>}
-      {!files && loading && <p role="status">Loading artifacts…</p>}
+      {!files && loading && <p role="status">Loading artifacts...</p>}
       {files?.length === 0 && <Card className="work-row work-reports-empty" role="status">
         <h3>No artifacts yet</h3>
         <p className="work-meta">Ask your Bot to save a file.</p>

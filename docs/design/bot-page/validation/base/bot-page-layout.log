@@ -1,8 +1,0 @@
-BOT_PAGE_ROOT=/dev/shm/bpl-r1-base npm run test:bot-page-layout
-0/616 cases passed; 616 failed
-First failure: page.evaluate: Error: Missing visible required bot page element: .bot-page-header > .layout-page__content
-    at required (eval at evaluate (:370:30), <anonymous>:7:20)
-    at inspectBotPage (eval at evaluate (:370:30), <anonymous>:10:18)
-    at UtilityScript.evaluate (<anonymous>:372:16)
-    at UtilityScript.<anonymous> (<anonymous>:1:44)
-Full case records and deduplicated errors: bot-page-layout.json

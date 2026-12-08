@@ -95,7 +95,7 @@ export function TaskActions({ task, bot }: { task: HandoffTask; bot?: Bot }) {
   return <div className="task-secondary-actions">
     {handoff?.loopId && <a className="task-secondary-action" href={`#loop/${encodeURIComponent(handoff.loopId)}`}><Repeat2 size={14} aria-hidden />View loop</a>}
     {!handoff?.loopId && handoff?.handoffId && <a className="task-secondary-action" href={`#handoff/${encodeURIComponent(handoff.handoffId)}`}>View handoff</a>}
-    {task.state === 'done' && bot && bot.kind !== 'room' && sendSheets['../../handoffs/SendSheet.tsx'] && <button ref={opener} type="button" className="task-secondary-action" disabled={loading} onClick={open}><Send size={14} aria-hidden />{loading ? 'Opening…' : 'Send to agent'}</button>}
+    {task.state === 'done' && bot && bot.kind !== 'room' && sendSheets['../../handoffs/SendSheet.tsx'] && <button ref={opener} type="button" className="task-secondary-action" disabled={loading} onClick={open}><Send size={14} aria-hidden />{loading ? 'Opening...' : 'Send to agent'}</button>}
     {error && <p role="alert">Could not open Send to agent. Try again.</p>}
     {receipt && <p role="status">Sent to {receipt.name}. <a href={`#handoff/${encodeURIComponent(receipt.id)}`}>View</a></p>}
     {Sheet && bot && <Sheet open source={{ taskId: task.id }} senderId={bot.id} title={task.title} onClose={close} onSent={(handoff, target) => { setReceipt({ id: handoff.id, name: target.name }); }} />}
@@ -193,7 +193,7 @@ export function sortTasks(list: Task[]) {
 }
 
 export function TaskError({ retry, stale }: { retry: () => void; stale: boolean }) {
-  return <div className={`tasks-error${stale ? ' is-stale' : ''}`} role="alert"><div className="tasks-error__copy"><strong>{stale ? 'Tasks couldn’t refresh.' : 'Tasks couldn’t load.'}</strong><span>{stale ? 'Showing the last update.' : 'Please try again.'}</span></div><button className="work-button" type="button" onClick={retry}>Retry</button></div>;
+  return <div className={`tasks-error${stale ? ' is-stale' : ''}`} role="alert"><div className="tasks-error__copy"><strong>{stale ? 'Tasks couldn\'t refresh.' : 'Tasks couldn\'t load.'}</strong><span>{stale ? 'Showing the last update.' : 'Please try again.'}</span></div><button className="work-button" type="button" onClick={retry}>Retry</button></div>;
 }
 
 export function AttentionStatus({ attention }: { attention: ReturnType<typeof useNeedsYou> }) {
@@ -225,7 +225,7 @@ function BotTasksContent({ bot }: { bot: Bot }) {
       <div className="section-label section-label--row"><span>Tasks</span><button type="button" className="link-btn link-btn--small" onClick={() => openWorkspace('Tasks', bot.id)}>See all tasks</button></div>
       {error && <TaskError retry={retry} stale={tasks !== null} />}
       <AttentionStatus attention={attention} />
-      {tasks === null && !waitingItems.length ? (!error && <div className="panel-card"><div className="panel-empty" role="status">Loading…</div></div>) : sorted.length + waitingItems.length === 0 && attention.items !== null && !attention.error ? <div className="panel-card"><div className="panel-empty">No tasks yet. Ask {bot.name} for a few things at once and they’ll be tracked here.</div></div> : <div className="bot-task-cards">{waitingItems.map((item) => <NeedsYouCard key={`${item.type}:${item.id}`} item={item} bot={bot} compact />)}{sorted.map((t) => <TaskCard key={t.id} task={t} bot={bot} compact />)}</div>}
+      {tasks === null && !waitingItems.length ? (!error && <div className="panel-card"><div className="panel-empty" role="status">Loading...</div></div>) : sorted.length + waitingItems.length === 0 && attention.items !== null && !attention.error ? <div className="panel-card"><div className="panel-empty">No tasks yet. Ask {bot.name} for a few things at once and they'll be tracked here.</div></div> : <div className="bot-task-cards">{waitingItems.map((item) => <NeedsYouCard key={`${item.type}:${item.id}`} item={item} bot={bot} compact />)}{sorted.map((t) => <TaskCard key={t.id} task={t} bot={bot} compact />)}</div>}
     </section><section className="work-row"><h3>Goals and workflows</h3><p className="work-meta">Plan and review work for {bot.name}.</p><button type="button" className="work-button" onClick={() => openWorkspace('Goals', bot.id)}>Goals and workflows</button></section></div>
   );
 }

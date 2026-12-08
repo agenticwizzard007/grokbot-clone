@@ -1,3 +1,4 @@
+import { PriorityNav } from '../components/PriorityNav';
 import { useRef, useState } from 'react';
 import { ButtonGroup, Card, Row, Section } from '../components/layout';
 import { handoffApi, linkInput, type HandoffLink, type HandoffSettings } from './api';
@@ -18,9 +19,9 @@ export function HandoffList({ botId }: { botId: string }) {
   const agents = useHandoffResource('list-agents', signal => handoffApi.agents(signal));
   const name = (id: string) => agents.data?.bots.find(bot => bot.id === id)?.name ?? 'Agent';
   return <Section className="ho" title="Handoffs">
-    <ButtonGroup className="bot-secondary-nav" role="group" aria-label="Handoff direction">
+    <PriorityNav role="group" label="Handoff direction">
       {(['all', 'sent', 'received'] as const).map(value => <button key={value} className={`ho-button${value === direction ? ' is-selected' : ''}`} aria-pressed={value === direction} onClick={() => { setDirection(value); setCursors([undefined]); }}>{value === 'all' ? 'All' : value === 'sent' ? 'Sent' : 'Received'}</button>)}
-    </ButtonGroup>
+    </PriorityNav>
     <Card variant="list"><HandoffState loading={!resource.data && resource.loading} error={resource.error} retry={resource.retry} empty={resource.data?.handoffs.length === 0 ? 'No handoffs yet' : undefined} />
       {resource.data?.handoffs.map(handoff => {
         const sent = handoff.fromBotId === botId;

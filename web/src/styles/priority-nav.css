@@ -1,0 +1,17 @@
+.priority-nav { position: relative; min-width: 0; width: 100%; }
+.priority-nav__row { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.priority-nav .priority-nav__button { display: inline-flex; flex: none; align-items: center; justify-content: flex-start; gap: 8px; min-width: 44px; width: auto; height: 44px; min-height: 44px; margin: 0; padding: 0 12px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-bg-subtle); color: var(--color-text-2); font: 500 13px/18px var(--font-stack); white-space: nowrap; }
+.priority-nav .priority-nav__button :is(span,svg) { flex-shrink: 0; white-space: nowrap; }
+.priority-nav .priority-nav__button:is([aria-current='true'],[aria-selected='true'],[aria-pressed='true']) { background: var(--color-bg-active); color: var(--color-primary); border-color: var(--color-primary); }
+.priority-nav--primary { border-bottom: 1px solid var(--color-border); }
+.priority-nav--primary .priority-nav__row { gap: 4px; }
+.priority-nav--primary .priority-nav__button { padding: 0 6px; gap: 6px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; font: 500 14px/20px var(--font-stack); }
+.priority-nav--primary .priority-nav__row > .priority-nav__button:first-child { padding-left: 0; }
+.priority-nav--primary .priority-nav__button[aria-current='true'] { background: none; border-bottom-color: var(--color-primary); }
+.priority-nav__measure-clip { position: fixed; left: 0; top: 0; transform: scale(0); width: 0; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; }
+.priority-nav__measure { display: flex; width: max-content; }
+.priority-nav__menu { position: absolute; top: calc(100% + 8px); right: 0; z-index: 20; display: flex; flex-direction: column; width: max-content; max-width: 100%; padding: 8px; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-elevated); box-shadow: 0 8px 24px #0002; }
+.priority-nav .priority-nav__menu .priority-nav__button { width: 100%; border: 0; border-radius: 8px; padding: 0 12px; background: none; }
+.priority-nav .priority-nav__menu .priority-nav__button:is(:hover,:focus-visible) { background: var(--color-bg-active); }
+.priority-nav__button:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
+.priority-nav__button[data-quiet-focus]:focus-visible { outline: none; }

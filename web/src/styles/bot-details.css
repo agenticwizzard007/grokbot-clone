@@ -30,9 +30,6 @@
 }
 /* Pane geometry (.has-bot-details, .bot-details-pane) lives in shell.css. */
 .app .bot-details-pane .pb-details { display: block; position: static; width: 100%; height: 100%; padding: 0; border: 0; background: var(--color-bg-pane); overflow-y: auto; scrollbar-gutter: auto; }
-.pb-bot-tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(88px, 1fr)); gap: var(--space-3); border-bottom: 1px solid var(--color-border); }
-.pb-bot-tabs button { display: flex; flex: 1 1 0; min-width: 0; align-items: center; justify-content: center; gap: var(--space-2); min-height: var(--control-h); padding: 8px 4px; font-size: 14px; border-bottom: 2px solid transparent; }
-.pb-bot-tabs button[aria-current] { color: var(--color-primary); border-bottom-color: var(--color-primary); }
 .pb-activity-stats { display: flex; gap: var(--space-3); }
 .pb-activity-stats > .layout-card { flex: 1 1 0; display: flex; flex-direction: column; gap: var(--space-2); }
 .pb-activity-stats strong { font: 600 24px/32px var(--font-heading); }
@@ -47,16 +44,10 @@
 .routine-test-drafts pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
 .pb-details .details__sections { padding: 0; }
 @media (max-width: 760px) {
-  .pb-bot-tabs { display: flex; gap: 0; }
-  .pb-bot-tabs button { flex: 1 1 0; min-width: 0; flex-direction: column; gap: 4px; font-size: 11px; }
-  .pb-bot-tabs .pb-bot-tabs__settings { display: none; }
   .pb-activity-stats { flex-direction: column; }
 }
 .pb-bot-settings.setup-paper { --bot-settings-nav-width: 180px; --bot-settings-nav-offset: var(--space-5); display: flex; flex-direction: column; width: 100%; padding: 0; overflow: hidden; }
 .pb-bot-settings__body { display: flex; flex: 1; min-height: 0; overflow-y: auto; }
-.pb-settings-tabs { display: flex; flex-direction: column; width: var(--bot-settings-nav-width); flex-shrink: 0; gap: var(--space-2); margin: var(--space-5) 0 var(--space-5) var(--bot-settings-nav-offset); }
-.pb-settings-tabs button { min-height: var(--control-h); padding: 8px 16px; text-align: left; border-radius: var(--radius-sm); }
-.pb-settings-tabs button[aria-current] { color: var(--color-primary); background: var(--color-bg-active); }
 .pb-bot-settings__form { flex: 1; min-width: 0; }
 .pb-bot-settings .cfg-page { padding: 0; gap: var(--space-3); }
 .pb-bot-settings .cfg-field { margin: 0; }
@@ -77,9 +68,6 @@
 }
 @media (max-width: 760px) {
   .pb-bot-settings__body { display: block; }
-  .pb-settings-tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 104px), 1fr)); width: auto; margin: var(--space-3) var(--space-3) 0; }
-  .pb-settings-tabs button { border-radius: var(--radius-full); background: var(--color-bg-subtle); }
-  .pb-settings-tabs button[aria-current] { color: var(--color-bg-pane); background: var(--color-text-primary); }
   .pb-settings-footer::before { display: none; }
   .pb-settings-footer .layout-button-group { width: 100%; }
   .pb-desktop-save { display: none; }
@@ -106,20 +94,8 @@
   .pb-create-footer .layout-button-group { flex-direction: column-reverse; }
 }
 /* Nested legacy controls inherit the shared control geometry during migration. */
-.pb-details [data-layout] button, .pb-bot-settings [data-layout] button, .pb-create [data-layout] button { min-height: var(--control-h); height: auto; }
-.pb-details.details--page .agent-config__tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 128px), 1fr)); gap: var(--space-2); }
-.pb-details .agent-config__tabs button { min-width: 0; }
-/* Setup sub tabs: a segmented track on desktop, ink pills on phones. */
-.pb-details.details--page .agent-config__tabs { gap: 4px; padding: 4px; border-radius: 12px; background: var(--color-bg-subtle); }
-.pb-details.details--page .agent-config__tabs button { border: 1px solid transparent; border-radius: 9px; color: var(--color-text-primary); font-size: 14px; line-height: 20px; }
-.pb-details.details--page .agent-config__tabs button[aria-selected='true'] { background: var(--color-elevated); border-color: var(--color-border-secondary); font-weight: 600; }
-.pb-details.details--page .agent-config__tabs button:focus-visible { outline-offset: -2px; }
+.pb-details [data-layout] button:not(.priority-nav__button), .pb-bot-settings [data-layout] button:not(.priority-nav__button), .pb-create [data-layout] button:not(.priority-nav__button) { min-height: var(--control-h); height: auto; }
 .pb-details .agent-config__refine .cfg-btn { gap: var(--space-2); }
-@media (max-width: 760px) {
-  .pb-details.details--page .agent-config__tabs { gap: var(--space-2); padding: 0; border-radius: 0; background: none; }
-  .pb-details.details--page .agent-config__tabs button { border: 0; border-radius: var(--radius-full); background: var(--color-bg-subtle); font-size: 13px; }
-  .pb-details.details--page .agent-config__tabs button[aria-selected='true'] { background: var(--color-text-primary); color: var(--color-bg-pane); }
-}
 .pb-details .agent-config__content, .pb-details .agent-config__section { min-width: 0; }
 .pb-group.group-create { display: flex; flex-direction: column; gap: var(--space-3); padding: 0; margin: 0; width: 100%; }
 .pb-group .group-create__members { border: 0; padding: 0; margin: 0; }
@@ -152,7 +128,6 @@
 .pb-bot-settings-gear { display: none; }
 .pb-group-page.setup-paper { scrollbar-gutter: auto; }
 @media (max-width: 760px) {
-  .pb-bot-tabs .pb-bot-tabs__settings { display: none; }
   .pb-bot-settings-gear { display: flex; align-items: center; justify-content: center; order: 1; min-width: var(--control-h); min-height: var(--control-h); }
   .pb-create-backdrop { display: none; }
 }
@@ -171,9 +146,6 @@
 .pb-group .group-create__member small { white-space: normal; overflow: visible; text-overflow: clip; }
 .app.paper-shell #shell-chat-header .chat__header-right .pb-room-add--icon { border: 0; border-radius: 10px; background: transparent; }
 .app.paper-shell #shell-chat-header .chat__header-right .pb-room-add--icon:hover { background: var(--color-bg-hover); }
-/* The ring sits inside the tab so the page edge never clips it; a pointer-opened page focuses quietly. */
-.pb-bot-tabs button:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: -2px; }
-.pb-bot-tabs button[data-quiet-focus]:focus-visible { outline: none; }
 .shell-header__open-chat { flex-shrink: 0; }
 /* Paper segmented control: subtle track, equal cells, raised active cell. */
 .pb-segmented.cfg-seg { display: flex; flex-wrap: nowrap; align-self: stretch; gap: 4px; padding: 4px; border-radius: 12px; background: var(--color-bg-subtle); box-shadow: none; }

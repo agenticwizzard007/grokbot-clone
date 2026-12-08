@@ -74,7 +74,7 @@ export function ConfirmButton({ children, confirmLabel = 'Delete', onConfirm, cl
         finally { setBusy(false); setAsking(false); }
       }}
     >
-      {busy ? 'Working…' : confirmLabel}
+      {busy ? 'Working...' : confirmLabel}
     </button>
   );
 }
