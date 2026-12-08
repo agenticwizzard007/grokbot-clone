@@ -448,9 +448,10 @@ export async function runLearningReview(id: string): Promise<Review | undefined>
             const routed = model !== r.model;
             const snapshot = JSON.parse(r.snapshot);
             const history = routed ? digestReviewHistory(snapshot) : structuredClone(snapshot);
+            const { allowed, tools, schemas } = reviewToolset(!!r.review_memory, !!r.review_skills, r.reason);
             if (r.reason === 'refine' && !history.some((m: any) => m.role === 'system')) {
                 const { systemPrompt } = await import('./prompt.js');
-                history.unshift({ role: 'system', content: await systemPrompt(r.user_id, r.bot_id) });
+                history.unshift({ role: 'system', content: await systemPrompt(r.user_id, r.bot_id, undefined, schemas) });
             }
             const contextWindow = r.context_window ?? (await modelInfo(model).catch(() => undefined))?.context;
             const budget = reviewInputBudget(settings, contextWindow);
@@ -463,7 +464,6 @@ export async function runLearningReview(id: string): Promise<Review | undefined>
                         throw new KnowledgeError('Loaded knowledge revision or sharing grant changed', 409);
             };
             guard();
-            const { allowed, tools, schemas } = reviewToolset(!!r.review_memory, !!r.review_skills, r.reason);
             const prompt = reviewPrompt(!!r.review_memory, !!r.review_skills, r.reason);
             const sources = JSON.parse(r.source_snapshot).slice(-20).map((s: any) => { const row = db.prepare('SELECT body FROM rows WHERE bot_id=? AND generation=? AND seq=?').get(r.bot_id, s.generation, s.seq) as any; return { botId: r.bot_id, generation: s.generation, seq: s.seq, contentHash: s.hash, ...(s.kind === 'tool-call' ? { kind: 'tool' } : {}), role: JSON.parse(row.body).role ?? 'tool', preview: String(JSON.parse(row.body).text ?? JSON.parse(row.body).summary ?? '').slice(0, 160) }; });
             const fixedInstructions = { role: 'user', content: prompt + '\nCurrent scoped knowledge:\n' + learningContext(r.user_id, r.bot_id, r.job_id) };
