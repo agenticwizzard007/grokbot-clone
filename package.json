@@ -7,6 +7,7 @@
     "web"
   ],
   "scripts": {
+    "test:citation-performance": "node --import tsx --test --test-concurrency=1 tests/citation-performance.test.mts tests/redactor-performance.test.mts tests/jwt-redactor-performance.test.mts tests/url-tokenizer-performance.test.mts",
     "test:live-activity": "node --import tsx --test tests/live-activity.test.mts && node tests/run-watchdog.mjs && node tests/live-activity-cli.mjs && node tests/live-activity-ui.mjs",
     "test:artifacts": "node --import tsx --test tests/artifact-collaboration.test.mts && node tests/artifacts-ui.mjs",
     "test:handoffs:quality": "node tests/handoffs/run-quality.mjs",

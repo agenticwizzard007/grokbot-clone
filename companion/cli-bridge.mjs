@@ -1209,13 +1209,41 @@ const SECRET_KEY_PARTS = [
     String.raw `connection[_-]?string`, String.raw `conn[_-]?str`, String.raw `database[_-]?url`, String.raw `db[_-]?url`, String.raw `dsn`, String.raw `signature`, String.raw `sig`, String.raw `webhook[_-]?secret`,
 ];
 const SECRET_KEY = new RegExp(SECRET_KEY_PARTS.join('|'), 'i');
-const isSecretKey = (key) => new RegExp(`^(?:${SECRET_KEY.source})$`, 'i').test(key.trim());
+const SECRET_KEY_EXACT = new RegExp(`^(?:${SECRET_KEY.source})$`, 'i');
+const isSecretKey = (key) => SECRET_KEY_EXACT.test(key.trim());
+const PRIVATE_KEY = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g;
+const JWT_START = /\beyJ/g;
+const JWT_CHAR = /[A-Za-z0-9_-]/;
+/** Each base64url run is scanned at most three times, even with overlapping eyJ prefixes. */
+function redactJwt(text) {
+    const runEnd = (start) => {
+        while (start < text.length && JWT_CHAR.test(text[start]))
+            start++;
+        return start;
+    };
+    const parts = [];
+    let cursor = 0;
+    JWT_START.lastIndex = 0;
+    for (let match; (match = JWT_START.exec(text));) {
+        const first = runEnd(JWT_START.lastIndex);
+        // Later prefixes in this same run have less room and the same following dots.
+        JWT_START.lastIndex = first;
+        if (first - match.index < 11 || text[first] !== '.')
+            continue;
+        const second = runEnd(first + 1);
+        if (second - first < 9 || text[second] !== '.')
+            continue;
+        const third = runEnd(second + 1);
+        if (third - second < 9)
+            continue;
+        parts.push(text.slice(cursor, match.index), REDACTED);
+        cursor = JWT_START.lastIndex = third;
+    }
+    parts.push(text.slice(cursor));
+    return parts.join('');
+}
 /** Value patterns that are secrets wherever they appear. */
 const VALUE_PATTERNS = [
-    // PEM private keys, whole block.
-    /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g,
-    // JSON Web Tokens.
-    /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g,
     // Provider key formats.
     /\b(?:sk|pk|rk)[-_](?:live|test|proj|ant|or)[-_][A-Za-z0-9_-]{8,}/g,
     /\bsk-[A-Za-z0-9_-]{16,}/g,
@@ -1238,24 +1266,31 @@ const HEADER_LINE = /\b((?:proxy-)?authorization|cookie|set-cookie|x-api-key|api
 /** Bare bearer or basic credentials. */
 const SCHEME_CREDENTIAL = /\b(Bearer|Basic|Token)\s+[A-Za-z0-9._~+/=-]{8,}/g;
 /** Credentials in URLs and connection strings: scheme://user:password@host. */
-const URL_CREDENTIAL = /\b([a-z][a-z0-9+.-]*:\/\/)([^\s:/@"']+):([^\s@/"']+)@/gi;
+const URL_CREDENTIAL = /\b([a-z][a-z0-9+.-]*:\/\/)([^\s:/@"']+):([^\s@/"']+)@/iy;
 /** Secret query parameters. */
 const QUERY_SECRET = /([?&#](?:access_token|refresh_token|id_token|token|api_key|apikey|key|password|secret|client_secret|code|sig|signature|auth)=)[^&#\s"']+/gi;
 /** `key=value`, `key: value` and `"key": "value"` pairs in free text where the key names a secret. */
-const PAIR = new RegExp(String.raw `(["']?)\b(${SECRET_KEY.source})\1(\s*[:=]\s*)(["']?)([^\s"',;&}]+)\4`, 'gi');
+const PAIR = new RegExp(String.raw `(["']?)\b(${SECRET_KEY.source})\1(\s*[:=]\s*)(["']?)([^\s"',;&}]+)\4`, 'iy');
+const QUOTED_PAIR = new RegExp(String.raw `(["']?)\b(${SECRET_KEY.source})\1(\s*[:=]\s*)(["'])((?:\\.|(?!\4)[^\\])*)\4`, 'iy');
+const FIXED_SECRET_KEYS = SECRET_KEY_PARTS.filter(part => !part.startsWith('[a-z_-]*')).join('|');
+const SECRET_PAIR_STARTS = new RegExp(String.raw `(?=(["']?)\b(?:${FIXED_SECRET_KEYS})\1\s*[:=])`, 'gi');
+const SECRET_KEY_RUN = /[a-z_-]+/gi;
+const SECRET_KEY_END = /[_-](?:secret|password)$/i;
+const WORD_CHAR = /\w/;
+const ASCII_LETTER = /[a-z]/i;
+const SCHEME_RUN = /[a-z0-9+.-]+/gi;
 /** Locate possible keys once, rather than retrying a long hyphenated prefix at every word boundary. */
 function secretPairStarts(text) {
     const starts = new Uint8Array(text.length);
-    const fixed = SECRET_KEY_PARTS.filter(part => !part.startsWith('[a-z_-]*')).join('|');
-    const candidates = new RegExp(String.raw `(?=(["']?)\b(?:${fixed})\1\s*[:=])`, 'gi');
-    for (const match of text.matchAll(candidates))
+    // matchAll clones these regexes; their shared lastIndex remains zero.
+    for (const match of text.matchAll(SECRET_PAIR_STARTS))
         starts[match.index] = 1;
-    for (const match of text.matchAll(/[a-z_-]+/gi)) {
-        if (!/[_-](?:secret|password)$/i.test(match[0]))
+    for (const match of text.matchAll(SECRET_KEY_RUN)) {
+        if (!SECRET_KEY_END.test(match[0]))
             continue;
         const end = match.index + match[0].length;
         for (let i = match.index; i < end; i++) {
-            if (/\w/.test(text[i]) === /\w/.test(text[i - 1] ?? ''))
+            if (WORD_CHAR.test(text[i]) === WORD_CHAR.test(text[i - 1] ?? ''))
                 continue;
             starts[i] = 1;
             if (text[i - 1] === '"' || text[i - 1] === "'")
@@ -1267,9 +1302,7 @@ function secretPairStarts(text) {
 }
 function redactPairs(text, quoted) {
     const starts = secretPairStarts(text);
-    const pattern = quoted
-        ? new RegExp(String.raw `(["']?)\b(${SECRET_KEY.source})\1(\s*[:=]\s*)(["'])((?:\\.|(?!\4)[^\\])*)\4`, 'iy')
-        : new RegExp(PAIR.source, 'iy');
+    const pattern = quoted ? QUOTED_PAIR : PAIR;
     const parts = [];
     let cursor = 0;
     for (let i = 0; i < text.length; i++) {
@@ -1291,14 +1324,15 @@ function redactPairs(text, quoted) {
     return parts.join('');
 }
 function redactUrlCredentials(text) {
-    const runs = /[a-z0-9+.-]+/gi, credential = new RegExp(URL_CREDENTIAL.source, 'iy');
+    const runs = SCHEME_RUN, credential = URL_CREDENTIAL;
+    runs.lastIndex = 0;
     const parts = [];
     let cursor = 0;
     for (let match; (match = runs.exec(text));) {
         if (!text.startsWith('://', runs.lastIndex))
             continue;
         let start = match.index;
-        while (start < runs.lastIndex && (!/[a-z]/i.test(text[start]) || /\w/.test(text[start - 1] ?? '')))
+        while (start < runs.lastIndex && (!ASCII_LETTER.test(text[start]) || WORD_CHAR.test(text[start - 1] ?? '')))
             start++;
         if (start === runs.lastIndex)
             continue;
@@ -1323,7 +1357,8 @@ export function redactText(text) {
             return JSON.stringify(redactValue(parsed), null, 2);
     }
     catch { /* Continue with free-text patterns. */ }
-    let out = text;
+    // Preserve the original pass order: PEM, JWT, provider tokens, then credentials.
+    let out = redactJwt(text.replace(PRIVATE_KEY, REDACTED));
     for (const pattern of VALUE_PATTERNS)
         out = out.replace(pattern, REDACTED);
     out = out.replace(HEADER_LINE, (_m, name, sep, quote) => `${name}${sep}${quote}${REDACTED}${quote}`);
