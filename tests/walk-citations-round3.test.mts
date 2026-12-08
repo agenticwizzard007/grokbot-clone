@@ -35,8 +35,9 @@ for (const provider of ['codex', 'claude']) {
     ['encoded parentheses', `[Wikipedia](${mercury.replace('(planet)', '%28planet%29')})`, mercury],
   ]) test(`${provider}: preserves ${name} and recognises the source anywhere in the reply`, () => {
     const cite = observer(provider, [{ title: 'Example', url: source }]);
-    assert.equal(cite(text), text, 'safe reply text must stay byte-for-byte unchanged with no duplicate Sources');
-    assert.equal(cite(cite(text)), text, 'citation processing is idempotent');
+    const expected = text + (name === 'code span' || name === 'fenced code' ? `\n\nSources:\n- [Example](${source})` : '');
+    assert.equal(cite(text), expected, 'code-only sources need a clickable entry; other reply text is unchanged');
+    assert.equal(cite(cite(text)), expected, 'citation processing is idempotent');
     assert.equal(observer(provider, [])(text), text, 'no search results must not rewrite the reply either');
   });
   test(`${provider}: a different path is not treated as the supplied source`, () => {
@@ -50,7 +51,8 @@ for (const provider of ['codex', 'claude']) {
     const cite = observer(provider, [{ title: 'Example', url: secret }]);
     for (const [before, after] of [['**', '**'], ["'", "'"], ['~~', '~~'], ['', '*'], ['', '_'], ['(', ')'], ['"', '"'], ['<a href="', '">Example</a>'], ['`', '`'], ['```text\n', '\n```'], ['[Example](', ')']]) {
       const result = cite(before + secret + after);
-      assert.equal(result, before + safe + after);
+      const codeOnly = before === '`' || before.startsWith('```');
+      assert.equal(result, before + safe + after + (codeOnly ? `\n\nSources:\n- [Example](${safe})` : ''));
       assert.equal(cite(result), result);
     }
   });

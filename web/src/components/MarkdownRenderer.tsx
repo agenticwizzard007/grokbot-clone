@@ -3,7 +3,7 @@ import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkBreaks from 'remark-breaks';
 import { inAppHash } from '../lib/savedFiles';
-import { externalHref } from '../lib/externalLinks';
+import { externalHref, relativeMarkdownHref } from '../lib/externalLinks';
 import { urlLabel } from '../lib/linkLabel';
 
 /**
@@ -16,12 +16,14 @@ function linkLabel(children: React.ReactNode, href: string | undefined): React.R
 }
 
 function MarkdownLink({ node: _n, children, ...props }: React.ComponentProps<'a'> & { node?: unknown }) {
-  const local = inAppHash(props.href) || (props.href && /^\/(?!\/)[^\u0000-\u0020\\]*$/.test(props.href) ? props.href : undefined);
+  // Markdown URI normalization encodes IPv6 host brackets, which URL parsing cannot accept as a host.
+  const href = props.href?.replace(/^((?:https?:)?\/\/)%5b([\da-f:.]+)%5d(?=[:/?#]|$)/i, '$1[$2]');
+  const local = relativeMarkdownHref(href);
   // Preserve the base ReactMarkdown contact/chat protocols. Its URL transform also rejects unsafe schemes.
-  const contact = /^(?:mailto|ircs?|xmpp):/i.test(props.href ?? '');
-  if (!local && !contact && !externalHref(props.href)) return <>{children}</>;
+  const contact = /^(?:mailto|ircs?|xmpp):/i.test(href ?? '');
+  if (!local && !contact && !externalHref(href)) return <>{children}</>;
   // Hash navigation keeps the transcript and its Back history in this tab.
-  return <a {...props} target={inAppHash(props.href) ? undefined : '_blank'} rel="noreferrer noopener">{linkLabel(children, props.href)}</a>;
+  return <a {...props} href={href} target={inAppHash(href) ? undefined : '_blank'} rel="noreferrer noopener">{linkLabel(children, href)}</a>;
 }
 
 const components: Components = {

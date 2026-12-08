@@ -3,21 +3,21 @@ import { test } from 'node:test';
 import { externalHref, linkedText } from '../web/src/lib/externalLinks.ts';
 
 const url = 'https://en.wikipedia.org/wiki/Mercury_(planet)';
-for (const [name, text] of [
+for (const [name, text, expected = url] of [
   ['JSON URL field', `{"url":"${url}"}`],
   ['closing parenthesis', `(${url})`],
   ['closing quote and comma', `"${url}",`],
   ['closing quote and object', `"${url}"}`],
   ['single quoted URL', `'${url}'`],
-  ['comma delimiter', `${url},next`],
+  ['interior comma', `${url},next`, `${url},next`],
   ['object delimiter', `${url}}`],
   ['array delimiter', `${url}]`],
   ['backslash escape', `${url}\\n`],
   ['escaped closing quote', `${url}\\",`],
   ['sentence punctuation', `See ${url}.`],
-]) test(`RESULT links retain balanced parentheses and stop at the ${name}`, () => {
+]) test(`RESULT links retain balanced parentheses for ${name}`, () => {
   const parts = linkedText(text);
-  assert.deepEqual(parts.filter(part => part.href), [{ text: url, href: url }]);
+  assert.deepEqual(parts.filter(part => part.href), [{ text: expected, href: expected }]);
   assert.equal(parts.map(part => part.text).join(''), text, 'the full RESULT and copy text stay intact');
 });
 test('RESULT links keep unmatched closing punctuation outside a plain URL', () => {
