@@ -5,7 +5,7 @@ import { botPageRoutes } from '../../../tests/bot-page-fixture.mjs';
 const root=new URL('./',import.meta.url),output=new URL('compare/',root);fs.mkdirSync(output,{recursive:true});
 const data=file=>`data:image/png;base64,${fs.readFileSync(new URL(file, file.startsWith('frames/') ? root : new URL('../../../.context/bpl/evidence/', root))).toString('base64')}`;
 const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox']});
-try{for(const [tab]of botPageRoutes)for(const width of tab==='artifacts'?[390,1024,1280]:[1024]){
+try{for(const [tab]of botPageRoutes.filter(([tab])=>!process.env.DESIGN_TABS||process.env.DESIGN_TABS.split(',').some(prefix=>tab.startsWith(prefix))))for(const width of tab==='artifacts'?[390,1024,1280]:[1024]){
  const images=[['Before',`before/${tab}-${width}.png`]];
  const frame=`frames/${tab}-${width}-light.png`;if(fs.existsSync(new URL(frame,root)))images.push(['Design',frame]);
  images.push(['After',`after/${tab}-${width}.png`]);

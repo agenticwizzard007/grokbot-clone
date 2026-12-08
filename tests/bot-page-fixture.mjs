@@ -59,7 +59,7 @@ export async function openBotPage(page, server, suffix, bot = server.profiles[0]
   // SPA navigation may reuse Setup while its route effect selects the new subtab.
   // Wait for that selected state before sending keyboard input to an overflow menu.
   const setupTab = suffix.match(/^\/details\/setup\/(responsibilities|harness|files|history)$/)?.[1];
-  if (setupTab && await page.locator('.priority-nav[role=tablist]').count()) await page.locator(`.priority-nav__row [role=tab][aria-selected=true][id$="-${setupTab}"]`).waitFor();
+  if (setupTab && await page.locator('.priority-nav [role=tablist]').count()) await page.locator(`.priority-nav__row [role=tab][aria-selected=true][id$="-${setupTab}"]`).waitFor();
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(200);
 }

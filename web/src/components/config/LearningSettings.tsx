@@ -1,3 +1,4 @@
+import { ChevronRight } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { InfoTip } from './SettingsControls';
 import { Card, Row, Section, ButtonGroup } from '../layout';
@@ -61,7 +62,7 @@ function LearningSettingsForm({ botId, compactBot, footer }: { botId?: string; c
         <input id={`learning-${field.key}`} type="checkbox" checked={draft[field.key] as boolean} onChange={event => set(field.key, event.currentTarget.checked)} />
       </SettingRow>)}</Card></Section>
       <Section title={botId ? undefined : 'Review options'}><Card variant="list">
-      <details className="learning-disclosure"><summary>Review limits</summary>
+      <details className="learning-disclosure routine-history-disclosure"><summary><ChevronRight size={16} aria-hidden />Review limits</summary>
         <div className="learning-grid">
           {numberField('memoryTurnInterval', 'Memory review interval (turns)', 1)}
           {numberField('skillIterationInterval', 'Skill review interval (tool iterations)', 1)}
@@ -73,7 +74,7 @@ function LearningSettingsForm({ botId, compactBot, footer }: { botId?: string; c
         <p className="native-meta">Blank uses the originating model and provider. An auxiliary route requires a currently connected adapter.</p>
         <p className="native-meta">Explicit corrections with sources can update a preference in the same scope. Inferred replacements and removals wait for review. New knowledge stays private until you share it.</p>
       </details>
-      <details className="learning-disclosure"><summary>Skill maintenance</summary><div className="learning-fields">
+      <details className="learning-disclosure routine-history-disclosure"><summary><ChevronRight size={16} aria-hidden />Skill maintenance</summary><div className="learning-fields">
         <SettingRow icon={Blocks} title={<label htmlFor="learning-curator-enabled">Enable periodic maintenance</label>}><input id="learning-curator-enabled" type="checkbox" checked={draft.curatorEnabled} onChange={e => set('curatorEnabled', e.currentTarget.checked)} /></SettingRow>
         <div className="learning-grid">{numberField('curatorIntervalHours', 'Maintenance interval (hours)', 1)}{numberField('curatorMinIdleHours', 'Minimum idle time (hours)', 0)}{numberField('curatorStaleDays', 'Mark stale after (days)', 1)}{numberField('curatorArchiveDays', 'Archive after (days)', 1)}</div>
         <SettingRow icon={Blocks} title={<label htmlFor="learning-curator-consolidate">Propose consolidation for review (off by default)</label>}><input id="learning-curator-consolidate" type="checkbox" checked={draft.curatorConsolidate} onChange={e => set('curatorConsolidate', e.currentTarget.checked)} /></SettingRow>
@@ -84,7 +85,7 @@ function LearningSettingsForm({ botId, compactBot, footer }: { botId?: string; c
       </Card></Section>
       {compactBot ? <>
         <button className="cfg-btn cfg-btn--secondary" type="button" onClick={() => setShowReviews(true)}>Review history</button>
-        <details className="pb-disclosure"><summary>More</summary><button className="cfg-btn cfg-btn--secondary" disabled={busy || !overridden.length} type="button" onClick={() => void save(true)}>Use account defaults</button></details>
+        <details className="pb-disclosure routine-history-disclosure"><summary><ChevronRight size={16} aria-hidden />More</summary><button className="cfg-btn cfg-btn--secondary" disabled={busy || !overridden.length} type="button" onClick={() => void save(true)}>Use account defaults</button></details>
         {footer && createPortal(<ButtonGroup><button className="cfg-btn cfg-btn--secondary" type="button" onClick={() => useConfigUI.getState().closeBotSettings()}>Cancel</button><button className="cfg-btn cfg-btn--primary" disabled={busy || JSON.stringify(draft) === JSON.stringify(view.settings)} type="submit" form="pb-learning-form">{busy ? 'Saving...' : <><span className="pb-desktop-save">Save changes</span><span className="pb-phone-save">Save</span></>}</button></ButtonGroup>, footer)}
       </> : <>
       {/* Unsaved changes pin Save to the bottom of the screen; otherwise the disabled button says why. */}

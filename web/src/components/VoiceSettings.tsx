@@ -101,7 +101,7 @@ function BotVoiceSettings({ bot, accountId, compact, onStartCall }: { bot: Bot; 
   }
 
   return <section className={`voice-settings${compact ? ' voice-settings--compact' : ''}`} aria-label="Voice settings">
-    <div className="voice-settings__title"><h2>{compact ? 'Voice chat' : `Set ${bot.name}'s voice`}</h2>{!compact && <p>Voice, speed and language save for this Bot. Listen before starting a call.</p>}</div>
+    <div className="voice-settings__title"><h2>{compact ? 'Voice chat' : `Set ${bot.name}’s voice`}</h2>{!compact && <p>Voice, speed and language save for this Bot. Listen before starting a call.</p>}</div>
     <p role="status">Voice engine: {realtime ? 'xAI realtime' : localEngine}</p>
     {options?.realtime && !hasNativeVoice() && <label><input type="checkbox" checked={free} onChange={event => { setFree(event.target.checked); preferFreeVoice(event.target.checked); }} /> Use free browser voice</label>}
     {!realtime && <p>Replies appear in chat. {localEngine === 'Browser' ? 'Your browser handles speech and may use its speech service.' : 'Your device handles speech.'}</p>}

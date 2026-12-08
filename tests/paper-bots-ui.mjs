@@ -80,7 +80,9 @@ try {
         const more=nav.getByRole('button',{name:'More',exact:true});
         let hidden=[];
         if(await more.count()){await more.click();hidden=await nav.getByRole('menuitem').allTextContents();await page.keyboard.press('Escape');}
-        assert.deepEqual([...visible,...hidden].sort(),['Chat','Flow','Activity','Tasks','Artifacts','Setup','Settings'].sort());
+        const order=['Chat','Flow','Activity','Tasks','Artifacts','Setup','Settings'];
+        assert.deepEqual(visible,order.filter(label=>visible.includes(label)), 'Visible row retains route order');
+        assert.deepEqual(hidden,order.filter(label=>!visible.includes(label)), 'More lists exactly the remaining routes in order');
 
       }
       if (captureNames[route.name] && ([390, 1280].includes(width) || width === 320 && theme === 'light')) {

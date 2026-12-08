@@ -127,7 +127,7 @@ function BotSettingsPage({ bot, tab, inline, userId }: { bot: Bot; tab: BotSetti
   const content = <>
       <Page type="bot" className="bot-page-body"><BotPageTabs bot={bot} active="settings" /><div className="bot-page-content">
       <div className="pb-bot-settings__body" style={botVars(bot.avatarColor)}>
-        <PriorityNav className="pb-settings-tabs" label="Bot settings sections">
+        <PriorityNav activation="automatic" className="pb-settings-tabs" label="Bot settings sections">
           {tabs.map(t => <button key={t.id} type="button" onClick={() => { setShowSources(false); setTab(t.id); }} aria-current={tab === t.id || undefined}>{t.label}</button>)}
         </PriorityNav>
         <div className="pb-bot-settings__form">
@@ -234,7 +234,7 @@ function GeneralTab({ bot, onClose, draft: generalDraft, setDraft }: { bot: Bot;
     <Field label="Instructions" htmlFor="cfg-instructions"><textarea id="cfg-instructions" className="text-input cfg-textarea" rows={4} value={draft.instructions} maxLength={8000} onChange={e => put('instructions', e.target.value)} /></Field>
     <Row className="pb-approvals-row" title="Approvals" trailing={<button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => useConfigUI.getState().openAppSettings('permissions')}>Permissions</button>} />
     <ExportAgent botId={bot.id} />
-    <details className="pb-disclosure"><summary>More</summary>
+    <details className="pb-disclosure routine-history-disclosure"><summary><ChevronRight size={16} aria-hidden />More</summary>
       <Section title="Appearance"><Row className="pb-appearance-row" leading={<BotAvatar shape={draft.avatarShape} color={draft.avatarColor} size={32} />} title="Character" trailing={<button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => setPicker(!picker)} aria-expanded={picker}>{picker ? 'Done' : 'Change look'}</button>} />
         {picker && <LookPicker shape={draft.avatarShape} color={draft.avatarColor} onShape={v => put('avatarShape', v)} onColor={v => put('avatarColor', v)} />}
       </Section>
@@ -410,7 +410,7 @@ function MemoriesTab({ bot, data, onChange, onSearch }: { bot: Bot; data: BotSet
         </div>
       )}
       <button type="button" className="cfg-btn cfg-btn--secondary pb-add-btn pb-add-memory" onClick={() => { prefillComposer(bot.id, 'Please remember: '); openConversation(bot.id); }}><Plus size={16} aria-hidden />Add a memory</button>
-      <details className="pb-disclosure"><summary>More</summary>
+      <details className="pb-disclosure routine-history-disclosure"><summary><ChevronRight size={16} aria-hidden />More</summary>
       <details className="knowledge-item"><summary className="knowledge-item__row"><span><strong>Pending changes</strong></span><span className="knowledge-item__action">Review</span></summary><PendingMemoryChanges botId={bot.id} onChange={onChange} /></details>
       <div className="knowledge-item knowledge-item__row"><div><strong>Conversation sources</strong></div><button type="button" className="cfg-btn cfg-btn--secondary" onClick={onSearch}>Search</button></div>
       <details className="pb-disclosure"><summary>Archive</summary><MemoryArchive botId={bot.id} version={(data?.memories ?? []).map(m => `${m.id}:${m.revision}`).join(',')} /></details>

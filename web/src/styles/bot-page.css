@@ -40,7 +40,7 @@
 .app.is-bot-page .agent-config :is(.agent-config__settings, .agent-config__file-list, .agent-config__workflow) { border-radius: 12px; border-color: var(--color-border); padding: 16px; background: var(--color-elevated); }
 .app.is-bot-page .agent-config h3 { font: 600 13px/18px var(--font-stack); color: var(--color-text-2); }
 .app.is-bot-page .agent-config summary { min-height: 44px; padding: 0; border-radius: 8px; }
-/* Settings uses a wrapping secondary navigation instead of an extra outer column. */
+/* Settings shares the page column and priority navigation. */
 .app.is-bot-page .pb-bot-settings.setup-paper { height: auto; overflow: visible; }
 .app.is-bot-page .pb-bot-settings__body { display: flex; flex-direction: column; gap: 24px; overflow: visible; }
 .app.is-bot-page :is(.pb-bot-settings__form, .pb-settings-footer__form) { flex: 1; width: 100%; min-width: 0; }
@@ -92,3 +92,11 @@
 .app.is-bot-page .artifact-collection-bar > .priority-nav { flex: 1; }
 
 .pb-appearance-row > .layout-row__leading { width: 32px; flex-basis: 32px; }
+
+/* Keep the type selector's complete longest label, even at 320 px. */
+.app.is-bot-page .artifact-toolbar > select { flex: 1 0 160px; min-width: 160px; }
+.app.is-bot-page .artifact-toolbar > .artifact-icon-button { height: 44px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-bg-subtle); color: var(--color-text-2); }
+@container (max-width: 360px) {
+  .app.is-bot-page .artifact-toolbar > select { flex-basis: 100%; }
+}
+.app.is-bot-page .artifact-toolbar > .artifact-icon-button::after { content: none; }

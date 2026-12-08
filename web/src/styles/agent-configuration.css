@@ -27,7 +27,7 @@
 .agent-config__content { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
 .agent-config__content[hidden] { display: none; }
 .agent-config__section, .agent-config > .agent-config__section { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.agent-config__section h3, .agent-config__file h3 { margin: 0; font-size: 15px; line-height: 20px; color: var(--color-text-primary); }
+.agent-config__section :is(h2, h3), .agent-config__file h3 { margin: 0; font-size: 15px; line-height: 20px; color: var(--color-text-primary); }
 .agent-config__row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
 .agent-config__row h3 { min-width: 0; }
 .agent-config__muted { font-size: 13px; line-height: 20px; color: var(--color-text-secondary); }
@@ -47,10 +47,6 @@
 .agent-config__status > p { font-size: 13px; line-height: 20px; color: var(--color-text-secondary); }
 
 /* The longest tab gets its own width; labels never break mid-word. */
-.agent-config__tabs { display: flex; gap: 2px; padding: 4px; border-radius: var(--radius-full); background: var(--color-bg-tertiary); }
-.agent-config__tabs button { flex: 1 1 0; min-width: 0; min-height: 36px; padding: 8px 6px; border-radius: var(--radius-full); font-size: 13px; line-height: 18px; white-space: nowrap; text-align: center; color: var(--color-text-secondary); }
-.agent-config__tabs button:first-child { flex: 1.8 1 0; }
-.agent-config__tabs button[aria-selected='true'] { background: var(--color-bg-pane); color: var(--color-text-primary); box-shadow: var(--shadow-card); }
 
 .agent-config .cfg-btn { min-height: 36px; height: auto; padding: 8px 12px; font-weight: 550; font-size: 13px; line-height: 20px; letter-spacing: 0; text-decoration: none; }
 .agent-config .link-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 8px; font-size: 13px; line-height: 20px; }
@@ -104,7 +100,6 @@
 .agent-config__file .md > * + * { margin-top: 12px; }
 
 @media (hover: hover) {
-  .agent-config__tabs button:not([aria-selected='true']):hover,
   .agent-config summary:hover,
   .agent-config__settings button:hover,
   .agent-config__file-list button:not([aria-pressed='true']):hover { background: var(--color-bg-hover); }
@@ -113,7 +108,7 @@
   .details--configuration .details__tabs button, .details--configuration .details__top button { min-height: 44px; }
   .details--configuration .details__top button { min-width: 44px; }
   .agent-config { padding-bottom: 40px; font-size: 15px; line-height: 24px; }
-  .agent-config__tabs button, .agent-config .cfg-btn, .agent-config .link-btn { min-height: 44px; }
+  .agent-config .cfg-btn, .agent-config .link-btn { min-height: 44px; }
   .agent-config textarea { font-size: 16px; line-height: 24px; }
   .agent-config__disclosure-body .md { font-size: 14px; line-height: 22px; }
 }
@@ -124,9 +119,6 @@
 .details--page.details--configuration, .details--page .agent-config { font-family: var(--font-stack); font-weight: 400; }
 .details--page .agent-config { gap: 16px; padding: 0; }
 .details--page .agent-config__content { gap: 20px; }
-.details--page .agent-config__tabs { display: flex; flex-wrap: wrap; gap: 2px; border: 0; background: none; padding: 0; }
-.details--page .agent-config__tabs button { flex: 1 0 auto; width: auto; min-height: var(--control-h); padding: 7px 10px; border-radius: 8px; }
-.details--page .agent-config__tabs button[aria-selected='true'] { background: var(--color-bg-active); box-shadow: none; }
 .details--page .agent-config__section { gap: 5px; }
 .details--page .agent-config__section h3 { font-weight: 600; }
 .details--page :is(.agent-config__workflow, .agent-config__settings, .agent-config__file-list, .agent-config__preview) { border: 0; border-bottom: 1px solid var(--color-border-tertiary); border-radius: 0; background: none; }
@@ -138,7 +130,6 @@
 .details--page .agent-config__review-summary { width: 100%; border-top: 1px solid var(--color-border-secondary); padding-top: 14px; }
 .details--page .agent-config__review-summary h3 { margin: 0; }
 @media (max-width: 760px) {
-  .details--page .agent-config__tabs button { min-height: 44px; padding-inline: 7px; }
   .details--page .agent-config__refine .cfg-btn, .details--page .agent-history > .cfg-btn--primary { width: 100%; }
 }
 

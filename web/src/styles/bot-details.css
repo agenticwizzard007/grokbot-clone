@@ -125,10 +125,8 @@
 @media (max-width: 760px) {
   .pb-bot-settings .an-cards { flex-direction: column; }
 }
-.pb-bot-settings-gear { display: none; }
 .pb-group-page.setup-paper { scrollbar-gutter: auto; }
 @media (max-width: 760px) {
-  .pb-bot-settings-gear { display: flex; align-items: center; justify-content: center; order: 1; min-width: var(--control-h); min-height: var(--control-h); }
   .pb-create-backdrop { display: none; }
 }
 .pb-bot-settings.setup-paper { scrollbar-gutter: auto; }

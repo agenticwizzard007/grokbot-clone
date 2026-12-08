@@ -46,6 +46,22 @@ function inspectBotPage(bot) {
       check(header.querySelector('.bot-page-header__back .shell-menu'), 'Global navigation is beside Back');
     }
     if (bot.kind !== 'room') required('.shell-header .bot-model-label');
+    const setupTabs = document.querySelector('[role=tablist][aria-label="Bot configuration sections"]');
+    if (setupTabs && visible(setupTabs.closest('.priority-nav'))) {
+      const secondary = setupTabs.closest('.priority-nav').getBoundingClientRect();
+      check(close(secondary.top,t.bottom+24),'Setup subtabs directly follow main tabs');
+      for (const selector of ['.flow-compact','[aria-label="Apps this bot uses"]','.pb-setup-status']) {
+        const below = required(selector).getBoundingClientRect();
+        check(secondary.bottom <= below.top,'Setup navigation precedes flow, apps and status');
+      }
+    }
+    const typeFilter = document.querySelector('select[aria-label="Artifact type"]');
+    if (typeFilter && visible(typeFilter)) {
+      const style=getComputedStyle(typeFilter), canvas=document.createElement('canvas'), ctx=canvas.getContext('2d');
+      ctx.font=style.font;
+      const textWidth=Math.max(...[...typeFilter.options].map(option=>ctx.measureText(option.textContent).width));
+      check(typeFilter.clientWidth>=textWidth+parseFloat(style.paddingLeft)+parseFloat(style.paddingRight)+20,'Every type filter option fits with its arrow');
+    }
     const summary = document.querySelector('.bot-artifact-summary');
     if (summary?.children.length === 1) check(close(summary.firstElementChild.getBoundingClientRect().width,c.width), 'Single summary fills the row');
     const runs = document.querySelector('.bot-runs-section'), feed = document.querySelector('.activity-feed');
@@ -82,7 +98,7 @@ function inspectBotPage(bot) {
   }
   for(const nav of document.querySelectorAll('.priority-nav')) {
     if(!visible(nav))continue;
-    const row=nav.querySelector('.priority-nav__row'), buttons=[...row.children], r=row.getBoundingClientRect();
+    const row=nav.querySelector('.priority-nav__row'), buttons=[...row.querySelectorAll('button')], r=row.getBoundingClientRect();
     check(buttons.length>0, 'Navigation has visible controls');
     for(const tab of buttons){
       const b=tab.getBoundingClientRect();
@@ -124,7 +140,7 @@ async function chooseTab(page,name){
 }
 async function auditStyles(page,width,theme){
  if(![390,1024].includes(width))return;
- const entries=await page.locator('.bot-secondary-nav .priority-nav__row > button:visible').evaluateAll(buttons=>buttons.map(el=>{const s=getComputedStyle(el);return {selected:el.matches('[aria-current="true"],[aria-selected="true"],[aria-pressed="true"]'),style:[s.border,s.borderRadius,s.backgroundColor,s.height,s.fontSize,s.fontWeight]};}));
+ const entries=await page.locator('.bot-secondary-nav .priority-nav__row button:visible').evaluateAll(buttons=>buttons.map(el=>{const s=getComputedStyle(el);return {selected:el.matches('[aria-current="true"],[aria-selected="true"],[aria-pressed="true"]'),style:[s.border,s.borderRadius,s.backgroundColor,s.height,s.fontSize,s.fontWeight]};}));
  for(const {selected,style}of entries){assert.equal(style[3],'44px');const key=`${width}/${theme}/${selected}`;if(styles.has(key))assert.deepEqual(style,styles.get(key),`Consistent secondary navigation: ${key}`);else styles.set(key,style);}
 }
 try{
