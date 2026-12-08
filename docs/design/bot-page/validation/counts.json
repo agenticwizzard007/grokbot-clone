@@ -1,15 +1,16 @@
 {
-  "baseSha": "bb9c81fcac7f0462928066fa4cf3bbe435ee0faa",
+  "baseSha": "9d4b2ad6f357bd6f6e9312c3b14b2fd433f2cc48",
+  "testedCommit": "9882b456ca3702a0a1adeb95b5a6601b0611aa6f",
   "head": {
     "layout-alignment-final": {
       "passRecords": 330,
-      "failRecords": 176,
-      "logSha256": "b8b96fea4e776a8f60102d66101060df1dfc9cf4fdea2c7677db09e84b39b960"
+      "failRecords": 177,
+      "logSha256": "4a3c75f943326135603ea0ddb707a6038cabe5b1b8329b968f0b3d229cc80643"
     },
     "navigation": {
       "passRecords": 981,
       "failRecords": 0,
-      "logSha256": "44b64cb918fc6110159ed6c49f9dd3fe5188cbdb37f61521a69d9fe98dced8c0",
+      "logSha256": "473abde4e434681dd1cd71b08fb11cd6e9f27f8df7bb4744834ef7fa6df19042",
       "completedCases": 960
     },
     "paper-bots": {
@@ -25,12 +26,16 @@
     "layout-shift": {
       "passRecords": 68,
       "failRecords": 5,
-      "logSha256": "1f92d963bd2512000c24d9cd2edce8a9d4527f211d28f1075be240e55a0d0087",
+      "logSha256": "b0853b585e8621cd32517f559026ec2ad6742ca0fe10477df531706ed42378a9",
       "clsPassed": 60,
       "clsTotal": 64,
       "unitPassed": 4,
       "unitTotal": 4,
-      "typingPassed": 7
+      "typingPassed": 7,
+      "typingTotal": 8,
+      "staticPassed": 1,
+      "browserPassed": 68,
+      "browserTotal": 73
     },
     "client-defaults-reviewed": {
       "passRecords": 0,
@@ -45,7 +50,7 @@
     "build": {
       "passRecords": 0,
       "failRecords": 0,
-      "logSha256": "1e410f21e2a57d6e51f8981fdd04be1d94986ef833c4da8ae9dd14f4193e5406"
+      "logSha256": "6212a22e1de1d4af07f6a442a9e9cfe57ee1d8ea900d5d3840fde205bff1050e"
     },
     "bot-page-layout": {
       "passed": 1066,
@@ -74,7 +79,7 @@
     "navigation": {
       "passRecords": 100,
       "failRecords": 10,
-      "logSha256": "690460ba693c5c4de6673c5ba6ee5486cb981d1fb1c7a8e5c81fd7ce3aac463f",
+      "logSha256": "c4a44d3a237caa3e8ec5d96f11016afd896412095f8caf518fef936670b3b31c",
       "completedCases": 100
     },
     "paper-bots": {
@@ -85,17 +90,21 @@
     "paper-bots-actions": {
       "passRecords": 0,
       "failRecords": 0,
-      "logSha256": "7146bbd571933de26b169155dbd40b4a569d2eddb8052e2aa3250237b8a579b1"
+      "logSha256": "9179d32bbe51ad7bf5de7c71bec5c6ae3b026430300e2d9abaab8bd4f074ff3f"
     },
     "layout-shift": {
-      "passRecords": 66,
-      "failRecords": 7,
-      "logSha256": "146f649f75ee9f6281f15a4292293726e9800929ecc55350ba1894943a49cbb8",
+      "passRecords": 67,
+      "failRecords": 6,
+      "logSha256": "cea11ed4f6391c3298e0fedc17cca9e91e12fc5c9bd0adac2586e1b77d66e146",
       "clsPassed": 58,
       "clsTotal": 64,
       "unitPassed": 4,
       "unitTotal": 4,
-      "typingPassed": 7
+      "typingPassed": 8,
+      "typingTotal": 8,
+      "staticPassed": 1,
+      "browserPassed": 67,
+      "browserTotal": 73
     },
     "client-defaults-reviewed": {
       "passRecords": 28,
@@ -110,12 +119,17 @@
     "build": {
       "passRecords": 0,
       "failRecords": 0,
-      "logSha256": "b77c20d74b0219e64ddfc7a3490c25418d419cb741b341514e7ea5342dc28851"
+      "logSha256": "6837b8bcefcd0ef57ff71cf63c02f92565bde13eeb8b46f579a5cb46efcfb803"
     },
     "paper-bots-compatible": {
-      "passRecords": 6,
-      "failRecords": 0,
-      "logSha256": "54dae464d9984dd4be665a6154ca57ad0d63f9c5be9795005afba0fa8c33d946"
+      "passRecords": 5,
+      "failRecords": 1,
+      "logSha256": "a1c5edd2667477a3cd79ece7e266f3acaa25656999470389b9e62a8c4a63c45c"
+    },
+    "layout-shift-focused": {
+      "passRecords": 10,
+      "failRecords": 1,
+      "logSha256": "bace3969e78cac1895729db0e8c20db28c2d6259df18a6c7697641dba4e169ae"
     },
     "bot-page-layout": {
       "passed": 0,
@@ -129,5 +143,5 @@
     }
   },
   "alignmentScriptSha256": "567d16ff7d764a48a77c5f5ac264ff91b3c4ebb122ac35e5d68fdc1f1391b1a7",
-  "sourceSha256": "13c80a832d87f4db2f9a1437ba9c3aea40202023f8daee4479ef7c92a90c64ad"
+  "sourceSha256": "32a4a3e54cea4d3be15c91314a9191e1570783480505fe39460dd38768ec464d"
 }

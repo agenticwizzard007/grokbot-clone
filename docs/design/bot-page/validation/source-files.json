@@ -1,5 +1,4 @@
 [
-  "server/src/activity/redact.ts",
   "tests/bot-page-fixture.mjs",
   "tests/bot-page-layout-ui.mjs",
   "tests/navigation-every-route-ui.mjs",
