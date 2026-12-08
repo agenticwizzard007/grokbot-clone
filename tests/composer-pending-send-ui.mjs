@@ -75,7 +75,7 @@ async function open(t, { touch = false, running = false, steerEnabled = running 
       [botId]: { botId, isRunning, startedAt: isRunning ? Date.now() : null, activity: null, awaiting: null } } })), { botId: BOT, isRunning });
     await frame(page);
   };
-  if (running) await setRunning(true);
+  if (running) { await setRunning(true); await page.locator('.composer.is-steering').waitFor(); }
   const received = async count => {
     const deadline = Date.now() + 3000;
     while (requests.length < count && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
@@ -161,19 +161,25 @@ test('submitted snapshots preserve A B C order and leave an unsubmitted edit', a
 for (const [name, response] of [
   ['failed A', { status: 503, json: { error: 'Test send failed' } }],
   ['unconfirmed A', { json: { ok: true } }],
-]) test(`${name} keeps B in the box and stops automatic sends`, async t => {
+]) test(`${name} restores A to the box and keeps B queued without automatic sends`, async t => {
   const c = await open(t);
   await c.type('Message A'); await c.submit('Enter'); await c.received(1);
   await c.type('Message B'); await c.submit('Enter'); await c.submit('Enter');
   c.requests[0].release(response);
   await c.page.locator('.composer__error').waitFor(); await frame(c.page);
-  assert.equal(await c.input.inputValue(), 'Message B');
-  assert.equal(c.requests.length, 1, 'failure must not send or clear B');
+  assert.equal(await c.input.inputValue(), 'Message A');
+  const queue = c.page.getByRole('region', { name: 'Queued messages' });
+  assert.deepEqual(await queue.locator('li p').allTextContents(), ['Message B']);
+  assert.equal(c.requests.length, 1, 'failure must not send or lose B');
   await c.submit('Enter'); await c.received(2);
-  assert.equal(c.requests[1].body.text, 'Message B', 'explicit retry sends B once');
+  assert.equal(c.requests[1].body.text, 'Message A', 'Enter sends only the failed draft');
+  assert.equal(c.requests[1].body.submissionId, c.requests[0].body.submissionId);
   await c.accepted(1);
   assert.equal(await c.input.inputValue(), '');
   assert.equal(c.requests.length, 2);
+  await queue.getByRole('button', { name: 'Send', exact: true }).click(); await c.received(3);
+  assert.equal(c.requests[2].body.text, 'Message B'); await c.accepted(2);
+  assert.equal(await queue.count(), 0);
 });
 
 test('failed B keeps its text and retries with the same submission ID', async t => {
@@ -227,14 +233,21 @@ test('an account change cancels queued submissions', async t => {
   assert.equal(c.requests.length, 1, 'the old account must not send B');
 });
 
-test('photo A reserves its attachment so quick text B can steer without reusing it', async t => {
-  const c = await open(t, { running: true });
+async function photo(c) {
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64');
   await c.page.route('**/api/uploads', route => route.fulfill({ json: { upload: {
     id: 'upload-photo', botId: BOT, filename: 'photo.png', mimeType: 'image/png', kind: 'image', size: 68,
   } } }));
+  await c.page.route('**/api/uploads/upload-photo/content', route => route.fulfill({ contentType: 'image/png', body: png }));
+  await c.page.route('**/api/uploads/upload-photo', route => route.fulfill({ json: { ok: true } }));
   await c.page.locator('input[type=file]').setInputFiles({ name: 'photo.png', mimeType: 'image/png',
-    buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64') });
+    buffer: png });
   await c.page.locator('.attach-chip.is-ready').waitFor();
+}
+
+test('photo A reserves its attachment so quick text B can steer without reusing it', async t => {
+  const c = await open(t, { running: true });
+  await photo(c);
   await c.type('Caption A'); await c.submit('Enter'); await c.received(1);
   await c.submit('Enter'); // The original photo plus caption must not submit twice.
   await c.type('Text B'); await c.submit('Enter');
@@ -256,15 +269,19 @@ for (const failing of ['A', 'B']) test(`failed ${failing} preserves every unsent
   const index = failing === 'A' ? 0 : 1;
   c.requests[index].release({ status: 503, json: { error: 'Test send failed' } });
   await c.page.locator('.composer__error').waitFor();
-  const recovery = c.page.getByRole('region', { name: 'Messages to retry' });
+  const recovery = c.page.getByRole('region', { name: 'Queued messages' });
   await recovery.waitFor({ timeout: 3000 });
-  assert.deepEqual(await recovery.locator('li p').allTextContents(), failing === 'A' ? ['Message A', 'Message B', 'Message C'] : ['Message B', 'Message C']);
-  assert.equal(await c.input.inputValue(), 'Message C');
+  assert.deepEqual(await recovery.locator('li p').allTextContents(), failing === 'A' ? ['Message B', 'Message C'] : ['Message C']);
+  assert.equal(await c.input.inputValue(), `Message ${failing}`);
   assert.equal(c.requests.length, index + 1, 'failure stops automatic sends');
-  await recovery.getByRole('button', { name: 'Retry messages' }).click();
+  if (failing === 'A') assert.equal(await recovery.locator('li').nth(1).getByRole('button', { name: 'Send', exact: true }).isDisabled(), true, 'C cannot jump ahead of B');
+  await c.submit('Enter');
   await c.received(index + 2);
   assert.equal(c.requests[index + 1].body.submissionId, c.requests[index].body.submissionId, 'retry the uncertain request with its original ID');
-  for (let retry = index + 1; retry < 4; retry++) {
+  await c.accepted(index + 1);
+  assert.equal(c.requests.length, index + 2, 'retrying the box does not send queued messages');
+  await recovery.getByRole('button', { name: 'Send all', exact: true }).click();
+  for (let retry = index + 2; retry < 4; retry++) {
     await c.received(retry + 1); await c.accepted(retry);
   }
   assert.deepEqual(c.requests.slice(index + 1).map(r => r.body.text), failing === 'A' ? ['Message A', 'Message B', 'Message C'] : ['Message B', 'Message C']);
@@ -290,16 +307,19 @@ test('reload restores queued drafts and requires an explicit retry without dupli
   await c.type('Message C'); await c.submit('Enter');
   await c.page.reload(); await c.input.waitFor(); await frame(c.page);
   await c.page.locator('.model-pill[aria-busy="false"]').waitFor();
-  assert.equal(await c.input.inputValue(), 'Message C', 'restore the editable draft');
-  const recovery = c.page.getByRole('region', { name: 'Messages to retry' });
-  assert.deepEqual(await recovery.locator('li p').allTextContents(), ['Message A', 'Message B', 'Message C']);
+  assert.equal(await c.input.inputValue(), 'Message A', 'restore the uncertain send to the editable draft');
+  const recovery = c.page.getByRole('region', { name: 'Queued messages' });
+  assert.deepEqual(await recovery.locator('li p').allTextContents(), ['Message B', 'Message C']);
   assert.equal(c.requests.length, 1, 'reload must not submit anything');
   // A reached the server, but its old page never received the acknowledgement.
   c.requests[0].release();
-  await recovery.getByRole('button', { name: 'Retry messages' }).click();
+  await c.submit('Enter');
   await c.received(2);
   assert.equal(c.requests[1].body.submissionId, c.requests[0].body.submissionId);
-  for (let i = 1; i < 4; i++) { await c.received(i + 1); await c.accepted(i); }
+  await c.accepted(1);
+  assert.equal(c.requests.length, 2, 'only an explicit queue action sends B and C');
+  await recovery.getByRole('button', { name: 'Send all', exact: true }).click();
+  for (let i = 2; i < 4; i++) { await c.received(i + 1); await c.accepted(i); }
   assert.deepEqual(c.rows.map(r => r.body.text), ['Message A', 'Message B', 'Message C'], 'exactly one durable receipt per message');
   await c.page.reload(); await c.input.waitFor();
   await c.page.locator('.model-pill[aria-busy="false"]').waitFor();
@@ -316,4 +336,126 @@ for (const action of ['Enter', 'Control+Enter']) test(`queued ${action} uses the
   assert.equal(c.requests[0].body.mode, undefined);
   assert.equal(c.requests[1].body.mode, action === 'Enter' ? 'steer' : 'queue');
   await c.accepted(1);
+});
+
+async function reload(c) {
+  await c.page.reload(); await c.page.locator('.model-pill[aria-busy="false"]').waitFor(); await frame(c.page);
+}
+
+for (const afterReload of [false, true]) test(`failed photo returns to the tray and edited resend replaces it, reload=${afterReload}`, async t => {
+  const c = await open(t, { touch: afterReload });
+  await photo(c);
+  await c.type('Original caption'); await c.submit('Enter'); await c.received(1);
+  c.requests[0].release({ status: 503, json: { error: 'Test send failed' } });
+  await c.page.locator('.composer__error').waitFor();
+  if (afterReload) await reload(c);
+  assert.equal(await c.input.inputValue(), 'Original caption');
+  assert.equal(await c.page.locator('.attach-chip.is-ready').count(), 1, 'the failed photo is editable in the tray');
+  assert.equal(await c.page.getByRole('region', { name: 'Queued messages' }).count(), 0, 'a single failed message is not a queue item');
+  await c.type('Edited caption'); await c.submit('Enter'); await c.submit('Enter'); await c.received(2);
+  assert.equal(c.requests[1].body.text, 'Edited caption');
+  assert.deepEqual(c.requests[1].body.attachments, ['upload-photo']);
+  assert.notEqual(c.requests[1].body.submissionId, c.requests[0].body.submissionId, 'edited content gets a new ID');
+  await c.accepted(1);
+  assert.deepEqual(c.rows.map(r => r.body.text), ['Edited caption']);
+  await reload(c);
+  assert.equal(await c.input.inputValue(), '');
+  assert.equal(await c.page.locator('.attach-chip').count(), 0);
+  assert.equal(await c.page.locator('.composer__recovery, .composer__error').count(), 0, 'the stale failure must not return');
+  assert.equal(c.requests.length, 2);
+});
+
+test('discarding the failed draft and queued items removes them from reload recovery', async t => {
+  const c = await open(t);
+  await photo(c);
+  await c.type('Caption A'); await c.submit('Enter'); await c.received(1);
+  await c.type('Message B'); await c.submit('Enter');
+  await c.type('Message C'); await c.submit('Enter');
+  c.requests[0].release({ status: 503, json: { error: 'Test send failed' } });
+  await c.page.locator('.composer__error').waitFor();
+  await c.page.getByRole('button', { name: 'Discard message', exact: true }).click();
+  const queue = c.page.getByRole('region', { name: 'Queued messages' });
+  await queue.locator('li').first().getByRole('button', { name: 'Discard', exact: true }).click();
+  await reload(c);
+  assert.equal(await c.input.inputValue(), '');
+  assert.equal(await c.page.locator('.attach-chip, .composer__error').count(), 0);
+  assert.deepEqual(await queue.locator('li p').allTextContents(), ['Message C']);
+  await queue.getByRole('button', { name: 'Discard', exact: true }).click();
+  await reload(c);
+  assert.equal(await queue.count(), 0);
+  assert.equal(await c.input.inputValue(), '');
+  assert.equal(c.requests.length, 1, 'discard and reload never send');
+});
+
+test('per-item Send sends only the first queued item and never changes the failed draft', async t => {
+  const c = await open(t);
+  await c.type('Message A'); await c.submit('Enter'); await c.received(1);
+  await c.type('Message B'); await c.submit('Enter');
+  await c.type('Message C'); await c.submit('Enter');
+  c.requests[0].release({ status: 503, json: { error: 'Test send failed' } });
+  await c.page.locator('.composer__error').waitFor();
+  const queue = c.page.getByRole('region', { name: 'Queued messages' });
+  assert.equal(await queue.locator('li').nth(1).getByRole('button', { name: 'Send', exact: true }).isDisabled(), true);
+  await queue.locator('li').first().getByRole('button', { name: 'Send', exact: true }).click(); await c.received(2);
+  assert.equal(c.requests[1].body.text, 'Message B'); await c.accepted(1);
+  assert.equal(c.requests.length, 2);
+  assert.equal(await c.input.inputValue(), 'Message A');
+  assert.deepEqual(await queue.locator('li p').allTextContents(), ['Message C']);
+  await queue.getByRole('button', { name: 'Send', exact: true }).click(); await c.received(3); await c.accepted(2);
+  assert.equal(c.requests[2].body.text, 'Message C');
+  assert.equal(await c.input.inputValue(), 'Message A');
+});
+
+test('an unsubmitted draft is preserved behind queued messages when A fails', async t => {
+  const c = await open(t);
+  await c.type('Message A'); await c.submit('Enter'); await c.received(1);
+  await c.type('Message B'); await c.submit('Enter');
+  await c.type('Unsubmitted draft D');
+  c.requests[0].release({ status: 503, json: { error: 'Test send failed' } });
+  await c.page.locator('.composer__error').waitFor();
+  assert.equal(await c.input.inputValue(), 'Message A');
+  const queue = c.page.getByRole('region', { name: 'Queued messages' });
+  assert.deepEqual(await queue.locator('li p').allTextContents(), ['Message B', 'Unsubmitted draft D']);
+  await reload(c);
+  assert.equal(await c.input.inputValue(), 'Message A');
+  assert.deepEqual(await queue.locator('li p').allTextContents(), ['Message B', 'Unsubmitted draft D']);
+  assert.equal(c.requests.length, 1);
+});
+
+test('a failing queued item preserves the edited failed draft it replaces in the box', async t => {
+  const c = await open(t);
+  await c.type('Message A'); await c.submit('Enter'); await c.received(1);
+  await c.type('Message B'); await c.submit('Enter');
+  await c.type('Message C'); await c.submit('Enter');
+  c.requests[0].release({ status: 503, json: { error: 'Test send A failed' } });
+  await c.page.locator('.composer__error').waitFor();
+  await c.type('Edited draft A');
+  const queue = c.page.getByRole('region', { name: 'Queued messages' });
+  await queue.locator('li').first().getByRole('button', { name: 'Send', exact: true }).click(); await c.received(2);
+  c.requests[1].release({ status: 503, json: { error: 'Test send B failed' } });
+  await c.page.getByRole('alert').filter({ hasText: 'Test send B failed' }).waitFor();
+  assert.equal(await c.input.inputValue(), 'Message B');
+  assert.deepEqual(await queue.locator('li p').allTextContents(), ['Edited draft A', 'Message C']);
+  await reload(c);
+  assert.equal(await c.input.inputValue(), 'Message B');
+  assert.deepEqual(await queue.locator('li p').allTextContents(), ['Edited draft A', 'Message C']);
+  assert.equal(c.requests.length, 2);
+});
+
+test('removing a failed photo and editing the caption survives reload without restoring the removed file', async t => {
+  const c = await open(t);
+  await photo(c);
+  await c.type('Photo caption'); await c.submit('Enter'); await c.received(1);
+  c.requests[0].release({ status: 503, json: { error: 'Test send failed' } });
+  await c.page.locator('.composer__error').waitFor();
+  await c.page.getByRole('button', { name: 'Remove photo.png', exact: true }).click();
+  await c.type('Text without photo');
+  await reload(c);
+  assert.equal(await c.input.inputValue(), 'Text without photo');
+  assert.equal(await c.page.locator('.attach-chip').count(), 0);
+  await c.submit('Enter'); await c.received(2);
+  assert.equal(c.requests[1].body.text, 'Text without photo');
+  assert.deepEqual(c.requests[1].body.attachments ?? [], []);
+  await c.accepted(1); await reload(c);
+  assert.equal(await c.page.locator('.composer__recovery, .composer__error').count(), 0);
 });

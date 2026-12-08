@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { acknowledgeSubmission, beginSubmission, pendingSubmission } from '../web/src/lib/chatSubmission.js';
-import { composerSendMode, readComposerQueue, writeComposerQueue, type ComposerSend } from '../web/src/lib/composerQueue.js';
+import { composerSendMode, readComposerQueue, restoreFailedComposerSend, writeComposerQueue, type ComposerSend } from '../web/src/lib/composerQueue.js';
 
 const original = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
 afterEach(() => {
@@ -115,4 +115,30 @@ test('deferred keyboard sends resolve current run state and flags, and only thei
   assert.equal(composerSendMode(b, { ...on, turnSteer: 'off' }, true), undefined);
   assert.equal(composerSendMode({ ...b, attachmentIds: ['photo-b'] }, on, true), 'queue');
   assert.equal(composerSendMode({ ...b, intent: 'queue' }, on, true), 'queue');
+});
+
+test('failure recovery separates the editable photo message from the ordered waiting snapshots', () => {
+  storage();
+  const a: ComposerSend = { ...queued('send-a', 'Photo A'), state: 'sending', attachmentIds: ['photo-a'], attachmentNames: ['a.png'], attachmentSizes: [68] };
+  const b = queued('send-b', 'Message B'), c = queued('send-c', 'Message C');
+  const restored = restoreFailedComposerSend({ messages: [a, b, c], draft: c.originalText }, a.id);
+  assert.equal(restored.draft, a.originalText);
+  assert.equal(restored.messages[0].state, 'editing');
+  assert.deepEqual(restored.messages.slice(1), [b, c]);
+  assert.deepEqual(restored.draftFiles?.attachmentIds, ['photo-a']);
+  assert.equal(a.state, 'sending', 'recovery does not mutate the in-flight snapshot');
+  writeComposerQueue('account:bot', restored.messages, restored.draft, restored.draftFiles);
+  assert.deepEqual(readComposerQueue('account:bot'), restored);
+});
+
+test('replacing an edited failed draft preserves its edits with a new ID and the same photo', () => {
+  const a: ComposerSend = { ...queued('send-a', 'Photo A'), state: 'editing', attachmentIds: ['photo-a'], attachmentNames: ['a.png'] };
+  const b: ComposerSend = { ...queued('send-b', 'Message B'), state: 'sending' };
+  const restored = restoreFailedComposerSend({ messages: [a, b], draft: 'Edited photo A', draftFiles: a }, b.id);
+  assert.equal(restored.draft, 'Message B');
+  assert.equal(restored.messages[0].originalText, 'Edited photo A');
+  assert.deepEqual(restored.messages[0].attachmentIds, ['photo-a']);
+  assert.notEqual(restored.messages[0].id, a.id);
+  assert.equal(restored.messages[0].state, undefined);
+  assert.equal(restored.messages[1].state, 'editing');
 });

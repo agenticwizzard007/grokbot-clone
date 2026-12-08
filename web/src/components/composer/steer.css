@@ -33,3 +33,6 @@
 .composer__recovery li { margin-bottom: 6px; overflow-wrap: anywhere; }
 .composer__recovery p { margin: 0; white-space: pre-wrap; }
 .composer__recovery .link-btn { min-height: 44px; }
+.composer__recovery li > div { display: flex; gap: 16px; }
+.composer__recovery .link-btn:disabled { opacity: 0.48; cursor: default; }
+.composer__discard { min-height: 44px; margin-bottom: 8px; }

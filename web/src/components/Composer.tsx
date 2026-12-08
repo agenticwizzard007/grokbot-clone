@@ -4,7 +4,7 @@ import { LoaderCircle, Mic, Paperclip, PhoneOff, TextCursorInput } from 'lucide-
 import type { Bot } from '@shared/types';
 import { api } from '../lib/api';
 import { acknowledgeSubmission, beginSubmission, pendingSubmission, requireSubmissionReceipt } from '../lib/chatSubmission';
-import { composerSendMode, matchesComposerSend, readComposerQueue, writeComposerQueue, type ComposerIntent, type ComposerSend } from '../lib/composerQueue';
+import { composerSendMode, matchesComposerSend, readComposerQueue, restoreFailedComposerSend, writeComposerQueue, type ComposerFiles, type ComposerIntent, type ComposerSend } from '../lib/composerQueue';
 import { useConfigUI } from '../configStore';
 import { useCustomization } from '../customization/store.js';
 import { useStore } from '../store';
@@ -26,7 +26,7 @@ import { ModelAccessPrompt, useModelAccessMissing } from './ModelAccessPrompt';
 import { LimitPausedNotice } from './LimitNotice';
 import { isModelAccessNotice } from '../lib/noticeKinds';
 import { isInternalRow } from '../lib/audience';
-import { AttachmentTray, DropOverlay, addFiles, clearSentAttachments, useDraftAttachments, useFileDrop } from './composer/Attachments';
+import { AttachmentTray, DropOverlay, addFiles, clearSentAttachments, getDraftAttachments, restoreDraftAttachments, useDraftAttachments, useFileDrop } from './composer/Attachments';
 import { clearQueued, enterIntent, isMac, noteQueued, noteSteer, useCoarsePointer } from '../lib/steer';
 import { useSteer } from '../lib/steerFlags';
 import './composer/steer.css';
@@ -36,6 +36,7 @@ const drafts = new Map<string, string>();
 const prefilledDrafts = new Set<string>();
 const pendingSends = new Map<string, ComposerSend[]>();
 const savedSends = new Map<string, ComposerSend[]>();
+const restoredFiles = new Map<string, ComposerFiles>();
 const isPendingSend = (key: string, text: string, attachmentIds: string[]) => pendingSends.get(key)?.some(
   send => matchesComposerSend(send, text, attachmentIds),
 );
@@ -44,17 +45,29 @@ const draftListeners = new Set<(key: string) => void>();
 const notifyDraft = (key: string) => draftListeners.forEach(listener => listener(key));
 function savedMessages(key: string) {
   if (!savedSends.has(key)) {
-    const restored = readComposerQueue(key);
+    let restored = readComposerQueue(key);
+    const interrupted = restored.messages.find(message => message.state === 'sending');
+    if (interrupted) restored = restoreFailedComposerSend(restored, interrupted.id);
     savedSends.set(key, restored.messages);
     if (restored.messages.length) {
-      if (!drafts.has(key)) drafts.set(key, restored.draft);
-      sendErrors.set(key, 'Some messages were not confirmed. Review them before retrying.');
+      const editing = restored.messages.find(message => message.state === 'editing');
+      // A submitted waiting item belongs to the list, not a second copy in the box.
+      const draft = !editing && restored.messages.some(message => matchesComposerSend(message, restored.draft, restored.draftFiles?.attachmentIds ?? [])) ? '' : restored.draft;
+      if (!drafts.has(key)) drafts.set(key, draft);
+      if (restored.draftFiles) restoredFiles.set(key, restored.draftFiles);
+      if (editing) sendErrors.set(key, 'Message delivery was not confirmed. Your text is still here. Try again.');
     }
   }
   return savedSends.get(key)!;
 }
 const draftText = (key: string) => { savedMessages(key); return drafts.get(key) ?? pendingSubmission(key)?.text ?? ''; };
-const persistMessages = (key: string) => writeComposerQueue(key, savedMessages(key), drafts.get(key) ?? '');
+const reservedAttachments = (messages: ComposerSend[]) => new Set(messages.filter(message => message.state !== 'editing').flatMap(message => message.attachmentIds));
+function draftFiles(key: string): ComposerFiles {
+  const reserved = reservedAttachments(savedMessages(key));
+  const files = getDraftAttachments(key).filter(file => file.uploadId && !reserved.has(file.uploadId));
+  return { attachmentIds: files.map(file => file.uploadId!), attachmentNames: files.map(file => file.name), attachmentSizes: files.map(file => file.size) };
+}
+const persistMessages = (key: string) => writeComposerQueue(key, savedMessages(key), drafts.get(key) ?? '', draftFiles(key));
 function isActiveComposer(accountId: string | undefined, botId: string) {
   const state = useStore.getState();
   const ui = useConfigUI.getState();
@@ -63,7 +76,7 @@ function isActiveComposer(accountId: string | undefined, botId: string) {
     && !hasOpenModal() && ui.view === 'chat' && !ui.appSettings && !ui.botSettings && (!state.mobile || state.mobilePane === 'chat');
 }
 useStore.subscribe((state, previous) => {
-  if (state.user?.id !== previous.user?.id) { resetInputLatency(); drafts.clear(); prefilledDrafts.clear(); pendingSends.clear(); savedSends.clear(); sendErrors.clear(); }
+  if (state.user?.id !== previous.user?.id) { resetInputLatency(); drafts.clear(); prefilledDrafts.clear(); pendingSends.clear(); savedSends.clear(); restoredFiles.clear(); sendErrors.clear(); }
 });
 
 /** PD-R2-02: put a starting prompt in a Bot's composer draft (kept after any text already there). Nothing is sent. */
@@ -132,7 +145,7 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
   // Attachments: the + menu picker, pasted images and files dropped anywhere on the chat.
   const files = useDraftAttachments(draftKey);
   // A submitted upload belongs to its snapshot until acknowledged or explicitly retried.
-  const reservedIds = new Set(saved.flatMap(message => message.attachmentIds));
+  const reservedIds = reservedAttachments(saved);
   const availableFiles = files.items.filter(file => !file.uploadId || !reservedIds.has(file.uploadId));
   const availableIds = files.readyIds.filter(id => !reservedIds.has(id));
   const fileInput = useRef<HTMLInputElement>(null);
@@ -154,7 +167,13 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
   useEffect(() => {
     const sync = (key: string) => {
       if (key !== draftKey) return;
-      setText(draftText(key)); setSending(pendingSends.has(key)); setSaved([...savedMessages(key)]); setError(sendErrors.get(key) ?? null);
+      const text = draftText(key);
+      const restored = restoredFiles.get(key);
+      if (restored) {
+        restoredFiles.delete(key);
+        restoreDraftAttachments(key, bot.id, restored.attachmentIds, restored.attachmentNames, restored.attachmentSizes);
+      }
+      setText(text); setSending(pendingSends.has(key)); setSaved([...savedMessages(key)]); setError(sendErrors.get(key) ?? null);
     };
     sync(draftKey);
     draftListeners.add(sync);
@@ -175,7 +194,7 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
       try { persistMessages(draftKey); }
       catch (e) { setError((e as Error).message); }
     }
-  }, [draftKey, text]);
+  }, [draftKey, text, files.items]);
 
   const placePrefillCaret = () => {
     const el = ref.current;
@@ -313,7 +332,8 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
       return;
     }
     const request = [...messages];
-    pendingSends.set(draftKey, request); sendErrors.delete(draftKey);
+    pendingSends.set(draftKey, request);
+    if (!savedMessages(draftKey).some(message => message.state === 'editing')) sendErrors.delete(draftKey);
     notifyDraft(draftKey);
     const current = () => useStore.getState().user?.id === accountId && pendingSends.get(draftKey) === request;
     try {
@@ -330,6 +350,8 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
         const turnStartedAt = live?.startedAt ?? null;
         const t = originalText.trim();
         const sentAt = Date.now();
+        message.state = 'sending';
+        persistMessages(draftKey);
         const submission = beginSubmission(draftKey, t, attachmentIds, message.id);
         const sent = await api.send(bot.id, t, submission.id, undefined, attachmentIds, mode);
         requireSubmissionReceipt(sent, { botId: bot.id, submissionId: submission.id, text: t, room: bot.kind === 'room' });
@@ -351,7 +373,17 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
         notifyDraft(draftKey);
       }
     } catch (e) {
-      if (current()) sendErrors.set(draftKey, (e as Error).message || 'Message failed to send');
+      if (current()) {
+        const failed = request.find(message => message.state === 'sending');
+        if (failed) {
+          const restored = restoreFailedComposerSend({ messages: savedMessages(draftKey), draft: drafts.get(draftKey) ?? '', draftFiles: draftFiles(draftKey) }, failed.id);
+          savedSends.set(draftKey, restored.messages);
+          drafts.set(draftKey, restored.draft);
+          restoreDraftAttachments(draftKey, bot.id, failed.attachmentIds, failed.attachmentNames, failed.attachmentSizes);
+          try { persistMessages(draftKey); } catch { /* Keep the failed draft in memory if storage is unavailable. */ }
+        }
+        sendErrors.set(draftKey, (e as Error).message || 'Message failed to send');
+      }
     } finally {
       if (current()) { pendingSends.delete(draftKey); notifyDraft(draftKey); }
       if (active.current && isActiveComposer(accountId, bot.id)) ref.current?.focus();
@@ -362,25 +394,45 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
     const originalText = ref.current?.value ?? text;
     if (!isActiveComposer(accountId, bot.id)) return;
     const saved = savedMessages(draftKey);
-    const reserved = new Set(saved.flatMap(message => message.attachmentIds));
+    const reserved = reservedAttachments(saved);
     const attachmentIds = files.readyIds.filter(id => !reserved.has(id));
-    const retry = saved.find(message => matchesComposerSend(message, originalText, attachmentIds));
-    if (!originalText.trim() && !attachmentIds.length && !retry) return;
+    const editing = saved.find(message => message.state === 'editing');
+    if (!originalText.trim() && !attachmentIds.length) return;
     if (isPendingSend(draftKey, originalText, attachmentIds)) return;
     if (files.uploading) { setError('Wait for the files to finish uploading.'); return; }
     if (files.failed) { setError('Remove or retry the files that did not upload.'); return; }
-    const prior = pendingSubmission(draftKey);
+    const prior = editing ? { id: editing.id, text: editing.originalText.trim(), attachments: editing.attachmentIds } : pendingSubmission(draftKey);
     const samePrior = prior?.text === originalText.trim() && (prior.attachments ?? []).join() === attachmentIds.join();
-    const message = retry ?? { originalText, attachmentIds, intent,
-      attachmentNames: files.items.filter(file => file.uploadId && attachmentIds.includes(file.uploadId)).map(file => file.name),
+    const message: ComposerSend = { originalText, ...draftFiles(draftKey), intent,
       id: samePrior ? prior!.id : crypto.randomUUID() };
-    const next = retry ? saved : [...saved, message];
+    const next = editing ? saved.map(saved => saved.id === editing.id ? message : saved) : [...saved, message];
     // Persist before accepting the submit, including messages still waiting for their turn.
     try { writeComposerQueue(draftKey, next, originalText); }
     catch (e) { setError((e as Error).message); return; }
     savedSends.set(draftKey, next);
     drafts.set(draftKey, originalText);
     await sendMessages([message]);
+  };
+
+  const sendQueued = (all: boolean) => {
+    if (pendingSends.has(draftKey)) return;
+    const queue = savedMessages(draftKey).filter(message => message.state !== 'editing');
+    void sendMessages(all ? queue : queue.slice(0, 1));
+  };
+
+  const discardMessage = (message: ComposerSend) => {
+    if (!isActiveComposer(accountId, bot.id) || pendingSends.has(draftKey)) return;
+    const editing = message.state === 'editing';
+    const next = savedMessages(draftKey).filter(saved => saved.id !== message.id);
+    const files = editing ? draftFiles(draftKey) : message;
+    try {
+      writeComposerQueue(draftKey, next, editing ? '' : drafts.get(draftKey) ?? '', editing ? undefined : draftFiles(draftKey));
+      acknowledgeSubmission(draftKey, message.id);
+    } catch (e) { setError((e as Error).message); return; }
+    savedSends.set(draftKey, next);
+    clearSentAttachments(draftKey, files.attachmentIds);
+    if (editing) { drafts.set(draftKey, ''); sendErrors.delete(draftKey); }
+    notifyDraft(draftKey);
   };
 
   const stop = async () => {
@@ -469,6 +521,8 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
   const hasText = text.trim().length > 0;
   const hasDraft = hasText || availableFiles.length > 0;
   const sendingDraft = sending && isPendingSend(draftKey, text, availableIds);
+  const editing = saved.find(message => message.state === 'editing');
+  const queued = saved.filter(message => message.state !== 'editing' && !pendingSends.get(draftKey)?.some(pending => pending.id === message.id));
   // Before a send: no plan or key, so say how to connect one above the composer. When the thread
   // already ends with that prompt (a request ended there), it is not repeated here.
   const accessMissing = useModelAccessMissing(bot.id);
@@ -485,12 +539,17 @@ export const Composer = memo(function Composer({ bot, running }: { bot: Bot; run
       <AttachmentTray draftKey={draftKey} items={availableFiles} />
       <DropOverlay rect={dropRect} label="Images, PDFs, documents and text files up to 20 MB" />
       {error && <div className="composer__error" role="alert">{clean(error)} <button type="button" className="link-btn" onClick={() => { sendErrors.delete(draftKey); setError(null); }}>Dismiss</button></div>}
-      {!sending && saved.length > 0 && <section className="composer__recovery" aria-label="Messages to retry">
-        <ol>{saved.map(message => <li key={message.id}>
+      {editing && <button type="button" className="link-btn composer__discard" disabled={sending} onClick={() => discardMessage(editing)}>Discard message</button>}
+      {queued.length > 0 && <section className="composer__recovery" aria-label="Queued messages">
+        <ol>{queued.map((message, index) => <li key={message.id}>
           <p>{message.originalText}</p>
           {message.attachmentNames.length > 0 && <span>{message.attachmentNames.join(', ')}</span>}
+          <div>
+            <button type="button" className="link-btn" disabled={sending || index !== 0} onClick={() => sendQueued(false)}>Send</button>
+            <button type="button" className="link-btn" disabled={sending} onClick={() => discardMessage(message)}>Discard</button>
+          </div>
         </li>)}</ol>
-        <button type="button" className="link-btn" onClick={() => void sendMessages(savedMessages(draftKey))}>Retry messages</button>
+        <button type="button" className="link-btn" disabled={sending} onClick={() => sendQueued(true)}>Send all</button>
       </section>}
       {voiceNotice && <p role="status">{voiceNotice} <button type="button" className="link-btn" onClick={() => setVoiceNotice(null)}>Dismiss</button></p>}
       {dictation.state !== 'idle' && (
