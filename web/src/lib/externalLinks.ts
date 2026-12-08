@@ -11,8 +11,10 @@ export function externalHref(value: string | undefined): string | undefined {
 export function linkedText(text: string): { text: string; href?: string }[] {
   const parts: { text: string; href?: string }[] = [];
   let end = 0;
-  for (const match of text.matchAll(/https?:\/\/[^\s<>"`]+/gi)) {
-    const value = match[0].replace(/[.,;!?)]+$/, '');
+  for (const match of text.matchAll(/https?:\/\/(?:\[redacted\]|[^\s<>"'`\\[\]{},])+/gi)) {
+    let value = match[0];
+    // Parentheses belong to many page paths. Trim only sentence punctuation and unmatched closers.
+    while (/[.,;:!?]$/.test(value) || (value.endsWith(')') && value.split(')').length > value.split('(').length)) value = value.slice(0, -1);
     const href = externalHref(value);
     if (!href) continue;
     parts.push({ text: text.slice(end, match.index) }, { text: value, href });

@@ -1336,79 +1336,19 @@ function citationKey(raw) {
   } catch { /* Invalid source URL. */ }
 }
 
-/** Keep balanced URL parentheses; sentence punctuation and unmatched closers stay outside. */
-function bareCitationUrl(text) {
-  let url = /^https?:\/\/[^\s<>"`]+/i.exec(text)?.[0] ?? '';
-  const pairs = { ')': '(', ']': '[', '}': '{' };
+// Read URL occurrences in every context, including code and HTML. This never adds markup to a reply.
+// Keep the redactor's marker intact while excluding surrounding text/JSON delimiters.
+const CITATION_URL = /https?:\/\/(?:\[redacted\]|[^\s<>"'`\\[\]{}*,])+/gi;
+
+function citationUrlText(raw, stripMarkup = false) {
+  let url = raw;
   while (url) {
     const last = url.at(-1);
-    if (/[.,;:!?]/.test(last)) { url = url.slice(0, -1); continue; }
-    const open = pairs[last];
-    if (open && url.split(last).length > url.split(open).length) { url = url.slice(0, -1); continue; }
-    break;
+    if (/[.,;:!?]/.test(last) || (stripMarkup && /[_~]/.test(last)) ||
+      (last === ')' && url.split(')').length > url.split('(').length)) url = url.slice(0, -1);
+    else break;
   }
   return url;
-}
-
-function citationPairEnd(text, start, open, close) {
-  let depth = 1;
-  for (let i = start + 1; i < text.length; i++) {
-    if (text[i] === '\\') { i++; continue; }
-    // Optional Markdown link titles can contain parentheses of their own.
-    if (open === '(' && /["']/.test(text[i]) && /\s/.test(text[i - 1])) {
-      const quote = text[i];
-      while (++i < text.length) { if (text[i] === '\\') i++; else if (text[i] === quote) break; }
-      continue;
-    }
-    if (text[i] === open) depth++;
-    else if (text[i] === close && --depth === 0) return i;
-  }
-  return -1;
-}
-
-/** Walk link destinations separately from labels and code. Existing markup stays intact. */
-function replyCitationLinks(text, visit, visitLabel) {
-  let out = '', cursor = 0;
-  const emit = (start, end, bare) => {
-    out += text.slice(cursor, start) + visit(text.slice(start, end), bare);
-    cursor = end;
-  };
-  for (let i = 0; i < text.length;) {
-    if (text[i] === '\\') { i += 2; continue; }
-    if (text[i] === '`') {
-      const ticks = /^`+/.exec(text.slice(i))[0], end = text.indexOf(ticks, i + ticks.length);
-      i = end < 0 ? text.length : end + ticks.length;
-      continue;
-    }
-    if (text[i] === '[') {
-      const labelEnd = citationPairEnd(text, i, '[', ']');
-      if (labelEnd >= 0 && text[labelEnd + 1] === '(') {
-        const end = citationPairEnd(text, labelEnd + 1, '(', ')');
-        if (end >= 0) {
-          if (visitLabel) {
-            out += text.slice(cursor, i + 1) + visitLabel(text.slice(i + 1, labelEnd));
-            cursor = labelEnd;
-          }
-          const inside = text.slice(labelEnd + 2, end), offset = /^\s*/.exec(inside)[0].length;
-          const start = labelEnd + 2 + offset;
-          const angle = text[start] === '<';
-          const urlEnd = angle ? text.indexOf('>', start + 1) : start + /^\S*/.exec(text.slice(start, end))[0].length;
-          if (urlEnd >= start && urlEnd <= end) emit(start + (angle ? 1 : 0), urlEnd, false);
-          i = end + 1; continue;
-        }
-      }
-    }
-    if (text[i] === '<') {
-      const link = /^<(https?:\/\/[^<>\s]+)>/i.exec(text.slice(i));
-      if (link) { emit(i + 1, i + link[0].length - 1, false); i += link[0].length; continue; }
-    }
-    if (!/[\w]/.test(text[i - 1] ?? '') && /^https?:\/\//i.test(text.slice(i, i + 8))) {
-      const url = bareCitationUrl(text.slice(i));
-      if (url) { emit(i, i + url.length, true); i += url.length; continue; }
-    }
-    i++;
-  }
-  return out + text.slice(cursor);
 }
 
 /** Existing clean links stay byte-for-byte intact. Secrets are redacted only in the destination. */
@@ -1448,7 +1388,7 @@ function searchCitations() {
     const walk = (item, depth = 0) => {
       if (++visited > 2048 || depth > 8 || (!cited && sources.size >= 24)) return;
       if (typeof item === 'string') {
-        replyCitationLinks(item, raw => { add(raw, undefined, cited); return raw; });
+        for (const [raw] of item.matchAll(CITATION_URL)) add(citationUrlText(raw, true), undefined, cited);
       } else if (Array.isArray(item)) { for (const child of item) walk(child, depth + 1); }
       else if (item && typeof item === 'object') {
         add(item.url, item.title ?? item.document_title, cited);
@@ -1464,14 +1404,21 @@ function searchCitations() {
       try { body = JSON.parse(text); } catch { return text; }
       // Only the final chat envelope, never arbitrary output schemas or pending tool actions.
       if (typeof body?.text !== 'string' || !body.text.trim() || !Array.isArray(body.tool_calls) || body.tool_calls.length) return text;
-      const linked = new Set();
-      body.text = replyCitationLinks(body.text, (raw, bare) => {
-        const safe = redactCitationUrl(raw), key = citationKey(safe);
-        if (key) linked.add(key);
-        return bare && key ? `<${safe}>` : safe;
-      }, label => replyCitationLinks(label, raw => redactCitationUrl(raw)));
-      // A reply that already cites a supplied source needs no extra list of unused search hits.
-      if (![...sources.keys()].some(key => linked.has(key))) {
+      // Preserve all clean reply text. Only secret redaction may change a URL; GFM owns link rendering.
+      body.text = body.text.replace(CITATION_URL, raw => {
+        const url = citationUrlText(raw, true);
+        return redactCitationUrl(url) + raw.slice(url.length);
+      });
+      const present = new Set();
+      for (const [raw] of body.text.matchAll(CITATION_URL)) {
+        // Check both spellings: a final underscore can be a URL character or Markdown punctuation.
+        for (const stripMarkup of [false, true]) {
+          const key = citationKey(citationUrlText(raw, stripMarkup));
+          if (key) present.add(key);
+        }
+      }
+      // A supplied source anywhere in the reply, including code or HTML, needs no fallback list.
+      if (![...sources.keys()].some(key => present.has(key))) {
         const all = [...sources.values()];
         const mentioned = all.filter(source => source.cited || citationMention(body.text, source.title) || citationMention(body.text, source.domain))
           .sort((a, b) => Number(b.cited) - Number(a.cited));

@@ -25,10 +25,10 @@ for (const provider of ['codex', 'claude']) {
   ]) test(`${provider}: preserves ${name} and does not append the linked source`, () => {
     assert.equal(cite(provider, text, [source(url)]), text);
   });
-  test(`${provider}: linkifies bare URLs with punctuation outside the link`, () => {
+  test(`${provider}: preserves bare URLs and punctuation for the Markdown renderer`, () => {
     const input = 'See https://example.com/a. Also https://example.com/b, and (https://example.com/c). Read https://en.wikipedia.org/wiki/Mercury_(planet).';
     const output = cite(provider, input);
-    assert.equal(output, 'See <https://example.com/a>. Also <https://example.com/b>, and (<https://example.com/c>). Read <https://en.wikipedia.org/wiki/Mercury_(planet)>.');
+    assert.equal(output, input);
     assert.equal(cite(provider, output), output, 'processing a reply twice is stable');
   });
   test(`${provider}: leaves a reply with no URLs or sources unchanged`, () => {
