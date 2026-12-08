@@ -6,7 +6,7 @@ locator.waitFor: Timeout 10000ms exceeded.
 Call log:
   - waiting for getByRole('complementary', { name: 'Conversation details' }).locator('.bot-detail-identity p') to be visible
 
-    at /dev/shm/bpl-base/tests/bot-identity-overflow-ui.mjs:105:53 {
+    at /dev/shm/bpl-r1-base/tests/bot-identity-overflow-ui.mjs:105:53 {
   log: [
     "  - waiting for getByRole('complementary', { name: 'Conversation details' }).locator('.bot-detail-identity p') to be visible"
   ],

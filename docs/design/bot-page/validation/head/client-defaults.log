@@ -2,8 +2,6 @@
 > test:client-defaults-ui
 > node tests/ui-custom/unit/client-defaults-ui.mjs
 
-Preparing worktree (detached HEAD 629f0abd)
-HEAD is now at 629f0abd LR-MAC: protect releases, repair Sparkle signing and improve first launch (#410)
 PASS default geometry 390-light-bots
 PASS default geometry 390-light-chat
 PASS default geometry 390-light-room
@@ -239,7 +237,7 @@ Error: Command failed: /usr/local/bin/node /home/vercel-sandbox/grokbot-clone/te
   status: 1,
   signal: null,
   output: [ null, null, null ],
-  pid: 41519,
+  pid: 96625,
   stdout: null,
   stderr: null
 }

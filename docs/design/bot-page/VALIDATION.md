@@ -1,64 +1,47 @@
-# Validation
+# Bot page validation, fix round 1
 
-Base: `008febd53e3d42917037d5f07a745e6a0a1f1814`, the fetched origin/main used to create this branch. Base checks ran from a detached checkout in `/dev/shm/bpl-base`, with its own Vite cache. All browser traffic used local fixtures. No live account, provider, deployment or merge was used.
-
-The new matrix passes **180/180** on this branch and fails **180/180** on base. It covers 16 details/settings destinations plus Chat links and the Settings draft guard, at 320, 390, 768, 1024 and 1280 px in light and dark. The desktop sidebar is open. It checks shared edges, width and gutters, avatar size, intrinsic tabs, whole labels, equal sibling cards, 44 px controls, model parity with Chat, Back, and unsaved edits when leaving Settings.
-
-## Commands and results
-
-Counts below are completed cases where the test exposes cases. Legacy scripts that abort early are explicitly marked. Their complete stdout/stderr is in `validation/base/` and `validation/head/`.
+Source and test tree: `c07137aa0ed271720fd0492c3c4e8618073f7860`. Base: `bb9c81fcac7f0462928066fa4cf3bbe435ee0faa`. The following evidence commit changes only this validation record. All runs use local disposable fixtures, DEV_LOGIN and local Playwright. No live account, sign-in or deployment was used.
 
 | Command | Head | Base |
 | --- | --- | --- |
-| `npm run test:bot-page-layout` | 180/180 | 0/180, expected failure |
-| `node tests/layout-alignment-ui.mjs` | 330/416 route views | 330/416 route views |
-| `node tests/bot-details-ui.mjs` | 0 completed; old switch selector timeout | Same |
-| `node tests/bot-identity-overflow-ui.mjs` | 0 completed; old identity selector timeout | Same |
-| `node --import tsx tests/navigation-every-route-ui.mjs` | 100 PASS records; 10 width/theme failures | 100 PASS records; 10 width/theme failures |
-| `node tests/bot-settings-deep-link-ui.mjs` | 0/5; old in-page heading selector timeout | Same |
-| `node tests/paper-bots-ui.mjs` | 4 completed; stops at old tab names | Same |
-| `node tests/paper-bots-actions-ui.mjs` | 0 completed; Learning label intercepts toggle click | Same |
-| `node tests/mobile-layout.mjs` | 0 completed; expects visible sidebar on phone | Same |
-| `npm run test:layout-shift` | 4/4 unit; 68/73 browser/static | 4/4 unit; 66/73 browser/static |
-| `npm run test:client-defaults-ui` | Pin bootstrap 204/208; stops before actual comparison | Same |
-| Selected client-defaults views, command below | 60/60 reviewed views | 60/60 pin captures, not a base comparison |
-| `npm run typecheck` | PASS, server and web | PASS, server and web |
-| `npm run build` | PASS, web, server and release manifest | PASS, web, server and release manifest |
+| `npm run test:bot-page-layout` | 616/616 | 0/616 |
+| Base original `layout-alignment-ui.mjs` against head | 330/416, same 86 failures | 330/416 |
+| Head `node tests/layout-alignment-ui.mjs` | 330/416, same 86 failures | 330/416 |
+| `node --import tsx tests/navigation-every-route-ui.mjs` | 960/960 cases, 981 PASS records | 100 passed, then 10 size/theme aborts |
+| `node tests/bot-details-ui.mjs` | 0, abort | 0, same abort |
+| `node tests/bot-identity-overflow-ui.mjs` | 0, abort | 0, same abort |
+| `node tests/bot-settings-deep-link-ui.mjs` | 0/5 | 0/5 |
+| `node tests/paper-bots-ui.mjs` | 4 passed, then abort | 4 passed, same abort |
+| `node tests/paper-bots-actions-ui.mjs` | 0, abort | 0, same abort |
+| `node tests/mobile-layout.mjs` | 0, abort | 0, same abort |
+| `npm run test:layout-shift` | 4/4 unit tests; 68/73 browser checks | 4/4 unit tests; 65/73 browser checks |
+| `npm run test:client-defaults-ui` | Pin bootstrap 204/208 | Pin bootstrap 204/208 |
+| Selected bot default snapshots | 60/60 reviewed, tokens unchanged | 60/60 pin captures |
+| Long role check | 14/14 | Not run |
+| `npm run typecheck` | PASS | PASS |
+| `npm run build` | PASS | PASS |
 
-The two UI_ORIGIN scripts used the local Vite server for the corresponding checkout. The new base matrix used the head test file unchanged:
+## Reproduction and proof
 
-```sh
-TMPDIR=/dev/shm BOT_PAGE_ROOT=/dev/shm/bpl-base \
-  BOT_PAGE_REPORT=.context/bpl/layout-base.json node tests/bot-page-layout-ui.mjs
-```
+Full head/base command logs and compact case records are under [validation/](validation/). [counts.json](validation/counts.json) records commands, exit codes, counts, exact base revision and the alignment script SHA256. A zero PASS-record count on an aborted legacy suite is not a successful run.
 
-The selected snapshot check was:
+- The new matrix uses widths 320, 390, 768, 900, 979, 1024 and 1280, both themes, and primary, setup and room bots. The sidebar stays open above 760. `BOT_PAGE_ROOT=/dev/shm/bpl-r1-base npm run test:bot-page-layout` runs the same audit against untouched base. Set `BOT_PAGE_REPORT` to choose its JSON output. All 616 base cases fail; absent required geometry fails explicitly.
+- The original base alignment script ran against head using `LAYOUT_ROOT=/home/vercel-sandbox/grokbot-clone node /dev/shm/bpl-r1-base/tests/layout-alignment-ui.mjs`. Head's checked-in script is byte-identical to that script. Both head runs have exactly the same 86 failing route views as base, with no new failing views. The added bot-navigation and viewport exemptions are removed. The existing Tasks-page rule from base is unchanged.
+- Navigation ran with `TMPDIR=/dev/shm NAV_WORKERS=6 node --import tsx tests/navigation-every-route-ui.mjs`. Default concurrency is two contexts. It completes all 960 cases plus roster recovery and other ancillary checks, for 981 PASS records. Base aborts after 100 successful route cases because its runs fixture returns `{}`. The repaired fixture supplies runs/events arrays, a model-default ID, and classifies HEAD as a read. The mutation assertion is unchanged.
+- Run `node docs/design/bot-page/validation/role-overflow.mjs` for the 14 long-role cases. It uses an unbroken 40-character role and asserts every painted text line stays inside the identity lane.
+- Snapshot verification selected only the 15 bot routes listed in the PR and reviewed-views.json, at 390/1280 and both themes. A temporary `CLIENT_BASELINE_SPEC` sets `routeViews` to 60 for that selected run; the committed 208-view spec, pinned commit, tokens and tolerances remain unchanged. `CLIENT_ROUTES` selects those routes. The exact 60 reviewed keys are in [reviewed-views.json](validation/reviewed-views.json). Pin capture and reviewed comparison both pass 60/60.
 
-```sh
-CLIENT_ROUTES=bot-activity,bot-tasks,bot-files,bot-files/reports,bot-setup,bot-setup/responsibilities,bot-setup/harness,bot-setup/files,bot-setup/history,bot-settings-general,bot-settings-skills,bot-settings-memories,bot-settings-routines,bot-settings-analytics,bot-settings-learning \
-CLIENT_OUTPUT=.context/bpl/snapshots-reviewed TMPDIR=/dev/shm \
-  node tests/ui-custom/unit/client-defaults-ui.mjs
-```
+## Pre-existing failures
 
-## Pre-existing failures and proof
+Each item below has matching head/base logs in `validation/head/` and `validation/base/`.
 
-- **Alignment:** both revisions have the exact same 86 failed route views and identical failure messages. They concern the desktop Usage card geometry and the Tasks waiting banner. Both then stop in the dashboard fixture with `Cannot access 'uiConfigService' before initialization`. [Base log](validation/base/layout-alignment.log), [head log](validation/head/layout-alignment.log).
-- **Navigation:** both reach 100 PASS records before ten concurrent width/theme checks fail around the default `#bot/coordinator/details` route. Failures include visible navigation/Back and subsequent timeouts. The header assertions were updated for the requested 40/48 px avatar and heading, while keeping the Back contract. [Base log](validation/base/navigation.log), [head log](validation/head/navigation.log).
-- **Old details contracts:** the sidebar switch and `.bot-detail-identity p` no longer exist on base. The settings deep-link test expects the bot heading inside the settings body, while the shell owns it. Paper Bots still expects Files and no Flow tab. These fail at the same assertions on both revisions. See the corresponding named logs in both directories.
-- **Actions and mobile:** the Learning label intercepts the toggle in both revisions. The mobile test expects the old visible phone sidebar. [Base actions](validation/base/paper-bots-actions.log), [head actions](validation/head/paper-bots-actions.log), [base mobile](validation/base/mobile-layout.log), [head mobile](validation/head/mobile-layout.log).
-- **Layout shift:** the four app Settings CLS failures are unchanged at 0.0266. The instruction typing check sees two `data-scrolling` mutations with zero layout shifts on both revisions; the scrolling element is now the shared shell. The two phone Setup cold-load CLS failures on base are resolved. [Base log](validation/base/layout-shift.log), [head log](validation/head/layout-shift.log).
-- **Full client-defaults:** both full commands fail while generating the unchanged pin `629f0abd7c354dff241234635f911e1bfed62384`: chat-error times out at 390 and 1280, in both themes. The current checkout comparison is therefore not reached. The separate affected-view comparison completes and passes all 60. [Base full log](validation/base/client-defaults.log), [head full log](validation/head/client-defaults.log), [reviewed comparison](validation/head/client-defaults-reviewed.log).
+- Alignment: the existing Tasks waiting-banner checks and sidebar usage-card geometry fail on 86 of 416 route views. The default suite then fails while loading its dashboard fixture with `Cannot access 'uiConfigService' before initialization`. The cross-checkout original-script run ends at the 86 enforced route failures. The failed route sets are identical across all three runs.
+- Bot details: the legacy routine-switch selector times out. Bot identity: the legacy `.bot-detail-identity p` selector times out. Both selectors already fail on untouched base. The new bot matrix and long-role audit exercise the replacement header.
+- Bot settings deep links: all five widths wait for the bot heading inside the settings body, although the shared shell owns it. The full navigation suite and new matrix exercise the actual routes and header.
+- Paper Bots: four checks complete before the old tab-label expectation fails. Paper Bots actions: the existing Learning label intercepts checkbox clicks. Mobile layout: its initial visible-sidebar expectation fails on the phone layout.
+- Layout shift: head passes 60/64 CLS cases; base passes 57/64. Both pass seven of eight typing checks and the static check, plus all four unit tests. All four remaining CLS failures are app Settings at 1280 in both themes, cold and navigation, at 0.0266. Both also flag two scrollbar `data-scrolling` mutations while typing phone bot instructions, with zero shifts. The scroll owner changes from the old settings body to the shared shell. There are no new failed cases on head.
+- Full client defaults: both commands stop during the unchanged pinned baseline bootstrap at 204/208. The four `chat-error` views time out, so the full actual comparison is not reached. The 60 intended bot views are separately captured and verified successfully.
 
-The existing failures above remain unresolved. This PR does not claim that the legacy suite is green. The new bot page contract is independently exercised on both revisions, including populated saved Setup subtabs.
+## Evidence retention
 
-## Intentional snapshots and screenshots
-
-The pin and token expectations stay unchanged. Only the 15 bot details/settings route names in the selected command were updated at 390 and 1280 in both themes: 60 exact node snapshots, including four existing General reviews. [Exact view list](validation/reviewed-views.json). No unrelated view expectation changed.
-
-- `before/`: 51 PNGs from untouched base.
-- `after/`: 51 PNGs from the implementation.
-- `compare/`: 51 PNGs, before | design | after for the nine matching light frames; before | after for the remaining views.
-- `frames/`: 18 PNGs, with matching self contained HTML artboards in this directory.
-- [Machine-readable counts](validation/counts.json), [head matrix](validation/head/bot-page-layout.json), [base matrix](validation/base/bot-page-layout.json).
-
-Design source: [DESIGN.md](DESIGN.md). The first commit contains the original design and before captures. Later frame refinements add the existing phone Settings action, provider mark and embedded body font. Capture refinements wait for the real chat header so the Chat evidence is settled.
+The original before captures came from `008febd53e3d42917037d5f07a745e6a0a1f1814`. The 19 retained `compare/` PNGs contain before, design where available, and after. Artifacts retains 390, 1024 and 1280; every other route retains 1024. Standalone before/after duplicates are removed. There are 22 compressed PNG frames with corresponding self-contained HTML artboards. All design files and proof logs together remain below 4,000,000 bytes.

@@ -30,7 +30,8 @@ PASS PB-C settings-subscriptions 320 light: 0 issues
 PASS PB-C settings-keys 320 light: 0 issues
 PASS PB-C settings-apps 320 light: 0 issues
 PASS PB-C settings-mcp 320 light: 0 issues
-FAIL PB-E tasks 320 light: 1 issues
+FAIL PB-E tasks 320 light: 2 issues
+FAIL tasks 320 light: Outside viewport: span.skeleton-bar
 FAIL tasks 320 light: Waiting banner directly follows the header in the first viewport
 FAIL PB-E scoped-tasks 320 light: 1 issues
 FAIL scoped-tasks 320 light: Waiting banner directly follows the header in the first viewport
@@ -86,7 +87,8 @@ PASS PB-C settings-apps 320 dark: 0 issues
 PASS PB-C settings-mcp 320 dark: 0 issues
 FAIL PB-E tasks 320 dark: 1 issues
 FAIL tasks 320 dark: Waiting banner directly follows the header in the first viewport
-FAIL PB-E scoped-tasks 320 dark: 1 issues
+FAIL PB-E scoped-tasks 320 dark: 2 issues
+FAIL scoped-tasks 320 dark: Unequal column card edges: card.layout-card  / card.layout-card
 FAIL scoped-tasks 320 dark: Waiting banner directly follows the header in the first viewport
 PASS PB-E team 320 dark: 0 issues
 PASS PB-E scoped-team 320 dark: 0 issues
@@ -302,8 +304,9 @@ PASS PB-C settings-apps 500 dark: 0 issues
 PASS PB-C settings-mcp 500 dark: 0 issues
 FAIL PB-E tasks 500 dark: 1 issues
 FAIL tasks 500 dark: Waiting banner directly follows the header in the first viewport
-FAIL PB-E scoped-tasks 500 dark: 1 issues
-FAIL scoped-tasks 500 dark: Waiting banner directly follows the header in the first viewport
+FAIL PB-E scoped-tasks 500 dark: 2 issues
+FAIL scoped-tasks 500 dark: Unequal column card edges: card.layout-card  / card.layout-card
+FAIL scoped-tasks 500 dark: Tasks needs-input banner missing for 1 waiting task
 PASS PB-E team 500 dark: 0 issues
 PASS PB-E scoped-team 500 dark: 0 issues
 PASS PB-E goals 500 dark: 0 issues
@@ -377,8 +380,9 @@ PASS PB-C settings-mcp 1280 light: 0 issues
 FAIL PB-E tasks 1280 light: 2 issues
 FAIL tasks 1280 light: G1 usage card needs 16px horizontal padding, compact phone or unavailable padding and 12px radius
 FAIL tasks 1280 light: Waiting banner directly follows the header in the first viewport
-FAIL PB-E scoped-tasks 1280 light: 2 issues
+FAIL PB-E scoped-tasks 1280 light: 3 issues
 FAIL scoped-tasks 1280 light: G1 usage card needs 16px horizontal padding, compact phone or unavailable padding and 12px radius
+FAIL scoped-tasks 1280 light: Unequal column card edges: card.layout-card  / card.layout-card
 FAIL scoped-tasks 1280 light: Waiting banner directly follows the header in the first viewport
 FAIL PB-E team 1280 light: 1 issues
 FAIL team 1280 light: G1 usage card needs 16px horizontal padding, compact phone or unavailable padding and 12px radius
@@ -465,8 +469,9 @@ PASS PB-C settings-subscriptions 1280 dark: 0 issues
 PASS PB-C settings-keys 1280 dark: 0 issues
 PASS PB-C settings-apps 1280 dark: 0 issues
 PASS PB-C settings-mcp 1280 dark: 0 issues
-FAIL PB-E tasks 1280 dark: 2 issues
+FAIL PB-E tasks 1280 dark: 3 issues
 FAIL tasks 1280 dark: G1 usage card needs 16px horizontal padding, compact phone or unavailable padding and 12px radius
+FAIL tasks 1280 dark: Unequal column card edges: card.layout-card  / card.layout-card
 FAIL tasks 1280 dark: Waiting banner directly follows the header in the first viewport
 FAIL PB-E scoped-tasks 1280 dark: 2 issues
 FAIL scoped-tasks 1280 dark: G1 usage card needs 16px horizontal padding, compact phone or unavailable padding and 12px radius
@@ -508,12 +513,12 @@ node:internal/modules/run_main:107
     triggerUncaughtException(
     ^
 
-AssertionError [ERR_ASSERTION]: /dev/shm/bpl-base/server/src/agent/ui-runtime.ts:90
+AssertionError [ERR_ASSERTION]: /dev/shm/bpl-r1-base/server/src/agent/ui-runtime.ts:90
   service: uiConfigService,
            ^
 
 ReferenceError: Cannot access 'uiConfigService' before initialization
-    at <anonymous> (/dev/shm/bpl-base/server/src/agent/ui-runtime.ts:90:12)
+    at <anonymous> (/dev/shm/bpl-r1-base/server/src/agent/ui-runtime.ts:90:12)
     at ModuleJob.run (node:internal/modules/esm/module_job:561:25)
     at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
     at async node:internal/modules/esm/loader:647:26
@@ -524,10 +529,10 @@ Node.js v24.22.1
 
 1 !== null
 
-    at clientFixture (file:///dev/shm/bpl-base/tests/ui-custom/unit/client-fixture.mjs:41:14)
-    at async auditDashboardRoutes (file:///dev/shm/bpl-base/tests/ui-custom/e2e/layout-x2.mjs:16:18)
-    at async main (file:///dev/shm/bpl-base/tests/layout-alignment-ui.mjs:258:20)
-    at async file:///dev/shm/bpl-base/tests/layout-alignment-ui.mjs:276:62 {
+    at clientFixture (file:///dev/shm/bpl-r1-base/tests/ui-custom/unit/client-fixture.mjs:41:14)
+    at async auditDashboardRoutes (file:///dev/shm/bpl-r1-base/tests/ui-custom/e2e/layout-x2.mjs:16:18)
+    at async main (file:///dev/shm/bpl-r1-base/tests/layout-alignment-ui.mjs:258:20)
+    at async file:///dev/shm/bpl-r1-base/tests/layout-alignment-ui.mjs:276:62 {
   generatedMessage: false,
   code: 'ERR_ASSERTION',
   actual: 1,

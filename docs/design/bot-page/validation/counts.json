@@ -2,117 +2,223 @@
   "base": {
     "build": {
       "passRecords": 0,
-      "failRecords": 0
+      "failRecords": 0,
+      "exitCode": 0,
+      "command": "npm run build"
     },
     "layout-alignment": {
       "passed": 330,
       "failed": 86,
-      "dashboardFixture": "Cannot access uiConfigService before initialization"
+      "total": 416,
+      "dashboardFixtureFailure": "Cannot access uiConfigService before initialization",
+      "exitCode": 1,
+      "command": "node tests/layout-alignment-ui.mjs"
     },
     "bot-details": {
       "passRecords": 0,
-      "failRecords": 0
+      "failRecords": 0,
+      "exitCode": 1,
+      "command": "node tests/bot-details-ui.mjs",
+      "aborted": true
     },
     "bot-identity-overflow": {
       "passRecords": 0,
-      "failRecords": 0
+      "failRecords": 0,
+      "exitCode": 1,
+      "command": "node tests/bot-identity-overflow-ui.mjs",
+      "aborted": true
     },
     "navigation": {
       "passRecords": 100,
-      "failRecords": 10
+      "failRecords": 10,
+      "exitCode": 1,
+      "command": "node --import tsx tests/navigation-every-route-ui.mjs",
+      "passedBeforeAbort": 100,
+      "abortedSizeThemeCases": 10
     },
     "bot-settings-deep-link": {
       "passRecords": 0,
-      "failRecords": 0
+      "failRecords": 0,
+      "exitCode": 1,
+      "command": "node tests/bot-settings-deep-link-ui.mjs",
+      "passed": 0,
+      "failed": 5
     },
     "paper-bots": {
       "passRecords": 4,
-      "failRecords": 0
+      "failRecords": 0,
+      "exitCode": 1,
+      "command": "node tests/paper-bots-ui.mjs",
+      "aborted": true
     },
     "paper-bots-actions": {
       "passRecords": 0,
-      "failRecords": 0
+      "failRecords": 0,
+      "exitCode": 1,
+      "command": "node tests/paper-bots-actions-ui.mjs",
+      "aborted": true
     },
     "mobile-layout": {
       "passRecords": 0,
-      "failRecords": 0
+      "failRecords": 0,
+      "exitCode": 1,
+      "command": "node tests/mobile-layout.mjs",
+      "aborted": true
     },
     "layout-shift": {
-      "passRecords": 66,
-      "failRecords": 7
-    },
-    "typecheck": {
-      "passRecords": 0,
-      "failRecords": 0
+      "passRecords": 65,
+      "failRecords": 8,
+      "clsPassed": 57,
+      "clsTotal": 64,
+      "unitPassed": 4,
+      "unitTotal": 4,
+      "exitCode": 1,
+      "command": "npm run test:layout-shift"
     },
     "client-defaults": {
       "passRecords": 204,
-      "failRecords": 4
+      "failRecords": 4,
+      "exitCode": 1,
+      "command": "npm run test:client-defaults-ui",
+      "phase": "unchanged pinned baseline bootstrap",
+      "passed": 204,
+      "failed": 4,
+      "total": 208
+    },
+    "typecheck": {
+      "passRecords": 0,
+      "failRecords": 0,
+      "exitCode": 0,
+      "command": "npm run typecheck"
     },
     "bot-page-layout": {
       "passed": 0,
-      "failed": 180,
-      "total": 180
+      "failed": 616,
+      "total": 616
     }
   },
   "head": {
     "build": {
       "passRecords": 0,
-      "failRecords": 0
+      "failRecords": 0,
+      "exitCode": 0,
+      "command": "npm run build"
     },
     "layout-alignment": {
       "passed": 330,
       "failed": 86,
-      "dashboardFixture": "Cannot access uiConfigService before initialization"
+      "total": 416,
+      "dashboardFixtureFailure": "Cannot access uiConfigService before initialization",
+      "newFailedRoutes": [],
+      "resolvedRoutes": [],
+      "exitCode": 1,
+      "command": "node tests/layout-alignment-ui.mjs"
     },
     "bot-details": {
       "passRecords": 0,
-      "failRecords": 0
+      "failRecords": 0,
+      "exitCode": 1,
+      "command": "node tests/bot-details-ui.mjs",
+      "aborted": true
     },
     "bot-identity-overflow": {
       "passRecords": 0,
-      "failRecords": 0
+      "failRecords": 0,
+      "exitCode": 1,
+      "command": "node tests/bot-identity-overflow-ui.mjs",
+      "aborted": true
     },
-    "navigation": {
-      "passRecords": 100,
-      "failRecords": 10
+    "layout-alignment-original": {
+      "passRecords": 330,
+      "failRecords": 178,
+      "newFailedRoutes": [],
+      "resolvedRoutes": [],
+      "passed": 330,
+      "failed": 86,
+      "total": 416,
+      "exitCode": 1,
+      "command": "TMPDIR=/dev/shm LAYOUT_ROOT=/home/vercel-sandbox/grokbot-clone node /dev/shm/bpl-r1-base/tests/layout-alignment-ui.mjs"
+    },
+    "role-overflow": {
+      "passRecords": 14,
+      "failRecords": 0
     },
     "bot-settings-deep-link": {
       "passRecords": 0,
-      "failRecords": 0
+      "failRecords": 0,
+      "exitCode": 1,
+      "command": "node tests/bot-settings-deep-link-ui.mjs",
+      "passed": 0,
+      "failed": 5
     },
     "paper-bots": {
       "passRecords": 4,
-      "failRecords": 0
+      "failRecords": 0,
+      "exitCode": 1,
+      "command": "node tests/paper-bots-ui.mjs",
+      "aborted": true
     },
     "paper-bots-actions": {
       "passRecords": 0,
-      "failRecords": 0
+      "failRecords": 0,
+      "exitCode": 1,
+      "command": "node tests/paper-bots-actions-ui.mjs",
+      "aborted": true
     },
     "mobile-layout": {
       "passRecords": 0,
-      "failRecords": 0
+      "failRecords": 0,
+      "exitCode": 1,
+      "command": "node tests/mobile-layout.mjs",
+      "aborted": true
     },
     "layout-shift": {
       "passRecords": 68,
-      "failRecords": 5
+      "failRecords": 5,
+      "clsPassed": 60,
+      "clsTotal": 64,
+      "unitPassed": 4,
+      "unitTotal": 4,
+      "exitCode": 1,
+      "command": "npm run test:layout-shift"
     },
-    "typecheck": {
-      "passRecords": 0,
-      "failRecords": 0
-    },
-    "bot-page-layout": {
-      "passed": 180,
+    "navigation": {
+      "passRecords": 981,
+      "failRecords": 0,
+      "passed": 960,
       "failed": 0,
-      "total": 180
+      "total": 960,
+      "exitCode": 0,
+      "command": "TMPDIR=/dev/shm NAV_WORKERS=6 node --import tsx tests/navigation-every-route-ui.mjs"
     },
     "client-defaults": {
       "passRecords": 204,
-      "failRecords": 4
+      "failRecords": 4,
+      "exitCode": 1,
+      "command": "npm run test:client-defaults-ui",
+      "phase": "unchanged pinned baseline bootstrap",
+      "passed": 204,
+      "failed": 4,
+      "total": 208
+    },
+    "typecheck": {
+      "passRecords": 0,
+      "failRecords": 0,
+      "exitCode": 0,
+      "command": "npm run typecheck"
+    },
+    "bot-page-layout": {
+      "passed": 616,
+      "failed": 0,
+      "total": 616
     },
     "client-defaults-reviewed": {
-      "passRecords": 60,
-      "failRecords": 0
+      "passed": 60,
+      "failed": 0,
+      "total": 60
     }
-  }
+  },
+  "alignmentScriptSha256": "567d16ff7d764a48a77c5f5ac264ff91b3c4ebb122ac35e5d68fdc1f1391b1a7",
+  "baseSha": "bb9c81fcac7f0462928066fa4cf3bbe435ee0faa",
+  "sourceSha": "c07137aa0ed271720fd0492c3c4e8618073f7860"
 }

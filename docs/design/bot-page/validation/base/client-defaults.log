@@ -3,6 +3,35 @@
 > node tests/ui-custom/unit/client-defaults-ui.mjs
 
 Preparing worktree (detached HEAD 629f0abd)
+Updating files:  73% (2923/3988)
+Updating files:  74% (2952/3988)
+Updating files:  75% (2991/3988)
+Updating files:  76% (3031/3988)
+Updating files:  77% (3071/3988)
+Updating files:  78% (3111/3988)
+Updating files:  79% (3151/3988)
+Updating files:  80% (3191/3988)
+Updating files:  81% (3231/3988)
+Updating files:  82% (3271/3988)
+Updating files:  83% (3311/3988)
+Updating files:  84% (3350/3988)
+Updating files:  85% (3390/3988)
+Updating files:  86% (3430/3988)
+Updating files:  87% (3470/3988)
+Updating files:  88% (3510/3988)
+Updating files:  89% (3550/3988)
+Updating files:  90% (3590/3988)
+Updating files:  91% (3630/3988)
+Updating files:  92% (3669/3988)
+Updating files:  93% (3709/3988)
+Updating files:  94% (3749/3988)
+Updating files:  95% (3789/3988)
+Updating files:  96% (3829/3988)
+Updating files:  97% (3869/3988)
+Updating files:  98% (3909/3988)
+Updating files:  99% (3949/3988)
+Updating files: 100% (3988/3988)
+Updating files: 100% (3988/3988), done.
 HEAD is now at 629f0abd LR-MAC: protect releases, repair Sparkle signing and improve first launch (#410)
 PASS default geometry 390-light-bots
 PASS default geometry 390-light-chat
@@ -214,32 +243,32 @@ PASS default geometry 1280-dark-sign-in-code
 PASS default geometry 1280-dark-join
 
 390-light-chat-error: locator.waitFor: Timeout 15000ms exceeded.
-  screenshot: /dev/shm/bpl-base/.context/ui-custom/defaults/baseline/390-light-chat-error.png
+  screenshot: /dev/shm/bpl-r1-base/.context/ui-custom/defaults/baseline/390-light-chat-error.png
 
 390-dark-chat-error: locator.waitFor: Timeout 15000ms exceeded.
-  screenshot: /dev/shm/bpl-base/.context/ui-custom/defaults/baseline/390-dark-chat-error.png
+  screenshot: /dev/shm/bpl-r1-base/.context/ui-custom/defaults/baseline/390-dark-chat-error.png
 
 1280-light-chat-error: locator.waitFor: Timeout 15000ms exceeded.
-  screenshot: /dev/shm/bpl-base/.context/ui-custom/defaults/baseline/1280-light-chat-error.png
+  screenshot: /dev/shm/bpl-r1-base/.context/ui-custom/defaults/baseline/1280-light-chat-error.png
 
 1280-dark-chat-error: locator.waitFor: Timeout 15000ms exceeded.
-  screenshot: /dev/shm/bpl-base/.context/ui-custom/defaults/baseline/1280-dark-chat-error.png
+  screenshot: /dev/shm/bpl-r1-base/.context/ui-custom/defaults/baseline/1280-dark-chat-error.png
 Default snapshots: 204/208 passed (main recorded); 4 failed
 node:internal/errors:986
   const err = new Error(message);
               ^
 
-Error: Command failed: /usr/local/bin/node /dev/shm/bpl-base/tests/ui-custom/unit/client-defaults-ui.mjs
+Error: Command failed: /usr/local/bin/node /dev/shm/bpl-r1-base/tests/ui-custom/unit/client-defaults-ui.mjs
     at genericNodeError (node:internal/errors:986:15)
     at wrappedFn (node:internal/errors:540:14)
     at checkExecSyncError (node:child_process:943:11)
     at execFileSync (node:child_process:979:15)
-    at file:///dev/shm/bpl-base/tests/ui-custom/unit/client-defaults-ui.mjs:38:3
+    at file:///dev/shm/bpl-r1-base/tests/ui-custom/unit/client-defaults-ui.mjs:38:3
     at process.processTicksAndRejections (node:internal/process/task_queues:104:5) {
   status: 1,
   signal: null,
   output: [ null, null, null ],
-  pid: 16120,
+  pid: 47624,
   stdout: null,
   stderr: null
 }

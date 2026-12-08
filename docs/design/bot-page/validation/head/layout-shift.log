@@ -2,10 +2,10 @@
 > test:layout-shift
 > node --import tsx --test tests/layout-stability.test.mts && npm run build -w web && node tests/layout-shift-ui.mjs
 
-✔ pane geometry that decides the first paint ships with the shell, not a lazy chunk (1.317348ms)
-✔ fonts are WOFF2 subsets with metric-matched fallbacks and preloads (0.804183ms)
-✔ fingerprinted fonts are cached as immutable by the app server (0.175058ms)
-✔ loading fallbacks are skeletons, not bare text (0.766441ms)
+✔ pane geometry that decides the first paint ships with the shell, not a lazy chunk (1.638914ms)
+✔ fonts are WOFF2 subsets with metric-matched fallbacks and preloads (1.234567ms)
+✔ fingerprinted fonts are cached as immutable by the app server (0.252036ms)
+✔ loading fallbacks are skeletons, not bare text (0.639303ms)
 ℹ tests 4
 ℹ suites 0
 ℹ pass 4
@@ -13,7 +13,7 @@
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 181.048053
+ℹ duration_ms 307.693274
 
 > build
 > vite build
@@ -23,7 +23,7 @@ transforming...
 ✓ 2916 modules transformed.
 rendering chunks...
 computing gzip size...
-dist/index.html                                                     3.74 kB │ gzip:   1.02 kB
+dist/index.html                                                     3.74 kB │ gzip:   1.03 kB
 dist/assets/instrument-sans-latin-ext-wght-normal-B5bTHO_g.woff2   11.14 kB
 dist/assets/inter-400-latin-CcvgLVt6.woff2                         21.42 kB
 dist/assets/inter-500-latin-DKSp_t2H.woff2                         22.03 kB
@@ -83,26 +83,26 @@ dist/assets/AppSettings-CrWetqeA.css                               24.36 kB │ 
 dist/assets/dashboard-ui-DnbiMG5g.css                              27.66 kB │ gzip:   4.98 kB
 dist/assets/index-Cu8q5PFe.css                                     42.14 kB │ gzip:   8.96 kB
 dist/assets/SettingsFrame-zm0ZNgd7.css                             61.45 kB │ gzip:   9.78 kB
-dist/assets/AuthenticatedShell-4SvBK_nh.css                       133.03 kB │ gzip:  23.69 kB
+dist/assets/AuthenticatedShell-DXLi6WjQ.css                       135.01 kB │ gzip:  24.09 kB
 dist/assets/api-D-4s8MMp.js                                         0.04 kB │ gzip:   0.06 kB
 dist/assets/cliApi-CDvO-lNj.js                                      0.04 kB │ gzip:   0.06 kB
 dist/assets/api-2IP3tqZK.js                                         0.04 kB │ gzip:   0.06 kB
 dist/assets/BotsView-ByAeB55i.js                                    0.05 kB │ gzip:   0.06 kB
 dist/assets/configApi-ak57IT63.js                                   0.05 kB │ gzip:   0.06 kB
-dist/assets/OutputCard-Cayh0rof.js                                  0.05 kB │ gzip:   0.06 kB
-dist/assets/DetailsPanel-B7acN9VZ.js                                0.05 kB │ gzip:   0.06 kB
-dist/assets/MarkdownRenderer-BdnBljqi.js                            0.05 kB │ gzip:   0.07 kB
+dist/assets/OutputCard-DYz2XDG5.js                                  0.05 kB │ gzip:   0.06 kB
+dist/assets/DetailsPanel-DXVzQDQe.js                                0.05 kB │ gzip:   0.06 kB
+dist/assets/MarkdownRenderer-81qT57Fn.js                            0.05 kB │ gzip:   0.07 kB
 dist/assets/OutputViewer-YhkGM3F5.js                                0.05 kB │ gzip:   0.06 kB
 dist/assets/Requirements-urPxMnO2.js                                0.05 kB │ gzip:   0.06 kB
 dist/assets/ArtifactViewer-CY8kRL7n.js                              0.06 kB │ gzip:   0.07 kB
-dist/assets/ComputerViewer-BVMYN3vI.js                              0.06 kB │ gzip:   0.07 kB
+dist/assets/ComputerViewer-lApgCsYp.js                              0.06 kB │ gzip:   0.07 kB
 dist/assets/customization-DiT0_n0r.js                               0.06 kB │ gzip:   0.07 kB
 dist/assets/ConnectAppsModal-WamE1kwm.js                            0.06 kB │ gzip:   0.07 kB
 dist/assets/FlowCompact-C15OjvIV.js                                 0.06 kB │ gzip:   0.07 kB
-dist/assets/TakeoverCard-BjWy0DUK.js                                0.10 kB │ gzip:   0.09 kB
+dist/assets/TakeoverCard-BuLq3N4M.js                                0.10 kB │ gzip:   0.09 kB
 dist/assets/LoopSheet-BSJg_FTd.js                                   0.11 kB │ gzip:   0.10 kB
 dist/assets/ComposerModelMenu-5pPQsZwg.js                           0.11 kB │ gzip:   0.11 kB
-dist/assets/AppSettings-CvrcNIQD.js                                 0.13 kB │ gzip:   0.13 kB
+dist/assets/AppSettings-DhHH9LXx.js                                 0.13 kB │ gzip:   0.13 kB
 dist/assets/check-D2KavgVk.js                                       0.16 kB │ gzip:   0.16 kB
 dist/assets/chevron-down-DLub9j2n.js                                0.16 kB │ gzip:   0.16 kB
 dist/assets/chevron-left-C9N5ZY-R.js                                0.17 kB │ gzip:   0.16 kB
@@ -128,7 +128,7 @@ dist/assets/download-DlWanW-g.js                                    0.27 kB │ 
 dist/assets/message-square-DkqyMKNe.js                              0.27 kB │ gzip:   0.22 kB
 dist/assets/useAccessPanel-DWwxbSDv.js                              0.28 kB │ gzip:   0.22 kB
 dist/assets/link-CWKCWXX7.js                                        0.29 kB │ gzip:   0.22 kB
-dist/assets/ConfigLayer-B7mnCh3s.js                                 0.30 kB │ gzip:   0.25 kB
+dist/assets/ConfigLayer-D3DpO5tA.js                                 0.30 kB │ gzip:   0.25 kB
 dist/assets/blocks-CDE-Lo4N.js                                      0.30 kB │ gzip:   0.23 kB
 dist/assets/circle-alert-CO5oSn9u.js                                0.31 kB │ gzip:   0.22 kB
 dist/assets/plug-D_wqEpCd.js                                        0.32 kB │ gzip:   0.23 kB
@@ -159,9 +159,9 @@ dist/assets/MacDownloadFooter-BN5GOkwN.js                           0.76 kB │ 
 dist/assets/modelMemory-CQ8-jIbm.js                                 0.76 kB │ gzip:   0.50 kB
 dist/assets/useDashboardManager-zSMuku8J.js                         0.79 kB │ gzip:   0.49 kB
 dist/assets/FlowCompact-CiEIDc3r.js                                 0.84 kB │ gzip:   0.51 kB
-dist/assets/externalLinks-79Jw28jh.js                               0.88 kB │ gzip:   0.52 kB
 dist/assets/boxes-DZ7nLWcy.js                                       0.89 kB │ gzip:   0.42 kB
 dist/assets/user-routes-FRiE2l4e.js                                 0.89 kB │ gzip:   0.57 kB
+dist/assets/externalLinks-DoMS_4z_.js                               0.91 kB │ gzip:   0.53 kB
 dist/assets/WhatsAppIcon-DMIqck8F.js                                0.93 kB │ gzip:   0.56 kB
 dist/assets/api-D8PJewyj.js                                         0.94 kB │ gzip:   0.59 kB
 dist/assets/TaskCount-BRsGKpu2.js                                   0.95 kB │ gzip:   0.59 kB
@@ -177,7 +177,7 @@ dist/assets/api-D34_Kgwd.js                                         1.70 kB │ 
 dist/assets/taskData-OpTJgXq1.js                                    1.73 kB │ gzip:   0.77 kB
 dist/assets/BrailleSpinner-C5aZU2b0.js                              1.81 kB │ gzip:   1.03 kB
 dist/assets/learningApi-CINXK2kZ.js                                 1.85 kB │ gzip:   0.81 kB
-dist/assets/MarkdownRenderer-Bc8cv31Y.js                            1.87 kB │ gzip:   0.88 kB
+dist/assets/MarkdownRenderer-Hkn2Z2Y1.js                            1.87 kB │ gzip:   0.88 kB
 dist/assets/PreviewBody-D3h8l1L5.js                                 1.94 kB │ gzip:   0.81 kB
 dist/assets/MacInstallGuidance-CIBTn6d7.js                          1.98 kB │ gzip:   1.06 kB
 dist/assets/Icon-BZhszCs_.js                                        2.00 kB │ gzip:   0.98 kB
@@ -193,10 +193,10 @@ dist/assets/SettingsControls-Cv7ocUbn.js                            2.54 kB │ 
 dist/assets/workArea-CRPJ9zyN.js                                    2.58 kB │ gzip:   1.12 kB
 dist/assets/flow-DJos9nOm.js                                        2.59 kB │ gzip:   1.26 kB
 dist/assets/FirstRun-DfHf1doP.js                                    2.71 kB │ gzip:   0.96 kB
-dist/assets/VaultFormCard-CbMSs3vZ.js                               2.72 kB │ gzip:   1.08 kB
+dist/assets/VaultFormCard-D3ObKb-7.js                               2.72 kB │ gzip:   1.08 kB
 dist/assets/api-D7KVHlWW.js                                         2.83 kB │ gzip:   1.44 kB
 dist/assets/Menu-Bw5kfGvH.js                                        2.84 kB │ gzip:   1.22 kB
-dist/assets/OutputCard-D_TivZr2.js                                  2.88 kB │ gzip:   1.17 kB
+dist/assets/OutputCard-Dnse5dvJ.js                                  2.88 kB │ gzip:   1.17 kB
 dist/assets/createLucideIcon-rO5ly1zj.js                            3.07 kB │ gzip:   1.47 kB
 dist/assets/layout-aJZLp3-Z.js                                      3.08 kB │ gzip:   0.85 kB
 dist/assets/ChatSkeleton-wkGA6uP8.js                                3.14 kB │ gzip:   0.73 kB
@@ -210,15 +210,15 @@ dist/assets/BirdPicker-DE_lisj4.js                                  4.10 kB │ 
 dist/assets/settingsLogic-DOrGP5Fd.js                               4.43 kB │ gzip:   2.09 kB
 dist/assets/DashboardsManager-5lAi4p8S.js                           4.46 kB │ gzip:   1.50 kB
 dist/assets/DashboardSwitcher-m9JFVwj5.js                           4.59 kB │ gzip:   1.62 kB
-dist/assets/index-BYLE959i.js                                       4.84 kB │ gzip:   2.14 kB
+dist/assets/index-BJINoiA4.js                                       4.84 kB │ gzip:   2.14 kB
 dist/assets/CreateGroupModal-Bu4XeFcZ.js                            4.91 kB │ gzip:   1.88 kB
 dist/assets/cliApi-O00xvUVC.js                                      4.98 kB │ gzip:   1.90 kB
-dist/assets/CardText-D077j95w.js                                    5.01 kB │ gzip:   2.38 kB
+dist/assets/CardText-EyWo7_Pn.js                                    5.01 kB │ gzip:   2.38 kB
 dist/assets/LoopsPage-BjkVrfQC.js                                   5.23 kB │ gzip:   1.79 kB
 dist/assets/status-states-Dq9fSUKQ.js                               5.58 kB │ gzip:   2.08 kB
 dist/assets/UiPreviewCard-BNyqOdEY.js                               5.66 kB │ gzip:   2.08 kB
 dist/assets/LoadFeedback-Dxlp5aqI.js                                5.80 kB │ gzip:   2.08 kB
-dist/assets/HandoffDetail-DFjTOjhF.js                               6.18 kB │ gzip:   1.83 kB
+dist/assets/HandoffDetail-B4S2WIkY.js                               6.18 kB │ gzip:   1.83 kB
 dist/assets/BotsView-ClTVQ1L2.js                                    6.38 kB │ gzip:   1.81 kB
 dist/assets/dashboard-ui-CyYcnD3W.js                                7.01 kB │ gzip:   2.89 kB
 dist/assets/HandoffRow-jmrlMkmo.js                                  7.07 kB │ gzip:   2.96 kB
@@ -237,18 +237,18 @@ dist/assets/SearchModal-xj6ZlrLD.js                                11.49 kB │ 
 dist/assets/jsx-dev-runtime-BBB0_ZSo.js                            12.38 kB │ gzip:   4.91 kB
 dist/assets/LinkPage-DCMaSHne.js                                   12.99 kB │ gzip:   3.53 kB
 dist/assets/AgentFileTransfer-CxPid1xx.js                          13.67 kB │ gzip:   3.51 kB
-dist/assets/TakeoverCard-C_XAPSF0.js                               14.34 kB │ gzip:   4.56 kB
-dist/assets/FlowTab-DwDhDlOL.js                                    17.10 kB │ gzip:   4.63 kB
+dist/assets/TakeoverCard-o5XuAFtV.js                               14.34 kB │ gzip:   4.56 kB
+dist/assets/FlowTab-kNOyhNWv.js                                    17.19 kB │ gzip:   4.67 kB
 dist/assets/CreateBotModal-WW6JE73G.js                             19.22 kB │ gzip:   5.26 kB
-dist/assets/ComputerViewer-Cm9DDz4y.js                             19.25 kB │ gzip:   5.82 kB
-dist/assets/SettingsFrame-DfQ4-gze.js                              20.23 kB │ gzip:   7.54 kB
+dist/assets/ComputerViewer-kZheqlOb.js                             19.25 kB │ gzip:   5.82 kB
+dist/assets/SettingsFrame-swuHLSin.js                              20.23 kB │ gzip:   7.53 kB
 dist/assets/AppearanceSettings-ziC0GFvU.js                         20.25 kB │ gzip:   5.35 kB
 dist/assets/ConnectAppsModal-Bdnlpm90.js                           20.30 kB │ gzip:   5.43 kB
 dist/assets/LoopSheet-CdEbbXL8.js                                  22.14 kB │ gzip:   5.05 kB
-dist/assets/App-DtkvcZac.js                                        22.14 kB │ gzip:   7.13 kB
+dist/assets/App-Bq2Rq_6u.js                                        22.14 kB │ gzip:   7.13 kB
 dist/assets/plan-accounts-y5i3hT1z.js                              23.02 kB │ gzip:   5.78 kB
 dist/assets/LoopRun-DqYB49NI.js                                    24.66 kB │ gzip:   6.87 kB
-dist/assets/Cards-CkwHs1cH.js                                      26.44 kB │ gzip:   7.83 kB
+dist/assets/Cards-BXfSoH9O.js                                      26.44 kB │ gzip:   7.84 kB
 dist/assets/react-DKgdPoDr.js                                      26.69 kB │ gzip:   9.73 kB
 dist/assets/KnowledgePanels-nrY-8DVS.js                            27.79 kB │ gzip:   6.38 kB
 dist/assets/SignIn-J0khaNkm.js                                     28.73 kB │ gzip:   7.74 kB
@@ -257,26 +257,26 @@ dist/assets/store-Bk1pIydM.js                                      36.00 kB │ 
 dist/assets/confirmDialog-XSj485ua.js                              37.42 kB │ gzip:  12.74 kB
 dist/assets/DashboardForm-CRUEsW1v.js                              40.98 kB │ gzip:   9.63 kB
 dist/assets/ComposerModelMenu-fmpHTJvy.js                          41.59 kB │ gzip:  11.64 kB
-dist/assets/AgentWorkflowPanel-X7lyv8E0.js                         44.92 kB │ gzip:  11.72 kB
+dist/assets/AgentWorkflowPanel-C6iGedzR.js                         44.99 kB │ gzip:  11.74 kB
 dist/assets/Composer-NCrJJZQM.js                                   53.67 kB │ gzip:  17.74 kB
-dist/assets/BotAnalyticsTab-Dlu1WYtE.js                            56.15 kB │ gzip:  13.68 kB
-dist/assets/BotSettingsModal-CYw3Qn-y.js                           63.03 kB │ gzip:  13.90 kB
-dist/assets/AuthenticatedShell-D_eV74FW.js                         64.76 kB │ gzip:  18.26 kB
+dist/assets/BotAnalyticsTab-BC4nKlm_.js                            55.99 kB │ gzip:  13.59 kB
+dist/assets/BotSettingsModal-DmfgvtXG.js                           63.05 kB │ gzip:  13.91 kB
 dist/assets/ArtifactViewer-BhDgdO1b.js                             65.11 kB │ gzip:  15.09 kB
+dist/assets/AuthenticatedShell-Bn3yv0MI.js                         65.17 kB │ gzip:  18.31 kB
 dist/assets/DashboardView-DfgDENN8.js                              70.57 kB │ gzip:  18.19 kB
-dist/assets/TasksView-C7wQDdOq.js                                  77.00 kB │ gzip:  17.06 kB
+dist/assets/TasksView-CCuSKJSH.js                                  77.02 kB │ gzip:  17.07 kB
 dist/assets/AddWidgetSheet-BD7v2hFI.js                             78.40 kB │ gzip:  19.78 kB
 dist/assets/BotAvatar-DSAKZDiL.js                                 111.90 kB │ gzip:  30.53 kB
-dist/assets/DetailsPanel-DMxsog8a.js                              129.27 kB │ gzip:  31.58 kB
-dist/assets/ChatView-DliFY7Y7.js                                  131.62 kB │ gzip:  34.83 kB
+dist/assets/DetailsPanel-BCYNcNgo.js                              129.52 kB │ gzip:  31.66 kB
+dist/assets/ChatView-DeFA_aj9.js                                  131.62 kB │ gzip:  34.83 kB
 dist/assets/configStore-DPDv3bMO.js                               142.67 kB │ gzip:  43.69 kB
 dist/assets/ToolPreview-DHfCChE_.js                               174.78 kB │ gzip:  47.27 kB
 dist/assets/rfb-xHgMEWMb.js                                       187.37 kB │ gzip:  56.52 kB
 dist/assets/savedFiles-VMWK9MSY.js                                207.64 kB │ gzip:  62.34 kB
 dist/assets/react-dom-DA0MWQO5.js                                 279.28 kB │ gzip:  85.46 kB
-dist/assets/AppSettings-Bm-mb2ik.js                               619.31 kB │ gzip: 146.30 kB
+dist/assets/AppSettings-2adk41Uh.js                               619.31 kB │ gzip: 146.30 kB
 
-✓ built in 957ms
+✓ built in 1.21s
 PASS static: eager pane geometry, matched fallbacks, font preloads and immutable font caching
 PASS typing 390 Create a Bot name: background mutations on 1 of 22 keystrokes, 0 shifts (attributes P.create-bot__name-hint aria-hidden; attributes P.create-bot__name-hint style; attributes BUTTON.cfg-btn disabled)
 PASS typing 390 Create a Bot goal: background mutations on 0 of 22 keystrokes, 0 shifts
@@ -288,9 +288,9 @@ PASS typing 1280 Bot settings name: background mutations on 1 of 22 keystrokes, 
 PASS typing 1280 Bot settings instructions: background mutations on 0 of 22 keystrokes, 0 shifts
 PASS CLS 390-light bots cold: 0
 PASS CLS 390-light chat cold: 0
-PASS CLS 390-light details-activity cold: 0
-PASS CLS 390-light details-setup cold: 0.0097
-PASS CLS 390-light details-files cold: 0
+PASS CLS 390-light details-activity cold: 0.0001
+PASS CLS 390-light details-setup cold: 0.0073
+PASS CLS 390-light details-files cold: 0.0001
 PASS CLS 390-light tasks cold: 0
 PASS CLS 390-light settings cold: 0
 PASS CLS 390-light create-bot cold: 0
@@ -304,9 +304,9 @@ PASS CLS 390-light settings navigate: 0
 PASS CLS 390-light create-bot navigate: 0
 PASS CLS 390-dark bots cold: 0
 PASS CLS 390-dark chat cold: 0
-PASS CLS 390-dark details-activity cold: 0
-PASS CLS 390-dark details-setup cold: 0.0097
-PASS CLS 390-dark details-files cold: 0
+PASS CLS 390-dark details-activity cold: 0.0001
+PASS CLS 390-dark details-setup cold: 0.0073
+PASS CLS 390-dark details-files cold: 0.0001
 PASS CLS 390-dark tasks cold: 0
 PASS CLS 390-dark settings cold: 0
 PASS CLS 390-dark create-bot cold: 0
@@ -325,9 +325,9 @@ PASS CLS 1280-light details-setup cold: 0.0026
 PASS CLS 1280-light details-files cold: 0.0026
 PASS CLS 1280-light tasks cold: 0.0026
 FAIL CLS 1280-light settings cold: 0.0266
-    9490ms 0.0266 SECTION.layout-section [416,400,736,122] -> [416,507,736,122]
-    9490ms 0.0266 SECTION.layout-section [416,562,736,106] -> [416,669,736,106]
-    9490ms 0.0266 SECTION.layout-section [416,708,736,106] -> [416,815,736,85]
+    8268ms 0.0266 SECTION.layout-section [416,400,736,122] -> [416,507,736,122]
+    8268ms 0.0266 SECTION.layout-section [416,562,736,106] -> [416,669,736,106]
+    8268ms 0.0266 SECTION.layout-section [416,708,736,106] -> [416,815,736,85]
 PASS CLS 1280-light create-bot cold: 0.0026
 PASS CLS 1280-light bots navigate: 0
 PASS CLS 1280-light chat navigate: 0
@@ -336,9 +336,9 @@ PASS CLS 1280-light details-setup navigate: 0
 PASS CLS 1280-light details-files navigate: 0
 PASS CLS 1280-light tasks navigate: 0
 FAIL CLS 1280-light settings navigate: 0.0266
-    28351ms 0.0266 SECTION.layout-section [416,400,736,122] -> [416,507,736,122]
-    28351ms 0.0266 SECTION.layout-section [416,562,736,106] -> [416,669,736,106]
-    28351ms 0.0266 SECTION.layout-section [416,708,736,106] -> [416,815,736,85]
+    28014ms 0.0266 SECTION.layout-section [416,400,736,122] -> [416,507,736,122]
+    28014ms 0.0266 SECTION.layout-section [416,562,736,106] -> [416,669,736,106]
+    28014ms 0.0266 SECTION.layout-section [416,708,736,106] -> [416,815,736,85]
 PASS CLS 1280-light create-bot navigate: 0
 PASS CLS 1280-dark bots cold: 0.0026
 PASS CLS 1280-dark chat cold: 0.0026
@@ -347,9 +347,9 @@ PASS CLS 1280-dark details-setup cold: 0.0026
 PASS CLS 1280-dark details-files cold: 0.0026
 PASS CLS 1280-dark tasks cold: 0.0026
 FAIL CLS 1280-dark settings cold: 0.0266
-    9367ms 0.0266 SECTION.layout-section [416,400,736,122] -> [416,507,736,122]
-    9367ms 0.0266 SECTION.layout-section [416,562,736,106] -> [416,669,736,106]
-    9367ms 0.0266 SECTION.layout-section [416,708,736,106] -> [416,815,736,85]
+    8178ms 0.0266 SECTION.layout-section [416,400,736,122] -> [416,507,736,122]
+    8178ms 0.0266 SECTION.layout-section [416,562,736,106] -> [416,669,736,106]
+    8178ms 0.0266 SECTION.layout-section [416,708,736,106] -> [416,815,736,85]
 PASS CLS 1280-dark create-bot cold: 0.0026
 PASS CLS 1280-dark bots navigate: 0
 PASS CLS 1280-dark chat navigate: 0
@@ -358,8 +358,8 @@ PASS CLS 1280-dark details-setup navigate: 0
 PASS CLS 1280-dark details-files navigate: 0
 PASS CLS 1280-dark tasks navigate: 0
 FAIL CLS 1280-dark settings navigate: 0.0266
-    29381ms 0.0266 SECTION.layout-section [416,400,736,122] -> [416,507,736,122]
-    29381ms 0.0266 SECTION.layout-section [416,562,736,106] -> [416,669,736,106]
-    29381ms 0.0266 SECTION.layout-section [416,708,736,106] -> [416,815,736,85]
+    27800ms 0.0266 SECTION.layout-section [416,400,736,122] -> [416,507,736,122]
+    27800ms 0.0266 SECTION.layout-section [416,562,736,106] -> [416,669,736,106]
+    27800ms 0.0266 SECTION.layout-section [416,708,736,106] -> [416,815,736,85]
 PASS CLS 1280-dark create-bot navigate: 0
 Layout shift: 60/64 screens at or below 0.01; typing failures: 390 Bot settings instructions

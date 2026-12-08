@@ -21,7 +21,7 @@ Call log:
       - <label for="learning-enabled">Learning enabled</label> from <div class="layout-row__text">…</div> subtree intercepts pointer events
     - retrying click action
       - waiting 100ms
-    57 × waiting for element to be visible, enabled and stable
+    58 × waiting for element to be visible, enabled and stable
        - element is visible, enabled and stable
        - scrolling into view if needed
        - done scrolling
@@ -48,7 +48,7 @@ Call log:
     '      - <label for="learning-enabled">Learning enabled</label> from <div class="layout-row__text">…</div> subtree intercepts pointer events',
     '    - retrying click action',
     '      - waiting 100ms',
-    '    57 × waiting for element to be visible, enabled and stable',
+    '    58 × waiting for element to be visible, enabled and stable',
     '       - element is visible, enabled and stable',
     '       - scrolling into view if needed',
     '       - done scrolling',

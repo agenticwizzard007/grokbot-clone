@@ -21,7 +21,7 @@ Call log:
       - <label for="learning-enabled">Learning enabled</label> from <div class="layout-row__text">…</div> subtree intercepts pointer events
     - retrying click action
       - waiting 100ms
-    58 × waiting for element to be visible, enabled and stable
+    57 × waiting for element to be visible, enabled and stable
        - element is visible, enabled and stable
        - scrolling into view if needed
        - done scrolling
@@ -29,7 +29,7 @@ Call log:
      - retrying click action
        - waiting 500ms
 
-    at /dev/shm/bpl-base/tests/paper-bots-actions-ui.mjs:55:18 {
+    at /dev/shm/bpl-r1-base/tests/paper-bots-actions-ui.mjs:55:18 {
   log: [
     "  - waiting for getByLabel('Learning enabled', { exact: true })",
     '    - locator resolved to <input checked type="checkbox" id="learning-enabled"/>',
@@ -48,7 +48,7 @@ Call log:
     '      - <label for="learning-enabled">Learning enabled</label> from <div class="layout-row__text">…</div> subtree intercepts pointer events',
     '    - retrying click action',
     '      - waiting 100ms',
-    '    58 × waiting for element to be visible, enabled and stable',
+    '    57 × waiting for element to be visible, enabled and stable',
     '       - element is visible, enabled and stable',
     '       - scrolling into view if needed',
     '       - done scrolling',

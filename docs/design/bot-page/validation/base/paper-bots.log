@@ -19,7 +19,7 @@ AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
     'Setup'
   ]
 
-    at file:///dev/shm/bpl-base/tests/paper-bots-ui.mjs:79:16 {
+    at file:///dev/shm/bpl-r1-base/tests/paper-bots-ui.mjs:79:16 {
   generatedMessage: true,
   code: 'ERR_ASSERTION',
   actual: [ 'Chat', 'Flow', 'Activity', 'Tasks', 'Artifacts', 'Setup' ],

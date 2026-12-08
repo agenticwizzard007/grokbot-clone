@@ -32,8 +32,9 @@ PASS PB-C settings-apps 320 light: 0 issues
 PASS PB-C settings-mcp 320 light: 0 issues
 FAIL PB-E tasks 320 light: 1 issues
 FAIL tasks 320 light: Waiting banner directly follows the header in the first viewport
-FAIL PB-E scoped-tasks 320 light: 1 issues
-FAIL scoped-tasks 320 light: Waiting banner directly follows the header in the first viewport
+FAIL PB-E scoped-tasks 320 light: 2 issues
+FAIL scoped-tasks 320 light: Unequal column card edges: card.layout-card  / card.layout-card
+FAIL scoped-tasks 320 light: Tasks needs-input banner missing for 1 waiting task
 PASS PB-E team 320 light: 0 issues
 PASS PB-E scoped-team 320 light: 0 issues
 PASS PB-E goals 320 light: 0 issues
@@ -526,8 +527,8 @@ Node.js v24.22.1
 
     at clientFixture (file:///home/vercel-sandbox/grokbot-clone/tests/ui-custom/unit/client-fixture.mjs:41:14)
     at async auditDashboardRoutes (file:///home/vercel-sandbox/grokbot-clone/tests/ui-custom/e2e/layout-x2.mjs:16:18)
-    at async main (file:///home/vercel-sandbox/grokbot-clone/tests/layout-alignment-ui.mjs:259:20)
-    at async file:///home/vercel-sandbox/grokbot-clone/tests/layout-alignment-ui.mjs:277:62 {
+    at async main (file:///home/vercel-sandbox/grokbot-clone/tests/layout-alignment-ui.mjs:258:20)
+    at async file:///home/vercel-sandbox/grokbot-clone/tests/layout-alignment-ui.mjs:276:62 {
   generatedMessage: false,
   code: 'ERR_ASSERTION',
   actual: 1,

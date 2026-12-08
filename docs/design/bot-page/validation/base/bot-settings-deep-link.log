@@ -24,7 +24,7 @@ AssertionError [ERR_ASSERTION]: Bot settings deep links must replace app Setting
 + ]
 - []
 
-    at file:///dev/shm/bpl-base/tests/bot-settings-deep-link-ui.mjs:351:10 {
+    at file:///dev/shm/bpl-r1-base/tests/bot-settings-deep-link-ui.mjs:351:10 {
   generatedMessage: false,
   code: 'ERR_ASSERTION',
   actual: [
