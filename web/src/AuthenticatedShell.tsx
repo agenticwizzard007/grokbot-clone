@@ -19,10 +19,11 @@ import { AppSettings } from './components/config/SettingsFrame';
 import { installVoiceShortcut } from './voice/shortcut';
 import { ToastPortal } from './lib/toast';
 import { ConfirmPortal } from './lib/confirmDialog';
-import { ChevronLeft, Menu, MessageSquare, Plus } from 'lucide-react';
+import { ChevronLeft, Menu, MessageSquare, Plus, Settings } from 'lucide-react';
 import { botRole } from './lib/botRole';
 import { backLabel, parentScreen, parseScreen, routeDashboard, screenTitle } from './lib/navigation';
 import { Modal } from './components/modals/Modal';
+import { BotPageHeader } from './components/BotPageHeader';
 import { BotAvatarFor } from './avatar/BotAvatar';
 import { routeBot } from './lib/userRoutes';
 import { HandoffRoutes, type HandoffScreen } from './App';
@@ -121,6 +122,7 @@ function Shell() {
   // Bot settings show their own section list, so the header names the page instead of the
   // tab: "<Bot> settings" and the role on desktop, the Bot and "Settings" in the compact phone bar.
   const botSettingsHeader = screen.kind === 'bot-settings' && !!headerBot;
+  const botPage = !!headerBot && (screen.kind === 'details' || screen.kind === 'bot-settings');
   const headerBotName = headerBot ? botSettingsHeader && !mobile ? `${headerBot.name} settings` : headerBot.name : '';
   const botSubtitle = headerBot ? botSettingsHeader ? mobile ? 'Settings' : botRole(headerBot) : headerTitle.replace(`${headerBot.name} · `, '') : '';
   useEffect(() => { setDrawerOpen(false); }, [headerTitle, mobile, settingsOpen]);
@@ -159,17 +161,22 @@ function Shell() {
   }, []);
 
   return (
-    <div className={`app paper-shell${settingsOpen ? ' is-app-settings' : ''}${collapsed && !mobile ? ' is-sidebar-collapsed' : ''}${mobile ? ' is-mobile' : ''}${topLevel ? ' has-phone-tabs' : ''}${chatHeader ? ' is-chat-route' : ''}`}>
+    <div className={`app paper-shell${settingsOpen ? ' is-app-settings' : ''}${collapsed && !mobile ? ' is-sidebar-collapsed' : ''}${mobile ? ' is-mobile' : ''}${topLevel ? ' has-phone-tabs' : ''}${chatHeader ? ' is-chat-route' : ''}${botPage ? ' is-bot-page' : ''}`}>
       {!mobile && !settingsOpen && <Sidebar />}
       <div className="shell-content">
         <header className="shell-header" tabIndex={-1} hidden={settingsOpen && !mobile}>
-          {hasBack && <button type="button" className="shell-back" aria-label={screen.kind === 'chat' ? backLabel(backTarget, bots) : mobile ? 'Back' : backText} onClick={back}><ChevronLeft size={mobile ? 20 : 16} aria-hidden /><span>{backText}</span></button>}
+          {!botPage && hasBack && <button type="button" className="shell-back" aria-label={screen.kind === 'chat' ? backLabel(backTarget, bots) : mobile ? 'Back' : backText} onClick={back}><ChevronLeft size={mobile ? 20 : 16} aria-hidden /><span>{backText}</span></button>}
           <div id="shell-chat-header" hidden={!chatHeader} />
+          {botPage && headerBot ? <BotPageHeader bot={headerBot} back={<button type="button" className="shell-back" aria-label={mobile ? 'Back' : backText} onClick={back}><ChevronLeft size={mobile ? 20 : 16} aria-hidden /><span>{backText}</span></button>} actions={<>
+            <button type="button" className="btn btn--primary shell-header__open-chat" onClick={() => openConversation(headerBot.id)}><MessageSquare size={16} aria-hidden />Open chat</button>
+            {mobile && screen.kind === 'details' && <button type="button" className="shell-action" aria-label="Bot settings" onClick={() => useConfigUI.getState().openBotSettings(headerBot.id)}><Settings size={20} aria-hidden /></button>}
+            {mobile && <button type="button" className="shell-menu" aria-label="Open navigation" aria-expanded={drawerOpen} onClick={() => setDrawerOpen(true)}><Menu size={22} aria-hidden /></button>}
+          </>} /> : <>
           {screen.kind === 'dash' ? <Suspense fallback={<strong className="shell-header__title">{headerTitle}</strong>}><DashboardSwitcher dashboardId={dashboard?.id ?? screen.dashboard} /></Suspense> : screen.kind === 'dashboards' ? <h1 className="shell-header__title">Dashboards</h1> : !chatHeader && (headerBot ? <><BotAvatarFor bot={headerBot} size={32} /><div className="shell-header__bot"><strong className="shell-header__title">{headerBotName}</strong><span className="shell-header__subtitle">{botSubtitle}</span></div></> : <strong className="shell-header__title" role={titledInHeader ? 'heading' : undefined} aria-level={titledInHeader ? 1 : undefined}>{headerTitle}</strong>)}
           {screen.kind === 'dash' && <div id="dashboard-header-actions" />}
-          {!mobile && screen.kind === 'details' && headerBot && <button type="button" className="btn btn--secondary shell-header__open-chat" onClick={() => openConversation(headerBot.id)}><MessageSquare size={16} aria-hidden />Open chat</button>}
           {mobile && !settingsOpen && <button type="button" className="shell-menu" aria-label="Open navigation" aria-expanded={drawerOpen} onClick={() => setDrawerOpen(true)}><Menu size={22} aria-hidden /></button>}
           {mobile && !settingsOpen && screen.kind === 'bots' && <button type="button" className="shell-action" aria-label="New Bot" onClick={() => useStore.getState().setModal('create')}><Plus size={22} aria-hidden /></button>}
+          </>}
         </header>
       <div className={`main-pane${detailsOpen && hasBot && view === 'chat' && !botSettings && modal !== 'create' && modal !== 'group' ? ' has-bot-details' : ''}`} hidden={settingsOpen || routeModal}>
       <div className="chat-pane" data-ui-id="tasks.filters" data-ui-visibility={taskFilters}>

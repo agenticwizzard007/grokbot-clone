@@ -306,10 +306,11 @@ try {
    const phoneRoot = width <= 760 && (['bots', 'search'].includes(current.kind)
     || current.kind === 'settings' && !current.section || current.kind === 'work' && !current.route.botSlug);
    if (current.kind === 'details' || current.kind === 'bot-settings') {
-    const avatar = page.locator('.shell-header > .bot-avatar:visible');
+    const avatar = page.locator('.shell-header .bot-avatar:visible');
     assert.equal(await avatar.count(), 1, `${hash}: Bot avatar in top bar`);
-    assert.equal(await avatar.evaluate(el => el.getBoundingClientRect().width), 32);
-    assert.equal(await page.locator('.shell-header__subtitle:visible').innerText() !== '', true);
+    assert.equal(await avatar.evaluate(el => el.getBoundingClientRect().width), width <= 760 ? 40 : 48);
+    assert.equal(await page.locator('.bot-page-header h1').innerText() !== '', true);
+    assert.equal(await page.locator('.bot-page-header .pb-pill').innerText() !== '', true);
    }
    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1 && document.body.scrollWidth <= innerWidth + 1), true, `${hash}: no horizontal page overflow`);
    if (!desktopSettings) {

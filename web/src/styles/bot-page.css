@@ -1,0 +1,82 @@
+/* One Page width owns the bot identity, navigation and every tab body. */
+.app.is-bot-page .shell-content { overflow-y: auto; }
+.app.is-bot-page .shell-header { display: block; padding: 0; border: 0; }
+.app.is-bot-page .main-pane { flex: 1 0 auto; min-height: 0; overflow: visible; }
+.app.is-bot-page .chat-pane { height: auto; }
+.app.is-bot-page .bot-details-pane { height: auto; overflow: visible; }
+.app.is-bot-page .bot-details-pane .pb-details { height: auto; overflow: visible; }
+.bot-page-header.layout-page { padding-block: 24px; }
+.bot-page-header > .layout-page__content { gap: 16px; }
+.bot-page-header__back { display: flex; }
+.bot-page-header .shell-back { padding: 0; gap: 8px; font-size: 14px; line-height: 20px; }
+.bot-page-header__row { display: flex; align-items: center; gap: 16px; min-width: 0; }
+.bot-page-header__row > .bot-avatar { flex-shrink: 0; }
+.bot-page-header__title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.app .bot-page-header .shell-header__title { flex: none; margin: 0; font: 600 24px/32px var(--font-heading); overflow-wrap: anywhere; }
+.bot-page-header .bot-model-label { margin-top: 4px; flex-wrap: wrap; white-space: normal; }
+.bot-page-header__actions { display: flex; flex-shrink: 0; gap: 8px; }
+.bot-page-header__actions .shell-header__open-chat { margin: 0; min-height: 44px; border-radius: 8px; padding-inline: 16px; }
+.bot-page-body.layout-page { padding-block: 0 32px; }
+.bot-page-body > .layout-page__content { gap: 0; }
+.bot-page-content { display: flex; flex-direction: column; gap: 24px; min-width: 0; padding-top: 24px; container-type: inline-size; }
+/* A scrollable strip preserves complete, intrinsic-width labels at every width. */
+.app.is-bot-page .pb-bot-tabs { display: flex; gap: 0; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--color-border); }
+.app.is-bot-page .pb-bot-tabs button { display: flex; flex: 0 0 auto; flex-direction: row; gap: 8px; padding: 8px 12px; min-height: 44px; font-size: 14px; line-height: 20px; white-space: nowrap; }
+.app.is-bot-page .pb-bot-tabs button:first-child { padding-left: 0; }
+.app.is-bot-page .pb-bot-tabs span { white-space: nowrap; }
+.app.is-bot-page .pb-bot-tabs__settings { display: flex; }
+.app.is-bot-page .pb-bot-tabs button[aria-current] { color: var(--color-primary); border-bottom: 2px solid var(--color-primary); }
+.bot-page-content :is(.btn, .cfg-btn) { border-radius: 8px; }
+.bot-page-content .pb-entry-card__open { gap: 8px; }
+.bot-page-content .pb-entry-card__text { gap: 4px; }
+.bot-page-content .pb-entry-card__text strong { font-size: 15px; }
+.bot-page-content .pb-entry-card__tile { border-radius: 8px; }
+.bot-artifact-summary { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.bot-artifact-summary > .layout-section > .layout-section__content { flex: 1; }
+.bot-artifact-summary .layout-card { height: 100%; }
+.bot-artifact-summary .layout-row { padding: 0; }
+.bot-file-card .layout-row { padding: 0; }
+.bot-file-card .layout-row__title { font-weight: 600; }
+@container (min-width: 600px) {
+  .bot-artifact-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* Setup keeps its secondary tabs and cards on the shared column. */
+.app.is-bot-page .pb-details .agent-config { padding: 0; gap: 24px; font-family: var(--font-stack); font-weight: 400; }
+.app.is-bot-page .pb-details .agent-config__tabs { display: flex; flex-wrap: wrap; gap: 8px; padding: 0; background: none; }
+.app.is-bot-page .pb-details .agent-config__tabs button { flex: 0 0 auto; padding: 8px 16px; white-space: nowrap; border-radius: 8px; background: var(--color-bg-subtle); }
+.app.is-bot-page .pb-details .agent-config__tabs button[aria-selected='true'] { background: var(--color-bg-active); color: var(--color-primary); border-color: var(--color-primary); }
+.app.is-bot-page .agent-config :is(.agent-config__section, .agent-config__file, .agent-config__preview) { padding: 16px; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-elevated); }
+.app.is-bot-page .agent-config .agent-config__refine { padding: 0; border: 0; background: none; }
+.app.is-bot-page .agent-config :is(.agent-config__settings, .agent-config__file-list, .agent-config__workflow) { border-radius: 12px; border-color: var(--color-border); padding: 16px; background: var(--color-elevated); }
+.app.is-bot-page .agent-config h3 { font: 600 13px/18px var(--font-stack); color: var(--color-text-2); }
+.app.is-bot-page .agent-config summary { min-height: 44px; padding: 0; border-radius: 8px; }
+/* Settings uses a wrapping secondary navigation instead of an extra outer column. */
+.app.is-bot-page .pb-bot-settings.setup-paper { height: auto; overflow: visible; }
+.app.is-bot-page .pb-bot-settings__body { display: flex; flex-direction: column; gap: 24px; overflow: visible; }
+.app.is-bot-page .pb-settings-tabs { display: flex; flex-direction: row; flex-wrap: wrap; width: 100%; gap: 8px; margin: 0; }
+.app.is-bot-page .pb-settings-tabs button { flex: 0 0 auto; padding: 8px 16px; border-radius: 8px; background: var(--color-bg-subtle); white-space: nowrap; }
+.app.is-bot-page .pb-settings-tabs button[aria-current] { background: var(--color-bg-active); color: var(--color-primary); }
+.app.is-bot-page :is(.pb-bot-settings__form, .pb-settings-footer__form) { flex: 1; width: 100%; min-width: 0; }
+.app.is-bot-page .pb-settings-footer { position: sticky; bottom: 0; padding-block: 16px; z-index: 2; }
+.app.is-bot-page .pb-settings-footer::before { display: none; }
+@media (max-width: 760px) {
+  .bot-page-header.layout-page { padding-top: calc(16px + var(--safe-top, 0px)); }
+  .bot-page-header__row { flex-wrap: wrap; }
+  .bot-page-header__actions { width: 100%; }
+  .bot-page-header__actions .shell-header__open-chat { flex: 1; }
+  .app.is-bot-page .pb-settings-footer .layout-button-group { width: 100%; }
+  .app.is-bot-page .library-upload__actions { flex-wrap: wrap; }
+}
+.bot-page-header .bot-model-label { font-size: 13px; line-height: 20px; }
+/* Scoped artifact library controls inherit the bot page's card and hit-area grid. */
+.app.is-bot-page .artifact-library .artifact-icon-button { min-width: 44px; padding: 8px; }
+.app.is-bot-page .artifact-library .artifact-card__title { min-height: 44px; white-space: normal; overflow: visible; text-overflow: clip; }
+.app.is-bot-page .artifact-library :is(.artifact-card__filename, .artifact-card__creator > span) { white-space: normal; overflow: visible; text-overflow: clip; }
+.app.is-bot-page .artifact-library :is(.artifact-intro, .artifact-card, .artifact-empty) { border-radius: 12px; padding: 16px; border: 1px solid var(--color-border); background: var(--color-elevated); }
+.app.is-bot-page .artifact-library .artifact-intro { margin-bottom: 24px; }
+.app.is-bot-page .artifact-library .artifact-card__body { padding: 16px 0; }
+.app.is-bot-page .artifact-library .artifact-card__footer { padding: 8px 0 0; flex-wrap: wrap; }
+.app.is-bot-page .artifact-library .artifact-grid { gap: 16px; }
+.pb-general-card { display: flex; flex-direction: column; gap: 16px; }
+.bot-page-content .ho-button { padding-inline: 8px; white-space: nowrap; word-break: normal; overflow-wrap: normal; }
+.bot-page-header .bot-model-label__name { white-space: normal; }

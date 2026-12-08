@@ -1,3 +1,4 @@
+import { BotPageTabs } from '../BotPageTabs';
 import { ExportAgent } from './AgentFileTransfer';
 import { ProviderMark } from '../ProviderMark';
 import { providerBrand } from '../../lib/providerBrand';
@@ -123,11 +124,12 @@ function BotSettingsPage({ bot, tab, inline, userId }: { bot: Bot; tab: BotSetti
     return () => window.removeEventListener('keydown', onKey);
   }, [inline, onClose, sourcesOpen]);
   const content = <>
+      <Page type="bot" className="bot-page-body"><BotPageTabs bot={bot} active="settings" /><div className="bot-page-content">
       <div className="pb-bot-settings__body" style={botVars(bot.avatarColor)}>
         <nav className="pb-settings-tabs" aria-label="Bot settings sections">
           {tabs.map(t => <button key={t.id} type="button" onClick={() => { setShowSources(false); setTab(t.id); }} aria-current={tab === t.id || undefined}>{t.label}</button>)}
         </nav>
-        <div className="pb-bot-settings__form"><Page type="form">
+        <div className="pb-bot-settings__form">
         {leaving && <div className="cfg-guard" role="alertdialog" aria-label="Discard unsaved changes?">
           <div className="cfg-row__text"><div className="cfg-row__title">Discard unsaved changes?</div><div className="cfg-row__sub">Your edits on {draftTabs(Object.values(drafts))} have not been saved.</div></div>
           <ButtonGroup>
@@ -150,16 +152,17 @@ function BotSettingsPage({ bot, tab, inline, userId }: { bot: Bot; tab: BotSetti
           {tab === 'learning' && <LearningSettingsPanel botId={bot.id} compactBot footer={footer} />}
         </div>
         </Section>
-        </Page></div>
+        </div>
       </div>
-      <footer className="pb-settings-footer"><div className="pb-settings-footer__form"><Page>
+      <footer className="pb-settings-footer"><div className="pb-settings-footer__form">
         <div className="pb-settings-footer__actions" ref={setFooter}>
           {tab !== 'learning' && <ButtonGroup>
             <button type="button" className="cfg-btn cfg-btn--secondary" onClick={onClose}>Cancel</button>
             <button type="submit" form="pb-general-form" className="cfg-btn cfg-btn--primary" disabled={tab !== 'general' || !generalDirty}><span className="pb-desktop-save">Save changes</span><span className="pb-phone-save">Save</span></button>
           </ButtonGroup>}
         </div>
-      </Page></div></footer>
+      </div></footer>
+      </div></Page>
     </>;
   return inline ? <main className="setup-paper bot-settings-page pb-bot-settings" aria-label={`${bot.name} settings`}>{content}</main>
     : <Modal onClose={onClose} className="setup-paper setup-paper--dialog bot-settings-page bot-settings" label={`${bot.name} settings`}>{content}</Modal>;
@@ -220,6 +223,7 @@ function GeneralTab({ bot, onClose, draft: generalDraft, setDraft }: { bot: Bot;
   };
 
   return <form id="pb-general-form" className="cfg-page pb-general" onSubmit={event => { event.preventDefault(); if (!saving) void save(); }}>
+    <Card className="pb-general-card">
     <Field label="Name" htmlFor="cfg-name"><input id="cfg-name" className="text-input" value={draft.name} maxLength={60} onChange={e => put('name', e.target.value)} aria-invalid={!nameOk} /></Field>
     <Field label="Role" htmlFor="cfg-label"><input id="cfg-label" className="text-input" value={draft.label} maxLength={40} onChange={e => put('label', e.target.value)} /></Field>
     <Field label="Model"><BotModelField key={`model:${billingRevision}:${bot.model}`} botId={bot.id} value={draft.model} onChange={chooseModel} detail={supportedEfforts.length && selectedEffort ? effortLabel(selectedEffort, modelInfo) : ''} /></Field>
@@ -245,6 +249,7 @@ function GeneralTab({ bot, onClose, draft: generalDraft, setDraft }: { bot: Bot;
       </Card>
     </details>
     {note && <p className={note.tone === 'error' ? 'cfg-error' : ''} role="status">{note.text}</p>}
+    </Card>
   </form>;
 }
 

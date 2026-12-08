@@ -1,4 +1,4 @@
-import type { HTMLAttributes, ReactNode } from 'react';
+import { forwardRef, type HTMLAttributes, type ReactNode } from 'react';
 import '../../styles/layout.css';
 
 type Props = HTMLAttributes<HTMLDivElement>;
@@ -6,7 +6,7 @@ const classes = (...values: (string | undefined | false)[]) => values.filter(Boo
 
 /** The width describes the content column, excluding symmetric page gutters. */
 export function Page({ type = 'form', title, helper, children, className, ...props }: Omit<Props, 'title'> & {
-  type?: 'form' | 'list' | 'chat' | 'wide'; title?: ReactNode; helper?: ReactNode;
+  type?: 'form' | 'list' | 'chat' | 'wide' | 'bot'; title?: ReactNode; helper?: ReactNode;
 }) {
   return <div {...props} data-layout="page" data-page-type={type} className={classes('layout-page', className)}>
     <div className="layout-page__content">
@@ -24,9 +24,9 @@ export function Section({ title, action, footer, children, className, ...props }
   </section>;
 }
 
-export function Card({ variant, tone, children, className, ...props }: Props & { variant?: 'list'; tone?: 'warning' }) {
-  return <div {...props} data-layout="card" className={classes('layout-card', variant === 'list' && 'layout-card--list', tone && `layout-card--${tone}`, className)}>{children}</div>;
-}
+export const Card = forwardRef<HTMLDivElement, Props & { variant?: 'list'; tone?: 'warning' }>(function Card({ variant, tone, children, className, ...props }, ref) {
+  return <div ref={ref} {...props} data-layout="card" className={classes('layout-card', variant === 'list' && 'layout-card--list', tone && `layout-card--${tone}`, className)}>{children}</div>;
+});
 
 export function Row({ leading, title, subtitle, trailing, children, className, ...props }: Omit<Props, 'title'> & {
   leading?: ReactNode; title: ReactNode; subtitle?: ReactNode; trailing?: ReactNode;

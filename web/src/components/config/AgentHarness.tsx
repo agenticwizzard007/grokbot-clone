@@ -1,3 +1,4 @@
+import { Card } from '../layout';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { AgentInstructionPreview, AgentSetupView, Bot } from '@shared/types';
 import { configApi } from '../../lib/configApi';
@@ -50,7 +51,7 @@ function StandingInstructions({ bot, running, onSave }: { bot: Bot; running: boo
     }
     finally { pending.current = false; if (lifetime.current) setSaving(false); }
   };
-  return <section className="agent-config__section agent-config__instructions">
+  return <Card className="agent-config__section agent-config__instructions">
     <div className="agent-config__row"><h3>Standing instructions</h3>{!editing && <button type="button" className="cfg-btn cfg-btn--secondary agent-config__edit" aria-label="Edit instructions" onClick={edit}><Icon name="edit" size={14} />Edit</button>}</div>
     <p className="agent-config__muted">Set preferences, decision rules and what a good result looks like. These become part of the system prompt.</p>
     {editing ? <div className="agent-config__editor">
@@ -59,13 +60,13 @@ function StandingInstructions({ bot, running, onSave }: { bot: Bot; running: boo
       {changedElsewhere && <p className="cfg-error" role="alert">Instructions changed elsewhere. Cancel to load the latest version before editing.</p>}
       {running && <p className="agent-config__muted">Wait for the current run to finish before saving.</p>}
       <div className="agent-config__actions">
-        <button type="button" className="cfg-btn cfg-btn--primary" disabled={saving || running || changedElsewhere || draft === original} onClick={save}>{saving ? 'Saving…' : 'Save instructions'}</button>
+        <button type="button" className="cfg-btn cfg-btn--primary" disabled={saving || running || changedElsewhere || draft === original} onClick={save}>{saving ? 'Saving...' : 'Save instructions'}</button>
         <button type="button" className="cfg-btn cfg-btn--secondary" disabled={saving} onClick={() => { setEditing(false); setError(null); }}>Cancel</button>
       </div>
     </div> : <p className={bot.instructions ? 'agent-config__text' : 'agent-config__muted'}>{customerSetupText(bot.instructions) || 'No additional standing instructions. The saved role and shared rules still apply.'}</p>}
     {saved && <p className="agent-config__saved" role="status"><Icon name="check" size={14} />Instructions saved.</p>}
     {error && <p className="cfg-error" role="alert">{error}</p>}
-  </section>;
+  </Card>;
 }
 
 function InstructionPreview({ botId, revision, version }: { botId: string; revision: number; version: number }) {
@@ -91,7 +92,7 @@ function InstructionPreview({ botId, revision, version }: { botId: string; revis
     <summary><span className="agent-config__summary-icon"><Icon name="file" size={18} /></span><span>Preview assembled instructions</span><Icon name="chev_right" className="agent-config__chevron" /></summary>
     <div className="agent-config__disclosure-body">
       <p className="agent-config__muted">Built from the current configuration without running the Bot. Conversation history and tool definitions are supplied separately. This is a preview, not a record of a previous run.</p>
-      {loading && <p role="status">Preparing preview…</p>}
+      {loading && <p role="status">Preparing preview...</p>}
       {error && <p className="cfg-error" role="alert">{error}</p>}
       {preview && <>
         <p className="agent-config__muted">{preview.stage === 'active' ? 'Active Bot instructions' : 'Setup consultant instructions · operational tools restricted'} · {new Date(preview.capturedAt).toLocaleTimeString()}</p>
@@ -107,12 +108,12 @@ export function AgentHarness({ bot, data, running, version, onSave }: { bot: Bot
   return <>
     <StandingInstructions bot={bot} running={running} onSave={onSave} />
     <InstructionPreview botId={bot.id} revision={data.onboarding.revision} version={version} />
-    {(brief.communication_style || brief.working_principles.length > 0) && <section className="agent-config__section">
+    {(brief.communication_style || brief.working_principles.length > 0) && <Card className="agent-config__section">
       <h3>Working style</h3>
       {brief.communication_style && <p>{brief.communication_style}</p>}
       {!!brief.working_principles.length && <ul>{brief.working_principles.map((item, i) => <li key={i}>{item}</li>)}</ul>}
-    </section>}
-    <section className="agent-config__section">
+    </Card>}
+    <Card className="agent-config__section">
       <h3>Runtime controls</h3>
       <p className="agent-config__muted">Instructions guide behavior. They do not grant app access, change approval settings or register scheduled routines.</p>
       <div className="agent-config__settings">
@@ -120,13 +121,13 @@ export function AgentHarness({ bot, data, running, version, onSave }: { bot: Bot
         <button type="button" onClick={() => useConfigUI.getState().openBotSettings(bot.id, 'skills')}><span className="agent-config__setting-icon"><Glyph name="spark" size={18} /></span><span className="agent-config__setting-text"><strong>Skills</strong><span>Saved methods and checklists</span></span><Icon name="chev_right" /></button>
         <button type="button" aria-label="Routines" onClick={() => useConfigUI.getState().openBotSettings(bot.id, 'routines')}><span className="agent-config__setting-icon"><Icon name="clock" size={18} /></span><span className="agent-config__setting-text"><strong>Routines</strong><span>Scheduled work</span></span><Icon name="chev_right" /></button>
       </div>
-    </section>
+    </Card>
     <details className="agent-config__preview">
       <summary><span className="agent-config__summary-icon"><Glyph name="gear" size={18} /></span><span>How the harness works</span><Icon name="chev_right" className="agent-config__chevron" /></summary>
       <div className="agent-config__disclosure-body">
-        <p>The harness combines the Bot’s instructions with the tools and controls that carry out its work.</p>
+        <p>The harness combines the Bot's instructions with the tools and controls that carry out its work.</p>
         <ol className="agent-config__layers">
-          <li><strong>Instructions</strong><span>Saved role, workflows and your standing instructions, combined with Swarm’s shared operating rules.</span></li>
+          <li><strong>Instructions</strong><span>Saved role, workflows and your standing instructions, combined with Swarm's shared operating rules.</span></li>
           <li><strong>Context</strong><span>Conversation, relevant saved memory and saved skills. Skills are included after activation.</span></li>
           <li><strong>Tools & controls</strong><span>The model requests actions. Swarm checks account access, setup status and required approvals before running tools.</span></li>
           <li><strong>Results</strong><span>Tool results return to the model so it can continue, check its work and report the outcome.</span></li>

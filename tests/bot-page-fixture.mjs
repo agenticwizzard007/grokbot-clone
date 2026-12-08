@@ -15,6 +15,7 @@ export async function botPageContext(browser, server, width, theme = 'light') {
   const context = await browser.newContext({ viewport: { width, height: width <= 760 ? 844 : 900 }, colorScheme: theme, reducedMotion: 'reduce', serviceWorkers: 'block' });
   await context.addCookies([{ name: 'swarm_session', value: 'layout-test-token', url: server.base }]);
   await context.addInitScript(({ theme, id }) => {
+    window.EventSource = class { constructor() { setTimeout(() => this.onopen?.(), 0); } close() {} };
     localStorage.setItem('swarm.theme', theme); localStorage.setItem('swarm.sidebarCollapsed', '0'); localStorage.setItem('swarm.selectedBot', id);
   }, { theme, id: server.fixture.bot.id });
   const flow = JSON.parse(fs.readFileSync(new URL('./flow/golden/empty.json', import.meta.url)));
@@ -29,6 +30,7 @@ export async function botPageContext(browser, server, width, theme = 'light') {
     const url = new URL(route.request().url());
     if (url.origin !== server.base) return route.abort();
     const p = url.pathname;
+    if (p.endsWith('/rows')) return route.fulfill({ json: { generation: 1, rows: [], hasMore: false } });
     if (p === '/api/models') return route.fulfill({ json: { models: [{ id: 'openai/gpt-4.1', name: 'GPT 4.1', short: 'GPT 4.1', author: 'openai', vision: true }], provider: 'openrouter', billing: 'api', defaultModel: 'openai/gpt-4.1', favourites: [] } });
     if (p.endsWith('/setup')) return route.fulfill({ json: setup });
     if (p.endsWith('/flow')) return route.fulfill({ json: flow, headers: { 'X-Flow-Has-Runs': '1' } });
@@ -41,7 +43,7 @@ export async function botPageContext(browser, server, width, theme = 'light') {
 export async function openBotPage(page, server, suffix) {
   await page.goto(`${server.base}/#bot/${server.fixture.bot.id}${suffix}`);
   await page.locator('.shell-header').waitFor();
-  await page.locator(suffix.startsWith('/settings') ? '.pb-bot-settings' : suffix ? '.pb-details .layout-page' : '.composer__input').waitFor();
+  await page.locator(suffix.startsWith('/settings') ? '.pb-bot-settings' : suffix ? '.pb-details .layout-page' : '.chat__header').waitFor();
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(600);
 }

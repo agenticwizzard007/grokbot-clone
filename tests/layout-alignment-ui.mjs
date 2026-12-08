@@ -94,7 +94,7 @@ export function inspectAlignment({ selector = '.shell-content > :not(.shell-head
   if (document.documentElement.scrollWidth > innerWidth + 1) issues.push('Horizontal document overflow');
   for (const el of all) {
     const r = rect(el), cs = getComputedStyle(el);
-    if (r.left < -1 || r.right > innerWidth + 1) {
+    if ((r.left < -1 || r.right > innerWidth + 1) && !el.closest('.pb-bot-tabs')) {
       // A closed popup has no visibility; a scrollable carousel is still a layout issue.
       issues.push(`Outside viewport: ${label(el)}`);
     }
@@ -114,8 +114,9 @@ export function inspectAlignment({ selector = '.shell-content > :not(.shell-head
     }
     if (el.matches('[role="tablist"], [role="radiogroup"], .seg, .segmented, .cfg-seg, .task-filters, nav[aria-label$="sections"]')) {
       const children = [...el.children].filter(visible).map(rect);
-      // The refined Tasks design uses content-sized desktop tabs and filters.
-      const compactTaskNavigation = el.closest('.tasks-view') && el.matches('.work-tabs, .task-filters');
+      // Task filters and bot navigation use intrinsic-width labels. The bot page audit checks the scroll strip and label widths.
+      const compactTaskNavigation = (el.closest('.tasks-view') && el.matches('.work-tabs, .task-filters'))
+        || el.matches('.pb-bot-tabs, .pb-settings-tabs, .agent-config__tabs');
       if (!compactTaskNavigation && children.some(r => !close(r.width, children[0].width))) issues.push(`Unequal segmented cells: ${label(el)} (${children.map(r => r.width.toFixed(2)).join(', ')})`);
     }
     if (el.matches('.layout-section__header')) {
