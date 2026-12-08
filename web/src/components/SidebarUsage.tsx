@@ -4,7 +4,7 @@ import { ArrowUpRight, Gauge } from 'lucide-react';
 import { useStore } from '../store';
 import { useConfigUI } from '../configStore';
 import { usePlanUsage } from '../lib/planUsage';
-import { connectionName, connectionUnavailable, limitingWindow, readingAge, remainingUsage, remainingUsageDescription, reportingConnections, usageResetPhrase } from '../lib/usageConnections';
+import { connectionName, connectionUnavailable, limitingWindow, lastUsageCheck, readingAge, remainingUsage, remainingUsageDescription, reportingConnections, usageResetPhrase } from '../lib/usageConnections';
 import { UsageConnections } from './UsageConnections';
 import '../styles/status-states.css';
 
@@ -36,11 +36,11 @@ export function SidebarUsage({ collapsed, onNavigate }: { collapsed: boolean; on
   // Nothing connected: say so and send the user to connect, instead of an empty quota bar.
   const notConnected = !!summary && !connections.length;
   const windows = connections.map(connection => limitingWindow(connection));
-  const remaining = windows.map(window => remainingUsage(window?.percentUsed ?? null));
+  const remaining = windows.map((window, index) => connections[index].lastCheck && connections[index].lastCheck.reason !== 'not-reported' ? null : remainingUsage(window?.percentUsed ?? null));
   const details = connections.map((connection, index) => {
     const left = remaining[index], window = windows[index];
-    return `${connectionName(connection)}: ${error ? 'update unavailable' : left === null || !window ? connectionUnavailable(connection).detail.replace(/\.$/, '')
-      : [remainingUsageDescription(left, connection.softLimit), usageResetPhrase(window.label, window.resetsAt), readingAge(connection)?.toLowerCase()].filter(Boolean).join(', ')}`;
+    return `${connectionName(connection)}: ${error ? 'update unavailable' : left === null || !window ? (lastUsageCheck(connection) ?? connectionUnavailable(connection)).detail.replace(/\.$/, '')
+      : [remainingUsageDescription(left, connection.softLimit), usageResetPhrase(window.label, window.resetsAt), lastUsageCheck(connection)?.detail ?? readingAge(connection)?.toLowerCase()].filter(Boolean).join(', ')}`;
   }).join('. ');
   const label = notConnected ? 'Usage. Not connected. Connect in Models and access'
     : `Usage. ${summary || checking ? details : error ? 'Usage unavailable' : 'Loading usage'}. View all usage`;

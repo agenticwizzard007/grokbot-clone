@@ -4,7 +4,7 @@ import { env } from './env.js';
 import { rangeBounds, usageTimezone, type UsageRange } from './usage.js';
 import { reportDay, reportDayStart, shiftDay } from './report-days.js';
 import { selectedCli, type CliProvider } from './cli/store.js';
-import { cachedCliCatalog, cliUsageFailure, cliUsageObservation, usageCliProviders } from './cli/catalog.js';
+import { cachedCliCatalog, cliUsageFailure, cliUsageLastCheck, cliUsageObservation, usageCliProviders } from './cli/catalog.js';
 import { CLI_USAGE_CURRENT_MS, CLI_USAGE_HOLD_MS } from './cli/usage-history.js';
 import { getAccount } from './accounts.js';
 import { isTenant } from './deployment.js';
@@ -128,8 +128,10 @@ function subscriptionConnection(userId: string, cli: CliProvider, at: number): P
   const id = `${cli}-cli` as const;
   const catalog = cachedCliCatalog(userId, cli);
   const observation = cliUsageObservation(userId, cli);
+  const lastCheck = cliUsageLastCheck(userId, cli);
+  const check = lastCheck && (!observation || lastCheck.checkedAt >= observation.checkedAt) ? { lastCheck } : {};
   const name = cli === 'codex' ? 'Codex ChatGPT plan' : subscriptionName(cli, catalog?.plan ?? observation?.plan);
-  if (!observation) return { id, provider: id, name, billing: 'plan', state: 'unavailable', checkedAt: null, windows: [], reason: cliUsageFailure(userId, cli) ?? 'checking' };
+  if (!observation) return { ...check, id, provider: id, name, billing: 'plan', state: 'unavailable', checkedAt: null, windows: [], reason: cliUsageFailure(userId, cli) ?? 'checking' };
   // The last real reading stays on screen with its age (freshUntil says when to show the age instead of the reset
   // phrase); a window that has reset shows its reset state, never the old figure.
   const currentUntil = observation.checkedAt + CLI_USAGE_HOLD_MS, freshUntil = observation.checkedAt + CLI_USAGE_CURRENT_MS;
@@ -137,7 +139,7 @@ function subscriptionConnection(userId: string, cli: CliProvider, at: number): P
   const windows: PlanUsageWindow[] = observation.windows.map(window => ({ label: window.label, ...(window.kind ? { kind: window.kind } : {}),
     resetsAt: window.resetsAt, percentUsed: current && (window.resetsAt === null || window.resetsAt > at) ? window.usedPercent : null }));
   const available = windows.some(window => window.percentUsed !== null);
-  return { id, provider: id, name, billing: 'plan', state: available ? 'available' : 'stale', checkedAt: observation.checkedAt, currentUntil, freshUntil, windows,
+  return { ...check, id, provider: id, name, billing: 'plan', state: available ? 'available' : 'stale', checkedAt: observation.checkedAt, currentUntil, freshUntil, windows,
     ...(available ? {} : { reason: current ? 'reset' as const : 'expired' as const }) };
 }
 

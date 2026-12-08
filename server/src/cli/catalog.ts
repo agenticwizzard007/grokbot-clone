@@ -33,7 +33,7 @@ const DEGRADED_TTL_MS = 3_000;
 const LOOKUP_REFRESH_MS = 15_000;
 const usageRetries = new Map<string, number>();
 /** The last usage read that found no windows, by account/runtime/provider. Cleared by a successful read. */
-const usageFailures = new Map<string, { at: number; reason: string }>();
+const usageFailures = new Map<string, { at: number; reason: string; explicit?: boolean }>();
 /** The outcome of the last usage read (not a turn's report): 'ok' or the bridge's reason code. Logs and backoff only. */
 const usageReadOutcomes = new Map<string, { at: number; reason: string }>();
 const runsFinished = new Map<string, number>();
@@ -270,6 +270,15 @@ export function cliUsageFailure(userId: string, provider: CliProvider): 'not-sha
   return failure ? usageFailureState(failure.reason) : null;
 }
 
+/** Latest failed attempt, separate from the timestamp of the last successful reading. */
+export function cliUsageLastCheck(userId: string, provider: CliProvider) {
+  const failure = usageFailures.get(`${userId}:${cliRuntime(userId)}:${provider}`);
+  if (!failure || (!failure.explicit && cliUsageObservation(userId, provider))) return;
+  const reason = usageFailureState(failure.reason);
+  if (!reason && !failure.explicit) return;
+  return { checkedAt: failure.at, reason: reason ?? 'not-reported' as const };
+}
+
 /**
  * Sidebars share the account/runtime/provider catalog and its pending request with the model picker.
  * A read is due when none was made by this process (a restart), when the last one is older than
@@ -278,7 +287,7 @@ export function cliUsageFailure(userId: string, provider: CliProvider): 'not-sha
  * CLAUDE_USAGE_UNREPORTED_RETRY_MS (its turns still report usage). Claude reads through its catalog (`get_usage`);
  * Codex through its own usage read (`codex app-server` → `account/rateLimits/read`), never through the catalog.
  */
-export function refreshCliUsage(userId: string, reportUpdated: () => void): Promise<void> {
+export function refreshCliUsage(userId: string, reportUpdated: () => void, force = false): Promise<void> {
   // The plans the usage rows list: a status check that failed (timed out) keeps its last verified connection, so
   // one slow `claude auth status` never stops Claude's usage from being read (FIX-H).
   return Promise.all(usageCliProviders(userId).map(provider => {
@@ -286,14 +295,21 @@ export function refreshCliUsage(userId: string, reportUpdated: () => void): Prom
     const key = `${userId}:${cliRuntime(userId)}:${provider}`;
     let refresh = usageRefreshes.get(key);
     if (!refresh) {
-      const current = readProviderUsage(userId, provider, reportUpdated).finally(() => { if (usageRefreshes.get(key) === current) usageRefreshes.delete(key); });
+      const current = readProviderUsage(userId, provider, force ? () => {} : reportUpdated, force).finally(() => { if (usageRefreshes.get(key) === current) usageRefreshes.delete(key); });
       usageRefreshes.set(key, refresh = current);
     }
-    return refresh;
+    return refresh.then(() => {
+      if (force) {
+        // A manual refresh can join an ordinary probe already in flight.
+        const failure = usageFailures.get(key);
+        if (failure) failure.explicit = true;
+        reportUpdated();
+      }
+    });
   })).then(() => {});
 }
 
-async function readProviderUsage(userId: string, provider: CliProvider, reportUpdated: () => void): Promise<void> {
+async function readProviderUsage(userId: string, provider: CliProvider, reportUpdated: () => void, force: boolean): Promise<void> {
   const runtime = cliRuntime(userId);
   const key = `${userId}:${runtime}:${provider}`;
   const at = Date.now();
@@ -304,24 +320,24 @@ async function readProviderUsage(userId: string, provider: CliProvider, reportUp
   const crossed = last !== undefined && boundaries.some(boundary => last < boundary && boundary <= at);
   if (crossed) { invalidatePlanModelCatalog(userId, provider); usageRetries.delete(key); }
   const revision = revisions.get(key);
-  if (at < (usageRetries.get(key) ?? 0)) return;
+  if (!force && at < (usageRetries.get(key) ?? 0)) return;
   const ranSince = last !== undefined && (runsFinished.get(key) ?? 0) > last;
-  if (last !== undefined && at - last < CLI_USAGE_REFRESH_MS && !crossed && !ranSince) return;
+  if (!force && last !== undefined && at - last < CLI_USAGE_REFRESH_MS && !crossed && !ranSince) return;
   const outcome = usageReadOutcomes.get(key);
-  if (provider === 'claude' && outcome?.reason === 'not-reported' && at - outcome.at < CLAUDE_USAGE_UNREPORTED_RETRY_MS) return;
+  if (!force && provider === 'claude' && outcome?.reason === 'not-reported' && at - outcome.at < CLAUDE_USAGE_UNREPORTED_RETRY_MS) return;
   try {
     if (provider === 'codex') await loadCodexUsage(userId, runtime, revision);
-    else await loadCatalog(userId, provider, last !== undefined, undefined, CLI_USAGE_REFRESH_MS);
+    else await loadCatalog(userId, provider, force || last !== undefined, undefined, CLI_USAGE_REFRESH_MS);
     reportUpdated();
   } catch (error) {
     if (revisions.get(key) === revision) {
       if (provider === 'codex') rememberRead(key);
       if (usageRetries.size >= 200) usageRetries.delete(usageRetries.keys().next().value!);
       usageRetries.set(key, Date.now() + CLI_USAGE_MAX_AGE_MS);
-      // Only a first failure without any reading changes what is shown ("Awaiting update" becomes "Couldn't read").
-      if (!usageFailures.has(key) && !usageObservation(userId, runtime, provider)) {
-        const reason = (error as { code?: unknown })?.code === 'bridge-outdated' ? 'bridge-outdated' : 'read-failed';
-        usageFailures.set(key, { at: Date.now(), reason });
+      const firstFailure = !usageFailures.has(key) && !usageObservation(userId, runtime, provider);
+      const reason = (error as { code?: unknown })?.code === 'bridge-outdated' ? 'bridge-outdated' : 'read-failed';
+      usageFailures.set(key, { at: Date.now(), reason });
+      if (firstFailure || force) {
         console.warn(`[usage] ${provider} plan usage read failed (${runtime}): ${reason}`);
         reportUpdated();
       }

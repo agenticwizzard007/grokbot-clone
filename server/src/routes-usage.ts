@@ -32,6 +32,7 @@ usageApi.get('/summary', async (c) => {
   const hash = personal?.encrypted_key ? personal.key_hash : canManageServer(user) && env.openrouterKey ? sha256(env.openrouterKey) : null;
   const cached = hash ? providerCache.get(hash)?.report : undefined;
   const summary = planUsageSummary(user.id, Date.now(), 'account', cached && { checkedAt: cached.checkedAt, ...cached.body.openrouter });
+  if (usageRefreshes.has(user.id)) summary.refreshing = true;
   // A missing or due plan reading is fetched in the background; its usage event re-reads this summary.
   void refreshCliUsage(user.id, () => hub.emit(user.id, { type: 'usage' })).catch(() => {});
   if (isTenant && tenantMeteringEnabled()) {
@@ -42,14 +43,25 @@ usageApi.get('/summary', async (c) => {
 });
 
 const usageRefreshes = new Map<string, Promise<void>>();
+const forcedRefreshUntil = new Map<string, number>();
+const FORCED_REFRESH_COOLDOWN_MS = 10_000;
 usageApi.post('/connections/refresh', (c) => {
   c.header('Cache-Control', 'no-store');
   const user = c.get('user');
-  if (!usageRefreshes.has(user.id)) {
+  const force = c.req.query('force') === '1', now = Date.now();
+  if (force && now < (forcedRefreshUntil.get(user.id) ?? 0)) return c.json({ ok: true }, 202);
+  const pending = usageRefreshes.get(user.id);
+  if (!pending || force) {
+    if (force) {
+      for (const [id, until] of forcedRefreshUntil) if (until <= now) forcedRefreshUntil.delete(id);
+      forcedRefreshUntil.set(user.id, now + FORCED_REFRESH_COOLDOWN_MS);
+    }
     const publish = () => hub.emit(user.id, { type: 'usage' });
-    const providerRefresh = refreshOpenRouterUsage(user).then(updated => { if (updated) publish(); });
-    const refresh = Promise.allSettled([refreshCliUsage(user.id, publish), providerRefresh]);
-    usageRefreshes.set(user.id, refresh.then(() => { usageRefreshes.delete(user.id); }));
+    const providerRefresh = pending ?? refreshOpenRouterUsage(user).then(updated => { if (updated) publish(); });
+    const refresh = Promise.allSettled([refreshCliUsage(user.id, publish, force), providerRefresh]).then(() => {
+      if (usageRefreshes.get(user.id) === refresh) usageRefreshes.delete(user.id);
+    });
+    usageRefreshes.set(user.id, refresh);
   }
   return c.json({ ok: true }, 202);
 });

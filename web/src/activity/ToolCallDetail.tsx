@@ -1,3 +1,4 @@
+import { linkedText } from '../lib/externalLinks';
 import { useEffect, useState } from 'react';
 import type { ActivityEvent } from '@shared/activity/types';
 import { redactValue } from '@shared/activity/redact';
@@ -8,7 +9,7 @@ import { ImageViewer } from '../components/MessageAttachments';
 import { artifactDownloadUrl, artifactPreviewUrl } from '../lib/savedFiles';
 
 /** The exact redacted text shown here is also the only clipboard payload. */
-function TextBlock({ text, label }: { text: string; label: string }) {
+function TextBlock({ text, label, links = false }: { text: string; label: string; links?: boolean }) {
   const safe = detailText(text) ?? '';
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState(false);
@@ -18,7 +19,7 @@ function TextBlock({ text, label }: { text: string; label: string }) {
       try { await navigator.clipboard.writeText(safe); setCopied(true); setError(false); }
       catch { setError(true); }
     }}>{copied ? 'Copied' : 'Copy'}</button></div>
-    <pre className="tool-detail__pre" aria-label={label} tabIndex={0}>{safe}</pre>
+    <pre className="tool-detail__pre" aria-label={label} tabIndex={0}>{links ? linkedText(safe).map((part, index) => part.href ? <a key={index} href={part.href} target="_blank" rel="noreferrer noopener">{part.text}</a> : part.text) : safe}</pre>
     {error && <p className="tool-detail__note" role="status">Could not copy. Select the text to copy it.</p>}
   </>;
 }
@@ -77,7 +78,7 @@ export function ToolCallDetail({ event: raw, defaultOpen = false }: { event: Act
       {errors.map((error, index) => <div key={index}><h4>{errors.length > 1 ? `Error ${index + 1}` : 'Error'}</h4><p className="tool-detail__error">{error}</p></div>)}
       {event.actions && event.actions.length > 0 && <><h4>Actions and URLs</h4><ul className="tool-detail__actions">{event.actions.map((action, index) => <li key={index}>{action.action}{action.url && <>: {action.url}</>}</li>)}</ul></>}
       {event.image && <><h4>Image</h4><StepImage image={event.image} /></>}
-      {result ? <><TextBlock text={result} label="Result" />{event.resultTruncated && <p className="tool-detail__note">Long output was shortened when saved.</p>}</>
+      {result ? <><TextBlock text={result} label="Result" links={event.tool === 'web_search'} />{event.resultTruncated && <p className="tool-detail__note">Long output was shortened when saved.</p>}</>
         : ['queued', 'running', 'awaiting-approval'].includes(event.status) ? <p className="tool-detail__note">Result appears when the step finishes.</p> : null}
     </div>}
   </details>;

@@ -29,6 +29,8 @@ export interface PlanUsageConnection {
   state: 'available' | 'unavailable' | 'stale';
   /** Epoch milliseconds of the provider's observation, when one exists. */
   checkedAt?: number | null;
+  /** Latest unsuccessful probe. Does not redate the retained successful reading. */
+  lastCheck?: { checkedAt: number; reason: 'not-shared' | 'read-failed' | 'bridge-outdated' | 'not-reported' };
   /** Epoch milliseconds after which this reading is no longer current. Older summaries omit it. */
   currentUntil?: number | null;
   /** Plans: until then the reading is fresh; afterwards its figures stay (until currentUntil) and the row shows its age. */
@@ -40,6 +42,8 @@ export interface PlanUsageConnection {
   softLimit?: boolean;
 }
 export interface PlanUsageSummary {
+  /** An accepted manual refresh is still probing providers. */
+  refreshing?: boolean;
   plan: {
     softLimit?: boolean;
     softLimitExceeded?: boolean;

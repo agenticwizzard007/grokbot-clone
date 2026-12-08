@@ -139,7 +139,7 @@
 .details--page .agent-config__review-summary h3 { margin: 0; }
 @media (max-width: 760px) {
   .details--page .agent-config__tabs button { min-height: 44px; padding-inline: 7px; }
-  .details--page .agent-config__refine .cfg-btn, .details--page .agent-history > .cfg-btn { width: 100%; }
+  .details--page .agent-config__refine .cfg-btn, .details--page .agent-history > .cfg-btn--primary { width: 100%; }
 }
 
 /* Keep the technical disclosures comfortable to open on touch screens. */

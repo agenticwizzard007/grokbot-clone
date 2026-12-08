@@ -648,3 +648,26 @@ for (const provider of ['codex', 'claude']) test(`${provider}: native search eve
     ...(status === 'completed' ? { result: provider === 'claude' ? 'fixture source https://example.test/sushi' : JSON.stringify([{ title: 'Fixture sushi', url: 'https://example.test/sushi' }]) } : {}) })));
   assert.ok(progress.includes('searching'));
 });
+
+for (const provider of ['codex', 'claude']) test(`${provider}: native search sources become safe markdown links in the final reply`, async t => {
+  const reply = { text: 'Bloomberg reports growth.', tool_calls: [] };
+  const source = { title: 'Bloomberg', url: 'https://example.test/markets?token=synthetic-secret' };
+  const events = provider === 'codex' ? [
+    { type: 'item.completed', item: { id: 'cite', type: 'web_search', results: [source, { url: 'javascript:alert(1)' }] } },
+    { type: 'item.completed', item: { type: 'agent_message', text: reply.text, annotations: [{ type: 'url_citation', url: 'https://example.test/annotation', title: 'Annotation' }] } },
+    { type: 'turn.completed', usage: { input_tokens: 20, output_tokens: 4 } },
+  ] : [
+    { type: 'assistant', message: { content: [{ type: 'server_tool_use', name: 'web_search', id: 'cite', input: { query: 'markets' } }] } },
+    { type: 'assistant', message: { content: [{ type: 'web_search_tool_result', tool_use_id: 'cite', content: [{ type: 'web_search_result', ...source }] }] } },
+    { type: 'result', structured_output: reply, usage: { input_tokens: 20, output_tokens: 4 } },
+  ];
+  const generate = events.map(event => `console.log(${JSON.stringify(JSON.stringify(event))});`).join('\n') + (provider === 'codex'
+    ? `\nfs.writeFileSync(args[args.indexOf('--output-last-message') + 1], ${JSON.stringify(JSON.stringify(reply))});` : '');
+  const f = await fixture(t, provider, { generate });
+  const result = await runGeneration(request(provider, { webSearch: true, schema: { type: 'object', properties: { text: { type: 'string' }, tool_calls: { type: 'array', items: { type: 'object' } } }, required: ['text', 'tool_calls'] } }), f.options);
+  const body = JSON.parse(result.text);
+  assert.match(body.text, /\[Bloomberg\]\(https:\/\/example.test\/markets\?token=/);
+  assert.doesNotMatch(body.text, /synthetic-secret|javascript:/);
+  if (provider === 'codex') assert.match(body.text, /\[Annotation\]\(https:\/\/example.test\/annotation\)/);
+  assert.deepEqual(body.tool_calls, []);
+});
