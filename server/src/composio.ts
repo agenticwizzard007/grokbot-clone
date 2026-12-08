@@ -284,7 +284,10 @@ export function connectFailureStatus(error: unknown): 422 | 429 | 502 {
 
 /** Start a connect flow; returns the hosted Connect Link URL. */
 export async function startConnect(userId: string, toolkit: string, callbackUrl: string): Promise<{ redirectUrl: string; connectedAccountId?: string }> {
-  if (isTenant) return gatewayRequest(userId, 'connect', { toolkit, native: new URL(callbackUrl).searchParams.get('native') === '1' });
+  if (isTenant) {
+    const callback = new URL(callbackUrl);
+    return gatewayRequest(userId, 'connect', { toolkit, native: callback.searchParams.get('native') === '1', botId: callback.searchParams.get('bot') });
+  }
   const session = await sessionFor(userId);
   const req = await session.authorize(toolkit, { callbackUrl });
   if (!req.redirectUrl) throw new Error('Composio did not return a connection link. Please retry.');

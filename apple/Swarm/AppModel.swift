@@ -27,10 +27,18 @@ final class AppModel: NSObject, ObservableObject {
     private var appleAuthorization: AppleAuthorization?
     private var exchangeTask: Task<Void, Never>?
     private var downloads: [ObjectIdentifier: URL] = [:]
+    private var loadWatchdog: Task<Void, Never>?
+    private var healthCheck: Task<Void, Never>?
+    private var loadState = SwarmLoadState()
+    private var currentNavigation: WKNavigation?
+    private let supersededNavigations = NSHashTable<WKNavigation>.weakObjects()
+    private var hasLoadedPage = false
     #if os(iOS)
     @Published var voiceShortcutMessage: String?
     private var voiceShortcutTask: Task<Void, Never>?
     #endif
+
+    static let connectionFailureMessage = "Couldn’t reach Swarm. Check your connection and server address, then try again."
 
     static var allowsLocalHTTP: Bool {
         #if DEBUG
@@ -85,13 +93,75 @@ final class AppModel: NSObject, ObservableObject {
         failure = nil
         loading = true
         AppLog.write(AppLog.connecting(to: server.url))
-        webView.load(URLRequest(url: server.url, timeoutInterval: 30))
+        watchLoad(webView.load(URLRequest(url: server.url, timeoutInterval: 12)))
     }
 
     func reload() {
         failure = nil
         loading = true
-        if let url = webView.url, server.contains(url) { webView.reload() } else { loadHome() }
+        if let url = webView.url, server.contains(url) { watchLoad(webView.reload()) } else { loadHome() }
+    }
+
+    private func cancelLoadChecks() {
+        loadWatchdog?.cancel()
+        healthCheck?.cancel()
+        loadWatchdog = nil
+        healthCheck = nil
+        loadState.cancelChecks()
+    }
+
+    private func watchLoad(_ navigation: WKNavigation?) {
+        cancelLoadChecks()
+        if let currentNavigation, currentNavigation !== navigation { supersededNavigations.add(currentNavigation) }
+        currentNavigation = navigation
+        failure = nil
+        loading = true
+        guard navigation != nil else { failLoad(); return }
+        let attempt = loadState.begin(), address = server
+        loadWatchdog = Task { [weak self] in
+            do { try await Task.sleep(nanoseconds: 12_000_000_000) } catch { return }
+            guard !Task.isCancelled, let self, self.loadState.isChecking(attempt) else { return }
+            self.failLoad()
+        }
+        healthCheck = Task { [weak self] in
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.timeoutIntervalForRequest = 6
+            configuration.timeoutIntervalForResource = 6
+            let session = URLSession(configuration: configuration)
+            defer { session.invalidateAndCancel() }
+            do {
+                let request = URLRequest(url: address.url.appendingPathComponent("api/version"), cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 6)
+                let (_, response) = try await session.data(for: request)
+                try Task.checkCancellation()
+                guard SwarmLoadState.isReachable(response, server: address) else { throw URLError(.badServerResponse) }
+            } catch {
+                guard !Task.isCancelled, let self, self.loadState.isChecking(attempt) else { return }
+                self.failLoad()
+            }
+        }
+    }
+
+    private func failLoad() {
+        cancelLoadChecks()
+        loadState.fail()
+        if let currentNavigation { supersededNavigations.add(currentNavigation) }
+        currentNavigation = nil
+        loading = false
+        failure = Self.connectionFailureMessage
+        webView.stopLoading()
+    }
+
+    func connected(_ url: URL) {
+        guard let handoff = ConnectReturn(url, server: server) else { return }
+        loadState.pendingConnectReturn = handoff
+        if hasLoadedPage && !webView.isLoading && failure == nil { applyConnectReturn() }
+        else if currentNavigation == nil || failure != nil { loadHome() }
+    }
+
+    private func applyConnectReturn() {
+        guard let handoff = loadState.pendingConnectReturn, let url = webView.url, server.contains(url) else { return }
+        loadState.pendingConnectReturn = nil
+        webView.evaluateJavaScript(handoff.resumeScript, completionHandler: nil)
     }
 
     func changeServer(_ value: String) throws {
@@ -109,6 +179,7 @@ final class AppModel: NSObject, ObservableObject {
         authentication = nil
         exchangeTask?.cancel()
         signingIn = false
+        loadState.pendingConnectReturn = nil
         webView.stopLoading()
         server = next
         UserDefaults.standard.set(next.url.absoluteString, forKey: "serverAddress")
@@ -124,6 +195,7 @@ final class AppModel: NSObject, ObservableObject {
     }
 
     func clearWebsiteData() {
+        loadState.pendingConnectReturn = nil
         #if os(iOS)
         cancelVoiceShortcut()
         #else
@@ -426,6 +498,9 @@ extension AppModel: WKNavigationDelegate, WKUIDelegate {
             AppLog.write("Server \(AppLog.origin(of: url)) answered HTTP \(http.statusCode)")
         }
         if response.isForMainFrame, let http = response.response as? HTTPURLResponse, http.statusCode >= 400 {
+            cancelLoadChecks()
+            loadState.fail()
+            currentNavigation = nil
             loading = false
             failure = "The server returned an error (\(http.statusCode)). Try again, or check your server address."
             decisionHandler(.cancel)
@@ -438,33 +513,47 @@ extension AppModel: WKNavigationDelegate, WKUIDelegate {
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        guard let navigation, !supersededNavigations.contains(navigation) else { return }
         nativeVoice.stopForNavigation()
         #if os(macOS)
         computerSettings.hide()
         #endif
-        loading = true
+        if navigation !== currentNavigation { watchLoad(navigation) }
     }
-    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { nativeVoice.pageCommitted() }
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        guard navigation === currentNavigation else { return }
+        hasLoadedPage = false
+        cancelLoadChecks()
+        loading = false
+        nativeVoice.pageCommitted()
+    }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        if failure != nil || loading { AppLog.write("Loaded \(AppLog.origin(of: webView.url ?? server.url))") }
+        guard navigation === currentNavigation, failure == nil else { return }
+        cancelLoadChecks()
+        AppLog.write("Loaded \(AppLog.origin(of: webView.url ?? server.url))")
         loading = false
         failure = nil
+        hasLoadedPage = true
+        applyConnectReturn()
         #if os(macOS)
         computerSettings.refresh()
         #endif
     }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        guard navigation === currentNavigation else { return }
         failed(error)
         restoreVoiceOnRetainedPage(webView)
     }
-    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { failed(error) }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        guard navigation === currentNavigation else { return }
+        failed(error)
+    }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { nativeVoice.stopForNavigation(); AppLog.write("Web content process ended; reloading"); reload() }
 
     private func failed(_ error: Error) {
-        guard (error as NSError).code != NSURLErrorCancelled else { loading = false; return }
+        guard (error as NSError).code != NSURLErrorCancelled else { cancelLoadChecks(); currentNavigation = nil; loading = false; return }
         AppLog.write("Could not reach \(AppLog.origin(of: server.url)) (error \((error as NSError).code))")
-        loading = false
-        failure = "Couldn’t reach Swarm. Check your connection and server address, then try again."
+        failLoad()
     }
 
     private func restoreVoiceOnRetainedPage(_ webView: WKWebView) {
@@ -496,11 +585,13 @@ extension AppModel: WKNavigationDelegate, WKUIDelegate {
 
 extension AppModel: WKDownloadDelegate {
     func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        cancelLoadChecks()
         download.delegate = self
         loading = false
         restoreVoiceOnRetainedPage(webView)
     }
     func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        cancelLoadChecks()
         download.delegate = self
         loading = false
         restoreVoiceOnRetainedPage(webView)

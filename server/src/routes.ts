@@ -11,6 +11,7 @@ import { stream } from 'hono/streaming';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { db, now } from './db.js';
 import { env } from './env.js';
+import { connectReturnLinks } from './connect-return.js';
 import { newId } from './lib/ids.js';
 import { hub } from './lib/hub.js';
 import { activeSessionPredicate, activeSessionBounds, clearSessionCookies, createSession, destroySession, requireUser, requireRecentAuth, recentlyAuthenticated, userFromCookieHeader, revokeSession, sessionHash, sessionFromCookie, type AuthVars } from './lib/auth.js';
@@ -1116,7 +1117,7 @@ api.get('/apps/callback', async (c) => {
   if (native) {
     c.header('Cache-Control', 'no-store');
     c.header('Referrer-Policy', 'no-referrer');
-    return c.html(`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Swarm</title><body style="font-family:system-ui;padding:40px;text-align:center"><h1>${ok ? 'App connected' : 'Connection not confirmed'}</h1><p>${ok ? 'Return to Swarm to continue.' : 'Return to Swarm and try connecting again.'}</p><a href="so.swarms.app://connected">Return to Swarm</a></body>`);
+    return c.html(`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Swarm</title><body style="font-family:system-ui;padding:40px;text-align:center"><h1>${ok ? 'App connected' : 'Connection not confirmed'}</h1><p>${ok ? 'Return to Swarm to continue.' : 'Return to Swarm and try connecting again.'}</p>${connectReturnLinks(env.appUrl, signed && botId && ownBot(userId, botId) ? botId : undefined)}</body>`);
   }
   return c.html(`<!doctype html><meta charset="utf-8"><title>${ok ? 'Connected' : 'Connection not confirmed'}</title><body style="font-family:system-ui;padding:40px;text-align:center">${ok ? 'Connected. You can close this window.' : 'Connection could not be confirmed. Return to the app and try again.'}<script>try{window.opener&&window.opener.postMessage(${message},${JSON.stringify(new URL(env.appUrl).origin)})}catch(e){};${ok ? 'setTimeout(()=>window.close(),800)' : ''}</script></body>`);
 });

@@ -78,6 +78,7 @@ export class Directory {
           hash text PRIMARY KEY, tenant_id text NOT NULL REFERENCES tenants(id), session_hash text NOT NULL REFERENCES sessions(hash) ON DELETE CASCADE,
           toolkit text NOT NULL, connection_id text, expires_at timestamptz NOT NULL, consumed_at timestamptz);
         ALTER TABLE connection_attempts ADD COLUMN IF NOT EXISTS native boolean NOT NULL DEFAULT false;
+        ALTER TABLE connection_attempts ADD COLUMN IF NOT EXISTS bot_id text;
         CREATE TABLE IF NOT EXISTS dispatches (
           tenant_id text NOT NULL REFERENCES tenants(id), id text NOT NULL, connection_id text NOT NULL REFERENCES connected_accounts(id),
           revision bigint NOT NULL, tool text NOT NULL, arguments_hash text NOT NULL,

@@ -11,6 +11,7 @@ import { ConnectionGateway, ConnectionNotFound, publicAppTools } from './composi
 import { createMetadataCache, rankAppTools } from './app-discovery.js';
 import { TenantEnvelopes } from './envelopes.js';
 import { resolveTenantSession } from './tenant-sessions.js';
+import { connectReturnLinks, connectReturnPath } from '../connect-return.js';
 
 export function composioGatewayApp(directory: Directory, runtime: RuntimeIdentity) {
   const { provider, registry, gateway } = createComposioService(directory);
@@ -108,7 +109,7 @@ export function composioGatewayApp(directory: Directory, runtime: RuntimeIdentit
         const callback = new URL('/api/apps/callback', process.env.PLATFORM_URL!); callback.searchParams.set('state', state);
         await directory.pool.query(`INSERT INTO connection_attempts(hash,tenant_id,session_hash,toolkit,expires_at)
           VALUES($1,$2,$3,$4,now()+interval '10 minutes')`, [hashToken(state), tenant, session.hash, toolkit]);
-        await directory.pool.query('UPDATE connection_attempts SET native=$2 WHERE hash=$1', [hashToken(state), a.native === true]);
+        await directory.pool.query('UPDATE connection_attempts SET native=$2,bot_id=$3 WHERE hash=$1', [hashToken(state), a.native === true, connectReturnPath(a.botId) ? a.botId : null]);
         const sessionSdk = await provider.sdk.create(await registry.identity(tenant), { manageConnections: false });
         if (!await resolveTenantSession(directory, await authorize(), request.sessionHash)) throw new ConnectionNotFound();
         const result = await sessionSdk.authorize(toolkit, { callbackUrl: callback.href });
@@ -141,7 +142,7 @@ export function composioGatewayApp(directory: Directory, runtime: RuntimeIdentit
       if(!registered.rowCount)throw new ConnectionNotFound();
     });
     bindTenantLog(a.tenant_id);
-    return c.html('<!doctype html><meta charset="utf-8"><title>App connected</title><p>Your app is connected. Return to Swarm.</p>' + (a.native ? '<a href="so.swarms.app://connected">Return to Swarm</a>' : ''));
+    return c.html('<!doctype html><meta charset="utf-8"><title>App connected</title><p>Your app is connected. Return to Swarm.</p>' + (a.native ? connectReturnLinks(process.env.PLATFORM_URL!, a.bot_id) : ''));
   });
   return app;
 }
