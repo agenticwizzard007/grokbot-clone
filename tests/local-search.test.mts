@@ -11,8 +11,52 @@ Object.assign(process.env, { NODE_ENV: 'test', SESSION_SECRET: 'local-search-fix
 const { createResearchClient, RESEARCH_TOOLS } = await import('../server/src/agent/research-tools.js');
 after(() => fs.rmSync(temp, { recursive: true, force: true }));
 const fixture = JSON.parse(fs.readFileSync(new URL('fixtures/research/local-pharmacies.json', import.meta.url), 'utf8'));
-const args = { query: 'pharmacies', near: fixture.near, limit: 3, radius_m: 1500, open_now: true };
+const args = { query: 'pharmacies', near: fixture.near, scope: 'nearby' as const, limit: 3, radius_m: 1500, open_now: true };
 const response = (url: string, body: unknown): FetchedResource => ({ url, status: 200, contentType: 'application/json', body: Buffer.from(JSON.stringify(body)), truncated: false });
+
+// Synthetic coordinates: Ginza is about 10.4 km from this fixture city centre.
+const tokyoCenter = { latitude: 35.6762, longitude: 139.6503 };
+const tokyoPlaces = [
+  { displayName: { text: 'Fixture Ginza Sushi' }, location: { latitude: 35.6762, longitude: 139.7653 } },
+  { displayName: { text: 'Fixture West Sushi' }, location: { latitude: 35.6762, longitude: 139.7053 } },
+  { displayName: { text: 'Fixture Centre Sushi' }, location: { latitude: 35.6762, longitude: 139.6613 } },
+];
+
+test('Google city search makes one request and keeps relevance order including Ginza beyond 10 km', async () => {
+  // Both the default scope and an explicit area must preserve the base Google behavior.
+  for (const extra of [{}, { scope: 'area' as const }, { scope: 'area' as const, center: { lat: tokyoCenter.latitude, lon: tokyoCenter.longitude } }]) {
+    const requests: any[] = [];
+    const client = createResearchClient({ config: () => ({ googlePlacesKey: 'fixture' }), fetch: async (url, options) => {
+      const body = JSON.parse(options.body!); requests.push(body);
+      return response(url, { places: body.textQuery === 'Tokyo' ? [{ location: tokyoCenter }] : tokyoPlaces });
+    } });
+    const found = await client.findPlaces({ query: 'best sushi', near: 'Tokyo', limit: 3, ...extra });
+    assert.deepEqual(found.places.map(p => p.name), tokyoPlaces.map(p => p.displayName.text));
+    assert.equal(requests.length, 1, 'no paid city geocode even on a cold cache');
+    assert.equal(requests[0].textQuery, 'best sushi near Tokyo');
+    assert.equal(requests[0].rankPreference, 'RELEVANCE');
+    assert.equal(requests[0].locationBias, undefined);
+    assert.equal(requests[0].locationRestriction, undefined);
+    assert.equal(found.radius_m, null, 'no implicit city radius');
+    assert.match(found.instructions, /relevance/);
+  }
+});
+
+test('Google area explicit radius filters distance while preserving relevance order', async () => {
+  let calls = 0;
+  const client = createResearchClient({ config: () => ({ googlePlacesKey: 'fixture' }), fetch: async (url, options) => {
+    calls++;
+    const body = JSON.parse(options.body!);
+    if (body.textQuery === 'Tokyo') return response(url, { places: [{ location: tokyoCenter }] });
+    assert.equal(body.rankPreference, 'RELEVANCE');
+    assert.equal(body.locationBias.circle.radius, 10000);
+    return response(url, { places: tokyoPlaces });
+  } });
+  const found = await client.findPlaces({ query: 'best sushi', near: 'Tokyo', scope: 'area', radius_m: 10000, limit: 3 });
+  assert.equal(calls, 2);
+  assert.deepEqual(found.places.map(p => p.name), ['Fixture West Sushi', 'Fixture Centre Sushi']);
+  assert.ok(found.places.every(p => p.distance_m <= 10000));
+});
 
 test('city-scale sushi search retains five candidates outside 1.5 km by default', async () => {
   const client = createResearchClient({ config: () => ({}), fetch: async (url, options) => {
@@ -118,6 +162,8 @@ test('local search schema and routing request radius, live opening status and on
   assert.match(prompt, /distance_m/);
   assert.match(prompt, /open_now=true/);
   assert.match(prompt, /Do not broaden the area/);
+  assert.match(prompt, /Do not set radius_m for area queries unless the user specifies a radius/);
+  assert.match(prompt, /Google ranks by relevance without a default radius/);
 });
 
 test('Google uses two bounded serial requests cold, one warm, with no detail reads and no cached live hours', async () => {

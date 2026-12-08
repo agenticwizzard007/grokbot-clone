@@ -297,6 +297,27 @@ export function createResearchClient(deps: { fetch?: typeof safeFetch; config?: 
     const geocodeKey = `${cfg.googlePlacesKey ? 'google' : 'osm'}:${near.toLowerCase()}`;
     if (args.center && (!Number.isFinite(args.center.lat) || !Number.isFinite(args.center.lon)
       || Math.abs(args.center.lat) > 90 || Math.abs(args.center.lon) > 180)) throw new Error('Invalid anchor coordinates.');
+    async function googleCandidates(anchor?: { lat: number; lon: number }) {
+      const data = await json('https://places.googleapis.com/v1/places:searchText', timedSignal(signal, RESEARCH_LIMITS.pageMs), {
+        method: 'POST', redirect: 'error', timeoutMs: RESEARCH_LIMITS.pageMs,
+        headers: { 'content-type': 'application/json', 'x-goog-api-key': cfg.googlePlacesKey!,
+          'x-goog-fieldmask': 'places.displayName,places.formattedAddress,places.location,places.websiteUri,places.regularOpeningHours.weekdayDescriptions,places.currentOpeningHours.openNow,places.rating,places.userRatingCount,places.priceLevel,places.googleMapsUri' },
+        body: JSON.stringify({ textQuery: `${query} near ${near}`, pageSize: anchor ? 10 : limit,
+          rankPreference: scope === 'nearby' ? 'DISTANCE' : 'RELEVANCE',
+          ...(anchor ? { locationBias: { circle: { center: { latitude: anchor.lat, longitude: anchor.lon }, radius } } } : {}),
+          ...(args.open_now ? { openNow: true } : {}) }),
+      });
+      return shapeGooglePlaces(data.places ?? [], 10).filter(p => !args.open_now || p.open_now === true);
+    }
+    // City/area relevance is not proximity to a geocoded centre. Preserve the base
+    // single text search unless the user explicitly requests a radius.
+    if (cfg.googlePlacesKey && scope === 'area' && args.radius_m === undefined) {
+      const places = (await googleCandidates()).slice(0, limit).map(p => ({ ...p, distance_m: null }));
+      return { query, near, scope, center: null, radius_m: null, requested_open_now: args.open_now === true,
+        checked_at: new Date(now()).toISOString(), provider: 'Google Places', attribution: 'Ratings and review counts are from Google Maps.', places,
+        instructions: 'Results retain provider relevance order across the requested city/area. No radius or distance ranking was applied. Cite map links and rating_source. Only open_now=true verifies currently open; never invent ratings or opening status.',
+        ...(places.length < limit ? { note: 'Fewer matching places were returned for the requested area.' } : {}) };
+    }
     let center = args.center ? { ...args.center, expires: now() + RESEARCH_LIMITS.cacheMs } : geocodes.get(geocodeKey);
     if (!center || center.expires <= now()) {
       let lat: number, lon: number;
@@ -318,23 +339,15 @@ export function createResearchClient(deps: { fetch?: typeof safeFetch; config?: 
       geocodes.set(geocodeKey, center);
     }
     const anchor = { lat: center.lat, lon: center.lon };
-    const select = (places: Place[]) => places
-      .filter(p => Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180)
-      .map(p => ({ ...p, distance_m: distanceMeters(p, anchor) }))
-      .filter(p => p.distance_m <= radius)
-      .sort((a, b) => a.distance_m - b.distance_m);
+    const select = (places: Place[]) => {
+      const withinRadius = places.filter(p => Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180)
+        .map(p => ({ ...p, distance_m: distanceMeters(p, anchor) })).filter(p => p.distance_m <= radius);
+      return cfg.googlePlacesKey && scope === 'area' ? withinRadius : withinRadius.sort((a, b) => a.distance_m - b.distance_m);
+    };
     const metadata = { query, near, scope, center: anchor, radius_m: radius, requested_open_now: args.open_now === true, instructions: PLACE_INSTRUCTIONS };
     if (cfg.googlePlacesKey) {
-      const data = await json('https://places.googleapis.com/v1/places:searchText', timedSignal(signal, RESEARCH_LIMITS.pageMs), {
-        method: 'POST', redirect: 'error', timeoutMs: RESEARCH_LIMITS.pageMs,
-        headers: { 'content-type': 'application/json', 'x-goog-api-key': cfg.googlePlacesKey,
-          'x-goog-fieldmask': 'places.displayName,places.formattedAddress,places.location,places.websiteUri,places.regularOpeningHours.weekdayDescriptions,places.currentOpeningHours.openNow,places.rating,places.userRatingCount,places.priceLevel,places.googleMapsUri' },
-        // A bias is not a strict radius. Fetch candidates, then enforce distance and hours locally.
-        body: JSON.stringify({ textQuery: `${query} near ${near}`, pageSize: 10, rankPreference: 'DISTANCE',
-          locationBias: { circle: { center: { latitude: anchor.lat, longitude: anchor.lon }, radius } },
-          ...(args.open_now ? { openNow: true } : {}) }),
-      });
-      const places = select(shapeGooglePlaces(data.places ?? [], 10)).filter(p => !args.open_now || p.open_now === true).slice(0, limit);
+      // A provider bias is not a strict radius; enforce the requested distance locally.
+      const places = select(await googleCandidates(anchor)).slice(0, limit);
       return { ...metadata, checked_at: new Date(now()).toISOString(), provider: 'Google Places', attribution: 'Ratings and review counts are from Google Maps.', places,
         ...(places.length < limit ? { note: 'Fewer verified matches were found within the requested radius. Do not fill the list with farther or unverified places.' } : {}) };
     }
@@ -431,10 +444,10 @@ export const RESEARCH_TOOLS: ToolDef[] = [
   { name: 'research_web', description: 'Read explicit urls from native search results, other tools or the user in parallel without server search or a computer. If urls are omitted, server search must be configured to search up to 3 queries. Reads at most 5 distinct pages within about 12 seconds. Returns short source passages and numbered citation instructions [n](url). Prefer this for quick comparisons and recommendations. Never guess domains.',
     parameters: obj({ question: textSchema, urls: urlsSchema, queries: { type: 'array', minItems: 1, maxItems: 3, items: textSchema }, max_pages: countSchema(5) }, ['question']),
     effect: 'read', activity: 'reading_web', label: 'Researching the web', impl: async a => result(`Research: ${clip((a.urls ?? a.queries ?? [a.question]).join('; '), 400)}`, () => researchWeb(a)) },
-  { name: 'find_places', description: 'Start local recommendations here. Use scope=nearby for near a landmark/address (default 1500 m), scope=area for a city/area (default 10000 m). One call checks distances and returns places with map links. Set open_now=true when asked for open now. OpenStreetMap needs no key: it supplies locations, not ratings or live status, and returns unverified_places plus named enrichment queries. Use one subsequent web-search step for requested ratings/hours, batching queries or combining names in one query. Preserve branches and distances; label uncertain hours/ratings. Google Places supplies ratings/current status when already configured. Never invent ratings.',
+  { name: 'find_places', description: 'Start local recommendations here. Use scope=nearby for near a landmark/address (default 1500 m), scope=area for a city/area (OSM defaults to 10000 m; Google uses relevance without a default radius). Only set radius_m for area queries when the user specifies it. Returns places with map links and checks distances when a radius applies. Set open_now=true when asked for open now. OpenStreetMap needs no key: it supplies locations, not ratings or live status, and returns unverified_places plus named enrichment queries. Use one subsequent web-search step for requested ratings/hours, batching queries or combining names in one query. Preserve branches and distances; label uncertain hours/ratings. Google Places supplies ratings/current status when already configured. Never invent ratings.',
     parameters: obj({ query: textSchema, near: { ...textSchema, description: 'Exact user-requested landmark or address including city/country. For near me, ask for a location if none was supplied; never infer it from server IP.' }, limit: countSchema(10),
       scope: { type: 'string', enum: ['nearby', 'area'], default: 'area', description: 'nearby only for near a specific landmark/address; area for city/area recommendations such as best sushi in Tokyo.' },
-      radius_m: { type: 'number', minimum: 100, maximum: 10000, description: 'Maximum straight-line distance in meters. Defaults to 1500 for nearby, 10000 for area. Use the requested radius when specified.' },
+      radius_m: { type: 'number', minimum: 100, maximum: 10000, description: 'Maximum straight-line distance in meters. Defaults to 1500 for nearby. For area, OSM defaults to 10000; Google has no default radius. Omit for city/area queries unless the user explicitly requests a radius.' },
       center: { ...obj({ lat: { type: 'number', minimum: -90, maximum: 90 }, lon: { type: 'number', minimum: -180, maximum: 180 } }, ['lat', 'lon']), description: 'Optional anchor coordinates already known from the user or a tool. Skips geocoding; never guess coordinates.' },
       open_now: { type: 'boolean', description: 'Require verified current opening status. Unknown hours are not treated as open.' } }, ['query', 'near']),
     effect: 'read', activity: 'searching_web', label: 'Finding places', impl: async a => result(`Places: ${clip(a.query, 200)} near ${clip(a.near, 200)}`, () => findPlaces(a), 'Local places could not be verified. Report the limitation without repeating searches, widening the area or opening a browser.') },

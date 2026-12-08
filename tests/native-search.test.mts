@@ -141,6 +141,8 @@ test('CLI native-search prompt routes local places through one distance-checked 
     assert.match(request.prompt, /Do not start native web search before find_places for local recommendations/);
     assert.match(request.prompt, /one web-search enrichment step/);
     assert.match(request.prompt, /scope=area/);
+    assert.match(request.prompt, /Only set radius_m for area queries when the user specifies one/);
+    assert.match(request.prompt, /Google keeps relevance order without a default radius/);
     const schema = request.nativeTools.find((t: any) => t.name === 'find_places').parameters;
     assert.equal(schema.properties.scope.default, 'area');
     assert.equal(schema.properties.open_now.type, 'boolean');

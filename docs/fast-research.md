@@ -56,10 +56,12 @@ For local places, both the routing prompt and CLI wrapper ask for one
 `find_places` call first, with the requested count, landmark/address or city and
 `open_now: true` when requested. `scope: nearby` is for near a landmark/address
 and defaults to 1,500 straight-line meters. `scope: area` (the default) keeps
-the original 10,000-meter search for city/area queries such as sushi in Tokyo.
-An explicit `radius_m` overrides either default. Optional `center: {lat, lon}`
-from the user or a previous tool skips geocoding; coordinates must not be guessed.
-Replies must check `distance_m` and never expand the area to fill the count.
+the provider's city/area behavior: OSM uses its original 10,000-meter search;
+Google uses a single text search ranked by relevance with no default radius.
+For city/area queries, omit `radius_m` unless the user explicitly requests a
+radius. Optional `center: {lat, lon}` from the user or a previous tool skips
+geocoding when an anchor is needed; coordinates must not be guessed. Replies
+must check `distance_m` when a radius applies and never expand it to fill the count.
 When ratings or hours are requested, enrich the returned named candidates and
 exact branches with one web-search step: batch queries in parallel where the
 provider supports it, or use one combined query. Swarm MCP callbacks are
@@ -95,11 +97,16 @@ candidates separately as `unverified_places`, with no confirmed `places`.
 The response includes named `enrichment.queries` for the next web-search step.
 No Google key is needed or added for this flow. An existing
 `GOOGLE_PLACES_API_KEY` opts into Places API (New) Text Search.
-Google resolves the anchor, then fetches up to ten candidates with a location
-bias and DISTANCE ranking, live opening status, ratings and review counts in
-one response. The tool enforces distance and open status before sorting and
-limiting. It caches only the anchor, never current hours. Cold calls take two
-dependent HTTP steps; warm calls or calls with known coordinates take one.
+Google area queries preserve provider relevance order and make one text-search
+request even on a cold cache, with no geocode, location bias or distance cutoff.
+Their `center`, `radius_m` and `distance_m` are null. If an area query explicitly
+specifies `radius_m`, the tool resolves an anchor and filters by distance while
+preserving relevance order. For `scope: nearby`, Google resolves the anchor,
+uses a location bias and DISTANCE ranking, then enforces the radius and sorts
+by distance locally. Both modes include live opening status, ratings and review
+counts in the search response. Only the anchor is cached, never current hours.
+A nearby or explicit-radius query takes two dependent HTTP steps on a cold
+cache, or one when coordinates are supplied or cached.
 No per-place detail reads or automatic browser retries are added. The existing
 twelve-second overall deadline still applies.
 
