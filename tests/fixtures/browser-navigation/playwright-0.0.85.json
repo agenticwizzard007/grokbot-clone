@@ -1,0 +1,140 @@
+{
+  "package": "@playwright/mcp",
+  "version": "0.0.85",
+  "transport": "CLI stdio, attached to Chrome over CDP",
+  "note": "Exact tools/call results, including the actual ephemeral localhost ports; no text substitutions.",
+  "cases": [
+    {
+      "name": "dns",
+      "url": "http://retry-dns.invalid/",
+      "safe": true,
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "### Error\nError: browserBackend.callTool: net::ERR_NAME_NOT_RESOLVED at http://retry-dns.invalid/\nCall log:\n  - navigating to \"http://retry-dns.invalid/\", waiting until \"domcontentloaded\"\n"
+          }
+        ],
+        "isError": true
+      },
+      "network": {
+        "content": [
+          {
+            "type": "text",
+            "text": "### Result\n1. [GET] http://retry-dns.invalid/ => [FAILED] net::ERR_NAME_NOT_RESOLVED\n### Page\n- Page URL: chrome-error://chromewebdata/\n- Page Title: retry-dns.invalid"
+          }
+        ]
+      }
+    },
+    {
+      "name": "refused",
+      "url": "http://127.0.0.1:44911/",
+      "safe": true,
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "### Error\nError: browserBackend.callTool: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:44911/\nCall log:\n  - navigating to \"http://127.0.0.1:44911/\", waiting until \"domcontentloaded\"\n"
+          }
+        ],
+        "isError": true
+      },
+      "network": {
+        "content": [
+          {
+            "type": "text",
+            "text": "### Result\n1. [GET] http://127.0.0.1:44911/ => [FAILED] net::ERR_CONNECTION_REFUSED\n### Page\n- Page URL: chrome-error://chromewebdata/\n- Page Title: 127.0.0.1"
+          }
+        ]
+      }
+    },
+    {
+      "name": "notaurl",
+      "url": "notaurl",
+      "safe": true,
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "### Error\nError: browserBackend.callTool: net::ERR_NAME_NOT_RESOLVED at https://notaurl/\nCall log:\n  - navigating to \"https://notaurl/\", waiting until \"domcontentloaded\"\n"
+          }
+        ],
+        "isError": true
+      },
+      "network": {
+        "content": [
+          {
+            "type": "text",
+            "text": "### Result\n1. [GET] https://notaurl/ => [FAILED] net::ERR_NAME_NOT_RESOLVED\n### Page\n- Page URL: chrome-error://chromewebdata/\n- Page Title: notaurl"
+          }
+        ]
+      }
+    },
+    {
+      "name": "loopback-without-scheme",
+      "url": "127.0.0.1:44911",
+      "safe": true,
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "### Error\nError: browserBackend.callTool: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:44911/\nCall log:\n  - navigating to \"http://127.0.0.1:44911/\", waiting until \"domcontentloaded\"\n"
+          }
+        ],
+        "isError": true
+      },
+      "network": {
+        "content": [
+          {
+            "type": "text",
+            "text": "### Result\n1. [GET] http://127.0.0.1:44911/ => [FAILED] net::ERR_CONNECTION_REFUSED\n### Page\n- Page URL: chrome-error://chromewebdata/\n- Page Title: 127.0.0.1"
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid-url",
+      "url": "http://[",
+      "safe": true,
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "### Error\nError: browserBackend.callTool: Protocol error (Page.navigate): Cannot navigate to invalid URL\nCall log:\n  - navigating to \"http://[\", waiting until \"domcontentloaded\"\n"
+          }
+        ],
+        "isError": true
+      },
+      "network": {
+        "content": [
+          {
+            "type": "text",
+            "text": "### Result\n\n### Page\n- Page URL: about:blank"
+          }
+        ]
+      }
+    },
+    {
+      "name": "redirect",
+      "url": "http://127.0.0.1:33089/redirect",
+      "safe": false,
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "### Error\nError: browserBackend.callTool: net::ERR_NAME_NOT_RESOLVED at http://127.0.0.1:33089/redirect\nCall log:\n  - navigating to \"http://127.0.0.1:33089/redirect\", waiting until \"domcontentloaded\"\n"
+          }
+        ],
+        "isError": true
+      },
+      "network": {
+        "content": [
+          {
+            "type": "text",
+            "text": "### Result\n1. [GET] http://127.0.0.1:33089/redirect => [302] Found\n2. [GET] http://retry-dns.invalid/ => [FAILED] net::ERR_NAME_NOT_RESOLVED\n### Page\n- Page URL: chrome-error://chromewebdata/\n- Page Title: retry-dns.invalid\n- HTTP status: 302 Found"
+          }
+        ]
+      }
+    }
+  ]
+}

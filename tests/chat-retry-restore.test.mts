@@ -7,9 +7,7 @@ import http from 'node:http';
 import { once } from 'node:events';
 import { WebSocket } from 'ws';
 import { after, beforeEach, test, type TestContext } from 'node:test';
-import { chromium } from 'playwright';
-import { createConnection } from '@playwright/mcp';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { startBrowserMcp } from './fixtures/browser-mcp.mts';
 import type { BrowserResult } from '../server/src/computers/types.js';
 import { browserNavigationNotSent } from '../server/src/agent/browser-outcome.js';
 import { Hono } from 'hono';
@@ -636,17 +634,11 @@ async function browserFixture(t: TestContext) {
   });
   site.listen(0, '127.0.0.1'); await once(site, 'listening');
   t.after(async () => { site.closeAllConnections(); await new Promise<void>(resolve => site.close(() => resolve())); });
-  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome', headless: true,
-    args: ['--no-sandbox', '--no-proxy-server', '--host-resolver-rules=MAP retry-dns.invalid ~NOTFOUND'] });
+  const browser = await startBrowserMcp(path.join(root, 'browser-output'));
   t.after(() => browser.close());
-  const context = await browser.newContext();
-  const server = await createConnection({ timeouts: { action: 250, navigation: 500 }, outputDir: path.join(root, 'browser-output') }, async () => context);
-  const client = new Client({ name: 'retry-browser-fixture', version: '1.0' });
-  const [serverTransport, clientTransport] = InMemoryTransport.createLinkedPair();
-  await server.connect(serverTransport); await client.connect(clientTransport);
-  t.after(async () => { await client.close(); await server.close(); });
-  const run = async (name: string, args: any) => await client.callTool({ name, arguments: args }) as unknown as BrowserResult;
-  return { run, url: `http://127.0.0.1:${(site.address() as any).port}/`, posts: () => posts, redirects: () => redirects };
+  assert.equal(browser.version, '0.0.85');
+  await browser.run('browser_tabs', { action: 'list' }); // Attach over CDP before starting the run watchdog.
+  return { run: browser.run, url: `http://127.0.0.1:${(site.address() as any).port}/`, posts: () => posts, redirects: () => redirects };
 }
 
 for (const name of ['browser_evaluate', 'browser_click']) test(`${name}: real Playwright error after POST refuses loop/route Retry without a second send`, async t => {
@@ -666,13 +658,14 @@ for (const name of ['browser_evaluate', 'browser_click']) test(`${name}: real Pl
   assert.equal(browser.posts(), 1); assert.equal(browserCalls, 1);
 });
 
-for (const kind of ['dns', 'refused', 'invalid', 'redirect'] as const) test(`real navigation ${kind}: distinguish unsent requests from an already reached redirect`, async t => {
+for (const kind of ['dns', 'refused', 'invalid', 'redirect', 'notaurl', 'loopback-without-scheme'] as const) test(`real navigation ${kind}: distinguish unsent requests from an already reached redirect`, async t => {
   const browser = await browserFixture(t), id = bot();
   // Reserve then release a local port for a deterministic connection refusal.
   const closed = http.createServer().listen(0, '127.0.0.1'); await once(closed, 'listening');
   const port = (closed.address() as any).port; await new Promise<void>(resolve => closed.close(() => resolve()));
   const url = kind === 'dns' ? 'http://retry-dns.invalid/' : kind === 'refused' ? `http://127.0.0.1:${port}/`
-    : kind === 'invalid' ? 'http://[' : `${browser.url}redirect`;
+    : kind === 'invalid' ? 'http://[' : kind === 'notaurl' ? 'notaurl'
+      : kind === 'loopback-without-scheme' ? `127.0.0.1:${port}` : `${browser.url}redirect`;
   t.mock.method(computers, 'screen', async () => ({ browser: browser.run }) as any);
   model.use((_body, i) => i === 0 ? { output: [call('browser_navigate', { url })] } : { status: 400, error: { message: 'Provider failed after navigation' } });
   const jobId = enqueue(id, { type: 'user', text }); await settleAgentJobs();
@@ -767,4 +760,47 @@ test('navigation exceptions require complete no-send evidence, never a diagnosti
   assert.equal(await browserNavigationNotSent('browser_navigate', { url }, result(`### Error\npage.evaluate: Error: page.goto: net::ERR_NAME_NOT_RESOLVED at ${url}`), noInspection), false);
   assert.equal(await browserNavigationNotSent('browser_navigate', { url }, result(`### Error\nError: page.goto: net::ERR_CONNECTION_RESET at ${url}`), noInspection), false);
   assert.equal(await browserNavigationNotSent('browser_navigate', { url }, result('### Error\nError: page.goto: Protocol error (Page.navigate): Cannot navigate to invalid URL'), noInspection), false);
+});
+
+const capturedNavigation = JSON.parse(fs.readFileSync(new URL('./fixtures/browser-navigation/playwright-0.0.85.json', import.meta.url), 'utf8')) as {
+  version: string; cases: { name: string; url: string; safe: boolean; result: BrowserResult; network: BrowserResult }[];
+};
+for (const fixture of capturedNavigation.cases) test(`captured MCP 0.0.85 ${fixture.name}: exact backend result reaches the loop ledger and Retry route`, async t => {
+  assert.equal(capturedNavigation.version, '0.0.85');
+  assert.match(fixture.result.content.filter(part => part.type === 'text').map(part => part.text).join('\n'), /^### Error\nError: browserBackend\.callTool:/);
+  const id = bot(); enableBrowser(t);
+  const calls: string[] = [];
+  const browser = async (name: string, args: any) => {
+    calls.push(name);
+    if (name === 'browser_navigate') { assert.deepEqual(args, { url: fixture.url }); return fixture.result; }
+    assert.equal(name, 'browser_network_requests'); assert.deepEqual(args, { static: true }); return fixture.network;
+  };
+  t.mock.method(computers, 'screen', async () => ({ browser }) as any);
+  model.use((_body, i) => i === 0 ? { output: [call('browser_navigate', { url: fixture.url })] }
+    : { status: 400, error: { message: 'Provider failed after captured navigation result' } });
+  const jobId = enqueue(id, { type: 'user', text }); await settleAgentJobs();
+  assert.deepEqual(calls, fixture.name === 'invalid-url' ? ['browser_navigate'] : ['browser_navigate', 'browser_network_requests']);
+  if (fixture.safe) await checkSafeBrowserNotice(id, jobId);
+  else await checkUnknownNotice(id, jobId);
+});
+
+test('captured backend DNS text cannot make evaluate retryable or disguise another destination', async t => {
+  const fixture = capturedNavigation.cases.find(entry => entry.name === 'notaurl')!;
+  const id = bot(); enableBrowser(t);
+  t.mock.method(computers, 'screen', async () => ({ browser: async (name: string) => {
+    assert.equal(name, 'browser_evaluate'); return fixture.result;
+  } }) as any);
+  model.use((_body, i) => i === 0 ? { output: [call('browser_evaluate', { function: '() => {}' })] }
+    : { status: 400, error: { message: 'Provider failed after script error' } });
+  const jobId = enqueue(id, { type: 'user', text }); await settleAgentJobs();
+  await checkUnknownNotice(id, jobId);
+  const noInspection = { browser: async () => { assert.fail('Mismatched or spoofed diagnostics must not be accepted'); } } as any;
+  assert.equal(await browserNavigationNotSent('browser_navigate', { url: 'different.invalid' }, fixture.result, noInspection), false);
+  assert.equal(await browserNavigationNotSent('browser_navigate', { url: 'http://notaurl/' }, fixture.result, noInspection), false);
+  for (const diagnostic of ['page.evaluate: Error: browserBackend.callTool: net::ERR_NAME_NOT_RESOLVED at https://notaurl/',
+    'Error: browserBackend.callTool: net::ERR_NAME_NOT_RESOLVED at https://notaurl/ after sending',
+    'Error: browserBackend.callTool: Error: net::ERR_NAME_NOT_RESOLVED at https://notaurl/']) {
+    assert.equal(await browserNavigationNotSent('browser_navigate', { url: 'notaurl' },
+      { isError: true, content: [{ type: 'text', text: `### Error\n${diagnostic}` }] }, noInspection), false);
+  }
 });
