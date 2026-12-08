@@ -472,6 +472,11 @@ export function workflowPreTurn(ctx:TurnHook):{allowed:boolean;reason?:string;pr
     }
   }
   if (!run) {
+    // Account supervision has its own bounded turn. It must not spend or become
+    // blocked by an unrelated standalone goal. Explicit continuation bindings
+    // above still retain their goal and workflow budget.
+    const trigger = JSON.parse(job.trigger);
+    if (trigger.coordinationWakeId || trigger.proactiveSlotKey) return {allowed:true};
     // Adopt ordinary turns only for an explicitly active standalone goal; a
     // workflow's parent chat must not accidentally consume its execution budget.
     const goal = listGoals(ctx.userId,ctx.botId).find(g => g.status === 'active' && !db.prepare("SELECT 1 FROM native_workflows WHERE goal_id=? AND status NOT IN ('completed','cancelled')").get(g.id));

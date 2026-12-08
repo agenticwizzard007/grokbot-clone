@@ -23,7 +23,7 @@ mock.method(globalThis, 'fetch', async input => {
 const { db } = await import('../server/src/db.js');
 const { composio } = await import('../server/src/composio.js');
 const { setEnvOverride } = await import('../server/src/env.js');
-const { initTriggers, refreshTriggerSubscription, createEventRoutine } = await import('../server/src/triggers.js');
+const { initTriggers, refreshTriggerSubscription, createEventRoutine, retryPendingEventRoutines } = await import('../server/src/triggers.js');
 const { initSubagents } = await import('../server/src/agent/subagents.js'); initSubagents();
 const { api } = await import('../server/src/routes.js');
 const app = new Hono().route('/api', api);
@@ -279,4 +279,217 @@ test('P-07: pending activation still reserves the existing routine cap', async (
     assert.equal(row('over-cap').activation_target, null);
   } finally { release.resolve(); routineLimits.maxPerBot = previousLimit; }
   assert.equal((await first).status, 200);
+});
+
+test('AF-C: background reconciliation restores failed subscriptions and honors a later pause', async () => {
+  fixture('reconnect'); fixture('stay-paused');
+  let reportError!: () => void;
+  mock.method(client.triggers, 'subscribe', async (_callback: any, _filters: any, onError: () => void) => { reportError = onError; });
+  assert.equal((await toggle('reconnect', true)).status, 200);
+  assert.equal((await toggle('stay-paused', true)).status, 200);
+  reportError();
+  assert.equal(row('reconnect').activation_target, 1);
+  assert.equal((await toggle('stay-paused', false)).status, 200);
+  await retryPendingEventRoutines();
+  assert.equal(row('reconnect').enabled, 1);
+  assert.equal(row('reconnect').activation_error, null);
+  assert.equal(row('stay-paused').enabled, 0);
+});
+
+test('AF-C: recovered app configuration restores desired subscriptions while a failed pause retries only disable', async () => {
+  fixture('restore'); fixture('pause-retry', 1);
+  db.prepare('UPDATE routines SET activation_target=1 WHERE id=?').run('restore');
+  db.prepare('UPDATE routines SET activation_target=0 WHERE id=?').run('pause-retry');
+  await refreshTriggerSubscription();
+  assert.equal(row('restore').enabled, 1);
+  await retryPendingEventRoutines();
+  assert.equal(row('pause-retry').enabled, 0);
+  assert.equal(row('pause-retry').activation_target, null);
+});
+
+test('AF-C: background retries do not overtake in-flight owner changes', async () => {
+  fixture('owner-pause', 1);
+  const started = deferred(), release = deferred();
+  mock.method(client.triggers, 'disable', async () => { started.resolve(); await release.promise; });
+  const pause = toggle('owner-pause', false);
+  await started.promise;
+  await retryPendingEventRoutines();
+  release.resolve();
+  assert.equal((await pause).status, 200);
+  assert.equal(row('owner-pause').enabled, 0);
+  assert.equal((client.triggers.enable as any).mock.callCount(), 0);
+});
+
+test('AF-C: startup installs a periodic reconciler that repairs saved intent without another event', () => {
+  fixture('periodic');
+  const child = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '--eval', `
+    import assert from 'node:assert/strict';
+    globalThis.fetch = async () => { throw Error('Network refused.'); };
+    let tick;
+    const interval = globalThis.setInterval;
+    globalThis.setInterval = (callback, delay, ...args) => {
+      if (delay === 60000) tick = callback;
+      return interval(callback, delay, ...args);
+    };
+    const { composio } = await import('./server/src/composio.ts');
+    const provider = composio().triggers;
+    provider.pusherService.connection = { channel: { subscribed: true, bind() {}, unbind() {} } };
+    provider.subscribe = async () => {};
+    provider.unsubscribe = async () => {};
+    provider.enable = async () => {};
+    provider.disable = async () => {};
+    const { initTriggers } = await import('./server/src/triggers.ts');
+    const { db } = await import('./server/src/db.ts');
+    await initTriggers(() => {});
+    assert.equal(typeof tick, 'function');
+    db.prepare("UPDATE routines SET activation_target=1 WHERE id='periodic'").run();
+    tick();
+    for(let i=0;i<50;i++) {
+      await new Promise(resolve => setImmediate(resolve));
+      if(db.prepare("SELECT enabled FROM routines WHERE id='periodic'").get().enabled) break;
+    }
+    assert.equal(db.prepare("SELECT enabled FROM routines WHERE id='periodic'").get().enabled,1);
+    db.close();
+  `], { env: process.env, encoding: 'utf8', timeout: 20_000 });
+  assert.equal(child.status, 0, child.stderr);
+});
+
+test('AF-C: reconciliation reads at most 50 due rows in SQL and failed rows wait for their backoff', async () => {
+  const failing = new Set<string>();
+  for (let i = 0; i < 51; i++) {
+    const id = `zzz-fair-${String(i).padStart(3, '0')}`;
+    fixture(id);
+    db.prepare('UPDATE routines SET activation_target=1 WHERE id=?').run(id);
+    if (i < 50) failing.add(`trigger-${id}`);
+  }
+  const enable = mock.method(client.triggers, 'enable', async (triggerId: string) => { if (failing.has(triggerId)) throw new Error('fixture outage'); return {}; });
+  const t0 = Date.now();
+  await retryPendingEventRoutines(t0);
+  assert.equal(enable.mock.callCount(), 50 * 3, 'one batch of 50, each with its three quick idempotent tries');
+  assert.equal(row('zzz-fair-050').enabled, 0);
+  await retryPendingEventRoutines(t0 + 1000);
+  assert.equal(row('zzz-fair-050').enabled, 1, 'backed-off rows no longer block the next due row');
+  assert.equal(enable.mock.callCount(), 50 * 3 + 1);
+  assert.equal(row('zzz-fair-000').activation_attempts, 1);
+  assert.equal(row('zzz-fair-000').activation_retry_at, t0 + 60_000);
+  const plan = db.prepare(`EXPLAIN QUERY PLAN SELECT r.id FROM routines r JOIN bots b ON b.id=r.bot_id
+    WHERE r.activation_target IS NOT NULL AND (r.activation_retry_at IS NULL OR r.activation_retry_at<=?)
+      AND r.schedule LIKE 'event:%' ORDER BY r.activation_retry_at,r.id LIMIT 50`).all(t0) as { detail: string }[];
+  assert.ok(plan.some(p => p.detail.includes('routines_activation_retry')), JSON.stringify(plan));
+});
+
+test('AF-C: background activation backs off 1, 2, 4 ... 60 minutes and stops with a final error after 12 attempts', async () => {
+  fixture('backoff');
+  db.prepare("UPDATE routines SET activation_target=1,schedule='event:GITHUB_PULL_REQUEST_EVENT' WHERE id='backoff'").run();
+  const enable = mock.method(client.triggers, 'enable', async () => { throw new Error('fixture outage'); });
+  let time = Date.now();
+  const delays: number[] = [];
+  for (let attempt = 1; attempt <= 12; attempt++) {
+    const before = enable.mock.callCount();
+    if (attempt > 1) {
+      await retryPendingEventRoutines(time - 1);
+      assert.equal(enable.mock.callCount(), before, 'not retried before its slot');
+    }
+    await retryPendingEventRoutines(time);
+    assert.ok(enable.mock.callCount() > before, `attempt ${attempt} ran`);
+    assert.equal(row('backoff').activation_attempts, attempt);
+    if (attempt < 12) { delays.push(row('backoff').activation_retry_at - time); time = row('backoff').activation_retry_at; }
+  }
+  const minute = 60_000;
+  assert.deepEqual(delays, [1, 2, 4, 8, 16, 32, 60, 60, 60, 60, 60].map(n => n * minute));
+  const final = row('backoff');
+  assert.equal(final.enabled, 0);
+  assert.equal(final.activation_target, null);
+  assert.equal(final.activation_retry_at, null);
+  assert.equal(final.activation_error, 'Could not reconnect GitHub. Reconnect it, then turn the routine on.');
+  const shown = await listed('backoff');
+  assert.equal(shown.activationPending, false);
+  assert.equal(shown.activationError, 'Could not reconnect GitHub. Reconnect it, then turn the routine on.');
+  const calls = enable.mock.callCount();
+  await retryPendingEventRoutines(time + 24 * 3600_000);
+  assert.equal(enable.mock.callCount(), calls, 'no retries after the final state');
+  // The owner turning it on again starts a fresh budget.
+  enable.mock.mockImplementation(async () => ({}));
+  assert.equal((await toggle('backoff', true)).status, 200);
+  assert.equal(row('backoff').enabled, 1);
+  assert.equal(row('backoff').activation_attempts, 0);
+  assert.equal(row('backoff').activation_error, null);
+});
+
+test('AF-C: routines with no provider trigger settle once instead of failing forever', async () => {
+  fixture('imported-paused'); fixture('imported-on');
+  db.prepare("UPDATE routines SET trigger_id=NULL,activation_target=0 WHERE id='imported-paused'").run();
+  db.prepare("UPDATE routines SET trigger_id=NULL,activation_target=1 WHERE id='imported-on'").run();
+  const disable = mock.method(client.triggers, 'disable', async () => ({}));
+  const enable = mock.method(client.triggers, 'enable', async () => ({}));
+  await retryPendingEventRoutines();
+  assert.equal(disable.mock.callCount() + enable.mock.callCount(), 0, 'no provider call for a missing trigger');
+  assert.deepEqual([row('imported-paused').activation_target, row('imported-paused').activation_error, row('imported-paused').enabled], [null, null, 0]);
+  assert.deepEqual([row('imported-on').activation_target, row('imported-on').enabled], [null, 0]);
+  assert.equal(row('imported-on').activation_error, 'This routine is not connected to an app event. Set it up again to turn it on.');
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM routines WHERE activation_error LIKE 'Routine pause failed%'").get().n, 0);
+  // Clear a cosmetic failure left by an older boot, even without pending intent.
+  db.prepare("UPDATE routines SET activation_error='Routine pause failed. Check the connected app and retry.' WHERE id='imported-paused'").run();
+  await initTriggers(() => {});
+  assert.equal(row('imported-paused').activation_error, null);
+  // Pausing a trigger-less routine succeeds; enabling explains why it cannot.
+  assert.equal((await toggle('imported-paused', false)).status, 200);
+  const response = await toggle('imported-on', true);
+  assert.equal(response.status, 502);
+  assert.match((await response.json()).error, /not connected to an app event/);
+});
+
+test('AF-C: imported event definitions keep reconnect guidance across boot, retries and owner toggles', async () => {
+  (await import('../server/src/agent/rooms.js')).initRooms();
+  const { exportAgent, importAgent } = await import('../server/src/agent-file/service.js');
+  const { encodeAgentZip, parseAgentUpload } = await import('../server/src/agent-file/archive.js');
+  fixture('export-event');
+  db.prepare("UPDATE routines SET schedule='event:GITHUB_PULL_REQUEST_EVENT' WHERE id='export-event'").run();
+  const owner = (db.prepare('SELECT user_id FROM bots WHERE id=?').get(bot.id) as any).user_id;
+  const imported = importAgent(owner, parseAgentUpload(encodeAgentZip(exportAgent(owner, bot.id))));
+  const routine = db.prepare('SELECT * FROM routines WHERE bot_id=?').get(imported.botId) as any;
+  const note = imported.eventRoutinesToReconnect[0].note;
+  assert.match(note, /Connect GitHub.*before enabling the routine/);
+  const shown = async () => (await (await app.request(`/api/bots/${imported.botId}/routines`, { headers: { cookie } })).json()).routines[0];
+  // Fail even on transient writes of the former cosmetic error, not just the final row.
+  db.exec(`CREATE TEMP TRIGGER no_import_pause_failure BEFORE UPDATE OF activation_error ON routines
+    WHEN NEW.id='${routine.id}' AND NEW.activation_error LIKE '%pause failed%'
+    BEGIN SELECT RAISE(ABORT,'Imported routine received pause failure'); END`);
+  try {
+    for (let pass = 0; pass < 2; pass++) {
+      await initTriggers(() => {});
+      await retryPendingEventRoutines();
+      assert.equal(row(routine.id).activation_error, null);
+      assert.equal(row(routine.id).activation_target, null);
+      assert.equal(row(routine.id).enabled, 0);
+      assert.equal((await shown()).importReconnectNote, note);
+    }
+    // Also settle persisted enable intent with the import-specific guidance.
+    db.prepare('UPDATE routines SET activation_target=1 WHERE id=?').run(routine.id);
+    await retryPendingEventRoutines(); await retryPendingEventRoutines();
+    assert.equal(row(routine.id).activation_target, null);
+    assert.equal(row(routine.id).activation_error, note);
+    const enable = await toggle(routine.id, true);
+    assert.equal(enable.status, 502);
+    assert.equal((await enable.json()).error, note);
+    assert.equal((await toggle(routine.id, false)).status, 200);
+    assert.equal(row(routine.id).activation_error, null);
+    assert.equal((await shown()).importReconnectNote, note);
+  } finally { db.exec('DROP TRIGGER no_import_pause_failure'); }
+});
+
+test('AF-C: exhausted pause retries remain paused locally and explain how to finish pausing', async () => {
+  fixture('pause-cap', 1);
+  db.prepare("UPDATE routines SET schedule='event:GITHUB_PULL_REQUEST_EVENT',activation_target=0,activation_attempts=11 WHERE id='pause-cap'").run();
+  const disable = mock.method(client.triggers, 'disable', async () => { throw Error('unavailable'); });
+  await retryPendingEventRoutines();
+  const final = row('pause-cap');
+  assert.equal(final.enabled, 0); assert.equal(final.activation_target, null);
+  assert.equal(final.activation_attempts, 12); assert.equal(final.activation_retry_at, null);
+  assert.equal((await listed('pause-cap')).activationError, 'Paused locally, but could not pause GitHub events. Reconnect the app, then pause the routine again.');
+  assert.doesNotMatch(final.activation_error, /turn the routine on/);
+  const calls = disable.mock.callCount();
+  await retryPendingEventRoutines(Date.now() + 86400_000);
+  await initTriggers(() => {});
+  assert.equal(disable.mock.callCount(), calls);
 });

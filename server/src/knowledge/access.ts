@@ -11,6 +11,8 @@ export interface ManagementContext {
     unattended: boolean;
     actor: string;
     reads: Map<string, string>;
+    partialReads?: ReadonlyMap<string, { proof: string; visible: string[] }>;
+    onRead?: (read: { key: string; proof: string; value: string }) => void;
     guard?: () => void;
     iteration?: number;
 }
@@ -30,7 +32,9 @@ export function assertWritable(userId: string, botId: string) {
 export function recordRead(userId: string, botId: string, kind: string, id: string, revision: number, value: string, jobId?: string, resource = '') {
     const ctx = managementContext();
     const digest = hash(value);
-    ctx?.reads.set(`${kind}:${id}:${resource}`, `${revision}:${digest}`);
+    const key = `${kind}:${id}:${resource}`, proof = `${revision}:${digest}`;
+    ctx?.reads.set(key, proof);
+    ctx?.onRead?.({ key, proof, value });
     const runId = jobId ?? ctx?.jobId;
     if (runId && db.prepare('SELECT 1 FROM agent_jobs WHERE id=? AND bot_id=? AND user_id=?').get(runId, botId, userId))
         recordContextReceipt({ userId, botId, jobId: runId, kind, sourceId: id, revision, hash: digest });
@@ -39,7 +43,10 @@ export function recordRead(userId: string, botId: string, kind: string, id: stri
 }
 export function requireRead(kind: string, id: string, revision: number, value: string, resource = '') {
     const ctx = managementContext();
-    if (!ctx || ctx.reads.get(`${kind}:${id}:${resource}`) !== `${revision}:${hash(value)}`)
+    const key = `${kind}:${id}:${resource}`, proof = `${revision}:${hash(value)}`;
+    if (ctx?.reads.get(key) !== proof && ctx?.partialReads?.get(key)?.proof === proof)
+        throw new KnowledgeError('Only part of the current target was returned. Use a targeted patch or read it fully before replacing it', 409);
+    if (!ctx || ctx.reads.get(key) !== proof)
         throw new KnowledgeError('Read the current target during this operation before modifying it', 409);
 }
 export type Scope = 'private' | 'project' | 'account';

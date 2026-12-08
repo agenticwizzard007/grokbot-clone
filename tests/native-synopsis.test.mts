@@ -21,6 +21,8 @@ const delivery=await import('../server/src/deliverables/delivery.js');
 const {publishNativeEvent}=await import('../server/src/native/events.js');
 const {appendRow}=await import('../server/src/store.js');
 const {checkinsApi}=await import('../server/src/routes-proactive.js');
+const flags=await import('../server/src/lib/flags.js');
+const defaultsOn=(userId:string)=>flags.setOverride(userId,'proactive_default_checkins','on');
 const {Hono}=await import('hono');
 const app=new Hono().route('/api/checkins',checkinsApi);
 const at=(date:string)=>Date.parse(date);
@@ -260,4 +262,117 @@ test('synopsis freezes pending human-review metadata without raw source text or 
  db.prepare("INSERT INTO native_consumer_cursors(user_id,consumer,seq,updated_at) VALUES(?,'coordination-human-reviewed',?,?)").run(f.userId,latest,Date.now());
  const next=create(f,'manual:pending-human-reviewed');const after=await complete(f,next);
  assert.ok(!after.gaps.some((g:string)=>g.includes('await Quinn review')));assert.ok(reports.getSynopsis(f.userId,id).gaps.some((g:string)=>g.startsWith('2 human conversation')));
+});
+
+test('AF-C default check-ins stay opt-in while proactive_default_checkins is off', async()=>{
+ assert.equal(flags.FLAGS.proactive_default_checkins,'off');
+ const f=fixture();
+ db.prepare("UPDATE bot_setups SET onboarding_status='active' WHERE bot_id=?").run(f.bot.id);
+ await tick('2026-12-01T10:00:00Z');await tick('2026-12-02T09:00:00Z');
+ assert.equal(db.prepare('SELECT 1 FROM proactivity WHERE user_id=?').get(f.userId),undefined);
+ assert.equal(p.getCheckins(f.userId).enabled,false);assert.equal(count(f),0);
+ // Log mode records nothing new and also behaves as off.
+ flags.setOverride(f.userId,'proactive_default_checkins','log');
+ await tick('2026-12-03T10:00:00Z');
+ assert.equal(db.prepare('SELECT 1 FROM proactivity WHERE user_id=?').get(f.userId),undefined);
+ flags.setOverride(f.userId,'proactive_default_checkins',null);
+});
+
+test('AF-C default check-ins initialize an active primary once, deliver next day and preserve owner pause', async()=>{
+ const f=fixture();defaultsOn(f.userId);
+ db.prepare("UPDATE bot_setups SET onboarding_status='active' WHERE bot_id=?").run(f.bot.id);
+ assert.equal(db.prepare('SELECT 1 FROM proactivity WHERE user_id=?').get(f.userId),undefined);
+ await tick('2026-12-01T10:00:00Z');
+ const initial=db.prepare('SELECT * FROM proactivity WHERE user_id=?').get(f.userId) as any;
+ assert.equal(initial.enabled,1);assert.equal(initial.times,'["09:00"]');assert.equal(initial.discovered_local,'2026-12-01 10:00');
+ assert.equal(count(f),0,'no historic report burst on first initialization');
+ await tick('2026-12-02T09:00:00Z');
+ assert.equal(count(f),1);assert.equal(reports.getSynopsis(f.userId,rows(f)[0].id).delivery?.status,'delivered');
+ p.setCheckins(f.userId,{enabled:false});
+ await tick('2026-12-03T09:00:00Z');assert.equal(count(f),1);assert.equal(p.getCheckins(f.userId).enabled,false);
+});
+
+test('AF-C defaults wait for primary activation and retain custom schedules and timezone', async()=>{
+ const draft=fixture(),custom=fixture();defaultsOn(draft.userId);defaultsOn(custom.userId);
+ db.prepare("UPDATE bot_setups SET onboarding_status='interviewing',confirmed_at=NULL WHERE bot_id=?").run(draft.bot.id);
+ db.prepare('UPDATE users SET timezone=? WHERE id=?').run('America/New_York',draft.userId);
+ schedule(custom,'2026-12-01T08:00:00Z',{enabled:false,times:['15:30'],timezone:'Asia/Tokyo'});
+ await tick('2026-12-01T10:00:00Z');
+ assert.equal(db.prepare('SELECT 1 FROM proactivity WHERE user_id=?').get(draft.userId),undefined);
+ db.prepare("UPDATE bot_setups SET onboarding_status='active' WHERE bot_id=?").run(draft.bot.id);
+ await tick('2026-12-01T11:00:00Z');
+ assert.equal(p.getCheckins(draft.userId).timezone,'America/New_York');
+ assert.equal(p.getCheckins(draft.userId).enabled,true);
+ assert.deepEqual(p.getCheckins(custom.userId).times,['15:30']);assert.equal(p.getCheckins(custom.userId).enabled,false);
+ p.setCheckins(draft.userId,{enabled:false});
+});
+
+test('AF-C check-ins with no account zone use the owner routine zone instead of UTC', async()=>{
+ const f=fixture();defaultsOn(f.userId);
+ db.prepare("UPDATE bot_setups SET onboarding_status='active' WHERE bot_id=?").run(f.bot.id);
+ db.prepare('UPDATE users SET timezone=NULL WHERE id=?').run(f.userId);
+ db.prepare("INSERT INTO routines(id,bot_id,name,prompt,schedule,timezone,enabled,created_at) VALUES(?,?,'Morning brief','Brief me.','0 8 * * *','Asia/Tokyo',1,?)").run(`tz-${f.userId}`,f.bot.id,Date.now());
+ assert.deepEqual([p.getCheckins(f.userId).timezone,p.getCheckins(f.userId).timezoneSource],['Asia/Tokyo','routine']);
+ await tick('2026-12-01T10:00:00Z');
+ assert.equal((db.prepare('SELECT timezone FROM proactivity WHERE user_id=?').get(f.userId) as any).timezone,'Asia/Tokyo');
+ // 09:00 in Tokyo is 00:00 UTC; nothing fires at 09:00 UTC.
+ await tick('2026-12-02T00:00:00Z');assert.equal(count(f),1);
+ await tick('2026-12-02T09:00:00Z');assert.equal(count(f),1);
+ // A later explicit account zone replaces the inferred one.
+ assert.equal(p.adoptAccountTimezone(f.userId,'Europe/London',at('2026-12-02T10:00:00Z')),true);
+ assert.equal(p.getCheckins(f.userId).timezone,'Europe/London');
+ // Event routines (UTC by default) and accounts without routines still fall back to UTC.
+ const g=fixture();db.prepare('UPDATE users SET timezone=NULL WHERE id=?').run(g.userId);
+ db.prepare("INSERT INTO routines(id,bot_id,name,prompt,schedule,timezone,enabled,created_at) VALUES(?,?,'Mail','x','event:GMAIL_NEW_GMAIL_MESSAGE','UTC',1,?)").run(`tz-${g.userId}`,g.bot.id,Date.now());
+ assert.equal(p.getCheckins(g.userId).timezoneSource,'utc_fallback');
+ p.setCheckins(f.userId,{enabled:false});
+});
+
+test('AF-C the per-minute tick scans recent messages only for an account with a due slot', async()=>{
+ const f=fixture();schedule(f,'2026-12-10T09:30:00Z');
+ const original=db.prepare.bind(db);let scans=0;
+ const spy=mock.method(db,'prepare',(sql:string)=>{if(sql.includes("json_extract(r.body,'$.role')='user'"))scans++;return original(sql);});
+ try{
+  await tick('2026-12-10T10:00:00Z');await tick('2026-12-10T10:01:00Z');
+  assert.equal(scans,0,'no due slot: no message scan');
+  await tick('2026-12-11T09:00:00Z');
+  assert.equal(scans,1,'a due slot checks for a recent human conversation once');
+  assert.equal(count(f),1);
+ }finally{spy.mock.restore();p.setCheckins(f.userId,{enabled:false});}
+});
+
+test('AF-C flag rollback stops default-created schedules while owner preferences keep working', async()=>{
+ const f=fixture();defaultsOn(f.userId);
+ db.prepare("UPDATE bot_setups SET onboarding_status='active' WHERE bot_id=?").run(f.bot.id);
+ await tick('2026-12-20T10:00:00Z');
+ const pref=()=>db.prepare('SELECT * FROM proactivity WHERE user_id=?').get(f.userId) as any;
+ assert.equal(pref().default_created,1);
+ flags.setOverride(f.userId,'proactive_default_checkins','off');
+ assert.equal(p.getCheckins(f.userId).enabled,false);
+ await tick('2026-12-21T09:00:00Z');await tick('2026-12-22T09:00:00Z');
+ assert.equal(pref().discovered_local,'2026-12-20 10:00');
+ assert.equal(count(f),0);
+ assert.equal(db.prepare('SELECT 1 FROM proactive_due_slots WHERE user_id=?').get(f.userId),undefined);
+ p.setCheckins(f.userId,{enabled:true},at('2026-12-22T10:00:00Z'));
+ assert.equal(pref().default_created,0);assert.equal(p.getCheckins(f.userId).enabled,true);
+ await tick('2026-12-23T09:00:00Z');assert.equal(count(f),1);
+ p.setCheckins(f.userId,{enabled:false});
+});
+
+test('AF-C flag rollback also holds already-admitted default reports during recovery', async()=>{
+ const f=fixture();defaultsOn(f.userId);
+ db.prepare("UPDATE bot_setups SET onboarding_status='active' WHERE bot_id=?").run(f.bot.id);
+ await tick('2026-12-24T10:00:00Z');
+ const id=create(f,'2026-12-25 09:00',at('2026-12-25T09:00:00Z'));
+ flags.setOverride(f.userId,'proactive_default_checkins','off');
+ await reports.resumeSynopses(at('2026-12-25T09:01:00Z'));
+ assert.equal(rows(f)[0].artifact_id,null);assert.equal(rows(f)[0].delivered_at,null);
+ // Dispatch rechecks permission even if materialization had finished before rollback.
+ await reports.materializeSynopsis(f.userId,id);
+ await reports.dispatchSynopsis(f.userId,id);
+ assert.equal(rows(f)[0].delivered_at,null);
+ p.setCheckins(f.userId,{enabled:true},at('2026-12-25T09:02:00Z'));
+ await reports.resumeSynopses(at('2026-12-25T09:03:00Z'));
+ assert.ok(rows(f)[0].delivered_at);
+ p.setCheckins(f.userId,{enabled:false});
 });

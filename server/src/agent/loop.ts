@@ -135,7 +135,7 @@ const queues = new Map<string, Promise<void>>();
 const aborts = new Map<string, AbortController>();
 const running = new Map<string, Trigger>();
 const activeJobs = new Map<string, string>();
-const completions = new Map<string, {status:string;finalText:string;iterations:number;generation:number;model:string;provider:string;messagesSnapshot:any[];systemPrompt?:string;contextWindow?:number;temporary:boolean;foregroundEpoch:number;sourceSnapshot:ReturnType<typeof learningSourceSnapshot>}>();
+const completions = new Map<string, {status:string;finalText:string;failureCode?:string;iterations:number;generation:number;model:string;provider:string;messagesSnapshot:any[];systemPrompt?:string;contextWindow?:number;temporary:boolean;foregroundEpoch:number;sourceSnapshot:ReturnType<typeof learningSourceSnapshot>}>();
 const modelSnapshots = new WeakMap<ToolCtx,{systemPrompt:string;contextWindow?:number;model:string;provider:string;contextRevision:string}>();
 const scheduledJobs = new Set<string>();
 const jobControllers = new Map<string, AbortController>();
@@ -363,7 +363,7 @@ export async function dispatchJobCompletions(jobId?:string) {
    acknowledgeJobCompletion(userId,sourceJobId,'coordination');
   }catch{deferJobCompletion(userId,sourceJobId,'coordination');console.error('[coordination] completion deferred for recovery');}
   if(item.learningReady)try {
-   await withUsage({userId,botId,jobId:sourceJobId,kind:'background_review'},()=>onLearningTurn({userId,botId,jobId:sourceJobId,triggerType:trigger.workflowId?'workflow':trigger.proactiveSlotKey?'checkin':trigger.type,depth:trigger.type==='bot'?trigger.depth:0,...completion} as Parameters<typeof onLearningTurn>[0]));
+   await withUsage({userId,botId,jobId:sourceJobId,kind:'background_review'},()=>onLearningTurn({userId,botId,jobId:sourceJobId,triggerType:trigger.workflowId?'workflow':trigger.coordinationWakeId?'coordination':trigger.proactiveSlotKey?'checkin':trigger.type,depth:trigger.type==='bot'?trigger.depth:0,...completion} as Parameters<typeof onLearningTurn>[0]));
    acknowledgeJobCompletion(userId,sourceJobId,'learning');
   }catch{deferJobCompletion(userId,sourceJobId,'learning');console.error('[learning] completion deferred for recovery');}
  }
@@ -517,6 +517,7 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
   const stopGates = newStopGateTurn();
   let outcome: 'completed' | 'waiting' | 'interrupted' | 'failed' = 'completed';
   let finalText = '';
+  let failureCode: string | undefined;
   let iterations = 0;
   let foregroundEpoch=learningForegroundEpoch(userId,botId);
   let admitted = false;
@@ -833,6 +834,10 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
     // Internal failure metadata (MPR-03.1): only logged. The notice, its copy and retries stay as they are.
     const original = e instanceof TurnRetryEnd && e.original !== undefined ? e.original : e;
     const failure = failureCause(ctrl.signal.aborted ? ctrl.signal.reason ?? e : original, { streamedText: replyShown.has(ctx), toolDispatched: toolRows.length > 0 });
+    // Persist only a bounded category, never provider error text or credentials.
+    failureCode = typeof original?.message === 'string' && original.message.includes('CLI returned neither a reply nor an action') ? 'empty_cli_envelope'
+      : typeof original?.message === 'string' && original.message.includes('CLI returned an invalid Swarm response') ? 'invalid_cli_envelope'
+      : failure?.cause ?? 'unknown';
     noteRoutineFailure(jobId, failure); // S8: the routine run's cause, read once by onJobFinished
     noteRunFailure(userId, botId, jobId, failure?.cause); // S16 per_bot_binding on: a signed-out plan run can say B11.3 once fixed
     // Plan limit hold (MPR-03.3), off by default. With plan_limit_hold on the notice names the limit and its reset
@@ -898,7 +903,7 @@ async function runScopedTurn(botId: string, trigger: Trigger, jobId: string, ctr
         emitBot(botId);
         setLive(botId, { isRunning: false, activity: null, awaiting: null, startedAt: null });
       }
-      if (!parked) completions.set(jobId,{status:outcome,finalText,iterations,generation:bot.generation,model:modelFor(bot.model),provider:llmProvider(),messagesSnapshot:loadHistory(botId),temporary:!!bot.parent_bot_id,foregroundEpoch,sourceSnapshot:learningSourceSnapshot(botId,bot.generation),...modelSnapshots.get(ctx)});
+      if (!parked) completions.set(jobId,{status:outcome,finalText,...(failureCode?{failureCode}:{}),iterations,generation:bot.generation,model:modelFor(bot.model),provider:llmProvider(),messagesSnapshot:loadHistory(botId),temporary:!!bot.parent_bot_id,foregroundEpoch,sourceSnapshot:learningSourceSnapshot(botId,bot.generation),...modelSnapshots.get(ctx)});
       if (stillPending) emitBot(botId);
     }
   }

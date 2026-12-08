@@ -214,6 +214,13 @@
       "dependencies": [
         "native_notifications"
       ]
+    },
+    {
+      "feature": "proactive_default_checkins",
+      "desired": "off",
+      "owner": "C",
+      "probe": "Opt-in remains the default; enabling the flag initializes a safe daily synopsis for an active primary, and rollback stops default-created schedules",
+      "dependencies": []
     }
   ],
   "boot": {

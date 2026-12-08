@@ -24,15 +24,20 @@ try{
  browser=await chromium.launch({executablePath:process.env.CHROME_PATH||'/usr/bin/google-chrome',args:['--no-sandbox']});
  const context=await browser.newContext({viewport:{width:1440,height:1000}});await context.addCookies([{name:'swarm_session',value:'synopsis-browser-token',url:base}]);
  const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(String(e)));page.setDefaultTimeout(15000);
+ const showSynopses=async()=>{
+  if(!await page.locator('section[aria-label="Daily synopses"]').isVisible())await page.getByRole('button',{name:'Daily synopses',exact:true}).click();
+ };
  const openSynopses=async()=>{
   await page.locator('.sidebar').getByRole('button',{name: /^Tasks(?: \d|$)/}).click();
   await page.getByRole('navigation',{name:'Work sections'}).getByRole('button',{name:'Artifacts',exact:true}).click();
-  await page.getByRole('button',{name:'Daily synopses',exact:true}).click();
+  await showSynopses();
  };
  // Keep the account unset while checking the UTC fallback; the explicit picker save follows below.
+ await page.route('**/api/account/timezone',route=>route.abort());
  await page.route('**/api/auth/me',route=>route.request().method()==='PATCH'?route.abort():route.continue());
  await page.goto(base);await openSynopses();
  const panel=page.locator('section.synopsis-panel[aria-label="Daily synopses"]'),toggle=panel.getByRole('checkbox',{name:'Scheduled daily synopsis',exact:true});
+ // proactive_default_checkins ships off, so a new account's schedule stays opt-in.
  await toggle.waitFor();assert.equal(await toggle.isChecked(),false);await panel.getByText(/UTC fallback: account timezone unavailable/).waitFor();
  await toggle.click();await until(async()=>(await api('/checkins')).enabled&&await toggle.isChecked(),'schedule enabled');await toggle.click();await until(async()=>!(await api('/checkins')).enabled&&!await toggle.isChecked(),'schedule disabled');
  await panel.getByRole('button',{name:'Prepare today’s synopsis',exact:true}).click();await until(async()=>(await api('/checkins/reports')).reports[0]?.delivery?.status==='delivered','offline factual report');
@@ -48,6 +53,7 @@ try{
  assert.notEqual(await panel.locator('.synopsis-source').innerText(),'from your team’s records','sources are named once a synopsis exists');
  // R2F-017: changing the account time zone in Settings refreshes the open synopsis line without Refresh.
  await page.unroute('**/api/auth/me');
+ await page.unroute('**/api/account/timezone');
  await page.evaluate(()=>{location.hash='#settings/account';});
  await page.getByRole('button',{name: /^Time zone:/}).click();
  await page.getByRole('combobox',{name:'Search time zones',exact:true}).fill('London');
@@ -66,10 +72,10 @@ try{
  await page.getByRole('navigation',{name:'Work sections'}).waitFor();
  assert.equal(new URL(page.url()).hash,'#reports');
  await page.waitForFunction(()=>document.title==='Artifacts · Swarm');
- await page.getByRole('button',{name:'Daily synopses',exact:true}).click();
+ await showSynopses();
  await panel.scrollIntoViewIfNeeded();assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'synopsis fits phone');
  await page.screenshot({path:path.join(evidence,'synopsis-mobile.png'),fullPage:true});assert.deepEqual(errors,[]);
  fs.writeFileSync(path.join(evidence,'result.json'),JSON.stringify({passed:true,reportId:before.id,attempts:report.report.delivery.attempts.length}));
- console.log('PASS synopsis browser: disabled defaults, visible UTC fallback, enable/disable preservation, model-free factual report, repeated-click identity, receipt and mobile layout');
+ console.log('PASS synopsis browser: opt-in defaults with proactive_default_checkins off, visible UTC fallback, enable/disable preservation, model-free factual report, repeated-click identity, receipt and mobile layout');
 }catch(error){fs.writeFileSync(path.join(evidence,'server.log'),logs.join(''));if(browser){const page=browser.contexts().flatMap(c=>c.pages())[0];if(page)await page.screenshot({path:path.join(evidence,'failure.png'),fullPage:true}).catch(()=>{});}throw error;}
 finally{await browser?.close();for(const child of children.reverse())child.kill('SIGTERM');fs.rmSync(temp,{recursive:true,force:true});}

@@ -30,6 +30,8 @@ import {
   recentRunResults, selfCapLimit, sendOwnerNotice, parseLimitSchedule, isLimitScheduleFor,
 } from './routine-limits.js';
 export { parseLimitSchedule, isLimitScheduleFor };
+import { settleCheckCursor } from './routines/checks.js';
+import { eventAppName } from './lib/event-app.js';
 import { TurnRetryEnd } from './agent/turn-retry.js';
 import type { NoticeBody, RowBody } from './types.js';
 
@@ -41,6 +43,8 @@ addColumn('routine_executions', 'retry_of', 'TEXT');
 addColumn('routine_executions', 'admitted_input', 'TEXT');
 addColumn('routine_executions', 'failure_signature', 'TEXT');
 addColumn('routine_executions', 'recovery_notice', 'INTEGER');
+// When accepted event work started waiting for a disconnected app subscription.
+addColumn('routine_executions', 'disconnected_since', 'INTEGER');
 db.exec("CREATE INDEX IF NOT EXISTS routine_execution_held ON routine_executions(hold_until) WHERE status='queued' AND hold_until IS NOT NULL");
 addColumn('routines', 'limit_cleared_through', 'INTEGER');
 // Capture reset events in the same transaction that clears a hold. Replacing the hold later cannot erase the promise.
@@ -67,6 +71,7 @@ export const RESTART_CLEAN_NOTE = 'Restarted after Swarm restarted. Nothing had 
 export const RESTART_WRITES_NOTE = 'Stopped by a Swarm restart. Some steps may have run. Check before running it again.';
 export const busyNote = (bot: string) => `Waiting to start: ${bot} is busy with another task.`;
 export const busySkippedNote = (bot: string) => `Skipped: ${bot} was busy for an hour.`;
+export const disconnectedSkippedNote = (app: string) => `Canceled: ${app} stayed disconnected for 24 hours. Reconnect it, then turn the routine on.`;
 export const SELF_CAP_TEXT = 'Stopped this routine run: it used more than 3 times what its recent runs used.';
 
 const clock = displayTime;
@@ -182,7 +187,7 @@ export function noteRoutineFailure(jobId: string, failure: Partial<FailureClass>
 interface ExecRow {
   id: string; user_id: string; bot_id: string; routine_id: string; routine_name: string; job_id: string | null; kind: string; status: string;
   fire_key: string; occurrence_key: string | null; definition_rev: number | null; report_state: string | null; history_note: string | null;
-  hold_reason: string | null; hold_until: number | null; hold_since: number | null; hold_count: number; retry_of: string | null; created_at: number;
+  hold_reason: string | null; hold_until: number | null; hold_since: number | null; disconnected_since: number | null; hold_count: number; retry_of: string | null; created_at: number;
 }
 const execRow = (id: string) => db.prepare('SELECT * FROM routine_executions WHERE id=?').get(id) as ExecRow | undefined;
 const appendNote = (prior: string | null, note: string) => prior && !prior.includes(note) ? `${prior} ${note}` : note;
@@ -244,7 +249,7 @@ function insertRetry(run: ExecRow, at: number, note: string, reason: string, tim
     // Old deployments already persisted the trigger in agent_jobs. Preserve it on upgrade too.
     const prior = (run.job_id ? db.prepare('SELECT trigger FROM agent_jobs WHERE id=?').get(run.job_id) : undefined) as { trigger: string } | undefined;
     db.prepare('UPDATE routine_executions SET admitted_input=? WHERE id=?').run(snapshot.admitted_input ?? prior?.trigger ?? null, id);
-    db.prepare('UPDATE routine_check_state SET pending_run_id=? WHERE user_id=? AND pending_run_id=?').run(id, run.user_id, run.id);
+    db.prepare('UPDATE routine_check_state SET pending_run_id=?,updated_at=? WHERE user_id=? AND routine_id=? AND pending_run_id=?').run(id, time, run.user_id, run.routine_id, run.id);
   }
   return changes ? id : null;
 }
@@ -255,8 +260,8 @@ function maybePause(run: ExecRow, signature: string, reason: string, mode: FlagM
   if (streak < PAUSE_AFTER_FAILURES) return;
   observe({ flag: FLAG, kind: 'failure_streak', decision: mode === 'on' ? 'pause' : 'would_pause', userId: run.user_id, botId: run.bot_id, detail: { routineId: run.routine_id, runId: run.id, signature, streak } });
   if (mode !== 'on') return;
-  if (!db.prepare('UPDATE routines SET enabled=0 WHERE id=? AND bot_id=? AND enabled=1').run(run.routine_id, run.bot_id).changes) return;
-  try { runtime.unschedule?.(run.routine_id); } catch { /* the disabled row is never admitted */ }
+  if (!db.prepare("UPDATE routines SET enabled=0,activation_target=CASE WHEN schedule LIKE 'event:%' THEN 0 ELSE activation_target END WHERE id=? AND bot_id=? AND enabled=1").run(run.routine_id, run.bot_id).changes) return;
+  try { void Promise.resolve(runtime.unschedule?.(run.routine_id)).catch(() => {}); } catch { /* persisted pause is retried by trigger reconciliation */ }
   appendRow(run.bot_id, 'notice', { type: 'notice', tone: 'warn', audience: 'user', text: pausedText(reason) });
 }
 
@@ -390,14 +395,31 @@ function admitHeld(id: string, time: number): boolean {
     const run = execRow(id);
     if (!run || run.status !== 'queued' || run.hold_until === null || run.hold_until > time) return false;
     const routine = db.prepare('SELECT r.*,b.name bot FROM routines r JOIN bots b ON b.id=r.bot_id WHERE r.id=? AND b.id=? AND b.user_id=?').get(run.routine_id, run.bot_id, run.user_id) as any;
-    if (!routine || !routine.enabled && run.kind !== 'test') { // tests may run a paused schedule
-      db.prepare("UPDATE routine_executions SET status='cancelled',hold_until=NULL,finished_at=? WHERE id=? AND status='queued'").run(time, id);
+    if (!routine || (routine.activation_target ?? routine.enabled) === 0 && run.kind !== 'test') { // tests may run a paused schedule
+      // An event routine that gave up reconnecting explains why its waiting run was canceled.
+      const note = routine?.activation_target == null && String(routine?.schedule ?? '').startsWith('event:') ? routine?.activation_error ?? null : null;
+      db.prepare("UPDATE routine_executions SET status='cancelled',history_note=COALESCE(?,history_note),hold_until=NULL,finished_at=? WHERE id=? AND status='queued'").run(note, time, id);
+      settleCheckCursor(run.user_id, id);
       return false;
     }
+    // A disconnected event subscription is not an owner pause. Keep its accepted
+    // work pending while the trigger reconciler restores delivery, but not forever.
+    if (!routine.enabled && run.kind !== 'test') {
+      const since = run.disconnected_since ?? time;
+      if (time - since >= MAX_UNKNOWN_HOLD_MS) {
+        db.prepare("UPDATE routine_executions SET status='cancelled',history_note=?,hold_until=NULL,finished_at=? WHERE id=? AND status='queued'")
+          .run(disconnectedSkippedNote(eventAppName(routine.schedule)), time, id);
+        settleCheckCursor(run.user_id, id);
+        observe({ flag: FLAG, kind: 'disconnected_hold', decision: 'cancel', userId: run.user_id, botId: run.bot_id, detail: { runId: id, heldMs: time - since } });
+      } else db.prepare('UPDATE routine_executions SET hold_until=?,disconnected_since=? WHERE id=?').run(time + BUSY_RECHECK_MS, since, id);
+      return false;
+    }
+    if (run.disconnected_since !== null) db.prepare('UPDATE routine_executions SET disconnected_since=NULL WHERE id=?').run(id);
     if (run.hold_reason === 'busy' && botOccupied(run.bot_id)) {
       if (busyDecision(run.hold_since ?? time, time, true) === 'skip') {
         db.prepare("UPDATE routine_executions SET status='cancelled',history_note=?,hold_until=NULL,finished_at=? WHERE id=? AND status='queued'")
           .run(busySkippedNote(routine.bot), time, id);
+        settleCheckCursor(run.user_id, id);
       } else db.prepare('UPDATE routine_executions SET hold_until=? WHERE id=?').run(time + BUSY_RECHECK_MS, id);
       return false;
     }
@@ -406,11 +428,16 @@ function admitHeld(id: string, time: number): boolean {
     if (limitHold && limitHold.resetsAt === null) {
       if (time - (run.hold_since ?? time) >= MAX_UNKNOWN_HOLD_MS) {
         db.prepare("UPDATE routine_executions SET status='failed',hold_until=NULL,finished_at=? WHERE id=? AND status='queued'").run(time, id);
+        settleCheckCursor(run.user_id, id);
       } else db.prepare('UPDATE routine_executions SET hold_until=? WHERE id=?').run(time + PLAN_HOLD_RECHECK_MS, id);
       return false;
     }
     const saved = (db.prepare('SELECT admitted_input FROM routine_executions WHERE id=?').get(id) as { admitted_input: string | null }).admitted_input;
-    const input = saved ? JSON.parse(saved) : { name: routine.name, prompt: routine.prompt };
+    const original = db.prepare(`SELECT j.trigger FROM routine_execution_jobs x JOIN agent_jobs j ON j.id=x.job_id
+      WHERE x.run_id=? AND j.user_id=? AND j.bot_id=? AND json_extract(j.trigger,'$.type')='routine'
+        AND json_extract(j.trigger,'$.routineId')=? AND json_extract(j.trigger,'$.routineRunId')=?
+      ORDER BY j.created_at,j.id LIMIT 1`).get(run.retry_of ?? run.id, run.user_id, run.bot_id, run.routine_id, run.retry_of ?? run.id) as { trigger: string } | undefined;
+    const input = saved ? JSON.parse(saved) : original ? JSON.parse(original.trigger) : { name: run.routine_name, prompt: routine.prompt };
     const jobId = runtime.enqueue!(run.bot_id, { ...input, type: 'routine', routineId: run.routine_id, routineRunId: run.id });
     // A wait note (busy, usage limit) is stale once the run starts; retry and restart notes say why the row exists.
     db.prepare("UPDATE routine_executions SET hold_until=NULL,history_note=CASE WHEN hold_reason='busy' OR hold_reason LIKE 'usage_limit%' THEN NULL ELSE history_note END WHERE id=?").run(id);

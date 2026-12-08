@@ -114,6 +114,7 @@ CREATE TABLE IF NOT EXISTS knowledge_learning_reviews (
  iterations INTEGER NOT NULL DEFAULT 0, input_tokens INTEGER NOT NULL DEFAULT 0,
  output_tokens INTEGER NOT NULL DEFAULT 0, summary TEXT, error TEXT, claim TEXT);
 CREATE INDEX IF NOT EXISTS knowledge_reviews_queue ON knowledge_learning_reviews(status,created_at);
+CREATE INDEX IF NOT EXISTS knowledge_reviews_automatic ON knowledge_learning_reviews(user_id,reason,created_at);
 CREATE TABLE IF NOT EXISTS knowledge_memory_changes (
  id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
  bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
@@ -153,12 +154,18 @@ db.transaction(() => {
   // held schema and roll this replacement back; never invalidate that boundary.
   assertLegacyDatabaseFences(db);
 }).immediate();
+column('knowledge_learning_state','deferred_turn','TEXT');
+column('knowledge_learning_state','deferred_until','INTEGER NOT NULL DEFAULT 0');
+db.exec('DROP INDEX IF EXISTS knowledge_learning_deferred');
+db.exec('CREATE INDEX IF NOT EXISTS knowledge_learning_deferred_due ON knowledge_learning_state(deferred_until,bot_id) WHERE deferred_turn IS NOT NULL');
 column('knowledge_learning_state','skill_reset_job_id','TEXT');
 column('knowledge_learning_state','skill_reset_iteration','INTEGER');
 column('knowledge_skill_proposals','actor',"TEXT NOT NULL DEFAULT 'legacy'");
 column('knowledge_skill_proposals','source_versions',"TEXT NOT NULL DEFAULT '[]'");
 column('knowledge_learning_reviews','selected_model','TEXT');
 column('knowledge_learning_reviews','selected_provider','TEXT');
+column('knowledge_learning_reviews','input_block_key','TEXT');
+db.exec('CREATE INDEX IF NOT EXISTS knowledge_reviews_input_block ON knowledge_learning_reviews(user_id,bot_id,input_block_key) WHERE input_block_key IS NOT NULL');
 column('knowledge_learning_reviews','budget_input_tokens','INTEGER NOT NULL DEFAULT 0');
 column('knowledge_learning_reviews','usage_status',"TEXT NOT NULL DEFAULT 'unavailable'");
 
