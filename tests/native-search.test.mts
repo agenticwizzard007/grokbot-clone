@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
+import ts from 'typescript';
 import { nativeSearchObserver } from '../companion/cli-bridge.mjs';
 import { validateNativeSearch } from '../server/src/cli/native-search.js';
 
@@ -13,8 +14,16 @@ const { createBot } = await import('../server/src/bots.js');
 const { nativeSearchLog } = await import('../server/src/agent/native-search.js');
 const { listRows } = await import('../server/src/store.js');
 const { botActivity } = await import('../server/src/activity/events.js');
+const { hub } = await import('../server/src/lib/hub.js');
 db.prepare('INSERT INTO users(id,email,name,created_at) VALUES (?,?,?,?)').run('search_fixture', 'search@example.test', 'Search fixture', Date.now());
 after(() => { db.close(); fs.rmSync(temp, { recursive: true, force: true }); });
+
+test('the standalone bridge carries the same activity redactor as the server', () => {
+  const source = fs.readFileSync(new URL('../server/src/activity/redact.ts', import.meta.url), 'utf8');
+  const expected = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, removeComments: false } }).outputText;
+  const bridge = fs.readFileSync(new URL('../companion/cli-bridge.mjs', import.meta.url), 'utf8');
+  assert.ok(bridge.includes(expected + '// END activity redactor'), 'regenerate the standalone copy when the activity redactor changes');
+});
 
 test('Codex search updates retain queries, deduplicate phases, and ignore other tools', () => {
   const seen: any[] = [], progress: string[] = [];
@@ -76,6 +85,113 @@ test('native searches appear once in tool and activity logs and unfinished searc
   another.observe({ ...first, status: 'completed' });
   const calls = listRows(bot.id).filter(row => row.body.type === 'tool-call').map(row => (row.body as any).callId);
   assert.equal(new Set(calls).size, 3);
+});
+
+for (const provider of ['codex', 'claude']) test(`${provider}: native search results survive the runner, transport and persisted activity`, () => {
+  const bot = createBot('search_fixture', { name: `${provider} result fixture` });
+  const log = nativeSearchLog(bot.id, { audience: 'user' });
+  const seen: any[] = [];
+  const streamed: any[] = [];
+  const off = hub.subscribe('search_fixture', event => { if (event.type === 'activity' && event.event.botId === bot.id) streamed.push(event.event); });
+  const observe = nativeSearchObserver(provider, search => {
+    const validated = validateNativeSearch(search);
+    seen.push(validated); log.observe(validated);
+  });
+  const result = [{ type: 'text', text: 'Reference https://example.test/source?token=synthetic-secret' }];
+  if (provider === 'codex') {
+    observe({ type: 'item.started', item: { type: 'web_search', id: 'result', query: 'reference' } });
+    observe({ type: 'item.completed', item: { type: 'web_search', id: 'result', results: result } });
+  } else {
+    observe({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'WebSearch', id: 'result', input: { query: 'reference' } }] } });
+    observe({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'result', content: result }] } });
+  }
+  assert.match(seen.at(-1)?.result ?? '', /example.test\/source/);
+  assert.doesNotMatch(JSON.stringify(seen), /synthetic-secret/);
+  const activity = botActivity('search_fixture', bot.id);
+  assert.equal(activity.length, 1);
+  assert.match(activity[0].result ?? '', /example.test\/source/);
+  assert.match(activity[0].result ?? '', /\[redacted\]/);
+  assert.equal(activity[0].status, 'done');
+  off();
+  assert.equal(streamed.at(-1)?.result, activity[0].result);
+  assert.doesNotMatch(JSON.stringify(streamed), /synthetic-secret/);
+});
+
+test('search result validation bounds payloads and redacts structured secrets before storage truncation', () => {
+  assert.equal(validateNativeSearch({ id: 's', status: 'completed', result: { text: 'wrong transport type' } }), undefined);
+  const bot = createBot('search_fixture', { name: 'Failed search result' });
+  const result = JSON.stringify({ password: 'synthetic secret with spaces', text: 'Search unavailable. '.repeat(2000) });
+  nativeSearchLog(bot.id, { audience: 'user' }).observe({ id: 'failure', status: 'failed', result });
+  const event = botActivity('search_fixture', bot.id)[0];
+  assert.equal(event.status, 'error');
+  assert.equal(event.resultTruncated, true);
+  assert.match(event.result ?? '', /Search unavailable/);
+  assert.match(event.result ?? '', /\[redacted\]/);
+  assert.doesNotMatch(event.result ?? '', /synthetic secret/);
+});
+
+test('oversized search updates retain terminal status and bounded, redacted results', () => {
+  for (const status of ['completed', 'failed']) {
+    const bot = createBot('search_fixture', { name: `Oversized ${status}` });
+    const log = nativeSearchLog(bot.id, { audience: 'user' });
+    log.observe({ id: 'large', status: 'in_progress', query: 'reference' });
+    const result = JSON.stringify({ password: 'synthetic secret with spaces', text: 'Reference '.repeat(150_000) });
+    const update = validateNativeSearch({ id: 'large', status, result });
+    assert.equal(update?.status, status);
+    assert.ok(update!.result!.length <= 16_000);
+    assert.equal(update!.resultTruncated, true);
+    log.observe(update); log.close();
+    const event = botActivity('search_fixture', bot.id)[0];
+    assert.equal(event.status, status === 'completed' ? 'done' : 'error');
+    assert.equal(event.resultTruncated, true);
+    assert.match(event.result!, /Reference/);
+    assert.doesNotMatch(event.result!, /synthetic secret/);
+  }
+});
+
+test('the bridge caps every search result near the stored size and preserves structured redaction', () => {
+  let count = 0;
+  const observe = nativeSearchObserver('codex', search => {
+    count++;
+    assert.ok(search.result.length <= 16_000);
+    assert.equal(search.resultTruncated, true);
+    assert.doesNotThrow(() => JSON.parse(search.result), 'truncation keeps JSON fields intact for the existing redactor');
+    assert.doesNotMatch(validateNativeSearch(search)!.result!, /synthetic secret/);
+  });
+  const results = [{ password: 'synthetic secret '.repeat(2000), text: 'Reference '.repeat(2000) }];
+  for (let n = 0; n < 600; n++) observe({ type: 'item.completed', item: { type: 'web_search', id: `bounded_${n}`, results } });
+  assert.equal(count, 512);
+});
+
+for (const provider of ['codex', 'claude']) for (const structured of [false, true]) test(`${provider}: redact secrets straddling the search cut in ${structured ? 'structured' : 'plain'} text`, () => {
+  // The closing quote and provider-token suffix fall beyond the bridge's old cut.
+  const prefix = 'Reference '.repeat(structured ? 1596 : 1597) + 'text ';
+  for (const secret of ["password='synthetic secret with spaces that must all disappear'", 'ghp_123456789012345678901234567890123456']) {
+    const text = prefix + secret + ' trailing reference '.repeat(100);
+    const result = structured ? [{ text }] : text;
+    const seen: any[] = [];
+    const observe = nativeSearchObserver(provider, search => { if (search.status === 'completed') seen.push(search); });
+    if (provider === 'codex') observe({ type: 'item.completed', item: { type: 'web_search', id: 'cut', results: result } });
+    else {
+      observe({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'WebSearch', id: 'cut', input: { query: 'reference' } }] } });
+      observe({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'cut', content: result }] } });
+    }
+    assert.equal(seen.length, 1);
+    assert.equal(typeof seen[0].result, 'string', 'search output must reach the server');
+    assert.ok(seen[0].result.length <= 16_000);
+    assert.equal(seen[0].resultTruncated, true);
+    assert.match(seen[0].result, /Reference/);
+    assert.match(seen[0].result, /\[redacted\]/);
+    assert.doesNotMatch(seen[0].result, /synthetic|secret with|ghp_|123456/);
+    assert.doesNotMatch(validateNativeSearch(seen[0])!.result!, /synthetic|secret with|ghp_|123456/);
+    if (structured) assert.doesNotThrow(() => JSON.parse(seen[0].result));
+  }
+});
+
+test('native search with no provider payload explicitly reports unavailable results', () => {
+  const bot = createBot('search_fixture', { name: 'No search payload' });
+  nativeSearchLog(bot.id, { audience: 'user' }).observe({ id: 'empty', status: 'completed', query: 'reference' });
+  assert.match(botActivity('search_fixture', bot.id)[0].result ?? '', /provider did not return search results/i);
 });
 
 

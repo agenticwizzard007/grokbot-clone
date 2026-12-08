@@ -1187,25 +1187,164 @@ export function claudeReplyPreview(onText) {
   };
 }
 
+// BEGIN activity redactor: generated from server/src/activity/redact.ts.
+// This bridge is downloaded as one standalone file. A regression checks parity.
+/**
+ * Secret redaction for activity shown to people: tool arguments, results and
+ * run errors. Pure functions, shared by the server (before anything is stored
+ * or streamed) and the web app (defense in depth when rendering).
+ *
+ * Two passes: by key name (an object key or a `key=value` / `key: value` pair
+ * that names a secret) and by value pattern (well known token formats, bearer
+ * credentials, private keys, credentials inside URLs and connection strings).
+ */
+export const REDACTED = '[redacted]';
+/** Key names that always hold a secret. Matched against the whole key, case insensitive. */
+const SECRET_KEY = new RegExp([
+    String.raw `(?:x[_-]?)?api[_-]?key`, String.raw `apikey`, String.raw `(?:access|refresh|id|auth|bearer|session|csrf|xsrf|oauth|github|slack|bot|app|client|personal[_-]?access)?[_-]?token`,
+    String.raw `tokens?`, String.raw `secret`, String.raw `[a-z_-]*[_-]secret`, String.raw `client[_-]?secret`, String.raw `pass(?:word|wd|phrase)?`, String.raw `[a-z_-]*[_-]password`, String.raw `pwd`,
+    String.raw `authorization`, String.raw `proxy[_-]?authorization`, String.raw `auth`, String.raw `credentials?`, String.raw `(?:set[_-]?)?cookies?`, String.raw `session(?:[_-]?id)?`,
+    String.raw `private[_-]?key`, String.raw `priv[_-]?key`, String.raw `ssh[_-]?key`, String.raw `signing[_-]?key`, String.raw `secret[_-]?key`, String.raw `access[_-]?key(?:[_-]?id)?`, String.raw `encryption[_-]?key`,
+    String.raw `(?:auth(?:orization)?|verification|mfa|otp|2fa|one[_-]?time|sms|login|device|oauth)[_-]?code`, String.raw `otp`, String.raw `totp`, String.raw `pin`, String.raw `cvv`, String.raw `cvc`, String.raw `code[_-]?verifier`,
+    String.raw `connection[_-]?string`, String.raw `conn[_-]?str`, String.raw `database[_-]?url`, String.raw `db[_-]?url`, String.raw `dsn`, String.raw `signature`, String.raw `sig`, String.raw `webhook[_-]?secret`,
+].join('|'), 'i');
+const isSecretKey = (key) => new RegExp(`^(?:${SECRET_KEY.source})$`, 'i').test(key.trim());
+/** Value patterns that are secrets wherever they appear. */
+const VALUE_PATTERNS = [
+    // PEM private keys, whole block.
+    /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g,
+    // JSON Web Tokens.
+    /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g,
+    // Provider key formats.
+    /\b(?:sk|pk|rk)[-_](?:live|test|proj|ant|or)[-_][A-Za-z0-9_-]{8,}/g,
+    /\bsk-[A-Za-z0-9_-]{16,}/g,
+    /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}/g,
+    /\bgithub_pat_[A-Za-z0-9_]{20,}/g,
+    /\bglpat-[A-Za-z0-9_-]{16,}/g,
+    /\bxox[abposr]-[A-Za-z0-9-]{10,}/g,
+    /\bxapp-[A-Za-z0-9-]{10,}/g,
+    /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g,
+    /\bAIza[0-9A-Za-z_-]{30,}/g,
+    /\bya29\.[0-9A-Za-z_-]{20,}/g,
+    /\bxai-[A-Za-z0-9]{20,}/g,
+    /\bhf_[A-Za-z0-9]{20,}/g,
+    /\bnpm_[A-Za-z0-9]{30,}/g,
+    /\bshpat_[a-fA-F0-9]{20,}/g,
+    /\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}/g,
+];
+/** `Authorization: Bearer x`, `Cookie: a=b` and similar header lines. */
+const HEADER_LINE = /\b((?:proxy-)?authorization|cookie|set-cookie|x-api-key|api-key|x-auth-token)(\s*[:=]\s*)("?)[^\r\n"]+\3/gi;
+/** Bare bearer or basic credentials. */
+const SCHEME_CREDENTIAL = /\b(Bearer|Basic|Token)\s+[A-Za-z0-9._~+/=-]{8,}/g;
+/** Credentials in URLs and connection strings: scheme://user:password@host. */
+const URL_CREDENTIAL = /\b([a-z][a-z0-9+.-]*:\/\/)([^\s:/@"']+):([^\s@/"']+)@/gi;
+/** Secret query parameters. */
+const QUERY_SECRET = /([?&#](?:access_token|refresh_token|id_token|token|api_key|apikey|key|password|secret|client_secret|code|sig|signature|auth)=)[^&#\s"']+/gi;
+/** `key=value`, `key: value` and `"key": "value"` pairs in free text where the key names a secret. */
+const PAIR = new RegExp(String.raw `(["']?)\b(${SECRET_KEY.source})\1(\s*[:=]\s*)(["']?)([^\s"',;&}]+)\4`, 'gi');
+/** Redacts secrets in free text. */
+export function redactText(text) {
+    if (!text)
+        return text;
+    // Structured JSON needs key-aware redaction, including values with spaces.
+    try {
+        const parsed = JSON.parse(text);
+        if (parsed && typeof parsed === 'object')
+            return JSON.stringify(redactValue(parsed), null, 2);
+    }
+    catch { /* Continue with free-text patterns. */ }
+    let out = text;
+    for (const pattern of VALUE_PATTERNS)
+        out = out.replace(pattern, REDACTED);
+    out = out.replace(HEADER_LINE, (_m, name, sep, quote) => `${name}${sep}${quote}${REDACTED}${quote}`);
+    out = out.replace(SCHEME_CREDENTIAL, (_m, scheme) => `${scheme} ${REDACTED}`);
+    out = out.replace(URL_CREDENTIAL, (_m, scheme, user) => `${scheme}${user}:${REDACTED}@`);
+    out = out.replace(QUERY_SECRET, (_m, prefix) => `${prefix}${REDACTED}`);
+    // Quoted free-text secrets may contain whitespace or escaped quotes.
+    const quotedPair = new RegExp(String.raw `(["']?)\b(${SECRET_KEY.source})\1(\s*[:=]\s*)(["'])((?:\\.|(?!\4)[^\\])*)\4`, 'gi');
+    out = out.replace(quotedPair, (_m, q1, key, sep, q2) => `${q1}${key}${q1}${sep}${q2}${REDACTED}${q2}`);
+    out = out.replace(PAIR, (match, q1, key, sep, q2, value) => value === REDACTED || value.startsWith('[redacted') ? match : `${q1}${key}${q1}${sep}${q2}${REDACTED}${q2}`);
+    return out;
+}
+/** Redacts secrets in any JSON-like value: secret keys lose their value, strings pass through redactText. */
+export function redactValue(value, depth = 0) {
+    if (depth > 12)
+        return REDACTED;
+    if (typeof value === 'string')
+        return redactText(value);
+    if (Array.isArray(value))
+        return value.map(item => redactValue(item, depth + 1));
+    if (value && typeof value === 'object') {
+        const out = {};
+        for (const [key, item] of Object.entries(value)) {
+            out[key] = isSecretKey(key) && item !== null && item !== undefined && item !== '' && typeof item !== 'boolean'
+                ? REDACTED
+                : redactValue(item, depth + 1);
+        }
+        return out;
+    }
+    return value;
+}
+export { isSecretKey };
+// END activity redactor
+
+const SEARCH_RESULT_CHARS = 16_000;
+
+/** Keep already-redacted structured results valid JSON within the transport limit. */
+function boundedSearchJson(value, limit, depth = 0) {
+  const full = JSON.stringify(value);
+  if (full.length <= limit) return full;
+  if (typeof value === 'string') {
+    let low = 0, high = Math.min(value.length, limit - 2);
+    while (low < high) {
+      const mid = Math.ceil((low + high) / 2);
+      if (JSON.stringify(value.slice(0, mid)).length <= limit) low = mid; else high = mid - 1;
+    }
+    return JSON.stringify(value.slice(0, low));
+  }
+  if (depth >= 12 || !value || typeof value !== 'object') return 'null';
+  const array = Array.isArray(value), parts = [];
+  let size = 2;
+  for (const [key, item] of Object.entries(value)) {
+    const prefix = array ? '' : `${JSON.stringify(key)}:`;
+    const room = limit - size - (parts.length ? 1 : 0) - prefix.length;
+    if (room < 4) break;
+    const part = prefix + boundedSearchJson(item, room, depth + 1);
+    size += part.length + (parts.length ? 1 : 0); parts.push(part);
+  }
+  return (array ? '[' : '{') + parts.join(',') + (array ? ']' : '}');
+}
+
+function searchResultPayload(result) {
+  // Scrub the complete value before a cut can split a secret or its closing quote.
+  result = typeof result === 'string' ? redactText(result) : redactValue(result);
+  const text = typeof result === 'string' ? result : JSON.stringify(result);
+  if (text.length <= SEARCH_RESULT_CHARS) return { result: text };
+  let value = result;
+  if (typeof value === 'string') { try { value = JSON.parse(value); } catch { /* Plain provider text. */ } }
+  return { result: value && typeof value === 'object' ? boundedSearchJson(value, SEARCH_RESULT_CHARS) : text.slice(0, SEARCH_RESULT_CHARS), resultTruncated: true };
+}
+
 /** Native search is reporting only; Swarm action execution still goes through MCP. */
 export function nativeSearchObserver(provider, onSearch, onProgress) {
   const searches = new Map();
-  const report = (id, status, query) => {
+  const report = (id, status, query, result) => {
     if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,256}$/.test(id)) return;
     const previous = searches.get(id);
     if (!previous && searches.size >= 512) return;
     if (previous && previous.status !== 'in_progress') return;
     const search = { id, status, ...(typeof query === 'string' ? { query: query.slice(0, 2000) } : previous?.query !== undefined ? { query: previous.query } : {}) };
     if (JSON.stringify(search) === JSON.stringify(previous)) return;
+    // Retain at most 512 small metadata records, never completed result bodies.
     searches.set(id, search);
     if (!previous) onProgress?.('searching');
-    onSearch?.(search);
+    onSearch?.({ ...search, ...(status !== 'in_progress' && result != null ? searchResultPayload(result) : {}) });
   };
   return event => {
     if (provider === 'codex') {
       if (!['item.started', 'item.updated', 'item.completed'].includes(event?.type) || event.item?.type !== 'web_search') return;
       const item = event.item;
-      report(item.id, event.type === 'item.completed' ? (item.status === 'failed' ? 'failed' : 'completed') : 'in_progress', item.query ?? item.action?.query ?? item.action?.queries?.join('; '));
+      report(item.id, event.type === 'item.completed' ? (item.status === 'failed' ? 'failed' : 'completed') : 'in_progress', item.query ?? item.action?.query ?? item.action?.queries?.join('; '), item.results);
       return;
     }
     const partial = event?.type === 'stream_event' ? event.event : undefined;
@@ -1213,7 +1352,7 @@ export function nativeSearchObserver(provider, onSearch, onProgress) {
     if (!Array.isArray(event?.message?.content)) return;
     for (const block of event.message.content) {
       if (event.type === 'assistant' && block?.type === 'tool_use' && block.name === 'WebSearch') report(block.id, 'in_progress', block.input?.query);
-      if (event.type === 'user' && block?.type === 'tool_result' && searches.has(block.tool_use_id)) report(block.tool_use_id, block.is_error ? 'failed' : 'completed');
+      if (event.type === 'user' && block?.type === 'tool_result' && searches.has(block.tool_use_id)) report(block.tool_use_id, block.is_error ? 'failed' : 'completed', undefined, block.content);
     }
   };
 }

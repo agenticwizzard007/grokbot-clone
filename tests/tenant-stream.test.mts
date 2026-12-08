@@ -42,7 +42,7 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 export async function runGeneration(params, options) {
   if (params.webSearch === true) {
     options.onSearch?.({ id: 'search_fixture', status: 'in_progress', query: 'fixture sushi Prague' });
-    options.onSearch?.({ id: 'search_fixture', status: 'completed', query: 'fixture sushi Prague' });
+    options.onSearch?.({ id: 'search_fixture', status: 'completed', query: 'fixture sushi Prague', result: 'Source https://example.test/sushi?token=fixture-secret' });
   }
   const words = ${JSON.stringify(REPLY)};
   const live = { delta: typeof options.onTextDelta === 'function', progress: typeof options.onProgress === 'function', plain: options.plainProgress === true };
@@ -148,7 +148,8 @@ test('native search crosses the real isolated worker with reply previews off', a
     const seen: any[] = [];
     const result = await isolatedRunner.runGeneration(params({ webSearch, silent: true }), { ...base, onSearch: search => seen.push(search) });
     assert.equal(JSON.parse(result.text).text, REPLY.join(' '));
-    assert.deepEqual(seen, webSearch ? ['in_progress', 'completed'].map(status => ({ id: 'search_fixture', status, query: 'fixture sushi Prague' })) : []);
+    assert.deepEqual(seen, webSearch ? ['in_progress', 'completed'].map(status => ({ id: 'search_fixture', status, query: 'fixture sushi Prague',
+      ...(status === 'completed' ? { result: 'Source https://example.test/sushi?token=[redacted]' } : {}) })) : []);
     const sent = generationInput().at(-1);
     assert.equal(sent.params.webSearch, webSearch);
     assert.equal(sent.searchEvents, webSearch ? true : undefined);

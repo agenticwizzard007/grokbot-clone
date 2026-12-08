@@ -1185,6 +1185,74 @@ test('replacing a CLI bridge drops capabilities from the previous connection', a
 });
 
 
+test('bot model default follows the runtime binding instead of the account catalog', async () => {
+  const { setOverride } = await import('../server/src/lib/flags.js');
+  const { setBotBilling } = await import('../server/src/agent/binding.js');
+  setCodexModelReader(async () => ({ models: bundledCodex.models.filter((m: any) => m.slug === 'gpt-6.1-sol') }));
+  try {
+    await connect(alice); await choose(alice, 'claude');
+    const bot = createBot(alice, { name: 'Default model regression' });
+    setOverride(alice, 'per_bot_binding', 'on');
+    setBotBilling(alice, bot.id, 'plan_codex');
+    const read = (user = alice) => app.request(`/api/bots/${bot.id}/model-default`, { headers: { cookie: `swarm_session=${user}` } });
+    const response = await read();
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { provider: 'codex-cli', id: 'codex/gpt-6.1-sol', name: 'GPT-6.1-Sol' });
+    const actual = await withUsage({ userId: alice, botId: bot.id }, () => modelInfo(modelFor(null), true));
+    assert.equal(actual?.id, 'codex/gpt-6.1-sol');
+    assert.equal((await read(bob)).status, 404);
+    setBotBilling(alice, bot.id, null);
+    const claude = await (await read()).json();
+    const claudeActual = await withUsage({ userId: alice, botId: bot.id }, () => modelInfo(modelFor(null), true));
+    assert.equal(claude.provider, 'claude-cli'); assert.equal(claude.id, claudeActual?.id); assert.equal(claude.name, claudeActual?.name);
+    const accountDefault = await app.request('/api/models/default', { headers: { cookie: `swarm_session=${alice}` } });
+    assert.deepEqual(await accountDefault.json(), claude, 'new bots use the account default');
+    setBotBilling(alice, bot.id, 'api');
+    assert.deepEqual(await (await read()).json(), { provider: 'openrouter', id: 'api/default', name: 'api/default' });
+  } finally {
+    setOverride(alice, 'per_bot_binding', null);
+    setCodexModelReader(() => Promise.reject(new Error('Fixture: no bundled Codex model list'))); clearCliCatalog(alice);
+  }
+});
+
+test('draft model defaults follow the draft plan without mutating the saved bot', async () => {
+  const { setOverride } = await import('../server/src/lib/flags.js');
+  const { setBotBilling } = await import('../server/src/agent/binding.js');
+  setCodexModelReader(async () => ({ models: bundledCodex.models.filter((m: any) => m.slug === 'gpt-6.1-sol') }));
+  try {
+    await connect(alice); await choose(alice, 'claude');
+    const bot = createBot(alice, { name: 'Draft regression', model: 'codex/gpt-6.1-sol' });
+    const read = async (model: string) => (await app.request(`/api/bots/${bot.id}/model-default?model=${encodeURIComponent(model)}`, { headers: { cookie: `swarm_session=${alice}` } })).json();
+    setOverride(alice, 'per_bot_binding', 'on');
+    setBotBilling(alice, bot.id, null);
+    assert.equal((await read('claude/account-model')).provider, 'claude-cli');
+    assert.equal((await read('')).provider, 'claude-cli', 'clearing the draft uses the account default');
+    assert.equal((await read('codex/gpt-6.1-sol')).name, 'GPT-6.1-Sol');
+    assert.equal((db.prepare('SELECT model FROM bots WHERE id=?').get(bot.id) as any).model, 'codex/gpt-6.1-sol');
+    setBotBilling(alice, bot.id, 'plan_codex');
+    assert.equal((await read('claude/account-model')).provider, 'codex-cli', 'an explicit billing override still wins');
+    setBotBilling(alice, bot.id, 'api');
+    assert.equal((await read('codex/gpt-6.1-sol')).provider, 'openrouter');
+  } finally {
+    setOverride(alice, 'per_bot_binding', null);
+    setCodexModelReader(() => Promise.reject(new Error('Fixture: no bundled Codex model list'))); clearCliCatalog(alice);
+  }
+});
+
+test('a cold Codex default keeps its resolved name when discovery takes over three seconds', async () => {
+  setCodexModelReader(async () => {
+    await new Promise(resolve => setTimeout(resolve, 3200));
+    return { models: bundledCodex.models.filter((m: any) => m.slug === 'gpt-6.1-sol') };
+  });
+  try {
+    await connect(alice); await choose(alice, 'codex');
+    const response = await app.request('/api/models/default', { headers: { cookie: `swarm_session=${alice}` } });
+    assert.equal((await response.json()).name, 'GPT-6.1-Sol');
+  } finally {
+    setCodexModelReader(() => Promise.reject(new Error('Fixture: no bundled Codex model list'))); clearCliCatalog(alice);
+  }
+});
+
 test('MP: Codex picker lists the exact models the CLI reports, and model, effort and Fast reach codex', async () => {
   setCodexModelReader(async () => bundledCodex);
   try {

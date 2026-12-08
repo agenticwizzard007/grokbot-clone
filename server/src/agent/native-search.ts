@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { validateNativeSearch } from '../cli/native-search.js';
-import { appendRow, updateRow } from '../store.js';
+import { appendRow, getBotRow, updateRow } from '../store.js';
+import { recordToolResult } from '../activity/events.js';
 import type { ToolCallBody } from '../types.js';
 
 /** Search rows are observations, not executable function calls or approval requests. */
@@ -18,6 +19,11 @@ export function nativeSearchLog(botId: string, audience: { audience?: 'user' | '
         ...(search.query === undefined ? {} : { args: { query: search.query } }), ...audience };
       const row = prior ? updateRow(botId, prior.seq, body) : appendRow(botId, 'tool-call', body);
       if (row) rows.set(search.id, { seq: row.seq, body });
+      if (row && search.status !== 'in_progress') {
+        const userId = getBotRow(botId)?.user_id;
+        if (userId) recordToolResult(userId, botId, row.generation, row.seq, search.result?.trim()
+          ? search.result : `${search.status === 'failed' ? 'Search failed.' : 'Search completed.'} The provider did not return search results.`, undefined, search.resultTruncated);
+      }
     },
     close() {
       for (const row of rows.values()) if (row.body.status === 'running') {

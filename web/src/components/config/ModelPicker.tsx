@@ -79,7 +79,7 @@ export function ModelPicker({ value, onChange, defaultLabel, disabled, label = '
     if (disabled || useStore.getState().user?.id !== userId) return;
     onChange(id); setOpen(false); setQuery(''); trigger.current?.focus();
   };
-  const currentLabel = value ? modelDisplayName(value, selected?.name) : defaultLabel ? `Default · ${modelDisplayName('', defaultLabel)}` : 'Choose a model';
+  const currentLabel = value ? modelDisplayName(value, selected?.name) : defaultLabel ? `Default · ${defaultLabel}` : 'Choose a model';
   const billingLabel = data?.billing ? data.billing === 'plan' ? 'Plan' : 'API' : '';
 
   return (
@@ -110,7 +110,7 @@ export function ModelPicker({ value, onChange, defaultLabel, disabled, label = '
             {defaultLabel && !query && (
               <button type="button" role="option" aria-selected={value === null} className={`model-picker__row${value === null ? ' is-selected' : ''}`} onClick={() => pick(null)}>
                 <span className="model-picker__name"><ProviderMark provider={defaultLabel} fallbackProvider={provider ?? data?.provider} />Default</span>
-                <span className="model-picker__meta"><LabelWords>{modelDisplayName('', defaultLabel)}</LabelWords></span>
+                <span className="model-picker__meta"><LabelWords>{defaultLabel}</LabelWords></span>
               </button>
             )}
             {shown.map((m) => (
