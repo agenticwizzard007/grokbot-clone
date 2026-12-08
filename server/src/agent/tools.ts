@@ -71,7 +71,7 @@ import { validateRoutineSchedule } from '../lib/schedule-time.js';
 import { COMPUTER_JOB_TOOLS, COMPUTER_JOB_TOOL_NAMES, computerJobParameters } from './computer-job-tools.js';
 import { SHOW_FILE_TOOLS, saveScreenshot } from './show-file-tools.js';
 import { WAIT_TOOLS, WAIT_TOOL_NAMES, waitToolsOffered } from './wait-tools.js';
-import { registerEffects, type EffectClass } from './effects.js';
+import { effectOf, isWriteClass, registerEffects, type EffectClass } from './effects.js';
 import { testRunDraft, withTestRunDrafts } from '../routines/test-run.js';
 import { ROUTINE_FOLLOWUP_TOOLS, ROUTINE_FOLLOWUP_TOOL_NAMES, routineFollowupsOffered } from './tools-routine-followups.js';
 import { routineTimezone } from '../routines/timezone.js';
@@ -109,6 +109,8 @@ export interface ToolResult {
   savedFile?: ToolCallBody['savedFile'];
   /** Preserve tool-reported failures in the dispatch journal, UI and native MCP result. */
   isError?: boolean;
+  /** Trusted adapter metadata: a dispatched write may have acted despite returning an error. */
+  outcomeUnknown?: boolean;
   /** End the turn after this tool (e.g. a question was asked). */
   endTurn?: boolean;
   /** Drop subsequent calls planned before this unexpected result and let the model inspect it. */
@@ -1103,7 +1105,11 @@ export async function runComposioTool(ctx: ToolCtx, name: string, args: any): Pr
     const failure = appFailure(error);
     const message = `${app}: ${failure.message}${caution}`;
     console.warn('[app-operation]', { tool: safeToolName(name), action: safeToolName(args?.tool_slug ?? name), code: failure.code });
-    return { output: message, summary: message, isError: true };
+    const status = (error as any)?.status ?? (error as any)?.cause?.status;
+    const definitive = ['app_auth', 'app_access', 'app_rate_limit', 'app_selection', 'app_arguments', 'app_tool_selection'].includes(failure.code)
+      || status === 404 || status === 405;
+    return { output: message, summary: message, isError: true,
+      outcomeUnknown: isWriteClass(effectOf(name, args)) && !definitive };
   };
   try {
     // A no-login app the user enabled from its Connect card has no account: discovery runs directly.

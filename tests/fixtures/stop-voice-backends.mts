@@ -14,7 +14,8 @@ const client = composio();
 export const executions: string[] = [];
 mock.method(client.connectedAccounts, 'list', async () => ({ items: [{ id: 'fixture-gmail', toolkit: { slug: 'gmail' }, status: 'ACTIVE' }] }));
 const tool = { slug: 'GMAIL_FETCH_EMAILS', name: 'Fetch emails', toolkit: { slug: 'gmail' }, version: '20260101_00', tags: ['readOnlyHint'], inputParameters: { type: 'object', properties: { scenario: { type: 'string' } } } };
-mock.method(client.tools, 'getRawComposioToolBySlug', async () => tool);
+mock.method(client.tools, 'getRawComposioToolBySlug', async (slug: string) => slug === 'GMAIL_SEND_EMAIL'
+  ? { ...tool, slug, name: 'Send email', tags: [] } : tool);
 mock.method(client.tools, 'getRawComposioTools', async () => [tool]);
 mock.method(client.tools, 'execute', async (_slug: string, body: any, options: any) => {
   const scenario = body.arguments.scenario;
@@ -25,5 +26,11 @@ mock.method(client.tools, 'execute', async (_slug: string, body: any, options: a
   if (scenario === 'expired') throw Object.assign(new Error('private fixture provider detail'), { status: 401 });
   if (scenario === 'gateway-timeout') throw Object.assign(new Error('private fixture provider detail'), { status: 504 });
   if (scenario === 'timeout') throw new DOMException('fixture timeout', 'TimeoutError');
+  if (scenario === 'network') throw new TypeError('fetch failed');
+  if (scenario === 'provider') throw Object.assign(new Error('private fixture provider detail'), { status: 503 });
+  if (scenario === 'validation') throw Object.assign(new Error('private fixture provider detail'), { status: 422 });
+  if (scenario === 'not-found') throw Object.assign(new Error('private fixture provider detail'), { status: 404 });
+  if (scenario === 'access') throw Object.assign(new Error('private fixture provider detail'), { status: 403 });
+  if (scenario === 'rate-limit') throw Object.assign(new Error('private fixture provider detail'), { status: 429 });
   return { successful: true, data: { result: 'Local fixture read completed.' } };
 });

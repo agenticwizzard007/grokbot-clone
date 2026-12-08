@@ -27,6 +27,10 @@ const { enqueue, settleAgentJobs } = await import('../server/src/agent/loop.js')
 const jobs = await import('../server/src/agent/jobs.js');
 const { setOverride } = await import('../server/src/lib/flags.js');
 const { chatRetryState } = await import('../server/src/agent/chat-retry.js');
+const cp = await import('../server/src/agent/checkpoints.js');
+const { saveMcpServer, mcpToolName } = await import('../server/src/mcp/store.js');
+const { closeMcpSessions } = await import('../server/src/mcp/client.js');
+const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
 const { toolMap } = await import('../server/src/agent/tools.js');
 const { localProvider, attachCompanionSocket, createPairing, dropCompanion } = await import('../server/src/computers/local.js');
 const { ComputerError, ComputerNotReady } = await import('../server/src/computers/types.js');
@@ -58,6 +62,7 @@ function notice(id: string, jobId?: string) {
     text: 'Something went wrong: Provider unavailable', retry: { text }, ...(jobId ? { jobId } : {}) });
 }
 const postRetry = (id: string, seq: number) => app.request(`/api/bots/${id}/rows/${seq}/retry`, { method: 'POST', headers: { cookie } });
+const postResume = (id: string, jobId: string) => app.request(`/api/bots/${id}/checkpoints/${jobId}/resume`, { method: 'POST', headers: { cookie } });
 const jobCount = (id: string) => (db.prepare('SELECT count(*) n FROM agent_jobs WHERE bot_id=?').get(id) as any).n;
 function dispatch(id: string, jobId: string, tool: string, state: string, args = {}, withRow = true) {
   const callId = `call_${Math.random().toString(36).slice(2)}`;
@@ -75,6 +80,134 @@ async function refused(id: string, seq: number) {
   assert.equal(model.requests.length, 0);
   return body;
 }
+
+for (const order of ['retry-first', 'resume-first'] as const) test(`failed resumed provider call: ${order} admits exactly one continuation`, async () => {
+  const id = bot(), jobId = failedJob(id);
+  cp.checkpoint(jobId);
+  db.prepare("UPDATE agent_jobs SET state='uncertain' WHERE id=?").run(jobId);
+  model.use(() => ({ status: 400, error: { message: 'Provider rejected the request' } }));
+  assert.equal((await postResume(id, jobId)).status, 200);
+  await settleAgentJobs();
+  const row = listRows(id).find(r => r.body.type === 'notice' && r.body.terminal)!;
+  if (row.body.type !== 'notice') assert.fail();
+  assert.equal(row.body.retry, undefined, 'Resume owns the failed continuation');
+  assert.equal((db.prepare('SELECT state FROM agent_jobs WHERE id=?').get(jobId) as any).state, 'uncertain');
+  assert.ok(listRows(id).some(r => r.body.type === 'notice' && r.body.checkpoint?.resumable));
+  assert.equal(chatRetryState(user.id, id, jobId)?.safe, false);
+  // Reproduce an older browser that still has a Retry offer for this job.
+  const stale = notice(id, jobId);
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  // Keep the provider failure persistent: each click must still admit only one attempted continuation.
+  model.use(async () => { await held; return { status: 400, error: { message: 'Provider still rejects the request' } }; });
+  try {
+    if (order === 'retry-first') await refused(id, stale.seq);
+    assert.equal((await postResume(id, jobId)).status, 200);
+    const retry = await postRetry(id, stale.seq);
+    assert.equal(retry.status, 409);
+    assert.equal((await retry.json() as any).code, 'not_retryable');
+    assert.equal(jobCount(id), 1);
+    release(); await settleAgentJobs();
+    assert.equal(model.requests.length, 1);
+    assert.equal((db.prepare('SELECT state FROM agent_jobs WHERE id=?').get(jobId) as any).state, 'uncertain');
+    assert.equal((db.prepare("SELECT count(*) n FROM agent_jobs WHERE bot_id=? AND state IN ('queued','running')").get(id) as any).n, 0);
+    assert.ok(listRows(id).some(r => r.body.type === 'notice' && r.body.checkpoint?.resumable));
+  } finally { release(); }
+});
+
+test('Retry admitted before a legacy checkpoint becomes resumable prevents Resume from making a second copy', async () => {
+  const id = bot(), jobId = failedJob(id), row = notice(id, jobId);
+  cp.checkpoint(jobId);
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  model.use(async () => { await held; return { output: [msg('One retried answer.')] }; });
+  try {
+    const retry = await postRetry(id, row.seq);
+    assert.equal(retry.status, 200);
+    const receipt = await retry.json() as any;
+    db.prepare("UPDATE agent_jobs SET state='uncertain' WHERE id=?").run(jobId);
+    cp.postCheckpointReport(jobId, 'Review the legacy checkpoint.');
+    assert.equal(cp.hasResumableCheckpoint(jobId), false);
+    assert.ok(listRows(id).some(r => r.body.type === 'notice' && r.body.checkpoint?.resumable === false));
+    const resume = await postResume(id, jobId);
+    assert.equal(resume.status, 409);
+    assert.match((await resume.json() as any).error, /already has a Retry continuation/);
+    assert.equal(jobCount(id), 2);
+    release(); await settleAgentJobs();
+    assert.equal(model.requests.length, 1);
+    assert.equal((db.prepare('SELECT state FROM agent_jobs WHERE id=?').get(receipt.jobIds[0]) as any).state, 'completed');
+    assert.equal((await postResume(id, jobId)).status, 409, 'a completed Retry still owns its effects');
+  } finally { release(); }
+});
+
+for (const state of ['queued', 'running', 'completed', 'uncertain', 'cancelled']) test(`Resume child guard: ${state}`, () => {
+  const id = bot(), jobId = failedJob(id), child = failedJob(id, jobId);
+  cp.checkpoint(jobId);
+  db.prepare("UPDATE agent_jobs SET state='uncertain' WHERE id=?").run(jobId);
+  db.prepare('UPDATE agent_jobs SET state=? WHERE id=?').run(state, child);
+  if (state === 'cancelled') assert.equal(cp.resumeCheckpoint(user.id, id, jobId).id, jobId);
+  else assert.throws(() => cp.resumeCheckpoint(user.id, id, jobId), /already has a Retry continuation/);
+  // These are admission-only fixtures, never scheduled.
+  db.prepare("UPDATE agent_jobs SET state='cancelled' WHERE bot_id=?").run(id);
+});
+
+for (const tool of ['send_email', 'fetch_emails']) for (const failure of ['returned-error', 'timeout', 'network', 'provider']) {
+  test(`MCP ${tool} ${failure}: unknown write refuses Retry; a read keeps it`, async t => {
+    const id = bot();
+    const server = saveMcpServer(user.id, { name: 'MCP outcome fixture', transport: 'http', url: 'https://mcp.example.test', botIds: [id] });
+    db.prepare('UPDATE mcp_servers SET tools=? WHERE id=?').run(JSON.stringify([{ name: tool, inputSchema: { type: 'object', properties: {} } }]), server.id);
+    const name = mcpToolName(server, tool);
+    db.prepare("INSERT INTO policies(user_id,tool,mode) VALUES(?,?,'always_allow')").run(user.id, `${name}:bot:${id}`);
+    t.mock.method(Client.prototype, 'connect', async () => {});
+    const executed = t.mock.method(Client.prototype, 'callTool', async () => {
+      if (failure === 'returned-error') return { isError: true, content: [{ type: 'text', text: 'The action response was lost.' }] };
+      if (failure === 'timeout') throw new DOMException('Timed out', 'TimeoutError');
+      if (failure === 'provider') throw Object.assign(new Error('Unavailable'), { status: 503 });
+      throw new TypeError('fetch failed');
+    });
+    model.use((_body, i) => i === 0 ? { output: [call(name, {})] }
+      : { status: 400, error: { message: 'Provider rejected the continuation' } });
+    try {
+      const jobId = enqueue(id, { type: 'user', text }); await settleAgentJobs();
+      assert.equal(executed.mock.callCount(), 1);
+      assert.equal((db.prepare('SELECT state FROM tool_dispatches WHERE job_id=?').get(jobId) as any).state, 'uncertain');
+      const row = listRows(id).find(r => r.body.type === 'notice' && r.body.terminal)!;
+      if (row.body.type !== 'notice') assert.fail();
+      assert.equal(chatRetryState(user.id, id, jobId)?.safe, tool === 'fetch_emails');
+      if (tool === 'fetch_emails') assert.deepEqual(row.body.retry, { text });
+      else {
+        assert.equal(row.body.retry, undefined);
+        assert.equal(row.body.recovery?.activity[0].status, 'uncertain');
+        updateRow(id, row.seq, { ...row.body, retry: { text } });
+        model.use(() => ({ output: [msg('Should not run.')] }));
+        await refused(id, row.seq);
+      }
+    } finally { await closeMcpSessions(server.id); db.prepare('DELETE FROM mcp_servers WHERE id=?').run(server.id); }
+  });
+}
+
+test('MCP metadata lookup failure refuses Retry and still writes the loop failure notice', async () => {
+  const id = bot();
+  const server = saveMcpServer(user.id, { name: 'Broken metadata', transport: 'http', url: 'https://mcp.example.test', botIds: [id] });
+  const name = mcpToolName(server, 'send_email');
+  try {
+    model.use(() => {
+      const jobId = (db.prepare("SELECT id FROM agent_jobs WHERE bot_id=? AND state='running'").get(id) as any).id;
+      dispatch(id, jobId, name, 'completed');
+      db.prepare("UPDATE mcp_servers SET tools='invalid json' WHERE id=?").run(server.id);
+      return { status: 400, error: { message: 'Provider rejected the request' } };
+    });
+    const jobId = enqueue(id, { type: 'user', text }); await settleAgentJobs();
+    const row = listRows(id).find(r => r.body.type === 'notice' && r.body.terminal)!;
+    if (row.body.type !== 'notice') assert.fail();
+    assert.equal(row.body.retry, undefined);
+    assert.equal(row.body.recovery?.activity[0].status, 'done');
+    assert.equal(chatRetryState(user.id, id, jobId)?.safe, false);
+    updateRow(id, row.seq, { ...row.body, retry: { text } });
+    model.use(() => ({ output: [msg('Should not run.')] }));
+    await refused(id, row.seq);
+  } finally { db.prepare('DELETE FROM mcp_servers WHERE id=?').run(server.id); }
+});
 
 test('older notice without a job id admits one retry and replays it even after model access is removed', async () => {
   const id = bot(), row = notice(id);

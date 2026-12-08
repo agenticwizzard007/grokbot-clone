@@ -4,6 +4,7 @@ import { redactText } from '../activity/redact.js';
 import { findMcpTool } from '../mcp/store.js';
 import { effectOf, isWriteClass } from './effects.js';
 import { computerFamily } from './tools.js';
+import { hasResumableCheckpoint } from './checkpoints.js';
 import type { NoticeBody, ToolCallBody } from '../types.js';
 
 const REVIEW = 'This request did not finish. An action may already have completed. Its result must be checked before repeating the request. Review the activity and check the affected app. Nothing was automatically retried.';
@@ -47,12 +48,16 @@ export function chatRetryState(userId: string, botId: string, jobId?: string, fa
     OR (job_id IS NULL AND EXISTS (SELECT 1 FROM agent_jobs j WHERE j.id IN (SELECT value FROM json_each(?))
       AND d.created_at>=j.started_at AND (j.finished_at IS NULL OR d.created_at<=j.finished_at))))`)
     .all(botId, ids, JSON.stringify(rows.map(row => row.callId)), ids) as Dispatch[];
-  const active = family.some(j => ['queued', 'running'].includes(j.state) && !(failingJob && j.id === jobId));
+  const active = family.some(j => (['queued', 'running'].includes(j.state) && !(failingJob && j.id === jobId))
+    || (j.state === 'uncertain' && hasResumableCheckpoint(j.id)));
   const risky = new Set(dispatches.filter(dispatch => {
     if (!['completed', 'uncertain', 'dispatching'].includes(dispatch.state)) return false;
     const row = rows.find(row => row.callId === dispatch.call_id);
-    const effect = effectOf(dispatch.tool, row?.args, dispatch.tool.startsWith('mcp_')
-      ? { mcpToolName: findMcpTool(userId, dispatch.tool, botId)?.tool.name } : {});
+    let mcpToolName: string | undefined;
+    try {
+      if (dispatch.tool.startsWith('mcp_')) mcpToolName = findMcpTool(userId, dispatch.tool, botId)?.tool.name;
+    } catch { return true; } // Unavailable metadata cannot establish that an external action was a read.
+    const effect = effectOf(dispatch.tool, row?.args, { mcpToolName });
     // Approval permission is not evidence of safety. Reuse effect tags, and keep computer
     // actions (including navigation, which can follow a mutating link) conservative.
     return isWriteClass(effect) || computerFamily(dispatch.tool) !== null;
