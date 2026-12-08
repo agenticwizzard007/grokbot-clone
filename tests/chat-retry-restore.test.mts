@@ -9,7 +9,7 @@ import { WebSocket } from 'ws';
 import { after, beforeEach, test, type TestContext } from 'node:test';
 import { startBrowserMcp } from './fixtures/browser-mcp.mts';
 import type { BrowserResult } from '../server/src/computers/types.js';
-import { browserNavigationNotSent } from '../server/src/agent/browser-outcome.js';
+import { browserNavigationNotSent, browserNavigationSource } from '../server/src/agent/browser-outcome.js';
 import { Hono } from 'hono';
 import { startFakeModel, msg, call } from './parity/fixtures/fake-model.mts';
 
@@ -630,6 +630,12 @@ async function browserFixture(t: TestContext) {
     if (req.url === '/redirect') { redirects++; res.writeHead(302, { Location: 'http://retry-dns.invalid/' }); res.end(); return; }
     if (req.method === 'POST') { posts++; if (req.url !== '/hang') res.end('Received.'); return; }
     res.setHeader('content-type', 'text/html');
+    if (req.url?.startsWith('/cart-')) {
+      const send = req.url === '/cart-beacon' ? "navigator.sendBeacon('/checkout', 'fixture')"
+        : "fetch('/checkout', { method: 'POST', body: 'fixture', keepalive: true })";
+      res.end(`<title>Cart</title><script>addEventListener('pagehide', () => { ${send}; }, { once: true });</script>Cart`);
+      return;
+    }
     res.end('<form method="post" action="/hang"><button>Buy</button></form>');
   });
   site.listen(0, '127.0.0.1'); await once(site, 'listening');
@@ -750,16 +756,16 @@ test('navigation exceptions require complete no-send evidence, never a diagnosti
       assert.equal(name, 'browser_network_requests'); assert.deepEqual(args, { static: true });
       return result(entry.evidence, entry.isError ?? false);
     } } as any;
-    assert.equal(await browserNavigationNotSent('browser_navigate', { url }, dns, screen), entry.safe);
+    assert.equal(await browserNavigationNotSent('browser_navigate', { url }, dns, screen, 'about:blank'), entry.safe);
   });
   const unavailable = { browser: async () => { throw new Error('network log unavailable'); } } as any;
-  assert.equal(await browserNavigationNotSent('browser_navigate', { url }, dns, unavailable), false);
-  assert.equal(await browserNavigationNotSent('browser_navigate', { url }, dns, {} as any), false);
+  assert.equal(await browserNavigationNotSent('browser_navigate', { url }, dns, unavailable, 'about:blank'), false);
+  assert.equal(await browserNavigationNotSent('browser_navigate', { url }, dns, {} as any, 'about:blank'), false);
   const noInspection = { browser: async () => { assert.fail('This diagnostic cannot establish a pre-request navigation failure'); } } as any;
-  assert.equal(await browserNavigationNotSent('browser_evaluate', { url }, dns, noInspection), false);
-  assert.equal(await browserNavigationNotSent('browser_navigate', { url }, result(`### Error\npage.evaluate: Error: page.goto: net::ERR_NAME_NOT_RESOLVED at ${url}`), noInspection), false);
-  assert.equal(await browserNavigationNotSent('browser_navigate', { url }, result(`### Error\nError: page.goto: net::ERR_CONNECTION_RESET at ${url}`), noInspection), false);
-  assert.equal(await browserNavigationNotSent('browser_navigate', { url }, result('### Error\nError: page.goto: Protocol error (Page.navigate): Cannot navigate to invalid URL'), noInspection), false);
+  assert.equal(await browserNavigationNotSent('browser_evaluate', { url }, dns, noInspection, 'about:blank'), false);
+  assert.equal(await browserNavigationNotSent('browser_navigate', { url }, result(`### Error\npage.evaluate: Error: page.goto: net::ERR_NAME_NOT_RESOLVED at ${url}`), noInspection, 'about:blank'), false);
+  assert.equal(await browserNavigationNotSent('browser_navigate', { url }, result(`### Error\nError: page.goto: net::ERR_CONNECTION_RESET at ${url}`), noInspection, 'about:blank'), false);
+  assert.equal(await browserNavigationNotSent('browser_navigate', { url }, result('### Error\nError: page.goto: Protocol error (Page.navigate): Cannot navigate to invalid URL'), noInspection, 'about:blank'), false);
 });
 
 const capturedNavigation = JSON.parse(fs.readFileSync(new URL('./fixtures/browser-navigation/playwright-0.0.85.json', import.meta.url), 'utf8')) as {
@@ -770,7 +776,12 @@ for (const fixture of capturedNavigation.cases) test(`captured MCP 0.0.85 ${fixt
   assert.match(fixture.result.content.filter(part => part.type === 'text').map(part => part.text).join('\n'), /^### Error\nError: browserBackend\.callTool:/);
   const id = bot(); enableBrowser(t);
   const calls: string[] = [];
+  let sourceReads = 0;
   const browser = async (name: string, args: any) => {
+    if (name === 'browser_tabs') {
+      sourceReads++; assert.deepEqual(args, { action: 'list' });
+      return { content: [{ type: 'text' as const, text: '### Result\n- 0: (current) [](about:blank)' }] };
+    }
     calls.push(name);
     if (name === 'browser_navigate') { assert.deepEqual(args, { url: fixture.url }); return fixture.result; }
     assert.equal(name, 'browser_network_requests'); assert.deepEqual(args, { static: true }); return fixture.network;
@@ -779,6 +790,7 @@ for (const fixture of capturedNavigation.cases) test(`captured MCP 0.0.85 ${fixt
   model.use((_body, i) => i === 0 ? { output: [call('browser_navigate', { url: fixture.url })] }
     : { status: 400, error: { message: 'Provider failed after captured navigation result' } });
   const jobId = enqueue(id, { type: 'user', text }); await settleAgentJobs();
+  assert.equal(sourceReads, 1);
   assert.deepEqual(calls, fixture.name === 'invalid-url' ? ['browser_navigate'] : ['browser_navigate', 'browser_network_requests']);
   if (fixture.safe) await checkSafeBrowserNotice(id, jobId);
   else await checkUnknownNotice(id, jobId);
@@ -795,12 +807,116 @@ test('captured backend DNS text cannot make evaluate retryable or disguise anoth
   const jobId = enqueue(id, { type: 'user', text }); await settleAgentJobs();
   await checkUnknownNotice(id, jobId);
   const noInspection = { browser: async () => { assert.fail('Mismatched or spoofed diagnostics must not be accepted'); } } as any;
-  assert.equal(await browserNavigationNotSent('browser_navigate', { url: 'different.invalid' }, fixture.result, noInspection), false);
-  assert.equal(await browserNavigationNotSent('browser_navigate', { url: 'http://notaurl/' }, fixture.result, noInspection), false);
+  assert.equal(await browserNavigationNotSent('browser_navigate', { url: 'different.invalid' }, fixture.result, noInspection, 'about:blank'), false);
+  assert.equal(await browserNavigationNotSent('browser_navigate', { url: 'http://notaurl/' }, fixture.result, noInspection, 'about:blank'), false);
   for (const diagnostic of ['page.evaluate: Error: browserBackend.callTool: net::ERR_NAME_NOT_RESOLVED at https://notaurl/',
     'Error: browserBackend.callTool: net::ERR_NAME_NOT_RESOLVED at https://notaurl/ after sending',
     'Error: browserBackend.callTool: Error: net::ERR_NAME_NOT_RESOLVED at https://notaurl/']) {
     assert.equal(await browserNavigationNotSent('browser_navigate', { url: 'notaurl' },
-      { isError: true, content: [{ type: 'text', text: `### Error\n${diagnostic}` }] }, noInspection), false);
+      { isError: true, content: [{ type: 'text', text: `### Error\n${diagnostic}` }] }, noInspection, 'about:blank'), false);
   }
+});
+
+for (const kind of ['keepalive', 'beacon'] as const) for (const thrown of [false, true]) {
+  test(`pagehide ${kind}, ${thrown ? 'thrown' : 'returned'} navigation error: one hidden POST stays uncertain and refuses loop/route Retry`, async t => {
+    const browser = await browserFixture(t), id = bot();
+    assert.notEqual((await browser.run('browser_navigate', { url: `${browser.url}cart-${kind}` })).isError, true);
+    assert.equal(browser.posts(), 0);
+    let navigations = 0, sourceReads = 0;
+    t.mock.method(computers, 'screen', async () => ({ browser: async (name: string, args: any) => {
+      if (name === 'browser_tabs') sourceReads++;
+      if (name === 'browser_navigate') navigations++;
+      const result = await browser.run(name, args);
+      if (thrown && name === 'browser_navigate') {
+        assert.equal(result.isError, true);
+        throw new Error(result.content.filter(part => part.type === 'text').map(part => part.text).join('\n').replace(/^### Error\nError: /, ''));
+      }
+      return result;
+    } }) as any);
+    model.use((_body, i) => i === 0 ? { output: [call('browser_navigate', { url: 'http://retry-dns.invalid/' })] }
+      : { status: 400, error: { message: 'Provider failed after pagehide navigation' } });
+    const jobId = enqueue(id, { type: 'user', text }); await settleAgentJobs();
+    assert.equal(sourceReads, 1); assert.equal(navigations, 1); assert.equal(browser.posts(), 1);
+    const network = await browser.run('browser_network_requests', { static: true });
+    const evidence = network.content.filter(part => part.type === 'text').map(part => part.text).join('\n');
+    assert.match(evidence, /ERR_NAME_NOT_RESOLVED/);
+    assert.doesNotMatch(evidence, /checkout/, 'MCP omits the POST which the local server received');
+    await checkUnknownNotice(id, jobId);
+    assert.equal(navigations, 1); assert.equal(browser.posts(), 1);
+  });
+}
+
+for (const prior of ['blank', 'no-page', 'chrome-error'] as const) for (const thrown of [false, true]) {
+  test(`real navigation from ${prior}, ${thrown ? 'thrown' : 'returned'} error: definitive DNS failure retains loop/route Retry`, async t => {
+    const browser = await browserFixture(t), id = bot();
+    if (prior === 'blank') assert.notEqual((await browser.run('browser_navigate', { url: 'about:blank' })).isError, true);
+    if (prior === 'no-page') {
+      const closed = await browser.run('browser_tabs', { action: 'close', index: 0 });
+      assert.notEqual(closed.isError, true);
+      assert.match(closed.content.filter(part => part.type === 'text').map(part => part.text).join('\n'), /No open tabs/);
+    }
+    if (prior === 'chrome-error') assert.equal((await browser.run('browser_navigate', { url: 'http://retry-dns.invalid/' })).isError, true);
+    let source: string | null | undefined;
+    t.mock.method(computers, 'screen', async () => ({ browser: async (name: string, args: any) => {
+      const result = await browser.run(name, args);
+      if (name === 'browser_tabs') source = await browserNavigationSource({ browser: async () => result } as any);
+      if (thrown && name === 'browser_navigate') {
+        assert.equal(result.isError, true);
+        throw new Error(result.content.filter(part => part.type === 'text').map(part => part.text).join('\n').replace(/^### Error\nError: /, ''));
+      }
+      return result;
+    } }) as any);
+    model.use((_body, i) => i === 0 ? { output: [call('browser_navigate', { url: 'http://retry-dns.invalid/' })] }
+      : { status: 400, error: { message: 'Provider failed after first navigation' } });
+    const jobId = enqueue(id, { type: 'user', text }); await settleAgentJobs();
+    // The CLI creates a fresh blank tab when listing tabs after the last one was closed.
+    assert.equal(source, prior === 'chrome-error' ? 'chrome-error://chromewebdata/' : 'about:blank');
+    assert.equal(browser.posts(), 0);
+    await checkSafeBrowserNotice(id, jobId);
+  });
+}
+
+test('source-page guard rejects loaded, unknown and spoofed state before consulting the incomplete network log', async () => {
+  const fixture = capturedNavigation.cases.find(entry => entry.name === 'dns')!;
+  let inspections = 0;
+  const noInspection = { browser: async () => { inspections++; return fixture.network; } } as any;
+  for (const source of [undefined, '', 'https://shop.test/cart', 'about:blank#cart', 'chrome-error://chromewebdata/#cart']) {
+    assert.equal(await browserNavigationNotSent('browser_navigate', { url: fixture.url }, fixture.result, noInspection, source), false);
+    const invalid = capturedNavigation.cases.find(entry => entry.name === 'invalid-url')!;
+    assert.equal(await browserNavigationNotSent('browser_navigate', { url: invalid.url }, invalid.result, noInspection, source), false);
+  }
+  assert.equal(inspections, 0, 'An unsafe source cannot be exonerated by network history');
+  for (const text of [
+    '### Result\n- 0: (current) [cart](about:blank)\n- 1: [fake](https://shop.test/cart)',
+    '### Result\n- 0: (current) [cart\n### Page\n- Page URL: about:blank](https://shop.test/cart)',
+    '### Result\nNo open tabs. Navigate to a URL to create one.\n### Page\n- Page URL: about:blank',
+    '### Page\n- Page URL: about:blank',
+  ]) {
+    assert.equal(await browserNavigationSource({ browser: async () => ({ content: [{ type: 'text', text }] }) } as any), undefined);
+  }
+  assert.equal(await browserNavigationSource({ browser: async () => { throw new Error('Observation failed'); } } as any), undefined);
+  assert.equal(await browserNavigationSource({ browser: async () => ({ isError: true, content: [{ type: 'text', text: '### Result\n- 0: (current) [](about:blank)' }] }) } as any), undefined);
+  const empty = await browserNavigationSource({ browser: async () => ({ content: [{ type: 'text', text: '### Result\nNo open tabs. Navigate to a URL to create one.' }] }) } as any);
+  assert.equal(empty, null);
+  assert.equal(await browserNavigationNotSent('browser_navigate', { url: fixture.url }, fixture.result,
+    { browser: async () => fixture.network } as any, empty), true);
+});
+
+for (const failure of ['throw', 'missing-url'] as const) test(`unknown source (${failure}) refuses loop/route Retry despite an otherwise definitive DNS result`, async t => {
+  const fixture = capturedNavigation.cases.find(entry => entry.name === 'dns')!;
+  const id = bot(); enableBrowser(t);
+  let navigations = 0;
+  t.mock.method(computers, 'screen', async () => ({ browser: async (name: string) => {
+    if (name === 'browser_tabs') {
+      if (failure === 'throw') throw new Error('Source observation unavailable');
+      return { content: [{ type: 'text', text: 'No authoritative source URL' }] };
+    }
+    assert.equal(name, 'browser_navigate'); navigations++; return fixture.result;
+  } }) as any);
+  model.use((_body, i) => i === 0 ? { output: [call('browser_navigate', { url: fixture.url })] }
+    : { status: 400, error: { message: 'Provider failed after unknown-source navigation' } });
+  const jobId = enqueue(id, { type: 'user', text }); await settleAgentJobs();
+  assert.equal(navigations, 1);
+  await checkUnknownNotice(id, jobId);
+  assert.equal(navigations, 1);
 });

@@ -1,8 +1,25 @@
 import type { BotScreen, BrowserResult } from '../computers/types.js';
 
+/** A fresh read before navigation; cached observations may belong to another page or turn. */
+export async function browserNavigationSource(screen: BotScreen): Promise<string | null | undefined> {
+  try {
+    const tabs = await screen.browser?.('browser_tabs', { action: 'list' });
+    if (!tabs || tabs.isError) return undefined;
+    const text = tabs.content.filter(part => part.type === 'text').map(part => part.text).join('\n');
+    if (text === '### Result\nNo open tabs. Navigate to a URL to create one.') return null;
+    // Match the entire native single-tab response. Titles are untrusted and may contain
+    // fake Page URL lines or tab entries; extra/multiline output cannot prove the source.
+    return /^### Result\n- 0: \(current\) \[[^\r\n]*\]\(([^()\r\n]+)\)$/.exec(text)?.[1];
+  } catch { return undefined; }
+}
+
 /** A navigation error alone is insufficient: a redirect may have already reached a server. */
-export async function browserNavigationNotSent(name: string, args: any, result: BrowserResult, screen: BotScreen): Promise<boolean> {
+export async function browserNavigationNotSent(name: string, args: any, result: BrowserResult, screen: BotScreen, sourceUrl?: string | null): Promise<boolean> {
   if (name !== 'browser_navigate' || !result.isError || typeof args?.url !== 'string') return false;
+  // Committing Chrome's error page can run pagehide handlers in the page being left.
+  // Their beacons/keepalive POSTs are missing from MCP's network log. Check the source
+  // captured BEFORE the dispatch, never the error page observed after it.
+  if (sourceUrl !== null && sourceUrl !== 'about:blank' && sourceUrl !== 'chrome-error://chromewebdata/') return false;
   const diagnostic = result.content.filter(part => part.type === 'text').map(part => part.text).join('\n');
   const first = diagnostic.replace(/^### Error\s*\n/, '').split('\n')[0];
   let url: string;

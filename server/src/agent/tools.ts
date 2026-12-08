@@ -12,7 +12,7 @@ import { MCP_CHAT_TOOLS } from './mcp-chat.js';
 import { browserStarted, browserStartFailed, browserStartReason, BrowserNotRunning, recentBrowserStartFailure } from './browser-start.js';
 import { isSwarmSelfUrl, SELF_UI_REFUSAL } from './self-ui-guard.js';
 import { BrowserRecovery, browserText } from './browser-recovery.js';
-import { browserNavigationNotSent } from './browser-outcome.js';
+import { browserNavigationNotSent, browserNavigationSource } from './browser-outcome.js';
 import { waitForBrowserAccess } from './browser-access.js';
 import { checkRoutineCreate, isLimitScheduleFor } from '../routine-limits.js';
 import { newId } from '../lib/ids.js';
@@ -864,6 +864,7 @@ const BROWSER_EFFECTS: Record<string, EffectClass> = {
           recovery.observe('browser_snapshot', {}, fresh);
           if (recovery.blocked(b.name, a ?? {})) return { output: `Skipped an action that already produced the same observed state twice. Inspect this page and change approach; use wait_for_browser_access if only the user can restore access, or ask_user for an unresolved decision.\n${browserText(fresh)}`, summary: 'Repeated ineffective action skipped', isError: true, replan: true };
         }
+        const navigationSource = b.name === 'browser_navigate' ? await browserNavigationSource(screen) : undefined;
         let r: BrowserResult;
         try { r = await screen.browser(b.name, a ?? {}); }
         catch (error) {
@@ -872,7 +873,7 @@ const BROWSER_EFFECTS: Record<string, EffectClass> = {
           const cause = browserStartReason(error instanceof Error ? error.message : error);
           if (cause) return browserStartFailed(ctx.botId, cause);
           const failed = { isError: true, content: [{ type: 'text' as const, text: String(error) }] };
-          if (await browserNavigationNotSent(b.name, a, failed, screen)) return { output: String(error), isError: true, summary: 'Navigation failed before sending', replan: true };
+          if (await browserNavigationNotSent(b.name, a, failed, screen, navigationSource)) return { output: String(error), isError: true, summary: 'Navigation failed before sending', replan: true };
           throw error;
         }
         browserStarted(ctx.botId);
@@ -907,7 +908,7 @@ const BROWSER_EFFECTS: Record<string, EffectClass> = {
         // Playwright may return an error after submitting/clicking or running page script.
         // Local browser movement can also send requests, so only observation tools are exempt.
         const outcomeUnknown = r.isError === true && !COMPUTER_READ_TOOLS.has(b.name)
-          && !await browserNavigationNotSent(b.name, a, r, screen);
+          && !await browserNavigationNotSent(b.name, a, r, screen, navigationSource);
         return { output, isError: r.isError === true, outcomeUnknown, summary: r.isError ? `${what} failed` : what, replan: handedOff || recoveryResult.replan, endTurn: captchaStopped, ...(savedFile ? { savedFile } : {}) };
       },
     });
