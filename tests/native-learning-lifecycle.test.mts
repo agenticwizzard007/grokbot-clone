@@ -1142,3 +1142,165 @@ test('a zero-call cancellation wakes deferred bots when it releases the account 
     const admitted = learning.listLearningReviews('owner', { botId: 'alpha' }).reviews[0];
     assert.ok(admitted); assert.equal((await learning.runLearningReview(admitted.id))?.status, 'completed');
 });
+
+for (const provider of ['direct', 'codex', 'claude'] as const) for (const action of ['update', 'patch', 'unseen-patch', 'propose', 'write-file', 'resources', 'full-update'] as const)
+test(`${provider}: partial skill reads protect unseen content during ${action}`, async () => {
+    const { selectCli } = await import('../server/src/cli/store.js');
+    if (provider !== 'direct') selectCli('owner', provider);
+    try {
+        const evidence = [message('Always verify citations and original source links.')];
+        const visible = 'Patchable "report" step.\nCite links.';
+        const long = visible + '\n' + 'x'.repeat(3000) + '\nPRESERVE_MIDDLE_RULE\n' + 'y'.repeat(3000) + '\nEnd rule.';
+        const file = 'references/report.txt';
+        const skill = skills.createSkill('owner', 'alpha', { ...seed,
+            body: ['resources', 'full-update'].includes(action) ? visible : long,
+            resources: action === 'resources' || action === 'write-file' ? { [file]: long } : {} });
+        patch({ memoryTurnInterval: 1, skillIterationInterval: 1 });
+        let requests = 0;
+        learning.configureLearningModelExecutor(async body => {
+            const step = requests++;
+            if (step === 0) return call('read_skill', { skill_id: skill.id, ...(action === 'write-file' ? { file_path: file } : {}) });
+            if (action === 'resources' && step === 1) return call('read_skill', { skill_id: skill.id, file_path: file });
+            if (step === (action === 'resources' ? 2 : 1)) {
+                const output = body.input.at(-1).output;
+                if (action !== 'full-update') { assert.match(output, /Review tool result truncated/); assert.doesNotMatch(output, /PRESERVE_MIDDLE_RULE/); }
+                if (action === 'propose') return call('propose_skill', { skill_id: skill.id, expected_revision: 1, ...seed, body: 'Short replacement.', reason: 'Apply report preference.', evidence });
+                const mutation = action === 'patch' || action === 'unseen-patch' ? { action: 'patch', old_text: action === 'patch' ? visible : 'PRESERVE_MIDDLE_RULE', new_text: 'Verify original source links.' }
+                    : action === 'write-file' ? { action: 'write_file', file_path: file, file_content: 'Short replacement.' }
+                    : action === 'resources' ? { action: 'update', resources: {} }
+                    : { action: 'update', body: 'Verify citations and original source links.' };
+                return call('manage_skill', { ...mutation, skill_id: skill.id, expected_revision: 1, reason: 'Apply report preference.', evidence });
+            }
+            if (!['patch', 'full-update'].includes(action)) assert.match(body.input.at(-1).output, /Only part of the current target|Patch text was not fully returned/);
+            return final();
+        });
+        const review = turn({ model: provider === 'direct' ? 'grok-test' : `${provider}/default`, provider: provider === 'direct' ? 'direct' : `${provider}-cli` })!;
+        const result = await learning.runLearningReview(review.id);
+        assert.equal(result?.status, 'completed', result?.error); assert.equal(requests, action === 'resources' ? 4 : 3);
+        const proposals = skills.listSkillProposals('owner', 'alpha');
+        assert.equal(proposals.length, ['patch', 'full-update'].includes(action) ? 1 : 0);
+        assert.equal(skills.getSkill('owner', skill.id).body, ['resources', 'full-update'].includes(action) ? visible : long);
+        if (action === 'patch') {
+            const snapshot = JSON.parse((db.prepare('SELECT snapshot FROM knowledge_skill_proposals WHERE id=?').get(proposals[0].id) as any).snapshot);
+            assert.equal(snapshot.body, long.replace(visible, 'Verify original source links.'));
+            assert.match(snapshot.body, /PRESERVE_MIDDLE_RULE/);
+        }
+    } finally { selectCli('owner', null); }
+});
+
+test('native review callbacks reject replacements after a partial read and permit a visible patch', async () => {
+    const { nativeToolHandler } = await import('../server/src/cli/native-tools.js');
+    const evidence = [message('Always verify citations.')];
+    const body = 'Visible rule.\n' + 'x'.repeat(3000) + '\nPRESERVE_MIDDLE_RULE\n' + 'y'.repeat(3000);
+    const skill = skills.createSkill('owner', 'alpha', { ...seed, body });
+    patch({ memoryTurnInterval: 1, skillIterationInterval: 1 });
+    learning.configureLearningModelExecutor(async () => {
+        const handler = nativeToolHandler('owner')!;
+        const read = await handler({ name: 'read_skill', arguments: { skill_id: skill.id } });
+        assert.match(read.output, /Review tool result truncated/);
+        const denied = await handler({ name: 'manage_skill', arguments: { action: 'update', skill_id: skill.id, expected_revision: 1, body: 'Short replacement.', reason: 'Improve reporting.', evidence } });
+        assert.equal(denied.isError, true); assert.match(denied.output, /Only part of the current target/);
+        const patched = await handler({ name: 'manage_skill', arguments: { action: 'patch', skill_id: skill.id, expected_revision: 1, old_text: 'Visible rule.', new_text: 'Verify citations.', reason: 'Improve reporting.', evidence } });
+        assert.ok(!patched.isError, patched.output); return final();
+    });
+    assert.equal((await learning.runLearningReview(turn()!.id))?.status, 'completed');
+    const proposal = skills.listSkillProposals('owner', 'alpha')[0]; assert.ok(proposal);
+    assert.match(JSON.parse((db.prepare('SELECT snapshot FROM knowledge_skill_proposals WHERE id=?').get(proposal.id) as any).snapshot).body, /PRESERVE_MIDDLE_RULE/);
+});
+
+test('a tool that reads a skill internally without returning its body cannot authorize replacement', async () => {
+    const evidence = [message('Always verify citations.')];
+    const skill = skills.createSkill('owner', 'alpha', seed);
+    const tool = KNOWLEDGE_TOOLS.find(t => t.name === 'apply_procedure')!;
+    const original = tool.impl;
+    tool.impl = async (_args, ctx) => {
+        skills.readSkillForBot(ctx.userId, ctx.botId, skill.id);
+        return { output: JSON.stringify({ outcome: 'standard' }) };
+    };
+    patch({ memoryTurnInterval: 1, skillIterationInterval: 1 });
+    let step = 0;
+    try {
+        learning.configureLearningModelExecutor(async body => {
+            if (++step === 1) return call('apply_procedure', { skill_id: skill.id, input: { scope: 'fixture', facts: {} } });
+            if (step === 2) return call('manage_skill', { action: 'update', skill_id: skill.id, expected_revision: 1, body: 'Short replacement.', reason: 'Improve reporting.', evidence });
+            assert.match(body.input.at(-1).output, /Only part of the current target/); return final();
+        });
+        assert.equal((await learning.runLearningReview(turn()!.id))?.status, 'completed');
+        assert.equal(skills.listSkillProposals('owner', 'alpha').length, 0);
+    } finally { tool.impl = original; }
+});
+
+test('review system cleanup removes business manifests while preserving policy and owner-authored headings', async () => {
+    const { reviewSystemContext } = await import('../server/src/agent/learning-input.js');
+    const policy = '## Style\nNever invent facts.\n\n## Context\nAsk before every action.\n';
+    const owner = '## Your persistent charter (AGENTS.md)\nKeep every original rule.\n## How you work\nOwner policy with the same heading stays whole.\nCurrent time: 2000-01-01T00:00:00.000Z\n## Available tools\nOwner-authored documentation stays whole.\n';
+    const raw = 'You are Quinn, a Bot on the user\'s Swarm team: an always-on teammate.\n\n## How you work\n' + 'BUSINESS_MANIFEST '.repeat(1500)
+        + '\n\n## Work efficiently\nForeground batching instructions.\n\n## Unexpected screens and recovery\nBrowser instructions.\n\n'
+        + policy + 'Current operational team state (execution finished is not acceptance or user delivery):\n{"jobs":[],"instructions":"foreground job operations"}\n\n'
+        + owner + '\nCurrent time: 2026-12-08T00:00:00.000Z\n\n## Available tools\nserver_business_catalog';
+    const result = reviewSystemContext(raw);
+    assert.ok(result.includes(policy)); assert.ok(result.includes(owner));
+    assert.doesNotMatch(result, /BUSINESS_MANIFEST|server_business_catalog|Browser instructions|foreground job operations/);
+    assert.match(result, /Foreground operational team state omitted/);
+    const arbitrary = 'Custom policy.\n## How you work\nDo not remove this.\n## Style\nKeep this too.';
+    assert.equal(reviewSystemContext(arbitrary), arbitrary);
+});
+
+test('a visible patch cannot grant later replacement permission for its partially read target', async () => {
+    const evidence = [message('Always verify citations.')];
+    const body = 'Visible rule.\n' + 'x'.repeat(3000) + '\nPRESERVE_MIDDLE_RULE\n' + 'y'.repeat(3000);
+    const skill = skills.createSkill('owner', 'alpha', { ...seed, body });
+    patch({ memoryTurnInterval: 1, skillIterationInterval: 1 });
+    let step = 0;
+    learning.configureLearningModelExecutor(async input => {
+        if (++step === 1) return call('read_skill', { skill_id: skill.id });
+        if (step === 2) return call('manage_skill', { action: 'patch', skill_id: skill.id, expected_revision: 1, old_text: 'Visible rule.', new_text: 'Verify citations.', reason: 'Improve reporting.', evidence });
+        if (step === 3) return call('manage_skill', { action: 'update', skill_id: skill.id, expected_revision: 1, body: 'Short replacement.', reason: 'Improve reporting.', evidence });
+        assert.match(input.input.at(-1).output, /Only part of the current target/); return final();
+    });
+    assert.equal((await learning.runLearningReview(turn()!.id))?.status, 'completed');
+    assert.equal(step, 4); assert.equal(skills.listSkillProposals('owner', 'alpha').length, 1);
+});
+
+test('queued review callbacks cannot borrow a full read before its partial result returns', { timeout: 5000 }, async () => {
+    const { nativeToolHandler } = await import('../server/src/cli/native-tools.js');
+    const evidence = [message('Always verify citations.')];
+    const skill = skills.createSkill('owner', 'alpha', { ...seed, body: 'x'.repeat(6000) });
+    patch({ memoryTurnInterval: 1, skillIterationInterval: 1 });
+    const reader = KNOWLEDGE_TOOLS.find(t => t.name === 'read_skill')!, original = reader.impl;
+    let entered!: () => void, release!: () => void;
+    const reading = new Promise<void>(done => { entered = done; }), barrier = new Promise<void>(done => { release = done; });
+    reader.impl = async (args, ctx) => { const result = await original(args, ctx); entered(); await barrier; return result; };
+    try {
+        learning.configureLearningModelExecutor(async () => {
+            const handler = nativeToolHandler('owner')!;
+            const pending = handler({ name: 'read_skill', arguments: { skill_id: skill.id } });
+            await reading;
+            let settled = false;
+            const writing = handler({ name: 'manage_skill', arguments: { action: 'update', skill_id: skill.id, expected_revision: 1, body: 'Short replacement.', reason: 'Improve reporting.', evidence } }).then(result => { settled = true; return result; });
+            try {
+                await new Promise<void>(done => setImmediate(done));
+                assert.equal(settled, false, 'the existing native queue keeps the write behind the read');
+            } finally { release(); await pending; }
+            const denied = await writing;
+            assert.equal(denied.isError, true); assert.match(denied.output, /Only part of the current target/);
+            return final();
+        });
+        assert.equal((await learning.runLearningReview(turn()!.id))?.status, 'completed');
+        assert.equal(skills.listSkillProposals('owner', 'alpha').length, 0);
+    } finally { release(); reader.impl = original; }
+});
+
+test('a JSON tab escape does not authorize patching an unseen letter t', async () => {
+    const evidence = [message('Always verify citations.')];
+    const skill = skills.createSkill('owner', 'alpha', { ...seed, body: 'X\t' + 'x'.repeat(3000) + 't' + 'y'.repeat(3000) });
+    patch({ memoryTurnInterval: 1, skillIterationInterval: 1 });
+    let step = 0;
+    learning.configureLearningModelExecutor(async input => {
+        if (++step === 1) return call('read_skill', { skill_id: skill.id });
+        if (step === 2) return call('manage_skill', { action: 'patch', skill_id: skill.id, expected_revision: 1, old_text: 't', new_text: 'z', reason: 'Improve reporting.', evidence });
+        assert.match(input.input.at(-1).output, /Patch text was not fully returned/); return final();
+    });
+    assert.equal((await learning.runLearningReview(turn()!.id))?.status, 'completed');
+    assert.equal(step, 3); assert.equal(skills.listSkillProposals('owner', 'alpha').length, 0);
+});

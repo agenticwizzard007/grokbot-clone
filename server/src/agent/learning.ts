@@ -7,7 +7,7 @@ import { acceptJob, beginJob } from './jobs.js';
 import { withUsage } from '../usage-context.js';
 import { recordModelUsage } from '../usage.js';
 import { llmClient, llmProvider, modelFor, modelInfo, prepareInput } from '../lib/llm.js';
-import { fitReviewInput, boundedReviewResult, ReviewInputTooLarge } from './learning-input.js';
+import { fitReviewInput, reviewResultVisibility, visibleReviewRead, ReviewInputTooLarge } from './learning-input.js';
 import { prepareCliRequest } from '../cli/responses.js';
 import { withNativeTools } from '../cli/native-tools.js';
 import { legacyWritableRows } from '../platform/legacy-database-fence.js';
@@ -161,7 +161,7 @@ function reviewToolset(memory: boolean, skills: boolean, reason: string) {
 }
 /** Persist only a hash, not another copy of evidence. A smaller/new fixed input can try again. */
 function inputBlockKeys(r: any) {
-    const base = hash(JSON.stringify({ version: 2, settings: JSON.parse(r.settings), model: r.model, provider: r.provider,
+    const base = hash(JSON.stringify({ version: 3, settings: JSON.parse(r.settings), model: r.model, provider: r.provider,
         context: r.context_window ?? 0, generation: r.generation, reason: r.reason, memory: !!r.review_memory, skills: !!r.review_skills,
         knowledge: JSON.parse(r.knowledge_snapshot), prompt: reviewPrompt(!!r.review_memory, !!r.review_skills, r.reason), tools: reviewToolset(!!r.review_memory, !!r.review_skills, r.reason).schemas }));
     const snapshot = JSON.parse(r.snapshot);
@@ -489,6 +489,7 @@ export async function runLearningReview(id: string): Promise<Review | undefined>
             sizeBlockKey = estimate([fixedInstructions]) > budget ? blockKeys[0]
                 : estimate([...systems, fixedInstructions]) > budget ? blockKeys[1] : blockKeys[2];
             const reads = new Map<string, string>();
+            const partialReads = new Map<string, { proof: string; visible: string[] }>();
             const changes = new Set<string>();
             let currentInputEstimate = 0;
             const dispatch = async (name: string, args: any): Promise<ToolResult> => {
@@ -514,13 +515,39 @@ export async function runLearningReview(id: string): Promise<Review | undefined>
                 if (asksBeforeEveryAction(r.user_id) && !await approveReviewAction({ userId: r.user_id, botId: r.bot_id, jobId: r.job_id }, name, args, ctrl.signal, guard)) return { output: 'The user did not allow this review action. Nothing was done.', isError: true };
                 guard();
                 if (r.reason === 'curator' && name === 'list_skills')
-                    return { output: JSON.stringify({ ok: true, skills: authorizedSkills(r.user_id, r.bot_id).filter(s => s.botId === r.bot_id && !curatorProtected(r.bot_id, s)).map(({ id, name, description, revision }) => ({ id, name, description, revision })), nextOffset: null }) };
+                    return { output: reviewResultVisibility(JSON.stringify({ ok: true, skills: authorizedSkills(r.user_id, r.bot_id).filter(s => s.botId === r.bot_id && !curatorProtected(r.bot_id, s)).map(({ id, name, description, revision }) => ({ id, name, description, revision })), nextOffset: null })).output };
                 if (r.reason === 'curator' && name === 'manage_skill' && args.skill_id) {
                     const skill = authorizedSkills(r.user_id, r.bot_id).find(s => s.id === args.skill_id);
                     if (skill && curatorProtected(r.bot_id, skill))
                         return { output: 'Curator cannot modify protected skills.', isError: true };
                 }
-                const result = await withManagement({ userId: r.user_id, botId: r.bot_id, jobId: r.job_id, actor: r.reason === 'curator' ? 'curator' : r.reason === 'refine' ? 'refine' : 'background_review', unattended: r.reason !== 'refine', reads, guard }, () => tool.impl(args, { userId: r.user_id, botId: r.bot_id, jobId: r.job_id, depth: 0, enqueueBotMessage: () => { throw new KnowledgeError('Business actions denied', 409); } }));
+                // Reads become shared write authority only after their returned content is
+                // checked below. Concurrent callbacks cannot borrow an in-flight full read.
+                const dispatchReads = new Map(reads);
+                const patchKey = `skill:${args.skill_id}:`, partial = partialReads.get(patchKey);
+                if (name === 'manage_skill' && args.action === 'patch' && partial) {
+                    const needle = typeof args.old_text === 'string' ? args.old_text : '';
+                    if (!needle || !partial.visible.some(span => span.includes(needle)))
+                        return { output: 'Patch text was not fully returned in this review. Patch only text you have seen, or read the target fully.', isError: true };
+                    // Only this exact patch gets the original revision/hash proof. The skill
+                    // implementation still checks one match and retains all unrelated content.
+                    dispatchReads.set(patchKey, partial.proof);
+                }
+                const beforeReads = new Map(reads);
+                const observed = new Map<string, { key: string; proof: string; value: string }>();
+                const result = await withManagement({ userId: r.user_id, botId: r.bot_id, jobId: r.job_id, actor: r.reason === 'curator' ? 'curator' : r.reason === 'refine' ? 'refine' : 'background_review', unattended: r.reason !== 'refine', reads: dispatchReads, partialReads, onRead: read => { observed.set(read.key, read); }, guard }, () => tool.impl(args, { userId: r.user_id, botId: r.bot_id, jobId: r.job_id, depth: 0, enqueueBotMessage: () => { throw new KnowledgeError('Business actions denied', 409); } }));
+                const returned = reviewResultVisibility(result.output);
+                for (const read of observed.values()) {
+                    // A read performed internally (for example apply_procedure) is not a
+                    // full model read either. Authorize only content actually returned.
+                    const { full, visible } = visibleReviewRead(returned, read.value);
+                    if (full || beforeReads.get(read.key) === read.proof) {
+                        reads.set(read.key, read.proof); partialReads.delete(read.key);
+                    } else {
+                        reads.delete(read.key);
+                        partialReads.set(read.key, { proof: read.proof, visible });
+                    }
+                }
                 // Advance only revisions actually produced by this review. A concurrent
                 // external edit or revoked grant must never become the new accepted baseline.
                 if (!result.isError) {
@@ -557,7 +584,7 @@ export async function runLearningReview(id: string): Promise<Review | undefined>
                     };
                     advance(output, args);
                 }
-                return result;
+                return { ...result, output: returned.output };
             };
             // Fit the frozen conversation once. Later requests reuse it verbatim and add
             // only bounded review work, reserving four ordinary lookup/write/final steps.
@@ -588,7 +615,7 @@ export async function runLearningReview(id: string): Promise<Review | undefined>
                 // No business callback is ever forwarded.
                 estimatedNativeInput += currentInputEstimate;
                 const result = await dispatch(call.name, call.arguments);
-                return { output: boundedReviewResult(result.output), isError: result.isError };
+                return { output: result.output, isError: result.isError };
             }, async () => {
                 for (let i = 0; i < settings.maxIterations; i++) {
                     guard();
@@ -642,7 +669,7 @@ export async function runLearningReview(id: string): Promise<Review | undefined>
                             args = null;
                         }
                         const result = args && typeof args === 'object' && !Array.isArray(args) ? await dispatch(call.name, args) : { output: 'Invalid tool arguments', isError: true };
-                        work.push({ type: 'function_call_output', call_id: call.call_id, output: boundedReviewResult(result.output) });
+                        work.push({ type: 'function_call_output', call_id: call.call_id, output: result.output });
                     }
                 }
                 throw new KnowledgeError('Review iteration limit reached', 409);

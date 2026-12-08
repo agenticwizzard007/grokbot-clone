@@ -1,3 +1,4 @@
+import { HANDOFF_PROMPT_SECTION } from './handoff-prompt.js';
 /** Review fitting changes only the model request, never its frozen evidence or publication fences. */
 export class ReviewInputTooLarge extends Error {
     constructor(readonly minimum: number, readonly budget: number) {
@@ -6,6 +7,29 @@ export class ReviewInputTooLarge extends Error {
 }
 const system = (item: any) => item?.role === 'system' || item?.role === 'developer';
 const omitted = { role: 'user', content: '[Older transcript turns omitted to fit the review input budget. Use session_search for original evidence. Do not infer facts from omitted content.]' };
+
+/** Strip only known server-authored business sections, never headings inside the
+ * owner's charter or arbitrary system messages. Review tools/context are supplied separately. */
+export function reviewSystemContext(text: string): string {
+    if (!/^You are [^\n]*, a Bot on [^\n]*Swarm team:/.test(text)
+        || !text.includes('\n## How you work\n') || !text.includes('\n## Style\n')) return text;
+    // The live loop appends its business catalog after the generated timestamp.
+    const stamp = [...text.matchAll(/\nCurrent time: \d{4}-\d\d-\d\dT[^\n]+/g)].at(-1);
+    const manifest = stamp ? text.indexOf('\n## Available tools\n', stamp.index! + stamp[0].length) : -1;
+    if (manifest >= 0) text = text.slice(0, manifest);
+    const ownerStart = text.search(/\n## (?:Your persistent charter \(AGENTS\.md\)|Instructions from the user)\n/);
+    const prefix = ownerStart < 0 ? text : text.slice(0, ownerStart), owner = ownerStart < 0 ? '' : text.slice(ownerStart);
+    const business = new Set(['How you work', 'Work efficiently', 'Unexpected screens and recovery',
+        'Appearance and dashboards', 'Profile and optional dashboard suggestion', 'Your own app and your screen',
+        'Your routines', 'What you remember', 'Your skills']);
+    const sections = prefix.split(/(?=^## )/m).filter(section => !business.has(section.match(/^## ([^\n]+)/)?.[1] ?? ''));
+    return sections.join('')
+        .replace(/^Current operational team state \(execution finished is not acceptance or user delivery\):\n\{[^\n]*\}(?=\n|$)/m,
+            '[Foreground operational team state omitted from this knowledge review.]')
+        .replace(/^Native Swarm account state \(authoritative configuration and recorded observations\):\n[^\n]+\n\{[^\n]*\}(?=\n|$)/m,
+            '[Foreground platform inventory omitted; review configuration is supplied by the runtime.]')
+        .replace(HANDOFF_PROMPT_SECTION, HANDOFF_PROMPT_SECTION.split(' Use read_handoff')[0]) + owner;
+}
 
 /** Keep complete user turns, including their tool calls/results, so pruning cannot orphan calls. */
 function turns(history: any[]): any[][] {
@@ -32,7 +56,8 @@ export function fitReviewInput(input: {
     estimate: (history: any[]) => number;
 }) {
     const { transcript, instructions, work, remaining, estimate } = input;
-    const originalSystems = transcript.filter(system), groups = turns(transcript.filter(item => !system(item)));
+    const originalSystems = transcript.filter(system).map(item => typeof item.content === 'string'
+        ? { ...item, content: reviewSystemContext(item.content) } : item), groups = turns(transcript.filter(item => !system(item)));
     let systems = originalSystems, systemExcerpted = false;
     const build = (dialogue: any[]) => [...systems, ...dialogue, instructions, ...work];
     const full = build(groups.flat()), before = estimate(full);
@@ -87,10 +112,28 @@ export function fitReviewInput(input: {
 }
 
 /** Limit review result growth without changing the durable tool result or call pairing. */
-export function boundedReviewResult(output: unknown, maxChars = 2048): string {
+export function reviewResultVisibility(output: unknown, maxChars = 2048) {
     const text = typeof output === 'string' ? output : JSON.stringify(output) ?? '';
-    if (text.length <= maxChars) return text;
+    if (text.length <= maxChars) return { text, output: text, ranges: [[0, text.length]] };
     const marker = '\n[Review tool result truncated. Do not overwrite unseen content. Narrow the lookup, use a targeted patch, or defer the change.]\n';
     const keep = Math.max(0, maxChars - marker.length);
-    return text.slice(0, Math.floor(keep * .75)) + marker + text.slice(-Math.ceil(keep * .25));
+    const head = Math.floor(keep * .75), tail = text.length - Math.ceil(keep * .25);
+    return { text, output: text.slice(0, head) + marker + text.slice(tail), ranges: [[0, head], [tail, text.length]] };
+}
+
+/** Decode only complete source characters within visible JSON spans. Matching the
+ * escaped transport text could mistake the "t" in a tab escape for a seen letter. */
+export function visibleReviewRead(returned: ReturnType<typeof reviewResultVisibility>, value: string) {
+    const encoded = JSON.stringify(value), start = returned.text.indexOf(encoded);
+    if (start < 0) return { full: false, visible: [] as string[] };
+    if (returned.ranges.some(([from, to]) => from <= start && to >= start + encoded.length))
+        return { full: true, visible: [value] };
+    const visible = returned.ranges.map(() => '');
+    let at = start + 1;
+    for (const char of value) {
+        const end = at + JSON.stringify(char).length - 2;
+        returned.ranges.forEach(([from, to], index) => { if (from <= at && end <= to) visible[index] += char; });
+        at = end;
+    }
+    return { full: false, visible: visible.filter(Boolean) };
 }

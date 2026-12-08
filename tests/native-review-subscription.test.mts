@@ -258,6 +258,42 @@ for (const provider of ['claude', 'codex'] as const) {
     assert.ok(result!.budgetInputTokens <= 32000); assert.deepEqual(paidRequests, []);
   });
 
+  test(`${provider}: partial read rejects replacement and allows a visible patch through CLI`, { timeout: 15000 }, async () => {
+    const f = await fixture(provider);
+    const { acceptJob, beginJob, finishJob } = await import('../server/src/agent/jobs.js');
+    const { onLearningTurn, runLearningReview } = await import('../server/src/agent/learning.js');
+    const { patchLearningSettings } = await import('../server/src/knowledge/settings.js');
+    const { createSkill, listSkillProposals } = await import('../server/src/knowledge/skills.js');
+    patchLearningSettings(f.userId, { expectedRevision: 0, settings: { memoryTurnInterval: 1, skillIterationInterval: 1 } });
+    const body = 'Include source links.\n' + 'x'.repeat(3000) + '\nPRESERVE_MIDDLE_RULE\n' + 'y'.repeat(3000);
+    const skill = createSkill(f.userId, f.botId, { name: 'Reporting', description: 'Prepare sourced reports', body });
+    const parent = acceptJob(f.botId, { type: 'user', text: 'Improve the reporting rule.' });
+    assert.equal(beginJob(parent.id), true); finishJob(parent.id, true);
+    const review = onLearningTurn({ userId: f.userId, botId: f.botId, jobId: parent.id, triggerType: 'user', depth: 0,
+      generation: f.args.evidence[0].generation, model: f.body.model, provider: `${provider}-cli`, finalText: 'Observed the preference.',
+      iterations: 1, status: 'completed', contextWindow: 0, messagesSnapshot: [{ role: 'user', content: f.args.text }] });
+    assert.ok(review);
+    f.bridge.generate = rpc => {
+      const step = f.bridge.generations.length;
+      if (step === 1) return envelope('', [{ name: 'read_skill', arguments: JSON.stringify({ skill_id: skill.id }) }]);
+      if (step === 2) {
+        assert.match(rpc.params.prompt, /Review tool result truncated/); assert.doesNotMatch(rpc.params.prompt, /PRESERVE_MIDDLE_RULE/);
+        return envelope('', [{ name: 'manage_skill', arguments: JSON.stringify({ action: 'update', skill_id: skill.id, expected_revision: 1, body: 'Short replacement.', reason: 'Improve reporting.', evidence: f.args.evidence }) }]);
+      }
+      if (step === 3) {
+        assert.match(rpc.params.prompt, /Only part of the current target/);
+        return envelope('', [{ name: 'manage_skill', arguments: JSON.stringify({ action: 'patch', skill_id: skill.id, expected_revision: 1, old_text: 'Include source links.', new_text: 'Include named owners and original source links.', reason: 'Improve reporting.', evidence: f.args.evidence }) }]);
+      }
+      return envelope('Staged a targeted improvement.');
+    };
+    const result = await runLearningReview(review.id);
+    assert.equal(result?.status, 'completed', result?.error); assert.equal(f.bridge.generations.length, 4, result?.summary);
+    const proposals = listSkillProposals(f.userId, f.botId); assert.equal(proposals.length, 1);
+    const snapshot = JSON.parse((db.prepare('SELECT snapshot FROM knowledge_skill_proposals WHERE id=?').get(proposals[0].id) as any).snapshot);
+    assert.equal(snapshot.body, body.replace('Include source links.', 'Include named owners and original source links.'));
+    assert.ok(result!.budgetInputTokens <= 32000); assert.deepEqual(paidRequests, []);
+  });
+
   test(`${provider}: production reviewer keeps its five-minute deadline after an unbounded foreground request`, { timeout: 10000 }, async () => {
     const f = await fixture(provider);
     const { acceptJob, beginJob, finishJob } = await import('../server/src/agent/jobs.js');

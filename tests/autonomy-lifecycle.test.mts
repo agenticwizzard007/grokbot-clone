@@ -181,9 +181,19 @@ test('two bots complete scheduled and event work, check in, ingest, share and im
   assert.equal(JSON.parse(review.settings).maxInputTokens, 32000, 'the lifecycle uses the default input budget');
   assert.ok(review.snapshot.length >= 194000, 'a real large history reaches the queued review');
   const source = one("SELECT generation,seq FROM rows WHERE bot_id=? AND kind='message' AND json_extract(body,'$.role')='user' ORDER BY seq DESC LIMIT 1", alpha);
-  model.use((_body, index) => ({ output: index === 0 ? [call('read_skill', { skill_id: skill.id, file_path: evaluation.PROCEDURE_FILE })]
+  const { reviewSystemContext } = await import('../server/src/agent/learning-input.js');
+  const foreground = JSON.parse(review.snapshot).find((item: any) => item.role === 'system').content;
+  const reviewSystem = reviewSystemContext(foreground);
+  assert.ok(foreground.length > 15000, 'exercise the real long primary foreground prompt');
+  assert.ok(reviewSystem.length < foreground.length / 2, 'remove foreground business context before fitting');
+  assert.doesNotMatch(reviewSystem, /## How you work|## Unexpected screens and recovery/);
+  const charter = foreground.slice(foreground.indexOf('## Your persistent charter (AGENTS.md)'));
+  assert.ok(reviewSystem.endsWith(charter), 'the complete owner charter and trailing policy remain unchanged');
+  model.use((body, index) => {
+    assert.equal(body.input.find((item: any) => item.role === 'system').content, reviewSystem, 'primary policy fits whole, without system excerpts');
+    return { output: index === 0 ? [call('read_skill', { skill_id: skill.id, file_path: evaluation.PROCEDURE_FILE })]
     : index === 1 ? [call('manage_skill', { action: 'write_file', skill_id: skill.id, expected_revision: 1, file_path: evaluation.PROCEDURE_FILE, file_content: procedure(true), reason: 'Correct urgent classification with independent frozen cases.', evidence: [{ botId: alpha, generation: source.generation, seq: source.seq }] })]
-    : [msg('Promoted the report triage improvement after all five cases passed.')] }));
+    : [msg('Promoted the report triage improvement after all five cases passed.')] }; });
   const stopLearning = startLearningRuntime();
   try {
     const deadline = Date.now() + 10_000;
