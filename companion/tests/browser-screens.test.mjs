@@ -64,6 +64,9 @@ function killWhere(match) {
   return n;
 }
 
+/** A display the companion picks by default: 100 to 299, clear of the numbers desktops and seats use. */
+const inRange = display => /^:\d+$/.test(display ?? '') && Number(display.slice(1)) >= 100 && Number(display.slice(1)) <= 299;
+
 /** Pids of Xvfb processes serving this display, joined (empty when none). */
 const xvfbOn = display => fs.readdirSync('/proc').filter(p => /^\d+$/.test(p)).filter(pid => {
   try { const args = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0'); return /(^|\/)Xvfb$/.test(args[0]) && args[1] === display; } catch { return false; }
@@ -77,6 +80,8 @@ test('two companions started together get separate screens, and closing one leav
   assert.equal(rb.ready, true, rb.error);
   assert.match(ra.display, /^:\d+$/);
   assert.match(rb.display, /^:\d+$/);
+  // Clear of the numbers a machine's own desktops and seats use (a seat manager ends any X server on its number).
+  for (const d of [ra.display, rb.display]) assert.ok(inRange(d), `display ${d} is in 100 to 299`);
   assert.notEqual(ra.display, rb.display, 'each companion has its own display and DevTools port');
   a.send('close');
   assert.deepEqual(await a.next(), { closed: true });
@@ -107,6 +112,7 @@ test('a screen whose X server another process stops (SIGTERM) is named in the lo
   const after = await c.next();
   assert.equal(after.nav, true, `the next call works: ${after.error ?? ''}`);
   assert.equal(after.restarted, true, 'the result says the browser restarted, so the Bot checks before sending a form again');
+  assert.ok(inRange(after.display), `the reopened screen ${after.display} is in 100 to 299`);
   c.send('logs');
   const { logs } = await c.next();
   assert.match(logs, new RegExp(`Screen \\${ready.display} of Bot latency-probe lost its X server; it reopens on the next call\\. Xvfb pid ${pid} exited, code 0: a SIGTERM or SIGINT from another process; this companion did not stop it\\.`), logs.slice(-3000));
@@ -181,27 +187,46 @@ exec ${JSON.stringify(realXvfb)} "$@"
   assert.deepEqual(await c.next(), { closed: true });
 });
 
-const freeNumber = (from = 10) => {
+/** The first of `count` consecutive display numbers from `from` with no X socket, lock file or abstract socket. */
+const freeNumbers = (from = 100, count = 1) => {
   const abstract = fs.readFileSync('/proc/net/unix', 'utf8');
-  let n = from;
-  while (fs.existsSync(`/tmp/.X11-unix/X${n}`) || fs.existsSync(`/tmp/.X${n}-lock`) || abstract.includes(`@/tmp/.X11-unix/X${n}\n`)) n++;
-  return n;
+  const taken = n => fs.existsSync(`/tmp/.X11-unix/X${n}`) || fs.existsSync(`/tmp/.X${n}-lock`) || abstract.includes(`@/tmp/.X11-unix/X${n}\n`);
+  for (let n = from; ; n++) if (Array.from({ length: count }, (_, i) => n + i).every(d => !taken(d))) return n;
 };
+
+test('a display number with an X socket file or a lock file is never used', { timeout: 120000 }, async t => {
+  // Two numbers marked as in use (a stale lock file, a socket file with no server behind it) and one free number:
+  // the companion, limited to these three, takes the free one.
+  const n = freeNumbers(200, 3);
+  const lock = `/tmp/.X${n}-lock`, sock = `/tmp/.X11-unix/X${n + 1}`;
+  fs.writeFileSync(lock, '         1\n');
+  fs.writeFileSync(sock, '');
+  t.after(() => { fs.rmSync(lock, { force: true }); fs.rmSync(sock, { force: true }); });
+  const c = startRunner({ ...process.env, SWARM_DISPLAYS: `${n}-${n + 2}` });
+  t.after(() => c.kill());
+  const ready = await c.next();
+  assert.equal(ready.ready, true, ready.error);
+  assert.equal(ready.display, `:${n + 2}`);
+  c.send('close');
+  assert.deepEqual(await c.next(), { closed: true });
+});
 
 test('a display held by an X server whose lock file is invisible (private /tmp, shared network) is skipped', { timeout: 120000 }, async t => {
   // An X server in a container or sandbox with its own /tmp still owns the abstract socket @/tmp/.X11-unix/X<n>,
   // which X clients (Chrome) try first: Chrome would draw on, and die with, that server.
   if (spawnSync('unshare', ['-rm', 'true']).status !== 0) return t.skip('unprivileged mount namespaces are not available');
-  const n = freeNumber();
+  // The companion may use only n and n + 1, so the foreign server sits on a number it would otherwise take.
+  const n = freeNumbers(100, 2);
   const foreign = spawn('unshare', ['-rm', 'sh', '-c', `mount -t tmpfs tmpfs /tmp && exec Xvfb :${n} -screen 0 640x480x24 -nolisten tcp`], { stdio: 'ignore' });
   t.after(() => foreign.kill('SIGKILL'));
   for (let i = 0; i < 50 && !fs.readFileSync('/proc/net/unix', 'utf8').includes(`@/tmp/.X11-unix/X${n}\n`); i++) await new Promise(r => setTimeout(r, 100));
   assert.equal(fs.existsSync(`/tmp/.X${n}-lock`), false, 'the foreign lock file is not visible here');
-  const c = startRunner();
+  const c = startRunner({ ...process.env, SWARM_DISPLAYS: `${n}-${n + 1}` });
   t.after(() => c.kill());
   const ready = await c.next();
   assert.equal(ready.ready, true, ready.error);
   assert.notEqual(ready.display, `:${n}`);
+  assert.equal(ready.display, `:${n + 1}`);
   c.send('close');
   assert.deepEqual(await c.next(), { closed: true });
 });
@@ -224,6 +249,7 @@ test('a screen survives its Chrome being killed, and a screen whose X server die
   const afterX = await c.next();
   assert.equal(afterX.nav, true, `the next call works after the X server died: ${afterX.error ?? ''}`);
   assert.notEqual(afterX.display, ready.display, 'a new screen was opened');
+  assert.ok(inRange(afterX.display), `the new screen ${afterX.display} is in 100 to 299`);
   c.send('close');
   assert.deepEqual(await c.next(), { closed: true });
   assert.equal(xvfbOn(afterX.display), '');

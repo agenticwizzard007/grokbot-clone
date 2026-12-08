@@ -2564,13 +2564,39 @@ function socketInodes(pid) {
   } catch { return null; }
 }
 
-function freeDisplay(skip = new Set()) {
-  for (let n = 10; n < 300; n++) {
-    if (usedDisplays.has(n) || skip.has(n) || fs.existsSync(`/tmp/.X11-unix/X${n}`) || fs.existsSync(`/tmp/.X${n}-lock`)) continue;
-    if (unixListeners(`@/tmp/.X11-unix/X${n}`)?.length) continue; // an X server whose lock file this process cannot see
-    return n;
+/**
+ * Display numbers for Bot screens: 100 to 299 by default. Low numbers belong to the machine's own desktops and
+ * seats (a shared host's session manager reclaims :10 to :20 for its seats, ending any X server found there).
+ * SWARM_DISPLAYS=from-to narrows the range (tests aim a foreign X server at the number the companion would take).
+ */
+export const DISPLAY_RANGE = (() => {
+  const m = String(process.env.SWARM_DISPLAYS ?? '').match(/^(\d+)-(\d+)$/);
+  const from = m ? Number(m[1]) : 100, to = m ? Number(m[2]) : 299;
+  return from >= 1 && to >= from && to < 10_000 ? { from, to } : { from: 100, to: 299 };
+})();
+
+/**
+ * A display number in [from, to] that isTaken(n) does not reject, starting at a random number and wrapping around,
+ * so companions started at the same moment rarely ask for the same one. Null when every number is taken.
+ */
+export function pickDisplay({ from = DISPLAY_RANGE.from, to = DISPLAY_RANGE.to, random = Math.random, isTaken }) {
+  const size = to - from + 1;
+  const start = Math.min(size - 1, Math.floor(random() * size));
+  for (let i = 0; i < size; i++) {
+    const n = from + ((start + i) % size);
+    if (!isTaken(n)) return n;
   }
-  throw new Error('No free display number.');
+  return null;
+}
+
+function freeDisplay(skip = new Set()) {
+  const n = pickDisplay({
+    isTaken: (n) => usedDisplays.has(n) || skip.has(n) || fs.existsSync(`/tmp/.X11-unix/X${n}`) || fs.existsSync(`/tmp/.X${n}-lock`)
+      // An X server whose lock file this process cannot see (its /tmp is private) still holds the abstract socket.
+      || !!unixListeners(`@/tmp/.X11-unix/X${n}`)?.length,
+  });
+  if (n === null) throw new Error('No free display number.');
+  return n;
 }
 
 
