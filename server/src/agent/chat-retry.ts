@@ -48,8 +48,8 @@ export function chatRetryState(userId: string, botId: string, jobId?: string, fa
     OR (job_id IS NULL AND EXISTS (SELECT 1 FROM agent_jobs j WHERE j.id IN (SELECT value FROM json_each(?))
       AND d.created_at>=j.started_at AND (j.finished_at IS NULL OR d.created_at<=j.finished_at))))`)
     .all(botId, ids, JSON.stringify(rows.map(row => row.callId)), ids) as Dispatch[];
-  const active = family.some(j => (['queued', 'running'].includes(j.state) && !(failingJob && j.id === jobId))
-    || (j.state === 'uncertain' && hasResumableCheckpoint(j.id)));
+  const active = family.some(j => ['queued', 'running'].includes(j.state) && !(failingJob && j.id === jobId));
+  const resumable = family.some(j => j.state === 'uncertain' && hasResumableCheckpoint(j.id));
   const risky = new Set(dispatches.filter(dispatch => {
     if (!['completed', 'uncertain', 'dispatching'].includes(dispatch.state)) return false;
     const row = rows.find(row => row.callId === dispatch.call_id);
@@ -73,6 +73,7 @@ export function chatRetryState(userId: string, botId: string, jobId?: string, fa
   for (const row of rows) if (!dispatches.some(dispatch => dispatch.call_id === row.callId)) {
     activity.push({ label: row.label, status: row.status, summary: row.summary ? redactText(row.summary) : undefined });
   }
-  return { safe: !active && risky.size === 0, text: active ? 'This request already has a continuation. Wait for it to finish before retrying.' : REVIEW,
+  return { safe: !active && !resumable && risky.size === 0, text: active ? 'This request already has a continuation. Wait for it to finish before retrying.'
+    : resumable ? 'This request can continue from its checkpoint. Use Resume to continue it.' : REVIEW,
     recovery: { jobId: jobId!, activity } };
 }

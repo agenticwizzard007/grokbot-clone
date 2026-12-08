@@ -48,6 +48,7 @@ export const WEB_FETCH_TOOLS: ToolDef[] = [
     activity: 'reading_web',
     label: 'Downloading a file',
     impl: async (a, ctx) => {
+      let saved = false;
       try {
         const file = await safeFetch(String(a.url), { maxBytes: FETCH_LIMITS.fileBytes, signal: currentRun()?.signal });
         if (file.status >= 400) return { output: `The server answered with HTTP ${file.status}. Nothing was saved.`, isError: true, summary: `HTTP ${file.status}` };
@@ -57,9 +58,11 @@ export const WEB_FETCH_TOOLS: ToolDef[] = [
         let name = String(a.filename || fromUrl).replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120) || 'download';
         if (extension && !/\.[a-z0-9]{2,5}$/i.test(name)) name += extension;
         const artifact = recordArtifact({ userId: ctx.userId, botId: ctx.botId, jobId: ctx.jobId, filename: name, content: file.body, mimeType: file.contentType });
+        saved = true;
         const library = workHash({ tab: 'Reports', botSlug: botSlug(getBotRow(ctx.botId)!) });
         return { output: `Saved ${artifact.filename} (${file.contentType}, ${file.body.length} bytes) from ${file.url} to Artifacts. [View Artifacts](${library})`, summary: `Saved ${artifact.filename}`, savedFile: savedFileFor(artifact, file.body, library) };
-      } catch (error) { return failed(error); }
+      } catch (error) { return saved ? { output: 'The file was saved, but its confirmation could not be prepared. Check Artifacts before repeating the request.',
+        summary: 'File saved; confirmation unavailable', isError: true, outcomeUnknown: true } : failed(error); }
     },
   },
 ];

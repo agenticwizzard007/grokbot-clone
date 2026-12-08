@@ -23,7 +23,7 @@ const { db } = await import('../server/src/db.js');
 const { api } = await import('../server/src/routes.js');
 const { createBot } = await import('../server/src/bots.js');
 const { appendRow, listRows, updateRow } = await import('../server/src/store.js');
-const { enqueue, settleAgentJobs } = await import('../server/src/agent/loop.js');
+const { enqueue, interrupt, settleAgentJobs } = await import('../server/src/agent/loop.js');
 const jobs = await import('../server/src/agent/jobs.js');
 const { setOverride } = await import('../server/src/lib/flags.js');
 const { chatRetryState } = await import('../server/src/agent/chat-retry.js');
@@ -35,6 +35,11 @@ const { toolMap } = await import('../server/src/agent/tools.js');
 const { localProvider, attachCompanionSocket, createPairing, dropCompanion } = await import('../server/src/computers/local.js');
 const { ComputerError, ComputerNotReady } = await import('../server/src/computers/types.js');
 const { NEEDS_MODEL_ACCESS, MODEL_ACCESS_NOTICE } = await import('../server/src/lib/model-access.js');
+const delivery = await import('../server/src/deliverables/index.js');
+const { messagingDeliveryTransport } = await import('../server/src/deliverables/messaging.js');
+const { hub } = await import('../server/src/lib/hub.js');
+const goals = await import('../server/src/agent/goals.js');
+const workflows = await import('../server/src/agent/workflows.js');
 const app = new Hono().route('/api', api);
 const login = await app.request('/api/auth/dev', { method: 'POST', headers: { 'content-type': 'application/json' },
   body: JSON.stringify({ email: 'retry-restore@example.test', name: 'Retry restore' }) });
@@ -63,6 +68,18 @@ function notice(id: string, jobId?: string) {
 }
 const postRetry = (id: string, seq: number) => app.request(`/api/bots/${id}/rows/${seq}/retry`, { method: 'POST', headers: { cookie } });
 const postResume = (id: string, jobId: string) => app.request(`/api/bots/${id}/checkpoints/${jobId}/resume`, { method: 'POST', headers: { cookie } });
+async function checkUnknownNotice(id: string, jobId: string) {
+  const row = listRows(id).find(r => r.body.type === 'notice' && r.body.terminal)!;
+  if (row.body.type !== 'notice') assert.fail();
+  assert.equal((db.prepare('SELECT state FROM tool_dispatches WHERE job_id=?').get(jobId) as any).state, 'uncertain');
+  assert.equal((db.prepare('SELECT status FROM job_checkpoint_steps WHERE job_id=?').get(jobId) as any).status, 'uncertain');
+  assert.equal(row.body.retry, undefined);
+  assert.equal(row.body.recovery?.activity[0].status, 'uncertain');
+  assert.equal(chatRetryState(user.id, id, jobId)?.safe, false);
+  updateRow(id, row.seq, { ...row.body, retry: { text } });
+  model.use(() => ({ output: [msg('Should not run.')] }));
+  await refused(id, row.seq);
+}
 const jobCount = (id: string) => (db.prepare('SELECT count(*) n FROM agent_jobs WHERE bot_id=?').get(id) as any).n;
 function dispatch(id: string, jobId: string, tool: string, state: string, args = {}, withRow = true) {
   const callId = `call_${Math.random().toString(36).slice(2)}`;
@@ -91,6 +108,8 @@ for (const order of ['retry-first', 'resume-first'] as const) test(`failed resum
   const row = listRows(id).find(r => r.body.type === 'notice' && r.body.terminal)!;
   if (row.body.type !== 'notice') assert.fail();
   assert.equal(row.body.retry, undefined, 'Resume owns the failed continuation');
+  assert.match(row.body.text, /This request can continue from its checkpoint\. Use Resume to continue it\./);
+  assert.doesNotMatch(row.body.text, /Wait for it to finish/);
   assert.equal((db.prepare('SELECT state FROM agent_jobs WHERE id=?').get(jobId) as any).state, 'uncertain');
   assert.ok(listRows(id).some(r => r.body.type === 'notice' && r.body.checkpoint?.resumable));
   assert.equal(chatRetryState(user.id, id, jobId)?.safe, false);
@@ -101,7 +120,10 @@ for (const order of ['retry-first', 'resume-first'] as const) test(`failed resum
   // Keep the provider failure persistent: each click must still admit only one attempted continuation.
   model.use(async () => { await held; return { status: 400, error: { message: 'Provider still rejects the request' } }; });
   try {
-    if (order === 'retry-first') await refused(id, stale.seq);
+    if (order === 'retry-first') {
+      const refusal = await refused(id, stale.seq);
+      assert.equal(refusal.error, 'This request can continue from its checkpoint. Use Resume to continue it.');
+    }
     assert.equal((await postResume(id, jobId)).status, 200);
     const retry = await postRetry(id, stale.seq);
     assert.equal(retry.status, 409);
@@ -289,6 +311,67 @@ for (const state of ['queued', 'running']) test(`active ${state} family continua
   } finally { jobs.finishJob(child.id, false); }
 });
 
+for (const state of ['queued', 'running']) test(`loop and route use waiting text only for a ${state} continuation`, async () => {
+  const id = bot();
+  model.use(() => {
+    const parent = (db.prepare("SELECT id FROM agent_jobs WHERE bot_id=? AND state='running'").get(id) as any).id;
+    const child = jobs.acceptJob(id, { type: 'user', text, parentJobId: parent });
+    if (state === 'running') jobs.beginJob(child.id);
+    return { status: 400, error: { message: 'Provider rejected the request' } };
+  });
+  enqueue(id, { type: 'user', text }); await settleAgentJobs();
+  const row = listRows(id).find(r => r.body.type === 'notice' && r.body.terminal)!;
+  if (row.body.type !== 'notice') assert.fail();
+  assert.match(row.body.text, /This request already has a continuation\. Wait for it to finish before retrying\./);
+  assert.doesNotMatch(row.body.text, /Use Resume/);
+  assert.equal(row.body.retry, undefined);
+  updateRow(id, row.seq, { ...row.body, retry: { text } });
+  model.use(() => ({ output: [msg('Should not run.')] }));
+  assert.equal((await refused(id, row.seq)).error, 'This request already has a continuation. Wait for it to finish before retrying.');
+  db.prepare("UPDATE agent_jobs SET state='cancelled' WHERE bot_id=?").run(id);
+});
+
+for (const tool of ['deliver_artifact', 'retry_delivery']) for (const unknown of [true, false]) {
+  test(`${tool}: ${unknown ? 'lost acknowledgement' : 'definitive pre-send refusal'} reaches the ledger and Retry route`, async t => {
+    const id = bot(), artifact = delivery.recordArtifact({ userId: user.id, botId: id, filename: 'fixture.txt', content: 'Saved fixture.' });
+    t.mock.method(messagingDeliveryTransport, 'prepare', async (_user, channel) => ({ channel, phone: '+15550001000', revision: 'fixture' }));
+    let sends = 0;
+    const sender = t.mock.method(messagingDeliveryTransport, 'send', async () => { throw new delivery.DeliveryNotSentError('Not configured. Nothing sent.'); });
+    let args: Record<string, unknown> = { artifact_id: artifact.id, channel: 'sms' };
+    if (tool === 'retry_delivery') {
+      const prior = await delivery.requestDelivery({ userId: user.id, artifactId: artifact.id, channel: 'sms' });
+      assert.equal((await delivery.sendDelivery(user.id, prior.id)).status, 'failed');
+      args = { delivery_id: prior.id };
+    }
+    sender.mock.mockImplementation(async () => {
+      if (!unknown) throw new delivery.DeliveryNotSentError('Provider refused before sending.');
+      sends++; throw new Error('Acknowledgement lost after the send.');
+    });
+    db.prepare("INSERT INTO policies(user_id,tool,mode) VALUES(?,?,'always_allow')").run(user.id, `${tool}:bot:${id}`);
+    model.use((_body, i) => i === 0 ? { output: [call(tool, args)] } : { status: 400, error: { message: 'Provider failed after delivery' } });
+    const jobId = enqueue(id, { type: 'user', text }); await settleAgentJobs();
+    const row = listRows(id).find(r => r.body.type === 'notice' && r.body.terminal)!;
+    if (row.body.type !== 'notice') assert.fail();
+    assert.equal((db.prepare('SELECT state FROM tool_dispatches WHERE job_id=?').get(jobId) as any).state, unknown ? 'uncertain' : 'failed');
+    assert.equal((db.prepare('SELECT status FROM job_checkpoint_steps WHERE job_id=?').get(jobId) as any).status, unknown ? 'uncertain' : 'failed');
+    assert.equal(delivery.listDeliveries(user.id, artifact.id)[0].status, unknown ? 'unknown' : 'failed');
+    assert.equal(chatRetryState(user.id, id, jobId)?.safe, !unknown);
+    if (unknown) {
+      assert.equal(row.body.retry, undefined);
+      assert.equal(row.body.recovery?.activity[0].status, 'uncertain');
+      updateRow(id, row.seq, { ...row.body, retry: { text } });
+      model.use(() => ({ output: [msg('Should not run.')] }));
+      await refused(id, row.seq);
+      assert.equal(sends, 1); assert.equal(delivery.listDeliveries(user.id, artifact.id).length, 1);
+    } else {
+      assert.deepEqual(row.body.retry, { text });
+      model.use(() => ({ output: [msg('Configuration needs attention.')] }));
+      assert.equal((await postRetry(id, row.seq)).status, 200);
+      await settleAgentJobs(); assert.equal(sends, 0);
+    }
+  });
+}
+
 for (const [tool, outcome, safe] of [
   ['save_file', 'completed', false], ['save_file', 'uncertain', false], ['save_file', 'failed', true], ['fetch_url', 'completed', true],
 ] as const) test(`loop notice and route after ${tool}/${outcome}`, async () => {
@@ -389,4 +472,128 @@ for (const mode of ['off', 'log'] as const) test(`chat_restart_recovery ${mode} 
   await settleAgentJobs();
   assert.deepEqual(JSON.parse((db.prepare('SELECT trigger FROM agent_jobs WHERE id=?').get(receipt.jobIds[0]) as any).trigger),
     { type: 'user', text, retryOf: row.seq });
+});
+
+for (const tool of ['create_goal', 'control_goal', 'verify_goal', 'complete_workflow_task']) test(`${tool}: error after committed state refuses Retry; validation stays definitive`, async t => {
+  const id = bot(), criteria = [{ id: 'done', description: 'Fixture is verified', kind: 'row' as const, contains: 'Fixture evidence' }];
+  const source = appendRow(id, 'message', { type: 'message', role: 'assistant', text: 'Fixture evidence' });
+  const evidence = [{ criterionId: 'done', kind: 'row', botId: id, rowSeq: source.seq, generation: 1 }];
+  let args: any = { title: 'Fixture goal', criteria };
+  if (tool === 'control_goal' || tool === 'verify_goal') {
+    const goal = goals.createGoal(user.id, id, args);
+    if (tool === 'control_goal') db.prepare("UPDATE native_goals SET status='paused' WHERE id=?").run(goal.id);
+    args = tool === 'control_goal' ? { goal_id: goal.id, action: 'block', reason: 'Fixture blocker' } : { goal_id: goal.id, evidence };
+  } else if (tool === 'complete_workflow_task') {
+    const workflow = workflows.createWorkflow(user.id, id, { title: 'Fixture workflow', tasks: [{ key: 'fixture', title: 'Fixture task', instructions: 'Verify fixture', criteria }] });
+    args = { workflow_id: workflow.id, task_id: workflow.tasks[0].id, evidence };
+  }
+  const invalid = await toolMap.get(tool)!.impl({}, { userId: user.id, botId: id, depth: 0, enqueueBotMessage: () => {} });
+  assert.equal(invalid.isError, true); assert.notEqual(invalid.outcomeUnknown, true);
+  db.prepare("INSERT INTO policies(user_id,tool,mode) VALUES(?,?,'always_allow')").run(user.id, tool);
+  let injected = 0;
+  const emit = hub.emit.bind(hub);
+  t.mock.method(hub, 'emit', (owner, event) => {
+    if (!injected && owner === user.id && event.type === 'tasks' && !db.inTransaction) {
+      injected++; throw new Error('Notification failed after committing the mutation');
+    }
+    return emit(owner, event);
+  });
+  model.use((_body, i) => i === 0 ? { output: [call(tool, args)] } : { status: 400, error: { message: 'Provider failed after tool error' } });
+  const jobId = enqueue(id, { type: 'user', text }); await settleAgentJobs();
+  assert.equal(injected, 1);
+  if (tool === 'complete_workflow_task') assert.equal(workflows.getWorkflow(user.id, args.workflow_id).tasks[0].status, 'completed');
+  else assert.equal(goals.listGoals(user.id, id)[0].status, tool === 'control_goal' ? 'blocked' : tool === 'verify_goal' ? 'completed' : 'active');
+  await checkUnknownNotice(id, jobId);
+});
+
+test('wait_until: error after saving the scheduled action refuses Retry; invalid time stays definitive', async t => {
+  const id = bot(); setOverride(user.id, 'bot_waits', 'on');
+  db.prepare("INSERT INTO policies(user_id,tool,mode) VALUES(?,?,'always_allow')").run(user.id, 'wait_until');
+  let injected = 0;
+  const emit = hub.emit.bind(hub);
+  t.mock.method(hub, 'emit', (owner, event) => {
+    if (!injected && owner === user.id && !db.inTransaction && db.prepare('SELECT 1 FROM bot_waits WHERE bot_id=?').get(id)) {
+      injected++; throw new Error('Follow-up notification failed after its scheduled action was saved');
+    }
+    return emit(owner, event);
+  });
+  model.use((_body, i) => i === 0 ? { output: [call('wait_until', { kind: 'time', in_minutes: 10, reason: 'Check fixture' })] }
+    : { status: 400, error: { message: 'Provider failed after tool error' } });
+  const jobId = enqueue(id, { type: 'user', text }); await settleAgentJobs();
+  assert.equal(injected, 1);
+  assert.equal((db.prepare('SELECT count(*) n FROM bot_waits WHERE bot_id=?').get(id) as any).n, 1);
+  await checkUnknownNotice(id, jobId);
+  const invalid = await toolMap.get('wait_until')!.impl({ kind: 'time', in_minutes: -1, reason: 'Invalid' },
+    { userId: user.id, botId: id, jobId, depth: 0, enqueueBotMessage: () => {} });
+  assert.equal(invalid.isError, true); assert.notEqual(invalid.outcomeUnknown, true);
+});
+
+test('vault_fill: lost acknowledgement after submitting refuses Retry and never exposes the secret', async t => {
+  process.env.VAULT_MASTER_KEY = Buffer.alloc(32, 19).toString('base64');
+  const { createItem } = await import('../server/src/vault/store.js');
+  const { vaultRuntime } = await import('../server/src/vault/fill.js');
+  const id = bot(), secret = 'Fixture-vault-value-019';
+  const item = createItem(user.id, { type: 'login', label: 'Fixture login', site: 'https://vault.example.test', approval: 'never', secrets: { password: secret } });
+  t.mock.method(vaultRuntime, 'origin', async () => 'https://vault.example.test');
+  let sends = 0;
+  t.mock.method(vaultRuntime, 'screen', async () => ({ browser: async () => { sends++; throw new Error('Response lost after submitting the form'); } } as any));
+  model.use((_body, i) => i === 0 ? { output: [call('vault_fill', { reference: `vault_${item.id}_password`, target: 'e2', submit: true })] }
+    : { status: 400, error: { message: 'Provider failed after fill' } });
+  const jobId = enqueue(id, { type: 'user', text }); await settleAgentJobs();
+  assert.equal(sends, 1);
+  await checkUnknownNotice(id, jobId);
+  assert.equal(sends, 1);
+  assert.ok(!JSON.stringify(listRows(id)).includes(secret));
+});
+
+test('download_file: confirmation failure after saving an artifact refuses Retry; fetch refusals stay definitive', async t => {
+  const id = bot(), server = http.createServer((_req, res) => { res.end('Fixture download'); });
+  server.listen(0, '127.0.0.1'); await once(server, 'listening');
+  const previousHosts = process.env.SWARM_FETCH_TEST_HOSTS;
+  process.env.SWARM_FETCH_TEST_HOSTS = 'file-fixture.test=127.0.0.1';
+  const url = `http://file-fixture.test:${(server.address() as any).port}/report.txt`;
+  const prepare = db.prepare.bind(db); let injected = 0;
+  t.mock.method(db, 'prepare', (sql: string) => {
+    if (!injected && sql === 'SELECT * FROM bots WHERE id=?' && !db.inTransaction && prepare('SELECT 1 FROM output_artifacts WHERE bot_id=?').get(id)) {
+      injected++; throw new Error('Confirmation lookup failed after saving the artifact');
+    }
+    return prepare(sql);
+  });
+  try {
+    model.use((_body, i) => i === 0 ? { output: [call('download_file', { url, filename: 'fixture.txt' })] }
+      : { status: 400, error: { message: 'Provider failed after download' } });
+    const jobId = enqueue(id, { type: 'user', text }); await settleAgentJobs();
+    assert.equal(injected, 1);
+    assert.equal(delivery.listArtifacts(user.id, id).length, 1);
+    await checkUnknownNotice(id, jobId);
+    const invalid = await toolMap.get('download_file')!.impl({ url: 'file:///private' }, { userId: user.id, botId: id, depth: 0, enqueueBotMessage: () => {} });
+    assert.equal(invalid.isError, true); assert.notEqual(invalid.outcomeUnknown, true);
+  } finally {
+    if (previousHosts === undefined) delete process.env.SWARM_FETCH_TEST_HOSTS; else process.env.SWARM_FETCH_TEST_HOSTS = previousHosts;
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+});
+
+test('control_workflow: interruption failure cannot become a definitive failed dispatch', async () => {
+  const id = bot(), worker = bot();
+  const workflow = workflows.createWorkflow(user.id, id, { title: 'Fixture cancellation', tasks: [{ key: 'step', title: 'Step', instructions: 'Fixture work', criteria: [{ id: 'done', description: 'Done', kind: 'row' }] }] });
+  const child = jobs.acceptJob(worker, { type: 'user', text }); jobs.beginJob(child.id);
+  db.prepare("UPDATE native_workflows SET status='active' WHERE id=?").run(workflow.id);
+  db.prepare("UPDATE native_workflow_tasks SET status='running',active_job_id=?,assigned_bot_id=? WHERE task_id=?").run(child.id, worker, workflow.tasks[0].id);
+  db.prepare("INSERT INTO policies(user_id,tool,mode) VALUES(?,?,'always_allow')").run(user.id, 'control_workflow');
+  let interrupted = 0;
+  workflows.configureWorkflowRuntime({ enqueue, interrupt: () => { interrupted++; throw new Error('Acknowledgement lost after interruption'); } });
+  try {
+    const invalid = await toolMap.get('control_workflow')!.impl({}, { userId: user.id, botId: id, depth: 0, enqueueBotMessage: () => {} });
+    assert.equal(invalid.isError, true); assert.notEqual(invalid.outcomeUnknown, true);
+    model.use((_body, i) => i === 0 ? { output: [call('control_workflow', { workflow_id: workflow.id, action: 'stop' })] }
+      : { status: 400, error: { message: 'Provider failed after tool error' } });
+    const jobId = enqueue(id, { type: 'user', text }); await settleAgentJobs();
+    assert.equal(interrupted, 1);
+    await checkUnknownNotice(id, jobId);
+    assert.equal(interrupted, 1);
+  } finally {
+    workflows.configureWorkflowRuntime({ enqueue, interrupt: (botId, jobId) => interrupt(botId, jobId, 'workflow') });
+    jobs.finishJob(child.id, false);
+  }
 });

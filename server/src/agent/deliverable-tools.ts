@@ -37,7 +37,8 @@ export const DELIVERABLE_TOOLS: ToolDef[] = [
       const d = await requestDelivery({ userId: ctx.userId, artifactId: artifact.id, channel: args.channel,
         idempotencyKey: `job:${ctx.jobId}:${artifact.id}:${args.channel}`, approvedTarget: args.destination.target });
       const result = await sendDelivery(ctx.userId, d.id);
-      return { output: JSON.stringify({ delivery: result }), isError: result.status === 'failed' || result.status === 'unknown', summary: `Report delivery: ${result.status}` };
+      return { output: JSON.stringify({ delivery: result }), isError: result.status === 'failed' || result.status === 'unknown',
+        outcomeUnknown: result.status === 'unknown', summary: `Report delivery: ${result.status}` };
     },
   },
   {
@@ -52,7 +53,8 @@ export const DELIVERABLE_TOOLS: ToolDef[] = [
       const old = getDelivery(ctx.userId, args.delivery_id);
       if (getArtifact(ctx.userId, old.artifactId).botId !== ctx.botId) throw new Error('Report does not belong to this Bot.');
       const d = retryDelivery(ctx.userId, old.id), result = await sendDelivery(ctx.userId, d.id);
-      return { output: JSON.stringify({ delivery: result }), isError: result.status !== 'delivered', summary: `Report delivery: ${result.status}` };
+      return { output: JSON.stringify({ delivery: result }), isError: result.status !== 'delivered',
+        outcomeUnknown: result.status === 'unknown', summary: `Report delivery: ${result.status}` };
     },
   },
 ];

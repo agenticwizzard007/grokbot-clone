@@ -85,11 +85,12 @@ export function normalizeCriteria(input: z.infer<typeof criterionSchema>[]): Cri
   if (new Set(criteria.map(c => c.id)).size !== criteria.length) throw new WorkflowError('Acceptance criterion IDs must be unique.');
   return criteria;
 }
-export function createGoal(userId: string, botId: string, input: z.input<typeof goalInputSchema>) {
+export function createGoal(userId: string, botId: string, input: z.input<typeof goalInputSchema>, onChanged?: () => void) {
   ownWorkflowBot(userId, botId);
   const a = goalInputSchema.parse(input), criteria = normalizeCriteria(a.criteria), id = newId('goal');
   db.prepare(`INSERT INTO native_goals(id,user_id,bot_id,title,criteria,status,max_turns,max_tokens,max_spend_usd,created_at,updated_at)
     VALUES(?,?,?,?,?,'active',?,?,?,?,?)`).run(id, userId, botId, a.title, JSON.stringify(criteria), a.maxTurns, a.maxTokens ?? null, a.maxSpendUsd ?? null, now(), now());
+  onChanged?.();
   emitWorkflow(userId, botId); return getGoal(userId, id);
 }
 export function getGoal(userId: string, id: string): Goal {
@@ -121,12 +122,13 @@ export function goalBudgetReason(g: Goal): string | null {
   if (g.maxSpendUsd !== null && g.spendUsd >= g.maxSpendUsd) return 'Spend budget exhausted.';
   return null;
 }
-export function controlGoal(userId: string, id: string, action: 'pause' | 'resume' | 'block' | 'stop', reason = '') {
+export function controlGoal(userId: string, id: string, action: 'pause' | 'resume' | 'block' | 'stop', reason = '', onChanged?: () => void) {
   const g = getGoal(userId, id);
   if (g.status === 'completed' || g.status === 'cancelled') throw new WorkflowError('This goal is terminal.', 409);
   if (action === 'resume' && goalBudgetReason(g)) throw new WorkflowError(goalBudgetReason(g)!, 409);
   const state = { pause: 'paused', resume: 'active', block: 'blocked', stop: 'cancelled' }[action];
   db.prepare('UPDATE native_goals SET status=?,reason=?,updated_at=? WHERE id=? AND user_id=?').run(state, reason.slice(0, 2000), now(), id, userId);
+  onChanged?.();
   const result = getGoal(userId, id); effects.control?.(result, action); emitWorkflow(userId, g.botId); return result;
 }
 
@@ -186,7 +188,7 @@ export function verifyCriteria(userId: string, botId: string, criteria: Criterio
     return { criterionId: c.id, kind: c.kind, source, sha256: digest, verifiedAt: now() };
   });
 }
-export function verifyGoal(userId: string, id: string, evidence: Evidence[]) {
+export function verifyGoal(userId: string, id: string, evidence: Evidence[], onChanged?: () => void) {
   const g = getGoal(userId, id);
   if (g.status === 'cancelled') throw new WorkflowError('Cancelled goals cannot complete.', 409);
   if (g.status === 'completed') return g;
@@ -198,6 +200,7 @@ export function verifyGoal(userId: string, id: string, evidence: Evidence[]) {
   }
   db.prepare("UPDATE native_goals SET status='completed',reason='',evidence=?,updated_at=? WHERE id=? AND user_id=?")
     .run(JSON.stringify(receipts), now(), id, userId);
+  onChanged?.();
   const result = getGoal(userId, id); effects.verified?.(result); emitWorkflow(userId, g.botId); return result;
 }
 
