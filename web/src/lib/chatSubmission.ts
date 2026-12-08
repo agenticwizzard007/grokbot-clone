@@ -9,11 +9,13 @@ export function pendingSubmission(draftKey: string): Submission | null {
   } catch { return null; }
 }
 
-export function beginSubmission(draftKey: string, text: string, attachments: string[] = []): Submission {
+export function beginSubmission(draftKey: string, text: string, attachments: string[] = [], retryId?: string): Submission {
   const prior = pendingSubmission(draftKey);
   // A retry reuses the ID only for the same text and the same attached uploads.
   const same = prior?.text === text && (prior.attachments ?? []).join() === attachments.join();
-  const submission = same ? prior! : { id: crypto.randomUUID(), text, ...(attachments.length ? { attachments } : {}) };
+  // A saved composer snapshot owns its ID even if a later send replaced the single retry slot.
+  const submission = retryId ? { id: retryId, text, ...(attachments.length ? { attachments } : {}) }
+    : same ? prior! : { id: crypto.randomUUID(), text, ...(attachments.length ? { attachments } : {}) };
   // Persist before POST, including when the previous attempt failed before receiving a response.
   // If storage is unavailable, do not send work that cannot be safely retried after reload.
   try { sessionStorage.setItem(storageKey(draftKey), JSON.stringify(submission)); }
