@@ -24,7 +24,8 @@ const display = () => probe.screen()?.display ?? null;
 try { await nav(); say({ ready: true, display: display() }); }
 catch (e) { say({ ready: false, error: e.message }); }
 for await (const line of readline.createInterface({ input: process.stdin })) {
-  if (line === 'nav') { try { say({ nav: /Restaurant booking fixture/.test(await nav()), display: display() }); } catch (e) { say({ nav: false, error: e.message }); } }
+  if (line === 'nav') { try { const text = await nav(); say({ nav: /Restaurant booking fixture/.test(text), restarted: /browser restarted since the last browser action/.test(text), display: display() }); } catch (e) { say({ nav: false, error: e.message }); } }
+  if (line === 'logs') say({ logs: probe.logs() });
   if (line === 'killchrome') { const chrome = await probeChrome(probe); if (chrome?.pid) process.kill(chrome.pid, 'SIGKILL'); say({ killed: chrome?.pid ?? 0, port: chrome?.port ?? 0 }); }
   if (line === 'port') say({ port: probe.screen()?.port ?? 0 });
   if (line === 'close') { await probe.close(); say({ closed: true }); process.exit(0); }
@@ -86,6 +87,31 @@ test('two companions started together get separate screens, and closing one leav
   b.send('close');
   assert.deepEqual(await b.next(), { closed: true });
   assert.equal(xvfbOn(rb.display), '');
+});
+
+test('a screen whose X server another process stops (SIGTERM) is named in the log, and the next call works on a new screen', { timeout: 120000 }, async t => {
+  // A cleanup elsewhere on a shared machine (pkill Xvfb) ends this screen's Xvfb: it exits with code 0 and its
+  // Chrome with it. The companion did not close the screen, so it says so, and the next call reopens the screen.
+  const c = startRunner();
+  t.after(() => c.kill());
+  const ready = await c.next();
+  assert.equal(ready.ready, true, ready.error);
+  const pid = Number(xvfbOn(ready.display).split(' ')[0]);
+  assert.ok(pid > 0, `the screen's Xvfb is running (${ready.display})`);
+  process.kill(pid, 'SIGTERM');
+  const exited = () => { try { return /^\d+ \(.*\) Z /.test(fs.readFileSync(`/proc/${pid}/stat`, 'utf8')); } catch { return true; } };
+  for (let i = 0; i < 100 && !exited(); i++) await new Promise(r => setTimeout(r, 50));
+  assert.ok(exited(), 'Xvfb exited on SIGTERM');
+  // At once, while its Chrome may still be shutting down.
+  c.send('nav');
+  const after = await c.next();
+  assert.equal(after.nav, true, `the next call works: ${after.error ?? ''}`);
+  assert.equal(after.restarted, true, 'the result says the browser restarted, so the Bot checks before sending a form again');
+  c.send('logs');
+  const { logs } = await c.next();
+  assert.match(logs, new RegExp(`Screen \\${ready.display} of Bot latency-probe lost its X server; it reopens on the next call\\. Xvfb pid ${pid} exited, code 0: a SIGTERM or SIGINT from another process; this companion did not stop it\\.`), logs.slice(-3000));
+  c.send('close');
+  assert.deepEqual(await c.next(), { closed: true });
 });
 
 test('a program that takes Chrome\'s DevTools port after Chrome dies is never driven', { timeout: 120000 }, async t => {

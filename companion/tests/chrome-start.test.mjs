@@ -4,9 +4,9 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { test } from 'node:test';
-import { chromeStarter, redactChromeOutput } from '../swarm-companion.mjs';
+import { chromeStarter, redactChromeOutput, restoredTab } from '../swarm-companion.mjs';
 
-function harness({ readyAt = Infinity, exitAt = Infinity, exitCode = 1, stderr = '', banner = '', coldMs, warmMs } = {}) {
+function harness({ readyAt = Infinity, exitAt = Infinity, exitCode = 1, stderr = '', banner = '', coldMs, warmMs, closing } = {}) {
   let now = 0;
   const logs = [], launches = [], stops = [];
   let up = () => now >= readyAt;
@@ -23,7 +23,7 @@ function harness({ readyAt = Infinity, exitAt = Infinity, exitCode = 1, stderr =
       launches.push(proc);
       return proc;
     },
-    ...(coldMs ? { coldMs } : {}), ...(warmMs ? { warmMs } : {}),
+    ...(coldMs ? { coldMs } : {}), ...(warmMs ? { warmMs } : {}), ...(closing ? { closing } : {}),
   });
   return { starter, logs, launches, stops, clock: () => now, setUp: (fn) => { up = fn; }, advance: (ms) => { now += ms; } };
 }
@@ -168,4 +168,25 @@ test('a working Chrome that exits is logged at once, with its exit and last outp
 test('Chrome output in diagnostics is redacted', () => {
   const text = redactChromeOutput('GET https://user:pw@example.org/cb?code=abc&state=def#frag token=xyz password: hunter2');
   assert.doesNotMatch(text, /pw@|code=abc|state=def|#frag|xyz|hunter2/);
+});
+
+test('a Chrome that exits because its screen is being closed is not reported as exiting unexpectedly', async () => {
+  let closingNow = false;
+  const h = harness({ readyAt: 1_000, closing: () => closingNow });
+  await h.starter.ensure();
+  closingNow = true;
+  h.launches[0].emit('exit', 0, null);
+  assert.ok(!h.logs.some((line) => /while running/.test(line)), h.logs.join('\n'));
+});
+
+test('after a restart, the restored tab with the Bot\'s last page is chosen over the blank startup tab', () => {
+  const list = '- 0: (current) [](about:blank)\n- 1: [Form fixture](http://127.0.0.1:4000/form?ms=4000)\n- 2: [Help](http://127.0.0.1:4000/links)';
+  // The page the form was sent from (same origin and path), when the submitted URL itself was not restored.
+  assert.deepEqual(restoredTab(list, 'http://127.0.0.1:4000/form?ms=1'), { index: 1, url: 'http://127.0.0.1:4000/form?ms=4000' });
+  assert.deepEqual(restoredTab(list, 'http://127.0.0.1:4000/links'), { index: 2, url: 'http://127.0.0.1:4000/links' });
+  // Nothing matches: the last restored tab.
+  assert.deepEqual(restoredTab(list, 'http://example.org/'), { index: 2, url: 'http://127.0.0.1:4000/links' });
+  // The current tab already shows a page, or nothing was restored: keep the current tab.
+  assert.equal(restoredTab('- 0: [Help](http://127.0.0.1:4000/links)\n- 1: (current) [Form](http://127.0.0.1:4000/form)', 'http://127.0.0.1:4000/links'), null);
+  assert.equal(restoredTab('- 0: (current) [](about:blank)', 'http://127.0.0.1:4000/links'), null);
 });

@@ -185,6 +185,8 @@ test('slow form submits: click, type submit and press Enter each POST once and s
       // The next call starts the browser again.
       const next = await browser('browser_navigate', { url: `${base}/links` });
       assert.match(resultText(next), /Links fixture/);
+      // ... and tells the Bot the browser restarted, so it checks the page before sending the form again.
+      assert.match(resultText(next), /browser restarted since the last browser action/);
     }
   });
   await t.test('a submit whose response replaces itself by script succeeds', async () => {
