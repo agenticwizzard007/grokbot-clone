@@ -812,7 +812,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'ask_user',
     effect: 'local',
-    description: 'Ask the user a multiple-choice question when you need a decision before continuing. Ends your turn; their answer arrives as their next message. Set takeover: true when the question asks the user to sign in or act on your screen: the card then shows your live screen with a Take over button. Never paste screen links.',
+    description: 'Show a question card when the user explicitly asks you to ask a question or you need their decision before continuing. Use options ["Yes", "No"] for yes/no questions, or concrete choices for multiple choice. The card appears in Waiting on you; a plain-text question does not. Ends your turn; wait for their answer as their next message before continuing. Keep rhetorical or drafted questions in ordinary prose. Set takeover: true when the question asks the user to sign in or act on your screen: the card then shows your live screen with a Take over button. Never paste screen links.',
     parameters: obj({ question: { type: 'string' }, options: { type: 'array', items: { type: 'string' } }, takeover: { type: 'boolean', description: 'The user must sign in or act on your screen; show your live screen with Take over.' } }, ['question', 'options']),
     activity: 'waiting_for_you',
     label: 'Waiting on you',

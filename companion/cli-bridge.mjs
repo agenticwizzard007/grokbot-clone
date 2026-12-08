@@ -1335,6 +1335,9 @@ async function generateCodex(params, options, cwd, signal) {
   // Keep it available for those models while shell and local capabilities stay
   // disabled. Every Swarm call still enters the exact MCP manifest and callback.
   args.push('-c', 'features.code_mode_host=true');
+  // Codex 0.167.1 exposes both native input tools even in exec/code mode.
+  // They cannot create Swarm cards; this supported tools setting removes both.
+  args.push('-c', 'tools.experimental_request_user_input={enabled=false}');
   for (const feature of ['shell_tool', 'shell_snapshot', 'unified_exec', 'code_mode', 'multi_agent', 'apps', 'plugins', 'hooks', 'browser_use', 'browser_use_external', 'computer_use', 'image_generation', 'view_image', 'goals']) {
     args.push('-c', `features.${feature}=false`);
   }

@@ -1370,11 +1370,12 @@ async function callModel(ctx: ToolCtx, toolsPromise: Promise<any[]>, signal: Abo
   };
   setLive(botId, { activity: { kind: 'thinking', detail: 'Preparing model context', since: now() } });
   // Runs inside the bot's serial queue, so compaction can't race a turn.
+  const availableTools = ctx.availableTools?.() ?? toolsPromise;
   const [history, prompt, savedInfo, allTools] = await Promise.all([
     maybeCompact(botId, loadHistory(botId), { beforeModel: checkModelBudget, signal }).catch(error => { if (isCreditError(error)) throw error; return loadHistory(botId); }),
-    systemPrompt(userId, botId, ctx.jobId),
+    availableTools.then(tools => systemPrompt(userId, botId, ctx.jobId, tools)),
     modelInfo(model, bot.model === model, signal),
-    ctx.availableTools?.() ?? toolsPromise,
+    availableTools,
   ]);
   let info = savedInfo;
   // Only a complete fresh catalog can establish that a saved plan model is unavailable.
