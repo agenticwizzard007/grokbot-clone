@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
+import ts from 'typescript';
 import { nativeSearchObserver } from '../companion/cli-bridge.mjs';
 import { validateNativeSearch } from '../server/src/cli/native-search.js';
 
@@ -16,6 +17,13 @@ const { botActivity } = await import('../server/src/activity/events.js');
 const { hub } = await import('../server/src/lib/hub.js');
 db.prepare('INSERT INTO users(id,email,name,created_at) VALUES (?,?,?,?)').run('search_fixture', 'search@example.test', 'Search fixture', Date.now());
 after(() => { db.close(); fs.rmSync(temp, { recursive: true, force: true }); });
+
+test('the standalone bridge carries the same activity redactor as the server', () => {
+  const source = fs.readFileSync(new URL('../server/src/activity/redact.ts', import.meta.url), 'utf8');
+  const expected = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, removeComments: false } }).outputText;
+  const bridge = fs.readFileSync(new URL('../companion/cli-bridge.mjs', import.meta.url), 'utf8');
+  assert.ok(bridge.includes(expected + '// END activity redactor'), 'regenerate the standalone copy when the activity redactor changes');
+});
 
 test('Codex search updates retain queries, deduplicate phases, and ignore other tools', () => {
   const seen: any[] = [], progress: string[] = [];
@@ -153,6 +161,31 @@ test('the bridge caps every search result near the stored size and preserves str
   const results = [{ password: 'synthetic secret '.repeat(2000), text: 'Reference '.repeat(2000) }];
   for (let n = 0; n < 600; n++) observe({ type: 'item.completed', item: { type: 'web_search', id: `bounded_${n}`, results } });
   assert.equal(count, 512);
+});
+
+for (const provider of ['codex', 'claude']) for (const structured of [false, true]) test(`${provider}: redact secrets straddling the search cut in ${structured ? 'structured' : 'plain'} text`, () => {
+  // The closing quote and provider-token suffix fall beyond the bridge's old cut.
+  const prefix = 'Reference '.repeat(structured ? 1596 : 1597) + 'text ';
+  for (const secret of ["password='synthetic secret with spaces that must all disappear'", 'ghp_123456789012345678901234567890123456']) {
+    const text = prefix + secret + ' trailing reference '.repeat(100);
+    const result = structured ? [{ text }] : text;
+    const seen: any[] = [];
+    const observe = nativeSearchObserver(provider, search => { if (search.status === 'completed') seen.push(search); });
+    if (provider === 'codex') observe({ type: 'item.completed', item: { type: 'web_search', id: 'cut', results: result } });
+    else {
+      observe({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'WebSearch', id: 'cut', input: { query: 'reference' } }] } });
+      observe({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'cut', content: result }] } });
+    }
+    assert.equal(seen.length, 1);
+    assert.equal(typeof seen[0].result, 'string', 'search output must reach the server');
+    assert.ok(seen[0].result.length <= 16_000);
+    assert.equal(seen[0].resultTruncated, true);
+    assert.match(seen[0].result, /Reference/);
+    assert.match(seen[0].result, /\[redacted\]/);
+    assert.doesNotMatch(seen[0].result, /synthetic|secret with|ghp_|123456/);
+    assert.doesNotMatch(validateNativeSearch(seen[0])!.result!, /synthetic|secret with|ghp_|123456/);
+    if (structured) assert.doesNotThrow(() => JSON.parse(seen[0].result));
+  }
 });
 
 test('native search with no provider payload explicitly reports unavailable results', () => {

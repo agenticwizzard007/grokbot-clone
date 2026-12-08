@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import path from 'node:path';
 import { chromium } from 'playwright';
 import { layoutServer } from './layout-fixture.mjs';
-const server = await layoutServer({ seed: 'tests/fixtures/native-search-results.seed.mts' });
+const root = process.env.MODEL_LABEL_TEST_ROOT || process.cwd();
+const server = await layoutServer({ root, seed: path.join(root, 'tests/fixtures/native-search-results.seed.mts') });
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
 const failures = [];
 let passed = 0;
@@ -16,15 +18,20 @@ try {
   const model = (id, name) => ({ id, name, short: name, author: id.startsWith('codex/') ? 'openai' : 'anthropic', vision: true, efforts: ['low', 'high'], defaultEffort: 'low', billing: 'plan' });
   const opus = model('claude/opus', 'Opus'), sol = model('codex/gpt-6.1-sol', 'GPT-6.1-Sol');
   let effective = { provider: 'codex-cli', id: sol.id, name: sol.name };
-  let draftRouting = false;
-  await page.route('**/api/models', route => route.fulfill({ json: { provider: 'claude-cli', billing: 'plan', access: 'ready', models: [opus], defaultModel: opus.id, favourites: [opus.id], plans: [{ provider: 'codex', models: [sol], defaultModel: sol.id }], canFast: false } }));
+  let draftRouting = false, responseDelay = 0, failCheck = false, billing = null;
+  const waitForLabel = text => page.waitForFunction(text => document.querySelector('.model-picker__current')?.textContent?.replace(/\s+/g, ' ').trim() === text, text);
+  await page.route('**/api/models', route => route.fulfill({ json: { provider: 'claude-cli', billing: 'plan', access: 'ready', models: [opus, sol], defaultModel: opus.id, favourites: [opus.id], plans: [{ provider: 'codex', models: [sol], defaultModel: sol.id }], canFast: false } }));
   await page.route(/\/api\/cli(?:\?.*)?$/,  route => route.fulfill({ json: { selected: effective.provider === 'openrouter' ? null : 'claude', runtime: 'server', serverLoginAvailable: true, connected: true, providers: { claude: { installed: true, authenticated: true, subscription: true }, codex: { installed: true, authenticated: true, subscription: true } } } }));
-  await page.route('**/api/providers/openrouter', route => route.fulfill({ json: { active: true, model: 'openai/gpt-5.5', defaultModel: 'openai/gpt-5.5' } }));
-  await page.route(/\/api\/bots\/[^/]+\/model-default(?:\?.*)?$/, route => {
+  await page.route('**/api/providers/openrouter', route => route.fulfill({ json: { active: effective.provider === 'openrouter', selected: true, provider: 'claude-cli', model: 'openai/gpt-5.5', defaultModel: 'claude/default' } }));
+  const defaultRoute = /\/api\/(?:bots\/[^/]+\/model-default|models\/default)(?:\?.*)?$/;
+  await page.route(defaultRoute, async route => {
     const draft = new URL(route.request().url()).searchParams.get('model');
-    return route.fulfill({ json: draftRouting && draft !== null && !draft.startsWith('codex/') ? { provider: 'claude-cli', id: opus.id, name: opus.name } : effective });
+    const json = draftRouting ? draft?.startsWith('codex/') ? { provider: 'codex-cli', id: sol.id, name: sol.name } : { provider: 'claude-cli', id: opus.id, name: opus.name } : effective;
+    const fail = failCheck;
+    await new Promise(resolve => setTimeout(resolve, responseDelay));
+    await route.fulfill({ status: fail ? 503 : 200, json: fail ? { error: 'Test provider check failed' } : json });
   });
-  await page.route('**/api/bots/*/binding', route => route.fulfill({ json: { enabled: false } }));
+  await page.route('**/api/bots/*/binding', route => route.fulfill({ json: billing ? { enabled: true, billing, options: [], runsOn: { billing: billing === 'api' ? 'api' : 'plan', plan: billing === 'plan_codex' ? 'codex' : null }, detail: '', blocked: null } : { enabled: false } }));
   for (const [provider, id, name, expected] of [
     ['codex-cli', sol.id, sol.name, 'Default · GPT-6.1-Sol'],
     ['claude-cli', opus.id, opus.name, 'Default · Opus'],
@@ -34,7 +41,7 @@ try {
     await page.goto('about:blank');
     await page.goto(`${server.base}/#bot/${server.fixture.bot.id}/settings/general`);
     const picker = page.getByRole('button', { name: /^Bot model:/ });
-    await picker.locator('.model-picker__current').waitFor();
+    await waitForLabel(expected);
     await page.screenshot({ path: `${evidence}/${provider}-settings.png` });
     assert.equal((await picker.locator('.model-picker__current').innerText()).replace(/\s+/g, ' ').trim(), expected);
     await picker.click();
@@ -53,16 +60,16 @@ try {
     await page.goto('about:blank');
     await page.goto(`${server.base}/#bot/${server.fixture.bot.id}/settings/general`);
     const picker = page.getByRole('button', { name: /^Bot model:/ });
-    await picker.locator('.model-picker__current').waitFor();
+    await waitForLabel('GPT-6.1-Sol');
     assert.match(await picker.innerText(), /GPT-6.1-Sol/);
     await picker.click();
     await page.getByRole('option', { name: /^Opus/ }).click();
-    await picker.locator('.model-picker__current').waitFor();
+    await waitForLabel('Opus');
     assert.equal((await picker.locator('.model-picker__current').innerText()).trim(), 'Opus');
     await picker.click();
     assert.equal(await page.getByRole('option', { name: /^Opus/ }).getAttribute('aria-selected'), 'true');
     await page.getByRole('option', { name: /^Default/ }).click();
-    await picker.locator('.model-picker__current').waitFor();
+    await waitForLabel('Default · Opus');
     assert.equal((await picker.locator('.model-picker__current').innerText()).replace(/\s+/g, ' ').trim(), 'Default · Opus');
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     draftRouting = false;
@@ -74,7 +81,7 @@ try {
     await page.goto(`${server.base}/#bot/${server.fixture.bot.id}/settings/general`);
     await picker.locator('.model-picker__current').waitFor(); await picker.click();
     await page.getByRole('option', { name: /^Opus/ }).click();
-    await picker.locator('.model-picker__current').waitFor();
+    await waitForLabel('Default · GPT-6.1-Sol');
     assert.equal((await picker.locator('.model-picker__current').innerText()).replace(/\s+/g, ' ').trim(), 'Default · GPT-6.1-Sol');
     await picker.click();
     assert.equal(await page.getByRole('option', { name: /^Default/ }).getAttribute('aria-selected'), 'true');
@@ -82,10 +89,113 @@ try {
     effective = { provider: 'openrouter', id: 'openai/gpt-5.5', name: 'openai/gpt-5.5' };
     await page.goto('about:blank');
     await page.goto(`${server.base}/#bot/${server.fixture.bot.id}/settings/general`);
-    await picker.locator('.model-picker__current').waitFor();
+    await waitForLabel('Default · GPT 5.5');
     assert.equal((await picker.locator('.model-picker__current').innerText()).replace(/\s+/g, ' ').trim(), 'Default · GPT 5.5');
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   });
+  const openField = async surface => {
+    await page.goto('about:blank');
+    await page.goto(`${server.base}/#bot/${server.fixture.bot.id}${surface === 'settings' ? '/settings/general' : ''}`);
+    if (surface === 'create') {
+      await page.getByRole('button', { name: 'Create a Bot', exact: true }).click();
+      await page.locator('.create-bot__advanced > summary').click();
+    }
+    const picker = page.getByRole('button', { name: /^Bot model:/ });
+    await picker.waitFor();
+    return picker;
+  };
+  for (const surface of ['settings', 'create']) {
+    await check(`${surface}: focus and confirmed label survive a 300 ms provider check`, async () => {
+      draftRouting = true; responseDelay = 0; failCheck = false; billing = null;
+      const picker = await openField(surface);
+      await waitForLabel(surface === 'settings' ? 'GPT-6.1-Sol' : 'Default · Opus');
+      const previousLabel = await picker.locator('.model-picker__current').innerText();
+      const originalButton = await picker.elementHandle();
+      await picker.click();
+      responseDelay = 300;
+      const response = page.waitForResponse(r => defaultRoute.test(r.url()));
+      // Exercise keyboard selection and the trigger's focus restoration.
+      const option = page.getByRole('option', { name: surface === 'settings' ? /^Opus/ : /^GPT-6.1-Sol/ });
+      await option.focus(); await option.press('Enter');
+      assert.equal(await picker.evaluate(el => el === document.activeElement), true, 'focus stays on Bot model while pending');
+      assert.equal(await picker.locator('.model-picker__current').innerText(), previousLabel, 'last confirmed label stays visible');
+      assert.equal(await picker.isEnabled(), true);
+      await response;
+      await waitForLabel(surface === 'settings' ? 'Opus' : 'GPT-6.1-Sol');
+      assert.equal(await originalButton.evaluate(el => el.isConnected && el === document.activeElement), true, 'the same focused button survives the provider change');
+      await page.screenshot({ path: `${evidence}/${surface}-focused-picker.png` });
+    });
+    await check(`${surface}: another pick is accepted during a pending check and stale replies are ignored`, async () => {
+      responseDelay = 0; failCheck = false; draftRouting = true;
+      const picker = await openField(surface);
+      await waitForLabel(surface === 'settings' ? 'GPT-6.1-Sol' : 'Default · Opus');
+      await picker.click(); responseDelay = 1000;
+      const firstRequest = page.waitForRequest(r => defaultRoute.test(r.url()));
+      await page.getByRole('option', { name: surface === 'settings' ? /^Opus/ : /^GPT-6.1-Sol/ }).click();
+      await firstRequest;
+      assert.equal(await picker.isEnabled(), true, 'the pending check must not lock the picker');
+      await picker.click({ timeout: 500 }); responseDelay = 0;
+      const secondResponse = page.waitForResponse(r => defaultRoute.test(r.url()));
+      await page.getByRole('option', { name: /^Default/ }).click();
+      await secondResponse; await waitForLabel('Default · Opus');
+      await page.waitForTimeout(1100);
+      assert.equal((await picker.locator('.model-picker__current').innerText()).replace(/\s+/g, ' ').trim(), 'Default · Opus');
+      assert.equal(await picker.evaluate(el => el === document.activeElement), true);
+    });
+    await check(`${surface}: a failed check uses local routing and permits picks and retry`, async () => {
+      responseDelay = 0; failCheck = false; draftRouting = true;
+      const picker = await openField(surface);
+      await waitForLabel(surface === 'settings' ? 'GPT-6.1-Sol' : 'Default · Opus');
+      await picker.click(); failCheck = true;
+      await page.getByRole('option', { name: surface === 'settings' ? /^Opus/ : /^GPT-6.1-Sol/ }).click();
+      await page.getByRole('button', { name: 'Retry provider status' }).waitFor();
+      await waitForLabel(surface === 'settings' ? 'Opus' : 'GPT-6.1-Sol');
+      assert.equal(await picker.isEnabled(), true, 'failed checks must not lock the picker');
+      assert.equal(await picker.evaluate(el => el === document.activeElement), true);
+      await picker.click();
+      await page.getByRole('option', { name: /^Default/ }).click();
+      await waitForLabel('Default · Opus');
+      failCheck = false; responseDelay = 300;
+      await page.getByRole('button', { name: 'Retry provider status' }).click();
+      assert.equal(await picker.isEnabled(), true, 'retry must not lock the picker');
+      await picker.click();
+      await page.getByRole('option', { name: /^GPT-6.1-Sol/ }).click();
+      await waitForLabel('GPT-6.1-Sol');
+      assert.equal(await page.getByRole('button', { name: 'Retry provider status' }).count(), 0);
+    });
+    await check(`${surface}: initial provider failure still allows a model pick`, async () => {
+      responseDelay = 0; failCheck = true; draftRouting = true;
+      const picker = await openField(surface);
+      await page.getByRole('button', { name: 'Retry provider status' }).waitFor();
+      assert.equal(await picker.isEnabled(), true);
+      await picker.click(); await page.getByRole('option', { name: /^GPT-6.1-Sol/ }).click();
+      await waitForLabel('GPT-6.1-Sol');
+      assert.equal(await picker.evaluate(el => el === document.activeElement), true);
+    });
+  }
+  for (const pinned of ['plan_codex', 'api']) await check(`${pinned}: failed check respects the Bot billing override`, async () => {
+    billing = pinned; draftRouting = false; failCheck = false; responseDelay = 0;
+    effective = pinned === 'api' ? { provider: 'openrouter', id: 'openai/gpt-5.5', name: 'openai/gpt-5.5' } : { provider: 'codex-cli', id: sol.id, name: sol.name };
+    const picker = await openField('settings');
+    await waitForLabel(pinned === 'api' ? 'Default · GPT 5.5' : 'GPT-6.1-Sol');
+    await picker.click(); failCheck = true;
+    await page.getByRole('option', { name: /^Opus/ }).click();
+    await page.getByRole('button', { name: 'Retry provider status' }).waitFor();
+    await waitForLabel(pinned === 'api' ? 'Default · GPT 5.5' : 'Default · GPT-6.1-Sol');
+    assert.equal(await picker.isEnabled(), true);
+  });
+  for (const pinned of ['plan_codex', 'api']) await check(`${pinned}: initial failure respects billing without a previous server label`, async () => {
+    billing = pinned; failCheck = true; responseDelay = 0;
+    // The account uses Claude; the selected personal API is not the account's active provider.
+    effective = { provider: 'claude-cli', id: opus.id, name: opus.name };
+    const picker = await openField('settings');
+    await page.getByRole('button', { name: 'Retry provider status' }).waitFor();
+    await waitForLabel(pinned === 'api' ? 'Default · GPT 5.5' : 'GPT-6.1-Sol');
+    await picker.click(); await page.getByRole('option', { name: /^Opus/ }).click();
+    await waitForLabel(pinned === 'api' ? 'Default · GPT 5.5' : 'Default · GPT-6.1-Sol');
+    assert.equal(await picker.isEnabled(), true);
+  });
+  failCheck = false; responseDelay = 0;
   await check('native search and read-page results render and copy redacted after reload', async () => {
     await context.request.patch(`${server.base}/api/account/preferences`, { data: { showFullToolDetails: true } });
     await page.goto(`${server.base}/#bot/${server.fixture.bot.id}`); await page.reload();

@@ -225,6 +225,7 @@ export const configApi = {
   activateSetup: (botId: string, revision: number, coordinatorId?: string) => req<AgentSetupView>('POST', `/bots/${botId}/setup/activate`, { revision, ...(coordinatorId ? { coordinatorId } : {}) }),
   settings: (botId: string) => req<BotSettingsBundle>('GET', `/bots/${botId}/settings`),
   modelDefault: (botId?: string, signal?: AbortSignal, model?: string | null) => req<{ provider: string; id: string; name: string }>('GET', (botId ? `/bots/${botId}/model-default` : '/models/default') + (model === undefined ? '' : `?model=${encodeURIComponent(model ?? '')}`), undefined, signal),
+  modelBilling: (botId: string, signal?: AbortSignal) => req<{ enabled: false } | { enabled: true; billing: 'plan_claude' | 'plan_codex' | 'api' | null }>('GET', `/bots/${encodeURIComponent(botId)}/binding`, undefined, signal),
   updateBot: (botId: string, p: BotPatch) => req<{ bot: Bot }>('PATCH', `/bots/${botId}`, p),
   botAnalytics: (botId: string, range: '7d' | '30d' | '90d') => req<BotAnalytics>('GET', `/bots/${botId}/analytics?range=${range}`),
   deleteBot: (botId: string) => req<{ ok: true }>('DELETE', `/bots/${botId}`),
