@@ -1200,21 +1200,50 @@ export function claudeReplyPreview(onText) {
  */
 export const REDACTED = '[redacted]';
 /** Key names that always hold a secret. Matched against the whole key, case insensitive. */
-const SECRET_KEY = new RegExp([
+const SECRET_KEY_PARTS = [
     String.raw `(?:x[_-]?)?api[_-]?key`, String.raw `apikey`, String.raw `(?:access|refresh|id|auth|bearer|session|csrf|xsrf|oauth|github|slack|bot|app|client|personal[_-]?access)?[_-]?token`,
     String.raw `tokens?`, String.raw `secret`, String.raw `[a-z_-]*[_-]secret`, String.raw `client[_-]?secret`, String.raw `pass(?:word|wd|phrase)?`, String.raw `[a-z_-]*[_-]password`, String.raw `pwd`,
     String.raw `authorization`, String.raw `proxy[_-]?authorization`, String.raw `auth`, String.raw `credentials?`, String.raw `(?:set[_-]?)?cookies?`, String.raw `session(?:[_-]?id)?`,
     String.raw `private[_-]?key`, String.raw `priv[_-]?key`, String.raw `ssh[_-]?key`, String.raw `signing[_-]?key`, String.raw `secret[_-]?key`, String.raw `access[_-]?key(?:[_-]?id)?`, String.raw `encryption[_-]?key`,
     String.raw `(?:auth(?:orization)?|verification|mfa|otp|2fa|one[_-]?time|sms|login|device|oauth)[_-]?code`, String.raw `otp`, String.raw `totp`, String.raw `pin`, String.raw `cvv`, String.raw `cvc`, String.raw `code[_-]?verifier`,
     String.raw `connection[_-]?string`, String.raw `conn[_-]?str`, String.raw `database[_-]?url`, String.raw `db[_-]?url`, String.raw `dsn`, String.raw `signature`, String.raw `sig`, String.raw `webhook[_-]?secret`,
-].join('|'), 'i');
-const isSecretKey = (key) => new RegExp(`^(?:${SECRET_KEY.source})$`, 'i').test(key.trim());
+];
+const SECRET_KEY = new RegExp(SECRET_KEY_PARTS.join('|'), 'i');
+const SECRET_KEY_EXACT = new RegExp(`^(?:${SECRET_KEY.source})$`, 'i');
+const isSecretKey = (key) => SECRET_KEY_EXACT.test(key.trim());
+const PRIVATE_KEY = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g;
+const JWT_START = /\beyJ/g;
+const JWT_CHAR = /[A-Za-z0-9_-]/;
+/** Each base64url run is scanned at most three times, even with overlapping eyJ prefixes. */
+function redactJwt(text) {
+    const runEnd = (start) => {
+        while (start < text.length && JWT_CHAR.test(text[start]))
+            start++;
+        return start;
+    };
+    const parts = [];
+    let cursor = 0;
+    JWT_START.lastIndex = 0;
+    for (let match; (match = JWT_START.exec(text));) {
+        const first = runEnd(JWT_START.lastIndex);
+        // Later prefixes in this same run have less room and the same following dots.
+        JWT_START.lastIndex = first;
+        if (first - match.index < 11 || text[first] !== '.')
+            continue;
+        const second = runEnd(first + 1);
+        if (second - first < 9 || text[second] !== '.')
+            continue;
+        const third = runEnd(second + 1);
+        if (third - second < 9)
+            continue;
+        parts.push(text.slice(cursor, match.index), REDACTED);
+        cursor = JWT_START.lastIndex = third;
+    }
+    parts.push(text.slice(cursor));
+    return parts.join('');
+}
 /** Value patterns that are secrets wherever they appear. */
 const VALUE_PATTERNS = [
-    // PEM private keys, whole block.
-    /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g,
-    // JSON Web Tokens.
-    /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g,
     // Provider key formats.
     /\b(?:sk|pk|rk)[-_](?:live|test|proj|ant|or)[-_][A-Za-z0-9_-]{8,}/g,
     /\bsk-[A-Za-z0-9_-]{16,}/g,
@@ -1237,11 +1266,86 @@ const HEADER_LINE = /\b((?:proxy-)?authorization|cookie|set-cookie|x-api-key|api
 /** Bare bearer or basic credentials. */
 const SCHEME_CREDENTIAL = /\b(Bearer|Basic|Token)\s+[A-Za-z0-9._~+/=-]{8,}/g;
 /** Credentials in URLs and connection strings: scheme://user:password@host. */
-const URL_CREDENTIAL = /\b([a-z][a-z0-9+.-]*:\/\/)([^\s:/@"']+):([^\s@/"']+)@/gi;
+const URL_CREDENTIAL = /\b([a-z][a-z0-9+.-]*:\/\/)([^\s:/@"']+):([^\s@/"']+)@/iy;
 /** Secret query parameters. */
 const QUERY_SECRET = /([?&#](?:access_token|refresh_token|id_token|token|api_key|apikey|key|password|secret|client_secret|code|sig|signature|auth)=)[^&#\s"']+/gi;
 /** `key=value`, `key: value` and `"key": "value"` pairs in free text where the key names a secret. */
-const PAIR = new RegExp(String.raw `(["']?)\b(${SECRET_KEY.source})\1(\s*[:=]\s*)(["']?)([^\s"',;&}]+)\4`, 'gi');
+const PAIR = new RegExp(String.raw `(["']?)\b(${SECRET_KEY.source})\1(\s*[:=]\s*)(["']?)([^\s"',;&}]+)\4`, 'iy');
+const QUOTED_PAIR = new RegExp(String.raw `(["']?)\b(${SECRET_KEY.source})\1(\s*[:=]\s*)(["'])((?:\\.|(?!\4)[^\\])*)\4`, 'iy');
+const FIXED_SECRET_KEYS = SECRET_KEY_PARTS.filter(part => !part.startsWith('[a-z_-]*')).join('|');
+const SECRET_PAIR_STARTS = new RegExp(String.raw `(?=(["']?)\b(?:${FIXED_SECRET_KEYS})\1\s*[:=])`, 'gi');
+const SECRET_KEY_RUN = /[a-z_-]+/gi;
+const SECRET_KEY_END = /[_-](?:secret|password)$/i;
+const WORD_CHAR = /\w/;
+const ASCII_LETTER = /[a-z]/i;
+const SCHEME_RUN = /[a-z0-9+.-]+/gi;
+/** Locate possible keys once, rather than retrying a long hyphenated prefix at every word boundary. */
+function secretPairStarts(text) {
+    const starts = new Uint8Array(text.length);
+    // matchAll clones these regexes; their shared lastIndex remains zero.
+    for (const match of text.matchAll(SECRET_PAIR_STARTS))
+        starts[match.index] = 1;
+    for (const match of text.matchAll(SECRET_KEY_RUN)) {
+        if (!SECRET_KEY_END.test(match[0]))
+            continue;
+        const end = match.index + match[0].length;
+        for (let i = match.index; i < end; i++) {
+            if (WORD_CHAR.test(text[i]) === WORD_CHAR.test(text[i - 1] ?? ''))
+                continue;
+            starts[i] = 1;
+            if (text[i - 1] === '"' || text[i - 1] === "'")
+                starts[i - 1] = 1;
+            break;
+        }
+    }
+    return starts;
+}
+function redactPairs(text, quoted) {
+    const starts = secretPairStarts(text);
+    const pattern = quoted ? QUOTED_PAIR : PAIR;
+    const parts = [];
+    let cursor = 0;
+    for (let i = 0; i < text.length; i++) {
+        if (!starts[i])
+            continue;
+        pattern.lastIndex = i;
+        const match = pattern.exec(text);
+        if (!match)
+            continue;
+        const [full, q1, key, sep, q2, value] = match;
+        const end = pattern.lastIndex;
+        const replacement = !quoted && (value === REDACTED || value.startsWith('[redacted'))
+            ? full : `${q1}${key}${q1}${sep}${q2}${REDACTED}${q2}`;
+        parts.push(text.slice(cursor, i), replacement);
+        cursor = end;
+        i = end - 1;
+    }
+    parts.push(text.slice(cursor));
+    return parts.join('');
+}
+function redactUrlCredentials(text) {
+    const runs = SCHEME_RUN, credential = URL_CREDENTIAL;
+    runs.lastIndex = 0;
+    const parts = [];
+    let cursor = 0;
+    for (let match; (match = runs.exec(text));) {
+        if (!text.startsWith('://', runs.lastIndex))
+            continue;
+        let start = match.index;
+        while (start < runs.lastIndex && (!ASCII_LETTER.test(text[start]) || WORD_CHAR.test(text[start - 1] ?? '')))
+            start++;
+        if (start === runs.lastIndex)
+            continue;
+        credential.lastIndex = start;
+        const found = credential.exec(text);
+        if (!found)
+            continue;
+        parts.push(text.slice(cursor, start), `${found[1]}${found[2]}:${REDACTED}@`);
+        cursor = runs.lastIndex = credential.lastIndex;
+    }
+    parts.push(text.slice(cursor));
+    return parts.join('');
+}
 /** Redacts secrets in free text. */
 export function redactText(text) {
     if (!text)
@@ -1253,17 +1357,17 @@ export function redactText(text) {
             return JSON.stringify(redactValue(parsed), null, 2);
     }
     catch { /* Continue with free-text patterns. */ }
-    let out = text;
+    // Preserve the original pass order: PEM, JWT, provider tokens, then credentials.
+    let out = redactJwt(text.replace(PRIVATE_KEY, REDACTED));
     for (const pattern of VALUE_PATTERNS)
         out = out.replace(pattern, REDACTED);
     out = out.replace(HEADER_LINE, (_m, name, sep, quote) => `${name}${sep}${quote}${REDACTED}${quote}`);
     out = out.replace(SCHEME_CREDENTIAL, (_m, scheme) => `${scheme} ${REDACTED}`);
-    out = out.replace(URL_CREDENTIAL, (_m, scheme, user) => `${scheme}${user}:${REDACTED}@`);
+    out = redactUrlCredentials(out);
     out = out.replace(QUERY_SECRET, (_m, prefix) => `${prefix}${REDACTED}`);
     // Quoted free-text secrets may contain whitespace or escaped quotes.
-    const quotedPair = new RegExp(String.raw `(["']?)\b(${SECRET_KEY.source})\1(\s*[:=]\s*)(["'])((?:\\.|(?!\4)[^\\])*)\4`, 'gi');
-    out = out.replace(quotedPair, (_m, q1, key, sep, q2) => `${q1}${key}${q1}${sep}${q2}${REDACTED}${q2}`);
-    out = out.replace(PAIR, (match, q1, key, sep, q2, value) => value === REDACTED || value.startsWith('[redacted') ? match : `${q1}${key}${q1}${sep}${q2}${REDACTED}${q2}`);
+    out = redactPairs(out, true);
+    out = redactPairs(out, false);
     return out;
 }
 /** Redacts secrets in any JSON-like value: secret keys lose their value, strings pass through redactText. */
@@ -1341,7 +1445,10 @@ function citationKey(raw) {
   try {
     const url = new URL(raw.replace(/\\([\\()[\]])/g, '$1'));
     if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return;
-    return `${url.protocol}//${url.host}${citationComponent(url.pathname).replace(/\/+$/, '')}${citationComponent(url.search)}`;
+    const path = citationComponent(url.pathname);
+    let end = path.length;
+    while (end && path[end - 1] === '/') end--;
+    return `${url.protocol}//${url.host}${path.slice(0, end)}${citationComponent(url.search)}`;
   } catch { /* Invalid source URL. */ }
 }
 
@@ -1389,8 +1496,21 @@ function redactCitationUrl(raw) {
 function citationMention(text, phrase) {
   if (!phrase) return false;
   const haystack = text.toLowerCase(), needle = phrase.toLowerCase();
-  for (let at = haystack.indexOf(needle); at >= 0; at = haystack.indexOf(needle, at + 1)) {
-    if (!/[\p{L}\p{N}_]/u.test(haystack[at - 1] ?? '') && !/[\p{L}\p{N}_]/u.test(haystack[at + needle.length] ?? '')) return true;
+  if (needle.length > haystack.length) return false;
+  // KMP retains overlapping matches without comparing a long phrase at every offset.
+  const fallback = new Uint32Array(needle.length), word = /[\p{L}\p{N}_]/u;
+  for (let i = 1, matched = 0; i < needle.length; i++) {
+    while (matched && needle[i] !== needle[matched]) matched = fallback[matched - 1];
+    if (needle[i] === needle[matched]) matched++;
+    fallback[i] = matched;
+  }
+  for (let i = 0, matched = 0; i < haystack.length; i++) {
+    while (matched && haystack[i] !== needle[matched]) matched = fallback[matched - 1];
+    if (haystack[i] === needle[matched]) matched++;
+    if (matched === needle.length) {
+      if (!word.test(haystack[i - matched] ?? '') && !word.test(haystack[i + 1] ?? '')) return true;
+      matched = fallback[matched - 1];
+    }
   }
   return false;
 }
@@ -1411,19 +1531,35 @@ function citationProse(text) {
     }
     return line;
   });
-  let out = '', cursor = 0;
+  // Closing runs must have exactly the opener's length, even when escaped. Index
+  // every maximal run once; each length's cursor only advances through this index.
+  const runs = new Map();
+  for (let i = 0; i < lines.length;) {
+    if (lines[i] !== '`') { i++; continue; }
+    const start = i;
+    while (lines[i] === '`') i++;
+    const length = i - start;
+    if (!runs.has(length)) runs.set(length, { positions: [], cursor: 0 });
+    runs.get(length).positions.push(start);
+  }
+  const out = [];
+  let cursor = 0;
   for (let i = 0; i < lines.length;) {
     if (lines[i] === '\\') { i += 2; continue; }
     if (lines[i] !== '`') { i++; continue; }
-    const ticks = /^`+/.exec(lines.slice(i))[0];
-    let end = lines.indexOf(ticks, i + ticks.length);
-    while (end >= 0 && (lines[end - 1] === '`' || lines[end + ticks.length] === '`')) end = lines.indexOf(ticks, end + ticks.length);
-    if (end < 0) { i += ticks.length; continue; }
-    end += ticks.length;
-    out += lines.slice(cursor, i) + blank(lines.slice(i, end));
+    let after = i;
+    while (lines[after] === '`') after++;
+    const length = after - i, run = runs.get(length);
+    // An escaped first tick can leave a shorter suffix as an opener.
+    while (run && run.positions[run.cursor] <= i) run.cursor++;
+    const close = run?.positions[run.cursor];
+    if (close === undefined) { i = after; continue; }
+    const end = close + length;
+    out.push(lines.slice(cursor, i), blank(lines.slice(i, end)));
     cursor = i = end;
   }
-  return { text: out + lines.slice(cursor), fence };
+  out.push(lines.slice(cursor));
+  return { text: out.join(''), fence };
 }
 
 /** Collect only supplied source URLs. This never guesses a publisher's address. */
