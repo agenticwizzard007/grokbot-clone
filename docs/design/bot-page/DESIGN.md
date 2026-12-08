@@ -1,6 +1,6 @@
 # Bot page layout
 
-The source artboards are the self contained HTML files in this directory. Each has an `#artboard` root, inline CSS, the real app tokens, embedded typeface and inline SVGs. Run `node docs/design/bot-page/generate.mjs` to regenerate the HTML and PNG frames.
+The source artboards are the self contained HTML files in this directory. Each has an `#artboard` root, inline CSS, the real app tokens, embedded typeface and inline SVGs. With `fonttools`, `brotli` and `pngquant` installed, run `node docs/design/bot-page/generate.mjs` to regenerate the HTML and PNG frames.
 
 ## Grid and hierarchy
 

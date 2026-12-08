@@ -75,7 +75,7 @@
 .bot-page-header .bot-model-label__name { white-space: normal; }
 
 .bot-page-header__meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
-.bot-page-header__role { margin: 4px 0 0; font: 400 13px/20px var(--font-stack); color: var(--color-text-2); overflow-wrap: anywhere; }
+.bot-page-header .bot-page-header__role { margin: 4px 0 0; font: 400 13px/20px var(--font-stack); color: var(--color-text-2); overflow-wrap: anywhere; }
 .bot-artifact-summary > :only-child { grid-column: 1 / -1; }
 /* One secondary navigation treatment for Setup, Settings, Tasks, Handoffs and library filters. */
 .app.is-bot-page .bot-secondary-nav { display: grid; grid-auto-flow: row; grid-template-columns: repeat(auto-fit, minmax(min(100%, 128px), 1fr)); width: 100%; gap: 8px; margin: 0; padding: 0; border: 0; background: none; }

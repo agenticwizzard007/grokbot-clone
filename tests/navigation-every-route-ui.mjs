@@ -22,6 +22,8 @@ const routes = [
  ...['activity','tasks','files','setup'].map(tab => `#bot/project-room/details/${tab}`),
  ...BOT_TABS.map(tab => `#bot/project-room/settings/${tab}`),
 ];
+const workers = Number(process.env.NAV_WORKERS || 2);
+assert.ok(Number.isInteger(workers) && workers > 0, 'NAV_WORKERS must be positive');
 const widths = (process.env.NAV_SIZES || '320,390,500,768,1280').split(',').map(Number);
 assert.ok(widths.every(width => Number.isInteger(width) && width > 0));
 const started = Date.now();
@@ -441,9 +443,9 @@ try {
   console.log(`PASS ${width}: roster failure retains navigation to Bots`);
   await failure.page.context().close();
  }
- // Independent contexts keep the expanded matrix within a few minutes.
+ // Bound browser contexts so the full matrix fits a local development VM.
  const queue = widths.flatMap(width => ['light', 'dark'].map(theme => ({ width, theme })));
- const completed = await Promise.allSettled(Array.from({ length: Math.min(10, queue.length) }, async () => {
+ const completed = await Promise.allSettled(Array.from({ length: Math.min(workers, queue.length) }, async () => {
   while (queue.length) {
    const { width, theme } = queue.shift();
    try { await checkCase(width, theme); }

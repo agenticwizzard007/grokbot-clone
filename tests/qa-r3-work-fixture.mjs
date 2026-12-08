@@ -38,11 +38,11 @@ export async function fixturePage(browser, viewport = { width: 1280, height: 900
     const request = route.request(), url = new URL(request.url()), path = url.pathname, method = request.method();
     if (url.origin !== origin) { errors.push(`Unexpected external request: ${url.href}`); return route.abort(); }
     if (!path.startsWith('/api/')) return route.continue();
-    if (method === 'GET') reads.push(`${path}${url.search}`);
+    if (method === 'GET' || method === 'HEAD') reads.push(`${path}${url.search}`);
     else writes.push({ path, method, body: request.postData() ? request.postDataJSON() : null });
     const response = await fixture.respond?.({ path, method, request, url });
     if (response) return route.fulfill(response);
-    if (method !== 'GET') { errors.push(`Unexpected mutation: ${method} ${path}`); return route.abort(); }
+    if (method !== 'GET' && method !== 'HEAD') { errors.push(`Unexpected mutation: ${method} ${path}`); return route.abort(); }
     let body = {};
     if (path === '/api/auth/me') body = { user: { id: 'fixture-owner', name: 'Account', email: 'account@example.test' } };
     else if (path === '/api/bots') body = { bots: fixture.bots, live: [] };

@@ -37,5 +37,5 @@ fs.mkdirSync(new URL('frames/',dir),{recursive:true});
 const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox']});
 try{for(const tab of ['Artifacts','Activity','Setup','Settings'])for(const width of tab==='Artifacts'?[1280,1024,900,768,390]:[1280,390])for(const theme of ['light','dark']){
 const name=`${tab.toLowerCase()}-${width}-${theme}`; const html=new URL(name+'.html',dir);fs.writeFileSync(html,board(tab,width,theme));
-const page=await browser.newPage({viewport:{width,height:width<=760?844:900},deviceScaleFactor:1});await page.goto(html.href);await page.evaluate(()=>document.fonts.ready);await page.screenshot({path:new URL('frames/'+name+'.png',dir).pathname});await page.close();console.log(name);
+const page=await browser.newPage({viewport:{width,height:width<=760?844:900},deviceScaleFactor:1});await page.goto(html.href);await page.evaluate(()=>document.fonts.ready);await page.screenshot({path:new URL('frames/'+name+'.png',dir).pathname});await page.close();execFileSync('pngquant',['--force','--speed','1','--quality','65-85','--ext','.png',new URL('frames/'+name+'.png',dir).pathname]);console.log(name);
 }}finally{await browser.close();fs.rmSync(scratch,{recursive:true,force:true})}
