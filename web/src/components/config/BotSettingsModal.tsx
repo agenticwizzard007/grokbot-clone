@@ -126,7 +126,7 @@ function BotSettingsPage({ bot, tab, inline, userId }: { bot: Bot; tab: BotSetti
   const content = <>
       <Page type="bot" className="bot-page-body"><BotPageTabs bot={bot} active="settings" /><div className="bot-page-content">
       <div className="pb-bot-settings__body" style={botVars(bot.avatarColor)}>
-        <nav className="pb-settings-tabs" aria-label="Bot settings sections">
+        <nav className="pb-settings-tabs bot-secondary-nav" aria-label="Bot settings sections">
           {tabs.map(t => <button key={t.id} type="button" onClick={() => { setShowSources(false); setTab(t.id); }} aria-current={tab === t.id || undefined}>{t.label}</button>)}
         </nav>
         <div className="pb-bot-settings__form">

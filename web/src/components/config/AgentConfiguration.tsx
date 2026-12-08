@@ -189,7 +189,7 @@ function SetupConfiguration({ bot, navigation, userId }: { bot: Bot; navigation?
   const stale = review && (status !== 'review' || review.onboarding.revision !== data.onboarding.revision);
   return <>{header}<div className="details__sections agent-config">
     {error && <p className="cfg-error" role="alert">{error} <button type="button" className="link-btn" onClick={() => setRefresh((v) => v + 1)}>Retry</button></p>}
-    <div className="agent-config__tabs" role="tablist" aria-label="Bot configuration sections">
+    <div className="agent-config__tabs bot-secondary-nav" role="tablist" aria-label="Bot configuration sections">
       {tabs.map((value, i) => <button type="button" key={value} role="tab" id={`config-${bot.id}-${value}`} aria-controls={`config-${bot.id}-${value}-panel`} aria-selected={tab === value} tabIndex={tab === value ? 0 : -1} onClick={() => setTab(value)} onKeyDown={(e) => {
         const next = e.key === 'ArrowRight' ? (i + 1) % tabs.length : e.key === 'ArrowLeft' ? (i + tabs.length - 1) % tabs.length : e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : null;
         if (next !== null) { e.preventDefault(); setTab(tabs[next]); document.getElementById(`config-${bot.id}-${tabs[next]}`)?.focus(); }

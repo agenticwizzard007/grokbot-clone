@@ -19,13 +19,12 @@
 .bot-page-body.layout-page { padding-block: 0 32px; }
 .bot-page-body > .layout-page__content { gap: 0; }
 .bot-page-content { display: flex; flex-direction: column; gap: 24px; min-width: 0; padding-top: 24px; container-type: inline-size; }
-/* A scrollable strip preserves complete, intrinsic-width labels at every width. */
-.app.is-bot-page .pb-bot-tabs { display: flex; gap: 0; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--color-border); }
-.app.is-bot-page .pb-bot-tabs button { display: flex; flex: 0 0 auto; flex-direction: row; gap: 8px; padding: 8px 12px; min-height: 44px; font-size: 14px; line-height: 20px; white-space: nowrap; }
-.app.is-bot-page .pb-bot-tabs button:first-child { padding-left: 0; }
+/* Fixed equal cells wrap, so every destination stays visible beside the sidebar. */
+.app.is-bot-page .pb-bot-tabs { display: grid; grid-template-columns: repeat(auto-fill, 112px); justify-content: start; gap: 0; overflow: visible; border-bottom: 1px solid var(--color-border); }
+.app.is-bot-page .pb-bot-tabs button { display: flex; width: 112px; flex-direction: row; justify-content: center; gap: 8px; padding: 8px; min-height: 44px; font-size: 14px; line-height: 20px; white-space: nowrap; border-bottom: 2px solid transparent; }
 .app.is-bot-page .pb-bot-tabs span { white-space: nowrap; }
 .app.is-bot-page .pb-bot-tabs__settings { display: flex; }
-.app.is-bot-page .pb-bot-tabs button[aria-current] { color: var(--color-primary); border-bottom: 2px solid var(--color-primary); }
+.app.is-bot-page .pb-bot-tabs button[aria-current] { color: var(--color-primary); border-bottom-color: var(--color-primary); }
 .bot-page-content :is(.btn, .cfg-btn) { border-radius: 8px; }
 .bot-page-content .pb-entry-card__open { gap: 8px; }
 .bot-page-content .pb-entry-card__text { gap: 4px; }
@@ -42,10 +41,7 @@
 }
 /* Setup keeps its secondary tabs and cards on the shared column. */
 .app.is-bot-page .pb-details .agent-config { padding: 0; gap: 24px; font-family: var(--font-stack); font-weight: 400; }
-.app.is-bot-page .pb-details .agent-config__tabs { display: flex; flex-wrap: wrap; gap: 8px; padding: 0; background: none; }
-.app.is-bot-page .pb-details .agent-config__tabs button { flex: 0 0 auto; padding: 8px 16px; white-space: nowrap; border-radius: 8px; background: var(--color-bg-subtle); }
-.app.is-bot-page .pb-details .agent-config__tabs button[aria-selected='true'] { background: var(--color-bg-active); color: var(--color-primary); border-color: var(--color-primary); }
-.app.is-bot-page .agent-config :is(.agent-config__section, .agent-config__file, .agent-config__preview) { padding: 16px; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-elevated); }
+.app.is-bot-page .agent-config :is(.agent-config__section, .agent-config__file, .agent-config__preview, .agent-config__review) { padding: 16px; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-elevated); }
 .app.is-bot-page .agent-config .agent-config__refine { padding: 0; border: 0; background: none; }
 .app.is-bot-page .agent-config :is(.agent-config__settings, .agent-config__file-list, .agent-config__workflow) { border-radius: 12px; border-color: var(--color-border); padding: 16px; background: var(--color-elevated); }
 .app.is-bot-page .agent-config h3 { font: 600 13px/18px var(--font-stack); color: var(--color-text-2); }
@@ -53,9 +49,6 @@
 /* Settings uses a wrapping secondary navigation instead of an extra outer column. */
 .app.is-bot-page .pb-bot-settings.setup-paper { height: auto; overflow: visible; }
 .app.is-bot-page .pb-bot-settings__body { display: flex; flex-direction: column; gap: 24px; overflow: visible; }
-.app.is-bot-page .pb-settings-tabs { display: flex; flex-direction: row; flex-wrap: wrap; width: 100%; gap: 8px; margin: 0; }
-.app.is-bot-page .pb-settings-tabs button { flex: 0 0 auto; padding: 8px 16px; border-radius: 8px; background: var(--color-bg-subtle); white-space: nowrap; }
-.app.is-bot-page .pb-settings-tabs button[aria-current] { background: var(--color-bg-active); color: var(--color-primary); }
 .app.is-bot-page :is(.pb-bot-settings__form, .pb-settings-footer__form) { flex: 1; width: 100%; min-width: 0; }
 .app.is-bot-page .pb-settings-footer { position: sticky; bottom: 0; padding-block: 16px; z-index: 2; }
 .app.is-bot-page .pb-settings-footer::before { display: none; }
@@ -80,3 +73,27 @@
 .pb-general-card { display: flex; flex-direction: column; gap: 16px; }
 .bot-page-content .ho-button { padding-inline: 8px; white-space: nowrap; word-break: normal; overflow-wrap: normal; }
 .bot-page-header .bot-model-label__name { white-space: normal; }
+
+.bot-page-header__meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
+.bot-page-header__role { margin: 4px 0 0; font: 400 13px/20px var(--font-stack); color: var(--color-text-2); overflow-wrap: anywhere; }
+.bot-artifact-summary > :only-child { grid-column: 1 / -1; }
+/* One secondary navigation treatment for Setup, Settings, Tasks, Handoffs and library filters. */
+.app.is-bot-page .bot-secondary-nav { display: grid; grid-auto-flow: row; grid-template-columns: repeat(auto-fit, minmax(min(100%, 128px), 1fr)); width: 100%; gap: 8px; margin: 0; padding: 0; border: 0; background: none; }
+.app.is-bot-page .bot-secondary-nav > button { display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; min-height: 44px; height: auto; margin: 0; padding: 8px 12px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-bg-subtle); color: var(--color-text-2); font: 500 13px/18px var(--font-stack); white-space: nowrap; }
+.app.is-bot-page .bot-secondary-nav > button:is([aria-current], [aria-selected='true'], [aria-pressed='true']) { background: var(--color-bg-active); color: var(--color-primary); border-color: var(--color-primary); }
+.app.is-bot-page .artifact-collections.bot-secondary-nav { grid-template-columns: repeat(auto-fit, minmax(min(100%, 192px), 1fr)); }
+.app.is-bot-page .artifact-collection-bar { align-items: start; border: 0; }
+.app.is-bot-page .artifact-library .artifact-results-bar { flex-wrap: wrap; gap: 8px; }
+.app.is-bot-page .artifact-library .artifact-results-bar p { white-space: nowrap; }
+.app.is-bot-page .artifact-library .artifact-search input:not([type=checkbox]) { height: 44px; min-height: 44px; }
+.app.is-bot-page .artifact-library :is(select, button), .app.is-bot-page .agent-workflow__select > button { min-height: 44px; }
+.app.is-bot-page .artifact-library .artifact-view-toggle { width: auto; grid-template-columns: repeat(2, 44px); }
+.app.is-bot-page .bot-page-content .activity-feed { margin: 0; }
+.app.is-bot-page .bot-page-content .bot-runs { margin: 0; }
+.app.is-bot-page .bot-page-content .bot-runs-section p { margin: 0; }
+.app.is-bot-page .agent-workflow__select select { min-height: 44px; }
+/* Keep a compact checkbox drawing inside a full control target. */
+.app.is-bot-page .bot-page-content input[type=checkbox] { appearance: none; width: 44px; height: 44px; min-height: 44px; flex: 0 0 44px; margin: 0; padding: 12px; border: 0; border-radius: 0; background: none; cursor: pointer; }
+.app.is-bot-page .bot-page-content input[type=checkbox]::before { content: ''; display: block; width: 20px; height: 20px; border: 1px solid var(--color-border); border-radius: 4px; background: var(--color-elevated); }
+.app.is-bot-page .bot-page-content input[type=checkbox]:checked::before { content: '✓'; background: var(--color-primary); color: var(--color-on-primary); border-color: var(--color-primary); text-align: center; font: 600 14px/18px var(--font-stack); }
+.app.is-bot-page .bot-page-content :is(input:not([type=hidden]), select, textarea) { min-height: 44px; }

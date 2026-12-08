@@ -15,6 +15,7 @@ export function useBotRuns(botId:string) {
       const response=await fetch(`/api/bots/${encodeURIComponent(botId)}/runs?limit=20${cursor?`&cursor=${encodeURIComponent(cursor)}`:''}`,{credentials:'include',signal:controller.signal});
       if(!response.ok) throw new Error('Could not load runs.');
       const page=await response.json() as BotRunsPage;
+      if (!Array.isArray(page.runs) || !Array.isArray(page.events)) throw new Error('Invalid runs response.');
       if(controller.signal.aborted||useStore.getState().user?.id!==account)return;
       setState(previous=>({key,runs:cursor&&previous.key===key?[...previous.runs,...page.runs]:page.runs,next:page.next,count:page.runsThisWeek}));
       useActivity.getState().receive(page.events);
@@ -26,14 +27,14 @@ export function useBotRuns(botId:string) {
   return {...current,busy,more:()=>void load(current.next??undefined),retry:()=>setRevision(n=>n+1)};
 }
 export function BotRuns({data}:{data:ReturnType<typeof useBotRuns>}) {
-  return <Section title="Runs">
+  return <Section title="Runs" className="bot-runs-section">
     {data.error&&<p role="alert">{data.error} <button type="button" onClick={data.retry}>Retry</button></p>}
     {!data.runs.length&&!data.error&&<p>{data.busy?'Loading runs...':'No runs yet.'}</p>}
-    <ol className="bot-runs">{data.runs.map(run=><li key={run.id}>
+    {!!data.runs.length && <ol className="bot-runs">{data.runs.map(run=><li key={run.id}>
       <strong>{run.name||run.trigger.replaceAll('-',' ')}</strong><span>{run.trigger} · {run.status}</span>
       <time dateTime={new Date(run.createdAt).toISOString()}>{new Date(run.createdAt).toLocaleString()}</time>
       {run.durationMs!==null&&<span>{(run.durationMs/1000).toFixed(1)} seconds</span>}{run.error&&<p className="flow-error">{run.error}</p>}
-    </li>)}</ol>
+    </li>)}</ol>}
     {data.next&&<button type="button" className="cfg-btn cfg-btn--secondary" disabled={data.busy} onClick={data.more}>{data.busy?'Loading...':'Load older runs'}</button>}
   </Section>;
 }

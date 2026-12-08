@@ -53,17 +53,17 @@ function ScopedArtifactLibrary({ botId }: { botId?: string }) {
       {!botId && <span className="artifact-intro__badge"><Users size={14} aria-hidden /> Built for collaboration</span>}
     </div>
     <div className="artifact-collection-bar">
-      <div className="artifact-collections" role="group" aria-label="Artifact collection">
+      <div className={`artifact-collections${botId ? ' bot-secondary-nav' : ''}`} role="group" aria-label="Artifact collection">
         <button type="button" aria-pressed={scope === 'all'} onClick={() => setScope('all')}>All artifacts <span>{loading ? '...' : files.length}</span></button>
         <button type="button" aria-pressed={scope === 'shared'} onClick={() => setScope('shared')}><Users size={15} aria-hidden /> Shared with me <span>{loading ? '...' : shared}</span></button>
       </div>
       <button className="artifact-icon-button" type="button" aria-label="Refresh artifacts" disabled={loading} onClick={() => void load()}><RefreshCw size={17} className={loading ? 'artifact-spinning' : ''} aria-hidden /></button>
     </div>
     <div className="artifact-toolbar">
-      <label className="artifact-search"><Search size={17} aria-hidden /><input aria-label="Search artifacts" placeholder="Search artifacts, bots, or people..." value={query} onChange={event => setQuery(event.target.value)} />{query && <button type="button" aria-label="Clear search" onClick={() => setQuery('')}><X size={15} aria-hidden /></button>}</label>
+      <label className="artifact-search"><Search size={17} aria-hidden /><input aria-label="Search artifacts" placeholder={botId ? 'Search artifacts' : 'Search artifacts, bots, or people...'} value={query} onChange={event => setQuery(event.target.value)} />{query && <button type="button" aria-label="Clear search" onClick={() => setQuery('')}><X size={15} aria-hidden /></button>}</label>
       <select aria-label="Artifact type" value={kind} onChange={event => setKind(event.target.value)}><option value="all">All types</option><option value="web">Web pages</option><option value="document">Documents</option><option value="data">Spreadsheets</option><option value="code">Code</option><option value="image">Images</option><option value="file">Other files</option></select>
       {!botId && <select aria-label="Created by bot" value={owner} onChange={event => setOwner(event.target.value)}><option value="all">All bots</option>{bots.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>}
-      <div className="artifact-view-toggle" role="group" aria-label="Artifact view"><button type="button" aria-label="Grid view" aria-pressed={view === 'grid'} onClick={() => setView('grid')}><LayoutGrid size={17} aria-hidden /></button><button type="button" aria-label="List view" aria-pressed={view === 'list'} onClick={() => setView('list')}><List size={18} aria-hidden /></button></div>
+      <div className={`artifact-view-toggle${botId ? ' bot-secondary-nav' : ''}`} role="group" aria-label="Artifact view"><button type="button" aria-label="Grid view" aria-pressed={view === 'grid'} onClick={() => setView('grid')}><LayoutGrid size={17} aria-hidden /></button><button type="button" aria-label="List view" aria-pressed={view === 'list'} onClick={() => setView('list')}><List size={18} aria-hidden /></button></div>
     </div>
     <div className="artifact-results-bar"><p role="status">{loading ? 'Loading your library...' : `${filtered.length} ${filtered.length === 1 ? 'artifact' : 'artifacts'}${botId ? `${filtering ? ' found' : ''} from this bot` : filtering ? ' found' : ' in your library'}`}</p><label><span className="sr-only">Sort artifacts</span><select value={sort} onChange={event => setSort(event.target.value)}><option value="recent">Newest first</option><option value="oldest">Oldest first</option><option value="name">Name A to Z</option></select></label></div>
     {error && <div className="artifact-error" role="alert"><p>{error}</p><button className="artifact-button" type="button" onClick={() => void load()}>Try again</button></div>}

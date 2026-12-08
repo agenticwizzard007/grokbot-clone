@@ -18,7 +18,7 @@ export function HandoffList({ botId }: { botId: string }) {
   const agents = useHandoffResource('list-agents', signal => handoffApi.agents(signal));
   const name = (id: string) => agents.data?.bots.find(bot => bot.id === id)?.name ?? 'Agent';
   return <Section className="ho" title="Handoffs">
-    <ButtonGroup role="group" aria-label="Handoff direction">
+    <ButtonGroup className="bot-secondary-nav" role="group" aria-label="Handoff direction">
       {(['all', 'sent', 'received'] as const).map(value => <button key={value} className={`ho-button${value === direction ? ' is-selected' : ''}`} aria-pressed={value === direction} onClick={() => { setDirection(value); setCursors([undefined]); }}>{value === 'all' ? 'All' : value === 'sent' ? 'Sent' : 'Received'}</button>)}
     </ButtonGroup>
     <Card variant="list"><HandoffState loading={!resource.data && resource.loading} error={resource.error} retry={resource.retry} empty={resource.data?.handoffs.length === 0 ? 'No handoffs yet' : undefined} />

@@ -11,7 +11,7 @@ import './flow.css';
 
 const stateLabel = {ok:'OK',running:'Running',error:'Error',paused:'Paused',attention:'Needs attention'};
 const date = (value?:number|null) => value == null ? 'Not recorded' : new Date(value).toLocaleString(undefined,{timeZoneName:'short'});
-export function FlowChart({model,onNode}: {model:FlowModel;onNode?:(node:FlowNode)=>void}) {
+export function FlowChart({model,onNode,showHeading=true}: {model:FlowModel;onNode?:(node:FlowNode)=>void;showHeading?:boolean}) {
   const bots=useStore(s=>s.bots), title=useId(), root=useRef<HTMLElement>(null);
   const [selected,setSelected]=useState<string|null>(null), [expanded,setExpanded]=useState<string[]>([]);
   const node=model.lanes.flatMap(l=>l.nodes).find(n=>n.id===selected);
@@ -21,8 +21,8 @@ export function FlowChart({model,onNode}: {model:FlowModel;onNode?:(node:FlowNod
     restore(); window.addEventListener('swarm:flow-location',restore);
     return ()=>window.removeEventListener('swarm:flow-location',restore);
   },[model.botId]);
-  return <section className="flow-chart" ref={root} aria-labelledby={title}>
-    <h2 id={title}>Agent flow</h2>
+  return <section className="flow-chart" ref={root} aria-labelledby={showHeading ? title : undefined} aria-label={showHeading ? undefined : "Agent flow"}>
+    {showHeading && <h2 id={title}>Agent flow</h2>}
     {model.purpose && <p className="flow-purpose">{model.purpose}</p>}
     <p className="flow-hint">Configured behavior and recorded activity. Select a node for details.</p>
     <ol className="flow-lanes">{model.lanes.map((lane,index)=>{

@@ -310,7 +310,7 @@ try {
     assert.equal(await avatar.count(), 1, `${hash}: Bot avatar in top bar`);
     assert.equal(await avatar.evaluate(el => el.getBoundingClientRect().width), width <= 760 ? 40 : 48);
     assert.equal(await page.locator('.bot-page-header h1').innerText() !== '', true);
-    assert.equal(await page.locator('.bot-page-header .pb-pill').innerText() !== '', true);
+    assert.equal(await page.locator('.bot-page-header [data-bot-status]').innerText() !== '', true);
    }
    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1 && document.body.scrollWidth <= innerWidth + 1), true, `${hash}: no horizontal page overflow`);
    if (!desktopSettings) {

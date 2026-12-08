@@ -154,7 +154,7 @@ function WorkWorkspace() {
           {selectedBot && <div className="tasks-scope" role="status"><span>Showing tasks for {selectedBot.name}</span><button type="button" className="work-button" aria-label={`Show all Bots: clear the ${selectedBot.name} filter`} onClick={() => updateContext({ botId: undefined })}>Show all Bots</button></div>}
           {!unavailable && <AgentWorkflowPanel bots={bots} botId={botFilter} onSettled={markWorkflow} hideEmpty={noTasks} />}
           <div className="tasks-toolbar">
-            {!noTasks && <div className="task-filters" role="group" aria-label="Filter tasks by status">
+            {!noTasks && <div className="task-filters bot-secondary-nav" role="group" aria-label="Filter tasks by status">
               {FILTERS.map(({ key, label }) => <button key={key} type="button" aria-pressed={filter === key} className={`task-filter is-${key}${filter === key ? ' is-selected' : ''}`} onClick={() => setFilter(key)}><span>{label}</span>{countLabel(key)}</button>)}
             </div>}
             <div className="tasks-toolbar__tools">

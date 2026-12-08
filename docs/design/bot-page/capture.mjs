@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { chromium } from 'playwright';
 import { botPageServer, botPageContext, botPageRoutes, openBotPage } from '../../../tests/bot-page-fixture.mjs';
 const phase = process.argv[2] || 'after';
-const folder = new URL(`./${phase}/`, import.meta.url); fs.mkdirSync(folder, { recursive: true });
+const folder = new URL(`../../../.context/bpl/evidence/${phase}/`, import.meta.url); fs.mkdirSync(folder, { recursive: true });
 const server = await botPageServer();
 const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
 try {
