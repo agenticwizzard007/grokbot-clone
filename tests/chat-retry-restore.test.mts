@@ -6,7 +6,12 @@ import path from 'node:path';
 import http from 'node:http';
 import { once } from 'node:events';
 import { WebSocket } from 'ws';
-import { after, beforeEach, test } from 'node:test';
+import { after, beforeEach, test, type TestContext } from 'node:test';
+import { chromium } from 'playwright';
+import { createConnection } from '@playwright/mcp';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import type { BrowserResult } from '../server/src/computers/types.js';
+import { browserNavigationNotSent } from '../server/src/agent/browser-outcome.js';
 import { Hono } from 'hono';
 import { startFakeModel, msg, call } from './parity/fixtures/fake-model.mts';
 
@@ -32,6 +37,8 @@ const { saveMcpServer, mcpToolName } = await import('../server/src/mcp/store.js'
 const { closeMcpSessions } = await import('../server/src/mcp/client.js');
 const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
 const { toolMap } = await import('../server/src/agent/tools.js');
+const { computers } = await import('../server/src/computers/index.js');
+const { BrowserRecovery } = await import('../server/src/agent/browser-recovery.js');
 const { localProvider, attachCompanionSocket, createPairing, dropCompanion } = await import('../server/src/computers/local.js');
 const { ComputerError, ComputerNotReady } = await import('../server/src/computers/types.js');
 const { NEEDS_MODEL_ACCESS, MODEL_ACCESS_NOTICE } = await import('../server/src/lib/model-access.js');
@@ -596,4 +603,168 @@ test('control_workflow: interruption failure cannot become a definitive failed d
     workflows.configureWorkflowRuntime({ enqueue, interrupt: (botId, jobId) => interrupt(botId, jobId, 'workflow') });
     jobs.finishJob(child.id, false);
   }
+});
+
+async function checkSafeBrowserNotice(id: string, jobId: string, state: 'failed' | 'not-dispatched' = 'failed') {
+  const row = listRows(id).find(r => r.body.type === 'notice' && r.body.terminal)!;
+  if (row.body.type !== 'notice') assert.fail();
+  const dispatch = db.prepare('SELECT state FROM tool_dispatches WHERE job_id=?').get(jobId) as any;
+  if (state === 'not-dispatched') assert.equal(dispatch, undefined);
+  else {
+    assert.equal(dispatch.state, 'failed');
+    assert.equal((db.prepare('SELECT status FROM job_checkpoint_steps WHERE job_id=?').get(jobId) as any).status, 'failed');
+  }
+  assert.deepEqual(row.body.retry, { text });
+  assert.equal(chatRetryState(user.id, id, jobId)?.safe, true);
+  model.use(() => ({ output: [msg('Retry admitted.')] }));
+  assert.equal((await postRetry(id, row.seq)).status, 200);
+  await settleAgentJobs();
+}
+
+function enableBrowser(t: TestContext) {
+  t.mock.getter(computers, 'capabilities', () => ({ shell: false, browser: true }));
+}
+
+async function browserFixture(t: TestContext) {
+  enableBrowser(t);
+  let posts = 0, redirects = 0;
+  const site = http.createServer((req, res) => {
+    if (req.url === '/redirect') { redirects++; res.writeHead(302, { Location: 'http://retry-dns.invalid/' }); res.end(); return; }
+    if (req.method === 'POST') { posts++; if (req.url !== '/hang') res.end('Received.'); return; }
+    res.setHeader('content-type', 'text/html');
+    res.end('<form method="post" action="/hang"><button>Buy</button></form>');
+  });
+  site.listen(0, '127.0.0.1'); await once(site, 'listening');
+  t.after(async () => { site.closeAllConnections(); await new Promise<void>(resolve => site.close(() => resolve())); });
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome', headless: true,
+    args: ['--no-sandbox', '--no-proxy-server', '--host-resolver-rules=MAP retry-dns.invalid ~NOTFOUND'] });
+  t.after(() => browser.close());
+  const context = await browser.newContext();
+  const server = await createConnection({ timeouts: { action: 250, navigation: 500 }, outputDir: path.join(root, 'browser-output') }, async () => context);
+  const client = new Client({ name: 'retry-browser-fixture', version: '1.0' });
+  const [serverTransport, clientTransport] = InMemoryTransport.createLinkedPair();
+  await server.connect(serverTransport); await client.connect(clientTransport);
+  t.after(async () => { await client.close(); await server.close(); });
+  const run = async (name: string, args: any) => await client.callTool({ name, arguments: args }) as unknown as BrowserResult;
+  return { run, url: `http://127.0.0.1:${(site.address() as any).port}/`, posts: () => posts, redirects: () => redirects };
+}
+
+for (const name of ['browser_evaluate', 'browser_click']) test(`${name}: real Playwright error after POST refuses loop/route Retry without a second send`, async t => {
+  const browser = await browserFixture(t), id = bot();
+  assert.notEqual((await browser.run('browser_navigate', { url: browser.url })).isError, true);
+  let browserCalls = 0;
+  t.mock.method(computers, 'screen', async () => ({ browser: async (tool: string, args: any) => {
+    browserCalls++; return browser.run(tool, args);
+  } }) as any);
+  const args = name === 'browser_click' ? { target: 'button' }
+    : { function: "async () => { await fetch('/order', { method: 'POST' }); throw new Error('Acknowledgement lost after POST'); }" };
+  model.use((_body, i) => i === 0 ? { output: [call(name, args)] } : { status: 400, error: { message: 'Provider failed after browser error' } });
+  const jobId = enqueue(id, { type: 'user', text }); await settleAgentJobs();
+  assert.equal(browser.posts(), 1); assert.equal(browserCalls, 1);
+  assert.ok(listRows(id).some(row => row.body.type === 'tool-call' && row.body.name === name && row.body.status === 'error'));
+  await checkUnknownNotice(id, jobId);
+  assert.equal(browser.posts(), 1); assert.equal(browserCalls, 1);
+});
+
+for (const kind of ['dns', 'refused', 'invalid', 'redirect'] as const) test(`real navigation ${kind}: distinguish unsent requests from an already reached redirect`, async t => {
+  const browser = await browserFixture(t), id = bot();
+  // Reserve then release a local port for a deterministic connection refusal.
+  const closed = http.createServer().listen(0, '127.0.0.1'); await once(closed, 'listening');
+  const port = (closed.address() as any).port; await new Promise<void>(resolve => closed.close(() => resolve()));
+  const url = kind === 'dns' ? 'http://retry-dns.invalid/' : kind === 'refused' ? `http://127.0.0.1:${port}/`
+    : kind === 'invalid' ? 'http://[' : `${browser.url}redirect`;
+  t.mock.method(computers, 'screen', async () => ({ browser: browser.run }) as any);
+  model.use((_body, i) => i === 0 ? { output: [call('browser_navigate', { url })] } : { status: 400, error: { message: 'Provider failed after navigation' } });
+  const jobId = enqueue(id, { type: 'user', text }); await settleAgentJobs();
+  assert.equal(browser.posts(), 0);
+  if (kind === 'redirect') { assert.equal(browser.redirects(), 1); await checkUnknownNotice(id, jobId); assert.equal(browser.redirects(), 1); }
+  else { assert.equal(browser.redirects(), 0); await checkSafeBrowserNotice(id, jobId); }
+});
+
+for (const name of ['browser_snapshot', 'browser_take_screenshot', 'browser_console_messages', 'browser_wait_for', 'browser_find']) {
+  test(`${name}: read-only browser error stays failed and retryable in the loop and route`, async t => {
+    const id = bot(); enableBrowser(t);
+    t.mock.method(computers, 'screen', async () => ({ browser: async () => ({ isError: true, content: [{ type: 'text', text: '### Error\nObservation failed' }] }) }) as any);
+    const args = name === 'browser_find' ? { text: 'fixture' } : name === 'browser_take_screenshot' ? { scale: 'css' }
+      : name === 'browser_console_messages' ? { level: 'info' } : {};
+    model.use((_body, i) => i === 0 ? { output: [call(name, args)] } : { status: 400, error: { message: 'Provider failed after observation' } });
+    const jobId = enqueue(id, { type: 'user', text }); await settleAgentJobs();
+    await checkSafeBrowserNotice(id, jobId);
+  });
+}
+
+for (const kind of ['self-url', 'not-ready', 'not-started', 'no-browser', 'schema', 'vault'] as const) {
+  test(`browser ${kind} refusal sends no action and keeps loop/route Retry`, async t => {
+    const id = bot(); enableBrowser(t); let actions = 0;
+    const { env } = await import('../server/src/env.js');
+    t.mock.method(computers, 'screen', async () => {
+      if (kind === 'not-ready') throw new ComputerNotReady('No computer connected.');
+      if (kind === 'no-browser') return {} as any;
+      return { browser: async () => { if (kind === 'not-started') throw new Error('Chrome did not start within 45 s.'); actions++; throw new Error('Unexpected browser action'); } } as any;
+    });
+    const name = kind === 'vault' ? 'browser_type' : 'browser_navigate';
+    const args = kind === 'vault' ? { target: 'e1', text: 'vault_000000000000000000000000_password' }
+      : kind === 'schema' ? {} : { url: kind === 'self-url' ? env.appUrl : 'https://example.test/' };
+    model.use((_body, i) => i === 0 ? { output: [call(name, args)] } : { status: 400, error: { message: 'Provider failed after refusal' } });
+    const jobId = enqueue(id, { type: 'user', text }); await settleAgentJobs();
+    assert.equal(actions, 0);
+    await checkSafeBrowserNotice(id, jobId, kind === 'schema' ? 'not-dispatched' : 'failed');
+  });
+}
+
+test('repeated browser action is a definitive skip; no action is called', async t => {
+  const id = bot(), recovery = new BrowserRecovery(), args = { target: 'button' };
+  const page: BrowserResult = { isError: false, content: [{ type: 'text', text: '### Page\n- Page URL: https://example.test/\n### Snapshot\n```yaml\n- heading "Sign in"\n- textbox "Email" [ref=e2]\n- textbox "Password" [ref=e3]\n- button "Buy" [ref=e1]\n```' }] };
+  recovery.observe('browser_snapshot', {}, page);
+  recovery.observe('browser_click', args, page); recovery.observe('browser_click', args, page);
+  const calls: string[] = [];
+  t.mock.method(computers, 'screen', async () => ({ browser: async (name: string) => { calls.push(name); return page; } }) as any);
+  const result = await toolMap.get('browser_click')!.impl(args, { userId: user.id, botId: id, depth: 0, recovery, enqueueBotMessage() {} });
+  assert.equal(result.isError, true); assert.notEqual(result.outcomeUnknown, true);
+  assert.match(String(result.output), /Skipped an action/); assert.deepEqual(calls, ['browser_snapshot']);
+});
+
+for (const name of ['browser_navigate', 'browser_navigate_back', 'browser_click', 'browser_type', 'browser_fill_form',
+  'browser_select_option', 'browser_press_key', 'browser_hover', 'browser_drag', 'browser_file_upload',
+  'browser_handle_dialog', 'browser_tabs', 'browser_evaluate']) {
+  test(`${name}: ambiguous returned browser error is uncertain even for local browser movement`, async t => {
+    const id = bot();
+    t.mock.method(computers, 'screen', async () => ({ browser: async () => ({ isError: true,
+      content: [{ type: 'text', text: '### Error\nAction timed out after the page may have sent its request' }] }) }) as any);
+    const result = await toolMap.get(name)!.impl({ url: 'https://example.test/' }, { userId: user.id, botId: id, depth: 0, enqueueBotMessage() {} });
+    assert.equal(result.isError, true); assert.equal(result.outcomeUnknown, true);
+  });
+}
+
+test('navigation exceptions require complete no-send evidence, never a diagnostic substring', async t => {
+  const url = 'http://retry-dns.invalid/';
+  const result = (text: string, isError = true): BrowserResult => ({ isError, content: [{ type: 'text', text }] });
+  const dns = result(`### Error\nError: page.goto: net::ERR_NAME_NOT_RESOLVED at ${url}`);
+  const unsent = `### Result\n1. [GET] ${url} => [FAILED] net::ERR_NAME_NOT_RESOLVED\n### Page\n- Page URL: about:blank`;
+  const cases = [
+    { label: 'only the requested GET failed at DNS', evidence: unsent, safe: true },
+    { label: 'successful redirect precedes DNS', evidence: `### Result\n1. [GET] http://shop.test/order => [302] Found\n2. [GET] ${url} => [FAILED] net::ERR_NAME_NOT_RESOLVED`, safe: false },
+    { label: 'POST may have acted', evidence: unsent.replace('[GET]', '[POST]'), safe: false },
+    { label: 'other request may have acted', evidence: unsent.replace(url, 'http://other.test/'), safe: false },
+    { label: 'unclassified network failure', evidence: unsent.replace('ERR_NAME_NOT_RESOLVED', 'ERR_CONNECTION_RESET'), safe: false },
+    { label: 'network history truncated', evidence: unsent.replace('\n### Page', '\n...(truncated)\n### Page'), safe: false },
+    { label: 'no network history', evidence: '### Result\n', safe: false },
+    { label: 'malformed network history', evidence: '[GET] failed', safe: false },
+    { label: 'network inspection returned an error', evidence: unsent, isError: true, safe: false },
+  ];
+  for (const entry of cases) await t.test(entry.label, async () => {
+    const screen = { browser: async (name: string, args: any) => {
+      assert.equal(name, 'browser_network_requests'); assert.deepEqual(args, { static: true });
+      return result(entry.evidence, entry.isError ?? false);
+    } } as any;
+    assert.equal(await browserNavigationNotSent('browser_navigate', { url }, dns, screen), entry.safe);
+  });
+  const unavailable = { browser: async () => { throw new Error('network log unavailable'); } } as any;
+  assert.equal(await browserNavigationNotSent('browser_navigate', { url }, dns, unavailable), false);
+  assert.equal(await browserNavigationNotSent('browser_navigate', { url }, dns, {} as any), false);
+  const noInspection = { browser: async () => { assert.fail('This diagnostic cannot establish a pre-request navigation failure'); } } as any;
+  assert.equal(await browserNavigationNotSent('browser_evaluate', { url }, dns, noInspection), false);
+  assert.equal(await browserNavigationNotSent('browser_navigate', { url }, result(`### Error\npage.evaluate: Error: page.goto: net::ERR_NAME_NOT_RESOLVED at ${url}`), noInspection), false);
+  assert.equal(await browserNavigationNotSent('browser_navigate', { url }, result(`### Error\nError: page.goto: net::ERR_CONNECTION_RESET at ${url}`), noInspection), false);
+  assert.equal(await browserNavigationNotSent('browser_navigate', { url }, result('### Error\nError: page.goto: Protocol error (Page.navigate): Cannot navigate to invalid URL'), noInspection), false);
 });
