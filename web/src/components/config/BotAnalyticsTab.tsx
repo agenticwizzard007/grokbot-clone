@@ -4,7 +4,7 @@ import type { Bot } from '@shared/types';
 import { configApi, type BotAnalytics } from '../../lib/configApi';
 import { reportRangeLabel } from '../../lib/usageCopy';
 import { niceTicks } from './UsageSection';
-import { Segmented } from './ui';
+import { PriorityNav } from '../PriorityNav';
 import { cumulativeHours, slotCentre } from './analyticsSeries';
 import '../../styles/analytics.css';
 
@@ -32,7 +32,7 @@ export function BotAnalyticsTab({ bot }: { bot: Bot }) {
     return () => { alive = false; };
   }, [bot.id, range, retry]);
 
-  const rangePicker = <Segmented label="Period" value={range} options={RANGES} onChange={changeRange} />;
+  const rangePicker = <PriorityNav role="group" label="Period">{RANGES.map(item => <button key={item.value} type="button" aria-pressed={range === item.value} onClick={() => changeRange(item.value)}>{item.label}</button>)}</PriorityNav>;
   if (error) return <div className="cfg-page an-page">{rangePicker}<p className="cfg-error" role="alert">{error}</p><button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => { setError(null); setRetry(value => value + 1); }}>Retry analytics</button></div>;
   if (!data || data.range !== range) return <div className="cfg-page an-page">{rangePicker}<p role="status">Loading analytics...</p></div>;
   // Calendar order, the same order the cumulative series is summed in (R2F-035).

@@ -6,7 +6,8 @@ import { useStore } from '../../store';
 import { formatBytes } from './ui';
 import { setupResourceText } from './setupResources';
 import { SetupConnectionHelp } from './SetupConnectionHelp';
-import { Section } from '../layout';
+import { Folder, File } from 'lucide-react';
+import { Card, Row, Section } from '../layout';
 import { LibraryUpload, useLibraryUpload } from './LibraryUpload';
 
 export function LibraryTab({ bot }: { bot: Bot }) {
@@ -81,11 +82,8 @@ function ComputerLibrary({ bot, userId }: { bot: Bot; userId?: string }) {
     {!loading && !error && (list?.error || list?.status === 'error') && <p className="cfg-error" role="alert">{problem || 'Could not reach the computer. Refresh to try again.'}</p>}
     {!loading && <SetupConnectionHelp text={problem} />}
     {!loading && !error && list?.status === 'ok' && !visibleFiles.length && <p>{path ? 'This folder is empty.' : 'No files yet.'}</p>}
-    {list?.status === 'ok' && visibleFiles.map(file => <div key={file.name} className="details-page__row">
-      <div><strong>{file.name}</strong><p>{file.isDir ? 'Folder' : formatBytes(file.size)} · {relativeShort(file.modifiedAt)}</p></div>
-      <button type="button" className="cfg-btn cfg-btn--secondary" disabled={!file.isDir && !!busyFile} onClick={() => file.isDir ? navigate(path ? `${path}/${file.name}` : file.name) : void download(file)}>
+    {list?.status === 'ok' && visibleFiles.map(file => <Card key={file.name} className="bot-file-card"><Row leading={file.isDir ? <Folder size={18} aria-hidden /> : <File size={18} aria-hidden />} title={file.name} subtitle={file.isDir ? 'Folder' : `${formatBytes(file.size)} · ${relativeShort(file.modifiedAt)}`} trailing={<button type="button" className="cfg-btn cfg-btn--secondary" disabled={!file.isDir && !!busyFile} onClick={() => file.isDir ? navigate(path ? `${path}/${file.name}` : file.name) : void download(file)}>
         {file.isDir ? `Open ${file.name}` : busyFile === file.name ? 'Preparing download...' : `Download ${file.name}`}
-      </button>
-    </div>)}
+      </button>} /></Card>)}
   </Section>;
 }

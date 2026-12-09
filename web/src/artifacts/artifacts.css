@@ -45,6 +45,8 @@
 .artifact-card__thumb.is-ready { opacity: 1; }
 .artifact-card__preview:has(.artifact-card__thumb.is-ready) > :is(svg:not(.artifact-card__open), .artifact-card__preview-label) { visibility: hidden; }
 .artifact-card__preview-label { font-size: 11px; }
+/* Visual type hints only: generated text keeps the preview button's accessible name exactly "Preview <file>". */
+:is(.artifact-card__type, .artifact-card__preview-label)::before { content: attr(data-label); }
 .artifact-card__open { position: absolute; right: 13px; top: 12px; opacity: .55; }
 .artifact-card__body { padding: 17px 16px 12px; min-width: 0; }
 .artifact-card__title-row { display: flex; align-items: center; min-width: 0; }

@@ -75,8 +75,31 @@ try {
       }
       if (route.name === 'bot-files') assert.ok(await page.getByText('Saved reports', { exact: true }).isVisible());
       if (route.name === 'bot-activity') {
-        const tabs = await page.locator('.pb-bot-tabs button').evaluateAll(items => items.filter(el => el.checkVisibility()).map(el => el.innerText));
-        assert.deepEqual(tabs, width <= 760 ? ['Chat', 'Activity', 'Tasks', 'Files', 'Setup'] : ['Chat', 'Activity', 'Tasks', 'Files', 'Setup', 'Settings']);
+        const nav=page.getByRole('navigation',{name:'Conversation details sections',exact:true});
+        await nav.locator('.priority-nav__row [data-nav-index]').first().waitFor();
+        // PriorityNav measures after mount; wait until the row holds every tab or shows More, and is stable for two frames.
+        await nav.evaluate(root => new Promise((resolve, reject) => {
+          const deadline = performance.now() + 5000; let last = '', stable = 0;
+          const tick = () => {
+            const row = [...root.querySelectorAll('.priority-nav__row [data-nav-index]')].map(el => el.dataset.navIndex).join(',');
+            const total = root.querySelectorAll('.priority-nav__measure [data-nav-index]').length;
+            const more = !!root.querySelector('.priority-nav__more');
+            const state = `${row}|${more}`, settled = row && total && (row.split(',').length === total || more);
+            stable = settled && state === last ? stable + 1 : 0; last = state;
+            if (stable >= 2) return resolve();
+            if (performance.now() > deadline) return reject(new Error(`PriorityNav did not settle: ${state}`));
+            requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        }));
+        const visible=await nav.locator('.priority-nav__row [data-nav-index]').allTextContents();
+        const more=nav.getByRole('button',{name:'More',exact:true});
+        let hidden=[];
+        if(await more.count()){await more.click();await nav.getByRole('menu').waitFor();hidden=await nav.getByRole('menuitem').allTextContents();await page.keyboard.press('Escape');await nav.getByRole('menu').waitFor({state:'detached'});}
+        const order=['Chat','Flow','Activity','Tasks','Artifacts','Setup','Settings'];
+        assert.deepEqual(visible,order.filter(label=>visible.includes(label)), 'Visible row retains route order');
+        assert.deepEqual(hidden,order.filter(label=>!visible.includes(label)), 'More lists exactly the remaining routes in order');
+
       }
       if (captureNames[route.name] && ([390, 1280].includes(width) || width === 320 && theme === 'light')) {
         await page.screenshot({ path: `${evidence}/${captureNames[route.name]}-${width}-${theme}.png` });

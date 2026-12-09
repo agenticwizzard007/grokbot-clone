@@ -165,7 +165,10 @@
     "test:free-voice": "node --import tsx --test --test-concurrency=1 tests/free-voice.test.mts tests/free-voice-call.test.mts tests/platform-voice.test.mts && node tests/free-voice-ui.mjs",
     "ops:activation": "node server/dist/ops/activation-cli.js",
     "test:activation": "node --import tsx --test tests/activation-operator.test.mts",
-    "test:activation-chat": "node --require ./tests/with-all-flags.cjs --import tsx --test --test-concurrency=1 tests/feature-activation-chat.test.mts tests/native-review-subscription.test.mts"
+    "test:activation-chat": "node --require ./tests/with-all-flags.cjs --import tsx --test --test-concurrency=1 tests/feature-activation-chat.test.mts tests/native-review-subscription.test.mts",
+    "test:bot-page-layout": "node tests/bot-page-layout-ui.mjs",
+    "test:bot-page-geometry": "node tests/bot-page-geometry-ui.mjs",
+    "test:bot-page-accessibility": "node tests/bot-page-accessibility-ui.mjs"
   },
   "engines": {
     "node": ">=22"

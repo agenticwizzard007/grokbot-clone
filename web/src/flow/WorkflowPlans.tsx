@@ -13,24 +13,26 @@ const kinds = {
 };
 const clean = stripInternalIds;
 
-export function WorkflowPlans({ workflows, onRequest, requestLabel = 'Ask agent to map the workflow' }: {
-  workflows: SetupWorkflow[]; onRequest?: () => void; requestLabel?: string;
+export function WorkflowPlans({ workflows, onRequest, requestLabel = 'Ask agent to map the workflow', headingLevel = 3 }: {
+  workflows: SetupWorkflow[]; onRequest?: () => void; requestLabel?: string; headingLevel?: 2 | 3;
 }) {
   const [index, setIndex] = useState(0);
   const currentIndex = Math.min(index, Math.max(0, workflows.length - 1));
   const workflow = workflows[currentIndex];
   const id = useId();
+  const Heading = headingLevel === 2 ? 'h2' : 'h3', Subheading = headingLevel === 2 ? 'h3' : 'h4';
   return <section className="workflow-plans" aria-labelledby={`${id}-title`}>
-    <div className="workflow-plans__heading"><div><h3 id={`${id}-title`}><Workflow size={18} aria-hidden="true" />Agent workflow</h3><p>The saved plan. Select a step to explore how information moves.</p></div><span className="workflow-plans__badge">Plan · Not live activity</span></div>
+    <div className="workflow-plans__heading"><div><Heading id={`${id}-title`}><Workflow size={18} aria-hidden="true" />Agent workflow</Heading><p>The saved plan. Select a step to explore how information moves.</p></div><span className="workflow-plans__badge">Plan · Not live activity</span></div>
     {!workflow ? <div className="workflow-plans__empty"><p>The agent hasn’t mapped this workflow yet.</p><p>Ask it to explain where information comes from, each action it takes, and where results go.</p>{onRequest && <button type="button" className="workflow-plans__request" onClick={onRequest}>{requestLabel}<ArrowRight size={16} aria-hidden="true" /></button>}</div> : <>
-      {workflows.length > 1 ? <label className="workflow-plans__picker">Workflow<select aria-label="Workflow" value={currentIndex} onChange={event => setIndex(Number(event.target.value))}>{workflows.map((item, i) => <option key={i} value={i}>{clean(item.name)}</option>)}</select></label> : <h4 className="workflow-plans__name">{clean(workflow.name)}</h4>}
-      <WorkflowDiagram key={JSON.stringify(workflow)} workflow={workflow} />
-      {!workflow.graph && <div className="workflow-plans__legacy"><p>Connected from the saved steps. Separate sources, destinations and decision branches haven’t been mapped yet.</p>{onRequest && <button type="button" className="workflow-plans__request" onClick={onRequest}>{requestLabel}<ArrowRight size={16} aria-hidden="true" /></button>}</div>}
+      {workflows.length > 1 ? <label className="workflow-plans__picker">Workflow<select aria-label="Workflow" value={currentIndex} onChange={event => setIndex(Number(event.target.value))}>{workflows.map((item, i) => <option key={i} value={i}>{clean(item.name)}</option>)}</select></label> : <Subheading className="workflow-plans__name">{clean(workflow.name)}</Subheading>}
+      <WorkflowDiagram key={JSON.stringify(workflow)} workflow={workflow} headingLevel={headingLevel} />
+      {!workflow.graph && <div className="workflow-plans__legacy"><p>Connected from the saved steps. Separate sources, destinations and decision branches haven't been mapped yet.</p>{onRequest && <button type="button" className="workflow-plans__request" onClick={onRequest}>{requestLabel}<ArrowRight size={16} aria-hidden="true" /></button>}</div>}
     </>}
   </section>;
 }
 
-function WorkflowDiagram({ workflow }: { workflow: SetupWorkflow }) {
+function WorkflowDiagram({ workflow, headingLevel }: { workflow: SetupWorkflow; headingLevel: 2 | 3 }) {
+  const Heading = headingLevel === 2 ? 'h3' : 'h4';
   const graph = useMemo(() => workflowPlan(workflow), [workflow]);
   const [selected, setSelected] = useState(graph.nodes.find(node => node.kind === 'action')?.id ?? graph.nodes[0].id);
   const [width, setWidth] = useState(700);
@@ -82,7 +84,7 @@ function WorkflowDiagram({ workflow }: { workflow: SetupWorkflow }) {
       </div>
     </div>
     <div className="workflow-plan__detail" id={`${id}-detail`} aria-live="polite" aria-atomic="true">
-      <div><span className="workflow-plan__detail-kind">{kinds[node.kind].label}</span><h4>{clean(node.label)}</h4>{node.detail && <p>{clean(node.detail)}</p>}</div>
+      <div><span className="workflow-plan__detail-kind">{kinds[node.kind].label}</span><Heading>{clean(node.label)}</Heading>{node.detail && <p>{clean(node.detail)}</p>}</div>
       <div className="workflow-plan__connections">{(['from', 'to'] as const).map(direction => {
         const edges = graph.edges.filter(edge => direction === 'from' ? edge.to === selected : edge.from === selected);
         if (!edges.length) return null;

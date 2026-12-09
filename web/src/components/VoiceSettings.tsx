@@ -82,7 +82,7 @@ function BotVoiceSettings({ bot, accountId, compact, onStartCall }: { bot: Bot; 
       if (useStore.getState().user?.id !== accountId || saved.id !== bot.id) return;
       useStore.setState(state => ({ bots: state.bots.map(item => item.id === bot.id && item[field] === previousValue ? { ...item, [field]: saved[field] } : item) }));
     } catch {
-      if (current()) setError({ title: `Couldn’t save the ${fieldName[field]}`, detail: `Your previous value is still active. Choose a ${fieldName[field]} again to retry.` });
+      if (current()) setError({ title: `Couldn't save the ${fieldName[field]}`, detail: `Your previous value is still active. Choose a ${fieldName[field]} again to retry.` });
     } finally {
       pending.current = false;
       if (current()) setSaving(false);
@@ -96,7 +96,7 @@ function BotVoiceSettings({ bot, accountId, compact, onStartCall }: { bot: Bot; 
       const played = await previewVoice({ botId: bot.id, voice: bot.voice, speed: bot.voiceSpeed, language: bot.voiceLanguage });
       if (!played && current()) setNotice('Try voice previews in Chrome, Safari, or the Swarm app.');
     }
-    catch (err) { if (current()) setError({ title: 'Couldn’t play a voice sample', detail: err instanceof Error ? err.message : 'Choose Preview to try again.' }); }
+    catch (err) { if (current()) setError({ title: 'Couldn\'t play a voice sample', detail: err instanceof Error ? err.message : 'Choose Preview to try again.' }); }
     finally { if (current()) setPreviewing(false); }
   }
 
@@ -105,7 +105,7 @@ function BotVoiceSettings({ bot, accountId, compact, onStartCall }: { bot: Bot; 
     <p role="status">Voice engine: {realtime ? 'xAI realtime' : localEngine}</p>
     {options?.realtime && !hasNativeVoice() && <label><input type="checkbox" checked={free} onChange={event => { setFree(event.target.checked); preferFreeVoice(event.target.checked); }} /> Use free browser voice</label>}
     {!realtime && <p>Replies appear in chat. {localEngine === 'Browser' ? 'Your browser handles speech and may use its speech service.' : 'Your device handles speech.'}</p>}
-    {!options && (optionsError ? <div className="voice-settings__notice" role="alert">Voice choices couldn’t be loaded. <button type="button" className="voice-preview" onClick={() => setAttempt(value => value + 1)}>Try again</button></div> : <p role="status">Loading voice choices…</p>)}
+    {!options && (optionsError ? <div className="voice-settings__notice" role="alert">Voice choices couldn't be loaded. <button type="button" className="voice-preview" onClick={() => setAttempt(value => value + 1)}>Try again</button></div> : <p role="status">Loading voice choices…</p>)}
     {options && <>
       {realtime && <VoiceField label="Voice" value={bot.voice} options={options.voices.map(voice => ({ value: voice.id, label: voice.name }))} disabled={saving} onChange={value => void save('voice', value)} hint="Choose from the voices currently available." />}
       <VoiceField label="Speed" value={bot.voiceSpeed} options={options.speeds.map(speed => ({ value: speed, label: speedLabel(speed) }))} disabled={saving} onChange={value => void save('voiceSpeed', value)} />

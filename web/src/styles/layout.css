@@ -9,6 +9,7 @@
   margin-inline: auto;
   padding: var(--layout-padding);
 }
+.layout-page[data-page-type='bot'] { --layout-width: 960px; }
 .layout-page[data-page-type='list'] { --layout-width: 880px; }
 .layout-page[data-page-type='wide'] { --layout-width: 1120px; }
 .layout-page[data-page-type='chat'] { --layout-width: 760px; }

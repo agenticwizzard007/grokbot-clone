@@ -105,7 +105,7 @@ function SynopsesSurface({ onUpdated, onReports, workspace, account, primaryKey 
     {page?.reports.map(report => <SynopsisRow key={report.id} report={report} disabled={disabled} onReports={onReports} onRetry={() => void update(() => synopsisApi.retry(report.id), () => {})} />)}
     {page?.hasMore && <div className="work-row"><div className="work-row__body"><div><h3>Older history</h3><p className="work-meta">Load the next page of summaries.</p></div><button className="work-button" type="button" disabled={disabled} onClick={() => void older()}>Load more synopses</button></div></div>}
     <div className="work-actions is-stack">
-      <button type="button" className="work-button is-primary" disabled={disabled || !settings} onClick={() => void update(synopsisApi.request, () => setReceipt('Synopsis requested. Refresh to check when it’s saved.'))}>Prepare today’s synopsis</button>
+      <button type="button" className="work-button is-primary" disabled={disabled || !settings} onClick={() => void update(synopsisApi.request, () => setReceipt('Synopsis requested. Refresh to check when it\'s saved.'))}>Prepare today’s synopsis</button>
       <button type="button" className="work-button" disabled={disabled} onClick={() => { setActionError(''); setRevision(count => count + 1); }}>Refresh synopses</button>
       {onReports && <button type="button" className="work-button" onClick={onReports}>Back to Artifacts</button>}
     </div>

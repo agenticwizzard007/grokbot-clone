@@ -1,0 +1,177 @@
+{
+  "round": 3,
+  "baseSha": "9d4b2ad6f357bd6f6e9312c3b14b2fd433f2cc48",
+  "testedCommit": "aecdd58969728629890c8a5928227f833a43caab",
+  "includedMainSha": "5a324ef00fe74c0a6798a5f0c5884183dd90bdf1",
+  "head": {
+    "bot-page-layout": {
+      "passed": 1066,
+      "failed": 0,
+      "total": 1066
+    },
+    "accessibility": {
+      "passed": 180,
+      "failed": 0,
+      "total": 180
+    },
+    "geometry": {
+      "passed": 1,
+      "total": 1,
+      "issues": []
+    },
+    "layout-alignment": {
+      "passed": 330,
+      "failed": 86,
+      "total": 416,
+      "newFailedViews": []
+    },
+    "navigation": {
+      "passRecords": 981,
+      "failRecords": 0,
+      "completedCases": 960
+    },
+    "paper-bots": {
+      "passRecords": 6,
+      "failRecords": 0
+    },
+    "layout-shift": {
+      "passRecords": 68,
+      "failRecords": 5,
+      "clsPassed": 60,
+      "clsTotal": 64,
+      "unitPassed": 4,
+      "unitTotal": 4,
+      "typingPassed": 7,
+      "typingTotal": 8,
+      "browserPassed": 68,
+      "browserTotal": 73
+    },
+    "client-defaults": {
+      "passed": 60,
+      "failed": 0,
+      "total": 60
+    },
+    "typecheck": {
+      "passRecords": 0,
+      "failRecords": 0
+    },
+    "build": {
+      "passRecords": 0,
+      "failRecords": 0
+    },
+    "headings": {
+      "passed": 16,
+      "failed": 0,
+      "total": 16
+    },
+    "axe": {
+      "passed": 160,
+      "total": 160
+    },
+    "keyboard/setup": {
+      "passed": 10,
+      "total": 10
+    },
+    "keyboard/settings": {
+      "passed": 10,
+      "total": 10
+    }
+  },
+  "base": {
+    "bot-page-layout": {
+      "passed": 0,
+      "failed": 1066,
+      "total": 1066
+    },
+    "accessibility": {
+      "passed": 160,
+      "failed": 20,
+      "total": 180
+    },
+    "geometry": {
+      "passed": 0,
+      "total": 1,
+      "issues": [
+        "Shared left edge: header 425.953125, tabs 272, cards 328",
+        "Content width 640 equals header 566.046875",
+        "Intrinsic tab Chat: 93.703125 vs 65.515625",
+        "Intrinsic tab Flow: 93.71875 vs 65.828125",
+        "Intrinsic tab Activity: 93.71875 vs 84.734375",
+        "Intrinsic tab Tasks: 93.703125 vs 73.046875",
+        "Intrinsic tab Artifacts: 93.71875 vs 91.046875",
+        "Intrinsic tab Setup: 93.71875 vs 73.28125",
+        "Intrinsic tab Settings: 93.71875 vs 89.0625"
+      ]
+    },
+    "layout-alignment": {
+      "passed": 330,
+      "failed": 86,
+      "total": 416
+    },
+    "navigation": {
+      "passRecords": 100,
+      "failRecords": 10,
+      "completedCases": 100
+    },
+    "paper-bots": {
+      "passRecords": 4,
+      "failRecords": 0
+    },
+    "layout-shift": {
+      "passRecords": 66,
+      "failRecords": 7,
+      "clsPassed": 58,
+      "clsTotal": 64,
+      "unitPassed": 4,
+      "unitTotal": 4,
+      "typingPassed": 7,
+      "typingTotal": 8,
+      "browserPassed": 66,
+      "browserTotal": 73
+    },
+    "client-defaults": {
+      "passed": 28,
+      "failed": 32,
+      "total": 60
+    },
+    "typecheck": {
+      "passRecords": 0,
+      "failRecords": 0
+    },
+    "build": {
+      "passRecords": 0,
+      "failRecords": 0
+    },
+    "headings": {
+      "passed": 12,
+      "failed": 4,
+      "total": 16
+    },
+    "axe": {
+      "passed": 150,
+      "total": 160
+    },
+    "keyboard/setup": {
+      "passed": 10,
+      "total": 10
+    },
+    "keyboard/settings": {
+      "passed": 0,
+      "total": 10
+    }
+  },
+  "alignmentScriptSha256": "567d16ff7d764a48a77c5f5ac264ff91b3c4ebb122ac35e5d68fdc1f1391b1a7",
+  "sourceSha256": "aaaa598bba1433a27f50e4c15b29c1a07ec21b9ce763d23c0cc3f6e1bc68837e",
+  "baseWebTree": "62e34b224676d2537a6e224f94882abd2496930b",
+  "includedMainWebTree": "62e34b224676d2537a6e224f94882abd2496930b",
+  "originalUiSourcesUnchangedSinceBase": [
+    "tests/layout-fixture.mjs",
+    "tests/layout-alignment-ui.mjs",
+    "tests/navigation-every-route-ui.mjs",
+    "tests/paper-bots-ui.mjs",
+    "tests/layout-shift-ui.mjs",
+    "tests/ui-custom/unit/client-defaults-ui.mjs",
+    "package.json",
+    "package-lock.json"
+  ]
+}

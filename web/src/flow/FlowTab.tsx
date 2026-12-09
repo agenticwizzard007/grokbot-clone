@@ -12,11 +12,12 @@ export function FlowTab({ botId }: { botId: string }) {
   const refresh = async () => { if (busy) return; setBusy(true); try { const result = await flowApi.refresh(botId); setMessage(result.accepted ? 'Refresh requested.' : 'A refresh was requested recently.'); } catch { setMessage('Refresh is unavailable. Try again later.'); } finally { setBusy(false); } };
   if (disabled) return null;
   return <div className="flow-tab">
-    <Section title="Flow"><div className="flow-toolbar"><button type="button" onClick={() => void refresh()} disabled={busy}>{busy ? 'Requesting...' : 'Refresh flow'}</button><button type="button" onClick={() => openFlow(botId, 'new')}>Add handoff</button></div></Section>
+    <Section title="Flow" action={<div className="flow-toolbar"><button type="button" onClick={() => void refresh()} disabled={busy}>{busy ? 'Requesting...' : 'Refresh flow'}</button><button type="button" onClick={() => openFlow(botId, 'new')}>Add handoff</button></div>}>
     {message && <p role="status">{message}</p>}
     {loading && <Card><Row title="Loading flow..." /></Card>}
     {error && <Card><Row title={error} trailing={<button type="button" onClick={reload}>Retry</button>} /></Card>}
-    {model && <><FlowChart model={model} />{model.warnings.map(w => <p className="flow-hint" key={w}>{w}</p>)}</>}
+    {model && <><FlowChart model={model} showHeading={false} />{model.warnings.map(w => <p className="flow-hint" key={w}>{w}</p>)}</>}
+    </Section>
     {link && <LinkSheet botId={botId} linkId={link} sourceBotId={model?.lanes.flatMap(l => l.nodes).find(n => n.target.hash.endsWith(`?link=${encodeURIComponent(link)}`))?.target.focus?.replace(/^link-source:/, '')} onClose={() => openFlow(botId, undefined, true)} onSaved={reload} />}
   </div>;
 }

@@ -35,18 +35,18 @@ export function FilesSummary({ bot, onReports }: { bot: Bot; onReports: () => vo
   }, [bot.id, bot.kind, bot.generation, bot.onboarding?.revision, userId, setupVersion]);
   const hasSetup = setup && Object.values(setup.files).some(text => text.trim());
   const resources = setup?.manifest.brief.shared_resources.map(setupResourceText).filter(text => /needs to be reconnected|could not connect|connection unavailable/i.test(text)) ?? [];
-  return <>
-    <Card className="pb-entry-card"><button type="button" className="pb-entry-card__open" onClick={onReports}>
+  return <div className="bot-artifact-summary">
+    <Section title="Artifacts"><Card className="pb-entry-card"><button type="button" className="pb-entry-card__open" onClick={onReports}>
       <span className="pb-entry-card__tile"><Boxes size={18} aria-hidden /></span>
-      <span className="pb-entry-card__text"><strong>Artifacts</strong><span role="status">{reports}</span></span>
+      <span className="pb-entry-card__text"><strong>Artifact library</strong><span role="status">{reports}</span></span>
       <ChevronRight size={18} className="pb-entry-card__chevron" aria-hidden />
-    </button></Card>
+    </button></Card></Section>
     {bot.kind !== 'room' && <Section title="Saved setup">
-      <Card><Row title="Configuration and connection notes for this bot."
-        subtitle={<span role="status">{setupError || (setup === undefined ? 'Checking saved setup...' : hasSetup ? 'Saved configuration is available in Setup.' : 'No saved setup yet.')}</span>}
+      <Card><Row title="Configuration"
+        subtitle={<span role="status">{setupError || (setup === undefined ? 'Checking saved setup...' : hasSetup ? 'Saved setup and connections' : 'No saved setup yet.')}</span>}
         trailing={<button className="cfg-btn cfg-btn--secondary" type="button" onClick={() => useConfigUI.getState().setDetailsTab('configuration')}>View setup</button>} />
         {resources.map((text, index) => <p key={index}>{text}</p>)}<SetupConnectionHelp text={resources.join('\n')} />
       </Card>
     </Section>}
-  </>;
+  </div>;
 }

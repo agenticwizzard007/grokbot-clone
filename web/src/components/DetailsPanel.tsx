@@ -1,10 +1,8 @@
-import { createPortal } from 'react-dom';
 import { useEffect, useLayoutEffect, useRef, useState, lazy, Suspense } from 'react';
-import { Settings, MessageSquare, ChartNoAxesColumn, ListTodo, Boxes, SlidersHorizontal, GitBranch } from 'lucide-react';
 import type { Bot } from '@shared/types';
 import { clearImportedSetup, hasImportedSetup } from '../lib/setupApi';
 import { useSelectedBot, useStore } from '../store';
-import { openConversation, detailsCaller, useConfigUI, navigation as screenHistory, consumeDetailsLanding } from '../configStore';
+import { detailsCaller, useConfigUI, navigation as screenHistory, consumeDetailsLanding } from '../configStore';
 import { botSlug } from '../lib/userRoutes';
 import { LibraryTab } from './config/LibraryTab';
 import { FilesSummary } from './config/FilesSummary';
@@ -14,6 +12,7 @@ import { AgentConfiguration } from './config/AgentConfiguration';
 import { hasOpenModal } from './modals/Modal';
 import { computerStatusText } from './config/computerStatus';
 import { Page } from './layout';
+import { BotPageTabs, type BotPageTab } from './BotPageTabs';
 import { BotActivity } from './config/BotActivity';
 import { flowLocation, openFlow, flowApi } from '../flow/api';
 const FlowTab = lazy(() => import('../flow/FlowTab'));
@@ -41,11 +40,7 @@ function focusCurrentTab(root: HTMLElement | null) {
   current.focus({ preventScroll: true });
 }
 
-const sections = [
-  { id: 'flow', label: 'Flow', icon: GitBranch },
-  { id: 'activity', label: 'Activity', icon: ChartNoAxesColumn }, { id: 'tasks', label: 'Tasks', icon: ListTodo }, { id: 'library', label: 'Artifacts', icon: Boxes }, { id: 'configuration', label: 'Setup', icon: SlidersHorizontal },
-] as const;
-type DetailTab = typeof sections[number]['id'];
+type DetailTab = BotPageTab;
 
 export function DetailsPanel() {
   const bot = useSelectedBot();
@@ -55,8 +50,6 @@ export function DetailsPanel() {
 
 function ConversationDetails({ bot, userId }: { bot: Bot; userId?: string }) {
   const panel = useRef<HTMLElement>(null);
-  const [headerHost, setHeaderHost] = useState<Element | null>(null);
-  useLayoutEffect(() => { setHeaderHost(document.querySelector('.shell-header')); }, []);
   const returnFocus = useRef<HTMLElement | null>(null);
   // The tab follows the applied route (click, deep link, reload, Back and Forward alike).
   // The Flow landing default for new Bots is resolved by the router, never by local state.
@@ -120,17 +113,10 @@ function ConversationDetails({ bot, userId }: { bot: Bot; userId?: string }) {
     window.addEventListener('keydown', escape);
     return () => window.removeEventListener('keydown', escape);
   }, []);
-  const openSettings = () => useConfigUI.getState().openBotSettings(bot.id);
-  const navigation = <nav className="pb-bot-tabs" aria-label="Conversation details sections">
-    <button type="button" onClick={() => openConversation(bot.id)}><MessageSquare size={18} aria-hidden /><span>Chat</span></button>
-    {sections.filter(section => (flowEnabled || section.id !== 'flow') && (bot.kind !== 'room' || !['configuration', 'flow'].includes(section.id))).map(section =>
-      <button key={section.id} type="button" aria-current={tab === section.id || undefined} onClick={() => setTab(section.id)}><section.icon size={18} aria-hidden /><span>{section.label}</span></button>)}
-    <button type="button" className="pb-bot-tabs__settings" aria-label="Bot settings" onClick={openSettings}><Settings size={18} aria-hidden /><span>Settings</span></button>
-  </nav>;
   return <aside id="bot-details" ref={panel} className={`details details--page pb-details${tab === 'configuration' ? ' details--configuration' : ''}`} aria-label="Conversation details">
-    {headerHost && createPortal(<button type="button" className="pb-bot-settings-gear" aria-label="Bot settings" onClick={openSettings}><Settings size={20} aria-hidden /></button>, headerHost)}
-    {navigation}
-    <Page type={tab === 'flow' ? 'list' : 'form'} className={tab === 'flow' ? 'flow-page' : undefined}>
+    <Page type="bot" className="bot-page-body">
+      <BotPageTabs bot={bot} active={tab} flowEnabled={flowEnabled} onTab={setTab} />
+      <div className="bot-page-content">
       {tab === 'flow' && <Suspense fallback={<p role="status">Loading flow...</p>}><FlowTab botId={bot.id} /></Suspense>}
       {tab === 'activity' && <BotActivity bot={bot} />}
       {tab === 'tasks' && <BotTasksPage bot={bot} />}
@@ -139,6 +125,7 @@ function ConversationDetails({ bot, userId }: { bot: Bot; userId?: string }) {
         <FilesSummary bot={bot} onReports={() => setReports(true)} />
         <LibraryTab bot={bot} />
       </>)}
+      </div>
     </Page>
   </aside>;
 }
