@@ -76,8 +76,8 @@ function ScopedArtifactLibrary({ botId }: { botId?: string }) {
       {filtered.map(file => {
         const type = artifactKind(file.filename), Icon = type.Icon;
         return <article className="artifact-card" key={file.id}>
-          <button type="button" className={`artifact-card__preview artifact-tone-${type.key}`} aria-label={`Preview ${type.extension || 'FILE'} ${type.label}: ${file.filename}`} onClick={() => setSelected({ id: file.id, tab: 'preview' })}>
-            <span className="artifact-card__type">{type.extension || 'FILE'}</span>{' '}{isPreviewableImage(file.filename, file.mimeType) && <ArtifactThumbnail key={`${file.id}:${file.sha256}`} id={file.id} />}<Icon size={38} strokeWidth={1.3} aria-hidden /><span className="artifact-card__preview-label">{type.label}</span><ArrowUpRight size={17} className="artifact-card__open" aria-hidden />
+          <button type="button" className={`artifact-card__preview artifact-tone-${type.key}`} aria-label={`Preview ${file.filename}`} onClick={() => setSelected({ id: file.id, tab: 'preview' })}>
+            <span className="artifact-card__type" data-label={type.extension || 'FILE'} aria-hidden />{isPreviewableImage(file.filename, file.mimeType) && <ArtifactThumbnail key={`${file.id}:${file.sha256}`} id={file.id} />}<Icon size={38} strokeWidth={1.3} aria-hidden /><span className="artifact-card__preview-label" data-label={type.label} aria-hidden /><ArrowUpRight size={17} className="artifact-card__open" aria-hidden />
           </button>
           <div className="artifact-card__body"><div className="artifact-card__title-row"><button type="button" className="artifact-card__title" onClick={() => setSelected({ id: file.id, tab: 'preview' })} title={file.filename}>{artifactTitle(file.filename)}</button></div>
             <p className="artifact-card__filename" title={file.filename}>{file.filename}</p>
