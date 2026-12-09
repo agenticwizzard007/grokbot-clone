@@ -1,0 +1,95 @@
+{
+  "round": 4,
+  "testedCommit": "3de5742889ec49649bd6a6f817f0101cbcdc8da8",
+  "includedMainSha": "5a324ef00fe74c0a6798a5f0c5884183dd90bdf1",
+  "head": {
+    "bot-page-layout": "1066/1066",
+    "accessibility": "190/190",
+    "axe": {
+      "passed": 160,
+      "total": 160
+    },
+    "keyboard/setup": {
+      "passed": 10,
+      "total": 10
+    },
+    "keyboard/settings": {
+      "passed": 10,
+      "total": 10
+    },
+    "keyboard/tasks": {
+      "passed": 10,
+      "total": 10
+    },
+    "geometry": "1/1",
+    "headings": "16/16",
+    "client-defaults": "60/60",
+    "layout-alignment": {
+      "passed": 330,
+      "total": 416,
+      "sameFailedViewsAsBase": true
+    },
+    "navigation": "960/960",
+    "voice-status-composer": "4/4",
+    "hermes-experience": {
+      "steps": 7,
+      "stopsAt": "approval-enabled review"
+    },
+    "paper-bots": [
+      {
+        "run": 1,
+        "passed": 6,
+        "stopsAt": "Saved reports"
+      },
+      {
+        "run": 2,
+        "passed": 6,
+        "stopsAt": "Saved reports"
+      },
+      {
+        "run": 3,
+        "passed": 6,
+        "stopsAt": "Saved reports"
+      },
+      {
+        "run": 4,
+        "passed": 6,
+        "stopsAt": "Saved reports"
+      },
+      {
+        "run": 5,
+        "passed": 6,
+        "stopsAt": "Saved reports"
+      }
+    ],
+    "artifact-svg-preview": "pass",
+    "typecheck": "pass",
+    "build": "pass"
+  },
+  "base": {
+    "keyboard/setup": {
+      "passed": 10,
+      "total": 10
+    },
+    "keyboard/settings": {
+      "passed": 0,
+      "total": 10
+    },
+    "keyboard/tasks": {
+      "passed": 0,
+      "total": 10
+    },
+    "keyboardTasksFailure": "Home key (base supports arrows and one Tab stop, not Home/End)",
+    "voice-status-composer": "4/4",
+    "hermes-experience": {
+      "steps": 7,
+      "stopsAt": "approval-enabled review"
+    }
+  },
+  "rereviewedSnapshots": [
+    "390-light-bot-tasks",
+    "390-dark-bot-tasks",
+    "1280-light-bot-tasks",
+    "1280-dark-bot-tasks"
+  ]
+}
