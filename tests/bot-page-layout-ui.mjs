@@ -22,6 +22,12 @@ function inspectBotPage(bot) {
   if (innerWidth<=760) check(back.getAttribute('aria-label')==='Back', 'Phone Back accessible name');
   check(required('[data-bot-status]').textContent === (bot.profile === 'working' ? 'Working' : bot.profile === 'needs-you' ? 'Needs you' : bot.profile === 'room' ? 'Room' : bot.profile === 'setup' ? 'Setup' : 'Ready'), 'Real bot status');
   check([...header.querySelectorAll('.pb-pill')].some(el => el.textContent === 'Primary') === bot.isPrimary, 'Separate Primary pill');
+  check(required('[data-bot-status]').classList.contains('pb-pill--warn') === (bot.profile === 'needs-you'), 'Needs you status uses the attention pill');
+  {
+    // Flow lanes that sit side by side start their first line of content at the same top.
+    const lanes=[...document.querySelectorAll('.flow-tab .flow-lane')].map(lane=>({box:lane.getBoundingClientRect(),first:lane.querySelector('.layout-section__content > :not(:empty)')?.getBoundingClientRect()})).filter(l=>l.first);
+    for(let i=0;i+1<lanes.length;i+=2)if(close(lanes[i].box.top,lanes[i+1].box.top))check(close(lanes[i].first.top,lanes[i+1].first.top),'Flow lanes in one row align their first content');
+  }
   check(required('.bot-page-header__role').textContent === bot.label, 'Bot role stays visible');
   if (innerWidth > 760) check(required('.sidebar').getBoundingClientRect().width > 200, 'Desktop sidebar is open');
   const size=innerWidth<=760?40:48;
@@ -111,7 +117,7 @@ function inspectBotPage(bot) {
     const all=[...nav.querySelectorAll('.priority-nav__measure > button')],more=all.pop(),gap=parseFloat(getComputedStyle(row).gap);
     const full=all.reduce((w,el)=>w+parseFloat(getComputedStyle(el).width),0)+gap*(all.length-1)-(nav.classList.contains('priority-nav--primary')?6:0);
     check(!!nav.querySelector('.priority-nav__more')===(full>nav.clientWidth), 'More appears exactly when needed');
-    check(!nav.querySelector('.priority-nav__measure [aria-current="true"],.priority-nav__measure [aria-selected="true"],.priority-nav__measure [aria-pressed="true"]') || !!row.querySelector('[aria-current="true"],[aria-selected="true"],[aria-pressed="true"]'), 'Active item stays in the row');
+    check(!nav.querySelector('.priority-nav__measure [aria-current="true"],.priority-nav__measure [aria-selected="true"],.priority-nav__measure [aria-pressed="true"],.priority-nav__measure [aria-checked="true"]') || !!row.querySelector('[aria-current="true"],[aria-selected="true"],[aria-pressed="true"],[aria-checked="true"]'), 'Active item stays in the row');
   }
   return [...new Set(issues)];
 }
@@ -140,7 +146,7 @@ async function chooseTab(page,name){
 }
 async function auditStyles(page,width,theme){
  if(![390,1024].includes(width))return;
- const entries=await page.locator('.bot-secondary-nav .priority-nav__row button:visible').evaluateAll(buttons=>buttons.map(el=>{const s=getComputedStyle(el);return {selected:el.matches('[aria-current="true"],[aria-selected="true"],[aria-pressed="true"]'),style:[s.border,s.borderRadius,s.backgroundColor,s.height,s.fontSize,s.fontWeight]};}));
+ const entries=await page.locator('.bot-secondary-nav .priority-nav__row button:visible').evaluateAll(buttons=>buttons.map(el=>{const s=getComputedStyle(el);return {selected:el.matches('[aria-current="true"],[aria-selected="true"],[aria-pressed="true"],[aria-checked="true"]'),style:[s.border,s.borderRadius,s.backgroundColor,s.height,s.fontSize,s.fontWeight]};}));
  for(const {selected,style}of entries){assert.equal(style[3],'44px');const key=`${width}/${theme}/${selected}`;if(styles.has(key))assert.deepEqual(style,styles.get(key),`Consistent secondary navigation: ${key}`);else styles.set(key,style);}
 }
 try{
@@ -153,7 +159,7 @@ try{
    try{await openBotPage(page,server,suffix,bot);
     assert.equal(await page.locator('.bot-page-header').count(),1,'Missing required bot page header');
     if(tab==='activity' && bot.kind!=='room')await page.getByRole('group',{name:'Handoff direction',exact:true}).waitFor();
-    if(tab==='tasks')await page.getByRole('group',{name:'Task filter',exact:true}).waitFor();
+    if(tab==='tasks')await page.getByRole('radiogroup',{name:'Task filter',exact:true}).waitFor();
     if(tab==='artifact-library')for(const name of ['Artifact collection','Artifact view'])await page.getByRole('group',{name,exact:true}).waitFor();
     if(tab.startsWith('setup'))await page.getByRole('tablist',{name:'Bot configuration sections',exact:true}).waitFor();
     if(suffix.startsWith('/settings'))await page.getByRole('navigation',{name:'Bot settings sections',exact:true}).waitFor();

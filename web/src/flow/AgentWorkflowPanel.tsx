@@ -60,7 +60,7 @@ function SavedWorkflow({ bot, userId, onSettled, onEmpty, headingLevel }: { head
     prefillComposer(bot.id, 'Please map and save my workflow as a visual flowchart in Tasks. Show what starts it, where you get information, each action you take, decisions and approval steps, and where you send the results. Use the agreed workflow and name the sources and destinations; ask me about anything that is still unknown.');
     openConversation(bot.id);
   };
-  if (loading && !answered.current) return <p className="agent-workflow__state" role="status">Loading the agent's workflow...</p>;
+  if (loading && !answered.current) return <p className="agent-workflow__state" role="status">Loading the agent's workflow…</p>;
   if (error) return <p className="agent-workflow__state" role="alert">{error}<button type="button" onClick={() => setRefresh(value => value + 1)}>Retry workflow</button></p>;
   return <WorkflowPlans headingLevel={headingLevel} workflows={data?.manifest.brief.workflows ?? []} onRequest={data ? request : undefined} requestLabel={`Map workflow with ${bot.name}`} />;
 }

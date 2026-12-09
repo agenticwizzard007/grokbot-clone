@@ -16,7 +16,7 @@ const SOURCE_NAMES: Record<string, string> = {
 };
 export function synopsisSourceText(sources: Pick<SynopsisSource, 'kind'>[]): string {
   const names = [...new Set(sources.flatMap(source => SOURCE_NAMES[source.kind] ? [SOURCE_NAMES[source.kind]] : []))].slice(0, 4);
-  const source = 'from your team\'s work records in Swarm';
+  const source = 'from your team’s work records in Swarm';
   if (!names.length) return source;
   return `${source}, including ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0]}`;
 }
@@ -93,19 +93,19 @@ function SynopsesSurface({ onUpdated, onReports, workspace, account, primaryKey 
     {readErrors.map((message, index) => <p key={index} role="alert" className="work-error">{message}</p>)}
     {actionError && <p role="alert" className="work-error">{actionError}</p>}
     {receipt && <p role="status">{receipt}</p>}
-    {!settings && loading && <p role="status">Loading synopsis schedule...</p>}
+    {!settings && loading && <p role="status">Loading synopsis schedule…</p>}
     {settings && <div className="work-row synopsis-schedule">
       <div className="work-row__body"><div><label className="workflow-checkbox"><input type="checkbox" checked={settings.enabled} disabled={disabled || edit} onChange={event => { const enabled = event.currentTarget.checked; void update(() => synopsisApi.save({ enabled }), setSettings, false); }} /> Scheduled daily synopsis</label>
         <p className="work-meta">{settings.enabled ? 'Scheduled' : 'Paused'} · {settings.times.length ? settings.times.join(', ') : 'No times selected'} · {settings.timezone}{settings.timezoneSource === 'utc_fallback' ? ' (UTC fallback: account timezone unavailable)' : ''}{settings.quietHours.length ? ` · quiet hours ${settings.quietHours.map(range => `${range.start} to ${range.end}`).join(', ')}` : ''} · <span className="synopsis-source">{synopsisSourceText(sources ?? [])}</span>. Saved in Artifacts.</p>
       </div><button className="work-button" type="button" disabled={disabled} aria-expanded={edit} onClick={() => setEdit(!edit)}>Edit schedule</button></div>
       {edit && <ScheduleForm settings={settings} disabled={disabled} cancel={() => setEdit(false)} save={input => void update(() => synopsisApi.save(input), saved => { setSettings(saved); setEdit(false); setReceipt('Synopsis schedule saved.'); }, false)} />}
     </div>}
-    {!page && loading && <p role="status">Loading synopsis history...</p>}
+    {!page && loading && <p role="status">Loading synopsis history…</p>}
     {page?.reports.length === 0 && <div className="work-row"><p className="work-meta">No daily synopses have been recorded yet.</p></div>}
     {page?.reports.map(report => <SynopsisRow key={report.id} report={report} disabled={disabled} onReports={onReports} onRetry={() => void update(() => synopsisApi.retry(report.id), () => {})} />)}
     {page?.hasMore && <div className="work-row"><div className="work-row__body"><div><h3>Older history</h3><p className="work-meta">Load the next page of summaries.</p></div><button className="work-button" type="button" disabled={disabled} onClick={() => void older()}>Load more synopses</button></div></div>}
     <div className="work-actions is-stack">
-      <button type="button" className="work-button is-primary" disabled={disabled || !settings} onClick={() => void update(synopsisApi.request, () => setReceipt('Synopsis requested. Refresh to check when it\'s saved.'))}>Prepare today's synopsis</button>
+      <button type="button" className="work-button is-primary" disabled={disabled || !settings} onClick={() => void update(synopsisApi.request, () => setReceipt('Synopsis requested. Refresh to check when it\'s saved.'))}>Prepare today’s synopsis</button>
       <button type="button" className="work-button" disabled={disabled} onClick={() => { setActionError(''); setRevision(count => count + 1); }}>Refresh synopses</button>
       {onReports && <button type="button" className="work-button" onClick={onReports}>Back to Artifacts</button>}
     </div>
@@ -182,7 +182,7 @@ function SynopsisSources({ id }: { id: string }) {
     finally { if (!controller.signal.aborted) setBusy(false); }
   };
   return <div className="work-stack synopsis-detail">
-    {busy && <p role="status">Loading synopsis sources...</p>}
+    {busy && <p role="status">Loading synopsis sources…</p>}
     {error && <p className="work-error" role="alert">{error} <button type="button" className="work-button" onClick={() => setRevision(count => count + 1)}>Retry sources</button></p>}
     {report?.content && <pre>{report.content}</pre>}
     {report?.artifactId && <a className="work-button" href={savedFile(report.artifactId)} download>Download synopsis</a>}

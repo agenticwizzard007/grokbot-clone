@@ -60,7 +60,7 @@ function StandingInstructions({ bot, running, onSave }: { bot: Bot; running: boo
       {changedElsewhere && <p className="cfg-error" role="alert">Instructions changed elsewhere. Cancel to load the latest version before editing.</p>}
       {running && <p className="agent-config__muted">Wait for the current run to finish before saving.</p>}
       <div className="agent-config__actions">
-        <button type="button" className="cfg-btn cfg-btn--primary" disabled={saving || running || changedElsewhere || draft === original} onClick={save}>{saving ? 'Saving...' : 'Save instructions'}</button>
+        <button type="button" className="cfg-btn cfg-btn--primary" disabled={saving || running || changedElsewhere || draft === original} onClick={save}>{saving ? 'Saving…' : 'Save instructions'}</button>
         <button type="button" className="cfg-btn cfg-btn--secondary" disabled={saving} onClick={() => { setEditing(false); setError(null); }}>Cancel</button>
       </div>
     </div> : <p className={bot.instructions ? 'agent-config__text' : 'agent-config__muted'}>{customerSetupText(bot.instructions) || 'No additional standing instructions. The saved role and shared rules still apply.'}</p>}
@@ -92,7 +92,7 @@ function InstructionPreview({ botId, revision, version }: { botId: string; revis
     <summary><span className="agent-config__summary-icon"><Icon name="file" size={18} /></span><span>Preview assembled instructions</span><Icon name="chev_right" className="agent-config__chevron" /></summary>
     <div className="agent-config__disclosure-body">
       <p className="agent-config__muted">Built from the current configuration without running the Bot. Conversation history and tool definitions are supplied separately. This is a preview, not a record of a previous run.</p>
-      {loading && <p role="status">Preparing preview...</p>}
+      {loading && <p role="status">Preparing preview…</p>}
       {error && <p className="cfg-error" role="alert">{error}</p>}
       {preview && <>
         <p className="agent-config__muted">{preview.stage === 'active' ? 'Active Bot instructions' : 'Setup consultant instructions · operational tools restricted'} · {new Date(preview.capturedAt).toLocaleTimeString()}</p>

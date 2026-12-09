@@ -19,7 +19,7 @@ export function BotPageHeader({ bot, back, navigation, actions }: { bot: Bot; ba
     <div className="bot-page-header__row">
       <BotAvatarFor bot={bot} size={mobile ? 40 : 48} />
       <div className="shell-header__bot">
-        <div className="bot-page-header__title"><h1 className="shell-header__title">{bot.name}</h1><span className="pb-pill" data-bot-status>{status}</span>{bot.isPrimary && <span className="pb-pill">Primary</span>}</div>
+        <div className="bot-page-header__title"><h1 className="shell-header__title">{bot.name}</h1><span className={status === 'Needs you' ? 'pb-pill pb-pill--warn' : 'pb-pill'} data-bot-status>{status}</span>{bot.isPrimary && <span className="pb-pill">Primary</span>}</div>
         <div className="bot-page-header__meta">{bot.kind !== 'room' && <BotModelLabel bot={bot} />}<p className="bot-page-header__role">{botRole(bot)}</p></div>
       </div>
       <div className="bot-page-header__actions">{actions}</div>

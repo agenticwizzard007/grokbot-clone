@@ -105,13 +105,13 @@ function BotVoiceSettings({ bot, accountId, compact, onStartCall }: { bot: Bot; 
     <p role="status">Voice engine: {realtime ? 'xAI realtime' : localEngine}</p>
     {options?.realtime && !hasNativeVoice() && <label><input type="checkbox" checked={free} onChange={event => { setFree(event.target.checked); preferFreeVoice(event.target.checked); }} /> Use free browser voice</label>}
     {!realtime && <p>Replies appear in chat. {localEngine === 'Browser' ? 'Your browser handles speech and may use its speech service.' : 'Your device handles speech.'}</p>}
-    {!options && (optionsError ? <div className="voice-settings__notice" role="alert">Voice choices couldn't be loaded. <button type="button" className="voice-preview" onClick={() => setAttempt(value => value + 1)}>Try again</button></div> : <p role="status">Loading voice choices...</p>)}
+    {!options && (optionsError ? <div className="voice-settings__notice" role="alert">Voice choices couldn't be loaded. <button type="button" className="voice-preview" onClick={() => setAttempt(value => value + 1)}>Try again</button></div> : <p role="status">Loading voice choices…</p>)}
     {options && <>
       {realtime && <VoiceField label="Voice" value={bot.voice} options={options.voices.map(voice => ({ value: voice.id, label: voice.name }))} disabled={saving} onChange={value => void save('voice', value)} hint="Choose from the voices currently available." />}
       <VoiceField label="Speed" value={bot.voiceSpeed} options={options.speeds.map(speed => ({ value: speed, label: speedLabel(speed) }))} disabled={saving} onChange={value => void save('voiceSpeed', value)} />
       <VoiceField label="Language" value={bot.voiceLanguage} options={options.languages.map(language => ({ value: language.code, label: language.name }))} disabled={saving} onChange={value => void save('voiceLanguage', value)} />
     </>}
-    <div className="voice-settings__sample"><div><strong>Voice sample</strong><p>Hear a short sample without starting a call.</p></div><button type="button" className="voice-preview" onClick={() => void preview()} disabled={previewing || saving || anyCall}>{previewing ? 'Playing...' : 'Preview'}</button></div>
+    <div className="voice-settings__sample"><div><strong>Voice sample</strong><p>Hear a short sample without starting a call.</p></div><button type="button" className="voice-preview" onClick={() => void preview()} disabled={previewing || saving || anyCall}>{previewing ? 'Playing…' : 'Preview'}</button></div>
     {notice && <p role="status">{notice}</p>}
     {error && <div className="voice-settings__notice" role="alert"><strong>{error.title}</strong><p>{error.detail}</p></div>}
     <button type="button" className={`voice-settings__call${inCall ? ' is-active' : ''}`} disabled={connecting} aria-busy={connecting} onClick={() => {
@@ -119,6 +119,6 @@ function BotVoiceSettings({ bot, accountId, compact, onStartCall }: { bot: Bot; 
       if (call.status === 'connecting') return;
       if (call.status === 'live' && call.botId === bot.id) endCall();
       else { void startCall(bot.id); onStartCall?.(); }
-    }}>{connecting ? 'Connecting...' : inCall ? 'End voice chat' : 'Start voice chat'}</button>
+    }}>{connecting ? 'Connecting…' : inCall ? 'End voice chat' : 'Start voice chat'}</button>
   </section>;
 }

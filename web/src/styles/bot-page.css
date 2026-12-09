@@ -100,3 +100,13 @@
   .app.is-bot-page .artifact-toolbar > select { flex-basis: 100%; }
 }
 .app.is-bot-page .artifact-toolbar > .artifact-icon-button::after { content: none; }
+/* Bot Tasks: the Agent workflow panel uses the shared card at every width. Global Tasks keeps its own panel. */
+.app.is-bot-page .pb-tasks .agent-workflow { padding: var(--card-pad); border: 1px solid var(--color-border); border-radius: var(--radius-card); background: var(--color-elevated); }
+/* Room Members: remove is a full 44 px icon button with a visible glyph. */
+.app.is-bot-page .members__remove { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; width: 44px; height: 44px; min-width: 44px; padding: 0; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-bg-subtle); color: var(--color-text-primary); }
+.app.is-bot-page .members__remove:not(:disabled):hover { background: var(--color-bg-active); }
+.app.is-bot-page .members__remove:disabled { opacity: 0.5; }
+/* The shared Icon sets a 10 px glyph with a faint inline opacity; the bot page needs it legible. */
+.app.is-bot-page .members__remove > :is(svg, span) { width: 14px !important; height: 14px !important; opacity: 1 !important; }
+/* Flow tab: an empty node list takes no gap, so empty states in both columns share one top. */
+.app.is-bot-page .flow-tab .flow-nodes:empty { display: none; }

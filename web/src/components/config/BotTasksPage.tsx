@@ -31,7 +31,7 @@ function BotTasksContent({ bot }: { bot: Bot }) {
   return <Section className="pb-tasks">
     <AgentWorkflowPanel bots={[bot]} botId={bot.id} headingLevel={2} />
     <div className="pb-tasks__bar">
-      <PriorityNav role="group" label="Task filter">{['Open', 'Done', 'All'].map(label => <button key={label} type="button" aria-pressed={filter === label.toLowerCase()} onClick={() => setFilter(label.toLowerCase())}>{label}</button>)}</PriorityNav>
+      <PriorityNav role="radiogroup" label="Task filter">{['Open', 'Done', 'All'].map(label => <button key={label} type="button" role="radio" aria-checked={filter === label.toLowerCase()} onClick={() => setFilter(label.toLowerCase())}>{label}</button>)}</PriorityNav>
       {addTask('bar')}
     </div>
     {(tasks.error || attention.error) && <Row title="Could not refresh" trailing={<button className="cfg-btn cfg-btn--secondary" onClick={() => { tasks.retry(); attention.retry(); }}>Retry</button>} />}

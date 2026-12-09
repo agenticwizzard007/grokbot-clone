@@ -39,6 +39,27 @@ async function keyboard(page, section) {
   await page.keyboard.press('Tab');
   assert.equal(await nav.locator('[role=tab], [data-nav-index]').evaluateAll(els => els.some(el => el === document.activeElement)), false);
 }
+// Tasks filter: a radiogroup with one Tab stop where arrow keys move focus and select, as on main.
+async function tasksFilter(page) {
+  await openBotPage(page, server, '/details/tasks');
+  const group = page.getByRole('radiogroup', { name: 'Task filter', exact: true });
+  await group.waitFor();
+  const radios = group.getByRole('radio');
+  assert.deepEqual(await radios.allTextContents(), ['Open', 'Done', 'All']);
+  const checked = () => group.locator('[role=radio][aria-checked=true]');
+  assert.equal(await checked().count(), 1, 'Exactly one checked radio');
+  assert.equal(await radios.evaluateAll(els => els.filter(el => el.tabIndex === 0).length), 1, 'Exactly one Tab stop in the Task filter');
+  await checked().focus();
+  for (const [key, expected] of [['ArrowRight','Done'],['ArrowRight','All'],['ArrowRight','Open'],['ArrowLeft','All'],['ArrowDown','Open'],['ArrowUp','All'],['Home','Open'],['End','All']]) {
+    await page.keyboard.press(key);
+    await page.waitForFunction(expected => {
+      const el = document.querySelector('[role=radiogroup][aria-label="Task filter"] [role=radio][aria-checked=true]');
+      return el?.textContent?.trim() === expected && el === document.activeElement && el.tabIndex === 0;
+    }, expected, { timeout: 3000 }).catch(error => { throw new Error(`tasks ${key} expected ${expected}: ${error.message}`); });
+  }
+  await page.keyboard.press('Tab');
+  assert.equal(await radios.evaluateAll(els => els.some(el => el === document.activeElement)), false, 'Tab leaves the radiogroup');
+}
 try {
   const queue = widths.flatMap(width => ['light','dark'].map(theme => ({ width, theme })));
   await Promise.all(Array.from({length: 2}, async () => { while (queue.length) {
@@ -74,8 +95,8 @@ try {
         record('axe/'+tab,width,theme,issues);
       } catch(e) { record('axe/'+tab,width,theme,[e.message]); }
     }
-    if (process.env.A11Y_MODE !== 'axe') for (const section of ['setup','settings']) {
-      try { await keyboard(page,section); record('keyboard/'+section,width,theme,[]); }
+    if (process.env.A11Y_MODE !== 'axe') for (const section of ['setup','settings','tasks']) {
+      try { await (section === 'tasks' ? tasksFilter(page) : keyboard(page,section)); record('keyboard/'+section,width,theme,[]); }
       catch(e) { record('keyboard/'+section,width,theme,[e.message]); }
     }
     await context.close();

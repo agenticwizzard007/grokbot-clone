@@ -5,14 +5,15 @@ import '../styles/priority-nav.css';
 type NavButton = ReactElement<ButtonHTMLAttributes<HTMLButtonElement>>;
 /** Intrinsic tabs with a stable, single row. Measurements never depend on the visible subset. */
 export function PriorityNav({ children, label, className = '', primary = false, role = 'navigation', activation }: {
-  children: ReactNode; label: string; className?: string; primary?: boolean; role?: 'navigation' | 'tablist' | 'group'; activation?: 'automatic';
+  children: ReactNode; label: string; className?: string; primary?: boolean; role?: 'navigation' | 'tablist' | 'radiogroup' | 'group'; activation?: 'automatic';
 }) {
   const items = Children.toArray(children).filter(isValidElement) as NavButton[];
-  const active = items.findIndex(item => item.props['aria-current'] || item.props['aria-selected'] || item.props['aria-pressed']);
+  const active = items.findIndex(item => item.props['aria-current'] || item.props['aria-selected'] || item.props['aria-pressed'] || item.props['aria-checked'] === true);
   const root = useRef<HTMLDivElement>(null), measure = useRef<HTMLDivElement>(null), trigger = useRef<HTMLButtonElement>(null), menu = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState<number[]>([]), [open, setOpen] = useState(false);
   const id = useId();
-  const automatic = role === 'tablist' || activation === 'automatic';
+  const composite = role === 'tablist' || role === 'radiogroup';
+  const automatic = composite || activation === 'automatic';
   const pendingFocus = useRef<number | null>(null);
   const Container = role === 'navigation' ? 'nav' : 'div';
   useLayoutEffect(() => setOpen(false), [active]);
@@ -25,7 +26,12 @@ export function PriorityNav({ children, label, className = '', primary = false, 
     let next = all;
     if (width(all, false) > available) {
       next = active < 0 ? [] : [active];
-      for (const index of all) if (!next.includes(index) && width([...next, index], true) <= available) next.push(index);
+      // Keep the designed order: a contiguous prefix plus the active item, never a later item in place of an earlier one.
+      for (const index of all) {
+        if (next.includes(index)) continue;
+        if (width([...next, index], true) > available) break;
+        next.push(index);
+      }
       next.sort((a, b) => a - b);
     }
     setVisible(previous => previous.join(',') === next.join(',') ? previous : next);
@@ -56,16 +62,18 @@ export function PriorityNav({ children, label, className = '', primary = false, 
     className: 'priority-nav__button', 'data-nav-index': index,
     ...(automatic ? { tabIndex: index === (active < 0 ? 0 : active) ? 0 : -1 } : {}),
     ...(measuring ? { tabIndex: -1, id: undefined } : {}),
-    ...(inMenu ? { role: 'menuitem', tabIndex: -1, 'aria-selected': undefined, 'aria-pressed': undefined, id: undefined,
+    ...(inMenu ? { role: 'menuitem', tabIndex: -1, 'aria-selected': undefined, 'aria-pressed': undefined, 'aria-checked': undefined, id: undefined,
       onClick: (event) => { item.props.onClick?.(event); setOpen(false); requestAnimationFrame(() => root.current?.querySelector<HTMLButtonElement>(`.priority-nav__row [data-nav-index="${index}"]`)?.focus()); } } : {}),
   } as ButtonHTMLAttributes<HTMLButtonElement>);
   const more = <><span>More</span><ChevronDown size={16} aria-hidden /></>;
-  return <Container ref={root} role={role === 'tablist' ? undefined : role} aria-label={role === 'tablist' ? undefined : label} className={`priority-nav ${primary ? 'priority-nav--primary' : 'bot-secondary-nav'} ${className}`}>
+  return <Container ref={root} role={composite ? undefined : role} aria-label={composite ? undefined : label} className={`priority-nav ${primary ? 'priority-nav--primary' : 'bot-secondary-nav'} ${className}`}>
     <div className="priority-nav__row" onKeyDown={event => {
-      if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return;
+      const vertical = role === 'radiogroup' && ['ArrowDown', 'ArrowUp'].includes(event.key);
+      if (!vertical && !['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return;
+      const key = vertical ? (event.key === 'ArrowDown' ? 'ArrowRight' : 'ArrowLeft') : event.key;
       const index = (event.target as HTMLElement).closest<HTMLElement>('[data-nav-index]')?.dataset.navIndex;
       if (automatic && index !== undefined) {
-        const at = Number(index), next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : (at + (event.key === 'ArrowRight' ? 1 : items.length - 1)) % items.length;
+        const at = Number(index), next = key === 'Home' ? 0 : key === 'End' ? items.length - 1 : (at + (key === 'ArrowRight' ? 1 : items.length - 1)) % items.length;
         event.preventDefault(); pendingFocus.current = next;
         // The measuring copy retains the real activation handler for overflowed tabs.
         (root.current?.querySelector<HTMLButtonElement>(`.priority-nav__row [data-nav-index="${next}"]`) ?? measure.current?.querySelector<HTMLButtonElement>(`[data-nav-index="${next}"]`))?.click();
@@ -76,7 +84,7 @@ export function PriorityNav({ children, label, className = '', primary = false, 
       const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
       event.preventDefault(); buttons[event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : (at + (event.key === 'ArrowRight' ? 1 : buttons.length - 1)) % buttons.length]?.focus();
     }}>
-      {role === 'tablist' ? <div className="priority-nav__tabs" role="tablist" aria-label={label}>{visible.map(index => button(items[index], index))}</div> : visible.map(index => button(items[index], index))}
+      {composite ? <div className="priority-nav__tabs" role={role} aria-label={label}>{visible.map(index => button(items[index], index))}</div> : visible.map(index => button(items[index], index))}
       {!!hidden.length && <button ref={trigger} type="button" className="priority-nav__button priority-nav__more" aria-haspopup="menu" aria-expanded={open} aria-controls={id} onClick={() => setOpen(value => !value)} onKeyDown={event => { if (['ArrowDown', 'ArrowUp'].includes(event.key)) { event.preventDefault(); setOpen(true); } }}>{more}</button>}
     </div>
     {open && !!hidden.length && <div ref={menu} className="priority-nav__menu" id={id} role="menu" aria-label={`${label} more`} onKeyDown={event => {

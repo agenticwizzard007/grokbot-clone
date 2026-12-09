@@ -14,13 +14,13 @@ import { SetupConnectionHelp } from './SetupConnectionHelp';
 export function FilesSummary({ bot, onReports }: { bot: Bot; onReports: () => void }) {
   const userId = useStore(state => state.user?.id);
   const setupVersion = useVersion(`setup:${bot.id}`);
-  const [reports, setReports] = useState('Loading artifacts...');
+  const [reports, setReports] = useState('Loading artifacts…');
   const [setup, setSetup] = useState<AgentSetupView | null>();
   const [setupError, setSetupError] = useState('');
   useEffect(() => {
     const controller = new AbortController();
     const current = () => !controller.signal.aborted && useStore.getState().user?.id === userId;
-    setReports('Loading artifacts...'); setSetup(undefined); setSetupError('');
+    setReports('Loading artifacts…'); setSetup(undefined); setSetupError('');
     void settingsRead(signal => artifactApi.library(bot.id, 0, signal), controller.signal).then(({ total }) => {
       if (current()) setReports(total === 1 ? '1 artifact from this bot' : total ? `${total} artifacts from this bot` : 'No artifacts from this bot yet');
     }).catch(() => { if (current()) setReports('Could not load artifacts.'); });
